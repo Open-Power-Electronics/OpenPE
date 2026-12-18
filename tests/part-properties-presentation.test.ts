@@ -9,6 +9,21 @@ import { createEmptyPCB } from '../lib/pcb-layout';
 import type { Footprint } from '../lib/pcb';
 import { parameterizedHomeProject } from './fixtures/model-parameters';
 
+test('assigned and unassigned parts share General and Setup without a section picker', () => {
+  const circuit = emptyCircuit();
+  for (const footprint of ['', 'Resistor_SMD:R_0805_2012Metric']) {
+    const part = createPart(circuit, 'R', 0, 0);
+    if (footprint) part.fields = { Footprint: footprint };
+    const html = renderToStaticMarkup(
+      createElement(PartProperties, { circuit, part, onSave: () => true }),
+    );
+    assert.match(html, /aria-label="General" aria-selected="true"/);
+    assert.match(html, /aria-label="Setup" aria-selected="false"/);
+    assert.match(html, /aria-label="Component reference"/);
+    assert.doesNotMatch(html, /aria-label="Schematic section"/);
+  }
+});
+
 test('General keeps the value read-only when the SPICE tab owns source parameters', () => {
   for (const type of ['DC', 'PULSE'] as const) {
     const project = parameterizedHomeProject(type);
@@ -21,6 +36,8 @@ test('General keeps the value read-only when the SPICE tab owns source parameter
     assert.match(html, /aria-label="SPICE" aria-selected="false"/);
     assert.doesNotMatch(html, /aria-label="(?:Pulsed )?[Vv]oltage \(V\)"/);
     assert.match(html, /aria-label="Component value"[^>]*readOnly=""/);
+    assert.match(html, /Value \(SPICE\)/);
+    assert.match(html, /aria-description="Source parameters are on the SPICE tab\."/);
     assert.doesNotMatch(html, /aria-label="Params"/);
     assert.deepEqual(part, before);
   }
@@ -63,7 +80,7 @@ test('the SPICE tab requires plugin availability and starts unmounted', () => {
   assert.deepEqual(part, original, 'Plugin UI visibility preserves all accepted attributes.');
 });
 
-test('Layout linked component properties share the SPICE plugin gate and preserve ordinary fields', () => {
+test('Layout linked component properties omit SPICE controls and preserve native attributes', () => {
   const { schematic, part } = fixture();
   const board = createEmptyPCB();
   const footprint: Footprint = {
@@ -79,39 +96,33 @@ test('Layout linked component properties share the SPICE plugin gate and preserv
   };
   board.footprints.push(footprint);
   const original = structuredClone(schematic);
-  const render = (spiceAvailable: boolean) =>
-    renderToStaticMarkup(
-      createElement(LayoutProperties, {
-        board,
-        schematic,
-        footprint,
-        spiceAvailable,
-        active: true,
-        resetKey: false,
-        rectangle: null,
-        selectionCount: 1,
-        lockTargets: [{ kind: 'footprint', id: footprint.id }],
-        onLock: () => {},
-        snap: (value) => value,
-        onCommit: () => true,
-        onFootprint: () => true,
-        onTrack: () => true,
-        onZone: () => true,
-        onRectangle: () => true,
-        onError: () => {},
-        onInspectFootprint: () => {},
-        onSavePartProperties: () => true,
-      }),
-    );
-  const disabled = render(false);
-  const enabled = render(true);
-  for (const html of [disabled, enabled]) {
-    assert.match(html, /Component reference/);
-    assert.match(html, /Component value/);
-    assert.doesNotMatch(html, /property-simulation|Include in SPICE simulation/);
-  }
-  assert.doesNotMatch(disabled, /aria-label="SPICE"/);
-  assert.match(enabled, /aria-label="SPICE" aria-selected="false"/);
+  const html = renderToStaticMarkup(
+    createElement(LayoutProperties, {
+      board,
+      schematic,
+      footprint,
+      active: true,
+      resetKey: false,
+      rectangle: null,
+      selectionCount: 1,
+      lockTargets: [{ kind: 'footprint', id: footprint.id }],
+      onLock: () => {},
+      snap: (value) => value,
+      onCommit: () => true,
+      onFootprint: () => true,
+      onTrack: () => true,
+      onZone: () => true,
+      onRectangle: () => true,
+      onError: () => {},
+      onInspectFootprint: () => {},
+      onSavePartProperties: () => true,
+    }),
+  );
+  assert.match(html, /Component reference/);
+  assert.match(html, /Component value/);
+  assert.match(html, /aria-label="General" aria-selected="true"/);
+  assert.match(html, /aria-label="Setup"/);
+  assert.doesNotMatch(html, /aria-label="SPICE"|property-simulation|Include in SPICE simulation/);
   assert.deepEqual(schematic, original);
 });
 
@@ -218,6 +229,6 @@ test('Layout via, mechanical footprint, outline and mixed selections expose Gene
       createElement(LayoutProperties, { ...base, selectionCount: 0 }),
     );
     assert.doesNotMatch(empty, /role="tab"/);
-    assert.match(empty, /Select an object to view its properties/);
+    assert.match(empty, /Select a footprint, track, via or zone to inspect its properties/);
   }
 });

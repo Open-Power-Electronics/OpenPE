@@ -1,5 +1,6 @@
 'use client';
 import { useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
+import { X } from 'lucide-react';
 import { modelScaleLength } from './model-scale';
 import {
   measurementDistance,
@@ -17,31 +18,91 @@ const formatMeasurement = (value: number) => {
 export function MeasurementReadout({
   measurement,
   spatial = false,
+  showAngles = true,
+  onClose,
 }: {
   measurement: CanvasMeasurement;
   spatial?: boolean;
+  showAngles?: boolean;
+  onClose?: () => void;
 }) {
   const value = useSyncExternalStore(
     measurement.subscribe,
     measurement.getSnapshot,
     measurement.getSnapshot,
   );
-  if (!value.start || !value.end) return null;
-  const result = measurementDistance(value.start, value.end);
-  const angles = measurementAngles(value.start, value.end);
-  const degrees = (angle: number | null) => (angle === null ? '—' : `${formatMeasurement(angle)}°`);
-  const detail = `ΔX ${formatMeasurement(result.x)} mm · ΔY ${formatMeasurement(result.y)} mm${spatial ? ` · ΔZ ${formatMeasurement(result.z)} mm` : ''} · ${spatial ? 'XY angle' : 'Angle'} ${degrees(angles.angle)}${spatial ? ` · Elevation ${degrees(angles.elevation)}` : ''}`;
-  const estimated = value.start.estimated || value.end.estimated;
-  return (
-    <span
-      className="measurement-distance"
-      title={`${detail}. Angle from native +X toward +Y${spatial ? '; elevation from the XY plane' : ''}.`}
-      aria-label={`Distance ${formatMeasurement(result.distance)} mm. ${detail}${estimated ? '. Estimated body' : ''}`}
+  const close = onClose && (
+    <button
+      type="button"
+      className="icon-button measurement-close"
+      aria-label="Close measurement"
+      title="Close measurement"
+      onClick={onClose}
     >
-      <span>{formatMeasurement(result.distance)} mm</span>
-      <span className="measurement-detail">{detail}</span>
-      {estimated && <small>Estimated</small>}
-    </span>
+      <X size={15} aria-hidden />
+    </button>
+  );
+  if (!value.start || !value.end) {
+    return onClose ? (
+      <div
+        className="measurement-distance editor-tool-sheet"
+        role="group"
+        aria-label="Measure distance"
+      >
+        {close}
+        {value.start ? 'Select an end point' : 'Select a start point'}
+      </div>
+    ) : null;
+  }
+  const result = measurementDistance(value.start, value.end);
+  const angles = showAngles ? measurementAngles(value.start, value.end) : null;
+  const degrees = (angle: number | null) => (angle === null ? '—' : `${formatMeasurement(angle)}°`);
+  const distance = `${formatMeasurement(result.distance)} mm`;
+  const estimated = value.start.estimated || value.end.estimated;
+  const axes = spatial ? (['x', 'y', 'z'] as const) : (['x', 'y'] as const);
+  const rows = [
+    ['Start', value.start, ''],
+    ['End', value.end, ''],
+    ['Offset', result, 'Δ'],
+  ] as const;
+  return (
+    <div
+      className="measurement-distance editor-tool-sheet"
+      role="group"
+      aria-label={`Distance ${distance}${estimated ? '. Estimated body' : ''}`}
+      aria-description={
+        angles
+          ? `Angle from native +X toward +Y.${spatial ? ' Elevation from the XY plane.' : ''}`
+          : undefined
+      }
+    >
+      {close}
+      <div className="measurement-summary">
+        <strong>
+          {distance}
+          {estimated && <small> Estimated</small>}
+        </strong>
+        {angles && (
+          <span>
+            {spatial ? 'XY angle' : 'Angle'} {degrees(angles.angle)}
+          </span>
+        )}
+        {angles && spatial && <span>Elevation {degrees(angles.elevation)}</span>}
+      </div>
+      {rows.map(([label, point, prefix]) => (
+        <div className="measurement-row" key={label}>
+          <span>{label}</span>
+          <div className="measurement-values">
+            {axes.map((axis) => (
+              <span className="measurement-axis" key={axis}>
+                {prefix}
+                {axis.toUpperCase()} <span>{formatMeasurement(point[axis])}</span> mm
+              </span>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 

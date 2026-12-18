@@ -82,7 +82,7 @@ try {
     .getByRole('region', { name: 'OpenPE plugins', exact: true })
     .getByRole('button', { name: 'View Design tools' })
     .waitFor();
-  await plugins.getByRole('button', { name: /^Marketplace / }).click();
+  await plugins.getByRole('button', { name: /^OpenPE / }).click();
   await plugins.getByRole('button', { name: 'View SPICE Simulation' }).waitFor();
   await plugins.getByRole('switch', { name: 'SPICE Simulation enabled' }).click();
   await page.waitForFunction(

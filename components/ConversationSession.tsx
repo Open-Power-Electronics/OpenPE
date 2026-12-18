@@ -1,6 +1,7 @@
 import { memo, useCallback, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
 import { applySuggestedSessionTitle, sessionTitle, type ChatSession } from '@/lib/chat-sessions';
 import type { AgentAnnotation } from '@/lib/agent-annotations';
+import type { AgentFile } from '@/lib/agent-files';
 import Chat, { type ChatDesign } from './Chat';
 
 type ChatProps = ComponentProps<typeof Chat>;
@@ -13,6 +14,8 @@ type Props = Omit<
   | 'conversationTitle'
   | 'input'
   | 'annotations'
+  | 'files'
+  | 'setFiles'
   | 'messages'
   | 'setInput'
   | 'setAnnotations'
@@ -27,6 +30,7 @@ type Props = Omit<
   annotationDesign?: ChatDesign;
 };
 const emptyAnnotations: AgentAnnotation[] = [];
+const emptyFiles: AgentFile[] = [];
 
 /** Session changes render the conversation; unrelated document edits stay local. */
 export default memo(function ConversationSession({
@@ -47,6 +51,11 @@ export default memo(function ConversationSession({
       setSessions((items) =>
         items.map((item) => (item.id === id ? { ...item, annotations } : item)),
       ),
+    [id, setSessions],
+  );
+  const setFiles = useCallback(
+    (files: AgentFile[]) =>
+      setSessions((items) => items.map((item) => (item.id === id ? { ...item, files } : item))),
     [id, setSessions],
   );
   const setMessages = useCallback<ChatProps['setMessages']>(
@@ -78,6 +87,8 @@ export default memo(function ConversationSession({
       onSuggestedTitle={onSuggestedTitle}
       input={session.draft}
       annotations={session.annotations ?? emptyAnnotations}
+      files={session.files ?? emptyFiles}
+      setFiles={setFiles}
       messages={session.messages}
       setInput={setInput}
       setAnnotations={setAnnotations}

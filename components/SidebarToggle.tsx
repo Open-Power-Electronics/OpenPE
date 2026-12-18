@@ -1,6 +1,36 @@
 'use client';
 
-import { PanelLeft, PanelRight } from 'lucide-react';
+import { guardButtonActivation } from './button-activation';
+
+type Side = 'left' | 'right';
+
+export function SidebarIcon({
+  side,
+  visible,
+  size = 17,
+}: {
+  side: Side;
+  visible: boolean;
+  size?: number;
+}) {
+  const inset = visible ? 6 : 4;
+  const x = side === 'left' ? 3 + inset : 21 - inset;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="4.25" width="18" height="15.5" rx="4" />
+      <path d={visible ? `M${x} 4.25V19.75` : `M${x} 7.75V16.25`} />
+    </svg>
+  );
+}
 
 export default function SidebarToggle({
   visible,
@@ -8,13 +38,12 @@ export default function SidebarToggle({
   className = '',
   side = 'right',
 }: {
-  side?: 'left' | 'right';
+  side?: Side;
   visible: boolean;
   onToggle: () => void;
   className?: string;
 }) {
   const label = side === 'left' ? 'Toggle sidebar' : 'Toggle right sidebar';
-  const Icon = side === 'left' ? PanelLeft : PanelRight;
   return (
     <button
       type="button"
@@ -22,20 +51,11 @@ export default function SidebarToggle({
       aria-label={label}
       title={label}
       aria-pressed={visible}
-      onClick={(event) => {
-        const editor = event.currentTarget.closest(
-          '.workspace, .editor, .schematic-surface, .layout-editor, .pcb-model-preview',
-        );
-        onToggle();
-        requestAnimationFrame(() => {
-          const counterpart = Array.from(
-            editor?.querySelectorAll<HTMLButtonElement>(`button[aria-label="${label}"]`) ?? [],
-          ).find((button) => button.getClientRects().length > 0);
-          counterpart?.focus({ preventScroll: true });
-        });
-      }}
+      onKeyDown={guardButtonActivation}
+      onKeyUp={guardButtonActivation}
+      onClick={onToggle}
     >
-      <Icon size={17} aria-hidden="true" />
+      <SidebarIcon side={side} visible={visible} />
     </button>
   );
 }

@@ -5,6 +5,7 @@ import { ProjectCore } from '../core/project-core';
 import { registerProjectCapabilities } from '../core/register-project';
 import { emptyCircuit, uid } from '../lib/circuit';
 import { createEmptyPCB } from '../lib/pcb-layout';
+import { assemblyDocument } from '../lib/assembly-fcstd';
 import { createProject, projectFromNativeFiles } from '../lib/project';
 import { modelCadFromProject, modelCadGeometryKey, validateModelCadObject } from '../lib/model-cad';
 import {
@@ -209,7 +210,7 @@ test('human and Agent sketch extrusion share exact preparation, native files, on
       assert.deepEqual(modelCadFromProject(projectFromNativeFiles(native))!.objects, [
         extrudeModelCadSketch(input),
       ]);
-      for (const file of native.files.filter((file) => !file.name.endsWith('.kicad_pro')))
+      for (const file of native.files.filter((file) => file.encoding !== 'fcstd'))
         assert.deepEqual(
           file,
           before.files.find((original) => original.name === file.name),
@@ -402,13 +403,12 @@ test('sketch operation picking prioritizes indexed corners and nearest outlines 
 test('native admission rejects retired local-hole parameters without changing the supplied files', () => {
   const core = new ProjectCore(project());
   const files = core.getNativeFiles();
-  const settings = files.files.find((file) => file.name.endsWith('.kicad_pro'))!;
-  const parsed = JSON.parse(settings.source);
-  (parsed.text_variables ??= {}).OPENPE_MODEL_CAD = JSON.stringify({
-    version: 1,
-    objects: [{ ...extrudeModelCadSketch(sketch()), holes: [] }],
+  const source = assemblyDocument({ version: 1, objects: [extrudeModelCadSketch(sketch())] });
+  files.files.push({
+    name: files.entry.replace(/\.kicad_pro$/, '.FCStd'),
+    encoding: 'fcstd',
+    source: source.replace('<String value="{', '<String value="{&quot;holes&quot;:[],'),
   });
-  settings.source = JSON.stringify(parsed, null, 2) + '\n';
   const before = structuredClone(files);
   assert.throws(() => projectFromNativeFiles(files), /Invalid model|additional properties/);
   assert.deepEqual(files, before);

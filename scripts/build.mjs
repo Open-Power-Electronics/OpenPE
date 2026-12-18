@@ -4,7 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { examplePreparation, formatPreparation, solverVerification } from './dev.mjs';
 
 const architectureCheck = [['scripts/check-architecture.mjs']];
-const nextBuild = [['node_modules/next/dist/bin/next', 'build']];
+const nextBuild = [
+  ['scripts/build-pcb-geometry.mjs'],
+  ['node_modules/next/dist/bin/next', 'build'],
+];
 
 /** Run Node argument lists in order; buffered output is returned instead of streamed. */
 async function runSequence(spawnProcess, commands, { buffered = false } = {}) {
@@ -29,7 +32,8 @@ async function runSequence(spawnProcess, commands, { buffered = false } = {}) {
 /**
  * Production build: formats, then the architecture check beside Home example
  * preparation, with solver verification concurrent throughout. Any failure
- * stops before the renderer build. `--examples` prepares only formats and Home.
+ * stops before the renderer build. Compile the shared PCB module before Next
+ * copies public assets. `--examples` prepares only formats and Home.
  * @param {{ args?: string[], spawnProcess?: typeof spawn, output?: NodeJS.WritableStream }} [options]
  */
 export async function runBuild({ args = [], spawnProcess = spawn, output = process.stdout } = {}) {

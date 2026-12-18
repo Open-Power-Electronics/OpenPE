@@ -14,7 +14,14 @@ import {
 } from '../../../lib/simulation-initial-conditions';
 import { child, children, val } from '../../../lib/sexpr';
 import { onWire, samePoint } from '../../../lib/wiring';
+import { edgeBounds, makeBoundsIndex, queryBoundsIndex } from '../../../lib/pcb-collision';
 import { validateTransientTiming } from './spice-timing';
+import {
+  schematicSymbols,
+  type SheetPage,
+  type SchematicSymbols,
+} from '../../../lib/schematic-hierarchy';
+import { schematicConnectivity } from '../../../lib/schematic-connectivity';
 import {
   participatesInSimulation,
   simulationParts,
@@ -33,6 +40,7 @@ import {
   buildEmcFlybackSpice,
 } from './spice-emc-flyback';
 export { validatedSimulationResult } from './waveform';
+export { spiceCheckpointUnavailable, validateSpiceAnalysisInput } from './spice-analysis';
 
 export type TransientConfig = {
   inputId: string;
@@ -47,6 +55,16 @@ export type TransientConfig = {
   step: number;
 };
 export type ProbeTarget = { kind: 'voltage' | 'current'; id: string; pin?: number };
+export type SpiceMeasurementInput = { target: ProbeTarget; time: number };
+export type SpiceMeasurement = {
+  time: number;
+  value: number;
+  unit: 'V' | 'A';
+  vector: string;
+  label: string;
+  bracket: [number, number];
+  version: string;
+};
 export type SpiceTrace = {
   label: string;
   unit: 'V' | 'A';
@@ -86,6 +104,25 @@ export type SimulationResult = {
 };
 export const SPICE_PORT = 'Connector_Generic:Conn_01x01';
 export const SPICE_SWITCH = 'Transistor_FET:Q_NMOS_GDS';
+export type SpiceCircuit = SchematicSymbols & { pages?: readonly SheetPage[] };
+
+export function spiceCircuitForPages(pages: readonly SheetPage[]): SpiceCircuit {
+  const symbols = schematicSymbols(pages);
+  if (pages.length === 1) return symbols;
+  return {
+    ...symbols,
+    libraries: Object.fromEntries(
+      pages.flatMap(({ circuit }) => Object.entries(circuit.libraries)),
+    ),
+    pages,
+  };
+}
+
+export const spiceLibrary = (d: SchematicSymbols, p: Part) =>
+  d.symbolLibrary?.(p.id) ?? d.libraries[p.libId];
+
+export const spiceHasNoConnects = (d: SpiceCircuit) =>
+  d.pages?.some(({ circuit }) => hasSimulationNoConnects(circuit)) ?? hasSimulationNoConnects(d);
 const supported = new Set([
   'Device:R',
   'Device:C',
@@ -96,7 +133,7 @@ const supported = new Set([
   SPICE_SWITCH,
 ]);
 
-export function simulationSupportError(d: Circuit): string {
+export function simulationSupportError(d: SpiceCircuit): string {
   try {
     for (const p of simulationParts(d)) assertSimulationModelConfiguration(p);
   } catch (error) {
@@ -107,7 +144,10 @@ export function simulationSupportError(d: Circuit): string {
   for (const p of simulationParts(d)) {
     const fields = partFields(p);
     const passive = activePassiveModel(fields);
-    if (passive && !canSelectPassiveSimulationModel(p, d))
+    if (
+      passive &&
+      !canSelectPassiveSimulationModel(p, { libraries: { [p.libId]: spiceLibrary(d, p) } })
+    )
       return `${p.ref}: the selected model requires supported terminals 1 and 2.`;
     const model = effectiveSimulationModelFields(p, fields, {})['Sim.Library'];
     if (model)
@@ -171,8 +211,68 @@ export function passiveValue(text: string, kind: 'R' | 'C' | 'L'): number {
   return value;
 }
 
+function hierarchicalSpiceNets(
+  d: SpiceCircuit,
+  pages: readonly SheetPage[],
+  groundNames: readonly string[],
+) {
+  const { pins, anchors, root, join } = schematicConnectivity(pages);
+  const grounds = pins.filter(({ part }) => {
+    const power = child(spiceLibrary(d, part), 'power');
+    return (
+      (power || part.libId.startsWith('power:') || part.libId === 'Simulation_SPICE:0') &&
+      (['GND', '0', ...groundNames].includes(part.value) ||
+        ['power:GND', 'Simulation_SPICE:0'].includes(part.libId))
+    );
+  });
+  if (!grounds.length) throw new Error('Add a power:GND symbol before simulating.');
+  grounds.forEach(({ index }) => join(index, grounds[0].index));
+  const names = new Map<number, string>([[root(grounds[0].index), '0']]);
+  const name = (index: number) => {
+    const key = root(index);
+    if (!names.has(key)) names.set(key, `n${names.size}`);
+    return names.get(key)!;
+  };
+  const terminals = new Map<string, Map<string, number>>();
+  for (const { part, number, index } of pins) {
+    const byNumber = terminals.get(part.id) ?? new Map<string, number>();
+    byNumber.set(number, index);
+    terminals.set(part.id, byNumber);
+  }
+  return {
+    node(part: Part, pin: string) {
+      const index = terminals.get(part.id)?.get(pin);
+      if (index === undefined) throw new Error(`${part.ref}: missing simulation pin ${pin}.`);
+      return name(index);
+    },
+    probeNodes() {
+      const entries: { node: string; target: ProbeTarget; label?: string }[] = [];
+      for (const { circuit } of pages) {
+        for (const item of [...circuit.wires, ...circuit.labels, ...circuit.junctions]) {
+          entries.push({
+            node: name(anchors.get(item.id)!),
+            target: { kind: 'voltage', id: item.id },
+            ...('text' in item && typeof item.text === 'string' && { label: item.text }),
+          });
+        }
+        for (const p of simulationParts(circuit)) {
+          [...(terminals.get(p.id) ?? [])].forEach(([number, index], pin) =>
+            entries.push({
+              node: name(index),
+              target: { kind: 'voltage', id: p.id, pin },
+              label: `${p.ref}:${number}`,
+            }),
+          );
+        }
+      }
+      return entries;
+    },
+  };
+}
+
 /** Only anchors connect crossings: endpoints, pins, labels and explicit junctions. */
-export function spiceNets(d: Circuit, groundNames: readonly string[] = []) {
+export function spiceNets(d: SpiceCircuit, groundNames: readonly string[] = []) {
+  if (d.pages) return hierarchicalSpiceNets(d, d.pages, groundNames);
   const points: Point[] = [];
   const parent: number[] = [];
   const add = (p: Point) => {
@@ -209,11 +309,47 @@ export function spiceNets(d: Circuit, groundNames: readonly string[] = []) {
   }
   const labels = d.labels.map((l) => add(l));
   d.junctions.forEach(add);
+  const pointIndex = makeBoundsIndex(
+    points.map((point, index) => ({
+      ...edgeBounds([point, point]),
+      index,
+    })),
+  );
+  const wireIndex = makeBoundsIndex(
+    d.wires.map((wire, index) => ({
+      ...edgeBounds([wire.a, wire.b]),
+      index,
+    })),
+  );
+  let work = 0;
+  const spend = () => {
+    if (++work > 2_000_000)
+      throw new Error('Simulation netlist exceeds its connectivity work limit.');
+  };
   points.forEach((p, i) => {
-    for (let j = 0; j < i; j++) if (samePoint(p, points[j])) join(i, j);
-    d.wires.forEach((w, j) => {
-      if (onWire(p, w)) join(i, wires[j]);
-    });
+    const bounds = edgeBounds([p, p]);
+    const nearbyPoints: number[] = [];
+    queryBoundsIndex(
+      pointIndex,
+      bounds,
+      0.0001,
+      ({ index }) => {
+        if (index < i && samePoint(p, points[index])) nearbyPoints.push(index);
+      },
+      spend,
+    );
+    for (const index of nearbyPoints.sort((a, b) => a - b)) join(i, index);
+    const nearbyWires: number[] = [];
+    queryBoundsIndex(
+      wireIndex,
+      bounds,
+      0.0001,
+      ({ index }) => {
+        if (onWire(p, d.wires[index])) nearbyWires.push(index);
+      },
+      spend,
+    );
+    for (const index of nearbyWires.sort((a, b) => a - b)) join(i, wires[index]);
   });
   const names = new Map<string, number>();
   d.labels.forEach((l, i) => {
@@ -281,10 +417,10 @@ export function spiceNets(d: Circuit, groundNames: readonly string[] = []) {
   return { node, probeNodes };
 }
 /** Model-owned reference selection never changes native electrical joins. */
-export const simulationSpiceNets = (d: Circuit) =>
+export const simulationSpiceNets = (d: SpiceCircuit) =>
   spiceNets(d, isEmcFlyback(d) ? ['PGND', 'SGND'] : []);
 
-export function buildSpiceDeck(d: Circuit, input: unknown): SpiceDeck {
+export function buildSpiceDeck(d: SpiceCircuit, input: unknown): SpiceDeck {
   if (!input || typeof input !== 'object' || Array.isArray(input))
     throw new Error('Invalid transient settings.');
   const c = input as TransientConfig;
@@ -307,16 +443,20 @@ export function buildSpiceDeck(d: Circuit, input: unknown): SpiceDeck {
   if (exampleSimulationProfile(d)) return buildExampleSpice(d, c);
   for (const [key, lo, hi] of [
     ['voltage', 0.01, 1000],
-    ['frequency', 100, 1e6],
     ['duty', 1, 99],
   ] as const) {
     if (typeof c[key] !== 'number' || !Number.isFinite(c[key]) || c[key] < lo || c[key] > hi)
       throw new Error(`${key} must be between ${lo} and ${hi}.`);
   }
+  if (typeof c.frequency !== 'number' || !Number.isFinite(c.frequency) || c.frequency <= 0)
+    throw new Error('Frequency must be a positive finite number.');
+  const period = 1 / c.frequency;
+  const edge = period / 1000;
+  const pulseWidth = (period * c.duty) / 100 - edge;
+  if (!Number.isFinite(period) || !Number.isFinite(pulseWidth) || !(pulseWidth > 0) || !(edge > 0))
+    throw new Error('Frequency must produce a positive finite PWM period, pulse and edge.');
   validateTransientTiming(c);
-  if (d.parts.length > 200 || d.wires.length > 1000 || d.labels.length + d.junctions.length > 1000)
-    throw new Error('Simulation supports up to 200 components and 1,000 wires/annotations.');
-  if (hasSimulationNoConnects(d))
+  if (spiceHasNoConnects(d))
     throw new Error(
       'Simulation does not support no-connect markers. Remove unused components and their markers from the simulation circuit.',
     );
@@ -342,11 +482,10 @@ export function buildSpiceDeck(d: Circuit, input: unknown): SpiceDeck {
     const connector =
       p.libId === passiveConnectorSymbol &&
       activePassiveModel(partFields(p)) &&
-      canSelectPassiveSimulationModel(p, d);
+      canSelectPassiveSimulationModel(p, { libraries: { [p.libId]: spiceLibrary(d, p) } });
     if (
       !connector &&
-      ((p.unit || 1) !== 1 ||
-        pinSignature(d.libraries[p.libId]) !== pinSignature(libraries[p.libId]))
+      ((p.unit || 1) !== 1 || pinSignature(spiceLibrary(d, p)) !== pinSignature(libraries[p.libId]))
     )
       throw new Error(
         `${p.ref}: modified pin definitions are not supported by this simulation model.`,
@@ -356,7 +495,7 @@ export function buildSpiceDeck(d: Circuit, input: unknown): SpiceDeck {
         ...Object.keys(effectiveSimulationModelFields(p, partFields(p), {})).filter(
           (key) => partFields(p)['OpenPE.ModelSource'] !== 'basic' || key !== 'Sim.Params',
         ),
-        ...children(d.libraries[p.libId], 'property').map((property) => val(property)),
+        ...children(spiceLibrary(d, p), 'property').map((property) => val(property)),
       ].some((k) => /^spice|^sim[._]/i.test(k))
     )
       throw new Error(
@@ -477,17 +616,15 @@ export function buildSpiceDeck(d: Circuit, input: unknown): SpiceDeck {
         queue.push(n);
       }
   for (const p of simulationParts(d))
-    for (const pin of unitGraphics(d.libraries[p.libId]).flatMap((s) => children(s, 'pin'))) {
+    for (const pin of unitGraphics(spiceLibrary(d, p)).flatMap((s) => children(s, 'pin'))) {
       if (!seen.has(node(p, val(child(pin, 'number')))))
         throw new Error(
           `${p.ref}: disconnected circuit island. Connect it or remove it before simulating.`,
         );
     }
-  const period = 1 / c.frequency,
-    edge = period / 1000;
   lines.push(
     `VINPUT ${vin} 0 DC ${c.voltage}`,
-    `VPWM ${gate} ${switching} PULSE(0 10 ${period / 10} ${edge} ${edge} ${(period * c.duty) / 100 - edge} ${period})`,
+    `VPWM ${gate} ${switching} PULSE(0 10 ${period / 10} ${edge} ${edge} ${pulseWidth} ${period})`,
     `VSENSESW ${drain} sensesw 0`,
     `SMAIN sensesw ${switching} ${gate} ${switching} OPENPE_SWITCH`,
     '.model OPENPE_SWITCH SW(Ron=0.02 Roff=1e9 Vt=5 Vh=0)',

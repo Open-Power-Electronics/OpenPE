@@ -1,44 +1,47 @@
 import { useMemo } from 'react';
 import { child, children, num, val, type SExpr } from '@/lib/sexpr';
-import { partFields, unitGraphics } from '@/lib/library';
+import { partFields } from '@/lib/library';
 import type { Part } from '@/lib/circuit';
 import { symbolRole, symbolRoles } from '@/lib/symbol-role';
 import SchematicSelectionPaint from './SchematicSelectionPaint';
-import { schematicStrokeDasharray } from './schematic-stroke';
+import {
+  hiddenGraphic,
+  pinInverted,
+  pinStrokeLength,
+  symbolArc,
+  symbolArtwork,
+} from './drawing/symbols';
+import { schematicSymbolStrokeWidth } from './schematic-stroke';
 export function arcPath(n: SExpr) {
-  const start = child(n, 'start'),
-    mid = child(n, 'mid'),
-    end = child(n, 'end');
-  const ax = num(start),
-    ay = -num(start, 2),
-    bx = num(mid),
-    by = -num(mid, 2),
-    cx = num(end),
-    cy = -num(end, 2);
-  const det = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
-  if (Math.abs(det) < 1e-8) return `M ${ax} ${ay} L ${bx} ${by} L ${cx} ${cy}`;
-  const aa = ax * ax + ay * ay,
-    bb = bx * bx + by * by,
-    cc = cx * cx + cy * cy;
-  const ox = (aa * (by - cy) + bb * (cy - ay) + cc * (ay - by)) / det,
-    oy = (aa * (cx - bx) + bb * (ax - cx) + cc * (bx - ax)) / det;
-  const a = Math.atan2(ay - oy, ax - ox),
-    b = Math.atan2(by - oy, bx - ox),
-    c = Math.atan2(cy - oy, cx - ox);
-  const positive = (v: number) => (v + Math.PI * 4) % (Math.PI * 2);
-  const sweep = positive(b - a) < positive(c - a);
-  const span = sweep ? positive(c - a) : positive(a - c);
-  const radius = Math.hypot(ax - ox, ay - oy);
-  return `M ${ax} ${ay} A ${radius} ${radius} 0 ${span > Math.PI ? 1 : 0} ${sweep ? 1 : 0} ${cx} ${cy}`;
+  return symbolArc(n).path;
 }
 type Props = {
   library: SExpr;
+  tagColor?: string;
   part?: Part;
   showPinNames?: boolean;
   showPinNumbers?: boolean;
   unit?: number;
   orientation?: { rotation: number; mirror?: 'x' | 'y' };
 };
+
+export function PinStroke({ shape, length }: { shape: string; length: number }) {
+  const inverted = pinInverted(shape);
+  return (
+    <>
+      <line data-vector-ink x2={pinStrokeLength(shape, length)} />
+      {inverted && <circle data-vector-ink cx={length - 0.6} r={0.6} />}
+      {['clock', 'inverted_clock', 'clock_low', 'edge_clock_high'].includes(shape) && (
+        <path d={`M ${length} -0.7 l 0.9 0.7 l -0.9 0.7`} />
+      )}
+      {['input_low', 'clock_low'].includes(shape) && (
+        <path d={`M ${length - 1.2} 0 v -0.8 l 1.2 0.8`} />
+      )}
+      {shape === 'output_low' && <path d={`M ${length - 1.2} 0 l 1.2 -0.8 v 0.8`} />}
+      {shape === 'non_logic' && <path d={`M ${length - 0.6} -0.6 l 1.2 1.2 m 0 -1.2 l -1.2 1.2`} />}
+    </>
+  );
+}
 
 export default function SymbolGraphic({ selected, ...props }: Props & { selected?: boolean }) {
   const { library, part, unit, orientation, showPinNames, showPinNumbers } = props;
@@ -59,7 +62,7 @@ export default function SymbolGraphic({ selected, ...props }: Props & { selected
   return selected === undefined ? (
     graphic
   ) : (
-    <SchematicSelectionPaint selected={selected}>{graphic}</SchematicSelectionPaint>
+    <SchematicSelectionPaint selected={selected} tagColor={props.tagColor}>{graphic}</SchematicSelectionPaint>
   );
 }
 
@@ -88,17 +91,8 @@ function symbolGraphic({
     orientation
       ? `translate(${x} ${y}) rotate(${orientation.rotation}) scale(${orientation.mirror === 'y' ? -1 : 1} ${orientation.mirror === 'x' ? -1 : 1}) translate(${-x} ${-y})`
       : undefined;
-  const graphics = unitGraphics(library, unit).flatMap((s) =>
-    s.filter((n): n is SExpr => Array.isArray(n)),
-  );
-  const sourceCircle = voltageSource && graphics.find((n) => n[0] === 'circle');
-  // KiCad's common-unit foreground may precede the filled body in the source file.
-  // Draw background bodies first so source waveforms and polarity stay visible.
-  const orderedGraphics = [...graphics].sort(
-    (a, b) =>
-      Number(val(child(child(b, 'fill') || [], 'type')) === 'background') -
-      Number(val(child(child(a, 'fill') || [], 'type')) === 'background'),
-  );
+  const artwork = symbolArtwork(library, unit);
+  const sourceCircle = voltageSource && artwork.sourceCircle;
   return (
     <g
       className="symbol-graphic"
@@ -107,108 +101,90 @@ function symbolGraphic({
       color={`var(${symbolRoles[role].color})`}
       fill="none"
       stroke="currentColor"
-      strokeWidth="0.26"
+      strokeWidth={schematicSymbolStrokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      {orderedGraphics.map((n, i) => {
-        const strokeDasharray = schematicStrokeDasharray(
-          val(child(child(n, 'stroke') || [], 'type')),
-        );
-        const fill =
-          val(child(child(n, 'fill') || [], 'type')) === 'background'
-            ? 'var(--canvas)'
-            : val(child(child(n, 'fill') || [], 'type')) === 'outline'
-              ? 'currentColor'
-              : 'none';
-        if (n[0] === 'polyline')
+      {artwork.parts.map(({ node: n, shape: graphic, strokeDasharray, fill, accelerated }, i) => {
+        if (graphic?.kind === 'polyline')
           return (
             <polyline
               key={i}
+              data-vector-ink
               fill={fill}
               strokeDasharray={strokeDasharray}
-              points={children(child(n, 'pts') || [], 'xy')
-                .map((p) => `${num(p)},${-num(p, 2)}`)
-                .join(' ')}
+              points={graphic.points.map(({ x, y }) => `${x},${y}`).join(' ')}
             />
           );
-        if (n[0] === 'rectangle') {
-          const a = child(n, 'start'),
-            b = child(n, 'end');
+        if (graphic?.kind === 'rectangle') {
+          const { a, b } = graphic;
           return (
             <rect
               key={i}
-              x={Math.min(num(a), num(b))}
-              y={Math.min(-num(a, 2), -num(b, 2))}
-              width={Math.abs(num(a) - num(b))}
-              height={Math.abs(num(a, 2) - num(b, 2))}
+              data-vector-ink
+              x={Math.min(a.x, b.x)}
+              y={Math.min(a.y, b.y)}
+              width={Math.abs(a.x - b.x)}
+              height={Math.abs(a.y - b.y)}
               fill={fill}
               strokeDasharray={strokeDasharray}
             />
           );
         }
-        if (n[0] === 'circle')
+        if (graphic?.kind === 'circle')
           return (
             <circle
               key={i}
-              cx={num(child(n, 'center'))}
-              cy={-num(child(n, 'center'), 2)}
-              r={num(child(n, 'radius'))}
+              data-vector-ink={accelerated || undefined}
+              cx={graphic.center.x}
+              cy={graphic.center.y}
+              r={graphic.radius}
               fill={fill}
               strokeDasharray={strokeDasharray}
             />
           );
-        if (n[0] === 'arc')
-          return <path key={i} d={arcPath(n)} strokeDasharray={strokeDasharray} />;
-        if (n[0] === 'pin') {
-          const hidden = (node: SExpr | undefined) =>
-            !!node && (node.includes('hide') || val(child(node, 'hide')) === 'yes');
-          if (hidden(n)) return null;
-          const at = child(n, 'at'),
-            angle = (num(at, 3) * Math.PI) / 180,
-            length = num(child(n, 'length'));
-          const x = num(at),
-            y = -num(at, 2),
-            shape = String(n[2]);
-          const inverted = ['inverted', 'inverted_clock'].includes(shape);
-          const labelAngle = num(at, 3);
+        if (graphic?.kind === 'arc')
+          return (
+            <path
+              key={i}
+              data-vector-ink={accelerated || undefined}
+              d={graphic.path}
+              strokeDasharray={strokeDasharray}
+            />
+          );
+        if (graphic?.kind === 'pin') {
+          const { x, y, labelAngle, length, shape } = graphic;
+          const angle = (labelAngle * Math.PI) / 180;
           const name = val(child(n, 'name')),
             number = val(child(n, 'number'));
           const labelSize = (field: 'name' | 'number') => {
             const effects = child(child(n, field) ?? [], 'effects');
             return child(child(effects ?? [], 'font') ?? [], 'size');
           };
-          const nameFont = labelSize('name'),
-            numberFont = labelSize('number');
+          const nameFont = labelSize('name');
           const nameSize = nameFont ? num(nameFont) : 1;
+          const numberX = x + (length * Math.cos(angle)) / 2;
+          const numberY = y - (length * Math.sin(angle)) / 2;
+          const vertical = (labelAngle + (orientation?.rotation ?? 0)) % 180 !== 0;
+          const numberFont = role === 'marker' && labelSize('number');
           return (
             <g key={i}>
               <g transform={`translate(${x} ${y}) rotate(${-labelAngle})`}>
-                <line x2={Math.max(0, length - (inverted ? 1.2 : 0))} />
-                {inverted && <circle cx={length - 0.6} r={0.6} />}
-                {['clock', 'inverted_clock', 'clock_low', 'edge_clock_high'].includes(shape) && (
-                  <path d={`M ${length} -0.7 l 0.9 0.7 l -0.9 0.7`} />
-                )}
-                {['input_low', 'clock_low'].includes(shape) && (
-                  <path d={`M ${length - 1.2} 0 v -0.8 l 1.2 0.8`} />
-                )}
-                {shape === 'output_low' && <path d={`M ${length - 1.2} 0 l 1.2 -0.8 v 0.8`} />}
-                {shape === 'non_logic' && (
-                  <path d={`M ${length - 0.6} -0.6 l 1.2 1.2 m 0 -1.2 l -1.2 1.2`} />
-                )}
+                <PinStroke length={length} shape={shape} />
               </g>
               {showPinNumbers &&
-                !hidden(child(library, 'pin_numbers')) &&
                 number &&
-                (!numberFont || num(numberFont) > 0) && (
+                (role !== 'marker' ||
+                  (!hiddenGraphic(child(library, 'pin_numbers')) &&
+                    (!numberFont || num(numberFont) > 0))) && (
                   <text
-                    x={x + (length * Math.cos(angle)) / 2}
-                    y={y - (length * Math.sin(angle)) / 2 - 0.5}
-                    transform={upright(
-                      x + (length * Math.cos(angle)) / 2,
-                      y - (length * Math.sin(angle)) / 2 - 0.5,
-                    )}
-                    textAnchor="middle"
+                    x={numberX}
+                    y={numberY}
+                    transform={upright(numberX, numberY)}
+                    dx={vertical ? -0.5 : 0}
+                    dy={vertical ? 0 : -0.5}
+                    textAnchor={vertical ? 'end' : 'middle'}
+                    dominantBaseline={vertical ? 'central' : undefined}
                     fill="var(--schematic-pin-number)"
                     stroke="none"
                     fontSize="0.9"
@@ -217,7 +193,7 @@ function symbolGraphic({
                   </text>
                 )}
               {showPinNames &&
-                !hidden(child(library, 'pin_names')) &&
+                !hiddenGraphic(child(library, 'pin_names')) &&
                 name &&
                 name !== '~' &&
                 nameSize > 0 && (

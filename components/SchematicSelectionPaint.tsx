@@ -17,12 +17,14 @@ const colors = [
 const sources = Object.fromEntries(
   colors.map((color) => [`--selection-source-${color}`, `var(--${color})`]),
 ) as CSSProperties;
+export const schematicSelectionTone = (color: string) =>
+  `color-mix(in srgb, ${color}, var(--schematic-selection-tone) 75%)`;
 const paint = Object.fromEntries(
   colors.map((color) => [
     `--${color}`,
     color === 'symbol' || color === 'symbol-physical'
       ? 'var(--schematic-selection-ink)'
-      : `color-mix(in srgb, var(--selection-source-${color}), var(--schematic-selection-tone) 75%)`,
+      : schematicSelectionTone(`var(--selection-source-${color})`),
   ]),
 ) as CSSProperties;
 
@@ -49,10 +51,12 @@ function visualCopy(children: ReactNode): ReactNode {
 export default function SchematicSelectionPaint({
   selected,
   color,
+  tagColor,
   children,
 }: {
   selected: boolean;
   color?: string;
+  tagColor?: string;
   children: ReactNode;
 }) {
   const rgb = color?.match(/[\d.]+/g)?.map(Number);
@@ -60,6 +64,25 @@ export default function SchematicSelectionPaint({
   return (
     <g style={{ ...sources, ...(color ? { '--schematic-custom-color': color } : {}) }}>
       {children}
+      {tagColor && !selected && (
+        <g
+          data-export-exclude
+          pointerEvents="none"
+          aria-hidden="true"
+          style={
+            {
+              '--symbol': tagColor,
+              '--symbol-physical': tagColor,
+              '--symbol-virtual': tagColor,
+              '--wire': tagColor,
+              '--schematic-net-label': tagColor,
+              '--schematic-global-label': tagColor,
+            } as CSSProperties
+          }
+        >
+          {visualCopy(children)}
+        </g>
+      )}
       {selected && (
         <g
           data-selection-only
@@ -71,7 +94,7 @@ export default function SchematicSelectionPaint({
               ? {
                   '--schematic-custom-color': neutral
                     ? 'var(--schematic-selection-ink)'
-                    : `color-mix(in srgb, ${color}, var(--schematic-selection-tone) 75%)`,
+                    : schematicSelectionTone(color),
                 }
               : {}),
           }}

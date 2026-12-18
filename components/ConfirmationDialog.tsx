@@ -1,85 +1,90 @@
-import { FileText, LoaderCircle, RotateCcw, Save } from 'lucide-react';
-import Dialog from './Dialog';
+import { FileText, RotateCcw, Save } from 'lucide-react';
+import type { CloseChoice } from '@/lib/workspace-close';
+import Dialog, { DialogSummary } from './Dialog';
+import FooterAction from './FooterAction';
 
-export type ConfirmationKind = 'close' | 'close-project' | 'discard-source' | 'discard-file';
+export type ConfirmationKind =
+  | 'close'
+  | 'close-project'
+  | 'discard-source'
+  | 'discard-file'
+  | 'revert-project';
 
 const draftActions = {
-  'discard-source': { title: 'Discard Source changes?', label: 'Discard', Icon: RotateCcw },
-  'discard-file': { title: 'Discard file changes?', label: 'Discard', Icon: RotateCcw },
+  'discard-source': {
+    title: 'Discard Source changes?',
+    label: 'Discard',
+    Icon: RotateCcw,
+    summary: 'Discard edits in all Source files.',
+  },
+  'discard-file': {
+    title: 'Discard file changes?',
+    label: 'Discard',
+    Icon: RotateCcw,
+    summary: 'Discard unsaved edits to this file.',
+  },
+  'revert-project': {
+    title: 'Revert project changes?',
+    label: 'Revert',
+    Icon: RotateCcw,
+    summary: 'Restore last save and discard drafts.',
+  },
 } as const;
 
 export default function ConfirmationDialog({
   kind,
   documentTitle,
-  busy,
+  pendingAction,
   error,
   onCancel,
   onConfirm,
 }: {
   kind: ConfirmationKind;
   documentTitle?: string;
-  busy: boolean;
+  pendingAction: CloseChoice | null;
   error: string;
   onCancel: () => void;
   onConfirm: (saveFirst?: boolean) => Promise<void>;
 }) {
   const action = kind === 'close' || kind === 'close-project' ? null : draftActions[kind];
   const Icon = action?.Icon ?? Save;
+  const busy = pendingAction !== null;
+  const footerActions = (
+    <>
+      <FooterAction
+        label={action ? 'Cancel' : 'Discard'}
+        variant="secondary"
+        data-autofocus={action ? true : undefined}
+        busy={!action && pendingAction === 'discard'}
+        busyLabel="Closing…"
+        disabled={busy}
+        onClick={action ? onCancel : () => void onConfirm(false)}
+      />
+      <FooterAction
+        label={action?.label ?? 'Save'}
+        busy={pendingAction === (action ? 'discard' : 'save')}
+        busyLabel={kind === 'revert-project' ? 'Reverting…' : action ? 'Discarding…' : 'Saving…'}
+        disabled={busy}
+        onClick={() => void onConfirm(action ? undefined : true)}
+      />
+    </>
+  );
   return (
     <Dialog
       compact
-      title={action?.title ?? 'Save changes?'}
+      title={action?.title ?? 'Save changes'}
       icon={<Icon size={20} />}
       busy={busy}
       onClose={onCancel}
-      footer={
-        <>
-          <button
-            className="dialog-button secondary"
-            data-autofocus
-            disabled={busy}
-            onClick={onCancel}
-          >
-            Cancel
-          </button>
-          {action ? (
-            <button
-              className="dialog-button primary"
-              disabled={busy}
-              onClick={() => void onConfirm()}
-            >
-              {busy ? <LoaderCircle className="spin" size={15} /> : <Icon size={15} />}
-              {action.label}
-            </button>
-          ) : (
-            <div className="dialog-footer-actions">
-              <button
-                className="dialog-button quiet"
-                disabled={busy}
-                onClick={() => void onConfirm()}
-              >
-                Discard
-              </button>
-              <button
-                className="dialog-button primary"
-                disabled={busy}
-                onClick={() => void onConfirm(true)}
-              >
-                {busy ? <LoaderCircle className="spin" size={15} /> : <Save size={15} />}
-                Save
-              </button>
-            </div>
-          )}
-        </>
-      }
+      footer={footerActions}
     >
       <div className="dialog-document">
-        <FileText size={20} />
+        <FileText size={20} aria-hidden="true" />
         <span>
           <strong>{documentTitle}</strong>
         </span>
       </div>
-      {kind === 'discard-source' && <p>This discards pending edits in all native Source files.</p>}
+      <DialogSummary>{action?.summary ?? 'Save or discard before closing.'}</DialogSummary>
       {error && (
         <p className="dialog-error" role="alert">
           {error}

@@ -48,7 +48,7 @@ export function createAgentNativeSessions() {
       }
       return remove(owner).session;
     },
-    remember(owner, scope, session, startedGeneration) {
+    remember(owner, scope, session, startedGeneration, provider) {
       if (generation !== startedGeneration) {
         dispose(session);
         return;
@@ -58,10 +58,13 @@ export function createAgentNativeSessions() {
       const continuation = randomBytes(32).toString('hex');
       const timer = setTimeout(() => discard(owner), idleSessionMs);
       timer.unref();
-      entries.set(owner, { scope, continuation, timer, session });
+      entries.set(owner, { scope, continuation, timer, session, provider });
       return continuation;
     },
     discard,
+    discardProvider(provider) {
+      for (const [owner, entry] of entries) if (entry.provider === provider) discard(owner);
+    },
     dispose,
     drain: () => Promise.all(pendingCloses),
     release(owner, continuation) {

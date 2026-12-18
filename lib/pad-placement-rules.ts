@@ -12,7 +12,7 @@ import {
   placementPadTargets,
   type PlacementPadTarget,
 } from './placement-rule-targets';
-import type { Project } from './project';
+import { projectSchematicSymbols, type Project } from './project';
 
 export const MAX_PAD_PLACEMENT_RULES = 1000;
 export const DEFAULT_PAD_RULE_PAGE_SIZE = 50;
@@ -188,7 +188,7 @@ export function padPlacementRuleState(
   const board = project.pcb;
   if (!board?.footprints.some(({ pads }) => pads.some(({ id }) => id === padId)))
     throw new Error('Choose a pad on the current PCB.');
-  const parts = schematicParts(project.schematic);
+  const parts = schematicParts(projectSchematicSymbols(project));
   const targets: PadPlacementTarget[] = [];
   for (const footprint of board.footprints) {
     const part = partForFootprint(footprint, parts);

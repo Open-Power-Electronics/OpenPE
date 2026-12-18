@@ -1,5 +1,5 @@
 import catalog from '../resources/example-catalog/ic-datasheets.json';
-import type { Project } from './project';
+import { projectSchematicPages, type Project } from './project';
 import { partFootprint } from './library';
 import { child, val } from './sexpr';
 
@@ -69,36 +69,32 @@ export function datasheetRecord(id: string): ICDatasheetRecord | null {
 export function projectDatasheetContext(project: Project | null): ProjectDatasheetContext {
   const identity = (part: NonNullable<Project['schematic']['parts']>[number]) =>
     (part.raw && val(child(part.raw, 'lib_id'))) || part.libId;
+  const parts = project
+    ? projectSchematicPages(project).flatMap(({ circuit }) =>
+        circuit.parts.map((part) => ({ part, schematicId: circuit.id })),
+      )
+    : [];
+  const matches = (part: Project['schematic']['parts'][number], record: ICDatasheetRecord) =>
+    identity(part) === record.ic.symbol_library_id &&
+    part.value === record.ic.schematic_value &&
+    partFootprint(part) === record.ic.footprint;
   const candidates = records.filter((item) =>
-    project?.schematic.parts.some((part) => identity(part) === item.ic.symbol_library_id),
+    parts.some(({ part }) => identity(part) === item.ic.symbol_library_id),
   );
-  const matching = candidates.filter((item) =>
-    project?.schematic.parts.some(
-      (part) =>
-        identity(part) === item.ic.symbol_library_id &&
-        part.value === item.ic.schematic_value &&
-        partFootprint(part) === item.ic.footprint,
-    ),
-  );
+  const matching = candidates.filter((item) => parts.some(({ part }) => matches(part, item)));
   // A singular record cannot represent multiple different controllers. Native
   // identity, rather than private example provenance, selects reviewed evidence.
   const record =
     matching.length === 1 ? matching[0] : candidates.length === 1 ? candidates[0] : null;
-  const bindings =
-    record && project
-      ? project.schematic.parts
-          .filter(
-            (part) =>
-              part.value === record.ic.schematic_value &&
-              identity(part) === record.ic.symbol_library_id &&
-              partFootprint(part) === record.ic.footprint,
-          )
-          .map((part) => ({
-            schematicId: project.schematic.id,
-            partId: part.id,
-            reference: part.ref,
-          }))
-      : [];
+  const bindings = record
+    ? parts
+        .filter(({ part }) => matches(part, record))
+        .map(({ part, schematicId }) => ({
+          schematicId,
+          partId: part.id,
+          reference: part.ref,
+        }))
+    : [];
   return {
     version: 1,
     projectId: project?.id ?? null,

@@ -5427,6 +5427,21 @@ var require_clipper = __commonJS({
   }
 });
 
+// lib/immutable-project-ownership.mjs
+var ownedNodes = /* @__PURE__ */ new WeakSet();
+function isOwnedProjectNode(value) {
+  return ownedNodes.has(value);
+}
+
+// lib/project-size-limits.ts
+var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
+var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
+
+// lib/immutable-project.ts
+function isOwnedPCB(board) {
+  return isOwnedProjectNode(board);
+}
+
 // lib/sexpr.ts
 function decodeKiCadString(value) {
   const decoded = JSON.parse(
@@ -5436,444 +5451,23 @@ function decodeKiCadString(value) {
   return decoded;
 }
 var atom = (v) => typeof v === "string" ? v.startsWith('"') ? decodeKiCadString(v) : v : "";
-var children = (n, name) => n.filter((x) => Array.isArray(x) && x[0] === name);
-var child = (n, name) => n.find((value) => Array.isArray(value) && value[0] === name);
+function children(n, name) {
+  if (!Array.isArray(n)) throw new TypeError("Expected an S-expression list.");
+  const result = [];
+  for (let i = 0; i < n.length; i++) {
+    const node = n[i];
+    if (Array.isArray(node) && node[0] === name) result.push(node);
+  }
+  return result;
+}
+function child(n, name) {
+  if (!Array.isArray(n)) throw new TypeError("Expected an S-expression list.");
+  for (let i = 0; i < n.length; i++) {
+    const node = n[i];
+    if (Array.isArray(node) && node[0] === name) return node;
+  }
+}
 var val = (n, i = 1) => n ? atom(n[i]) : "";
-
-// lib/library.ts
-import { createProject, validateProject } from "./project-format.mjs";
-
-// resources/example-catalog/footprints/manifest.json
-var models = {
-  "Package_TO_SOT_THT.3dshapes/TO-220-5_P3.4x3.7mm_StaggerOdd_Lead3.8mm_Vertical.step": {
-    file: "models/Package_TO_SOT_THT.3dshapes/TO-220-5_P3.4x3.7mm_StaggerOdd_Lead3.8mm_Vertical.step",
-    sha256: "d7962bdb0828f2d617258183df50c90920ef8e316727b628ecb8671809b4efcf",
-    source: "resources/kicad/10.0.0/models/Package_TO_SOT_THT.3dshapes/TO-220-5_P3.4x3.7mm_StaggerOdd_Lead3.8mm_Vertical.step"
-  },
-  "Capacitor_THT.3dshapes/CP_Axial_L10.0mm_D6.0mm_P15.00mm_Horizontal.step": {
-    file: "models/Capacitor_THT.3dshapes/CP_Axial_L10.0mm_D6.0mm_P15.00mm_Horizontal.step",
-    sha256: "2c2f8975df3c6c7cfdbc653acff956bc3954a56f785ea05f89533bb3fcd6a36a",
-    source: "resources/kicad/10.0.0/models/Capacitor_THT.3dshapes/CP_Axial_L10.0mm_D6.0mm_P15.00mm_Horizontal.step"
-  },
-  "Inductor_SMD.3dshapes/L_TDK_SLF7032.step": {
-    file: "models/Inductor_SMD.3dshapes/L_TDK_SLF7032.step",
-    sha256: "c9c6d4a34da2de0d8cf780a780d516b6bec786c1f4894e0c0d2297d443d2e572",
-    source: "resources/kicad/10.0.0/models/Inductor_SMD.3dshapes/L_TDK_SLF7032.step"
-  },
-  "Diode_SMD.3dshapes/D_SMA.step": {
-    file: "models/Diode_SMD.3dshapes/D_SMA.step",
-    sha256: "1cfddd4e3b1bf22b8fc6ee3258c2aade882ed7b85b528e23b9db42437775a1db",
-    source: "resources/kicad/10.0.0/models/Diode_SMD.3dshapes/D_SMA.step"
-  },
-  "TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_MPT-0,5-2-2.54_1x02_P2.54mm_Horizontal.step": {
-    file: "models/TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_MPT-0,5-2-2.54_1x02_P2.54mm_Horizontal.step",
-    sha256: "bc6f1df54b8e66322d910d8e0448219571e6058d5daad09cebdd85c9028764f3",
-    source: "resources/kicad/10.0.0/models/TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_MPT-0,5-2-2.54_1x02_P2.54mm_Horizontal.step"
-  },
-  "Resistor_SMD.3dshapes/R_0805_2012Metric.step": {
-    file: "models/Resistor_SMD.3dshapes/R_0805_2012Metric.step",
-    sha256: "ded342cdb394fb45395227beaaa75cc390613cf2581b29cd6d22c12abd6103b2",
-    source: "resources/kicad/10.0.0/models/Resistor_SMD.3dshapes/R_0805_2012Metric.step"
-  },
-  "Capacitor_SMD.3dshapes/C_0603_1608Metric.step": {
-    file: "models/Capacitor_SMD.3dshapes/C_0603_1608Metric.step",
-    sha256: "4857b3dc717675bf1fb22edda622ac3b3ae03cf44d81eefaf3fa3ba3a86d84c1",
-    source: "resources/kicad/10.0.0/models/Capacitor_SMD.3dshapes/C_0603_1608Metric.step"
-  },
-  "Connector_PinHeader_2.00mm.3dshapes/PinHeader_1x02_P2.00mm_Vertical.step": {
-    file: "models/Connector_PinHeader_2.00mm.3dshapes/PinHeader_1x02_P2.00mm_Vertical.step",
-    sha256: "3b27d7fabcf90b9ef99b70d6c3f233b6f8c633479a0f25e95bf17952e52d3af2",
-    source: "resources/kicad/10.0.0/models/Connector_PinHeader_2.00mm.3dshapes/PinHeader_1x02_P2.00mm_Vertical.step"
-  },
-  "Resistor_SMD.3dshapes/R_0603_1608Metric.step": {
-    file: "models/Resistor_SMD.3dshapes/R_0603_1608Metric.step",
-    sha256: "1875571c326d0d9e96f36b4efeb8094068ef7619f0a449c781caf0b49c2e5861",
-    source: "resources/kicad/10.0.0/models/Resistor_SMD.3dshapes/R_0603_1608Metric.step"
-  },
-  "Inductor_SMD_Wurth.3dshapes/L_Wurth_WE-LQSH-2010.step": {
-    file: "models/Inductor_SMD_Wurth.3dshapes/L_Wurth_WE-LQSH-2010.step",
-    sha256: "727167f1f1bddea079427797a5d11420c219b42504e35cf1a6c22266b58bd8da",
-    source: "resources/kicad/10.0.0/models/Inductor_SMD_Wurth.3dshapes/L_Wurth_WE-LQSH-2010.step"
-  },
-  "Package_BGA.3dshapes/Texas_DSBGA-6_0.855x1.255mm_Layout2x3_P0.4mm_LevelC.step": {
-    file: "models/Package_BGA.3dshapes/Texas_DSBGA-6_0.855x1.255mm_Layout2x3_P0.4mm_LevelC.step",
-    sha256: "d2b3e675096229411aa795010e559247a76289c5d811b2f32acf16a40bc22fd3",
-    source: "res/kicad/3dmodels/Package_BGA.3dshapes/Texas_DSBGA-6_0.855x1.255mm_Layout2x3_P0.4mm_LevelC.step"
-  },
-  "TestPoint.3dshapes/TestPoint_Keystone_5005-5009_Compact.step": {
-    file: "models/TestPoint.3dshapes/TestPoint_Keystone_5005-5009_Compact.step",
-    sha256: "4271a16fe1344e01c4732867408ef1e704e23c786e7a4e35e51c5d96d35b412a",
-    source: "resources/kicad/10.0.0/models/TestPoint.3dshapes/TestPoint_Keystone_5005-5009_Compact.step"
-  },
-  "Diode_SMD.3dshapes/D_SOD-128.step": {
-    file: "models/Diode_SMD.3dshapes/D_SOD-128.step",
-    sha256: "c98f6c45e31c085ad7293f96c19813d749b20d47245b9c5c01f816003df24d8c",
-    source: "resources/kicad/10.0.0/models/Diode_SMD.3dshapes/D_SOD-128.step"
-  },
-  "Connector_JST.3dshapes/JST_PH_S2B-PH-K_1x02_P2.00mm_Horizontal.step": {
-    file: "models/Connector_JST.3dshapes/JST_PH_S2B-PH-K_1x02_P2.00mm_Horizontal.step",
-    sha256: "5343f72b9fe095ba999c44c2d42c2045032162dd11066bd4d36865caf3d1fba2",
-    source: "resources/kicad/10.0.0/models/Connector_JST.3dshapes/JST_PH_S2B-PH-K_1x02_P2.00mm_Horizontal.step"
-  },
-  "Capacitor_SMD.3dshapes/C_1210_3225Metric.step": {
-    file: "models/Capacitor_SMD.3dshapes/C_1210_3225Metric.step",
-    sha256: "f8510481c5044113cf49b0fa6dd54ddab9224508bd6808e1afab8ef0cefdefc9",
-    source: "resources/kicad/10.0.0/models/Capacitor_SMD.3dshapes/C_1210_3225Metric.step"
-  },
-  "Inductor_SMD.3dshapes/L_APV_ANR4030.step": {
-    file: "models/Inductor_SMD.3dshapes/L_APV_ANR4030.step",
-    sha256: "0e5e183db85a4e99a0853c0f031373bb5d3c0a83012f78472ba99f806909284d",
-    source: "resources/kicad/10.0.0/models/Inductor_SMD.3dshapes/L_APV_ANR4030.step"
-  },
-  "Package_SO.3dshapes/MSOP-8-1EP_3x3mm_P0.65mm_EP1.68x1.88mm.step": {
-    file: "models/Package_SO.3dshapes/MSOP-8-1EP_3x3mm_P0.65mm_EP1.68x1.88mm.step",
-    sha256: "531731bc0888d66839315fa63738483c8811f5f3440acbc52a2d99c928e44e39",
-    source: "resources/kicad/10.0.0/models/Package_SO.3dshapes/MSOP-8-1EP_3x3mm_P0.65mm_EP1.68x1.88mm.step"
-  },
-  "Capacitor_SMD.3dshapes/C_1206_3216Metric.step": {
-    file: "models/Capacitor_SMD.3dshapes/C_1206_3216Metric.step",
-    sha256: "11e948c72c90e2b6322436b72745f40ff4e8ba0da64fb2a0df943dfa61e89c1a",
-    source: "resources/kicad/10.0.0/models/Capacitor_SMD.3dshapes/C_1206_3216Metric.step"
-  },
-  "Capacitor_SMD.3dshapes/C_0805_2012Metric.step": {
-    file: "models/Capacitor_SMD.3dshapes/C_0805_2012Metric.step",
-    sha256: "9a669c1a2f1ea25b88b401acef6efeaa80a067bd7da9db6993de719a7fbe155c",
-    source: "resources/kicad/10.0.0/models/Capacitor_SMD.3dshapes/C_0805_2012Metric.step"
-  },
-  "Package_SON.3dshapes/WSON-8-1EP_4x4mm_P0.8mm_EP2.2x3mm.step": {
-    file: "models/Package_SON.3dshapes/WSON-8-1EP_4x4mm_P0.8mm_EP2.2x3mm.step",
-    sha256: "20f040223924bd36bf4057316dc5d2b334c3714f463b4551dedf7e2762f08486",
-    source: "res/kicad/3dmodels/Package_SON.3dshapes/WSON-8-1EP_4x4mm_P0.8mm_EP2.2x3mm.step"
-  },
-  "Connector_Molex.3dshapes/Molex_KK-254_AE-6410-02A_1x02_P2.54mm_Vertical.step": {
-    file: "models/Connector_Molex.3dshapes/Molex_KK-254_AE-6410-02A_1x02_P2.54mm_Vertical.step",
-    sha256: "cea03dce954c0480e2bbca87d6f070e71352f98e4e9f7447639ddc41bdcfddb4",
-    source: "resources/kicad/10.0.0/models/Connector_Molex.3dshapes/Molex_KK-254_AE-6410-02A_1x02_P2.54mm_Vertical.step"
-  },
-  "Diode_SMD.3dshapes/D_SOD-123.step": {
-    file: "models/Diode_SMD.3dshapes/D_SOD-123.step",
-    sha256: "b3dc4065573abc72e3d5b4cca0e908f72a24205a41b6284b1f75ccacbe99adf8",
-    source: "resources/kicad/10.0.0/models/Diode_SMD.3dshapes/D_SOD-123.step"
-  },
-  "Inductor_SMD_Wurth.3dshapes/L_Wurth_WE-DD-7345straight.step": {
-    file: "models/Inductor_SMD_Wurth.3dshapes/L_Wurth_WE-DD-7345straight.step",
-    sha256: "510ce36606d5bb5bbc43f9cbaeb132fe25b394afab7aa94694ee7bb567c1b9ee",
-    source: "res/kicad/3dmodels/Inductor_SMD_Wurth.3dshapes/L_Wurth_WE-DD-7345straight.step"
-  },
-  "Capacitor_THT.3dshapes/CP_Radial_D5.0mm_P2.50mm.step": {
-    file: "models/Capacitor_THT.3dshapes/CP_Radial_D5.0mm_P2.50mm.step",
-    sha256: "79deea96d81cb1e938ee80b9d546043f1678e6c4ce86a997adb27a3ea46f5108",
-    source: "resources/kicad/10.0.0/models/Capacitor_THT.3dshapes/CP_Radial_D5.0mm_P2.50mm.step"
-  },
-  "TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_PT-1,5-2-3.5-H_1x02_P3.50mm_Horizontal.step": {
-    file: "models/TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_PT-1,5-2-3.5-H_1x02_P3.50mm_Horizontal.step",
-    sha256: "455fc6cf9c1fcfb357c0c6faa758c057aef0b587b104b50ce01692af8b5ea432",
-    source: "resources/kicad/10.0.0/models/TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_PT-1,5-2-3.5-H_1x02_P3.50mm_Horizontal.step"
-  },
-  "Diode_THT.3dshapes/D_DO-35_SOD27_P7.62mm_Horizontal.step": {
-    file: "models/Diode_THT.3dshapes/D_DO-35_SOD27_P7.62mm_Horizontal.step",
-    sha256: "9704292191fcb13b3dfc88c1e572df18313ac20023bb230486c878d8dddfdb54",
-    source: "resources/kicad/10.0.0/models/Diode_THT.3dshapes/D_DO-35_SOD27_P7.62mm_Horizontal.step"
-  },
-  "Package_SO.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step": {
-    file: "models/Package_SO.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step",
-    sha256: "07f46cff378d30e6c27dfd5a03092c795323f86d91c71fc7e743f4f418dc553a",
-    source: "resources/kicad/10.0.0/models/Package_SO.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step"
-  },
-  "Inductor_SMD.3dshapes/L_TDK_SLF7055.step": {
-    file: "models/Inductor_SMD.3dshapes/L_TDK_SLF7055.step",
-    sha256: "ccee5a6790bf1a8aeb6a085997f3eaba962fcf9fa0e7187227beb16393c3ddd7",
-    source: "resources/kicad/10.0.0/models/Inductor_SMD.3dshapes/L_TDK_SLF7055.step"
-  },
-  "Connector_Wuerth.3dshapes/Wuerth_WR-PHD_613004216921_Large_2x02_P2.54mm_Vertical.step": {
-    file: "models/Connector_Wuerth.3dshapes/Wuerth_WR-PHD_613004216921_Large_2x02_P2.54mm_Vertical.step",
-    sha256: "9507a8c762aa1148102e8f1c02a4d40a8f016bd19d9a9acea45790f661fbe485",
-    source: "resources/kicad/10.0.0/models/Connector_Wuerth.3dshapes/Wuerth_WR-PHD_613004216921_Large_2x02_P2.54mm_Vertical.step"
-  },
-  "Package_SON.3dshapes/WSON-8-1EP_2x2mm_P0.5mm_EP0.9x1.6mm.step": {
-    file: "models/Package_SON.3dshapes/WSON-8-1EP_2x2mm_P0.5mm_EP0.9x1.6mm.step",
-    sha256: "7672cac8d88d8679800ef3bf90954e7996ea74e8ddb1f157f2d82bca6b2015e4",
-    source: "resources/kicad/10.0.0/models/Package_SON.3dshapes/WSON-8-1EP_2x2mm_P0.5mm_EP0.9x1.6mm.step"
-  },
-  "TerminalBlock_Wuerth.3dshapes/Wuerth_REDCUBE-THR_WP-THRSH_74651174_THR.step": {
-    file: "models/TerminalBlock_Wuerth.3dshapes/Wuerth_REDCUBE-THR_WP-THRSH_74651174_THR.step",
-    sha256: "625e6a055699c5d330af09324064c8958ad517d63248b0ecd384938ed2fd7872",
-    source: "resources/kicad/10.0.0/models/TerminalBlock_Wuerth.3dshapes/Wuerth_REDCUBE-THR_WP-THRSH_74651174_THR.step"
-  },
-  "Capacitor_SMD.3dshapes/CP_Elec_6.3x5.3.step": {
-    file: "models/Capacitor_SMD.3dshapes/CP_Elec_6.3x5.3.step",
-    sha256: "6e3fdbf5be09593a255c6ee46342e6b2f9e478f254f14d1aa7b8f05273514249",
-    source: "resources/kicad/10.0.0/models/Capacitor_SMD.3dshapes/CP_Elec_6.3x5.3.step"
-  },
-  "Package_TO_SOT_SMD.3dshapes/SOT-23-6.step": {
-    file: "models/Package_TO_SOT_SMD.3dshapes/SOT-23-6.step",
-    sha256: "c9fe686b4d1b56927a41fa84a9bc1efb61d8a45a123a3db43bcaa05c2891d635",
-    source: "resources/kicad/10.0.0/models/Package_TO_SOT_SMD.3dshapes/SOT-23-6.step"
-  },
-  "Inductor_SMD.3dshapes/L_APV_APH0530.step": {
-    file: "models/Inductor_SMD.3dshapes/L_APV_APH0530.step",
-    sha256: "1ca48d8589b9cab9b6d5a66be6cbc4cbac7b2152c314f0685daacb5ba7c1a5d4",
-    source: "resources/kicad/10.0.0/models/Inductor_SMD.3dshapes/L_APV_APH0530.step"
-  },
-  "Connector_PinSocket_2.00mm.3dshapes/PinSocket_1x02_P2.00mm_Vertical.step": {
-    file: "models/Connector_PinSocket_2.00mm.3dshapes/PinSocket_1x02_P2.00mm_Vertical.step",
-    sha256: "42e700aab5c47a795179ded379f53ef3e02a689baee49b888f0aa9b63fd18cfe",
-    source: "resources/kicad/10.0.0/models/Connector_PinSocket_2.00mm.3dshapes/PinSocket_1x02_P2.00mm_Vertical.step"
-  },
-  "Capacitor_SMD.3dshapes/C_0402_1005Metric.step": {
-    file: "models/Capacitor_SMD.3dshapes/C_0402_1005Metric.step",
-    sha256: "03e44c4b2b727b8d4b6b1fd598cbd12dd5e614f1dfeefa96a92a07e3a3b312a2",
-    source: "resources/kicad/10.0.0/models/Capacitor_SMD.3dshapes/C_0402_1005Metric.step"
-  },
-  "Package_BGA.3dshapes/Texas_DSBGA-8_0.9x1.9mm_Layout2x4_P0.5mm.step": {
-    file: "models/Package_BGA.3dshapes/Texas_DSBGA-8_0.9x1.9mm_Layout2x4_P0.5mm.step",
-    sha256: "aa40bad97f30fa02c0dbd6ad0ba6de7c1d8f0a0d6387eaa7921a985d4e084942",
-    source: "resources/kicad/10.0.0/models/Package_BGA.3dshapes/Texas_DSBGA-8_0.9x1.9mm_Layout2x4_P0.5mm.step"
-  },
-  "Resistor_SMD.3dshapes/R_0402_1005Metric.step": {
-    file: "models/Resistor_SMD.3dshapes/R_0402_1005Metric.step",
-    sha256: "91507e5af4251cb4ef38e04889c9b98da29904432bd83786bba13ae9b605eacb",
-    source: "resources/kicad/10.0.0/models/Resistor_SMD.3dshapes/R_0402_1005Metric.step"
-  },
-  "Diode_SMD.3dshapes/D_MicroMELF.step": {
-    file: "models/Diode_SMD.3dshapes/D_MicroMELF.step",
-    sha256: "ad171ddd866e5339c7d01d1412b0a7734c62837ba1d636cb4f67837cad644639",
-    source: "resources/kicad/10.0.0/models/Diode_SMD.3dshapes/D_MicroMELF.step"
-  },
-  "Inductor_SMD_Wurth.3dshapes/L_Wurth_WE-LQSH-2512.step": {
-    file: "models/Inductor_SMD_Wurth.3dshapes/L_Wurth_WE-LQSH-2512.step",
-    sha256: "dfe55e75ffd9ad278e1cf10dd216f383c2c3ae5d02a9d3efbca9db59b772334f",
-    source: "resources/kicad/10.0.0/models/Inductor_SMD_Wurth.3dshapes/L_Wurth_WE-LQSH-2512.step"
-  },
-  "Connector_PinHeader_1.27mm.3dshapes/PinHeader_1x02_P1.27mm_Horizontal.step": {
-    file: "models/Connector_PinHeader_1.27mm.3dshapes/PinHeader_1x02_P1.27mm_Horizontal.step",
-    sha256: "9d9bc3b55eec5292c9489b60d5156cb8f901911fb9f5908fbe5daa037f6fb8f0",
-    source: "resources/kicad/10.0.0/models/Connector_PinHeader_1.27mm.3dshapes/PinHeader_1x02_P1.27mm_Horizontal.step"
-  },
-  "Capacitor_SMD.3dshapes/CP_Elec_6.3x5.2.step": {
-    file: "models/Capacitor_SMD.3dshapes/CP_Elec_6.3x5.2.step",
-    sha256: "34376ae9742cfc95165995767a89de7e3b31b6bff6236d8d70687be1fb77b715",
-    source: "resources/kicad/10.0.0/models/Capacitor_SMD.3dshapes/CP_Elec_6.3x5.2.step"
-  },
-  "TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_PT-1,5-2-5.0-H_1x02_P5.00mm_Horizontal.step": {
-    file: "models/TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_PT-1,5-2-5.0-H_1x02_P5.00mm_Horizontal.step",
-    sha256: "1a69199047fbbef2347a75b0ef66860acc64b57446587f5eda40b4ac81324194",
-    source: "resources/kicad/10.0.0/models/TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_PT-1,5-2-5.0-H_1x02_P5.00mm_Horizontal.step"
-  },
-  "Diode_SMD.3dshapes/D_SMB.step": {
-    file: "models/Diode_SMD.3dshapes/D_SMB.step",
-    sha256: "029466277d91e9f5492556be93e46611049e07115c7913880c547afa96058ed4",
-    source: "resources/kicad/10.0.0/models/Diode_SMD.3dshapes/D_SMB.step"
-  },
-  "Inductor_SMD.3dshapes/L_Changjiang_FXL1050.step": {
-    file: "models/Inductor_SMD.3dshapes/L_Changjiang_FXL1050.step",
-    sha256: "6c19eb0b70ae5d56d3f6f2c65bd844839d6f174e6e33554db1d864008546adbb",
-    source: "resources/kicad/10.0.0/models/Inductor_SMD.3dshapes/L_Changjiang_FXL1050.step"
-  },
-  "Package_TO_SOT_THT.3dshapes/TO-220-7_P2.54x5.08mm_StaggerOdd_Lead3.08mm_Vertical.step": {
-    file: "models/Package_TO_SOT_THT.3dshapes/TO-220-7_P2.54x5.08mm_StaggerOdd_Lead3.08mm_Vertical.step",
-    sha256: "54684bf2e2bf012bdf2b1a376c889f8b0466063409f6275a3aa1cd88d803cd4d",
-    source: "res/kicad/3dmodels/Package_TO_SOT_THT.3dshapes/TO-220-7_P2.54x5.08mm_StaggerOdd_Lead3.08mm_Vertical.step"
-  }
-};
-
-// resources/example-catalog/emc-flyback-assets.json
-var models2 = {
-  "emc-flyback-demo/C_0603_1608Metric.step": {
-    file: "design/EMC_Demo.3dshapes/C_0603_1608Metric.step",
-    sha256: "4857b3dc717675bf1fb22edda622ac3b3ae03cf44d81eefaf3fa3ba3a86d84c1",
-    size: 43450
-  },
-  "emc-flyback-demo/C_0805_2012Metric.step": {
-    file: "design/EMC_Demo.3dshapes/C_0805_2012Metric.step",
-    sha256: "9a669c1a2f1ea25b88b401acef6efeaa80a067bd7da9db6993de719a7fbe155c",
-    size: 43618
-  },
-  "emc-flyback-demo/C_1206_3216Metric.step": {
-    file: "design/EMC_Demo.3dshapes/C_1206_3216Metric.step",
-    sha256: "11e948c72c90e2b6322436b72745f40ff4e8ba0da64fb2a0df943dfa61e89c1a",
-    size: 43450
-  },
-  "emc-flyback-demo/C_1210_3225Metric.step": {
-    file: "design/EMC_Demo.3dshapes/C_1210_3225Metric.step",
-    sha256: "f8510481c5044113cf49b0fa6dd54ddab9224508bd6808e1afab8ef0cefdefc9",
-    size: 43502
-  },
-  "emc-flyback-demo/Case_UChannel_revD.step": {
-    file: "design/EMC_Demo.3dshapes/Case_UChannel_revD.step",
-    sha256: "42e05a26369cfdd5c049b6d7eb04a8ad2258d29bb74c23d841a072c0e7bcf402",
-    size: 589642
-  },
-  "emc-flyback-demo/Cover_PMMA_revD.step": {
-    file: "design/EMC_Demo.3dshapes/Cover_PMMA_revD.step",
-    sha256: "813b23490fb001aac3849f48c0a818828728e24cb6c40ca4d3f6679847cf556a",
-    size: 103472
-  },
-  "emc-flyback-demo/CP_Elec_10x10.step": {
-    file: "design/EMC_Demo.3dshapes/CP_Elec_10x10.step",
-    sha256: "8af72237638a055d91e7b5db024aa87cce0ae52e62a77308a6489843773d9c38",
-    size: 82045
-  },
-  "emc-flyback-demo/D_SMA.step": {
-    file: "design/EMC_Demo.3dshapes/D_SMA.step",
-    sha256: "1cfddd4e3b1bf22b8fc6ee3258c2aade882ed7b85b528e23b9db42437775a1db",
-    size: 70794
-  },
-  "emc-flyback-demo/D_SMC.step": {
-    file: "design/EMC_Demo.3dshapes/D_SMC.step",
-    sha256: "30dab4c2e22239b7e3694a4d45304e04255c6b70a79d28e9c34c6072ba647991",
-    size: 70688
-  },
-  "emc-flyback-demo/Jack_4mm_RA_black.step": {
-    file: "design/EMC_Demo.3dshapes/Jack_4mm_RA_black.step",
-    sha256: "394baa832d809c2f33a04f2525c191a9b5f30691ab9684b6d3d6819f4d46ac21",
-    size: 77117
-  },
-  "emc-flyback-demo/Jack_4mm_RA_green.step": {
-    file: "design/EMC_Demo.3dshapes/Jack_4mm_RA_green.step",
-    sha256: "aa0c4b5d8dc046543a5f8fa38bc63105cdfacfdeef2fd7eae6f65781882f65b1",
-    size: 77189
-  },
-  "emc-flyback-demo/Jack_4mm_RA_red.step": {
-    file: "design/EMC_Demo.3dshapes/Jack_4mm_RA_red.step",
-    sha256: "e4edf50ea7f39bf72bec2bc9ab993e6d1b0df1563533e1eaaa62a8cf038a707f",
-    size: 77193
-  },
-  "emc-flyback-demo/L_8040_Shielded.step": {
-    file: "models/L_8040_Shielded.step",
-    sha256: "a79d7f0f5d2a4540d531948e4500618988eaba1aa22d6e556719ffe997626658",
-    size: 57013,
-    analytical: true
-  },
-  "emc-flyback-demo/LED_0805_2012Metric.step": {
-    file: "design/EMC_Demo.3dshapes/LED_0805_2012Metric.step",
-    sha256: "0aa8b791804f5d72a2fc7d1bf231dd9959207d83df8ad801176fbc459f575b98",
-    size: 78220
-  },
-  "emc-flyback-demo/PinHeader_1x02_P2.54mm_Vertical.step": {
-    file: "design/EMC_Demo.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step",
-    sha256: "ea4d0799007ebdd3945072bf255d673d2fe87eb05fda85fd8d7993ad9397da41",
-    size: 75616
-  },
-  "emc-flyback-demo/PinHeader_2x02_P2.54mm_Vertical.step": {
-    file: "design/EMC_Demo.3dshapes/PinHeader_2x02_P2.54mm_Vertical.step",
-    sha256: "3688725e99073c4698d895fb9d823d00b7ba0782b9840636b210a99adad9efed",
-    size: 125561
-  },
-  "emc-flyback-demo/PinHeader_2x03_P2.54mm_Vertical.step": {
-    file: "design/EMC_Demo.3dshapes/PinHeader_2x03_P2.54mm_Vertical.step",
-    sha256: "30c87dd7aa515b02055124826d8c4054084971d49d819c644cd6b21295ac52c8",
-    size: 185520
-  },
-  "emc-flyback-demo/R_0603_1608Metric.step": {
-    file: "design/EMC_Demo.3dshapes/R_0603_1608Metric.step",
-    sha256: "1875571c326d0d9e96f36b4efeb8094068ef7619f0a449c781caf0b49c2e5861",
-    size: 40618
-  },
-  "emc-flyback-demo/R_0805_2012Metric.step": {
-    file: "design/EMC_Demo.3dshapes/R_0805_2012Metric.step",
-    sha256: "ded342cdb394fb45395227beaaa75cc390613cf2581b29cd6d22c12abd6103b2",
-    size: 40592
-  },
-  "emc-flyback-demo/R_1206_3216Metric.step": {
-    file: "design/EMC_Demo.3dshapes/R_1206_3216Metric.step",
-    sha256: "f5d1ea5c47935091292bd1c6c698e0df88d3d4bbf92bf66b4c97e49df5be9ebc",
-    size: 40414
-  },
-  "emc-flyback-demo/R_1812_4532Metric.step": {
-    file: "design/EMC_Demo.3dshapes/R_1812_4532Metric.step",
-    sha256: "1efc89b1825fb585a1cc77954655b8e0db16d3de91237adf42ce79142e58826d",
-    size: 40272
-  },
-  "emc-flyback-demo/R_2512_6332Metric.step": {
-    file: "design/EMC_Demo.3dshapes/R_2512_6332Metric.step",
-    sha256: "76b2052a3c120193de7cdc0af99157b6f375e9a4af7721e3e3d012968c877f27",
-    size: 40272
-  },
-  "emc-flyback-demo/SMDIP-4_W9.53mm.step": {
-    file: "design/EMC_Demo.3dshapes/SMDIP-4_W9.53mm.step",
-    sha256: "aacbe178b48408d7b509625775cb443b4a676cd9c0f5d27c7b12f03e8b489ec2",
-    size: 139051
-  },
-  "emc-flyback-demo/SOIC-8_3.9x4.9mm_P1.27mm.step": {
-    file: "design/EMC_Demo.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step",
-    sha256: "d9b46f6dd6cf8c5e2028838eed38e2a6a7f26235856078511e5a71a594ca809e",
-    size: 253807
-  },
-  "emc-flyback-demo/SOT-23.step": {
-    file: "design/EMC_Demo.3dshapes/SOT-23.step",
-    sha256: "9fe9af3cc6cf3d3bc3bd3da71731af2037c67f690245102a20e1e39a33e9ade4",
-    size: 119867
-  },
-  "emc-flyback-demo/SOT-89-3.step": {
-    file: "design/EMC_Demo.3dshapes/SOT-89-3.step",
-    sha256: "844c0bb504d0c383535d9845c6376fe7a4053241a2ede8d8ef694df3fcfc37c8",
-    size: 58399
-  },
-  "emc-flyback-demo/T_EFD25_SMD.step": {
-    file: "models/T_EFD25_SMD.step",
-    sha256: "ee6f921dcec24f2ca957b7bf55ec2213188fbd8e8e7d7c5338e2d3d8ad11b81f",
-    size: 187441,
-    analytical: true
-  },
-  "emc-flyback-demo/TestPoint_Keystone_5001_black.step": {
-    file: "design/EMC_Demo.3dshapes/TestPoint_Keystone_5001_black.step",
-    sha256: "262a4fdddfa830f63da3840a407e9b3782c20550f727e63cd5ad03c13896921b",
-    size: 23769
-  },
-  "emc-flyback-demo/TestPoint_Keystone_5002_white.step": {
-    file: "design/EMC_Demo.3dshapes/TestPoint_Keystone_5002_white.step",
-    sha256: "947b6596e721af06b17e9287c549ff414389d964e122bfc262314fc2ec6f675c",
-    size: 23754
-  },
-  "emc-flyback-demo/TO-220-3_BottomMount_CaseHeatsink.step": {
-    file: "design/EMC_Demo.3dshapes/TO-220-3_BottomMount_CaseHeatsink.step",
-    sha256: "e4185133f57c6d15a1f1cd1e9d1443f29b7cec6466d92367fd9085000f128ab6",
-    size: 154511
-  },
-  "emc-flyback-demo/WE-CMB_744822222.step": {
-    file: "models/WE-CMB_744822222.step",
-    sha256: "89ff66fe9bc52b2ba95d24578985e15e193869fc959bb01234f5a388fa484999",
-    size: 3177842,
-    sourceUrl: "https://raw.githubusercontent.com/WurthElektronik/KiCad-Library/df5afb528e92371b558431a7dd41d654e09330ca/3dmodels/Inductor_THT_Wurth.3dshapes/L_Wurth_WE-CMB-S.step",
-    approvedHosts: [
-      "raw.githubusercontent.com"
-    ],
-    license: "WURTH-KICAD-LICENSE.txt",
-    manufacturer: "Wurth Elektronik",
-    partNumber: "744822222",
-    sourceCommit: "df5afb528e92371b558431a7dd41d654e09330ca",
-    sourceSha256: "ac1239404086261a577773f66d1ae66f05a3c5497ebf23ba3765c1bc8e043a6b",
-    modification: "Rigid root assembly alignment only; original shape, topology and colours retained. See scripts/prepare-emc-cmb-model.mjs.",
-    supplemental: true
-  }
-};
-
-// lib/example-model-paths.ts
-var records = [...Object.entries(models), ...Object.entries(models2)];
-var basenames = /* @__PURE__ */ new Map();
-for (const [relative, entry] of records) {
-  const name = relative.split("/").at(-1);
-  const hashes = basenames.get(name) ?? /* @__PURE__ */ new Set();
-  hashes.add(entry.sha256);
-  basenames.set(name, hashes);
-}
-var files = /* @__PURE__ */ new Map();
-var portablePaths = /* @__PURE__ */ new Map();
-var keys = /* @__PURE__ */ new Map();
-for (const [relative, entry] of records) {
-  const name = relative.split("/").at(-1);
-  const file = basenames.get(name).size > 1 ? name.replace(/\.step$/i, "-" + entry.sha256.slice(0, 8) + ".step") : name;
-  const portable = "models/" + file;
-  files.set(relative, portable);
-  portablePaths.set(relative, portable);
-  portablePaths.set(file, portable);
-  keys.set(relative, entry.sha256);
-  keys.set(file, entry.sha256);
-}
-
-// lib/circuit.ts
-var uid = () => crypto.randomUUID();
 
 // lib/pcb-collision.ts
 var squaredDistance = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
@@ -5883,8 +5477,8 @@ function pointSegmentDistance(p, a, b) {
   const x = a.x + t * (b.x - a.x), y = a.y + t * (b.y - a.y);
   return (p.x - x) ** 2 + (p.y - y) ** 2;
 }
+var cross = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
 function segmentDistance(a, b, c, d) {
-  const cross = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
   if (cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0) return 0;
   return Math.min(
     pointSegmentDistance(a, c, d),
@@ -6158,10 +5752,10 @@ function validatePCBPadTrapezoid(pad, fail2) {
     fail2("The trapezoid pad delta must retain a convex four-corner shape.");
 }
 function readPCBPadTrapezoidDelta(record, fail2) {
-  const records2 = children(record, "rect_delta");
-  if (!records2.length) return;
-  const delta = records2[0].slice(1);
-  if (records2.length !== 1 || delta.length !== 2 || !delta.every(
+  const records = children(record, "rect_delta");
+  if (!records.length) return;
+  const delta = records[0].slice(1);
+  if (records.length !== 1 || delta.length !== 2 || !delta.every(
     (item) => typeof item === "string" && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(item)
   ))
     fail2("Invalid native pad rect_delta.");
@@ -6173,9 +5767,9 @@ function readPCBPadTrapezoidDelta(record, fail2) {
 
 // lib/pcb-models.ts
 function footprintModels(root) {
-  const models3 = children(root, "model");
-  if (models3.length > 32) throw new Error("A footprint supports at most 32 3D model links.");
-  return models3.map((node) => {
+  const models = children(root, "model");
+  if (models.length > 32) throw new Error("A footprint supports at most 32 3D model links.");
+  return models.map((node) => {
     const names = node.filter(Array.isArray).map((n) => String(n[0]));
     if (new Set(names).size !== names.length || node.slice(2).some((n) => !Array.isArray(n) && n !== "hide"))
       throw new Error("Repeated or unsupported 3D model settings.");
@@ -6458,9 +6052,9 @@ function nativeCustomPadShapes(record, reject) {
   });
   return copper.map((primitive) => {
     const kind = primitive[0];
-    const keys2 = kind === "gr_line" || kind === "gr_rect" ? ["start", "end"] : kind === "gr_arc" ? ["start", "mid", "end"] : kind === "gr_circle" ? ["center", "end"] : kind === "gr_poly" ? ["pts"] : reject(`Unsupported native custom pad primitive ${kind}.`);
+    const keys = kind === "gr_line" || kind === "gr_rect" ? ["start", "end"] : kind === "gr_arc" ? ["start", "mid", "end"] : kind === "gr_circle" ? ["center", "end"] : kind === "gr_poly" ? ["pts"] : reject(`Unsupported native custom pad primitive ${kind}.`);
     const fillable = kind === "gr_poly" || kind === "gr_circle" || kind === "gr_rect";
-    const allowed = /* @__PURE__ */ new Set([...keys2, "width", ...fillable ? ["fill"] : []]);
+    const allowed = /* @__PURE__ */ new Set([...keys, "width", ...fillable ? ["fill"] : []]);
     const seen = /* @__PURE__ */ new Set();
     for (const field of primitive.slice(1)) {
       if (!Array.isArray(field) || typeof field[0] !== "string" || !allowed.has(field[0]) || seen.has(field[0]))
@@ -6601,10 +6195,10 @@ function readCustomPad(pad, reject) {
   const anchorShape = val(anchor);
   if (options.length !== 1 || option.length !== 3 || clearance?.length !== 2 || val(clearance) !== "outline" || anchor?.length !== 2 || !["rect", "circle"].includes(anchorShape))
     reject("Custom pads require outline clearance and a rectangular or circular anchor.");
-  const records2 = primitives[0]?.slice(1) ?? [];
-  if (primitives.length !== 1 || !records2.length || records2.length > rectangleLimit)
+  const records = primitives[0]?.slice(1) ?? [];
+  if (primitives.length !== 1 || !records.length || records.length > rectangleLimit)
     reject(`Custom pads require one polygon or up to ${rectangleLimit} rectangular primitives.`);
-  const polygons = records2.map((record) => {
+  const polygons = records.map((record) => {
     if (!Array.isArray(record)) reject("Invalid custom pad primitive.");
     return readPadPolygon(record, reject);
   });
@@ -6753,12 +6347,14 @@ function fail(message) {
 }
 var coordinate = (n) => {
   if (!Number.isFinite(n) || Math.abs(n) > 1e5) fail("Coordinates must be within \xB1100000 mm.");
-  return round(n);
+  const scaled = n * 1e6;
+  const nearest = Math.round(scaled);
+  return Math.abs(scaled - nearest) < 0.4999 ? nearest / 1e6 + 0 : round(n);
 };
 var point = (p) => ({ x: coordinate(p.x), y: coordinate(p.y) });
 function createEmptyPCB() {
   return {
-    id: uid(),
+    id: crypto.randomUUID(),
     thickness: 1.6,
     layers: ["F.Cu", "B.Cu"],
     nets: [],
@@ -6914,7 +6510,7 @@ function sourceFootprintText(node, graphicLayers) {
   const nodeHidden = sourceFlag(node, "hide", "The footprint text"), effectsHidden = sourceFlag(effects, "hide", "The text effects"), hidden = nodeHidden || effectsHidden, bold = sourceFlag(font, "bold", "The text font"), italic = sourceFlag(font, "italic", "The text font");
   const position = sourcePoint(at, "Text position");
   return {
-    id: uid(),
+    id: crypto.randomUUID(),
     kind: "text",
     start: position,
     end: { ...position },
@@ -6947,6 +6543,7 @@ function readLibraryFootprint(detail) {
   if (val(child(root, "layer")) !== "F.Cu")
     fail("Only front-side library footprints can be placed.");
   const pads = [], graphics = [];
+  const referencePoints = [];
   const margins = {};
   const graphicLayers = [
     "F.SilkS",
@@ -7006,6 +6603,30 @@ function readLibraryFootprint(detail) {
       if (val(node) !== "user") fail("This footprint uses an unsupported text type.");
       graphics.push(sourceFootprintText(node, graphicLayers));
       if (graphics.length > 2e3) fail("This footprint exceeds the supported geometry limit.");
+      continue;
+    }
+    if (kind === "point") {
+      const context = "The footprint reference point";
+      allowedChildren(node, ["at", "size", "layer", "uuid"], context);
+      if (node.slice(1).some((item) => !Array.isArray(item)))
+        fail("Invalid footprint reference point.");
+      const at = child(node, "at");
+      const size = child(node, "size");
+      const layer = child(node, "layer");
+      const uuid = child(node, "uuid");
+      tuple(at, 2, 2, context);
+      tuple(size, 1, 1, context);
+      tuple(layer, 1, 1, context);
+      if (uuid) tuple(uuid, 1, 1, context);
+      const layerName = pcbBoardLayers.find((name) => name === val(layer));
+      if (!layerName) fail("Unsupported footprint reference point layer.");
+      referencePoints.push({
+        ...sourcePoint(at, context),
+        id: crypto.randomUUID(),
+        size: sourcePositive(size, 1, context, 1e-6),
+        layer: layerName
+      });
+      if (referencePoints.length > 256) fail("This footprint has too many reference points.");
       continue;
     }
     if (kind === "pad") {
@@ -7159,7 +6780,7 @@ function readLibraryFootprint(detail) {
       if (type === "thru_hole" && drillClearance() <= 1e-12)
         fail("A through-hole drill must be smaller than and stay inside its copper pad.");
       pads.push({
-        id: uid(),
+        id: crypto.randomUUID(),
         number,
         ...land,
         rotation,
@@ -7234,7 +6855,7 @@ function readLibraryFootprint(detail) {
       if (edgeLayer && (filled || width <= 0))
         fail("Footprint board edges require an unfilled contour with a positive stroke.");
       const common = {
-        id: uid(),
+        id: crypto.randomUUID(),
         width,
         layer,
         stroke: strokeType
@@ -7300,7 +6921,7 @@ function readLibraryFootprint(detail) {
         points = kind === "fp_rect" ? [start, { x: end.x, y: start.y }, end, { x: start.x, y: end.y }, start] : [start, end];
         for (let i = 1; i < points.length; i++)
           graphics.push({
-            id: uid(),
+            id: crypto.randomUUID(),
             start: { ...points[i - 1] },
             end: { ...points[i] },
             width,
@@ -7319,13 +6940,14 @@ function readLibraryFootprint(detail) {
     pads,
     graphics,
     ...margins,
+    ...referencePoints.length ? { referencePoints } : {},
     ...children(root, "model").length ? { models: footprintModels(root) } : {}
   };
 }
 function createPCBFootprint(detail, circuit, symbolId, at) {
   const symbol = circuit.parts.find((p) => p.id === symbolId);
   if (!symbol) fail("Choose a component in the schematic before placing a footprint.");
-  const library = circuit.libraries[symbol.libId];
+  const library = circuit.symbolLibrary?.(symbol.id) ?? circuit.libraries[symbol.libId];
   if (!library) fail("The schematic component has no embedded symbol.");
   const geometry = readLibraryFootprint(detail);
   const electrical = geometry.pads.filter(padHasElectricalPin);
@@ -7344,7 +6966,7 @@ function createPCBFootprint(detail, circuit, symbolId, at) {
     ["Value", "F.Fab", 3]
   ]) {
     geometry.graphics.push({
-      id: uid(),
+      id: crypto.randomUUID(),
       kind: "text",
       layer,
       width: 0,
@@ -7360,7 +6982,7 @@ function createPCBFootprint(detail, circuit, symbolId, at) {
     });
   }
   return {
-    id: uid(),
+    id: crypto.randomUUID(),
     symbolId,
     libraryId: detail.id,
     ...point(at),
@@ -7419,6 +7041,10 @@ function footprintLocalPoint(owner, at) {
     }
   );
 }
+function assertFootprintsUnlocked(board, includes) {
+  if (board.footprints.some((f) => f.locked && includes(f.id)))
+    fail("Unlock selected footprints before editing.");
+}
 function assertPCBSelectionUnlocked(board, selection) {
   if (board.graphics.some((graphic) => graphic.locked && selected(selection, "graphic", graphic.id)))
     fail("Unlock selected graphics before editing.");
@@ -7428,10 +7054,7 @@ function assertPCBSelectionUnlocked(board, selection) {
     )
   ))
     fail("Unlock selected footprint text before editing.");
-  if (board.footprints.some(
-    (footprint) => footprint.locked && selected(selection, "footprint", footprint.id)
-  ))
-    fail("Unlock selected footprints before editing.");
+  assertFootprintsUnlocked(board, (id) => selected(selection, "footprint", id));
   if (board.tracks.some((track) => track.locked && selected(selection, "track", track.id)))
     fail("Unlock selected tracks before editing.");
   if (board.vias.some((via) => via.locked && selected(selection, "via", via.id)))
@@ -7463,8 +7086,17 @@ function setPCBTrackProperties(board, trackId, changes) {
 function movePCBSelection(board, selection, delta) {
   const d = point(delta);
   if (!d.x && !d.y) return board;
-  assertPCBSelectionUnlocked(board, selection);
   const move = (p) => point({ x: p.x + d.x, y: p.y + d.y });
+  const items = "kind" in selection ? [selection] : selection;
+  if (isOwnedPCB(board) && items.every((s) => s.kind === "footprint")) {
+    const ids = new Set(items.map((s) => s.id));
+    assertFootprintsUnlocked(board, (id) => ids.has(id));
+    return {
+      ...board,
+      footprints: board.footprints.map((f) => ids.has(f.id) ? { ...f, ...move(f) } : f)
+    };
+  }
+  assertPCBSelectionUnlocked(board, selection);
   return {
     ...board,
     footprints: board.footprints.map(

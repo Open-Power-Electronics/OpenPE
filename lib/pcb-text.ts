@@ -1,6 +1,7 @@
 import { child, children, quote, val, type SExpr } from './sexpr';
 import type { BoardLine, BoardText, Footprint } from './pcb';
 import type { Project } from './project';
+import type { Circuit } from './circuit';
 import {
   maxPCBTextCachePolygons,
   maxPCBTextCachePolygonVertices,
@@ -155,13 +156,17 @@ export function matchingPCBTextRenderCache(
 
 /** Retained artwork keeps its native geometry until Source
  * replaces the complete record. */
-export function assertNativePCBArtworkUnchanged(previous: Project | null, next: Project): void {
-  if (!previous || (previous.pcb === next.pcb && previous.schematic.parts === next.schematic.parts))
+export function assertNativePCBArtworkUnchanged(
+  previous: Project | null,
+  next: Project,
+  symbols: (project: Project) => Circuit,
+): void {
+  if (!previous || (previous.pcb === next.pcb && symbols(previous).parts === symbols(next).parts))
     return;
   const records = (project: Project) => {
     const result = new Map<string, { kind?: string; value: unknown[] }>();
     if (!project.pcb) return result;
-    const parts = new Map(project.schematic.parts.map((part) => [part.id, part]));
+    const parts = new Map(symbols(project).parts.map((part) => [part.id, part]));
     const add = (graphic: BoardLine, owner?: Footprint) => {
       const text = graphic.text ?? graphic.dimension?.caption;
       const kind = graphic.textBox

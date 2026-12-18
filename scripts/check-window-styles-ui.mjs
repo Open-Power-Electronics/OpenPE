@@ -5,24 +5,13 @@ import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 
-// Actual renderer windows and native fixture bytes; no Electron, Git, providers
-// or solvers. The only host adapter is a read-only in-memory version catalog.
-const { projectFromNativeFiles, serializeProject } = await tsImport(
-  '../lib/project.ts',
+// Test the renderer windows with an in-memory design and version catalog.
+const { createProject, serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
+const { switchingStageFixture } = await tsImport(
+  '../tests/fixtures/switching-stage.ts',
   import.meta.url,
 );
-const project = projectFromNativeFiles({
-  entry: 'rc-filter.kicad_pro',
-  files: [
-    { name: 'rc-filter.kicad_pro', source: '{"meta":{"version":1}}\n' },
-    ...(await Promise.all(
-      ['sch', 'pcb'].map(async (extension) => ({
-        name: `rc-filter.kicad_${extension}`,
-        source: await readFile(`tests/fixtures/rc-filter.kicad_${extension}`, 'utf8'),
-      })),
-    )),
-  ],
-});
+const project = createProject(switchingStageFixture());
 const source = serializeProject(project);
 const bundle = await build({
   stdin: {
@@ -112,7 +101,6 @@ try {
       const title = header.querySelector('h2');
       const icon = header.querySelector(':scope > .dialog-icon');
       const graphic = icon?.querySelector('svg');
-      const maximize = header.querySelector('[aria-label="Maximize dialog"]');
       const close = header.querySelector('[aria-label="Close dialog"]');
       return {
         outer: css(element, [
@@ -135,9 +123,10 @@ try {
           height: header.getBoundingClientRect().height,
         },
         title: css(title, ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color']),
-        maximize: css(maximize, ['width', 'height', 'borderRadius']),
         close: css(close, ['width', 'height', 'borderRadius']),
-        actionGap: close.getBoundingClientRect().left - maximize.getBoundingClientRect().right,
+        headerActions: [...header.querySelectorAll('button')].map((button) =>
+          button.getAttribute('aria-label'),
+        ),
         titleIcons: header.querySelectorAll('.dialog-icon').length,
         titleIcon:
           icon && graphic
@@ -172,7 +161,7 @@ try {
         const bounds = await dialog().boundingBox();
         assert.deepEqual(
           [Math.round(bounds.width), Math.round(bounds.height)],
-          [900, 680],
+          [1000, 720],
           `${kind}: initial window dimensions in ${theme}`,
         );
         const viewport = page.viewportSize();
@@ -201,16 +190,16 @@ try {
           backgroundColor: actual.titleIcon.backgroundColor,
         },
         {
-          width: '18px',
-          height: '18px',
-          borderTopWidth: '0px',
-          borderRadius: '0px',
-          backgroundColor: 'rgba(0, 0, 0, 0)',
+          width: '28px',
+          height: '28px',
+          borderTopWidth: '1px',
+          borderRadius: '10px',
+          backgroundColor: actual.header.backgroundColor,
         },
-        'Header logos share a flat compact slot without a decorative tile.',
+        'Header logos share the framed icon slot.',
       );
-      assert.equal(actual.titleIcon.graphic.width, '16px');
-      assert.equal(actual.titleIcon.graphic.height, '16px');
+      assert.equal(actual.titleIcon.graphic.width, '20px');
+      assert.equal(actual.titleIcon.graphic.height, '20px');
       const iconClass = {
         list: 'lucide-list',
         git: 'lucide-git',
@@ -228,8 +217,7 @@ try {
       const titleBox = await dialog().locator(':scope > .dialog-header h2').boundingBox();
       assert.ok(logoBox.x + logoBox.width <= titleBox.x, 'The logo sits to the left of the title.');
       assert.equal(await dialog().locator('.dialog-resize-edge').count(), 8);
-      await dialog().getByRole('button', { name: 'Maximize dialog', exact: true }).waitFor();
-      await dialog().getByRole('button', { name: 'Close dialog', exact: true }).waitFor();
+      assert.deepEqual(actual.headerActions, ['Close dialog']);
 
       await page.screenshot({ path: `test-results/window-style-${kind}-${theme}.png` });
       await render({ open: false });

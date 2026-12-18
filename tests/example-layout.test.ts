@@ -16,6 +16,7 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
   const bundle = projectNativeFiles(project, 'project.kicad_pro');
   const destination = path.join(directory, bundle.entry);
   for (const file of bundle.files) {
+    assert.ok(file.encoding !== 'fcstd');
     const target = path.join(directory, file.name);
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, Buffer.from(file.source, file.encoding ?? 'utf8'));

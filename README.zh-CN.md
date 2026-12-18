@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="public/brand/openpe-lockup-dark.png">
-    <img src="public/brand/openpe-lockup.png" alt="OpenPE" width="350">
+    <img src="public/brand/openpe-lockup.png" alt="OpenPE" width="300">
   </picture>
 </p>
 
@@ -25,11 +25,21 @@
 
 > 本文是 [README.md](README.md) 的简体中文翻译，两者内容保持一致。链接指向的项目文档为英文。
 
-OpenPE · Electrical Engineering Studio 是一款基于 [KiCad 10 原生工程文件](docs/FORMAT.md)的开源电力电子设计桌面软件。左侧是 Agent 对话，右侧是原理图、PCB 布局、Model 和原生 Source，全部在同一个本地工程中。
+OpenPE 是面向电力电子工程师的开源 AI 原生桌面工作台，基于 [KiCad 10 原生工程文件](docs/FORMAT.md)。你可以与 Agent 对话，同时使用 Schematic（原理图）、Layout（PCB 布局）、Assembly（整板装配）和 Source（原生文件）编辑器。各编辑器共用同一个本地工程和撤销历史。
 
 ![OpenPE 打开 EMC Flyback 布局并选中变压器 T1](assets/readme/workspace.webp)
 
-OpenPE 内置 OpenCASCADE、ngspice、Gmsh 和 Elmer。不连接 Agent 也可以手动编辑和运行受支持的仿真。通用 KiCad 导入、与 KiCad 完全一致的 ERC/DRC、自动布线及生产级认证均不在[支持范围](docs/README.md#coverage-and-limits)内。
+## 与 Agent 协作
+
+OpenPE 会自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 Antigravity CLI，也支持部分桌面应用自带的 CLI。在 **Settings → Agents** 中，你可以查看检测到的路径，点击文件夹按钮选择可信的 CLI，或恢复自动检测。OpenPE 会在本机分别保存每个 Agent 的选择。请在对应的服务商应用或 CLI 中登录。
+
+兼容的运行时可以通过限定范围的工具查看当前工程、提出原理图、PCB 和 Assembly 编辑建议，或运行受支持的仿真。在 Review（审阅）模式下，由你决定应用哪些编辑。详见 [Agent tools](docs/API.md#agent-tools)。
+
+在工作台对话中，点击 **Attach files**（添加文件）、将文件拖入输入框，或直接粘贴截图。发送前可预览图片、从 PDF 提取的文字和受支持的 UTF-8 文本文件。详见[附件限制](docs/API.md#chat-attachments)。
+
+[Raw KiCad 模式](DESIGN.md#settings-and-appearance)在纯对话视图中发送选定的原生文件。你选择的服务商会收到你发送的提示词和上下文。
+
+未连接 Agent 时也可以手动编辑和运行受支持的仿真。OpenPE 内置 Open CASCADE、ngspice、Gmsh 和 Elmer。详见[支持范围](docs/README.md#coverage-and-limits)。
 
 ## 亮点
 
@@ -41,11 +51,11 @@ OpenPE 内置 OpenCASCADE、ngspice、Gmsh 和 Elmer。不连接 Agent 也可以
     </td>
     <td width="33%" valign="top">
       <img src="assets/readme/pcb-layout.jpg" alt="OpenPE 中 D3、D7、C18 和 C19 周围铺铜的 PCB 布局对比">
-      <p><b>PCB 布局。</b>手动布局布线、绘制自定义封装，并在 3D 中查看电路板。</p>
+      <p><b>PCB 布局。</b>手动布局布线。在编辑器中绘制自定义封装及其三维 STEP 模型，也可以交给 Agent 绘制。</p>
     </td>
     <td width="33%" valign="top">
-      <img src="assets/readme/model-cad.jpg" alt="OpenPE 的 Model 视图中，外壳盖板抬起，下方是装配好的电路板">
-      <p><b>Model CAD。</b>围绕电路板创建有界的 CAD 实体，并导出外壳 STEP。</p>
+      <img src="assets/readme/model-cad.jpg" alt="OpenPE 的 Assembly 视图中，外壳盖板抬起，下方是装配好的电路板">
+      <p><b>Assembly（整板装配）。</b>查看装好元器件的三维电路板，将实体关联到 PCB 封装，手动或借助 Agent 构建 <a href="docs/EMC-FLYBACK.md#rebuild-in-assembly">EMC Flyback 外壳</a>。</p>
     </td>
   </tr>
 </table>
@@ -53,78 +63,45 @@ OpenPE 内置 OpenCASCADE、ngspice、Gmsh 和 Elmer。不连接 Agent 也可以
 ## 功能
 
 - **KiCad 10 原生文件。**在 Source 中编辑 `.kicad_pro`、`.kicad_sch` 和 `.kicad_pcb`，保存包含配套资源的可移植工程。保存会逐字节保留未修改的原生文件。
-- **本地检查和制造文件。**无需安装 KiCad，即可运行只读 ERC 和 DRC，或导出受支持的 Gerber X2、Excellon 和板框 DXF。详见[设计规则](docs/DESIGN-RULES.md)和[导出范围](docs/FORMAT.md#manufacturing-export)。
-- **一个工程，三个视图。**原理图、Layout 和 Model 共用同一个原生工程和同一条撤销历史。
-- **本地 Agent。**与你已在使用的 Agent 讨论当前工程，并请求它修改设计。
-- **内置分析。**仿真、板温、寄生参数和 EMC 评审以插件形式运行在同一个工程上。
+- **装配文件。**将同名的 `.FCStd` 与 KiCad 工程放在一起，也可将几何模型导出为 STEP。在 OpenPE、KiCad 和 [FreeCAD](docs/EMC-FLYBACK.md#edit-in-freecad-and-return-to-assembly) 之间切换前，请先保存并关闭当前工程。
+- **元件标签与网络。**在 **Properties → Setup** 中分配标签，再到 **Visualization → Tags** 选择标签，即可在三个编辑器中追踪导线、[PCB 走线和铺铜](docs/LAYOUT.md#tag-connections)。在 **Visualization → Nets** 中选择网络，可查看该网络的所有分支。[高亮操作说明](DESIGN.md#properties-visualization-and-selection)
+- **装配检查。**查看[焊盘与连接](docs/LAYOUT.md#assembly-tag-inspection)，调整高亮透明度，或在[爆炸视图](docs/LAYOUT.md#exploded-presentation)中分开查看各层和元件。设计中的位置保持不变。
+- **本地检查和制造文件。**无需安装 KiCad，即可运行只读 ERC、DRC 和装配规则检查（ARC），或导出受支持的 Gerber X2、Excellon 和板框 DXF。详见[设计规则](docs/DESIGN-RULES.md)和[导出范围](docs/FORMAT.md#manufacturing-export)。
+- **层级原理图。**通过图页引脚连接各页，使用图页路径或层级树切换页面，并将各页的封装和网络同步到 Layout。[原生层级支持范围](docs/FORMAT.md#schematic-hierarchy)
+- **绘制元器件。**在 Draw component 中，用 Symbol 绘制原理图符号，用 Footprint 绘制焊盘和封装图形，用 Model 绘制元器件的 STEP 模型。Model 与 Assembly 共用[二维草图、三维拉伸、切削与边角处理](docs/LAYOUT.md#model-cad)工具。在 Assembly 中查看整板装配。
+- **[装配渲染](docs/LAYOUT.md#assembly-rendering-and-lifetime)。**在 Views 中开启 Render，可直接调整采样次数、分辨率倍率和灯光角度。Settings → Render 还可设置背景和地面颜色、灯光颜色及强度。渲染完成后可导出 PNG。
 - **默认本地。**管理相互独立的工程与对话，恢复设计草稿，比较本地 Git 历史。
-
-## Agent
-
-OpenPE 连接你单独安装的 Agent 运行时。受支持的运行时使用相同的限定范围工作台工具。
-
-| Agent | 权限 |
-| --- | --- |
-| Codex | 对当前原理图、PCB 布局、Model CAD 和受支持的仿真使用限定范围的工具 |
-| Claude Code | 对当前原理图、PCB 布局、Model CAD 和受支持的仿真使用限定范围的工具 |
-| DeepSeek Harness | 对当前原理图、PCB 布局、Model CAD 和受支持的仿真使用限定范围的工具 |
-| Pi | 对当前原理图、PCB 布局、Model CAD 和受支持的仿真使用限定范围的工具 |
-
-[Raw KiCad 模式](DESIGN.md#settings-and-appearance)会暂停工作台，在纯对话视图中直接发送所选的原生文件。工程以原生 KiCad 文件保存在本地磁盘上。你选择的服务商会收到你发送的提示词和上下文。详见 [Agent tools](docs/API.md#agent-tools)。
 
 ## 内置插件
 
-| 插件 | 作用 | 边界 |
-| --- | --- | --- |
-| [SPICE Simulation](docs/SIMULATION.md) | 运行受支持的瞬态仿真并显示波形 | 内置 ngspice 47；不作为生产验证 |
-| [Layout Thermal](docs/THERMAL.md) | 用 Gmsh 和 Elmer 估算 PCB 稳态温度 | 是板温而非结温；不含气流模型 |
-| [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | 查看铜网络、测量两端参数，生成 SPICE 子电路或在工程原理图中添加可编辑的 R/L 区块 | 焊盘视为理想导体，电感采用支路自部分电感 |
-| [EMC Analysis](docs/EMC.md) | 检查 PCB 几何中的 EMC 风险并记录报告 | 属于设计评审，不给出辐射或合规结论 |
-| PE Layout Skill | 为 Agent 提供电力电子 PCB 设计指导 | 仅为指导；不是自动布线器 |
+| 插件                                                  | 作用                                                                             | 边界                                     |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------- |
+| [SPICE Simulation](docs/SIMULATION.md)                | 运行受支持的瞬态仿真并显示波形                                                   | 内置 ngspice 47；不作为生产验证          |
+| [Layout Thermal](docs/THERMAL.md)                     | 用 Gmsh 和 Elmer 估算 PCB 稳态温度                                               | 是板温而非结温；不含气流模型             |
+| [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | 查看铜网络，测量两端参数或按[元件标签批量提取路径参数](docs/LAYOUT.md#measuring-tagged-routes)，生成 SPICE 子电路或在原理图中添加可编辑的 R/L 区块 | 焊盘视为理想导体，电感采用支路自部分电感 |
+| [EMC Analysis](docs/EMC.md)                           | 检查 PCB 几何中的 EMC 风险并记录报告                                             | 属于设计评审，不给出辐射或合规结论       |
+| [Power Integrity](docs/LAYOUT.md#power-integrity)     | 计算电源和回流路径的直流压降，显示负载电压、铜损以及各层的电压和电流密度分布图   | 一个理想电源和最多 16 个恒流负载         |
+| PE Layout Skill                                       | 为 Agent 提供电力电子 PCB 设计指导                                               | 仅为指导；不是自动布线器                 |
 
 你也可以安装本地 JavaScript 插件，插件需声明输入，并可选择申请工程读取权限。详见 [plugin SDK](docs/PLUGINS.md#plugin-packages-and-sdk)。
 
 ## 安装
 
-| 平台 | 安装包 | 状态 |
-| --- | --- | --- |
-| Windows x64 | `OpenPE-0.1.1-x64.exe` | v0.1.1 Beta，未签名 |
-| macOS arm64 | `OpenPE-0.1.1-arm64.dmg` | v0.1.1 Beta，本地临时签名，未经 Apple 公证 |
-| Linux x64 | `OpenPE-0.1.1.AppImage` 或 `openpe_0.1.1_amd64.deb` | v0.1.1 Beta，Debian 13 或配备 glibc 2.41 及以上版本的等效系统 |
+> **升级至 v0.3.0 前请先备份工程。** 内嵌 `OPENPE_MODEL_CAD` 的工程仍需使用原版本打开。请先阅读[发布说明](docs/releases/v0.3.0.md#before-upgrading)。
 
-请从 [Releases](https://github.com/Open-Power-Electronics/OpenPE/releases) 下载对应平台的安装包。所有安装包均内置 ngspice、Gmsh 和 Elmer。首次启动和系统要求见[安装指南](docs/DEVELOPMENT.md#install-the-app)，支持应用内更新的安装方式见[桌面更新](docs/DEVELOPMENT.md#desktop-updates)。
+请从 [GitHub Releases](https://github.com/Open-Power-Electronics/OpenPE/releases) 下载 Windows x64、macOS arm64 或 Linux x64 安装包。安装包格式、系统要求和首次启动步骤见[安装指南](docs/DEVELOPMENT.md#install-the-app)。
 
 ### 从源码运行
 
-需要 Node.js 24 和 Git。在 Linux x64 上，请在 `npm ci` 之后、`npm run dev` 之前完成[求解器构建步骤](docs/DEVELOPMENT.md#maintainer-solver-builds)。
-
-```sh
-git clone https://github.com/Open-Power-Electronics/OpenPE.git
-cd OpenPE
-npm ci
-npm run libraries:download
-npm run dev
-```
-
-[开发指南](docs/DEVELOPMENT.md#run-from-source)还介绍了浏览器模式、离线准备求解器、检查和打包。
+按[源码配置指南](docs/DEVELOPMENT.md#run-from-source)安装 Node.js 和 Rust 的 WebAssembly 编译目标，准备平台资源并启动开发环境。安装包已包含编译好的 PCB 几何计算模块。
 
 ## 文档
 
-| 我想要 | 阅读 |
-| --- | --- |
-| 安装或运行 OpenPE | [Setup and development](docs/DEVELOPMENT.md) |
-| 了解支持范围 | [Coverage and limits](docs/README.md#coverage-and-limits) |
-| 从示例开始 | [Examples](docs/EXAMPLES.md) |
-| 编辑 PCB 和 Model 几何 | [Layout and Model](docs/LAYOUT.md) |
-| 运行仿真或热分析 | [SPICE Simulation](docs/SIMULATION.md)、[Layout Thermal](docs/THERMAL.md) |
-| 做 EMC 评审 | [EMC Analysis](docs/EMC.md) |
-| 编写插件 | [Plugins](docs/PLUGINS.md) |
-| 理解系统架构 | [Architecture](docs/ARCHITECTURE.md) |
-| 浏览全部文档 | [Documentation index](docs/README.md) |
+[文档索引](docs/README.md)涵盖编辑流程、示例、分析、原生格式和架构。
 
 ## 参与贡献
 
-欢迎通过 [GitHub issues](https://github.com/Open-Power-Electronics/OpenPE/issues) 报告问题。代码改动目前由 OpenPE 核心团队完成。详见 [Contributing](CONTRIBUTING.md)。
+参阅[贡献指南](CONTRIBUTING.md)，了解如何报告问题以及 OpenPE 核心团队的代码变更流程。
 
 ## 团队
 

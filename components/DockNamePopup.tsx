@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-export type DockNameTarget = { title: string; x: number; y: number };
+export type DockNameTarget = { title: string; projectTitle?: string; x: number; y: number };
 
 export default function DockNamePopup({
   target,
@@ -62,19 +62,27 @@ export default function DockNamePopup({
     const observer = new ResizeObserver(measure);
     observer.observe(label);
     return () => observer.disconnect();
-  }, [shown?.title, enabled]);
+  }, [shown?.title, shown?.projectTitle, enabled]);
 
   if (!enabled || !shown) return null;
+  const inset = (size?.height ?? 0) / 2 + 8;
   return createPortal(
     <div
       role="tooltip"
       aria-hidden={!visible}
       className="dock-name-popup"
+      data-agent-private
       data-visible={visible}
-      style={{ left: shown.x, top: shown.y, width: size?.width, height: size?.height }}
+      style={{
+        left: shown.x,
+        top: `clamp(${inset}px, ${shown.y}px, 100dvh - ${inset}px)`,
+        width: size?.width,
+        height: size?.height,
+      }}
     >
       <span ref={content} className="dock-name-popup-label">
-        {shown.title}
+        {shown.projectTitle && <span className="dock-name-project">{shown.projectTitle}</span>}
+        <span>{shown.title}</span>
       </span>
     </div>,
     document.body,

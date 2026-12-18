@@ -11,29 +11,22 @@ import {
   quote,
   createProject,
   createLibraryPart,
-  libraryPackageCodeKind,
   libraryPackageQuery,
   matchesLibraryPackage,
+  matchesSupply,
   validateProject,
 } from './library-format.mjs';
 import { createEmptyPCB, createPCBFootprint, readLibraryFootprint } from './pcb-layout-format.mjs';
 import { officialModelRelativePath } from './library-model-reference.mjs';
-import { CatalogHttpError, readCatalogBytes } from './online-library-fetch.mjs';
+import { CatalogHttpError, readCatalogBytes, shareCatalogRead } from './online-library-fetch.mjs';
 import { LibraryAssetUnavailable } from './library-asset-error.mjs';
-import { readNextpcbSupplyPrices } from './nextpcb-prices.mjs';
+import { hqCategories, hqPage, hqPageSize, hqQuote, matchesHqProduct } from './hq-catalog.mjs';
 import { matchesPricePart } from './library-prices.mjs';
+import { catalogPdfUrl } from './catalog-pdf-url.mjs';
 
 const ORIGIN = 'https://library.nextpcb.com';
-// The provider's 100-row option currently returns a false empty page.
-// Use its verified 50-row page size and map offsets to those native pages.
 const PAGE_SIZE = 50;
 const SUGGESTED_CATEGORY = '1737';
-const PACKAGE_SEARCH_CATEGORIES = {
-  // Chip Resistors, Chip Capacitor (MLCC), Ceramic Capacitors, Inductors and Chip Bead.
-  chip: ['1009', '398', '1173', '856', '364'],
-  // General Purpose Transistors, MOSFETs, Schottky Diode, Amplifiers and Linear Regulators.
-  named: ['1575', '1578', '1558', '1737', '1700'],
-};
 const MAX_NATIVE_BYTES = 2_000_000;
 const MAX_JSON_BYTES = 2_000_000;
 const MAX_MODEL_BYTES = 32 * 1024 * 1024;
@@ -201,14 +194,34 @@ function readPackage(entry, source) {
 export function createNextPcbLibrary({ fetcher = fetch } = {}) {
   const shutdown = new AbortController();
   const pages = new Map();
+  const shopPages = new Map();
+  const cadMatches = new Map();
+  const waitingChecks = new Set();
+  let activeChecks = 0;
   const metadata = new Map();
-  const details = new Map();
+  // Keep one full 16-row checked page warm. A package must not evict its own symbol.
+  const details = { symbols: new Map(), footprints: new Map() };
+  const pendingReads = new Map();
+  const pendingSymbols = new Map();
+  const symbolStatus = new Map();
   const categoryCache = new Map();
+  const supplyIndex = new Map();
+  let supplySequence = 0;
   let active = 0;
 
   async function read(url, options, maximum, signal) {
-    return new TextDecoder('utf-8', { fatal: true }).decode(
-      await readCatalogBytes('NextPCB', fetcher, url, options, maximum, signal),
+    const key = options.body ? url + '\n' + options.body : url;
+    return shareCatalogRead(pendingReads, key, signal, async (shared) =>
+      new TextDecoder('utf-8', { fatal: true }).decode(
+        await readCatalogBytes(
+          url.startsWith('https://www.hqonline.com/') ? 'HQ Online' : 'NextPCB',
+          fetcher,
+          url,
+          options,
+          maximum,
+          shared,
+        ),
+      ),
     );
   }
 
@@ -284,6 +297,7 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
     const entry = {
       id,
       name: text(result.mpn, 200),
+      hasDatasheet: Boolean(catalogPdfUrl({ value: result.datasheet }, 'huaqiu')),
       library: 'NextPCB',
       description: description(result.description ?? ''),
       keywords: [text(result.mfg ?? '', 200), text(result.mfPackageCode ?? '', 200)].join(' '),
@@ -300,6 +314,15 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
 
   async function categories(signal) {
     const saved = cached(categoryCache, 'tree');
+    if (saved) return saved;
+    const value = await hqCategories(read, signal);
+    signal.throwIfAborted();
+    put(categoryCache, 'tree', value, 2);
+    return structuredClone(value);
+  }
+
+  async function cadCategories(signal) {
+    const saved = cached(categoryCache, 'cad');
     if (saved) return saved;
     const { result } = await api('/api/chiplet/products/cateTree', {}, signal);
     if (!Array.isArray(result) || result.length > 2000)
@@ -359,12 +382,12 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
     order(roots);
     const value = { categories: roots, ids };
     signal.throwIfAborted();
-    put(categoryCache, 'tree', value, 1);
+    put(categoryCache, 'cad', value, 2);
     return structuredClone(value);
   }
 
-  async function searchPage(keyword, catalogCategory, pageNum, signal) {
-    const key = JSON.stringify([keyword, catalogCategory, pageNum]);
+  async function cadPage(keyword, signal, pageNum = 1, catalogCategory = '') {
+    const key = JSON.stringify([keyword, pageNum, catalogCategory]);
     let page = cached(pages, key);
     if (!page) {
       const result = await api(
@@ -403,6 +426,7 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
             id,
             name: text(row.mpn, 200),
             ...(row.category ? { category: text(row.category, 200) } : {}),
+            hasDatasheet: Boolean(catalogPdfUrl({ value: row.Datasheet }, 'huaqiu')),
             library: 'NextPCB',
             description: description(row.Description ?? ''),
             keywords: [
@@ -419,40 +443,58 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
       const ids = page.entries.map((entry) => entry.id);
       if (new Set(ids).size !== ids.length)
         throw new Error('NextPCB returned duplicate component identities.');
-      put(pages, key, page, 8);
+      put(pages, key, page, 128);
     }
     return page;
   }
 
-  async function searchPackageSample({ kind, query, packageKind, offset, scanLimit }, signal) {
-    const { ids } = await categories(signal);
-    const scope = PACKAGE_SEARCH_CATEGORIES[packageKind].filter((id) => ids.includes(id));
-    const pages = scope.map((id) => searchPage('', id, 1, signal));
-    if (packageKind === 'named') pages.push(searchPage(query, '', 1, signal));
-    if (!pages.length) throw new Error('NextPCB chip package categories are unavailable.');
-    const matches = new Map();
-    for (const { entries } of await Promise.all(pages))
-      for (const entry of entries)
-        if (
-          (kind === 'symbols' || entry.footprint) &&
-          matchesLibraryPackage(entry.package, query) &&
-          !matches.has(entry.id)
-        )
-          matches.set(entry.id, entry);
-    const end = offset + scanLimit;
-    return {
-      entries: [...matches.values()].slice(offset, end),
-      total: matches.size,
-      nextOffset: end < matches.size ? end : null,
-      libraries: ['NextPCB'],
-    };
+  // A storefront brand ID is not a NextPCB manufacturer ID. Only a unique
+  // full order number and maker match can authorize a native CAD lookup.
+  function matchKey(goods) {
+    return JSON.stringify([goods.sku, goods.number, goods.name, goods.manufacturer, goods.package]);
   }
 
-  async function search(
-    { kind, query = '', library = 'NextPCB', category = '', offset = 0, scanLimit = PAGE_SIZE },
-    signal,
-    allowPackageQuery = true,
-  ) {
+  async function matchCad(goods, candidates, kind, signal) {
+    const key = matchKey(goods);
+    let entry = cached(cadMatches, key);
+    if (!entry) {
+      const find = (rows) => rows.filter((item) => matchesHqProduct(item, goods));
+      let matches = find(candidates);
+      if (!matches.length) matches = find((await cadPage(goods.name, signal)).entries);
+      if (matches.length !== 1) return;
+      signal.throwIfAborted();
+      entry = matches[0];
+      // Reuse a verified join across keyword, category and package searches.
+      // Stock, USD tiers and native drawing evidence have separate lifetimes.
+      put(cadMatches, key, entry, 1024);
+    }
+    if (kind === 'footprints' && !entry.footprint) {
+      // The CAD search index can omit a link present in the component record.
+      const { urls } = await product(entry.id, signal);
+      if (!urls.footprint) return;
+      return { ...entry, footprint: entry.id };
+    }
+    return entry;
+  }
+
+  async function storefront(key, keyword, scope, current, signal) {
+    const saved = cached(shopPages, key);
+    if (saved) return saved;
+    const sequence = ++supplySequence;
+    const data = await hqPage(read, keyword, scope, current, signal);
+    signal.throwIfAborted();
+    const page = { ...data, sequence, checkedAt: Date.now() };
+    put(shopPages, key, page, 16);
+    return page;
+  }
+
+  async function search(message, onMatch) {
+    const {
+      query = '',
+      library = 'NextPCB',
+      category = '',
+      offset = 0,
+    } = message;
     if (
       library !== 'NextPCB' ||
       typeof query !== 'string' ||
@@ -465,46 +507,162 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
       offset > 999999
     )
       throw new Error('Invalid NextPCB search.');
-    const packageQuery = allowPackageQuery ? libraryPackageQuery(query) : undefined;
-    const packageKind = packageQuery && libraryPackageCodeKind(packageQuery);
-    if (packageKind && !category)
-      return searchPackageSample(
-        { kind, query: packageQuery, packageKind, offset, scanLimit },
-        signal,
-      );
+    const packageQuery = libraryPackageQuery(query);
     if (packageQuery === '')
       return { entries: [], total: 0, nextOffset: null, libraries: ['NextPCB'] };
-    // With a category, browse its package metadata independently of the provider's text index.
-    const keyword = packageQuery === undefined ? query.trim() : category ? '' : packageQuery;
-    const catalogCategory = category || (keyword ? '' : SUGGESTED_CATEGORY);
-    if (catalogCategory && !(await categories(signal)).ids.includes(catalogCategory))
-      throw new Error(
-        category
-          ? 'Choose an available NextPCB category.'
-          : 'NextPCB suggestions are unavailable. Enter a model or choose a category.',
+    const keyword = packageQuery ?? query.trim();
+    const scope = category || (keyword ? '' : SUGGESTED_CATEGORY);
+    const current = Math.floor(offset / hqPageSize) + 1;
+    const key = JSON.stringify([scope, scope ? '' : keyword, current]);
+    const storefrontRead = run(message.signal, async (signal) => {
+      async function validateCategory() {
+        if (!(await categories(signal)).ids.includes(scope))
+          throw new Error('Choose an available HQ Online category.');
+      }
+      // Only the host's fixed suggestion can start alongside tree validation.
+      // Never submit an unverified caller-supplied category to HQ.
+      if (category) await validateCategory();
+      const [products] = await Promise.all([
+        storefront(key, keyword, scope, current, signal),
+        !category && scope && validateCategory(),
+      ]);
+      return products;
+    }, 'HQ Online');
+    // HQ owns every result. For a submitted part number, overlap only the
+    // public metadata index with the first storefront read. No seller filter,
+    // free text, package or category triggers an early index request.
+    const control = new AbortController();
+    let index;
+    if (
+      message.includeAssetStatus && !offset && !scope && packageQuery === undefined &&
+      !message.requirePrice && !message.requireStock && !shopPages.has(key) &&
+      active < 7 && /^[A-Z]{1,10}\d[A-Z0-9.+#-]{2,61}$/i.test(keyword)
+    ) {
+      const work = message.signal
+        ? AbortSignal.any([control.signal, message.signal])
+        : control.signal;
+      index = run(work, (signal) => cadPage(keyword, signal)).then(
+        ({ entries }) => ({ entries }),
+        (error) => ({ error }),
       );
-    const page = await searchPage(
-      keyword,
-      catalogCategory,
-      Math.floor(offset / PAGE_SIZE) + 1,
-      signal,
-    );
-    const start = offset % PAGE_SIZE;
-    const end = packageQuery === undefined ? Math.min(PAGE_SIZE, start + scanLimit) : PAGE_SIZE;
-    const entries = [];
-    let cursor = start;
-    while (cursor < end && entries.length < scanLimit) {
-      const entry = page.entries[cursor++];
-      if (
-        entry &&
-        (kind === 'symbols' || entry.footprint) &&
-        (packageQuery === undefined || matchesLibraryPackage(entry.package, packageQuery))
-      )
-        entries.push(entry);
     }
-    const next = offset - start + cursor;
+    try {
+      const page = await storefrontRead;
+      return await run(message.signal, (signal) =>
+        resolveProducts(message, page, keyword, packageQuery, scope, signal, onMatch, index),
+      );
+    } finally {
+      control.abort();
+    }
+  }
+
+  async function resolveProducts(message, page, keyword, packageQuery, scope, signal, onMatch, index) {
+    const started = performance.now();
+    const { kind, offset = 0, scanLimit = hqPageSize } = message;
+    // HQ ignores catId in text search. When scoped, retain its category
+    // cursor and match the submitted terms against actual product fields.
+    const terms = scope && packageQuery === undefined ? keyword.toUpperCase().split(/\s+/) : [];
+    const start = offset % hqPageSize;
+    const goods = [];
+    const positions = [];
+    let cursor = start;
+    while (cursor < hqPageSize && goods.length < scanLimit) {
+      const row = page.rows[cursor++];
+      if (!row || !matchesSupply(row, message)) continue;
+      if (packageQuery !== undefined && !matchesLibraryPackage(row.package, packageQuery)) continue;
+      const text = [row.number, row.name, row.manufacturer, row.package, row.description]
+        .join(' ')
+        .toUpperCase();
+      if (terms.every((term) => text.includes(term))) {
+        positions.push(cursor - 1);
+        goods.push(row);
+      }
+    }
+    // A broad keyword often joins many storefront rows with a single CAD read.
+    // Resolve the remaining order numbers individually, sharing duplicate reads.
+    const missing = goods.filter((item) => !cached(cadMatches, matchKey(item)));
+    const broad =
+      missing.length > 1 && !scope && packageQuery === undefined &&
+      missing.some((item) => item.name.toUpperCase().includes(keyword.toUpperCase()));
+    let candidates = [];
+    if (index && (broad || missing.some((item) => item.name.toUpperCase() === keyword.toUpperCase()))) {
+      const result = await index;
+      signal.throwIfAborted();
+      if (result.error) throw result.error;
+      candidates = result.entries;
+    } else if (broad) candidates = (await cadPage(keyword, signal)).entries;
+    const entries = new Map();
+    function accept(entry, row) {
+      if (!entry || entries.has(entry.id)) return;
+      const saved = rememberSupply(entry.id, {
+        sequence: page.sequence,
+        manufacturer: entry.manufacturer,
+        sku: row.sku,
+        number: row.number,
+        hasPrice: row.hasPrice,
+        inStock: row.inStock,
+        supplyCheckedAt: page.checkedAt,
+      });
+      if (!matchesSupply(saved, message)) return;
+      const status = cached(symbolStatus, entry.id);
+      entries.set(entry.id, {
+        ...entry,
+        ...(row.package && { package: row.package }),
+        ...(message.includeAssetStatus && status),
+        hasPrice: saved.hasPrice,
+        inStock: saved.inStock,
+        supplyCheckedAt: saved.supplyCheckedAt,
+      });
+      onMatch?.(entries.get(entry.id));
+    }
+
+    // Only commit a contiguous prefix. Fast replies behind a stalled lookup
+    // stay in the CAD cache, so the next request can resume at that exact row.
+    const control = new AbortController();
+    const work = AbortSignal.any([signal, control.signal]);
+    const resolved = new Map();
+    let issued = 0;
+    let committed = 0;
+    let stopAt = Infinity;
+    let timer;
+    async function worker() {
+      while (issued < goods.length && !work.aborted && performance.now() < stopAt) {
+        const i = issued++;
+        let match;
+        try {
+          match = await matchCad(goods[i], candidates, kind, work);
+        } catch (error) {
+          if (control.signal.aborted) return;
+          throw error;
+        }
+        if (work.aborted) return;
+        resolved.set(i, match);
+        while (resolved.has(committed)) {
+          accept(resolved.get(committed), goods[committed]);
+          committed++;
+        }
+        if (committed && !timer) {
+          // Allow a short burst over warm connections after cold setup.
+          // Reserve time before the operation deadline to return completed work.
+          const now = performance.now();
+          stopAt = Math.min(started + 15_000, now + 2_000);
+          timer = setTimeout(() => control.abort(), Math.max(0, stopAt + 1_000 - now));
+        }
+      }
+    }
+    try {
+      await Promise.all(Array.from({ length: Math.min(4, goods.length) }, worker));
+    } finally {
+      clearTimeout(timer);
+      control.abort();
+    }
+    signal.throwIfAborted();
+    const next = offset - start + (positions[committed] ?? cursor);
+    const rank = (entry) =>
+      (entry.name.toUpperCase() === keyword.toUpperCase() ? 2 : 0) +
+      Number(entry.hasPrice === true);
     return {
-      entries,
+      entries: [...entries.values()].sort((a, b) => rank(b) - rank(a)),
       total: page.total,
       nextOffset: next < Math.min(page.total, 1_000_000) ? next : null,
       libraries: ['NextPCB'],
@@ -513,8 +671,7 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
 
   async function detail({ kind, id }, signal) {
     decodeIdentity(id);
-    const key = `${kind}:${id}`;
-    const saved = cached(details, key);
+    const saved = cached(details[kind], id);
     if (saved) return saved;
     const { entry, urls, assetErrors } = await product(id, signal);
     if (kind === 'footprints') {
@@ -551,11 +708,13 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
         throw new LibraryAssetUnavailable(error.message);
       }
       signal.throwIfAborted();
-      put(details, key, packageDetail, 16);
+      put(details.footprints, id, packageDetail, 16);
       return packageDetail;
     }
     if (!urls.symbol)
-      throw new Error(assetErrors.symbol ?? 'This NextPCB component has no native KiCad symbol.');
+      throw new LibraryAssetUnavailable(
+        assetErrors.symbol ?? 'This NextPCB component has no native KiCad symbol.',
+      );
     const [symbolRead, footprintRead] = await Promise.allSettled([
       read(urls.symbol, {}, MAX_NATIVE_BYTES, signal),
       urls.footprint
@@ -621,17 +780,29 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
       ...(warning ? { warning } : {}),
       ...(footprintPreview ? { footprintPreview } : {}),
     };
-    if (!warning) put(details, `symbols:${id}`, symbolDetail, 16);
-    if (packageDetail) put(details, `footprints:${id}`, packageDetail, 16);
+    if (!warning) {
+      put(details.symbols, id, symbolDetail, 16);
+      put(symbolStatus, id, { footprintPreview, hasDatasheet: entry.hasDatasheet }, 1024);
+    }
+    if (packageDetail) put(details.footprints, id, packageDetail, 16);
     return symbolDetail;
   }
 
-  async function run(signal, operation) {
+  function readSymbol(id, signal) {
+    return shareCatalogRead(pendingSymbols, id, signal, (shared) =>
+      detail({ kind: 'symbols', id }, shared),
+    );
+  }
+
+  async function run(signal, operation, provider = 'NextPCB') {
     if (shutdown.signal.aborted) throw new Error('NextPCB library service closed.');
     if (active >= 8) throw new Error('Too many NextPCB requests. Try again shortly.');
+    const control = new AbortController();
+    const deadline = AbortSignal.timeout(20_000);
     signal = AbortSignal.any([
       shutdown.signal,
-      AbortSignal.timeout(20_000),
+      control.signal,
+      deadline,
       ...(signal ? [signal] : []),
     ]);
     signal.throwIfAborted();
@@ -641,26 +812,85 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
       signal.throwIfAborted();
       return result;
     } catch (error) {
-      if (signal.aborted)
-        throw new Error('NextPCB request cancelled or timed out. Retry when online.');
+      if (deadline.aborted)
+        throw new Error(`${provider} request timed out. Try again.`, { cause: deadline.reason });
+      if (signal.aborted) throw new Error(`${provider} request cancelled.`);
       if (error instanceof TypeError)
-        throw new Error('NextPCB request failed. Check your internet connection and retry.');
+        throw new Error(`${provider} request failed. Check your internet connection and retry.`, { cause: error });
       throw error;
     } finally {
+      control.abort();
       active--;
     }
   }
   async function matchingParts(part, signal) {
-    const { entries } = await search({ kind: 'symbols', query: part.mpn }, signal, false);
+    const { entries } = await cadPage(part.mpn, signal);
     return entries.filter(({ name, manufacturer }) => matchesPricePart(part, name, manufacturer));
   }
+
+  function rememberSupply(id, observation) {
+    const previous = cached(supplyIndex, id);
+    if (previous && previous.sequence >= observation.sequence) return previous;
+    put(supplyIndex, id, observation, 2048);
+    return observation;
+  }
+
+  // The current page and a scrolling predecessor share four native workers.
+  // Leave the remaining operation slots for search, preview, quote and tree.
+  async function assetStatus(id, signal) {
+    const saved = cached(symbolStatus, id);
+    if (saved) return saved;
+    const work = AbortSignal.any([shutdown.signal, signal]);
+    work.throwIfAborted();
+    if (activeChecks >= 4) {
+      if (waitingChecks.size >= 4) throw new Error('Too many NextPCB checks. Try again shortly.');
+      const ticket = Promise.withResolvers();
+      const cancel = () => {
+        if (waitingChecks.delete(ticket)) ticket.reject(work.reason);
+      };
+      waitingChecks.add(ticket);
+      work.addEventListener('abort', cancel, { once: true });
+      try {
+        await ticket.promise;
+      } finally {
+        work.removeEventListener('abort', cancel);
+      }
+    } else activeChecks++;
+    try {
+      work.throwIfAborted();
+      const checked = cached(symbolStatus, id);
+      if (checked) return checked;
+      const { footprintPreview, hasDatasheet } = await run(work, (signal) => readSymbol(id, signal));
+      return { footprintPreview, hasDatasheet };
+    } finally {
+      const next = waitingChecks.values().next().value;
+      if (next) {
+        waitingChecks.delete(next);
+        next.resolve();
+      } else activeChecks--;
+    }
+  }
+
   return {
+    assetStatus,
     async price(id, signal) {
       return run(signal, async (signal) => {
-        const part = await pricingPart(id, signal);
-        const [result] = await readNextpcbSupplyPrices(fetcher, [part], signal);
-        if (result.error) throw new Error(result.error);
-        return result.quote;
+        const sequence = ++supplySequence;
+        const saved = cached(supplyIndex, id);
+        const part = saved
+          ? { ...decodeIdentity(id), manufacturer: saved.manufacturer }
+          : await pricingPart(id, signal);
+        const quote = await hqQuote(read, part, saved?.number ? saved : undefined, signal);
+        signal.throwIfAborted();
+        rememberSupply(id, {
+          ...saved,
+          sequence,
+          manufacturer: part.manufacturer,
+          hasPrice: quote.offers.length > 0,
+          inStock: quote.inStock,
+          supplyCheckedAt: quote.checkedAt,
+        });
+        return quote;
       });
     },
     async componentInfo(id, signal) {
@@ -675,6 +905,35 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
         };
       });
     },
+    // Trusted Node hosts can enumerate the CAD index before selecting a supplier.
+    // The desktop chooser has separate HQ category IDs and a storefront cursor.
+    cadCategories: (signal) => run(signal, async (work) => ({
+      categories: (await cadCategories(work)).categories,
+    })),
+    cadSearch({ query = '', category = '', offset = 0, signal }) {
+      if (
+        typeof query !== 'string' ||
+        query.length > 200 ||
+        /[\u0000-\u001f]/.test(query) ||
+        typeof category !== 'string' ||
+        (category && !/^[1-9]\d{0,9}$/.test(category)) ||
+        !Number.isSafeInteger(offset) ||
+        offset < 0 ||
+        offset >= 1_000_000
+      )
+        throw new Error('Invalid NextPCB search.');
+      return run(signal, async (work) => {
+        if (category && !(await cadCategories(work)).ids.includes(category))
+          throw new Error('Choose an available NextPCB category.');
+        const page = await cadPage(query.trim(), work, Math.floor(offset / PAGE_SIZE) + 1, category);
+        const next = offset - (offset % PAGE_SIZE) + PAGE_SIZE;
+        return {
+          entries: page.entries.slice(offset % PAGE_SIZE),
+          total: page.total,
+          nextOffset: next < Math.min(page.total, 1_000_000) ? next : null,
+        };
+      });
+    },
     pricingPart: (id, signal) => run(signal, (signal) => pricingPart(id, signal)),
     datasheetReference: (id, signal) =>
       run(signal, async (signal) => (await componentRecord(id, signal)).datasheet),
@@ -686,34 +945,21 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
         if (matchesPricePart(part, result.mpn, result.mfg)) return result.datasheet;
       });
     },
-    searchPrices(part, signal) {
-      return run(signal, async (signal) => {
-        const matches = (await matchingParts(part, signal))
-          .slice(0, 4)
-          .map(({ id }) => decodeIdentity(id));
-        if (!matches.length) return [];
-        const results = await readNextpcbSupplyPrices(fetcher, matches, signal);
-        const offers = new Map();
-        for (const result of results) {
-          for (const offer of result.quote.offers) offers.set(offer.sku, offer);
-        }
-        const failure = results.find((result) => result.error);
-        if (!offers.size && failure) throw new Error(failure.error);
-        return [...offers.values()].slice(0, 4);
-      });
-    },
-    async request(message) {
+    async request(message, onMatch = undefined) {
       if (
         !['symbols', 'footprints'].includes(message.kind) ||
         !['search', 'detail', 'categories'].includes(message.action)
       )
         throw new Error('Unsupported NextPCB library operation.');
+      if (message.action === 'search') return search(message, onMatch);
+      if (message.action === 'categories')
+        return run(message.signal, async (signal) => ({
+          categories: (await categories(signal)).categories,
+        }), 'HQ Online');
       return run(message.signal, async (signal) =>
-        message.action === 'categories'
-          ? { categories: (await categories(signal)).categories }
-          : message.action === 'search'
-            ? search(message, signal)
-            : detail(message, signal),
+        message.kind === 'symbols'
+          ? structuredClone(await readSymbol(message.id, signal))
+          : detail(message, signal),
       );
     },
     async modelBytes(id, index, signal) {
@@ -740,9 +986,14 @@ export function createNextPcbLibrary({ fetcher = fetch } = {}) {
     close() {
       shutdown.abort();
       pages.clear();
+      shopPages.clear();
+      cadMatches.clear();
       metadata.clear();
-      details.clear();
+      details.symbols.clear();
+      details.footprints.clear();
+      symbolStatus.clear();
       categoryCache.clear();
+      supplyIndex.clear();
     },
   };
 }

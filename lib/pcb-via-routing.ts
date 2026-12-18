@@ -1,7 +1,13 @@
 import type { Point } from './circuit';
 import type { PCB } from './pcb';
 import { padDrillLine } from './pcb-layout';
-import { pointSegmentDistance, squaredDistance } from './pcb-collision';
+import {
+  edgeBounds,
+  makeBoundsIndex,
+  pointSegmentDistance,
+  queryBoundsIndex,
+  squaredDistance,
+} from './pcb-collision';
 import { createPCBRouter } from './pcb-routing';
 import { preparePCBArtworkObstacles } from './pcb-routing-artwork';
 
@@ -47,21 +53,31 @@ export function createPCBViaValidator(
     )
       return { validate: () => invalidMessage };
     const holes: Hole[] = [];
-    const addHole = (hole: Hole) => {
-      if (holes.length >= 15000) throw new Error(limitMessage);
-      holes.push(hole);
-    };
     for (const footprint of board.footprints)
       for (const pad of footprint.pads)
         if (pad.drill)
-          addHole({ line: padDrillLine(footprint, pad), radius: pad.drill / 2, owner: 'pad' });
+          holes.push({ line: padDrillLine(footprint, pad), radius: pad.drill / 2, owner: 'pad' });
     for (const via of board.vias)
-      addHole({
+      holes.push({
         at: via,
         radius: via.drill / 2,
         copperRadius: via.diameter / 2,
         owner: 'via',
       });
+    const holeIndex = makeBoundsIndex(
+      holes.map((hole, order) => {
+        const bounds = edgeBounds(hole.owner === 'via' ? [hole.at, hole.at] : hole.line);
+        const reach = hole.owner === 'via' ? Math.max(hole.radius, hole.copperRadius) : hole.radius;
+        return {
+          hole,
+          order,
+          minX: bounds.minX - reach,
+          minY: bounds.minY - reach,
+          maxX: bounds.maxX + reach,
+          maxY: bounds.maxY + reach,
+        };
+      }),
+    );
     const obstacleBoard = preparePCBArtworkObstacles(board);
     const engines = board.layers.map((layer) =>
       createPCBRouter(obstacleBoard, {
@@ -88,8 +104,16 @@ export function createPCBViaValidator(
           budget?.();
         };
         try {
-          for (const hole of holes) {
-            spend();
+          const nearby: NonNullable<typeof holeIndex.items> = [];
+          queryBoundsIndex(
+            holeIndex,
+            edgeBounds([at, at]),
+            radius,
+            (item) => nearby.push(item),
+            spend,
+          );
+          nearby.sort((a, b) => a.order - b.order);
+          for (const { hole } of nearby) {
             const separation =
               hole.owner === 'via'
                 ? Math.max(radius + hole.radius, hole.copperRadius + drill / 2 + clearance + safety)

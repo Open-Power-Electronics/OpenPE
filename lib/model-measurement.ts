@@ -60,7 +60,12 @@ export function modelMeasurementPoint(
     for (let node: Object3D | null = hit.object; node; node = node.parent) {
       if (!node.visible || node.userData.modelCadPreview || node.userData.modelMeasurementExcluded)
         excluded = true;
-      if (node.userData.modelBoard || node.userData.modelCadId || node.userData.footprintId)
+      if (
+        node.userData.modelBoard ||
+        node.userData.modelCadId ||
+        node.userData.modelReference ||
+        node.userData.footprintId
+      )
         surface = true;
       if (node.userData.estimated) estimated = true;
       if (node.userData.footprintId) component = node;

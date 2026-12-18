@@ -4,6 +4,7 @@ import { useId, useMemo, useRef, useState } from 'react';
 import type { PCB } from '@/lib/pcb';
 import { preparePCBRegionFillet, type PCBRegionTarget } from '@/lib/pcb-region-fillet';
 import Dialog from './Dialog';
+import FooterAction from './FooterAction';
 import QuantityInput from './QuantityInput';
 
 export default function LayoutRegionFilletDialog({
@@ -11,12 +12,14 @@ export default function LayoutRegionFilletDialog({
   target,
   getRevision,
   onCommit,
+  pending,
   onClose,
 }: {
   board: PCB;
   target: PCBRegionTarget;
   getRevision?: () => number;
-  onCommit: (board: PCB) => boolean;
+  onCommit: (board: PCB) => boolean | Promise<boolean>;
+  pending: boolean;
   onClose: () => void;
 }) {
   const [basis] = useState(() => ({ board, revision: getRevision?.(), target: { ...target } }));
@@ -62,13 +65,13 @@ export default function LayoutRegionFilletDialog({
   function close() {
     if (!composing.current) onClose();
   }
-  function apply() {
-    if (composing.current || stale || !preview.candidate) return;
+  async function apply() {
+    if (pending || composing.current || stale || !preview.candidate) return;
     if (getRevision?.() !== basis.revision) {
       setError('The project changed. Close this dialog and select the region again.');
       return;
     }
-    if (onCommit(preview.candidate)) onClose();
+    if (await onCommit(preview.candidate)) onClose();
     else setError('The region could not be changed. Check the project and try again.');
   }
   return (
@@ -78,7 +81,7 @@ export default function LayoutRegionFilletDialog({
       onClose={close}
       footer={
         <div
-          className="layout-region-fillet-actions"
+          className="dialog-footer-actions"
           onKeyDown={(event) => {
             if (
               composing.current ||
@@ -100,17 +103,13 @@ export default function LayoutRegionFilletDialog({
             }
           }}
         >
-          <button type="button" className="dialog-button" onClick={close}>
-            Cancel
-          </button>
-          <button
+          <FooterAction label="Cancel" variant="secondary" onClick={close} />
+          <FooterAction
+            label="Apply"
             type="submit"
             form={formId}
-            className="dialog-button primary"
-            disabled={stale || !preview.candidate}
-          >
-            Apply
-          </button>
+            disabled={pending || stale || !preview.candidate}
+          />
         </div>
       }
     >
@@ -150,7 +149,7 @@ export default function LayoutRegionFilletDialog({
             aria-label="Radius (mm)"
             aria-description="Round all convex corners with a maximum polygon chord error of 0.01 mm."
             value={radius}
-            disabled={stale}
+            disabled={pending || stale}
             aria-invalid={Boolean(preview.error)}
             autoFocus
             onFocus={() => {

@@ -9,8 +9,7 @@ import {
   Folder,
   FolderOpen,
   LockKeyhole,
-  RefreshCw,
-  RotateCcw,
+  Save,
 } from 'lucide-react';
 import {
   memo,
@@ -20,6 +19,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
   type ReactNode,
   type CSSProperties,
 } from 'react';
@@ -29,6 +29,8 @@ import { sourceExtensions, sourceLanguageForFile } from '@/lib/source-editor';
 import EditorStatusBar from './EditorStatusBar';
 import InspectorResize, { type InspectorSize } from './InspectorResize';
 import ProjectPdfPreview from './ProjectPdfPreview';
+import SearchField from './SearchField';
+import { guardButtonActivation } from './button-activation';
 
 type SourceFileNode = {
   name: string;
@@ -91,6 +93,57 @@ function SourceFileList({
   }, [files, directories]);
   const [expandedFolders, setExpandedFolders] = useState<ReadonlySet<string>>(() => new Set());
   const previousActiveFile = useRef(activeFile);
+  const [filter, setFilter] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  const composing = useRef(false);
+  const list = useRef<HTMLUListElement>(null);
+  const query = filter.trim().toLowerCase();
+  const matches = useMemo(() => {
+    if (!query) return null;
+    const results: SourceFileNode[] = [];
+    function collect(nodes: SourceFileNode[]) {
+      for (const node of nodes) {
+        if (node.children) collect(node.children);
+        else if (node.path.toLowerCase().includes(query)) results.push(node);
+      }
+    }
+    collect(tree.roots);
+    return results;
+  }, [tree, query]);
+
+  useLayoutEffect(() => {
+    if (list.current && query) list.current.scrollTop = 0;
+  }, [query]);
+
+  function navigate(event: KeyboardEvent<HTMLElement>) {
+    if (composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+      event.stopPropagation();
+      if (event.target !== input.current) event.preventDefault();
+      return;
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const fromInput = event.target === input.current;
+    if (event.key === 'Escape' && filter) {
+      event.preventDefault();
+      event.stopPropagation();
+      setFilter('');
+      input.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    if (fromInput && event.key === 'ArrowUp') return;
+    const rows = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>(
+        '.source-editor-file:not([hidden] *)',
+      ),
+    );
+    const index = rows.findIndex((row) => row === event.target);
+    if (!fromInput && index === -1) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (index === 0 && event.key === 'ArrowUp') input.current?.focus({ preventScroll: true });
+    else rows[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+  }
 
   useEffect(() => {
     setExpandedFolders((current) => {
@@ -113,13 +166,15 @@ function SourceFileList({
 
   const renderNodes = (nodes: SourceFileNode[]): ReactNode =>
     nodes.map((node) => {
-      if (!node.children)
+      if (!node.children) {
+        const folder = matches && node.path.slice(0, -node.name.length);
         return (
           <li key={node.path} data-agent-private={node.readOnly || node.observation || undefined}>
             <button
               type="button"
               className={`source-editor-file${node.path === activeFile ? ' is-active' : ''}`}
               data-source-file={node.path}
+              data-source-member={!node.observation && /\.fcstd$/i.test(node.path) ? 'Document.xml' : undefined}
               data-agent-private={node.readOnly || node.observation || undefined}
               aria-label={node.path}
               aria-description={node.readOnly ? `${node.path} (read-only)` : node.path}
@@ -131,10 +186,14 @@ function SourceFileList({
               ) : (
                 <FileCode2 size={15} aria-hidden="true" />
               )}
-              <span>{node.name}</span>
+              <span>
+                {node.name}
+                {folder && <span className="source-result-path">{folder}</span>}
+              </span>
             </button>
           </li>
         );
+      }
       const expanded = expandedFolders.has(node.path);
       const FolderIcon = expanded ? FolderOpen : Folder;
       return (
@@ -165,7 +224,36 @@ function SourceFileList({
       );
     });
 
-  return <ul className="source-editor-tree">{renderNodes(tree.roots)}</ul>;
+  return (
+    <nav aria-label="Project files" onKeyDown={navigate}>
+      <div data-agent-private>
+        <SearchField
+          className="source-files-filter"
+          aria-label="Filter project files"
+          placeholder="Filter files"
+          clearLabel="Clear file filter"
+          inputRef={input}
+          composing={composing}
+          value={filter}
+          onChange={setFilter}
+        />
+      </div>
+      {matches?.length === 0 ? (
+        <p className="source-files-empty" role="status" data-agent-private>
+          No matching files
+        </p>
+      ) : (
+        <ul
+          ref={list}
+          className="source-editor-tree"
+          data-filtered={matches ? true : undefined}
+          data-agent-private={matches ? true : undefined}
+        >
+          {renderNodes(matches ?? tree.roots)}
+        </ul>
+      )}
+    </nav>
+  );
 }
 
 function SourceEditor({
@@ -175,7 +263,6 @@ function SourceEditor({
   onChange,
   onApply,
   applyLabel = 'Apply',
-  onDiscard,
   draftActionsBlocked = false,
   onCopy,
   status,
@@ -189,7 +276,6 @@ function SourceEditor({
   onSelectFile,
   directories = [],
   fileError = '',
-  onRefreshFiles,
 }: {
   value: string;
   pending: boolean;
@@ -197,7 +283,6 @@ function SourceEditor({
   onChange: (value: string) => void;
   onApply: () => void;
   applyLabel?: string;
-  onDiscard?: () => void;
   draftActionsBlocked?: boolean;
   onCopy: () => void;
   status?: string;
@@ -209,7 +294,7 @@ function SourceEditor({
   files?: readonly {
     name: string;
     source: string;
-    encoding?: 'latin1';
+    encoding?: 'latin1' | 'fcstd';
     readOnly?: boolean;
     observation?: boolean;
     pdf?: { fileId: string; id: string };
@@ -217,7 +302,6 @@ function SourceEditor({
   }[];
   directories?: readonly string[];
   fileError?: string;
-  onRefreshFiles?: () => void;
   activeFile?: string;
   onSelectFile?: (name: string) => void;
 }) {
@@ -229,6 +313,8 @@ function SourceEditor({
   const language = sourceLanguageForFile(fileName);
   const format = pdf
     ? 'PDF'
+    : selectedFile?.encoding === 'fcstd'
+      ? 'FreeCAD'
     : language === 'json'
       ? 'JSON'
       : language === 'sexpr'
@@ -360,14 +446,8 @@ function SourceEditor({
         </span>
         <div
           className="source-editor-actions"
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
-              event.preventDefault();
-          }}
-          onKeyUp={(event) => {
-            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
-              event.preventDefault();
-          }}
+          onKeyDown={guardButtonActivation}
+          onKeyUp={guardButtonActivation}
         >
           <button
             type="button"
@@ -381,9 +461,15 @@ function SourceEditor({
           </button>
           <button
             type="button"
-            className="tool-button"
+            className="source-write-action"
             aria-label={applyLabel}
-            title={applyLabel}
+            aria-description={
+              readOnly
+                ? 'Read-only file'
+                : selectedFile?.observation
+                  ? 'Save changes to this file'
+                  : 'Validate and apply all pending native file edits'
+            }
             disabled={!pending || readOnly || draftActionsBlocked}
             onPointerDown={(event) => {
               if (editor.current?.compositionStarted) event.preventDefault();
@@ -392,37 +478,14 @@ function SourceEditor({
               if (!editor.current?.compositionStarted) onApply();
             }}
           >
-            <Check size={17} aria-hidden="true" />
+            {selectedFile?.observation ? (
+              <Save size={16} aria-hidden="true" />
+            ) : (
+              <Check size={16} aria-hidden="true" />
+            )}
+            {applyLabel}
           </button>
-          {onDiscard && (
-            <button
-              type="button"
-              className="tool-button"
-              aria-label="Discard changes"
-              title="Discard changes"
-              disabled={!pending || draftActionsBlocked}
-              onPointerDown={(event) => {
-                if (editor.current?.compositionStarted) event.preventDefault();
-              }}
-              onClick={() => {
-                if (!editor.current?.compositionStarted) onDiscard();
-              }}
-            >
-              <RotateCcw size={17} aria-hidden="true" />
-            </button>
-          )}
           {trailingAction}
-          {onRefreshFiles && (
-            <button
-              type="button"
-              className="tool-button"
-              aria-label="Refresh project files"
-              title="Refresh project files"
-              onClick={onRefreshFiles}
-            >
-              <RefreshCw size={17} aria-hidden="true" />
-            </button>
-          )}
         </div>
       </header>
       <div
@@ -436,17 +499,12 @@ function SourceEditor({
       >
         {files && files.length > 0 && (
           <div className="source-editor-files" ref={fileList}>
-            <nav aria-label="Project files">
-              <span className="source-editor-files-title">
-                <FolderOpen size={16} aria-hidden="true" /> Files
-              </span>
-              <SourceFileList
-                files={files}
-                directories={directories}
-                activeFile={fileName}
-                onSelectFile={onSelectFile}
-              />
-            </nav>
+            <SourceFileList
+              files={files}
+              directories={directories}
+              activeFile={fileName}
+              onSelectFile={onSelectFile}
+            />
           </div>
         )}
         {files && files.length > 0 && (

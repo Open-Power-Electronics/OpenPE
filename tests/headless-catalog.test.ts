@@ -29,6 +29,38 @@ test('a known supplier identity goes to live product detail and rejects a differ
   }
 });
 
+const productUrl = origin + '/api/chiplet/kicad/productDetail';
+const storeUrl = 'https://www.hqonline.com/api/goods/products/search';
+function hqResponse(url: string, stock?: number) {
+  if (url === productUrl)
+    return Response.json({
+      code: 200000,
+      result: { mfgId: 9728, mpn: partNumber, mfg: 'Texas Instruments' },
+    });
+  assert.equal(url, storeUrl);
+  const records =
+    stock === undefined
+      ? []
+      : [
+          {
+            goodsId: 123,
+            goodsNo: 'HQ1',
+            goodsName: partNumber,
+            brandName: 'TI',
+            url: 'https://www.hqonline.com/product-detail/ti-123',
+            spotNumber: stock,
+            price: [
+              { goodsId: 123, purchases: 1, unitPrice: 0.25 },
+              { goodsId: 123, purchases: 10, unitPrice: 0.2 },
+            ],
+          },
+        ];
+  return Response.json({
+    retCode: 200,
+    result: { records, total: records.length, current: 1, size: 50 },
+  });
+}
+
 function catalogFixture() {
   const calls: string[] = [];
   const fetcher: typeof fetch = async (input, init) => {
@@ -51,25 +83,9 @@ function catalogFixture() {
         ],
       });
     }
-    if (url === `${origin}/api/chiplet/kicad/searchSupplyChain`) {
-      const requested = JSON.parse(String(init?.body));
-      assert.deepEqual(requested, [`9728-${partNumber}`]);
-      return Response.json({
-        code: 200000,
-        result: [
-          {
-            mfgId: 9728,
-            mpn: partNumber,
-            vendor: 'hqself',
-            sku: 'HQ1',
-            stock: 8,
-            price: [
-              { breakMin: 1, usd: 0.25 },
-              { breakMin: 10, usd: 0.2 },
-            ],
-          },
-        ],
-      });
+    if (url === storeUrl || url === productUrl) {
+      if (url === storeUrl) assert.equal(JSON.parse(String(init?.body)).keyword, partNumber);
+      return hqResponse(url, 8);
     }
     if (url === 'https://www.ti.com/product/TPS61046?locale=en-US')
       return new Response(`
@@ -110,7 +126,8 @@ test('headless catalog uses exact NextPCB identities and USD quantity tiers', as
     assert.equal(quote.offers[0].stockSufficient, false);
     assert.deepEqual(calls, [
       `${origin}/api/chiplet/products/kicad/queryPage`,
-      `${origin}/api/chiplet/kicad/searchSupplyChain`,
+      productUrl,
+      storeUrl,
     ]);
   } finally {
     catalog.close();
@@ -136,10 +153,7 @@ test('headless TI query needs no desktop grant and distinguishes no models from 
 });
 
 test('headless quote reports a successful empty catalog response as unquoted', async () => {
-  const fetcher: typeof fetch = async (input) => {
-    assert.equal(String(input), `${origin}/api/chiplet/kicad/searchSupplyChain`);
-    return Response.json({ code: 200000, result: [] });
-  };
+  const fetcher: typeof fetch = async (input) => hqResponse(String(input));
   const catalog = createHeadlessCatalog({ fetcher });
   try {
     const quote = await catalog.quoteNextPcb({ identity: exactId, quantity: 1 });
@@ -151,22 +165,7 @@ test('headless quote reports a successful empty catalog response as unquoted', a
 });
 
 test('headless quote preserves out-of-stock offers separately from an upstream failure', async () => {
-  const outOfStockFetcher: typeof fetch = async (input) => {
-    assert.equal(String(input), `${origin}/api/chiplet/kicad/searchSupplyChain`);
-    return Response.json({
-      code: 200000,
-      result: [
-        {
-          mfgId: 9728,
-          mpn: partNumber,
-          vendor: 'hqself',
-          sku: 'HQ1',
-          stock: 0,
-          price: [{ breakMin: 1, usd: 0.25 }],
-        },
-      ],
-    });
-  };
+  const outOfStockFetcher: typeof fetch = async (input) => hqResponse(String(input), 0);
   const outOfStockCatalog = createHeadlessCatalog({ fetcher: outOfStockFetcher });
   try {
     const quote = await outOfStockCatalog.quoteNextPcb({ identity: exactId, quantity: 1 });
@@ -183,11 +182,62 @@ test('headless quote preserves out-of-stock offers separately from an upstream f
     },
   });
   try {
-    await assert.rejects(
-      offlineCatalog.quoteNextPcb({ identity: exactId, quantity: 1 }),
-      /network offline/,
-    );
+    await assert.rejects(offlineCatalog.quoteNextPcb({ identity: exactId, quantity: 1 }), {
+      message: /NextPCB request failed/,
+      cause: new TypeError('network offline'),
+    });
   } finally {
     offlineCatalog.close();
+  }
+});
+
+test('CAD evidence uses separate categories, advancing pages and an unambiguous raw request', async () => {
+  const fetcher: typeof fetch = async (input, init) => {
+    const body = JSON.parse(String(init?.body));
+    if (String(input).endsWith('/cateTree'))
+      return Response.json({
+        code: 200000,
+        result: [{ cateId: 77, level: 1, parentId: 0, cateDisplayName: 'Resistors' }],
+      });
+    if (String(input).endsWith('/queryPage')) {
+      assert.equal(body.cateId, 77);
+      assert.ok([1, 2].includes(body.pageNum));
+      return Response.json({
+        code: 200000,
+        total: 51,
+        result: [
+          {
+            manufacturer_id: '9728',
+            manufacturer: 'TI',
+            category: 'Resistors',
+            mpn: 'R' + body.pageNum,
+          },
+        ],
+      });
+    }
+    assert.equal(String(input), origin + '/api/chiplet/kicad/searchSupplyChain');
+    assert.deepEqual(body, ['9728-R1']);
+    return Response.json({ code: 200000, result: [] });
+  };
+  const c = createHeadlessCatalog({ fetcher });
+  try {
+    const { categories } = await c.categories();
+    assert.equal(categories[0].id, '77');
+    const first = await c.searchPage({ category: '77' });
+    assert.equal(first.items[0].category, 'Resistors');
+    assert.equal(first.nextOffset, 50);
+    const second = await c.searchPage({ category: '77', offset: 50 });
+    assert.equal(second.items[0].mpn, 'R2');
+    assert.equal(second.nextOffset, null);
+    assert.deepEqual((await c.quoteEvidence([{ manufacturer_id: '9728', mpn: 'R1' }])).rows, []);
+    await assert.rejects(
+      c.quoteEvidence([
+        { manufacturer_id: '9728', mpn: 'R1' },
+        { manufacturer_id: '9', mpn: 'r1' },
+      ]),
+      /duplicate/,
+    );
+  } finally {
+    c.close();
   }
 });

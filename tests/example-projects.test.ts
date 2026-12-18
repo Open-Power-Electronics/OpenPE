@@ -4,6 +4,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  realpath,
   writeFile,
   mkdir,
   rm,
@@ -13,6 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { assertWindowsWriteBlocked } from '../scripts/native-file-test-helpers.mjs';
 import { ExampleProjects } from '../server/example-projects.mjs';
 import { ProjectHistory } from '../server/project-history.mjs';
 import {
@@ -25,7 +27,7 @@ import {
 import { switchingStageFixture } from './fixtures/switching-stage';
 import { buildSpiceDeck, defaultTransient } from '../plugins/spice-simulation/domain/spice';
 import { validExampleKey } from '../lib/workspace-example';
-import { defaultExamples } from '../lib/default-examples';
+import { createHomeExample } from '../lib/create-home-example';
 import { homeExampleCatalog, homeExampleNativePath } from '../lib/home-examples';
 const { FileGrants } = createRequire(import.meta.url)('../electron/file-grants.cjs');
 const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
@@ -33,10 +35,11 @@ const { createProjectDirectoryReader } = createRequire(import.meta.url)(
   '../electron/project-directory.cjs',
 );
 
+const recentKey = 'example:emc-flyback-demo';
 const noHistory = () => ({ ensureExampleInitial: async () => {} });
 
 test('same-named projects in nested roots retain distinct keys when packaged separately', async (t) => {
-  const { root, temporary, grants } = await fixture(t, []);
+  const { root, temporary, grants } = await fixture(t, 0);
   const projectRoot = path.join(root, 'project');
   const bundle = projectNativeFiles(createProject(switchingStageFixture()), 'Twin.kicad_pro');
   const writeTwin = async (parent: string) => {
@@ -51,6 +54,14 @@ test('same-named projects in nested roots retain distinct keys when packaged sep
   assert.equal(entries.length, 2);
   assert.equal(new Set(entries.map((entry: { id: string }) => entry.id)).size, 2);
   for (const entry of entries) {
+    const previewPath = await examples.resolvePreview(entry.id);
+    assert.equal(
+      previewPath,
+      await realpath(
+        path.join(entry.section === 'project' ? projectRoot : root, 'Twin', bundle.entry),
+      ),
+    );
+    assert.equal(grants.find(previewPath), undefined);
     const opened = await examples.openDefault(`example:${entry.id}`);
     assert.equal(
       grants.get(opened.fileId),
@@ -74,7 +85,7 @@ test('same-named projects in nested roots retain distinct keys when packaged sep
 });
 
 test('the reserved project group cannot duplicate a native entry in either resource layout', async (t) => {
-  const { root, temporary, grants } = await fixture(t, []);
+  const { root, temporary, grants } = await fixture(t, 0);
   const projectRoot = path.join(root, 'project');
   const bundle = projectNativeFiles(createProject(switchingStageFixture()), 'Direct.kicad_pro');
   for (const file of bundle.files) await writeFile(path.join(projectRoot, file.name), file.source);
@@ -109,7 +120,7 @@ test('the reserved project group cannot duplicate a native entry in either resou
 });
 
 test('an oversized root reports a limit warning without publishing a partial project list', async (t) => {
-  const { root, grants } = await fixture(t, []);
+  const { root, grants } = await fixture(t, 0);
   for (let index = 0; index < 256; index++)
     await writeFile(path.join(root, `test-${index}.kicad_pro`), '');
   const extra = path.join(root, 'Extra');
@@ -125,18 +136,18 @@ test('an oversized root reports a limit warning without publishing a partial pro
 });
 
 test('Default Recent projects retain their catalog identity inside the dedicated project directory', async (t) => {
-  const { root, files, grants } = await fixture(t, defaultExamples().slice(0, 1));
+  const { root, files, grants } = await fixture(t);
   const examples = new ExampleProjects(root, grants, noHistory());
   const listed = await examples.list();
   assert.equal(listed.entries.length, 1);
   assert.equal(listed.entries[0].id, 'emc-flyback-demo');
   assert.equal(listed.entries[0].section, 'project');
-  const opened = await examples.openDefault('example:emc-flyback-demo');
+  const opened = await examples.openDefault(recentKey);
   assert.equal(
     grants.get(opened.fileId),
     path.join(root, 'project', 'emc-flyback', 'emc-flyback.kicad_pro'),
   );
-  assert.equal(grants.get(opened.fileId), files.get('example:emc-flyback-demo'));
+  assert.equal(grants.get(opened.fileId), files.get(recentKey));
 });
 
 test('dropped projects are discovered without catalog registration and use ordinary native import and simulation', async (t) => {
@@ -168,6 +179,7 @@ test('dropped projects are discovered without catalog registration and use ordin
   // Clean recovery resolves the stable opaque identity without a prior list call.
   const recovered = new ExampleProjects(root, grants, history);
   const opened = await recovered.openDefault(key);
+  grants.release(opened.fileId);
   const direct = projectFromNativeFiles(
     await readNativeProject(path.join(directory, bundle.entry)),
   );
@@ -208,32 +220,76 @@ test('discovery rejects linked roots, ignores linked projects and does not turn 
   assert.throws(() => examples.openDefault('example:local-../../escape'), /Unknown/);
   await assert.rejects(examples.openDefault(`example:local-${'0'.repeat(64)}`), /unavailable/);
 });
-async function fixture(t: TestContext, entries = defaultExamples().slice(0, 1)) {
+async function fixture(t: TestContext, count = 1) {
   const temporary = await mkdtemp(path.join(tmpdir(), 'openpe-original-examples-'));
-  t.after(() => rm(temporary, { recursive: true, force: true }));
+  const grants = new FileGrants();
+  t.after(async () => {
+    grants.clear();
+    await rm(temporary, { recursive: true, force: true });
+  });
   const root = path.join(temporary, 'examples');
   await mkdir(root);
   await mkdir(path.join(root, 'project'));
   const files = new Map<string, string>();
-  for (const entry of entries) {
-    const fixed = homeExampleCatalog.find((item) => `example:${item.id}` === entry.key)!;
-    const directory = path.dirname(path.join(temporary, homeExampleNativePath(fixed.id)));
+  for (const { id, file: stem } of homeExampleCatalog.slice(0, count)) {
+    const directory = path.dirname(path.join(temporary, homeExampleNativePath(id)));
     const bundle = projectNativeFiles(
-      parseProject(entry.createSource()),
-      `${fixed.file}.kicad_pro`,
+      createHomeExample(id, (key) => key),
+      `${stem}.kicad_pro`,
     );
     for (const file of bundle.files) {
       const target = path.join(directory, ...file.name.split('/'));
       await mkdir(path.dirname(target), { recursive: true });
-      await writeFile(target, file.source, file.encoding ?? 'utf8');
+      if (file.encoding === 'fcstd')
+        await writeFile(
+          target,
+          await readFile(path.join(path.dirname(homeExampleNativePath(id)), file.name)),
+        );
+      else await writeFile(target, file.source, file.encoding ?? 'utf8');
     }
-    files.set(entry.key, path.join(directory, bundle.entry));
+    files.set(`example:${id}`, path.join(directory, bundle.entry));
   }
-  return { root, temporary, files, entries, grants: new FileGrants() };
+  return { root, temporary, files, grants };
 }
 
+test('catalog preparation leaves files free and a concurrent Open gets its own lock set', async (t) => {
+  const { root, files, grants } = await fixture(t);
+  const file = files.get(recentKey)!;
+  const marker = path.join(path.dirname(file), '~' + path.basename(file) + '.lck');
+  let began!: () => void, resume!: () => void;
+  const started = new Promise<void>((resolve) => {
+    began = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  let preparingId: string | undefined;
+  const examples = new ExampleProjects(root, grants, {
+    ensureExampleInitial: async (id: string) => {
+      if (grants.get(id) !== file || preparingId) return;
+      preparingId = id;
+      began();
+      await gate;
+    },
+  });
+  const preparing = examples.prepare();
+  await started;
+  assert.ok(grants.isLocalExample(preparingId));
+  await readFile(file);
+  await assert.rejects(readFile(marker), { code: 'ENOENT' });
+  const opening = examples.openDefault(recentKey);
+  resume();
+  await preparing;
+  const active = await opening;
+  assert.notEqual(active.fileId, preparingId);
+  assert.equal(grants.get(active.fileId), file);
+  assert.equal(JSON.parse(await readFile(marker, 'utf8')).username, 'OpenPE');
+  grants.release(active.fileId);
+  await assert.rejects(readFile(marker), { code: 'ENOENT' });
+});
+
 test('overlapping example opens share original native reads, history and grants', async (t) => {
-  const { root, files, entries, grants } = await fixture(t);
+  const { root, files, grants } = await fixture(t);
   let began!: () => void, resume!: () => void;
   const started = new Promise<void>((resolve) => {
     began = resolve;
@@ -249,27 +305,27 @@ test('overlapping example opens share original native reads, history and grants'
       await gate;
     },
   });
-  const first = examples.openDefault(entries[0].key);
+  const first = examples.openDefault(recentKey);
   await started;
-  const second = examples.openDefault(entries[0].key);
+  const second = examples.openDefault(recentKey);
   assert.equal(first, second);
   resume();
   const [opened, repeated] = await Promise.all([first, second]);
   assert.deepEqual(repeated, opened);
   assert.equal(histories, 1);
   assert.equal(examples.busy.size, 0);
-  assert.equal(grants.get(opened.fileId), files.get(entries[0].key));
+  assert.equal(grants.get(opened.fileId), files.get(recentKey));
   assert.equal(opened.filename, 'emc-flyback.kicad_pro');
   assert.equal(grants.isLocalExample(opened.fileId), true);
   assert.equal(
-    grants.findOpen(files.get(entries[0].key)!.replace(/\.kicad_pro$/, '.kicad_sch')),
+    grants.findOpen(files.get(recentKey)!.replace(/\.kicad_pro$/, '.kicad_sch')),
     opened.fileId,
   );
 });
 
 test('Source lists original example names, nested documents, PDF, SCAD and empty folders', async (t) => {
-  const { root, files, entries, grants } = await fixture(t);
-  const file = files.get(entries[0].key)!;
+  const { root, files, grants } = await fixture(t);
+  const file = files.get(recentKey)!;
   const directory = path.dirname(file);
   const nativeBefore = await readFile(file);
   await mkdir(path.join(directory, 'datasheets'));
@@ -279,7 +335,7 @@ test('Source lists original example names, nested documents, PDF, SCAD and empty
   await writeFile(path.join(directory, 'datasheets/controller.pdf'), '%PDF-1.7\n%%EOF\n');
   await writeFile(path.join(directory, 'datasheets/user-notes.json'), '{"voltage":24}');
   const examples = new ExampleProjects(root, grants, noHistory());
-  const opened = await examples.openDefault(entries[0].key);
+  const opened = await examples.openDefault(recentKey);
   assert.equal(grants.get(opened.fileId), file);
   const reader = createProjectDirectoryReader(grants);
   const listing = await reader.list(opened.fileId);
@@ -287,6 +343,7 @@ test('Source lists original example names, nested documents, PDF, SCAD and empty
     'emc-flyback.kicad_pro',
     'emc-flyback.kicad_sch',
     'emc-flyback.kicad_pcb',
+    'emc-flyback.FCStd',
     'emc-flyback.scad',
     'datasheets/controller.pdf',
     'datasheets/user-notes.json',
@@ -306,20 +363,24 @@ test('Source lists original example names, nested documents, PDF, SCAD and empty
   );
   assert.equal((await reader.read(opened.fileId, source.id)).source, scad);
   assert.equal((await reader.read(opened.fileId, source.id)).readOnly, false);
+  grants.release(opened.fileId);
   assert.deepEqual(await readFile(file), nativeBefore);
   assert.equal(await readFile(path.join(directory, 'emc-flyback.scad'), 'utf8'), scad);
   assert.ok(!(await readdir(directory)).includes('history.git'));
 });
 
 test('reopening an example reads current disk edits instead of restoring a template', async (t) => {
-  const { root, files, entries, grants } = await fixture(t);
+  const { root, files, grants } = await fixture(t);
   const examples = new ExampleProjects(root, grants, noHistory());
-  const first = await examples.openDefault(entries[0].key);
-  const schematic = files.get(entries[0].key)!.replace(/\.kicad_pro$/, '.kicad_sch');
+  const first = await examples.openDefault(recentKey);
+  const schematic = files.get(recentKey)!.replace(/\.kicad_pro$/, '.kicad_sch');
+  assert.equal((await examples.openDefault(recentKey)).fileId, first.fileId);
+  await assertWindowsWriteBlocked(schematic);
+  grants.release(first.fileId);
   const original = await readFile(schematic, 'utf8');
   await writeFile(schematic, original + '\n');
-  const second = await examples.openDefault(entries[0].key);
-  assert.equal(first.fileId, second.fileId);
+  const second = await examples.openDefault(recentKey);
+  assert.notEqual(first.fileId, second.fileId);
   assert.equal(first.id, second.id);
   assert.notEqual(first.source, second.source);
   assert.equal(
@@ -328,33 +389,34 @@ test('reopening an example reads current disk edits instead of restoring a templ
     )!.source,
     original + '\n',
   );
+  grants.release(second.fileId);
   assert.equal(await readFile(schematic, 'utf8'), original + '\n');
 });
 
 test('invalid or missing original example files remain untouched and opening retries after repair', async (t) => {
-  const { root, files, entries, grants } = await fixture(t);
+  const { root, files, grants } = await fixture(t);
   const examples = new ExampleProjects(root, grants, noHistory());
-  const file = files.get(entries[0].key)!;
+  const file = files.get(recentKey)!;
   const correct = await readFile(file);
   await writeFile(file, '{broken');
-  await assert.rejects(examples.openDefault(entries[0].key));
+  await assert.rejects(examples.openDefault(recentKey));
   assert.equal(grants.find(file), undefined);
   assert.equal(await readFile(file, 'utf8'), '{broken');
   await writeFile(file, correct);
-  assert.equal((await examples.openDefault(entries[0].key)).filename, path.basename(file));
+  assert.equal((await examples.openDefault(recentKey)).filename, path.basename(file));
   await assert.rejects(
-    examples.openDefault(defaultExamples()[1].key),
+    examples.openDefault(`example:${homeExampleCatalog[1].id}`),
     /ENOENT|unavailable|missing/i,
   );
-  for (const key of ['../escape', 'C:\\arbitrary', { key: entries[0].key }])
-    assert.throws(() => examples.openDefault(key), /Unknown default example/);
+  for (const invalid of ['../escape', 'C:\\arbitrary', { key: recentKey }])
+    assert.throws(() => examples.openDefault(invalid), /Unknown default example/);
 });
 
 test('preparation bounds original-project work and unrelated missing examples do not block a usable selection', async (t) => {
-  const { root, files, entries, grants } = await fixture(t, defaultExamples().slice(0, 5));
+  const { root, files, grants } = await fixture(t, 5);
   const added = projectNativeFiles(createProject(switchingStageFixture()), 'Added.kicad_pro');
   for (const file of added.files) await writeFile(path.join(root, file.name), file.source);
-  const existing = grants.create(files.get(entries[0].key));
+  const existing = grants.create(files.get(recentKey));
   let active = 0,
     maximum = 0,
     histories = 0,
@@ -390,48 +452,50 @@ test('preparation bounds original-project work and unrelated missing examples do
   const warnings = await preparation;
   assert.equal(discoveryCalls, 1);
   assert.equal(maximum, 3);
-  assert.equal(histories, entries.length + 1);
-  assert.equal(warnings.length, 10 - entries.length);
-  assert.equal(grants.find(files.get(entries[0].key)), existing);
-  for (const entry of entries.slice(1)) assert.equal(grants.find(files.get(entry.key)), undefined);
-  const opened = await examples.openDefault(entries[0].key);
+  assert.equal(histories, files.size + 1);
+  assert.equal(warnings.length, homeExampleCatalog.length - files.size);
+  assert.equal(grants.find(files.get(recentKey)), existing);
+  for (const [otherKey, file] of files)
+    if (otherKey !== recentKey) assert.equal(grants.find(file), undefined);
+  const opened = await examples.openDefault(recentKey);
   assert.equal(opened.fileId, existing);
 });
 
 test('example history stays private and destination-bound while original files retain edits', async (t) => {
-  const { root, temporary, files, entries, grants } = await fixture(t);
+  const { root, temporary, files, grants } = await fixture(t);
   const data = path.join(temporary, 'profile');
   const history = new ProjectHistory(data, grants);
   t.after(() => history.close());
   const examples = new ExampleProjects(root, grants, history);
-  const opened = await examples.openDefault(entries[0].key);
+  const opened = await examples.openDefault(recentKey);
   const versions = await history.list(opened.fileId);
   assert.equal(versions.commits.length, 1);
   const modified = parseProject(opened.source);
   modified.name = 'Personal version';
   await history.create(opened.fileId, serializeProject(modified), 'Personal version');
-  await examples.openDefault(entries[0].key);
+  await examples.openDefault(recentKey);
   assert.equal((await history.list(opened.fileId)).commits.length, 2);
   assert.ok(
     (await readdir(path.join(data, 'project-history-v1'))).some((name) => name.endsWith('.git')),
   );
-  assert.ok(!(await readdir(path.dirname(files.get(entries[0].key)!))).includes('history.git'));
+  assert.ok(!(await readdir(path.dirname(files.get(recentKey)!))).includes('history.git'));
   grants.assign(opened.fileId, path.join(temporary, 'personal.kicad_pro'));
   assert.equal(grants.isLocalExample(opened.fileId), false);
   assert.equal((await history.list(opened.fileId)).commits.length, 0);
 });
 
 test('unavailable Git reports a warning without replacing or losing original project files', async (t) => {
-  const { root, files, entries, grants } = await fixture(t);
-  const file = files.get(entries[0].key)!;
+  const { root, files, grants } = await fixture(t);
+  const file = files.get(recentKey)!;
   const before = await readFile(file);
   const examples = new ExampleProjects(root, grants, {
     ensureExampleInitial: async () => {
       throw new Error('Git unavailable');
     },
   });
-  const opened = await examples.openDefault(entries[0].key);
+  const opened = await examples.openDefault(recentKey);
   assert.match(opened.warning ?? '', /Git.*unavailable/i);
   assert.equal(grants.get(opened.fileId), file);
+  grants.release(opened.fileId);
   assert.deepEqual(await readFile(file), before);
 });

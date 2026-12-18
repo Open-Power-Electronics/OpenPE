@@ -4,8 +4,9 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { ProjectCore } from '../core/project-core';
-import { createProject } from '../lib/project';
-import { circuitFingerprint } from '../lib/circuit';
+import { createProject, findSchematic } from '../lib/project';
+import { projectSchematicFingerprint } from '../lib/kicad-project';
+import { defaultSchematicLayers, type SchematicLayers } from '../lib/schematic-layers';
 import { agentProject } from '../lib/agent-project-access';
 import { agentSource } from '../context/agent-workspace-context';
 
@@ -44,6 +45,8 @@ function fixture(active: boolean) {
     filename: 'Workbench.readWorkspaceContext.js',
   }).runInNewContext({
     core,
+    findSchematic,
+    current: { current: core.getSnapshot().project!.schematic },
     agentProject,
     agentSource,
     active,
@@ -58,7 +61,7 @@ function fixture(active: boolean) {
         return {
           status: 'completed',
           circuitId: schematicId,
-          basis: circuitFingerprint(core.getSnapshot().project!.schematic),
+          basis: projectSchematicFingerprint(core.getSnapshot().project!),
           result: includeResult ? { sampleCount: 20 } : null,
         };
       },
@@ -74,7 +77,6 @@ function fixture(active: boolean) {
     datasheetReader: null,
     screen: 'workspace',
     view: 'canvas',
-    schematicSection: 'hardware',
     tool: 'select',
     selection: [],
     inspectedPartId: null,
@@ -83,7 +85,7 @@ function fixture(active: boolean) {
     cleanSourceRef: { current: core.getSnapshot().source },
     filenameRef: { current: 'project.kicad_pro' },
     nativeProjectDirty: () => false,
-    layers: {},
+    displayLayers: defaultSchematicLayers,
     selectionFilters: {},
     grid: true,
     gridSpacing: 1.27,
@@ -93,18 +95,21 @@ function fixture(active: boolean) {
     pcb3DView: { current: null },
     layoutAgentContext: { current: null },
     modal: null,
-    toast: '',
     getProjects: () => [],
     captureAgentPresentation: () => {
       captures++;
       return presentation;
     },
-    circuitFingerprint,
+    projectSchematicFingerprint,
   }) as (
     signal?: AbortSignal,
     purpose?: 'query' | 'submission' | 'progressive',
   ) => Promise<{
-    ui: { active: boolean; schematicSection: string; presentation?: { text: string } };
+    ui: {
+      active: boolean;
+      layers?: SchematicLayers;
+      presentation?: { text: string };
+    };
     simulation: { status: string; result: { sampleCount: number } | null };
     thermal: { status: string; result: { hottest: number } | null };
   }>;
@@ -134,7 +139,7 @@ test('stable active and inactive observations retain their presentation boundary
     state.ready();
     const context = await pending;
     assert.equal(context.ui.active, active);
-    assert.equal(context.ui.schematicSection, 'hardware');
+    assert.deepEqual(context.ui.layers, defaultSchematicLayers);
     assert.equal(state.captures(), active ? 1 : 0);
     assert.equal(context.ui.presentation?.text, active ? state.presentation.text : '');
   }
@@ -144,8 +149,8 @@ test('bridged Send leaves detailed presentation and solver reads to explicit obs
   const state = fixture(true);
   const overview = await state.read(undefined, 'progressive');
   assert.equal(overview.ui.active, true);
-  assert.equal(overview.ui.schematicSection, 'hardware');
   assert.equal(overview.ui.presentation, undefined);
+  assert.equal(overview.ui.layers, undefined);
   assert.equal(state.captures(), 0);
   assert.equal(overview.simulation.status, 'completed');
   assert.equal(overview.thermal.status, 'completed');

@@ -4,48 +4,63 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
+  type SyntheticEvent,
 } from 'react';
 import {
   CircleAlert,
-  Search,
   SearchX,
+  SlidersHorizontal,
   Library,
   RotateCw,
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Minus,
+  Ellipsis,
   Square,
   SquareCheck,
+  CircuitBoard,
+  Box,
+  FileText,
+  Equal,
+  Warehouse,
 } from 'lucide-react';
 import { api } from '@/lib/bridge';
+import { commonSymbolMatches } from '@/lib/common-symbols';
 import { readLibraryPrice } from '@/lib/library-references';
 import type { CapabilityHost } from '@/api/capabilities';
 import {
   catalogSource,
   footprintSearchTerm,
   isLibraryAssetUnavailable,
-  isLibraryPriceSource,
   isOnlineLibrary,
-  libraryPackageQuery,
-  libraryPriceSources,
+  matchesSymbolRequirements,
+  catalogPriceSource,
   onlineFootprintLibrary,
   propertyValue,
-  unitGraphics,
+  supportsLibraryRequirement,
   type LibraryEntry,
   type LibraryPrice,
-  type LibraryPriceSource,
   type SymbolDetail,
 } from '@/lib/library';
 import {
+  compareSymbolAssets,
+  isLibraryCatalogPage,
+  isLibrarySearchEntry,
   isLibrarySearchProgress,
   readLibrarySearch,
+  symbolAssetValue,
   type LibrarySearchPage,
   type LibrarySearchProgress,
+  type SymbolSortDirection,
 } from '@/lib/library-search';
 import { child, children, val, type SExpr } from '@/lib/sexpr';
 import { parseProject } from '@/lib/project';
@@ -54,15 +69,22 @@ import { footprintModels } from '@/lib/pcb-models';
 import { previewProjectComponentModel } from '@/lib/pcb-preview-cache';
 import { modelReferenceKey } from '@/lib/example-model-paths';
 import Dialog from './Dialog';
+import FooterAction from './FooterAction';
+import InspectorResize, { type InspectorSize } from './InspectorResize';
 import LibraryDatasheet from './LibraryDatasheet';
+import SearchField from './SearchField';
+import { guardButtonActivation } from './button-activation';
 import Select from './Select';
 import LibrarySourceSelect, {
+  catalogLabels,
+  projectDrawingSource,
   type LibraryCategoryReload,
   type LibraryCategoryStatus,
 } from './LibrarySourceSelect';
 import SymbolPreview from './SymbolPreview';
 import FootprintPreview, { canPreviewFootprint } from './FootprintPreview';
-import WorkspaceLoading, { LoadingProgress } from './WorkspaceLoading';
+import LoadingSignal from './LoadingSignal';
+import WorkspaceLoading from './WorkspaceLoading';
 const ModelPreview = lazy(() => import('./ModelPreview'));
 export type FootprintDetail = Omit<LibraryEntry, 'footprint'> & {
   footprint: SExpr;
@@ -71,6 +93,11 @@ export type FootprintDetail = Omit<LibraryEntry, 'footprint'> & {
   projectAssets?: true;
 };
 type Detail = SymbolDetail | FootprintDetail;
+type ProjectDrawings = {
+  entries: LibraryEntry[];
+  preview: (id: string) => ReactNode;
+  open: (id: string) => Promise<void>;
+};
 
 function readProjectFootprint(source: string, id: string): FootprintDetail | undefined {
   const library = onlineFootprintLibrary(id);
@@ -89,39 +116,155 @@ function readProjectFootprint(source: string, id: string): FootprintDetail | und
     projectAssets: true,
   };
 }
-const symbolColumns = [
+const kiCadAssetColumns = [
+  ['footprint', 'Footprint', CircuitBoard],
+  ['model', 'Model', Box],
+  ['datasheet', 'Datasheet', FileText],
+] as const;
+const onlineAssetColumns = [...kiCadAssetColumns, ['inStock', 'Price & stock', Warehouse]] as const;
+const requirementOptions = [
+  ['requireFootprint', 'Footprint', CircuitBoard, 'A linked footprint with a verified 2D preview'],
+  ['requireModel', '3D model', Box, 'A footprint with a supported model reference'],
+  ['requireDatasheet', 'Datasheet', FileText, 'A supported PDF link in this catalog'],
+  ['requireStock', 'Price & stock', Warehouse, 'A matched USD quote and positive inventory'],
+  ['pinMatch', 'Pin match', Equal, 'Match numbered pads to the current symbol'],
+] as const;
+type SearchFilters = Partial<Record<(typeof requirementOptions)[number][0], true>> & {
+  terminalCount?: number;
+  matchFootprintPads?: true;
+};
+type PinDraft = { count: string; matchPads: boolean };
+const textColumns = [
   ['name', 'Name'],
   ['package', 'Package'],
-  ['footprint', 'Footprint'],
-  ['model', 'Model'],
 ] as const;
-type SymbolColumn = (typeof symbolColumns)[number][0];
-type SymbolSort = { column: SymbolColumn; direction: 'ascending' | 'descending' };
-type AssetStatus = 'yes' | 'no' | 'unknown';
-type SymbolAssets = { footprint: AssetStatus; model: AssetStatus };
-const symbolAssetStates: Record<
-  NonNullable<LibraryEntry['footprintPreview']> | 'unknown',
-  SymbolAssets
-> = {
-  unavailable: { footprint: 'no', model: 'no' },
-  '2d': { footprint: 'yes', model: 'no' },
-  '2d-and-3d': { footprint: 'yes', model: 'yes' },
-  unknown: { footprint: 'unknown', model: 'unknown' },
+type AssetColumn = (typeof onlineAssetColumns)[number][0];
+type SymbolColumn = (typeof textColumns)[number][0] | AssetColumn;
+type SymbolSort = { column: SymbolColumn; direction: SymbolSortDirection };
+type ResultRow = LibraryEntry & {
+  provisional?: 'checking' | 'background' | 'interrupted';
 };
-const assetRank: Record<AssetStatus, number> = { yes: 1, no: 0, unknown: 0 };
+type AssetStatus = 'yes' | 'no' | 'unknown' | 'checking';
 const assetLabels: Record<AssetStatus, string> = {
   yes: 'Available',
   no: 'Unavailable',
   unknown: 'Unknown',
+  checking: 'Checking…',
 };
+const assetIcons = { yes: SquareCheck, no: Square, unknown: Minus, checking: Ellipsis };
 const catalogCollator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
+function SymbolResultColumns({
+  results,
+  composing,
+  children,
+}: {
+  results: RefObject<HTMLDivElement | null>;
+  composing: RefObject<boolean>;
+  children: ReactNode;
+}) {
+  const column = useRef<HTMLSpanElement>(null);
+  const [size, setSize] = useState<InspectorSize>({});
+  // Share one grid track with every loaded row without re-rendering the list during a drag.
+  useLayoutEffect(() => {
+    const style = results.current?.style;
+    if (size.width === undefined) style?.removeProperty('--library-package-width');
+    else style?.setProperty('--library-package-width', `${size.width}px`);
+  }, [results, size.width]);
+  function guardResize(event: SyntheticEvent) {
+    if (composing.current) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+  if (!children) return null;
+  return (
+    <div className="library-result-columns" role="group" aria-label="Sort library results">
+      {children}
+      <span
+        ref={column}
+        className="library-package-divider"
+        title="Resize Name and Package columns"
+        onPointerDownCapture={guardResize}
+        onKeyDownCapture={guardResize}
+        onDoubleClickCapture={guardResize}
+      >
+        <InspectorResize
+          target={column}
+          label="Package column"
+          size={size}
+          onResize={setSize}
+          axes={['width']}
+          minWidth={40}
+          bounds={() => {
+            const name = column.current?.parentElement?.firstElementChild;
+            const textWidth = (name?.clientWidth ?? 0) + (column.current?.clientWidth ?? 0);
+            return { width: Math.max(textWidth - 60, textWidth / 2), height: 0 };
+          }}
+        />
+      </span>
+    </div>
+  );
+}
 
 function symbolPackage(entry: LibraryEntry) {
   return entry.package || entry.footprint?.split(':').at(-1) || '';
 }
 
-function listedSymbolAssets(entry: LibraryEntry) {
-  return symbolAssetStates[entry.footprintPreview ?? 'unknown'];
+function availability(value: boolean | null | undefined): AssetStatus {
+  return value == null ? 'unknown' : value ? 'yes' : 'no';
+}
+
+function priceAndStock(entry: LibraryEntry) {
+  if (entry.inStock === false || entry.hasPrice === false) return false;
+  return entry.inStock === true && entry.hasPrice === true ? true : null;
+}
+
+function displayedAssetStatus(entry: ResultRow, column: AssetColumn): AssetStatus {
+  const value = column === 'inStock' ? priceAndStock(entry) : symbolAssetValue(entry, column);
+  if (value != null || (entry.provisional !== 'checking' && entry.provisional !== 'background'))
+    return availability(value);
+  if (column === 'inStock') return 'unknown';
+  return 'checking';
+}
+
+function mergeCheckedEntry(
+  previous: ResultRow | undefined,
+  entry: LibraryEntry,
+  provisional?: ResultRow['provisional'],
+): ResultRow {
+  if (!previous) return provisional ? { ...entry, provisional } : entry;
+  return {
+    ...previous,
+    ...entry,
+    provisional,
+    ...((previous.supplyCheckedAt ?? 0) > (entry.supplyCheckedAt ?? 0) && {
+      inStock: previous.inStock,
+      hasPrice: previous.hasPrice,
+      supplyCheckedAt: previous.supplyCheckedAt,
+    }),
+  };
+}
+
+function assetDescription(entry: ResultRow, label: string, status: AssetStatus) {
+  const text = `${label}: ${assetLabels[status]}`;
+  if (label === 'Datasheet' && !isOnlineLibrary(entry.library))
+    return text + ' (manufacturer PDF link)';
+  if (label !== 'Price & stock') return text;
+  const source = catalogPriceSource(entry.id);
+  if (!source) return text;
+  const supplier = priceSourceLabels[source];
+  return [
+    text,
+    supplier,
+    entry.supplyCheckedAt && new Date(entry.supplyCheckedAt).toLocaleString(),
+    'In stock: ' + assetLabels[availability(entry.inStock)],
+    'USD quote: ' +
+      assetLabels[availability(entry.hasPrice)] +
+      (entry.hasPrice ? ` (${supplier})` : ''),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 function compareSymbolRows(
@@ -139,12 +282,13 @@ function compareSymbolRows(
       sign * catalogCollator.compare(firstPackage, secondPackage)
     );
   }
-  const firstAsset = listedSymbolAssets(first)[column];
-  const secondAsset = listedSymbolAssets(second)[column];
-  return (
-    Number(firstAsset === 'unknown') - Number(secondAsset === 'unknown') ||
-    sign * (assetRank[firstAsset] - assetRank[secondAsset])
-  );
+  if (column === 'inStock') {
+    const a = priceAndStock(first);
+    const b = priceAndStock(second);
+    if (a === null || b === null) return Number(a === null) - Number(b === null);
+    return sign * (Number(a) - Number(b));
+  }
+  return compareSymbolAssets(first, second, column, direction);
 }
 
 const noModel = 'This footprint has no 3D model.';
@@ -220,6 +364,7 @@ function LibraryPreviewStage({
 
 function LibrarySymbolPreview({
   detail,
+  checkedPreview,
   unit,
   host,
   error,
@@ -230,6 +375,7 @@ function LibrarySymbolPreview({
   onSelectDrawing,
 }: {
   detail: SymbolDetail;
+  checkedPreview?: LibraryEntry['footprintPreview'];
   unit: number;
   host?: CapabilityHost;
   error: string;
@@ -245,14 +391,17 @@ function LibrarySymbolPreview({
   const [modelIndex, setModelIndex] = useState(0);
   const [unavailableModels, setUnavailableModels] = useState<Record<number, string>>({});
   const identity = (detail.footprint || propertyValue(detail.symbol, 'Footprint')).trim();
+  const preview = checkedPreview ?? detail.footprintPreview;
   const packageReason =
     packageUnavailable ||
-    (detail.footprintPreview === 'unavailable' ? detail.warning || noFootprintPreview : '') ||
-    (!identity ? 'This symbol has no linked footprint.' : '');
+    (!identity ? 'This symbol has no linked footprint.' : '') ||
+    (preview === 'unavailable' || detail.footprintPreview === 'unavailable'
+      ? detail.warning || noFootprintPreview
+      : '');
   const footprintReason =
     packageReason ||
     (footprint && !canPreviewFootprint(footprint.footprint) ? noFootprintPreview : '');
-  const hasNoModel = footprint ? !footprint.models.length : detail.footprintPreview === '2d';
+  const hasNoModel = preview === '2d' || (footprint && !footprint.models.length);
   const modelUnavailable = unavailableModels[modelIndex];
   const allModelsUnavailable = !!footprint?.models.every((_, index) => unavailableModels[index]);
   const modelReason =
@@ -315,7 +464,7 @@ function LibrarySymbolPreview({
             setTab('3d');
           }}
         >
-          3D model
+          Model
         </button>
         {pdfTab}
       </div>
@@ -471,79 +620,79 @@ const priceCurrency = new Intl.NumberFormat('en-US', {
   maximumFractionDigits: 8,
 });
 const priceQuantity = new Intl.NumberFormat('en-US');
-const priceSourceLabels = { lcsc: 'LCSC Electronics', huaqiu: 'HQ Online' };
-const priceSourceOptions = libraryPriceSources.map((value) => ({
-  value,
-  label: priceSourceLabels[value],
-}));
-const priceSourceNames = priceSourceOptions.map(({ label }) => label);
+const priceSourceLabels = { jlcpcb: 'JLCPCB assembly', huaqiu: 'HQ Online' };
+
+type PriceCheck = {
+  quote?: LibraryPrice;
+  loading?: boolean;
+  failure?: 'service' | 'quote';
+};
 
 function LibraryPricing({
   id,
-  kind,
-  defaultSource,
+  source,
+  loadingPreview,
+  onChecked,
   composing,
   onKeyDown,
 }: {
   id: string;
-  kind: 'symbols' | 'footprints';
-  defaultSource: LibraryPriceSource;
+  source: keyof typeof priceSourceLabels;
+  loadingPreview: boolean;
+  onChecked: (id: string, quote: LibraryPrice | null) => void;
   composing: () => boolean;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
+  const [{ quote, loading, failure }, setCheck] = useState<PriceCheck>({ loading: true });
   const pending = useRef<AbortController | null>(null);
-  const [source, setSource] = useState(defaultSource);
-  const [quotes, setQuotes] = useState<Partial<Record<LibraryPriceSource, LibraryPrice>>>({});
-  const [loading, setLoading] = useState(false);
-  const [failure, setFailure] = useState<'service' | 'quote' | null>(null);
-  useEffect(() => () => pending.current?.abort(), []);
-  const quote = quotes[source];
-  const sourceLabel = priceSourceLabels[source];
-
-  function changeSource(value: string) {
-    if (composing() || !isLibraryPriceSource(value) || value === source) return;
-    pending.current?.abort();
-    pending.current = null;
-    setLoading(false);
-    setFailure(null);
-    setSource(value);
-  }
-
-  async function refresh() {
-    if (pending.current || composing()) return;
+  const check = useCallback(async () => {
+    if (pending.current) return;
     const request = new AbortController();
     pending.current = request;
-    setLoading(true);
-    setFailure(null);
+    setCheck({ loading: true });
     try {
-      const data = await readLibraryPrice({ id, kind, source }, request.signal);
-      if (!request.signal.aborted) setQuotes((previous) => ({ ...previous, [source]: data }));
+      const result = await readLibraryPrice({ id, kind: 'symbols', source }, request.signal);
+      if (request.signal.aborted) return;
+      setCheck({ quote: result });
+      onChecked(id, result);
     } catch (error) {
-      if (!request.signal.aborted)
-        setFailure(
+      if (request.signal.aborted) return;
+      setCheck({
+        failure:
           error instanceof Error && 'code' in error && error.code === 'LIBRARY_PRICE_SERVICE'
             ? 'service'
             : 'quote',
-        );
+      });
+      onChecked(id, null);
     } finally {
-      if (pending.current === request) {
-        pending.current = null;
-        if (!request.signal.aborted) setLoading(false);
-      }
+      if (pending.current === request) pending.current = null;
     }
-  }
+  }, [id, source, onChecked]);
 
+  useEffect(() => {
+    // Skip transient selections while the user moves with the arrow keys.
+    const timer = window.setTimeout(() => void check(), 120);
+    return () => {
+      window.clearTimeout(timer);
+      pending.current?.abort();
+      pending.current = null;
+    };
+  }, [check]);
+
+  // Keep the quote in flight across preview loads and retries without showing the card.
+  if (loadingPreview) return null;
+
+  const sourceLabel = priceSourceLabels[source];
   const checkedAt = quote ? new Date(quote.checkedAt) : null;
   const hasPrices = Boolean(quote?.offers.length);
-  const checkedTime = checkedAt && (hasPrices || (!loading && !failure)) && (
-    <span className="library-price-checked">
-      {failure || loading ? 'Last checked ' : 'Checked '}
+  const checkedTime = checkedAt && (
+    <span>
+      Checked{' '}
       <time dateTime={checkedAt.toISOString()} title={checkedAt.toLocaleString('en-US')}>
         {checkedAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
       </time>
     </span>
   );
-  const priceActionLabel = failure ? 'Retry price check' : quote ? 'Refresh price' : 'Check price';
   let status = '';
   if (loading) status = `Checking ${sourceLabel}…`;
   else if (failure === 'service')
@@ -551,36 +700,32 @@ function LibraryPricing({
       ? 'Price service unavailable. Restart OpenPE and try again.'
       : 'Price service unavailable. Reload the browser preview and try again.';
   else if (failure) status = 'Could not check prices. Try again.';
-  else if (quote && !hasPrices) status = `No USD quote from ${sourceLabel} for this component.`;
+  else if (!hasPrices) status = `${sourceLabel} has no verified USD price for this part.`;
   return (
     <section className="library-info-section library-pricing" aria-label="Price">
-      <div className="library-pricing-heading">
-        <h3>Price</h3>
-        <div className="library-price-controls">
-          <Select
-            compact
-            label="Price source"
-            value={source}
-            options={priceSourceOptions}
-            fitLabels={priceSourceNames}
-            onBeforeOpen={() => !composing()}
-            onChange={changeSource}
-            popupMatchWidth="content"
-          />
+      <div className="library-price-heading">
+        <h3>
+          Price <span>USD / unit</span>
+        </h3>
+        <div className="library-price-single" role="group" aria-label="Price source">
+          <span className="library-supplier-name">{sourceLabel}</span>
           <button
             type="button"
-            className="icon-button"
-            aria-label={priceActionLabel}
-            title={priceActionLabel}
-            aria-disabled={loading}
-            onClick={() => void refresh()}
+            aria-disabled={!!loading}
+            aria-label={`${failure ? 'Retry' : 'Refresh'} ${sourceLabel} price`}
+            title={failure ? 'Retry price check' : 'Refresh price'}
+            onClick={() => {
+              if (!loading && !composing()) void check();
+            }}
             onKeyDown={onKeyDown}
           >
-            <RotateCw size={16} aria-hidden="true" />
+            <RotateCw size={14} aria-hidden="true" />
+            {failure && 'Retry'}
           </button>
         </div>
       </div>
       <p className="library-price-status" role="status" data-error={Boolean(failure)}>
+        {loading && <LoadingSignal />}
         {failure && <CircleAlert size={15} aria-hidden="true" />}
         {status && <span>{status}</span>}
       </p>
@@ -594,7 +739,7 @@ function LibraryPricing({
                 <thead>
                   <tr>
                     <th scope="col">Quantity</th>
-                    <th scope="col">Unit price (USD)</th>
+                    <th scope="col">Unit price</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -627,26 +772,25 @@ function LibraryPricing({
   );
 }
 
-function LibraryInformation({ detail, unit }: { detail: Detail; unit: number }) {
+function LibraryInformation({
+  detail,
+  requireModel,
+}: {
+  detail: Detail;
+  requireModel: boolean;
+}) {
   const symbol = 'symbol' in detail ? detail : null;
   const footprint = symbol
     ? symbol.footprint || propertyValue(symbol.symbol, 'Footprint')
     : detail.id;
-  const pins = symbol
-    ? new Set(
-        unitGraphics(symbol.symbol, unit).flatMap((node) =>
-          children(node, 'pin').map((pin) => val(children(pin, 'number')[0])),
-        ),
-      ).size
-    : 0;
   return (
     <div className="library-detail-sections">
       <LibraryInfoSection title="Basic information">
         <LibraryInfoRows
           rows={[
-            ['Source', catalogSource(detail.library)],
-            ['Library', detail.library],
-            ...(detail.manufacturer
+            ['Source', detail.library === 'NextPCB' ? 'HQ Online' : catalogSource(detail.library)],
+            ['Library', detail.library === 'JLCPCB' ? 'EasyEDA' : detail.library],
+            ...(symbol && detail.manufacturer
               ? [['Manufacturer', detail.manufacturer] as [string, ReactNode]]
               : []),
           ]}
@@ -657,7 +801,6 @@ function LibraryInformation({ detail, unit }: { detail: Detail; unit: number }) 
           <LibraryInfoRows
             rows={[
               ['Units', symbol.units],
-              [symbol.units > 1 ? 'Pins in unit' : 'Pins', pins],
               ['Prefix', propertyValue(symbol.symbol, 'Reference') || 'Not provided'],
             ]}
           />
@@ -668,11 +811,10 @@ function LibraryInformation({ detail, unit }: { detail: Detail; unit: number }) 
           rows={[
             ...(detail.package ? [['Package', detail.package] as [string, ReactNode]] : []),
             ['Footprint', footprint || 'Not assigned'],
-            ...(!('symbol' in detail) ? [['Pads', detail.pads.length] as [string, ReactNode]] : []),
           ]}
         />
       </LibraryInfoSection>
-      {!('symbol' in detail) && (
+      {requireModel && !('symbol' in detail) && detail.models.length > 0 && (
         <LibraryInfoSection title="3D models" wide>
           <LibraryInfoRows
             rows={[
@@ -685,7 +827,7 @@ function LibraryInformation({ detail, unit }: { detail: Detail; unit: number }) 
           />
         </LibraryInfoSection>
       )}
-      {detail.description && (
+      {!requireModel && detail.description && (
         <LibraryInfoSection title="Description" wide>
           <p>{detail.description}</p>
         </LibraryInfoSection>
@@ -695,23 +837,126 @@ function LibraryInformation({ detail, unit }: { detail: Detail; unit: number }) 
 }
 type ModelAvailability = { detail: FootprintDetail; unavailable: Record<number, string> };
 
-const symbolBatchSize = 16;
+function PinFilters({
+  filters,
+  draft,
+  onDraft,
+  onApply,
+  composing,
+}: {
+  filters: SearchFilters;
+  draft?: PinDraft;
+  onDraft: (draft: PinDraft) => void;
+  onApply: (next: SearchFilters) => void;
+  composing: RefObject<boolean>;
+}) {
+  const id = useId();
+  const popup = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const { terminalCount, matchFootprintPads, ...assets } = filters;
+  const count = draft?.count ?? String(terminalCount ?? '');
+  const matchPads = draft?.matchPads ?? !!matchFootprintPads;
+  const invalid = count !== '' && (!/^\d+$/.test(count) || !Number.isSafeInteger(Number(count)));
+  const summary = [
+    terminalCount !== undefined && `${terminalCount} ${terminalCount === 1 ? 'pin' : 'pins'}`,
+    matchFootprintPads && 'Match pad count',
+  ].filter(Boolean);
+
+  function apply(reset = false) {
+    if (composing.current) return;
+    if (!reset && invalid) return input.current?.focus();
+    popup.current?.hidePopover();
+    onApply({
+      ...assets,
+      ...(!reset && count !== '' && { terminalCount: Number(count) }),
+      ...(!reset && matchPads && { matchFootprintPads: true }),
+    });
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="library-pin-trigger"
+        popoverTarget={id}
+        aria-label="Pin filters"
+        aria-description={summary.join(', ') || undefined}
+        title={summary.join(' · ') || 'Filter by pin count and linked pads'}
+      >
+        <SlidersHorizontal size={16} aria-hidden />
+        <span>Pin filters</span>
+        {summary.length > 0 && <strong>{summary.length}</strong>}
+        <ChevronDown size={14} aria-hidden />
+      </button>
+      <div
+        id={id}
+        ref={popup}
+        popover="auto"
+        role="group"
+        aria-label="Pin filter settings"
+        className="select-popup library-pin-popup"
+        onToggle={(event) => {
+          if (event.newState === 'open') input.current?.focus({ preventScroll: true });
+        }}
+        onCompositionStart={() => {
+          composing.current = true;
+        }}
+        onCompositionEnd={() => {
+          composing.current = false;
+        }}
+      >
+        <label>
+          Pin count
+          <input
+            ref={input}
+            inputMode="numeric"
+            title="Distinct pin numbers across all symbol units"
+            placeholder="Any"
+            aria-invalid={invalid}
+            value={count}
+            onChange={(event) => onDraft({ count: event.target.value, matchPads })}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter') return;
+              guardButtonActivation(event, composing.current);
+              if (event.defaultPrevented) return;
+              event.preventDefault();
+              apply();
+            }}
+          />
+        </label>
+        {invalid && <small role="alert">Enter a whole number or leave the field blank.</small>}
+        <button
+          type="button"
+          aria-pressed={matchPads}
+          title="Compare counts only. Check pin assignments separately."
+          onClick={() => onDraft({ count, matchPads: !matchPads })}
+        >
+          {matchPads ? <SquareCheck size={16} /> : <Square size={16} />}
+          Match footprint pad count
+        </button>
+        <div>
+          <FooterAction label="Reset" variant="quiet" onClick={() => apply(true)} />
+          <FooterAction label="Apply" onClick={() => apply()} />
+        </div>
+      </div>
+    </>
+  );
+}
 
 type BrowseSnapshot = {
   ready: boolean;
+  filters: SearchFilters;
+  pinDraft?: PinDraft;
   query: string;
   submittedQuery: string;
   library: string;
   category: string;
-  entries: LibraryEntry[];
-  symbolResultLimit: number;
+  entries: ResultRow[];
   total: number;
   offset: number;
   nextOffset: number | null;
   selected: string;
   detail: Detail | null;
   unit: number;
-  tab: '2d' | '3d';
   model: number;
   modelAvailability: ModelAvailability | null;
   exactFootprint: boolean;
@@ -729,42 +974,79 @@ export default function LibraryChooser({
   header,
   canChoose = true,
   requireModel = false,
+  targetCount,
   initialModelPath,
   initialFootprintId,
   projectSource,
   fileId,
+  projectDrawings,
 }: {
   kind: 'symbols' | 'footprints';
   onClose: () => void;
-  onChoose: (detail: Detail, unit: number, modelIndex: number) => void | Promise<void>;
+  onChoose: (
+    detail: Detail,
+    unit: number,
+    modelIndex: number,
+    signal: AbortSignal,
+  ) => void | Promise<void>;
   initialSearch?: string;
   initialLibrary?: string;
   capabilityHost?: CapabilityHost;
   title?: string;
   label?: string;
-  actionLabel?: string;
+  actionLabel?: 'Place' | 'Assign' | 'Update' | 'Load drawing' | 'Replace draft';
   header?: ReactNode;
   canChoose?: boolean;
   requireModel?: boolean;
+  targetCount?: number;
   initialModelPath?: string;
   initialFootprintId?: string;
   projectSource?: string;
   fileId?: string;
+  projectDrawings?: ProjectDrawings;
 }) {
   const [query, setQuery] = useState(initialSearch),
     [library, setLibrary] = useState(initialLibrary);
   const [category, setCategory] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState(initialSearch);
   const [pdfSelected, setPdfSelected] = useState(false);
+  const [expandedPdfId, setExpandedPdfId] = useState<string>();
+  const [expandedPdfBody, setExpandedPdfBody] = useState<HTMLDivElement | null>(null);
+  const [expandedPdfFooter, setExpandedPdfFooter] = useState<HTMLDivElement | null>(null);
+  const [unavailablePdfs, setUnavailablePdfs] = useState(() => new Set<string>());
   const [symbolSort, setSymbolSort] = useState<SymbolSort | null>(null);
-  const [entries, setEntries] = useState<LibraryEntry[]>([]),
+  const [entries, setEntries] = useState<ResultRow[]>([]),
     [libraries, setLibraries] = useState<string[]>([]);
+  const excludedSupply = useRef(new Set<string>());
+  const recordPrice = useCallback((id: string, quote: LibraryPrice | null) => {
+    if (quote && (!quote.offers.length || quote.inStock === false)) excludedSupply.current.add(id);
+    else if (quote) excludedSupply.current.delete(id);
+    setEntries((rows) =>
+      rows.map((row) => {
+        if (row.id !== id) return row;
+        if (!quote) return { ...row, hasPrice: null };
+        if ((row.supplyCheckedAt ?? 0) > quote.checkedAt) return row;
+        return {
+          ...row,
+          inStock: quote.inStock ?? null,
+          hasPrice: quote.offers.length > 0,
+          supplyCheckedAt: quote.checkedAt,
+        };
+      }),
+    );
+  }, []);
   const [total, setTotal] = useState(0),
     [offset, setOffset] = useState(0),
     [selected, setSelected] = useState(initialFootprintId ?? '');
   const [exactFootprint, setExactFootprint] = useState(Boolean(initialFootprintId));
-  const [symbolResultLimit, setSymbolResultLimit] = useState(symbolBatchSize);
+  const [filters, setFilters] = useState<SearchFilters>({});
+  const [pinDraft, setPinDraft] = useState<PinDraft>();
+  const filtering = Object.keys(filters).length > 0;
+  const canMatchPins = kind === 'footprints' && !requireModel && !!targetCount;
   const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [pendingPage, setPendingPage] = useState<{ nextOffset: number; advance: () => void }>();
+  const background = useRef<AbortController | null>(null);
+  useEffect(() => () => background.current?.abort(), []);
   const [resultsError, setResultsError] = useState('');
   const [batchProgress, setBatchProgress] = useState<LibrarySearchProgress | null>(null);
   const [previewRetry, setPreviewRetry] = useState(0);
@@ -786,74 +1068,122 @@ export default function LibraryChooser({
   const categoryReloadSerial = useRef(0);
   const [detail, setDetail] = useState<Detail | null>(null),
     [unit, setUnit] = useState(1);
-  const [busy, setBusy] = useState(!initialFootprintId),
+  const [resultsLoading, setBusy] = useState(!initialFootprintId),
     [error, setError] = useState(''),
-    [tab, setTab] = useState<'2d' | '3d'>('2d'),
     [model, setModel] = useState(0);
   const results = useRef<HTMLDivElement>(null);
   const chosen = useRef(false);
+  const confirmationRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => confirmationRequest.current?.abort(), []);
   const composing = useRef(false);
   const sourceSnapshots = useRef(new Map<string, BrowseSnapshot>());
   const restoredSearch = useRef(false);
   const restoredDetail = useRef<BrowseSnapshot | null>(null);
-  const librarySource = catalogSource(library);
+  const project = !!projectDrawings && library === projectDrawingSource;
+  const provider = catalogSource(library);
+  const librarySource = project ? projectDrawingSource : provider;
   const online = isOnlineLibrary(library);
-  const displayedEntries = useMemo<LibraryEntry[]>(() => {
+  const assetColumns = online ? onlineAssetColumns : kiCadAssetColumns;
+  const activeSort = !online && symbolSort?.column === 'inStock' ? null : symbolSort;
+  const displayedEntries = useMemo<ResultRow[]>(() => {
     if (exactFootprint && detail) {
       const { footprint: _footprint, ...entry } = detail;
       return [entry];
     }
-    if (kind !== 'symbols') return entries;
-    const visible = entries.slice(0, symbolResultLimit);
-    return symbolSort
-      ? visible.toSorted((first, second) => compareSymbolRows(first, second, symbolSort))
+    if (kind !== 'symbols' || project) return entries;
+    const visible = entries.map((entry) =>
+      unavailablePdfs.has(`${kind}:${entry.id}`) ? { ...entry, hasDatasheet: false } : entry,
+    );
+    return activeSort
+      ? visible.toSorted((first, second) => compareSymbolRows(first, second, activeSort))
       : visible;
-  }, [detail, entries, exactFootprint, kind, symbolResultLimit, symbolSort]);
-  const selectedEntry =
-    detail?.id === selected ? detail : entries.find((entry) => entry.id === selected);
-  const pdfEntry =
-    selectedEntry && (kind === 'symbols' || isOnlineLibrary(selectedEntry.library))
-      ? selectedEntry
+  }, [
+    detail,
+    entries,
+    exactFootprint,
+    kind,
+    project,
+    activeSort,
+    unavailablePdfs,
+  ]);
+  const listedEntry = entries.find((entry) => entry.id === selected);
+  // A fresh quote can invalidate a previously checked catalog entry.
+  useEffect(() => {
+    if (!filters.requireStock || !listedEntry || priceAndStock(listedEntry) !== false) return;
+    const remaining = entries.filter((entry) => entry.id !== listedEntry.id);
+    setEntries(remaining);
+    selectEntry(remaining[0]?.id ?? '');
+  }, [filters.requireStock, listedEntry, entries]);
+  const selectedEntry = detail?.id === selected ? detail : listedEntry;
+  const priceSource = !project && kind === 'symbols' && selectedEntry
+    ? catalogPriceSource(selectedEntry.id)
+    : undefined;
+  const projectEntry = project ? selectedEntry : undefined;
+  const projectPreview = useMemo(() => {
+    if (!projectEntry || !projectDrawings) return undefined;
+    try {
+      return { element: projectDrawings.preview(projectEntry.id) };
+    } catch (cause) {
+      return { error: (cause as Error).message };
+    }
+  }, [projectDrawings, projectEntry]);
+  const pdfEntry = !project && kind === 'symbols' ? selectedEntry : undefined;
+  const pdfReference = pdfEntry?.hasDatasheet ?? listedEntry?.hasDatasheet;
+  const pdfSource =
+    pdfEntry?.library === 'NextPCB' ? 'huaqiu' : pdfEntry?.library === 'JLCPCB' ? 'jlcpcb' : 'kicad';
+  const pdfReason =
+    !pdfEntry ||
+    (pdfSource === 'kicad' ? !pdfReference : pdfReference === false) ||
+    unavailablePdfs.has(`${kind}:${pdfEntry.id}`)
+      ? 'No supported PDF is available for this component.'
       : undefined;
-  const pdfActive = pdfSelected && !!pdfEntry;
+  const pdfActive = pdfSelected && !!(detail || error) && !pdfReason;
+  const pdfExpanded = pdfActive && expandedPdfId !== undefined && pdfEntry?.id === expandedPdfId;
+  const markPdfUnavailable = useCallback(
+    (id: string) => {
+      setUnavailablePdfs((previous) => new Set(previous).add(`${kind}:${id}`));
+      setExpandedPdfId((previous) => (previous === id ? undefined : previous));
+    },
+    [kind],
+  );
   const failedPreviewEntry = error ? selectedEntry : undefined;
   const detailHeading =
-    detail?.id === selected || selectedEntry?.library === 'NextPCB'
+    projectEntry || (detail?.id === selected || selectedEntry?.library === 'NextPCB'
       ? selectedEntry
-      : failedPreviewEntry;
-  const failedCategories = categoryStatus.source === librarySource && Boolean(categoryStatus.error);
+      : failedPreviewEntry);
+  const failedCategories = !project && categoryStatus.source === provider && Boolean(categoryStatus.error);
   const retryingCategories = categoryReload?.source === librarySource;
-  const packageSearch = online && libraryPackageQuery(submittedQuery) !== undefined;
-  const needsSymbolPage =
-    kind === 'symbols' &&
-    !packageSearch &&
-    entries.length < symbolResultLimit &&
-    !resultsError &&
-    nextOffset !== null &&
-    nextOffset > offset;
-  const loadingDefaultPages =
-    kind === 'symbols' && symbolResultLimit === symbolBatchSize && offset > 0;
-  const resultsLoading = busy || needsSymbolPage;
   const loadingInitial = !error && !resultsError && resultsLoading;
+  const checkingRows = resultsLoading && online
+    ? entries.filter((entry) => entry.provisional === 'checking')
+    : [];
+  const loadingCaption = filtering
+    ? 'Checking matches'
+    : checkingRows.length
+      ? 'Checking details'
+      : 'Loading more components';
+  const progress = checkingRows.length && !filtering
+    ? {
+        completed: checkingRows.filter((entry) =>
+          assetColumns.every(([column]) => displayedAssetStatus(entry, column) !== 'checking'),
+        ).length,
+        total: checkingRows.length,
+      }
+    : batchProgress;
+  const loadedBatchCount = progress ? `${progress.completed} / ${progress.total}` : undefined;
   const visibleCount = displayedEntries.length;
   const hasEntries = visibleCount > 0;
-  const canLoadMore =
-    (online || kind === 'symbols') &&
-    (nextOffset !== null || visibleCount < entries.length) &&
-    !resultsError;
   const chooseLabel =
     actionLabel ?? (requireModel ? 'Update' : kind === 'symbols' ? 'Place' : 'Assign');
-  const loadingPreview = !!selected && !detail && !error;
+  const loadingPreview = !project && !!selected && !detail && !error;
   const retryDisabled = confirming || resultsLoading || retryingCategories || loadingPreview;
-  function blockComposingActivation(event: KeyboardEvent<HTMLButtonElement>) {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
+  function blockComposingActivation(event: KeyboardEvent<HTMLElement>) {
+    guardButtonActivation(event, composing.current);
   }
   const canUsePdf = () => !composing.current && !confirming;
   const selectDrawing = () => {
     if (!canUsePdf()) return false;
+    setExpandedPdfId(undefined);
     setPdfSelected(false);
     return true;
   };
@@ -861,35 +1191,42 @@ export default function LibraryChooser({
     <button
       type="button"
       aria-pressed={pdfActive}
+      disabled={!!pdfReason}
+      title={pdfReason}
       onKeyDown={blockComposingActivation}
       onClick={() => {
         if (canUsePdf()) setPdfSelected(true);
       }}
     >
-      PDF
+      Datasheet
     </button>
   );
   function sortSymbols(column: SymbolColumn) {
     if (composing.current) return;
     setSymbolSort((previous) => {
-      const first = column === 'footprint' || column === 'model' ? 'descending' : 'ascending';
+      const first = column === 'name' || column === 'package' ? 'ascending' : 'descending';
       if (previous?.column !== column) return { column, direction: first };
       if (previous.direction !== first) return null;
       return { column, direction: first === 'ascending' ? 'descending' : 'ascending' };
     });
   }
   function invalidate() {
+    background.current?.abort();
+    background.current = null;
+    setPendingPage(undefined);
     if (results.current) results.current.scrollTop = 0;
     setBusy(true);
     setExactFootprint(false);
     setBatchProgress(null);
     setResultsError('');
+    setError('');
     setPackagePreviewError('');
     setFootprintUnavailable(false);
     setPdfSelected(false);
+    setExpandedPdfId(undefined);
     setModelAvailability(null);
     setEntries([]);
-    setSymbolResultLimit(symbolBatchSize);
+    excludedSupply.current.clear();
     setTotal(0);
     setNextOffset(null);
     setSelected('');
@@ -897,30 +1234,25 @@ export default function LibraryChooser({
     setConfirmationError('');
     chosen.current = false;
   }
-  function loadMore() {
-    if (resultsLoading || resultsError || (nextOffset === null && visibleCount === entries.length))
-      return;
-    if (kind === 'symbols') setSymbolResultLimit(symbolResultLimit + symbolBatchSize);
-    if (nextOffset !== null && (kind === 'footprints' || packageSearch)) {
-      setBusy(true);
-      setOffset(nextOffset);
-    }
-  }
   function selectEntry(id: string) {
     if (id === selected) return;
+    setError('');
     setPackagePreviewError('');
     setFootprintUnavailable(false);
     setPdfSelected(false);
+    setExpandedPdfId(undefined);
     setModelAvailability(null);
     setDetail(null);
     setSelected(id);
     setConfirmationError('');
     chosen.current = false;
   }
-  function submitSearch() {
+  function submitSearch(next: SearchFilters = filters, keyword = query) {
     if (composing.current) return;
     invalidate();
-    setSubmittedQuery(query);
+    setFilters(next);
+    setQuery(keyword);
+    setSubmittedQuery(keyword);
     setOffset(0);
     setRetry((value) => value + 1);
   }
@@ -942,30 +1274,32 @@ export default function LibraryChooser({
       return;
     }
     if (failedCategories) {
-      setCategoryReload({ source: librarySource, serial: ++categoryReloadSerial.current });
+      setCategoryReload({ source: provider, serial: ++categoryReloadSerial.current });
     }
   }
   function changeLibrary(nextLibrary: string, nextCategory: string) {
-    if (nextLibrary === library && nextCategory === category) return;
-    setCategoryReload(null);
+    if (composing.current || (nextLibrary === library && nextCategory === category)) return;
     const source = librarySource;
-    const nextSource = catalogSource(nextLibrary);
+    const nextSource = nextLibrary === projectDrawingSource ? projectDrawingSource : catalogSource(nextLibrary);
+    setCategoryReload(null);
     if (source !== nextSource)
       sourceSnapshots.current.set(source, {
         ready: !resultsLoading && !resultsError,
+        filters,
+        pinDraft,
         query,
         submittedQuery,
         library,
         category,
-        entries,
-        symbolResultLimit,
+        entries: entries.map((row) =>
+          row.provisional === 'background' ? { ...row, provisional: undefined } : row,
+        ),
         total,
         offset,
         nextOffset,
         selected,
         detail,
         unit,
-        tab,
         model,
         modelAvailability,
         exactFootprint,
@@ -980,6 +1314,8 @@ export default function LibraryChooser({
     setCategory(nextCategory);
     setOffset(0);
     if (source !== nextSource) {
+      setFilters(previous?.filters ?? {});
+      setPinDraft(previous?.pinDraft);
       setQuery(previous?.query ?? '');
       setSubmittedQuery(previous ? previous.submittedQuery : '');
     } else setSubmittedQuery(query);
@@ -988,14 +1324,12 @@ export default function LibraryChooser({
       restoredDetail.current = previous;
       setSubmittedQuery(previous.submittedQuery);
       setEntries(previous.entries);
-      setSymbolResultLimit(previous.symbolResultLimit);
       setTotal(previous.total);
       setOffset(previous.offset);
       setNextOffset(previous.nextOffset);
       setSelected(previous.selected);
       setDetail(previous.detail);
       setUnit(previous.unit);
-      setTab(previous.tab);
       setModel(previous.model);
       setModelAvailability(previous.modelAvailability);
       setExactFootprint(previous.exactFootprint);
@@ -1019,11 +1353,24 @@ export default function LibraryChooser({
       return;
     }
     if (exactFootprint) return;
+    if (project && projectDrawings) {
+      const terms = submittedQuery.toLowerCase().trim().split(/\s+/);
+      const matches = projectDrawings.entries.filter((entry) => {
+        const text = `${entry.name} ${entry.description} ${entry.library} ${entry.keywords}`.toLowerCase();
+        return terms.every((term) => text.includes(term));
+      });
+      setEntries(matches);
+      setTotal(matches.length);
+      setSelected(matches[0]?.id ?? '');
+      setBusy(false);
+      return;
+    }
     const control = new AbortController();
     setBusy(true);
     setBatchProgress(null);
     setResultsError('');
-    if (offset === 0) {
+    const resuming = entries.some((row) => row.provisional === 'interrupted');
+    if (offset === 0 && !resuming) {
       setError('');
       setEntries([]);
       setTotal(0);
@@ -1031,16 +1378,82 @@ export default function LibraryChooser({
       setSelected('');
       setDetail(null);
     }
+    const { pinMatch, ...required } = filters;
     const input = {
       kind,
       query: submittedQuery,
       library,
       offset,
+      ...required,
+      ...(required.requireStock && { requirePrice: true }),
+      ...(pinMatch && canMatchPins && { terminalCount: targetCount }),
+      ...(requireModel && { requireModel }),
       ...(kind === 'symbols' ? { includeAssetStatus: true } : {}),
       ...(category ? { category } : {}),
     };
+    // Keep the accepted page boundary while the current catalog rows stream in.
+    const accepted = new Set(
+      offset ? entries.filter((row) => !row.provisional || row.provisional === 'background')
+        .map(({ id }) => id) : [],
+    );
+    const excluded = (entry: LibraryEntry) =>
+      (filters.requireDatasheet && unavailablePdfs.has(`${kind}:${entry.id}`)) ||
+      (filters.requireStock && (excludedSupply.current.has(entry.id) || priceAndStock(entry) !== true));
+    // Once the catalog has fixed the page order, scrolling can promote this
+    // request to background work. Only one previous page keeps checking CAD.
+    let detached = false;
+    function finishBackground() {
+      if (background.current !== control) return;
+      background.current = null;
+      setEntries((rows) => rows.map((row) =>
+        row.provisional === 'background' ? { ...row, provisional: undefined } : row,
+      ));
+    }
     const onProgress = (value: unknown) => {
-      if (!control.signal.aborted && isLibrarySearchProgress(value)) setBatchProgress(value);
+      if (control.signal.aborted) return;
+      if (detached) {
+        if (isLibrarySearchEntry(value, library)) {
+          const { entry } = value;
+          setEntries((rows) => rows.map((row) =>
+            row.id === entry.id && row.provisional === 'background'
+              ? mergeCheckedEntry(row, entry, 'background') : row,
+          ));
+        }
+        return;
+      }
+      if (kind === 'symbols' && online && isLibraryCatalogPage(value, offset)) {
+        setPendingPage({
+          nextOffset: value.nextOffset,
+          advance() {
+            if (control.signal.aborted || detached) return;
+            detached = true;
+            background.current?.abort();
+            background.current = control;
+            setEntries((rows) => {
+              const previous = rows.filter((row) => accepted.has(row.id)).map((row) =>
+                row.provisional === 'background' ? { ...row, provisional: undefined } : row,
+              );
+              const incoming = new Map(rows.map((row) => [row.id, row]));
+              for (const id of value.ids) {
+                const row = incoming.get(id);
+                if (row && !accepted.has(id) && !excluded(row))
+                  previous.push({ ...row, provisional: 'background' });
+              }
+              return previous;
+            });
+          },
+        });
+      } else if (isLibrarySearchProgress(value)) setBatchProgress(value);
+      else if (kind === 'symbols' && isLibrarySearchEntry(value, library)) {
+        const { entry } = value;
+        if (accepted.has(entry.id) || excluded(entry) || !matchesSymbolRequirements(entry, input)) return;
+        setEntries((current) => {
+          const index = current.findIndex((row) => row.id === entry.id);
+          const row = mergeCheckedEntry(current[index], entry, 'checking');
+          return index < 0 ? [...current, row] : current.with(index, row);
+        });
+        setSelected((current) => current || entry.id);
+      }
     };
     const search = capabilityHost
       ? (capabilityHost.query('library.search', input, {
@@ -1051,20 +1464,23 @@ export default function LibraryChooser({
     void search
       .then((data) => {
         if (control.signal.aborted) return;
-        const incoming = data.entries;
+        if (detached) return finishBackground();
+        setPendingPage(undefined);
+        const incoming = data.entries.filter((entry) => !excluded(entry));
         setEntries((current) => {
-          const combined = offset === 0 ? [] : [...current];
-          const ids = new Set(combined.map((entry) => entry.id));
+          const combined = current.filter((entry) => accepted.has(entry.id));
+          const previous = new Map(current.map((entry) => [entry.id, entry]));
+          const ids = new Set(accepted);
           for (const entry of incoming) {
             if (ids.has(entry.id)) continue;
             ids.add(entry.id);
-            combined.push(entry);
+            combined.push(mergeCheckedEntry(previous.get(entry.id), entry));
           }
           return combined;
         });
         const consumed = offset + incoming.length;
         const next: number | null =
-          isOnlineLibrary(library) || kind === 'symbols'
+          isOnlineLibrary(library) || kind === 'symbols' || requireModel || filtering
             ? (data.nextOffset ?? null)
             : incoming.length && consumed < data.total
               ? consumed
@@ -1074,24 +1490,64 @@ export default function LibraryChooser({
           setLibraries(data.libraries);
           setTotal(data.total);
         }
-        if (incoming.length) setSelected((current) => current || incoming[0].id);
+        setSelected((current) =>
+          accepted.has(current) || incoming.some((entry) => entry.id === current)
+            ? current
+            : (incoming[0]?.id ?? accepted.values().next().value ?? ''),
+        );
         setBatchProgress(null);
         setBusy(false);
       })
       .catch((e) => {
         if (!control.signal.aborted) {
+          if (detached) return finishBackground();
+          setPendingPage(undefined);
+          // A failed CAD/STEP check need not erase the verified catalog or its
+          // independent quote. Retry replaces only this page at the same cursor.
+          if (online && kind === 'symbols')
+            setEntries((current) =>
+              current.map((row) =>
+                row.provisional === 'checking' ? { ...row, provisional: 'interrupted' } : row,
+              ),
+            );
           setResultsError(e.message);
           setBatchProgress(null);
           setBusy(false);
         }
       });
-    return () => control.abort();
-  }, [kind, submittedQuery, library, category, offset, retry, capabilityHost, exactFootprint]);
-  useEffect(() => {
-    if (busy || !needsSymbolPage || nextOffset === null) return;
-    setBusy(true);
-    setOffset(nextOffset);
-  }, [busy, needsSymbolPage, nextOffset]);
+    return () => {
+      if (!detached) control.abort();
+    };
+  }, [kind, submittedQuery, library, category, offset, retry, capabilityHost, exactFootprint, project, projectDrawings?.entries, requireModel, filters, targetCount]);
+  // Keep one viewport ahead. Recheck after each completed cursor even when
+  // filtering or deduplication added no rows and there was no scroll event.
+  useLayoutEffect(() => {
+    const list = results.current;
+    const cursor = resultsLoading ? pendingPage?.nextOffset : nextOffset;
+    if (
+      !list || resultsError || project || exactFootprint ||
+      confirming || pdfExpanded || cursor == null || cursor <= offset
+    ) return;
+    let requested = false;
+    const prefetch = () => {
+      if (requested || !list.clientHeight) return;
+      const remaining = list.scrollHeight - list.scrollTop - list.clientHeight;
+      if (remaining > list.clientHeight) return;
+      requested = true;
+      if (resultsLoading) pendingPage?.advance();
+      setPendingPage(undefined);
+      setBusy(true);
+      setOffset(cursor);
+    };
+    const observer = new ResizeObserver(prefetch);
+    observer.observe(list);
+    list.addEventListener('scroll', prefetch, { passive: true });
+    prefetch();
+    return () => {
+      observer.disconnect();
+      list.removeEventListener('scroll', prefetch);
+    };
+  }, [resultsLoading, resultsError, project, exactFootprint, confirming, pdfExpanded, nextOffset, pendingPage, offset, visibleCount]);
   useEffect(() => {
     const restored = restoredDetail.current;
     restoredDetail.current = null;
@@ -1104,9 +1560,8 @@ export default function LibraryChooser({
     setFootprintUnavailable(false);
     setModelAvailability(null);
     setUnit(1);
-    setTab(requireModel ? '3d' : '2d');
     setModel(0);
-    if (!selected) return;
+    if (project || !selected) return;
     const control = new AbortController();
     void Promise.resolve()
       .then(() => {
@@ -1133,11 +1588,14 @@ export default function LibraryChooser({
               : data.models.findIndex(({ path }) => modelReferenceKey(path) === assignedModel);
           if (index >= 0) setModel(index);
         }
-        const { id, footprintPreview } = data;
-        if ('symbol' in data && data.library === 'JLCPCB' && footprintPreview)
-          setEntries((current) =>
-            current.map((entry) => (entry.id === id ? { ...entry, footprintPreview } : entry)),
-          );
+        // Only the checked search owns the row's CAD status. Detail may contain
+        // an unverified model reference or a temporary package warning.
+        if ('symbol' in data && data.hasDatasheet !== undefined)
+          setEntries((current) => {
+            const index = current.findIndex((entry) => entry.id === data.id);
+            if (index < 0 || current[index].hasDatasheet === data.hasDatasheet) return current;
+            return current.with(index, { ...current[index], hasDatasheet: data.hasDatasheet });
+          });
       })
       .catch((e) => {
         if (!control.signal.aborted) {
@@ -1155,6 +1613,7 @@ export default function LibraryChooser({
     projectSource,
     requireModel,
     submittedQuery,
+    project,
   ]);
   const footprintDetail = detail && 'models' in detail ? detail : null;
   const projectLibraryId = footprintDetail?.projectAssets ? footprintDetail.id : undefined;
@@ -1172,7 +1631,6 @@ export default function LibraryChooser({
   const hasPreviewableModel = footprintDetail?.models.some((_, index) => !modelErrors?.[index]);
   const modelReason = hasPreviewableModel ? undefined : modelError || noModel;
   const selectedModelIssue = modelError || modelReason;
-  const show3d = tab === '3d' && !modelReason;
   const footprintReason =
     footprintDetail && !canPreviewFootprint(footprintDetail.footprint) ? noFootprintPreview : '';
   const invalid =
@@ -1184,14 +1642,18 @@ export default function LibraryChooser({
   const ready =
     canChoose &&
     !confirming &&
-    (!resultsLoading || loadingDefaultPages) &&
+    (!resultsLoading || hasEntries) &&
+    (!filters.requireStock || (!!listedEntry && priceAndStock(listedEntry) === true)) &&
     !error &&
-    detail?.id === selected &&
-    !!detail &&
-    !invalid &&
-    (!requireModel || (verifiedModel?.detail === footprintDetail && verifiedModel.index === model));
+    (project
+      ? !!projectEntry && !!projectPreview?.element
+      : detail?.id === selected &&
+        !!detail &&
+        !invalid &&
+        (!requireModel || (verifiedModel?.detail === footprintDetail && verifiedModel.index === model)));
   const footerError =
     confirmationError ||
+    projectPreview?.error ||
     resultsError ||
     (!footprintUnavailable && error) ||
     packagePreviewError ||
@@ -1205,19 +1667,35 @@ export default function LibraryChooser({
         ? 'Retry categories'
         : '';
   const choose = () => {
-    if (ready && detail && !chosen.current && !composing.current) {
+    if (ready && !chosen.current && !composing.current) {
       chosen.current = true;
-      const confirmation = onChoose(detail, unit, model);
-      if (!confirmation) return;
+      const request = new AbortController();
+      confirmationRequest.current = request;
+      const confirmation = projectEntry
+        ? projectDrawings?.open(projectEntry.id)
+        : detail && onChoose(detail, unit, model, request.signal);
+      if (!confirmation) {
+        confirmationRequest.current = null;
+        return;
+      }
       setConfirming(true);
       setConfirmationError('');
-      void confirmation.catch((error: Error) => {
-        chosen.current = false;
-        setConfirming(false);
-        setConfirmationError(error.message);
-      });
+      void confirmation
+        .catch((error: Error) => {
+          if (request.signal.aborted) return;
+          chosen.current = false;
+          setConfirming(false);
+          setConfirmationError(error.message);
+        })
+        .finally(() => {
+          if (confirmationRequest.current === request) confirmationRequest.current = null;
+        });
     }
   };
+  function closeChooser() {
+    confirmationRequest.current?.abort();
+    onClose();
+  }
   function navigate(event: KeyboardEvent<HTMLElement>, focusResult: boolean) {
     if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) {
       if (event.key === 'Enter' || event.key === 'Escape') {
@@ -1232,7 +1710,7 @@ export default function LibraryChooser({
       if (!event.repeat) choose();
       return;
     }
-    if (!['ArrowDown', 'ArrowUp'].includes(event.key) || (resultsLoading && !loadingDefaultPages))
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key) || !hasEntries)
       return;
     event.preventDefault();
     const index = displayedEntries.findIndex((entry) => entry.id === selected);
@@ -1246,49 +1724,51 @@ export default function LibraryChooser({
     const row = results.current?.querySelector<HTMLButtonElement>(`[data-index="${nextIndex}"]`);
     row?.scrollIntoView({ block: 'nearest' });
     if (focusResult) row?.focus({ preventScroll: true });
-    if (event.key === 'ArrowDown' && nextIndex >= displayedEntries.length - 5) loadMore();
   }
   return (
-    <>
-      <Dialog
-        wide
-        className={`library-chooser${kind === 'footprints' ? ' footprint-chooser assignment-dialog' : ''}`}
-        title={title ?? (kind === 'symbols' ? 'Choose symbol' : 'Choose footprint')}
-        label={label ?? (kind === 'symbols' ? 'Components' : 'Footprints')}
-        icon={<Library size={20} />}
-        onClose={onClose}
-        footer={
+    <Dialog
+      wide
+      className={`library-chooser${kind === 'footprints' ? ' footprint-chooser assignment-dialog' : ''}`}
+      title={title ?? (kind === 'symbols' ? 'Choose symbol' : 'Choose footprint')}
+      label={label ?? (kind === 'symbols' ? 'Components' : 'Footprints')}
+      icon={<Library size={20} />}
+      onClose={closeChooser}
+      footer={
+        pdfExpanded ? (
+          <div className="library-pdf-expanded-footer" ref={setExpandedPdfFooter} />
+        ) : (
           <>
             {footerError && (
               <div className="library-footer-feedback">
                 <p role="alert">{footerError}</p>
                 {retryLabel && !confirmationError && (
-                  <button
-                    type="button"
-                    className="dialog-button secondary"
-                    aria-label={retryLabel}
+                  <FooterAction
+                    label={retryLabel}
+                    icon={RotateCw}
+                    variant="secondary"
                     disabled={retryDisabled}
                     onClick={retryLibraryRequest}
                     onKeyDown={blockComposingActivation}
-                  >
-                    Retry
-                  </button>
+                  />
                 )}
               </div>
             )}
-            <button
-              className="dialog-button primary"
-              aria-label={chooseLabel}
-              title={chooseLabel}
+            {projectDrawings && (
+              <FooterAction label="Cancel" variant="secondary" onClick={closeChooser} onKeyDown={blockComposingActivation} />
+            )}
+            <FooterAction
+              label={chooseLabel}
               disabled={!ready}
+              busy={confirming}
+              busyLabel="Preparing…"
               onClick={choose}
               onKeyDown={blockComposingActivation}
-            >
-              {chooseLabel}
-            </button>
+            />
           </>
-        }
-      >
+        )
+      }
+    >
+      <div className="library-chooser-browse" hidden={pdfExpanded}>
         {header}
         <div className="library-filter" inert={confirming}>
           <LibrarySourceSelect
@@ -1300,6 +1780,7 @@ export default function LibraryChooser({
             reload={categoryReload}
             onStatus={setCategoryStatus}
             onChange={changeLibrary}
+            includeProjectDrawings={!!projectDrawings}
           />
           <span className="library-result-status" role="status">
             {exactFootprint
@@ -1310,50 +1791,131 @@ export default function LibraryChooser({
                 : 'Searching…'
               : resultsError && !entries.length
                 ? 'Unavailable'
-                : isOnlineLibrary(library)
+                : !project && (online || requireModel || filtering)
                   ? `${visibleCount.toLocaleString()} ${visibleCount === 1 ? 'result' : 'results'} loaded`
                   : `${total.toLocaleString()} results`}
           </span>
         </div>
         <div className="library-search-row" inert={confirming}>
-          <div className="library-search">
-            <Search size={16} aria-hidden="true" />
-            <input
-              autoFocus
-              aria-label={
-                requireModel ? 'Search models' : kind === 'symbols' ? 'Search components' : 'Search footprints'
-              }
-              placeholder="Search model, keyword, part number or package…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onCompositionStart={() => {
-                composing.current = true;
-              }}
-              onCompositionEnd={() => {
-                composing.current = false;
-              }}
-              onKeyDown={(event) => {
-                if (
-                  event.key === 'Enter' &&
-                  !composing.current &&
-                  !event.nativeEvent.isComposing &&
-                  event.keyCode !== 229
-                ) {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  if (!event.repeat) submitSearch();
-                } else navigate(event, false);
-              }}
-            />
-          </div>
+          <SearchField
+            className="library-search"
+            autoFocus
+            aria-label={
+              project
+                ? 'Search project drawings'
+                : requireModel
+                  ? 'Search models'
+                  : kind === 'symbols'
+                    ? 'Search components'
+                    : 'Search footprints'
+            }
+            clearLabel="Clear library search"
+            placeholder={
+              project
+                ? 'Search reference, value or library…'
+                : requireModel
+                  ? 'Search model or package…'
+                  : kind === 'symbols'
+                    ? 'Search name, part number or package…'
+                    : 'Search footprint or package…'
+            }
+            value={query}
+            composing={composing}
+            onChange={setQuery}
+            suggestions={
+              kind === 'symbols' && librarySource === 'KiCad'
+                ? {
+                    label: 'Common KiCad part numbers',
+                    options:
+                      query === submittedQuery ? [] : commonSymbolMatches(query, library).names,
+                    onSelect: (name) => submitSearch(filters, name),
+                  }
+                : undefined
+            }
+            onKeyDown={(event) => {
+              if (
+                event.key === 'Enter' &&
+                !composing.current &&
+                !event.nativeEvent.isComposing &&
+                event.keyCode !== 229
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+                if (!event.repeat) submitSearch();
+              } else navigate(event, false);
+            }}
+          />
           <button
             type="button"
             className="dialog-button secondary"
-            onClick={submitSearch}
+            data-pending={query !== submittedQuery || undefined}
+            aria-description={query !== submittedQuery ? 'Search to update the results' : undefined}
+            onPointerDown={(event) => {
+              if (composing.current) event.preventDefault();
+            }}
+            onClick={() => submitSearch()}
             onKeyDown={blockComposingActivation}
           >
             Search
           </button>
+          {!project && (
+            <div
+              className="library-requirements"
+              role="group"
+              aria-label="Search filters"
+              onKeyDown={(event) => {
+                blockComposingActivation(event);
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.stopPropagation();
+                  if (event.repeat) event.preventDefault();
+                }
+              }}
+            >
+              {requirementOptions.map(([key, text, Icon, hint]) => {
+                if (key === 'requireFootprint' && kind !== 'symbols') return null;
+                if (key === 'pinMatch' && !canMatchPins) return null;
+                if (key === 'requireStock' && !online) return null;
+                const supported = key === 'pinMatch' || supportsLibraryRequirement(key, kind, library);
+                const fixed = requireModel && key === 'requireModel';
+                const description = !supported
+                  ? 'Choose HQ Online or JLCPCB for part-specific information'
+                  : key === 'pinMatch'
+                    ? `${hint} (${targetCount})`
+                    : hint;
+                return (
+                  <button
+                    type="button"
+                    key={key}
+                    aria-label={key === 'pinMatch' ? text : `Require ${text}`}
+                    aria-pressed={fixed || !!filters[key]}
+                    title={fixed ? '3D model required for model selection' : `${text} · ${description}`}
+                    disabled={fixed || !supported}
+                    onClick={() => {
+                      const next = { ...filters };
+                      if (next[key]) delete next[key];
+                      else next[key] = true;
+                      submitSearch(next);
+                    }}
+                  >
+                    <Icon size={16} aria-hidden="true" />
+                    {key === 'pinMatch' && <span>{text}</span>}
+                  </button>
+                );
+              })}
+              {kind === 'symbols' && (
+                <PinFilters
+                  filters={filters}
+                  draft={pinDraft}
+                  onDraft={setPinDraft}
+                  composing={composing}
+                  onApply={(next) => {
+                    setPinDraft(undefined);
+                    submitSearch(next);
+                  }}
+                />
+              )}
+            </div>
+          )}
         </div>
         <div
           className={`library-browser${kind === 'footprints' ? ' assignment-browser' : ''}${hasEntries ? '' : ' library-browser-empty'}`}
@@ -1361,32 +1923,23 @@ export default function LibraryChooser({
         >
           <div
             ref={results}
-            className={`library-results${kind === 'symbols' ? ' library-component-results' : ''}`}
+            className={`library-results${kind === 'symbols' && !project ? ' library-component-results' : ''}`}
+            data-library-source={librarySource}
             aria-label="Library results"
             aria-busy={resultsLoading}
-            onScroll={(event) => {
-              const list = event.currentTarget;
-              if (
-                list.scrollTop > 0 &&
-                list.scrollHeight - list.scrollTop - list.clientHeight < 120
-              )
-                loadMore();
-            }}
           >
-            {hasEntries && kind === 'symbols' && (
-              <div
-                className="library-result-columns"
-                role="group"
-                aria-label="Sort library results"
-              >
-                {symbolColumns.map(([column, label]) => {
-                  const direction = symbolSort?.column === column ? symbolSort.direction : null;
+            <SymbolResultColumns results={results} composing={composing}>
+              {hasEntries &&
+                kind === 'symbols' &&
+                !project &&
+                [...textColumns, ...assetColumns].map(([column, label, HeaderIcon]) => {
+                  const direction = activeSort?.column === column ? activeSort.direction : null;
                   const SortIcon = direction === 'ascending' ? ChevronUp : ChevronDown;
                   return (
                     <button
                       key={column}
                       type="button"
-                      data-asset-column={column === 'footprint' || column === 'model' || undefined}
+                      data-asset-column={HeaderIcon ? column : undefined}
                       aria-label={`Sort by ${label}`}
                       aria-pressed={!!direction}
                       aria-description={direction ? `Sorted ${direction}` : undefined}
@@ -1401,15 +1954,24 @@ export default function LibraryChooser({
                       }}
                       onClick={() => sortSymbols(column)}
                     >
-                      <span>{label}</span>
-                      <SortIcon size={12} aria-hidden="true" />
+                      {HeaderIcon ? (
+                        <HeaderIcon size={16} aria-hidden="true" />
+                      ) : (
+                        <span>{label}</span>
+                      )}
+                      <SortIcon className="library-sort-icon" size={10} aria-hidden="true" />
                     </button>
                   );
                 })}
-              </div>
-            )}
+            </SymbolResultColumns>
             {displayedEntries.map((entry, i) => {
-              const assets = kind === 'symbols' ? listedSymbolAssets(entry) : null;
+              const assets =
+                kind === 'symbols' && !project
+                  ? assetColumns.map(([column, label]) => {
+                      const status = displayedAssetStatus(entry, column);
+                      return { column, status, description: assetDescription(entry, label, status) };
+                    })
+                  : null;
               const packageLabel = assets ? symbolPackage(entry) : '';
               return (
                 <button
@@ -1418,17 +1980,19 @@ export default function LibraryChooser({
                   className={selected === entry.id ? 'selected' : ''}
                   aria-label={
                     assets
-                      ? `${entry.name}${packageLabel ? `, ${packageLabel}` : ''}, Footprint: ${assetLabels[assets.footprint]}, Model: ${assetLabels[assets.model]}`
+                      ? [entry.name, packageLabel, ...assets.map(({ description }) => description)]
+                          .filter(Boolean)
+                          .join(', ')
                       : undefined
                   }
-                  aria-description={entry.id}
+                  aria-description={project ? entry.library : entry.id}
                   tabIndex={selected === entry.id ? 0 : -1}
                   aria-pressed={selected === entry.id}
                   onKeyDown={(event) => navigate(event, true)}
                   onFocus={() => selectEntry(entry.id)}
                   onClick={() => selectEntry(entry.id)}
                   onDoubleClick={() => {
-                    if (detail?.id === entry.id) choose();
+                    if (selected === entry.id) choose();
                   }}
                 >
                   {assets ? (
@@ -1440,17 +2004,16 @@ export default function LibraryChooser({
                       >
                         {packageLabel || '—'}
                       </span>
-                      {(['footprint', 'model'] as const).map((asset) => {
-                        const status = assets[asset];
-                        const StatusIcon = status === 'yes' ? SquareCheck : Square;
+                      {assets.map(({ column, status, description }) => {
+                        const StatusIcon = assetIcons[status];
                         return (
                           <span
-                            key={asset}
+                            key={column}
                             className="library-result-asset"
                             data-status={status}
-                            title={`${asset === 'footprint' ? 'Footprint' : 'Model'}: ${assetLabels[status]}`}
+                            title={description}
                           >
-                            <StatusIcon size={14} aria-hidden="true" />
+                            <StatusIcon size={status === 'checking' ? 16 : 14} aria-hidden="true" />
                           </span>
                         );
                       })}
@@ -1458,61 +2021,64 @@ export default function LibraryChooser({
                   ) : (
                     <>
                       <strong title={entry.name}>{entry.name}</strong>
-                      <small title={entry.library}>{entry.library}</small>
+                      <small title={project ? entry.description : entry.library}>
+                        {project ? entry.description : entry.library}
+                      </small>
                     </>
                   )}
                 </button>
               );
             })}
             {!hasEntries && loadingInitial && (
-              <WorkspaceLoading panel progress={batchProgress} label="Loading library" />
+              <WorkspaceLoading panel detail={loadedBatchCount} label="Loading library" />
             )}
             {!resultsLoading && !loadingPreview && !hasEntries && !error && !resultsError && (
               <div className="library-empty-state">
                 <span className="library-empty-icon">
                   <SearchX size={20} aria-hidden="true" />
                 </span>
-                <h3>{`No matching ${requireModel ? 'models' : kind}${canLoadMore ? ' in this batch' : ''}.`}</h3>
-                {!canLoadMore && <p>Try another keyword or category.</p>}
+                <h3>{`No matching ${requireModel ? 'models' : kind}.`}</h3>
+                <p>{filtering ? 'Try fewer filters or another keyword.' : 'Try another keyword or category.'}</p>
               </div>
             )}
-            {hasEntries && resultsLoading && batchProgress ? (
-              <div className="library-page-progress">
-                <LoadingProgress label="Loading more components" progress={batchProgress} />
-              </div>
-            ) : canLoadMore ? (
-              <button
-                className={`library-load-more${hasEntries ? '' : ' dialog-button secondary'}`}
-                disabled={resultsLoading}
-                onClick={loadMore}
-                onKeyDown={(event) => {
-                  blockComposingActivation(event);
-                  if (event.key === 'Enter') {
-                    event.stopPropagation();
-                    if (event.repeat || composing.current) event.preventDefault();
-                  }
-                }}
+            {hasEntries && resultsLoading && (
+              <div
+                className="library-page-loading"
+                role="status"
+                aria-label={loadingCaption}
+                aria-description={loadedBatchCount}
               >
-                {hasEntries && resultsLoading ? 'Loading…' : 'Load more'}
-              </button>
-            ) : null}
+                <LoadingSignal size={20} />
+                <span className="loading-message">
+                  <span className="loading-caption">{loadingCaption}</span>
+                  {loadedBatchCount && <span className="loading-caption">{loadedBatchCount}</span>}
+                </span>
+              </div>
+            )}
           </div>
           <div className={`library-detail${kind === 'footprints' ? ' assignment-detail' : ''}`}>
             {detailHeading && (
               <div className="library-detail-heading">
-                <strong className="library-detail-title">{detailHeading.name}</strong>
-                <small className="library-detail-id" title={detailHeading.id}>
-                  {detailHeading.id}
+                <strong className="library-detail-title">
+                  {project ? `${detailHeading.name} · ${detailHeading.description}` : detailHeading.name}
+                </strong>
+                <small className="library-detail-id" title={project ? detailHeading.library : detailHeading.id}>
+                  {project ? detailHeading.library : detailHeading.id}
                 </small>
               </div>
             )}
-            {detail ? (
+            {project ? (
+              projectPreview?.element && (
+                <section className="assignment-preview-stage" aria-label="Drawing preview">{projectPreview.element}</section>
+              )
+            ) : detail ? (
               <>
                 {'symbol' in detail ? (
                   <>
                     <LibrarySymbolPreview
                       key={detail.id}
                       detail={detail}
+                      checkedPreview={listedEntry?.footprintPreview}
                       unit={unit}
                       host={capabilityHost}
                       error={packagePreviewError}
@@ -1536,38 +2102,15 @@ export default function LibraryChooser({
                   </>
                 ) : (
                   <>
-                    <div className="preview-tabs">
-                      <button
-                        aria-pressed={!pdfActive && !show3d && !footprintReason}
-                        disabled={!!footprintReason}
-                        title={footprintReason || undefined}
-                        onClick={() => {
-                          if (!selectDrawing()) return;
-                          setTab('2d');
-                        }}
-                      >
-                        Footprint
-                      </button>
-                      <button
-                        aria-pressed={!pdfActive && show3d}
-                        disabled={!!modelReason}
-                        title={modelReason}
-                        onClick={() => {
-                          if (!selectDrawing()) return;
-                          setTab('3d');
-                        }}
-                      >
-                        3D model
-                      </button>
-                      {pdfTab}
-                    </div>
-                    <LibraryPreviewStage
+                    <section
                       key={detail.id}
-                      active={pdfActive ? null : show3d ? '3d' : 'footprint'}
-                      className="library-preview-stage assignment-preview-stage"
-                      previews={{
-                        footprint: <FootprintPreview footprint={detail.footprint} />,
-                        '3d': !selectedModelIssue && (
+                      className="assignment-preview-stage"
+                      aria-label={requireModel ? 'Model preview' : 'Footprint preview'}
+                    >
+                      {requireModel ? (
+                        selectedModelIssue ? (
+                          <p role="status">{selectedModelIssue}</p>
+                        ) : (
                           <Suspense fallback={<WorkspaceLoading panel label="Loading 3D model" />}>
                             <ModelPreview
                               key={model}
@@ -1575,30 +2118,26 @@ export default function LibraryChooser({
                               index={model}
                               load={projectLibraryId ? loadProjectModel : undefined}
                               model={projectModel}
-                              active={!pdfActive && show3d}
-                              onReady={
-                                requireModel
-                                  ? () => setVerifiedModel({ detail, index: model })
-                                  : undefined
-                              }
+                              onReady={() => setVerifiedModel({ detail, index: model })}
                               onUnavailable={(message) =>
                                 setModelAvailability((current) => ({
                                   detail,
                                   unavailable: {
-                                    ...(current?.detail === detail
-                                      ? current.unavailable
-                                      : undefined),
+                                    ...(current?.detail === detail ? current.unavailable : undefined),
                                     [model]: message,
                                   },
                                 }))
                               }
                             />
                           </Suspense>
-                        ),
-                      }}
-                    />
-                    {!pdfActive && modelError && <p role="status">{modelError}</p>}
-                    {!pdfActive && show3d && detail.models.length > 1 && (
+                        )
+                      ) : footprintReason ? (
+                        <p role="status">{footprintReason}</p>
+                      ) : (
+                        <FootprintPreview footprint={detail.footprint} />
+                      )}
+                    </section>
+                    {requireModel && detail.models.length > 1 && (
                       <LibraryModelSelect
                         models={detail.models}
                         index={model}
@@ -1613,43 +2152,40 @@ export default function LibraryChooser({
                 )}
               </>
             ) : (
-              (footprintUnavailable || pdfTab) && (
+              error && kind === 'symbols' && pdfTab && (
                 <div className="preview-tabs">
-                  {footprintUnavailable && (
-                    <>
-                      <button disabled title={error}>Footprint</button>
-                      <button disabled title={error}>3D model</button>
-                    </>
-                  )}
+                  <button disabled title={error}>Symbol</button>
+                  <button disabled title={error}>Footprint</button>
+                  <button disabled title={error}>Model</button>
                   {pdfTab}
                 </div>
               )
             )}
-            {pdfEntry && (
+            {pdfEntry && !pdfReason && (
               <LibraryDatasheet
                 key={`pdf:${kind}:${pdfEntry.id}`}
                 id={pdfEntry.id}
                 kind={kind}
                 name={pdfEntry.name}
                 active={pdfActive}
+                expanded={pdfExpanded}
+                expandedBody={expandedPdfBody}
+                expandedFooter={expandedPdfFooter}
+                onExpandedChange={(expanded) => setExpandedPdfId(expanded ? pdfEntry.id : undefined)}
                 canOperate={canUsePdf}
-                source={pdfEntry.library === 'JLCPCB' ? 'jlcpcb' : 'huaqiu'}
+                source={pdfSource}
+                onUnavailable={markPdfUnavailable}
               />
             )}
-            {detail ? (
-              <>
-                <LibraryInformation detail={detail} unit={unit} />
-                {detail.library === 'JLCPCB' && detail.attribution && (
-                  <JlcpcbAttribution key={detail.id} notice={detail.attribution.notice} />
-                )}
-              </>
+            {!detail && (footprintUnavailable ? (
+              <p role="status">{error}</p>
             ) : failedPreviewEntry ? (
               <>
                 <div className="library-detail-sections">
                   <LibraryInfoSection title="Basic information" wide>
                     <LibraryInfoRows
                       rows={[
-                        ['Source', librarySource],
+                        ['Source', catalogLabels[provider]],
                         ...(failedPreviewEntry.manufacturer
                           ? [
                               ['Manufacturer', failedPreviewEntry.manufacturer] as [
@@ -1671,22 +2207,28 @@ export default function LibraryChooser({
                   )}
                 </div>
               </>
-            ) : !pdfActive && !error && selected ? (
+            ) : loadingPreview ? (
               <WorkspaceLoading panel label="Loading preview" />
-            ) : null}
-            {selectedEntry && (
+            ) : null)}
+            {detail && <LibraryInformation detail={detail} requireModel={requireModel} />}
+            {detail?.library === 'JLCPCB' && detail.attribution && (
+              <JlcpcbAttribution key={detail.id} notice={detail.attribution.notice} />
+            )}
+            {priceSource && selectedEntry && (
               <LibraryPricing
                 key={`${kind}:${selectedEntry.id}`}
                 id={selectedEntry.id}
-                kind={kind}
-                defaultSource={selectedEntry.library === 'JLCPCB' ? 'lcsc' : 'huaqiu'}
+                source={priceSource}
+                loadingPreview={loadingPreview}
+                onChecked={recordPrice}
                 composing={() => composing.current}
                 onKeyDown={blockComposingActivation}
               />
             )}
           </div>
         </div>
-      </Dialog>
-    </>
+      </div>
+      <div className="library-pdf-expanded-slot" hidden={!pdfExpanded} ref={setExpandedPdfBody} />
+    </Dialog>
   );
 }

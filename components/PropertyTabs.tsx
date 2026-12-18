@@ -64,20 +64,29 @@ export function PropertyTabs({
   children,
   locked = false,
   action,
+  control,
 }: {
   children: Tab | (Tab | false | null | undefined)[];
   locked?: boolean;
   action?: ReactNode;
+  /** Editors with a staged local operand can reject a switch and keep its fields in view. */
+  control?: { value: string; select: (label: string) => boolean };
 }) {
   const id = useId();
-  const [selection, select] = useState('General');
+  const [local, setLocal] = useState('General');
+  const selection = control?.value ?? local;
   const tabs = Array.isArray(children)
     ? children.filter((tab): tab is Tab => Boolean(tab))
     : [children];
   const current = tabs.some((tab) => tab.props.label === selection)
     ? selection
     : tabs[0].props.label;
-  if (current !== selection) select(current);
+  if (!control && current !== local) setLocal(current);
+  function select(label: string) {
+    if (control) return control.select(label);
+    setLocal(label);
+    return true;
+  }
   return (
     <>
       <PropertyActionRow action={action}>
@@ -109,7 +118,7 @@ export function PropertyTabs({
                 else if (event.key === 'End') next = tabs.length - 1;
                 else return;
                 event.preventDefault();
-                select(tabs[next].props.label);
+                if (!select(tabs[next].props.label)) return;
                 event.currentTarget.parentElement
                   ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
                   [next]?.focus();

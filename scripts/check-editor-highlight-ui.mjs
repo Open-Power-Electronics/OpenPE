@@ -1,4 +1,5 @@
-import { exportCanvasImage } from './canvas-context-menu-test-helpers.mjs';
+import { exportCanvasImage, openCanvasContextMenu } from './canvas-context-menu-test-helpers.mjs';
+import { observeGraphicsContexts, verifyGraphicsContexts } from './webgpu-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -7,7 +8,7 @@ import { chromium } from 'playwright';
 import sharp from 'sharp';
 import { BoxGeometry } from 'three';
 import { tsImport } from 'tsx/esm/api';
-import { selectModelView } from './visualization-test-helpers.mjs';
+import { selectCanvasMode, selectModelView } from './visualization-test-helpers.mjs';
 
 const { emptyCircuit, createPart, uid } = await tsImport('../lib/circuit.ts', import.meta.url);
 const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
@@ -107,13 +108,17 @@ const model = {
 };
 geometry.dispose();
 
-// Isolated fixtures, real SVG/WebGL pixels and pointer events; no Electron or user files.
+// Isolated fixtures, real SVG/WebGPU pixels and pointer events. No Electron or user files.
 const bundle = await build({
   stdin: {
     contents: `import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
     import Canvas from './components/Canvas';import PCBModelPreview from './components/PCBModelPreview';
+    import {useCanvasModes} from './components/CanvasModeSwitch';
     import {captureSchematicPNG} from './lib/drawing-export';
+    import {createCapabilityHost} from './api/capabilities';
+    window.drawingHost=createCapabilityHost();
     function Test(){const [mode,setMode]=useState('schematic');const [selection,setSelection]=useState([]);
+      const modes=useCanvasModes();
       const [annotations,setAnnotations]=useState([]);const [tool,setTool]=useState('select');
       window.showMode=setMode;window.setSchematicSelection=setSelection;window.inspectSchematic=()=>({selection,doc:window.fixture.doc});
       window.captureSchematic=()=>captureSchematicPNG(document.querySelector('[data-testid="schematic-canvas"]'));
@@ -123,8 +128,10 @@ const bundle = await build({
         layers={window.fixture.layers} grid={false} gridSpacing={1.27} fitKey={0} onPosition={()=>{}}
         onCommit={()=>{window.commits++;return true}} annotations={annotations} annotationSessionId="highlight"
         onAnnotationsChange={setAnnotations}/>
-        :<PCBModelPreview board={window.fixture.board} schematic={window.fixture.doc} annotationProps={{
-          sessionId:'model-highlight',annotations,onChange:setAnnotations}}/>;}
+        :<div style={{position:'relative',height:'100%'}}>
+          <PCBModelPreview canvasModes={modes} board={window.fixture.board} schematic={window.fixture.doc} capabilityHost={window.drawingHost} annotationProps={{
+            sessionId:'model-highlight',annotations,onChange:setAnnotations}}/>
+        </div>;}
     createRoot(document.getElementById('root')).render(<Test/>);`,
     resolveDir: process.cwd(),
     loader: 'tsx',
@@ -133,6 +140,7 @@ const bundle = await build({
   write: false,
   outdir: 'test-results/editor-highlight/bundle',
   platform: 'browser',
+  format: 'esm',
   define: { 'process.env.NODE_ENV': '"development"' },
   plugins: [
     {
@@ -185,6 +193,7 @@ try {
       return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
     });
     await page.goto('http://localhost');
+    await page.evaluate(observeGraphicsContexts);
     await page.evaluate(
       (fixture) => {
         window.fixture = fixture;
@@ -205,6 +214,7 @@ try {
     for (const output of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
       await page.addStyleTag({ content: output.text });
     await page.addScriptTag({
+      type: 'module',
       content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
     });
     const canvas = page.getByTestId('schematic-canvas');
@@ -433,7 +443,7 @@ try {
       });
     assert.ok(
       !before.equals(await modelCanvas.screenshot()),
-      'The actual WebGL image highlights the selected model.',
+      'The actual WebGPU image highlights the selected model.',
     );
     const selectedColors = await meshColors();
     assert.notDeepEqual(selectedColors[0], baseColors[0]);
@@ -447,7 +457,20 @@ try {
         ? selectedColors[0].color[1] > baseColors[0].color[1]
         : selectedColors[0].color[1] < baseColors[0].color[1],
     );
-    await exportCanvasImage(page);
+    // Export belongs to the idle canvas menu. Exercise the same export
+    // command with a live selection through the registered project host.
+    const selectionMenu = await openCanvasContextMenu(page);
+    assert.equal(await selectionMenu.getByRole('menuitem', { name: 'Export image' }).count(), 0);
+    await page.keyboard.press('Escape');
+    await selectionMenu.waitFor({ state: 'hidden' });
+    assert.deepEqual(await meshColors(), selectedColors);
+    assert.deepEqual(
+      await page.evaluate(() => {
+        window.exportedImage = null;
+        return window.drawingHost.execute('workbench.exportModelImage', {}, { actor: 'human' });
+      }),
+      { status: 'exported', name: 'highlight.png' },
+    );
     assert.deepEqual(
       await pixels(await page.evaluate(() => window.exportedImage.dataUrl)),
       await pixels(baseModelExport),
@@ -461,7 +484,7 @@ try {
       `Editor highlights: ${theme} Model selection, material isolation and clean PNG passed.`,
     );
     await modelCanvas.screenshot({ path: `test-results/editor-highlight/${theme}-model.png` });
-    await button('Annotation mode').click();
+    await selectCanvasMode(page, 'Annotation');
     await page
       .getByLabel('3D annotation canvas', { exact: true })
       .locator(`[data-selection-id="${board.footprints[0].id}"]`)
@@ -490,7 +513,7 @@ try {
       .getByRole('textbox', { name: 'Annotation comment', exact: true })
       .fill('Check this package.');
     await page.getByRole('button', { name: 'Add', exact: true }).click();
-    await button('Interaction mode').click();
+    await selectCanvasMode(page, 'Interaction');
     await page.locator('.pcb-model-canvas').press('Escape');
     assert.deepEqual(await meshColors(), baseColors);
     assert.equal(
@@ -499,6 +522,7 @@ try {
       ),
       true,
     );
+    console.log('Graphics', await verifyGraphicsContexts(page));
     assert.deepEqual(errors, []);
     console.log(
       `Editor highlights: ${theme} semantic paint, material isolation, annotation selection and clean PNG exports.`,

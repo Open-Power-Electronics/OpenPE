@@ -5,7 +5,7 @@ import { compileCapabilitySchema } from '../api/capability-schema';
 import { ProjectCore } from '../core/project-core';
 import { registerProjectCapabilities } from '../core/register-project';
 import { emptyCircuit, pinPositions, uid } from '../lib/circuit';
-import { createEmptyPCB } from '../lib/pcb-layout';
+import { createEmptyPCB, flipPCBFootprint } from '../lib/pcb-layout';
 import { partFields } from '../lib/library';
 import { updatePCBFromSchematic } from '../lib/pcb-sync';
 import { createProject, projectFromNativeFiles, type Project } from '../lib/project';
@@ -14,7 +14,15 @@ import {
   readSymbolDrawing,
   type SymbolDrawingInput,
 } from '../lib/symbol-drawing';
-import { readFootprintDrawing, type FootprintDrawingInput } from '../lib/footprint-drawing';
+import {
+  copyFootprintDrawing,
+  readFootprintDrawing,
+  readLibraryFootprintDrawing,
+  type FootprintDrawingInput,
+} from '../lib/footprint-drawing';
+import { transformComponentModel } from '../lib/component-model-edit';
+import { parseSExpr } from '../lib/sexpr';
+import type { ComponentStepBody } from '../lib/component-step';
 
 async function stableIds<T>(operation: () => T | Promise<T>): Promise<T> {
   let sequence = 0;
@@ -130,6 +138,64 @@ function harness(project: Project) {
     },
   };
 }
+test('a companion footprint, reference points and model links save and undo with the drawn symbol', async (t) => {
+  const project = fixture();
+  const gui = harness(project);
+  const agent = harness(project);
+  t.after(gui.dispose);
+  t.after(agent.dispose);
+  const models = [{
+    path: '${KIPRJMOD}/models/' + 'a'.repeat(64) + '.step',
+    offset: { x: 1.25, y: -2, z: 0.5 },
+    scale: { x: 1, y: 1, z: 2 },
+    rotation: { x: 0, y: 0, z: 90 },
+    hidden: true,
+    opacity: 0.5,
+  }];
+  const imported = readLibraryFootprintDrawing({
+    id: 'Test:Controller',
+    footprint: parseSExpr(`(footprint "Controller" (layer "F.Cu")
+      (point (at 3.81 11.43) (size 1.27) (layer "F.Fab"))
+      (pad "1" smd rect (at -2 0) (size 2 2) (layers "F.Cu" "F.Paste" "F.Mask"))
+      (pad "2" smd rect (at 2 0) (size 2 2) (layers "F.Cu" "F.Paste" "F.Mask")))`),
+  });
+  const input = {
+    schematicId: project.schematic.id,
+    ...symbolInput(),
+    footprint: { boardId: project.pcb!.id, ...footprintInput(), ...imported, models },
+  };
+  const baseline = agent.core.getNativeFiles();
+  await assert.rejects(
+    agent.host.execute('schematic.symbol.draw', {
+      ...input,
+      footprint: { ...input.footprint, name: 'Invalid footprint name' },
+    }, { actor: 'agent', expectedRevision: '0' }),
+    /package name/,
+  );
+  assert.deepEqual(agent.core.getNativeFiles(), baseline);
+  assert.equal(agent.core.getSnapshot().undoDepth, 0);
+  await stableIds(() => gui.host.execute('schematic.symbol.draw', input, { actor: 'human' }));
+  const result = await stableIds(() =>
+    agent.host.execute('schematic.symbol.draw', input, { actor: 'agent' }),
+  ) as { selection: string[]; footprintId: string };
+  const accepted = agent.core.getSnapshot().project!;
+  const footprint = accepted.pcb!.footprints[0];
+  assert.equal(footprint.id, result.footprintId);
+  assert.equal(footprint.symbolId, result.selection[0]);
+  assert.equal(partFields(accepted.schematic.parts[0]).Footprint, footprint.libraryId);
+  assert.deepEqual(footprint.models, models);
+  const [referencePoint] = footprint.referencePoints!;
+  assert.deepEqual(referencePoint, { ...imported.referencePoints![0], id: referencePoint.id });
+  const native = agent.core.getNativeFiles();
+  assert.deepEqual(native, gui.core.getNativeFiles());
+  const reopened = projectFromNativeFiles(native).pcb!.footprints[0];
+  assert.deepEqual(reopened.models, models);
+  assert.deepEqual(reopened.referencePoints, footprint.referencePoints);
+  assert.equal(agent.core.getSnapshot().undoDepth, 1);
+  await agent.host.execute('history.undo');
+  assert.deepEqual(agent.core.getNativeFiles(), baseline);
+});
+
 async function assertGates(h: ReturnType<typeof harness>, id: string, input: unknown) {
   const baseline = h.core.getSnapshot(),
     files = h.core.getNativeFiles();
@@ -228,6 +294,71 @@ test('GUI and Agent symbol drawing share native bytes, queries, undo and documen
   await assertGates(h, 'schematic.symbol.draw', args);
 });
 
+test('3D model draft operations share the footprint frame without changing project history', async (t) => {
+  const h = harness(fixture());
+  t.after(h.dispose);
+  const boardId = h.core.getSnapshot().project!.pcb!.id;
+  await h.host.execute('layout.footprint.draw', { boardId, ...footprintInput() });
+  const fp = h.core.getSnapshot().project!.pcb!.footprints[0];
+  const before = h.core.getNativeFiles();
+  const body: ComponentStepBody = {
+    kind: 'box',
+    position: { x: 1.1, y: -0.25, z: 0 },
+    size: { x: 10, y: 2, z: 3 },
+    rotation: 90,
+    rotationX: 90,
+    rotationY: 0,
+  };
+  const args = { boardId, footprintId: fp.id, bodies: [body], selected: 0 };
+  const query = async (operation: unknown) =>
+    (await h.host.query('layout.model.transform', { ...args, operation }, { actor: 'agent' })) as {
+      bodies: ComponentStepBody[];
+      selected: number;
+    };
+  const seat = await query({ kind: 'seat' });
+  assert.equal(seat.bodies[0].position.z, 5);
+  assert.deepEqual(transformComponentModel(undefined, [body], 0, { kind: 'seat' }), seat);
+  assert.throws(
+    () => transformComponentModel(undefined, [body], 0, { kind: 'alignPad', padId: fp.pads[0].id }),
+    /Choose a pad/,
+  );
+  const tube: ComponentStepBody = {
+    ...body,
+    kind: 'cylinder',
+    size: { x: 2, y: 2, z: 6 },
+    bore: 1,
+    rotationX: 45,
+  };
+  const seated = transformComponentModel(fp, [tube], 0, { kind: 'seat' });
+  assert.ok(Math.abs(seated.bodies[0].position.z - Math.sqrt(8)) < 1e-10);
+  const mirror = await query({ kind: 'mirrorY' });
+  assert.deepEqual(mirror.bodies[0], {
+    ...body,
+    position: { ...body.position, y: 0.25 },
+    rotationX: -90,
+    rotation: -90,
+  });
+  const aligned = await query({ kind: 'alignPad', padId: fp.pads[0].id });
+  assert.deepEqual(aligned.bodies[0].position, { x: -2, y: 0, z: 0 });
+  const array = { kind: 'array', copies: 3, spacing: { x: -0.125, y: 0.3, z: -0.1 } } as const;
+  const result = await query(array);
+  assert.deepEqual(result, transformComponentModel(fp, [body], 0, array));
+  assert.deepEqual(result, transformComponentModel(undefined, [body], 0, array));
+  assert.equal(result.selected, 3);
+  assert.deepEqual(result.bodies[3].position, { x: 0.725, y: 0.65, z: -0.3 });
+  assert.equal(result.bodies[0].position.x, 1.1);
+  for (const invalid of [
+    { kind: 'seat', id: 'injected' },
+    { kind: 'alignPad', padId: uid() },
+    { ...array, copies: 64 },
+    { ...array, spacing: { x: 0, y: 0, z: 0 } },
+    { ...array, spacing: { x: 900, y: 0, z: 0 } },
+  ])
+    await assert.rejects(query(invalid));
+  assert.equal(h.core.getSnapshot().undoDepth, 1);
+  assert.deepEqual(h.core.getNativeFiles(), before);
+});
+
 test('GUI and Agent standalone footprint drawing share native geometry and one undo edit', async (t) => {
   const project = fixture(),
     gui = harness(project),
@@ -259,6 +390,42 @@ test('GUI and Agent standalone footprint drawing share native geometry and one u
   await h.host.execute('history.undo', {}, { actor: 'agent' });
   assert.deepEqual(h.core.getNativeFiles(), baseline);
   await assertGates(h, 'layout.footprint.draw', args);
+});
+
+test('a locked back-side footprint supplies detached front-side geometry to the creation command', async (t) => {
+  const project = fixture(true);
+  const h = harness(project);
+  t.after(h.dispose);
+  const boardId = project.pcb!.id;
+  await h.host.execute('layout.footprint.draw', {
+    boardId,
+    ...footprintInput(),
+    partId: project.schematic.parts[0].id,
+  });
+  const original = h.core.getSnapshot().project!.pcb!.footprints[0];
+  const source = { ...flipPCBFootprint(original), locked: true as const };
+  const before = structuredClone(source);
+  const drawing = copyFootprintDrawing(source);
+  assert.deepEqual(source, before);
+  assert.ok(drawing.pads.every((pad) => pad.id === undefined && !('netId' in pad)));
+  assert.equal(drawing.graphics[0].layer, 'F.SilkS');
+  assert.deepEqual(drawing.graphics[0].start, original.graphics[0].start);
+  assert.ok(drawing.graphics.every((graphic) => graphic.id === undefined));
+  const native = h.core.getNativeFiles();
+  await h.host.execute('layout.footprint.draw', {
+    boardId,
+    name: 'Controller_Copy',
+    position: { x: 80, y: 50 },
+    drawing,
+  });
+  const [retained, copy] = h.core.getSnapshot().project!.pcb!.footprints;
+  assert.deepEqual(retained, original);
+  assert.equal(copy.side, 'front');
+  assert.equal(copy.symbolId, null);
+  assert.ok(copy.pads.every((pad, index) => pad.id !== retained.pads[index].id && pad.netId === null));
+  assert.equal(h.core.getSnapshot().undoDepth, 2);
+  await h.host.execute('history.undo', {});
+  assert.deepEqual(h.core.getNativeFiles(), native);
 });
 
 test('linked drawing assigns package and pin nets in the same native undo; artwork edits retain them', async (t) => {
@@ -299,6 +466,37 @@ test('linked drawing assigns package and pin nets in the same native undo; artwo
     ['INPUT', 'OUTPUT'],
   );
   const edit = readFootprintDrawing(footprint);
+  const guides = (await h.host.query(
+    'layout.footprint.get',
+    { boardId: accepted.pcb!.id, footprintId: footprint.id, estimateContacts: true },
+    { actor: 'agent' },
+  )) as { contacts: unknown[] };
+  assert.deepEqual(
+    guides.contacts,
+    [-2, 2].map((x) => ({
+      kind: 'box',
+      position: { x, y: 0, z: 0.1 },
+      size: { x: 2, y: 2, z: 0.2 },
+      rotation: 0,
+    })),
+  );
+  const read = await h.host.query(
+    'layout.footprint.get',
+    { boardId: accepted.pcb!.id, footprintId: footprint.id },
+    { actor: 'agent' },
+  );
+  assert.deepEqual(read, {
+    boardId: accepted.pcb!.id,
+    footprintId: footprint.id,
+    name: 'Controller',
+    side: 'front',
+    modelCount: 0,
+    drawing: edit,
+  });
+  await assert.rejects(
+    h.host.query('layout.footprint.get', { boardId: accepted.pcb!.id, footprintId: uid() }),
+    /footprint/,
+  );
   edit.graphics[0].end.x += 1;
   const editArgs = {
     boardId: accepted.pcb!.id,

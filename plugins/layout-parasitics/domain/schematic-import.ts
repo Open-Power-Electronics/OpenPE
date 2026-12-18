@@ -1,5 +1,6 @@
 import {
   createPart,
+  emptyCircuit,
   fmt,
   pinPositions,
   snap,
@@ -10,36 +11,48 @@ import {
 } from '../../../lib/circuit';
 import { symbolAnnotation, unitGraphics } from '../../../lib/library';
 import type { PCB } from '../../../lib/pcb';
-import type { Project } from '../../../lib/project';
+import { findSchematic, replaceSchematic, type Project } from '../../../lib/project';
+import {
+  prepareSchematicSheet,
+  projectSchematicPages,
+  projectSchematicSymbols,
+  schematicSheetDimensions,
+} from '../../../lib/kicad-project';
+import { maxSchematicPages, type SheetPage } from '../../../lib/schematic-hierarchy';
 import { prepareSchematicSection } from '../../../lib/schematic-section';
 import { child, children, val } from '../../../lib/sexpr';
 import { symbolBodyBounds } from '../../../lib/symbol-bounds';
 import { type CopperConnectionBranch, reduceCopperNetwork } from './connection-simplification';
 import { measureLayoutParasitics, type ParasiticsMeasurementInput } from './measurement';
 import { extractLayoutParasiticsNetwork, type ParasiticsNetworkInput } from './network';
-import {
-  frameParasiticBlock,
-  parasiticBlockInset,
-  parasiticBlockOrigin,
-} from './schematic-placement';
+import { parasiticBlockInset, parasiticBlockOrigin } from './schematic-placement';
 import { findCopperTerminal } from './terminal-labels';
 
 const PARASITICS_SCHEMATIC_BRANCH_LIMIT = 1000; // Two symbols per branch, 2,000 symbols total.
 
-export function parasiticsSchematicBranchCapacity(schematic: Pick<Circuit, 'parts' | 'wires'>) {
+export function parasiticsSchematicBranchCapacity(pages: readonly SheetPage[]) {
+  if (pages.length >= maxSchematicPages) return 0;
+  const partCount = pages.reduce((count, { circuit }) => count + circuit.parts.length, 0);
+  const wireCount = pages.reduce((count, { circuit }) => count + circuit.wires.length, 0);
   return Math.max(
     0,
     Math.min(
       PARASITICS_SCHEMATIC_BRANCH_LIMIT,
-      Math.floor((2000 - schematic.parts.length) / 2),
-      Math.floor((10000 - schematic.wires.length) / 3),
+      Math.floor((2000 - partCount) / 2),
+      Math.floor((10000 - wireCount) / 3),
     ),
   );
 }
 
-export type ParasiticsSchematicImportInput = { boardId: string } & (
+export type ParasiticsSchematicImportInput = { boardId: string; parentSchematicId?: string } & (
   ParasiticsNetworkInput | ParasiticsMeasurementInput
 );
+
+const frequencyTitleUnits = [
+  [1e9, 'GHz'],
+  [1e6, 'MHz'],
+  [1e3, 'kHz'],
+] as const;
 
 function importTitle(netName: string, frequencyHz: number, qualifier: string) {
   const label =
@@ -47,8 +60,9 @@ function importTitle(netName: string, frequencyHz: number, qualifier: string) {
       .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ')
       .trim()
       .slice(0, 64) || 'Net';
-  const frequencyLabel = frequencyHz > 0 ? ` · ${frequencyHz} Hz` : '';
-  return `Parasites · ${label}${qualifier}${frequencyLabel}`;
+  const [scale, unit] = frequencyTitleUnits.find(([scale]) => frequencyHz % scale === 0) ?? [1, 'Hz'];
+  const frequencyLabel = frequencyHz > 0 ? ` · ${frequencyHz / scale} ${unit}` : '';
+  return `Inherited R/L · ${label}${qualifier}${frequencyLabel}`;
 }
 
 const engineeringPrefixes = ['f', 'p', 'n', 'µ', 'm', '', 'k', 'M', 'G'];
@@ -123,7 +137,9 @@ function netImport(board: PCB, schematic: Circuit, input: ParasiticsNetworkInput
   const endpoints = new Set(branches.flatMap(({ from, to }) => [from, to]));
   const labels = new Map(
     network.nodes.flatMap(({ id, pad }) =>
-      pad && endpoints.has(id) ? [[id, `${shortLabel(pad.reference)}.${shortLabel(pad.number)}`]] : [],
+      pad && endpoints.has(id)
+        ? [[id, `${shortLabel(pad.reference)}.${shortLabel(pad.number)}`]]
+        : [],
     ),
   );
   for (const [id, { name }] of reduced.junctions) labels.set(id, name);
@@ -173,23 +189,6 @@ function terminalImport(
   };
 }
 
-function blockLabelPrefix(schematic: Circuit) {
-  const names = new Set(schematic.labels.map(({ text }) => text.toUpperCase()));
-  for (const part of schematic.parts) {
-    const library = schematic.libraries[part.libId];
-    if (child(library, 'power')) names.add(part.value.toUpperCase());
-    for (const body of unitGraphics(library, part.unit || 1)) {
-      for (const pin of children(body, 'pin')) {
-        if (val(pin) === 'power_in') names.add(val(child(pin, 'name')).toUpperCase());
-      }
-    }
-  }
-  const used = new Set([...names].flatMap((name) => /^RL\d+_/.exec(name)?.[0] ?? []));
-  let index = 1;
-  while (used.has(`RL${index}_`)) index++;
-  return `RL${index}_`;
-}
-
 function importPart(schematic: Circuit, kind: 'R' | 'L', valueLength: number) {
   const part = createPart(schematic, kind, 0, 0);
   const library = schematic.libraries[part.libId];
@@ -236,12 +235,18 @@ function importPart(schematic: Circuit, kind: 'R' | 'L', valueLength: number) {
   return { template, bounds, leftPin: left.x, rightPin: right.x };
 }
 
-/** Materialize the reduced current PCB query beside the existing native drawing. */
+/** Create an independent child sheet with the reduced current PCB network. */
 export function prepareParasiticsSchematicImport(
   project: Project,
-  { boardId, ...input }: ParasiticsSchematicImportInput,
+  { boardId, parentSchematicId = project.schematic.id, ...input }: ParasiticsSchematicImportInput,
 ) {
   if (project.pcb?.id !== boardId) throw new Error('This PCB layout is no longer in the project.');
+  const pages = projectSchematicPages(project);
+  const parent = pages.find(({ circuit }) => circuit.id === parentSchematicId)?.circuit;
+  if (!parent) throw new Error('Choose a current parent schematic.');
+  if (pages.length >= maxSchematicPages)
+    throw new Error('The project already has the maximum number of schematic sheets.');
+  const symbols = projectSchematicSymbols(project);
   const terminal = !('netId' in input);
   const {
     netName,
@@ -251,26 +256,22 @@ export function prepareParasiticsSchematicImport(
     portCount,
     approximated,
   } = terminal
-    ? terminalImport(project.pcb, project.schematic, input)
-    : netImport(project.pcb, project.schematic, input);
+    ? terminalImport(project.pcb, symbols, input)
+    : netImport(project.pcb, symbols, input);
   if (!modelBranches.length)
     throw new Error('There are no copper branches between connected pads.');
-  const original = project.schematic;
-  const limit = parasiticsSchematicBranchCapacity(original);
+  const limit = parasiticsSchematicBranchCapacity(pages);
   if (modelBranches.length > limit)
     throw new Error(`The schematic has room for up to ${limit} more copper R/L branches.`);
-  const qualifier = terminal ? ' · Terminal' : approximated ? ' · Copper equivalents' : '';
-  const blockTitle = importTitle(netName, frequencyHz, qualifier);
-  const sheet: Circuit = {
-    ...original,
-    parts: [...original.parts],
-    wires: [...original.wires],
-    labels: [...original.labels],
-    libraries: { ...original.libraries },
-  };
-
-  const used = new Set(original.parts.map(({ ref }) => ref.toUpperCase()));
-  const prefix = blockLabelPrefix(original);
+  const qualifier = terminal ? ' · Terminal' : approximated ? ' · Equiv.' : '';
+  const title = importTitle(netName, frequencyHz, qualifier);
+  const siblings = new Set(
+    pages.filter(({ parentId }) => parentId === parent.id).map(({ name }) => name),
+  );
+  let blockTitle = title;
+  for (let index = 2; siblings.has(blockTitle); index++) blockTitle = `${title} (${index})`;
+  const sheet = emptyCircuit();
+  const used = new Set(symbols.parts.map(({ ref }) => ref.toUpperCase()));
   const labels = distinctPortLabels(portNames);
   const imported: string[] = [];
   const connect = (a: Point, b: Point) => {
@@ -284,8 +285,7 @@ export function prepareParasiticsSchematicImport(
   const resistor = importPart(sheet, 'R', Math.max(...branches.map((b) => b.resistorValue.length)));
   const inductor = importPart(sheet, 'L', Math.max(...branches.map((b) => b.inductorValue.length)));
   const labelWidth = (end: 'from' | 'to') =>
-    (prefix.length + Math.max(...branches.map((branch) => labels.get(branch[end])!.length))) *
-    endpointCharacterWidth;
+    Math.max(...branches.map((branch) => labels.get(branch[end])!.length)) * endpointCharacterWidth;
   // Both leads clear the larger symbol or annotation overhang beyond the outer pins.
   const terminalLead = roundUpToGrid(
     Math.max(resistor.bounds.left + resistor.leftPin, inductor.bounds.right - inductor.rightPin) +
@@ -304,22 +304,14 @@ export function prepareParasiticsSchematicImport(
     Math.round(Math.sqrt((branches.length * rowHeight * 1.6) / columnWidth)),
   );
   const rows = Math.ceil(branches.length / columns);
-  const captionWidth = Array.from(blockTitle).reduce(
-    (width, character) => width + (character.charCodeAt(0) < 0x100 ? schematicCharacterWidth : 1.7),
-    0,
-  );
-  const firstRow = roundUpToGrid(above + parasiticBlockInset + 2 * grid);
-  const width = roundUpToGrid(
-    Math.max(captionWidth, (columns - 1) * columnWidth + branchWidth) + 2 * parasiticBlockInset,
-  );
+  const firstRow = roundUpToGrid(above + parasiticBlockInset);
+  const width = roundUpToGrid((columns - 1) * columnWidth + branchWidth + 2 * parasiticBlockInset);
   const height = roundUpToGrid(firstRow + (rows - 1) * rowHeight + below + parasiticBlockInset);
-  const origin = parasiticBlockOrigin(original, { width, height });
-  const finishCorner = { x: snap(origin.x + width), y: snap(origin.y + height) };
   let reference = 1;
   for (const [index, branch] of branches.entries()) {
     while (used.has(`R${reference}`) || used.has(`L${reference}`)) reference++;
-    const x = origin.x + (index % columns) * columnWidth + parasiticBlockInset;
-    const y = origin.y + Math.floor(index / columns) * rowHeight + firstRow;
+    const x = (index % columns) * columnWidth + parasiticBlockInset;
+    const y = Math.floor(index / columns) * rowHeight + firstRow;
     const r = placePart(
       resistor.template,
       `R${reference}`,
@@ -345,23 +337,37 @@ export function prepareParasiticsSchematicImport(
     connect(rOut, lIn);
     connect(lOut, finish);
     sheet.labels.push(
-      { id: uid(), ...start, text: prefix + labels.get(branch.from)!, rotation: 180 },
-      { id: uid(), ...finish, text: prefix + labels.get(branch.to)! },
+      { id: uid(), ...start, text: labels.get(branch.from)!, rotation: 180 },
+      { id: uid(), ...finish, text: labels.get(branch.to)! },
     );
   }
 
-  const { circuit: schematic, blockId } = frameParasiticBlock(
-    prepareSchematicSection(sheet, imported, 'simulation'),
-    origin,
-    finishCorner,
-    blockTitle,
+  const filenames = new Set(
+    project.nativeFiles?.files.map(({ name }) => name.split('/').at(-1)!.toLowerCase()),
+  );
+  const rootName = project.name?.toLowerCase() ?? '';
+  let fileName = 'copper-rl.kicad_sch';
+  for (let index = 2; filenames.has(fileName) || fileName === rootName + '.kicad_sch'; index++)
+    fileName = 'copper-rl-' + index + '.kicad_sch';
+  const created = prepareSchematicSheet(project, {
+    schematicId: parent.id,
+    name: blockTitle,
+    fileName,
+    position: parasiticBlockOrigin(parent, schematicSheetDimensions(blockTitle, [])),
+    pins: [],
+  });
+  const child = findSchematic(created.project, created.schematicId)!;
+  const schematic = prepareSchematicSection(
+    { ...sheet, id: child.id, title: child.title, original: child.original },
+    imported,
+    'simulation',
   );
   return {
-    project: { ...project, schematic },
-    schematicId: schematic.id,
-    blockId,
+    project: replaceSchematic(created.project, schematic),
+    schematicId: child.id,
+    blockId: created.blockId,
     blockTitle,
-    bounds: { ...origin, width, height },
+    bounds: { x: 0, y: 0, width, height },
     branchCount: branches.length,
     portCount,
     frequencyHz,

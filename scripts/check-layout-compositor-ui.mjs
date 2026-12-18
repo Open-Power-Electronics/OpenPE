@@ -319,6 +319,19 @@ try {
       'A stylesheet-important transform override bypassed native fallback.',
     );
     apply.dispose();
+    // The scheduled path verifies the matrix once layout is available in
+    // ResizeObserver. A competing author rule must rebase before that paint.
+    apply = window.bindCamera(b, {
+      fixedTargets: true, compositor: true, frameScheduled: true, frameReserve: true,
+    });
+    apply({ x: 0, y: 0, width: 80 }, size);
+    apply({ x: 3, y: 4, width: 70 }, size);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    check(
+      !b.hasAttribute('data-layout-camera-view') && b.getAttribute('viewBox') === '3 4 70 43.75',
+      'A scheduled transform override must rebase to the actual wheel pose.',
+    );
+    apply.dispose();
     override.remove();
     let fallbackThrows = 0;
     for (const method of [
@@ -543,6 +556,7 @@ try {
     );
     reference.dispose();
     host.style.removeProperty('width');
+    b.style.setProperty('will-change', 'opacity', 'important');
     const predecessor = window.bindCamera(b, {
       fixedTargets: true,
       compositor: true,
@@ -584,8 +598,11 @@ try {
     check(b.outerHTML === successorNative, 'An obsolete frame consumed the successor queue.');
     await nextFrame();
     check(
-      b.hasAttribute('data-layout-camera-view') && b.style.willChange === 'transform',
-      'The new owner captured old CSS or lost its compositor promotion.',
+      b.hasAttribute('data-layout-camera-view') &&
+        b.style.transform &&
+        b.style.willChange === 'opacity' &&
+        b.style.getPropertyPriority('will-change') === 'important',
+      'The new camera must apply its transform and preserve external compositing hints.',
     );
     predecessor.dispose();
     const successorTransient = b.outerHTML;
@@ -597,7 +614,12 @@ try {
       'The replacement camera registry did not retain the newest owner.',
     );
     successor.dispose();
-    check(!b.style.willChange, 'The successor retained its predecessor promotion baseline.');
+    check(
+      b.style.willChange === 'opacity' &&
+        b.style.getPropertyPriority('will-change') === 'important',
+      'Camera disposal changed an external compositing hint.',
+    );
+    b.style.removeProperty('will-change');
     apply = window.bindCamera(b, {
       fixedTargets: true,
       compositor: true,
@@ -657,7 +679,7 @@ try {
         refreshQueries[0] === '[data-layout-track-target]' &&
         b.querySelector('[data-layout-body-bounds]').outerHTML === bodyBeforeRefresh &&
         b.querySelector('[data-layout-grid-pattern]').outerHTML === patternBeforeRefresh &&
-        b.style.willChange === 'transform',
+        !b.style.willChange,
       'Track refresh rebuilt unrelated camera targets or reread the SVG viewport.',
     );
     for (const track of [replacementTrack, appendedTrack])
@@ -698,12 +720,19 @@ try {
       'Refresh lost a pending pose, retained removed targets or overwrote foreign stroke metrics.',
     );
     let bodyRefreshSamples = 0;
-    for (const transform of ['skewX(12deg)', '']) {
+    for (const [mode, transform] of ['direct', 'frame', 'flush'].flatMap((mode) =>
+      ['skewX(12deg)', ''].map((transform) => [mode, transform]),
+    )) {
       host.style.transform = transform;
       nativeHost.style.transform = transform;
       reference = window.bindCamera(a, { fixedTargets: true, compositor: true });
       reference({ x: 5, y: 6, width: 64 }, size);
-      apply.refreshTracks();
+      apply.refreshTracks({ gesture: mode !== 'direct' });
+      if (mode === 'frame') {
+        await nextFrame();
+        await nextFrame();
+      }
+      if (mode === 'flush') apply.flush();
       const expectedBody = a.querySelector('[data-layout-body-bounds]');
       const actualBody = b.querySelector('[data-layout-body-bounds]');
       check(

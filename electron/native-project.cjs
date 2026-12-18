@@ -1,14 +1,66 @@
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs/promises');
 const { isUtf8 } = require('node:buffer');
 const { isPluginProjectData } = require('../server/plugin-project-format.cjs');
+const { designFile } = require('./project-locks.cjs');
+const { canonicalGrantPath } = require('../server/host-path.cjs');
+
+// Only a validated native read can authorize this transition. A picker
+// preview, failed parse or unaccepted open never holds any project handles.
+const observations = new WeakMap();
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+function acceptNativeProject(grants, id, bundle) {
+  const observation = observations.get(bundle);
+  if (!observation) throw new Error('Reopen the original project files.');
+  const { entry, files, designs } = observation;
+  const location = grants.location(id);
+  if (!location || canonicalGrantPath(location) !== canonicalGrantPath(entry))
+    throw new Error('The project location changed. Reopen the project.');
+  const locks = grants.locks(id);
+  locks.begin();
+  try {
+    for (const file of files) {
+      if (!designFile(file)) continue;
+      const { info, hash } = designs.get(file);
+      locks.claim(file, info);
+      if (digest(locks.read(file, info)) !== hash)
+        throw new Error('The project changed while opening. Reopen it.');
+    }
+    grants.setProjectFiles(id, files, savedAssembly(bundle));
+    locks.commit(files);
+  } finally {
+    locks.cancel();
+  }
+}
 
 const maxFiles = 128;
 const maxFileBytes = 8_000_000;
 const maxPCBBytes = 20_000_000;
+const maxAssemblyBytes = 32_000_000;
 const maxProjectBytes = 96_000_000;
 const maxDepth = 8;
-const sourceSizeLimit = (name) => (/\.kicad_pcb$/i.test(name) ? maxPCBBytes : maxFileBytes);
+// Only an archive read from disk or published by this host may be reused.
+// The immutable snapshot stays with the grant. It never enters the packet,
+// renderer, history or recovery, and a renamed Save as can reuse it verbatim.
+const assemblyOrigins = new WeakMap();
+function rememberAssembly(bundle, item, bytes) {
+  assemblyOrigins.set(
+    bundle,
+    Object.freeze({
+      name: item.name,
+      source: item.source,
+      archive: new Blob([bytes]),
+    }),
+  );
+}
+function savedAssembly(bundle) {
+  return assemblyOrigins.get(bundle);
+}
+const isAssembly = (name) => /\.fcstd$/i.test(name);
+const assemblyName = (entry) => entry.replace(/\.kicad_(?:pro|sch|pcb)$/i, '.FCStd');
+const sourceSizeLimit = (name) =>
+  isAssembly(name) ? maxAssemblyBytes : /\.kicad_pcb$/i.test(name) ? maxPCBBytes : maxFileBytes;
 const checkSourceSize = (name, size) => {
   const limit = sourceSizeLimit(name);
   if (size > limit)
@@ -42,7 +94,8 @@ const nativeName = (name) =>
   name.split('/').every(safeSegment) &&
   !name.split('/').slice(0, -1).some(privateDirectory) &&
   !isPluginProjectData(name) &&
-  (/\.kicad_(?:pro|sch|pcb|dru|wks|sym|mod|jobset)$/i.test(name) ||
+  (isAssembly(name) ||
+    /\.kicad_(?:pro|sch|pcb|dru|wks|sym|mod|jobset)$/i.test(name) ||
     /\.(?:lib|cir|spice|dcm)$/i.test(name) ||
     ['sym-lib-table', 'fp-lib-table'].includes(path.posix.basename(name)));
 
@@ -58,6 +111,7 @@ function validateNativeFiles(bundle) {
     !bundle ||
     typeof bundle !== 'object' ||
     !nativeName(bundle.entry) ||
+    !/\.kicad_(?:pro|sch|pcb)$/i.test(bundle.entry) ||
     !Array.isArray(bundle.files) ||
     !bundle.files.length ||
     bundle.files.length > maxFiles
@@ -69,29 +123,38 @@ function validateNativeFiles(bundle) {
     if (
       !file ||
       typeof file !== 'object' ||
+      Object.keys(file).some((key) => !['name', 'source', 'encoding'].includes(key)) ||
       !nativeName(file.name) ||
       typeof file.source !== 'string' ||
       file.source.includes('\0') ||
-      (file.encoding !== undefined && file.encoding !== 'latin1') ||
+      (file.encoding !== undefined && file.encoding !== 'latin1' && file.encoding !== 'fcstd') ||
+      (file.encoding === 'fcstd') !== isAssembly(file.name) ||
+      (isAssembly(file.name) &&
+        file.name.toLowerCase() !== assemblyName(bundle.entry).toLowerCase()) ||
       (file.encoding === 'latin1' &&
         (/\.kicad_(?:pro|sch|pcb)$/i.test(file.name) || /[^\u0000-\u00ff]/.test(file.source))) ||
       seen.has(file.name.toLowerCase())
     )
       throw new Error('Invalid or duplicate KiCad project filename.');
     seen.add(file.name.toLowerCase());
-    const size = Buffer.byteLength(file.source, file.encoding ?? 'utf8');
+    const size = Buffer.byteLength(file.source, file.encoding === 'latin1' ? 'latin1' : 'utf8');
     checkSourceSize(file.name, size);
     bytes += size;
     if (bytes > maxProjectBytes) throw new Error('The KiCad project exceeds 96 MB.');
   }
   if (!bundle.files.some((file) => file.name === bundle.entry))
     throw new Error('The KiCad project entry file is missing.');
+  if (
+    bundle.files.some((item) => isAssembly(item.name)) &&
+    !bundle.files.some((item) => /\.kicad_pcb$/i.test(item.name))
+  )
+    throw new Error('Assembly .FCStd requires its PCB layout.');
   return bundle;
 }
 
 // A native picker grants the chosen project folder's bounded KiCad source files.
 // Names come from disk, never a renderer-provided directory or absolute path.
-async function readNativeProject(file) {
+async function readNativeProject(file, resourceRoot, locks) {
   const directory = path.dirname(file);
   let entry = path.basename(file);
   if (!nativeName(entry) || !/\.kicad_(?:pro|sch|pcb)$/i.test(entry))
@@ -126,22 +189,46 @@ async function readNativeProject(file) {
       'Several PCB layouts have no matching KiCad project name. Open the intended .kicad_pcb file directly.',
     );
   const files = [];
-  let bytes = 0,
-    inspected = 0;
+  let bytes = 0;
   const sources = new Map();
+  const designs = new Map();
+  let assemblyBytes;
   const readSource = async (name) => {
     if (sources.has(name)) return sources.get(name);
     if (sources.size >= maxFiles)
       throw new Error('The KiCad project has too many source files (maximum 128).');
-    const location = path.join(directory, ...name.split('/'));
-    await regularDirectory(path.dirname(location));
+    const segments = name.split('/');
+    let parent = directory;
+    for (const segment of segments.slice(0, -1)) {
+      parent = path.join(parent, segment);
+      await regularDirectory(parent);
+    }
+    const location = path.join(parent, segments.at(-1));
     const info = await fs.lstat(location);
     if (!info.isFile() || info.isSymbolicLink())
       throw new Error(`The KiCad source file ${name} must be a regular file.`);
     checkSourceSize(name, info.size);
     bytes += info.size;
     if (bytes > maxProjectBytes) throw new Error('The KiCad project exceeds 96 MB.');
-    const content = await fs.readFile(location);
+    const content =
+      locks?.read(location, info) ??
+      (await fs.readFile(location).catch((error) => {
+        if (error.code === 'EBUSY')
+          throw new Error(`"${name}" is in use. Close it in the other editor and try again.`);
+        throw error;
+      }));
+    if (designFile(name)) designs.set(path.resolve(location), { info, hash: digest(content) });
+    if (isAssembly(name)) {
+      if (content.length !== info.size) throw new Error('The Assembly .FCStd changed during open.');
+      const { importAssemblyArchive } = await import('../server/freecad-reader.mjs');
+      const file = {
+        source: await importAssemblyArchive(content, undefined, resourceRoot),
+        encoding: 'fcstd',
+      };
+      assemblyBytes = content;
+      sources.set(name, file);
+      return file;
+    }
     if (content.length !== info.size || content.includes(0))
       throw new Error(`The KiCad source file ${name} must contain bounded text without NUL bytes.`);
     const utf8 = isUtf8(content);
@@ -154,8 +241,19 @@ async function readNativeProject(file) {
     sources.set(name, file);
     return file;
   };
-  const referencedSchematics = new Set();
-  const references = rootSchematics.map((item) => item.name);
+  let declaredRoot;
+  if (/\.kicad_pro$/i.test(entry)) {
+    const { readKiCadProjectRoot } = await import('../server/project-format.mjs');
+    declaredRoot = readKiCadProjectRoot((await readSource(entry)).source);
+    if (declaredRoot && !nativeName(declaredRoot))
+      throw new Error('The top-level schematic must stay inside its project folder.');
+  }
+  const rootName = declaredRoot ?? `${entryStem}.kicad_sch`;
+  const primarySchematic =
+    rootSchematics.find(({ name }) => name.toLowerCase() === rootName.toLowerCase())?.name ??
+    declaredRoot;
+  const references = primarySchematic ? [primarySchematic] : rootSchematics.map(({ name }) => name);
+  const schematicNames = new Set(references.map((name) => name.toLowerCase()));
   for (let next = 0; next < references.length; next++) {
     const name = references[next];
     const { source } = await readSource(name);
@@ -168,8 +266,8 @@ async function readNativeProject(file) {
       }
       if (
         typeof reference !== 'string' ||
-        path.posix.isAbsolute(reference) ||
-        reference.includes('\\')
+        !nativeName(reference) ||
+        !/\.kicad_sch$/i.test(reference)
       )
         throw new Error(`The Sheetfile reference in ${name} must stay inside its project folder.`);
       const target = path.posix.normalize(path.posix.join(path.posix.dirname(name), reference));
@@ -177,24 +275,25 @@ async function readNativeProject(file) {
         throw new Error(
           `The Sheetfile reference in ${name} must be a contained KiCad schematic filename.`,
         );
-      if (!referencedSchematics.has(target) && !references.includes(target)) {
-        referencedSchematics.add(target);
+      if (!schematicNames.has(target.toLowerCase())) {
+        schematicNames.add(target.toLowerCase());
         references.push(target);
       }
     }
   }
   const walk = async (current, relative = '', depth = 0) => {
-    const items = relative ? await fs.readdir(current, { withFileTypes: true }) : listing;
-    for (const item of items) {
-      if (++inspected > 4096)
-        throw new Error('The KiCad project folder contains too many entries (maximum 4096).');
+    const items = relative ? await fs.opendir(current) : listing;
+    for await (const item of items) {
       if (!safeSegment(item.name) || privateDirectory(item.name)) continue;
       const location = path.join(current, item.name);
       const name = relative ? `${relative}/${item.name}` : item.name;
       if (!relative && isPluginProjectData(item.name)) continue;
+      if (isAssembly(name)) {
+        if (relative || name.toLowerCase() !== entryStem + '.fcstd') continue;
+        if (!item.isFile()) throw new Error('The Assembly .FCStd must be a regular file.');
+      }
       if (item.isDirectory()) {
-        if (depth >= maxDepth)
-          throw new Error('KiCad project source folders exceed the maximum depth of 8.');
+        if (depth >= maxDepth) continue;
         await regularDirectory(location);
         await walk(location, name, depth + 1);
         continue;
@@ -204,7 +303,7 @@ async function readNativeProject(file) {
       if (!nativeName(name) || (/\.kicad_pro$/i.test(name) && name !== entry)) continue;
       if (
         /\.kicad_sch$/i.test(name) &&
-        (relative ? !referencedSchematics.has(name) : belongsToOtherProject(item.name))
+        (!schematicNames.has(name.toLowerCase()) || (!relative && belongsToOtherProject(item.name)))
       )
         continue;
       if (/\.kicad_pcb$/i.test(name) && (relative || item.name !== primaryBoard?.name)) continue;
@@ -214,14 +313,24 @@ async function readNativeProject(file) {
         belongsToOtherProject(item.name)
       )
         continue;
-      if (files.length >= maxFiles)
-        throw new Error('The KiCad project has too many source files (maximum 128).');
       files.push({ name, ...(await readSource(name)) });
     }
   };
   await walk(directory);
   files.sort((a, b) => a.name.localeCompare(b.name));
-  return validateNativeFiles({ entry, files });
+  const bundle = validateNativeFiles({ entry, files });
+  observations.set(bundle, {
+    entry: path.resolve(directory, entry),
+    files: files.map(({ name }) => path.resolve(directory, name)),
+    designs,
+  });
+  if (assemblyBytes)
+    rememberAssembly(
+      bundle,
+      files.find((item) => isAssembly(item.name)),
+      assemblyBytes,
+    );
+  return bundle;
 }
 
 async function nativeTargetInfo(target, name) {
@@ -234,7 +343,18 @@ async function nativeTargetInfo(target, name) {
   return info;
 }
 
-async function preflightNativeProject(file, bundle) {
+async function sameArchive(expected, bytes) {
+  return (
+    expected.archive.size === bytes.length &&
+    bytes.equals(new Uint8Array(await expected.archive.arrayBuffer()))
+  );
+}
+
+function readTarget(options, file, info) {
+  return options.locks?.read(file, info) ?? fs.readFile(file);
+}
+
+async function preflightNativeProject(file, bundle, options = {}) {
   validateNativeFiles(bundle);
   if (path.basename(file) !== bundle.entry)
     throw new Error('The KiCad project entry does not match the selected filename.');
@@ -242,7 +362,20 @@ async function preflightNativeProject(file, bundle) {
   await regularDirectory(directory);
   const checked = new Set([directory]);
   const targets = [];
-  for (const item of bundle.files) {
+  const assembly = bundle.files.find((item) => isAssembly(item.name));
+  const matches = (await fs.readdir(directory)).filter(
+    (name) => name.toLowerCase() === assemblyName(bundle.entry).toLowerCase(),
+  );
+  if (matches.length > 1 || (assembly && matches.length && matches[0] !== assembly.name))
+    throw new Error('Conflicting Assembly .FCStd filenames. Choose a different destination.');
+  const items = [...bundle.files];
+  const obsolete = !assembly && matches.length ? { name: matches[0] } : null;
+  if (obsolete) items.push(obsolete);
+  if (options.expectedAssembly && !matches.length)
+    throw new Error(
+      'The Assembly .FCStd was removed outside OpenPE. Reopen the project or Save as.',
+    );
+  for (const item of items) {
     const target = path.resolve(directory, ...item.name.split('/'));
     const relative = path.relative(directory, target);
     if (relative.startsWith(`..${path.sep}`) || relative === '..' || path.isAbsolute(relative))
@@ -259,28 +392,83 @@ async function preflightNativeProject(file, bundle) {
         break;
       }
     }
-    targets.push({ item, target, info: await nativeTargetInfo(target, item.name) });
+    const info = await nativeTargetInfo(target, item.name);
+    options.locks?.claim(target, info);
+    const record = { item, target, info, remove: item === obsolete };
+    if (isAssembly(item.name)) {
+      const { assemblyModel } = await import('../server/project-format.mjs');
+      if (!record.remove) record.model = assemblyModel(item.source);
+      const expected = options.expectedAssembly;
+      if (info) {
+        record.previous = await readTarget(options, target, info);
+        // An existing companion, including one being removed, belongs to the
+        // open project only when it is still the exact archive from its grant.
+        if (
+          !expected ||
+          expected.name !== item.name ||
+          !(await sameArchive(expected, record.previous))
+        )
+          throw new Error(
+            expected && expected.name === item.name
+              ? 'The .FCStd changed. Close and reopen the project or use Save as.'
+              : 'This .FCStd belongs to another project. Choose a different destination.',
+          );
+        if (expected.source === item.source) record.source = record.previous;
+      } else {
+        if (expected || record.remove) throw new Error('The Assembly .FCStd changed during Save.');
+        record.previous = null;
+      }
+    }
+    targets.push(record);
   }
   return targets;
 }
 
 // Capture the previous native files before publishing, then roll back written
 // siblings if a later write fails.
-async function writeNativeProject(file, bundle, atomicWrite, checkGrant = () => {}) {
-  const targets = await preflightNativeProject(file, bundle);
+async function writeNativeProject(file, bundle, atomicWrite, checkGrant = () => {}, options = {}) {
+  const targets = await preflightNativeProject(file, bundle, options);
   const directory = path.dirname(file);
+  let bytes = 0;
   for (const target of targets) {
-    target.source = Buffer.from(target.item.source, target.item.encoding ?? 'utf8');
-    target.previous = target.info ? await fs.readFile(target.target) : null;
+    if (target.remove) continue;
+    if (target.model) {
+      if (!target.source && options.originalAssembly?.source === target.item.source)
+        target.source = Buffer.from(await options.originalAssembly.archive.arrayBuffer());
+      if (!target.source) {
+        await checkGrant(target);
+        const { createAssemblyArchive } = await import('../server/model-cad-kernel.mjs');
+        target.source = Buffer.from(
+          await createAssemblyArchive(target.model, undefined, options.resourceRoot),
+        );
+      }
+    } else {
+      target.source = Buffer.from(target.item.source, target.item.encoding ?? 'utf8');
+      target.previous = target.info ? await readTarget(options, target.target, target.info) : null;
+    }
+    bytes += target.source.length;
+    if (bytes > maxProjectBytes) throw new Error('The project exceeds 96 MB.');
   }
   // Publish the entry last so a newly created project is not visible mid-save.
   targets.sort(
     (a, b) => Number(a.item.name === bundle.entry) - Number(b.item.name === bundle.entry),
   );
   const written = [];
+  async function publish(target, content, check, record) {
+    const file = target.target;
+    if (options.locks && designFile(file)) {
+      const replace = (temp) => options.locks.publish(file, temp, record);
+      if (content === null) replace(null);
+      else await atomicWrite(file, content, check, { publish: replace });
+    } else {
+      if (content === null) await fs.unlink(file);
+      else await atomicWrite(file, content, check);
+      record();
+    }
+  }
   try {
     for (const target of targets) {
-      if (target.previous?.equals(target.source)) continue;
+      if (!target.remove && target.previous?.equals(target.source)) continue;
       await checkGrant(target);
       let parent = directory;
       for (const segment of target.item.name.split('/').slice(0, -1)) {
@@ -292,21 +480,64 @@ async function writeNativeProject(file, bundle, atomicWrite, checkGrant = () => 
       }
       const check = async () => {
         await regularDirectory(parent);
-        await nativeTargetInfo(target.target, target.item.name);
+        const info = await nativeTargetInfo(target.target, target.item.name);
+        if (
+          isAssembly(target.item.name) &&
+          (Boolean(info) !== Boolean(target.previous) ||
+            (info && !(await readTarget(options, target.target, info)).equals(target.previous)))
+        )
+          throw new Error('The Assembly .FCStd changed during Save.');
         await checkGrant(target);
       };
       await check();
-      await atomicWrite(target.target, target.source, check);
-      written.push(target);
+      await publish(target, target.remove ? null : target.source, check, () =>
+        written.push(target),
+      );
     }
+    const saved = targets.find((target) => target.model);
+    // Recheck even when an unchanged archive skipped publication, or the
+    // project has no Assembly and a file appeared during another write.
+    await regularDirectory(directory);
+    const names = (await fs.readdir(directory)).filter(
+      (name) => name.toLowerCase() === assemblyName(bundle.entry).toLowerCase(),
+    );
+    const savedInfo = saved && (await nativeTargetInfo(saved.target, saved.item.name));
+    if (
+      saved
+        ? names.length !== 1 ||
+          names[0] !== saved.item.name ||
+          !savedInfo ||
+          !(await readTarget(options, saved.target, savedInfo)).equals(saved.source)
+        : names.length
+    )
+      throw new Error('The Assembly .FCStd changed during Save.');
     await checkGrant();
+    // A failed handoff (for example a busy original marker on Save as)
+    // is still part of the write and must roll back published siblings.
+    options.locks?.commit(targets.filter((item) => !item.remove).map((item) => item.target));
+    if (saved) rememberAssembly(bundle, saved.item, saved.source);
+    else assemblyOrigins.delete(bundle);
   } catch (error) {
     const failures = [];
     for (const target of written.reverse()) {
       try {
         await regularDirectory(path.dirname(target.target));
-        if (target.previous === null) await fs.unlink(target.target);
-        else await atomicWrite(target.target, target.previous);
+        // A sibling may have failed after another application replaced the
+        // companion. Only roll back the file (or absence) we published.
+        const checkRollback = async () => {
+          if (!designFile(target.item.name)) return;
+          await regularDirectory(directory);
+          const info = await nativeTargetInfo(target.target, target.item.name);
+          const unchanged = target.remove
+            ? !info
+            : info && (await readTarget(options, target.target, info)).equals(target.source);
+          if (!unchanged)
+            throw new Error(
+              `The ${isAssembly(target.item.name) ? 'Assembly .FCStd' : 'KiCad file'} changed externally and was left untouched.`,
+            );
+        };
+        await checkRollback();
+        await publish(target, target.previous, checkRollback, () => {});
       } catch (rollbackError) {
         failures.push(rollbackError.message);
       }
@@ -320,7 +551,9 @@ async function writeNativeProject(file, bundle, atomicWrite, checkGrant = () => 
 }
 
 module.exports = {
+  acceptNativeProject,
   readNativeProject,
+  savedAssembly,
   writeNativeProject,
   preflightNativeProject,
   validateNativeFiles,

@@ -1,0 +1,140 @@
+import { memo, useId, type ComponentProps } from 'react';
+import type { Circuit } from '@/lib/circuit';
+import { pinPositions } from '@/lib/circuit';
+import { partTransform } from '@/lib/schematic-edit';
+import SymbolGraphic from './SymbolGraphic';
+import SchematicText from './SchematicText';
+import { schematicTexts, schematicPolylines, schematicNoteBoxCorners } from '@/lib/schematic-text';
+import { schematicImageCorners } from '@/lib/schematic-image';
+import { visibleJunctions } from '@/lib/schematic-view';
+import { partFields } from '@/lib/library';
+import { symbolRole } from '@/lib/symbol-role';
+import {
+  schematicSheetBlocks,
+  schematicSheetCorners,
+  schematicSheetPorts,
+  type SheetPage,
+} from '@/lib/schematic-hierarchy';
+import {
+  SchematicSheetCaptions,
+  SchematicSheetDrawing,
+  SchematicSheetPinMarks,
+  schematicSheetHeadingCorners,
+} from './SchematicSheetDrawing';
+
+export const SchematicPageDrawing = memo(function SchematicPageDrawing({
+  parentId,
+  pages,
+  ...drawing
+}: Omit<ComponentProps<typeof SchematicSheetDrawing>, 'renderPreview'> & {
+  parentId: string;
+  pages?: readonly SheetPage[];
+}) {
+  const childCircuits = new Map(
+    pages
+      ?.filter(({ parentId: id }) => id === parentId)
+      .map(({ blockId, circuit }) => [blockId, circuit] as const),
+  );
+  return (
+    <SchematicSheetDrawing
+      {...drawing}
+      renderPreview={(blockId) => {
+        const circuit = childCircuits.get(blockId);
+        return circuit && <SchematicThumbnail circuit={circuit} compact />;
+      }}
+    />
+  );
+});
+
+const SchematicThumbnail = memo(function SchematicThumbnail({
+  circuit: d,
+  compact = false,
+}: {
+  circuit: Circuit;
+  compact?: boolean;
+}) {
+  const instanceId = useId().replace(/[^\w-]/g, '');
+  // Reuse artwork within each thumbnail and keep its drawing page-local.
+  const graphics = new Map<string, { id: string; part: Circuit['parts'][number] }>();
+  const graphicId = (part: Circuit['parts'][number]) => {
+    const key = JSON.stringify([
+      part.libId,
+      part.unit,
+      part.rotation,
+      part.mirror,
+      symbolRole(d.libraries[part.libId], part),
+      partFields(part)['Sim.Device'],
+    ]);
+    if (!graphics.has(key)) graphics.set(key, { id: `${instanceId}-${graphics.size}`, part });
+    return graphics.get(key)!.id;
+  };
+  const instances = d.parts.map((part) => ({ part, id: graphicId(part) }));
+  const blocks = schematicSheetBlocks(d);
+  const ports = compact ? [] : schematicSheetPorts(d);
+  const content = [
+    ...d.parts,
+    ...d.parts.flatMap((p) => pinPositions(p, d.libraries[p.libId])),
+    ...schematicSheetCorners(blocks),
+    ...schematicSheetHeadingCorners(blocks),
+    ...schematicTexts(d.original),
+    ...schematicPolylines(d.original).flatMap((line) => line.points),
+    ...schematicNoteBoxCorners(d.original),
+    ...schematicImageCorners(d.original),
+  ];
+  // Port leads can extend past the circuit or disappear when an interface pin
+  // is removed. Fit the stable drawing and use routes for wire-only sheets.
+  const points =
+    compact && content.length
+      ? content
+      : [...content, ...d.wires.flatMap(({ a, b }) => [a, b]), ...d.labels, ...ports];
+  if (!points.length) points.push({ x: 0, y: 0 });
+  const minX = Math.min(...points.map((p) => p.x));
+  const minY = Math.min(...points.map((p) => p.y));
+  const spanX = Math.max(...points.map((p) => p.x)) - minX;
+  const spanY = Math.max(...points.map((p) => p.y)) - minY;
+  const pad = compact ? Math.max(3, Math.max(spanX, spanY) * 0.12) : 10;
+  return (
+    <svg viewBox={`${minX - pad} ${minY - pad} ${spanX + 2 * pad} ${spanY + 2 * pad}`}>
+      <defs>
+        {[...graphics.values()].map(({ id, part }) => (
+          <g key={id} id={id}>
+            <SymbolGraphic
+              library={d.libraries[part.libId]}
+              part={part}
+              unit={part.unit}
+              orientation={part}
+              showPinNames={false}
+              showPinNumbers={false}
+            />
+          </g>
+        ))}
+      </defs>
+      <SchematicSheetDrawing blocks={blocks} />
+      <path
+        stroke="var(--wire)"
+        strokeWidth="0.5"
+        strokeLinecap="square"
+        fill="none"
+        d={d.wires.map((wire) => `M${wire.a.x} ${wire.a.y}L${wire.b.x} ${wire.b.y}`).join(' ')}
+      />
+      {instances.map(({ part, id }) => (
+        <use key={part.id} href={`#${id}`} transform={partTransform(part)} />
+      ))}
+      {visibleJunctions(d).map((j) => (
+        <circle key={j.id} cx={j.x} cy={j.y} r="0.65" fill="var(--wire)" />
+      ))}
+      {!compact && <SchematicSheetPinMarks blocks={blocks} />}
+      <SchematicText original={d.original} />
+      <g fill="var(--schematic-net-label)" fontSize="2" fontFamily="var(--ui-font)">
+        {d.labels.map((l) => (
+          <text key={l.id} x={l.x} y={l.y - 1.5}>
+            {l.text}
+          </text>
+        ))}
+      </g>
+      <SchematicSheetCaptions blocks={blocks} ports={ports} showPins={!compact} />
+    </svg>
+  );
+});
+
+export default SchematicThumbnail;

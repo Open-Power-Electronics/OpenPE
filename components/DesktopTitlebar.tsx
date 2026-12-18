@@ -41,14 +41,12 @@ export default function DesktopTitlebar({
   composing,
   onBack,
   onForward,
-  loading = false,
 }: {
   menus?: TitlebarMenu[];
   editMenu?: (target: EditTarget | null, mac: boolean) => MenuAction[];
   composing?: React.RefObject<boolean>;
   onBack?: () => void;
   onForward?: () => void;
-  loading?: boolean;
 }) {
   const [chrome, setChrome] = useState<'overlay' | 'inset' | null>(null);
   useLayoutEffect(() => {
@@ -146,10 +144,10 @@ export default function DesktopTitlebar({
   const menuElements = useMemo(
     () =>
       visible &&
-      menuSlots.map(({ id: label }, slot) =>
-        retainMenu({ key: label, labels: menuInputs[slot + 1] }, () => {
+      menuSlots.map(({ id: label }, slot) => {
+        const isEdit = label === 'Edit' && hasEditMenu;
+        return retainMenu({ key: label, labels: menuInputs[slot + 1], isEdit }, () => {
           const items = labels[slot];
-          const isEdit = label === 'Edit' && hasEditMenu;
           const element = (
             <Select
               key={label}
@@ -167,8 +165,8 @@ export default function DesktopTitlebar({
             />
           );
           return element;
-        }),
-      ),
+        });
+      }),
     menuInputs,
   );
   return useMemo(
@@ -178,7 +176,6 @@ export default function DesktopTitlebar({
           ref={caption}
           className="desktop-titlebar"
           data-chrome={chrome}
-          data-loading={loading || undefined}
           aria-label="Window toolbar"
         >
           <div className="desktop-titlebar-content">
@@ -201,6 +198,6 @@ export default function DesktopTitlebar({
           </div>
         </div>
       ) : null,
-    [visible, chrome, navigation, menuElements, composing, loading],
+    [visible, chrome, navigation, menuElements, composing],
   );
 }

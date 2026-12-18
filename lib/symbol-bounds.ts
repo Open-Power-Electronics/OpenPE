@@ -1,5 +1,16 @@
 import { unitGraphics } from './library';
 import { child, children, num, type SExpr } from './sexpr';
+import type { Part, Point } from './circuit';
+
+export function symbolPointOnSheet(part: Part, point: Point): Point {
+  const angle = (-part.rotation * Math.PI) / 180;
+  const cosine = Math.cos(angle),
+    sine = Math.sin(angle);
+  return {
+    x: part.x + (part.mirror === 'y' ? -1 : 1) * (point.x * cosine - point.y * sine),
+    y: part.y + (part.mirror === 'x' ? -1 : 1) * (point.x * sine + point.y * cosine),
+  };
+}
 
 /** Local SVG bounds of the symbol body, excluding pins, names and instance fields. */
 export function symbolBodyBounds(library: SExpr, unit = 1) {

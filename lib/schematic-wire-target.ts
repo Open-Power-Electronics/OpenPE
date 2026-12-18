@@ -1,10 +1,12 @@
-import { pinPositions, snap, type Circuit, type Part, type Point } from './circuit';
+import { pinPositions, snap, type Circuit, type Point, type SchematicSymbolPose } from './circuit';
 import { unitGraphics } from './library';
+import { edgeBounds, makeBoundsIndex, queryBoundsIndex } from './pcb-collision';
 import { child, children, val, type SExpr } from './sexpr';
+import { schematicInterfaceAnchors } from './schematic-hierarchy';
 
 /** Visible terminal geometry with original pin indexes retained for probing. */
 export function visibleSchematicPins(
-  part: Part,
+  part: SchematicSymbolPose,
   library: SExpr,
 ): { point: Point; index: number }[] {
   const positions = pinPositions(part, library),
@@ -14,6 +16,56 @@ export function visibleSchematicPins(
       ? []
       : [{ point: positions[index], index }],
   );
+}
+
+/** Align a moving terminal, expressed relative to the pickup origin, to a visible fixed pin. */
+export function createSchematicPinPlacementResolver(
+  targets: readonly { id: string; point: Point }[],
+) {
+  const index = makeBoundsIndex(
+    targets.map(({ id, point }, order) => ({ id, point, order, ...edgeBounds([point, point]) })),
+  );
+  return (
+    origin: Point,
+    offsets: readonly Point[],
+    tolerance: number,
+    movingIds: readonly string[] = [],
+  ) => {
+    // Keep attraction within half a grid step so a drag can readily pull apart.
+    const radius = Math.min(tolerance, 0.635);
+    let best: Point | undefined;
+    let distance = Infinity;
+    for (const offset of offsets) {
+      const pin = { x: origin.x + offset.x, y: origin.y + offset.y };
+      const previousDistance = distance;
+      let order = Infinity;
+      queryBoundsIndex(
+        index,
+        edgeBounds([pin, pin]),
+        radius,
+        (target) => {
+          if (movingIds.includes(target.id)) return;
+          const candidate = Math.hypot(pin.x - target.point.x, pin.y - target.point.y);
+          if (
+            candidate > radius ||
+            candidate > distance ||
+            (candidate === distance && (distance === previousDistance || target.order >= order))
+          )
+            return;
+          best = {
+            x: Number((target.point.x - offset.x).toFixed(4)),
+            y: Number((target.point.y - offset.y).toFixed(4)),
+          };
+          distance = candidate;
+          order = target.order;
+        },
+        () => {},
+      );
+      // Earlier moving terminals win equal-distance ties.
+      if (distance === 0) break;
+    }
+    return best;
+  };
 }
 
 function validateTarget(raw: Point, tolerance: number) {
@@ -56,7 +108,7 @@ export function createSchematicWireTargetResolver(doc: Circuit, visibleIds: Read
         searchMaxY: Math.max(wire.a.y, wire.b.y, wire.a.y + dy),
       };
     });
-  for (const point of [...doc.labels, ...doc.junctions])
+  for (const point of [...doc.labels, ...doc.junctions, ...schematicInterfaceAnchors(doc)])
     if (visibleIds.has(point.id)) copyAnchor(point);
 
   return (raw: Point, tolerance: number, magnetic = true): Point => {

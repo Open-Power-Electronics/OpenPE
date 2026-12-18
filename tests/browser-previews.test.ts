@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { request as httpRequest } from 'node:http';
 import { startBrowserPreviewServer } from '../server/browser-previews.mjs';
+import { assemblyModel, readAssemblyArchive } from '../lib/assembly-fcstd';
 import type { WorkbenchPluginCatalog } from '../lib/workbench-plugins';
 
 const origin = 'http://127.0.0.1:3000';
@@ -74,6 +75,40 @@ test('browser preview bootstrap and preview require exact same-origin metadata a
     const { token } = await bootstrap.json();
     assert.match(token, /^[0-9a-f]{64}$/);
     const auth = { 'X-OpenPE-Token': token };
+    const path = '/api/browser-preview/fcstd';
+    const model = { version: 1, objects: [] };
+    const payload = JSON.stringify({ model });
+    assert.equal((await request(path, payload)).status, 401);
+    assert.equal(
+      (await request(path, payload, { ...auth, Origin: 'https://foreign.example' })).status,
+      403,
+    );
+    assert.equal((await request(path, JSON.stringify({ model, path: 'x' }), auth)).status, 400);
+    assert.equal((await request(path, '{"model":{"script":"file"}}', auth)).status, 422);
+    const archive = await request(path, payload, auth);
+    assert.equal(archive.status, 200);
+    assert.match(archive.headers.get('content-type')!, /fcstd/);
+    const bytes = await archive.arrayBuffer();
+    const source = readAssemblyArchive(new Uint8Array(bytes));
+    assert.deepEqual(assemblyModel(source), model);
+    const readPath = '/api/browser-preview/read-fcstd';
+    const uploadHeaders = { ...headers, ...auth, 'Content-Type': 'application/octet-stream' };
+    assert.equal((await request(readPath)).status, 401);
+    assert.equal((await request(readPath, '{}', auth)).status, 400);
+    assert.equal((await request(readPath, 'invalid', uploadHeaders)).status, 422);
+    assert.equal(
+      (await request(readPath, 'invalid', { ...uploadHeaders, Origin: 'https://foreign.example' }))
+        .status,
+      403,
+    );
+    const projected = await fetch(host.base + readPath, {
+      method: 'POST',
+      headers: uploadHeaders,
+      body: bytes,
+    });
+    assert.equal(projected.status, 200);
+    assert.match(projected.headers.get('content-type')!, /application\/xml/);
+    assert.equal(await projected.text(), source);
     const previewPath = '/api/browser-preview/cad';
     assert.equal((await request(previewPath, '{"object":{}}')).status, 401);
     assert.equal(
@@ -105,6 +140,7 @@ test('browser plugin routes share bundled lifecycle and delegate provider operat
   const providerCalls: string[][] = [];
   const host = await startBrowserPreviewServer({
     providerPluginService: {
+      invalidate: () => assert.fail('Browser preview cannot change CLI paths'),
       async list(provider, _signal, refresh) {
         providerCalls.push([provider, String(refresh)]);
         return {
@@ -134,7 +170,8 @@ test('browser plugin routes share bundled lifecycle and delegate provider operat
     const { token } = await (await post('session')).json();
     const plugin = (action: string, body = {}) => post(`plugin/${action}`, body, token);
     const catalog: WorkbenchPluginCatalog = await (await plugin('catalog')).json();
-    assert.equal(catalog.plugins.length, 5);
+    assert.equal(catalog.plugins.length, 6);
+    assert.ok(catalog.plugins.some(({ id }) => id === 'power-integrity@openpe'));
     assert.ok(catalog.plugins.every(({ installed, enabled }) => installed && enabled));
     assert.equal((await plugin('guide?document=workflow')).status, 200);
     assert.equal((await plugin('guide?document=missing')).status, 400);
@@ -295,12 +332,20 @@ test('browser library previews resolve identities without exposing file grants, 
       ['price', { id: 'Device:Package' }],
       ['price', { ...lookup, url: 'https://example.invalid' }],
       ['price', { ...lookup, source: 'custom' }],
+      ['price', { ...lookup, source: 'huaqiu' }],
+      ['price', { ...lookup, id: 'NextPCB:7614_LM358DR' }],
       ['datasheet', { ...datasheet, page: 0 }],
+      ['datasheet', { ...datasheet, source: 'kicad' }],
       ['datasheet', { ...datasheet, source: 'lcsc' }],
       ['datasheet', { ...datasheet, url: 'https://example.invalid' }],
     ] as const)
       assert.equal((await post(route, body, token)).status, 400);
-    for (const route of ['component-model', 'component-model/library', 'state'])
+    for (const route of [
+      'component-model',
+      'component-model/library',
+      'component-model/draw',
+      'state',
+    ])
       assert.equal(
         (
           await fetch(host.base + '/api/' + route, {

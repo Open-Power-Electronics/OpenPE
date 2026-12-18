@@ -2,7 +2,13 @@
 import { useCallback, useSyncExternalStore, type ReactNode } from 'react';
 import { createLayoutGridApplicator } from '../lib/drawing-grid';
 import { registerLayoutCameraFlush } from '../lib/layout-camera-presentation';
-import { readLayoutCameraStyle } from './layoutCameraStyles';
+import type { LayoutCameraTrackTargets, LayoutTrackTarget } from './layoutCameraTargets';
+import { isRestingCameraMatrix } from './layoutCameraStyles';
+import {
+  applyCameraFrameBounds,
+  attribute,
+  createCompositorViewport,
+} from './drawing/compositorViewport';
 
 export type LayoutView = { x: number; y: number; width: number };
 export type LayoutCameraPanLease = { update: (run: () => void) => void; release: () => void };
@@ -67,7 +73,9 @@ export function layoutCanvasPoint(
  * only small overlays and readouts subscribe to camera changes. */
 export function createLayoutCamera(initial: LayoutView) {
   let snapshot = { ...initial };
+  let displayed = snapshot;
   const listeners = new Set<() => void>();
+  const overlays = new Set<() => void>();
   const view = Object.defineProperties({} as LayoutView, {
     x: { enumerable: true, get: () => snapshot.x },
     y: { enumerable: true, get: () => snapshot.y },
@@ -76,6 +84,20 @@ export function createLayoutCamera(initial: LayoutView) {
   return {
     view,
     getSnapshot: () => snapshot,
+    // Measure the previous clean viewport before changing scale readouts,
+    // rings or handles. They join the same frame as the presented camera.
+    present() {
+      if (displayed === snapshot) return;
+      displayed = snapshot;
+      for (const listener of overlays) listener();
+    },
+    getDisplayed: () => displayed,
+    subscribeDisplay: (listener: () => void) => {
+      overlays.add(listener);
+      return () => {
+        overlays.delete(listener);
+      };
+    },
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => {
@@ -99,7 +121,11 @@ export function LayoutCameraRender({
   camera: LayoutCamera;
   children: (view: LayoutView) => ReactNode;
 }) {
-  const view = useSyncExternalStore(camera.subscribe, camera.getSnapshot, camera.getSnapshot);
+  const view = useSyncExternalStore(
+    camera.subscribeDisplay,
+    camera.getDisplayed,
+    camera.getDisplayed,
+  );
   return children(view);
 }
 
@@ -116,19 +142,52 @@ export function LayoutCameraScaleRender({
   active?: boolean;
   children: (view: Pick<LayoutView, 'width'>) => ReactNode;
 }) {
-  const snapshot = useCallback(() => camera.getSnapshot().width, [camera]);
+  const snapshot = useCallback(() => camera.getDisplayed().width, [camera]);
   const width = useSyncExternalStore(
-    active ? camera.subscribe : inactiveCameraSubscription,
+    active ? camera.subscribeDisplay : inactiveCameraSubscription,
     snapshot,
     snapshot,
   );
   return children({ width });
 }
 
-const attribute = (node: Element, name: string, value: string | number) => {
-  const text = String(value);
-  if (node.getAttribute(name) !== text) node.setAttribute(name, text);
-};
+/** A gesture changes a few SVG paths, not the bounds of the board drawing.
+ * The outer viewport maps CSS pixels to the world, the inner one reverses
+ * that mapping so non-scaling strokes retain their on-screen widths. */
+export function LayoutMotionViewport({
+  camera,
+  size,
+  children,
+}: {
+  camera: LayoutCamera;
+  size: { width: number; height: number };
+  children: ReactNode;
+}) {
+  return (
+    <LayoutCameraRender camera={camera}>
+      {({ x, y, width }) => (
+        <foreignObject
+          data-layout-motion-viewport
+          transform={`translate(${x} ${y}) scale(${width / size.width})`}
+          width={size.width}
+          height={size.height}
+          overflow="visible"
+          pointerEvents="none"
+        >
+          <svg
+            width={size.width}
+            height={size.height}
+            viewBox={`${x} ${y} ${width} ${width / (size.width / size.height)}`}
+            preserveAspectRatio="xMinYMin meet"
+            style={{ display: 'block', overflow: 'visible', contain: 'layout style' }}
+          >
+            {children}
+          </svg>
+        </foreignObject>
+      )}
+    </LayoutCameraRender>
+  );
+}
 
 function cameraTrackTargets(svg: SVGSVGElement) {
   return Array.from(svg.querySelectorAll<SVGLineElement>('[data-layout-track-target]'), (node) => ({
@@ -138,7 +197,7 @@ function cameraTrackTargets(svg: SVGSVGElement) {
 }
 
 function applyTrackCameraTargets(
-  tracks: ReturnType<typeof cameraTrackTargets>,
+  tracks: Iterable<LayoutTrackTarget>,
   scale: number,
   fixedTargets: boolean,
 ) {
@@ -157,7 +216,7 @@ function applyTrackCameraTargets(
   }
 }
 
-function cameraTargets(svg: SVGSVGElement, hits = true) {
+function cameraTargets(svg: SVGSVGElement, hits = true, trackTargets?: LayoutCameraTrackTargets) {
   return {
     fixed: false,
     tracksFixed: false,
@@ -167,7 +226,7 @@ function cameraTargets(svg: SVGSVGElement, hits = true) {
         '[data-layout-background], [data-layout-grid], [data-layout-interaction-surface]',
       ),
     ),
-    tracks: hits ? cameraTrackTargets(svg) : [],
+    tracks: hits ? (trackTargets?.bind() ?? cameraTrackTargets(svg)) : [],
     vias: hits
       ? Array.from(svg.querySelectorAll<SVGCircleElement>('[data-layout-via-target]'), (node) => ({
           node,
@@ -187,15 +246,6 @@ function cameraTargets(svg: SVGSVGElement, hits = true) {
         }))
       : [],
   };
-}
-
-function applyCameraFrameBounds(frames: Element[], bounds: readonly number[]) {
-  for (const rect of frames) {
-    attribute(rect, 'x', bounds[0]);
-    attribute(rect, 'y', bounds[1]);
-    attribute(rect, 'width', bounds[2]);
-    attribute(rect, 'height', bounds[3]);
-  }
 }
 
 function applyCameraFrames(
@@ -297,11 +347,15 @@ export function createLayoutCameraApplicator(
     compositor = false,
     frameScheduled = false,
     frameReserve = false,
+    trackTargets,
+    onPresented,
   }: {
     fixedTargets?: boolean;
     compositor?: boolean;
     frameScheduled?: boolean;
     frameReserve?: boolean;
+    trackTargets?: LayoutCameraTrackTargets;
+    onPresented?: () => void;
   } = {},
 ) {
   let presentation: ReturnType<typeof createCompositorViewport> | null = null;
@@ -317,6 +371,11 @@ export function createLayoutCameraApplicator(
   let frame: number | undefined;
   let disposed = false;
   let deferredHits: { view: LayoutView; size: { width: number; height: number } } | null = null;
+  let trackCheck: ResizeObserver | null = null;
+  const stopTrackCheck = () => {
+    trackCheck?.disconnect();
+    trackCheck = null;
+  };
   const cancelFrame = () => {
     if (frame !== undefined) cancelAnimationFrame(frame);
     frame = undefined;
@@ -324,6 +383,7 @@ export function createLayoutCameraApplicator(
   const retire = () => {
     if (disposed) return;
     cancelFrame();
+    stopTrackCheck();
     pending = null;
     panLease = null;
     panUpdate = null;
@@ -335,7 +395,7 @@ export function createLayoutCameraApplicator(
   // It drops queued work; an ordinary dispose instead consumes its final pose.
   const unregister = registerLayoutCameraFlush(svg, () => flush(), retire);
   const isCurrent = () => !disposed && unregister.isCurrent();
-  const targets = cameraTargets(svg);
+  const targets = cameraTargets(svg, true, trackTargets);
   // Compare the untransformed SVG viewport with the editor's measured viewport.
   // Ancestor CSS transforms use the original dynamic target path. This check
   // belongs to the committed binding, never the per-wheel hot path.
@@ -348,6 +408,7 @@ export function createLayoutCameraApplicator(
       if (
         ['transform', 'translate', 'rotate', 'scale', 'perspective'].some((name) => {
           const value = current.getPropertyValue(name);
+          if (element === svg && name === 'transform' && isRestingCameraMatrix(value)) return false;
           return value && value !== 'none';
         }) ||
         !['', 'normal', '1'].includes(current.getPropertyValue('zoom'))
@@ -359,15 +420,20 @@ export function createLayoutCameraApplicator(
   }
   presentation =
     compositor && viewport
-      ? createCompositorViewport(svg, viewport, frameReserve ? targets.frames : null, () => {
-          if (!deferredHits) return;
-          const { view, size } = deferredHits;
-          deferredHits = null;
-          applyCameraHitTargets(
-            targets,
-            view.width / size.width,
-            useFixedTargets(size, presentation!.supportsFixedTargets()),
-          );
+      ? createCompositorViewport(svg, viewport, {
+          reserveFrames: frameReserve ? targets.frames : null,
+          onNative(verifyBeforePaint) {
+            if (!deferredHits) return;
+            const { view, size } = deferredHits;
+            // Idle restoration can use the pre-checked scale immediately.
+            // Keep the pose until the restored CSS has also been checked.
+            if (!verifyBeforePaint) deferredHits = null;
+            applyCameraHitTargets(
+              targets,
+              view.width / size.width,
+              useFixedTargets(size, verifyBeforePaint || presentation!.supportsFixedTargets()),
+            );
+          },
         })
       : null;
   const useFixedTargets = (size: { width: number; height: number }, untransformed: boolean) =>
@@ -383,7 +449,12 @@ export function createLayoutCameraApplicator(
     size: { width: number; height: number },
     hitTargets: boolean,
     pan: object | null,
+    scheduled = false,
   ) => {
+    if (trackCheck) {
+      stopTrackCheck();
+      hitTargets = true;
+    }
     if (!hitTargets && presentation) {
       const value = `${view.x} ${view.y} ${view.width} ${view.width / (size.width / size.height)}`;
       if (presentation.canReplayNative(value, size)) {
@@ -403,6 +474,7 @@ export function createLayoutCameraApplicator(
             : undefined,
         );
         presented = { view: { ...view }, size: { ...size } };
+        onPresented?.();
         return;
       }
     }
@@ -420,7 +492,13 @@ export function createLayoutCameraApplicator(
       useFixedTargets(size, untransformed),
       presentation
         ? (value) => {
-            presentation.apply(value, size, untransformed, pan !== null && pan === panLease);
+            presentation.apply(
+              value,
+              size,
+              untransformed,
+              pan !== null && pan === panLease,
+              scheduled,
+            );
             return frameReserve ? presentation.retainFrames(value, size, untransformed) : undefined;
           }
         : undefined,
@@ -432,6 +510,7 @@ export function createLayoutCameraApplicator(
     );
     if (appliedHits) deferredHits = null;
     presented = { view: { ...view }, size: { ...size } };
+    onPresented?.();
   };
   const drawNow = (
     view: LayoutView,
@@ -447,11 +526,11 @@ export function createLayoutCameraApplicator(
   };
   const applyNow = (view: LayoutView, size: { width: number; height: number }, hitTargets = true) =>
     drawNow(view, size, hitTargets, null);
-  const consume = () => {
+  const consume = (scheduled = false) => {
     cancelFrame();
     const next = pending;
     pending = null;
-    if (next && isCurrent()) draw(next.view, next.size, next.hitTargets, next.pan);
+    if (next && isCurrent()) draw(next.view, next.size, next.hitTargets, next.pan, scheduled);
   };
   const apply = (view: LayoutView, size: { width: number; height: number }, hitTargets = true) => {
     if (!isCurrent()) return;
@@ -464,6 +543,8 @@ export function createLayoutCameraApplicator(
       drawNow(view, size, hitTargets, sameSize ? pan : null);
       return;
     }
+    // A new numerical pose takes precedence even before its animation frame.
+    presentation?.cancelIdle();
     pending = {
       view: { ...view },
       size: { ...size },
@@ -474,7 +555,7 @@ export function createLayoutCameraApplicator(
       const scheduled = requestAnimationFrame(() => {
         if (!isCurrent() || frame !== scheduled) return;
         frame = undefined;
-        consume();
+        consume(true);
       });
       frame = scheduled;
     }
@@ -486,6 +567,12 @@ export function createLayoutCameraApplicator(
     // A just-consumed pose has written a fresh matrix in this same call. Keep
     // its native check rather than laying it out only to remove that matrix.
     presentation?.flush(!hadPendingPose);
+    if (trackCheck && presented && presentation) {
+      stopTrackCheck();
+      const { view, size } = presented;
+      const fixed = useFixedTargets(size, presentation.supportsFixedTargets());
+      if (fixed !== targets.fixed) applyCameraHitTargets(targets, view.width / size.width, fixed);
+    }
   };
   return Object.assign(apply, {
     applyNow,
@@ -515,14 +602,45 @@ export function createLayoutCameraApplicator(
         },
       };
     },
-    refreshTracks() {
+    refreshTracks({ gesture = false } = {}) {
       if (!isCurrent()) return;
-      // New committed track nodes need current padding, not a new camera,
-      // footprint/grid binding or compositor promotion lifetime.
-      flush();
-      targets.tracks = cameraTrackTargets(svg);
+      // Only the new track nodes need fresh padding. Preserve the existing
+      // footprint, grid and camera bindings.
+      const verifyAtPaint =
+        gesture &&
+        presented &&
+        presentation &&
+        !pending &&
+        !panLease &&
+        !presentation.isTransient() &&
+        !deferredHits &&
+        typeof ResizeObserver !== 'undefined';
+      if (!verifyAtPaint) flush();
+      // The editor's live registry already dropped unmounted spans. Standalone
+      // SVG owners have no React refs, so capture their current DOM instead.
+      if (!trackTargets) targets.tracks = cameraTrackTargets(svg);
+      const additions = trackTargets?.takeAdditions() ?? targets.tracks;
       targets.tracksFixed = false;
       if (!presented) return;
+      if (verifyAtPaint) {
+        // A detour can insert spans on every pointer event. Give them the
+        // current hit width immediately, then recheck ancestor transforms
+        // after normal layout. Explicit flushes and new poses take priority.
+        applyTrackCameraTargets(
+          additions,
+          presented.view.width / presented.size.width,
+          targets.fixed,
+        );
+        targets.tracksFixed = targets.fixed;
+        if (!trackCheck) {
+          const check = new ResizeObserver(() => {
+            if (trackCheck === check) flush();
+          });
+          trackCheck = check;
+          check.observe(svg);
+        }
+        return;
+      }
       const untransformed = !presentation || presentation.supportsFixedTargets();
       const fixed = useFixedTargets(presented.size, untransformed);
       if (fixed !== targets.fixed) {
@@ -530,7 +648,7 @@ export function createLayoutCameraApplicator(
         // Reapply captured hit bindings together without collecting the tree.
         applyCameraTargets(svg, targets, presented.view, presented.size, true, fixed);
       } else {
-        applyTrackCameraTargets(targets.tracks, presented.view.width / presented.size.width, fixed);
+        applyTrackCameraTargets(additions, presented.view.width / presented.size.width, fixed);
         targets.tracksFixed = fixed;
       }
     },
@@ -543,508 +661,4 @@ export function createLayoutCameraApplicator(
       unregister();
     },
   });
-}
-
-const layoutCameraRebaseDelayMs = 120;
-
-/** Transient camera motion stays in the compositor. The native viewBox remains
- * the exact settled camera before picking, document commits and captures. */
-function createCompositorViewport(
-  svg: SVGSVGElement,
-  viewport: { width: number; height: number },
-  reserveFrames: Element[] | null = null,
-  onNative?: () => void,
-) {
-  const host = svg.parentElement;
-  const missingRootStyle = !svg.hasAttribute('style');
-  const promotion = {
-    value: svg.style.getPropertyValue('will-change'),
-    priority: svg.style.getPropertyPriority('will-change'),
-    owned: '',
-  };
-  const hints = promotion.value
-    .split(',')
-    .map((value) => value.trim())
-    .filter((value) => value && value !== 'auto');
-  if (!hints.includes('transform')) hints.push('transform');
-  svg.style.setProperty('will-change', hints.join(', '));
-  promotion.owned = svg.style.getPropertyValue('will-change');
-  let base = '';
-  let desired = '';
-  let metadata = '';
-  let transform = '';
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let disposed = false;
-  let frameCover: number[] | null = null;
-  let reserveViewportValid = true;
-  let reserveInitialized = false;
-  let nativeViewportProof: string | null = null;
-  const ownedStyles = new Map<
-    HTMLElement | SVGSVGElement,
-    Map<
-      string,
-      {
-        value: string;
-        priority: string;
-        owned: string;
-        ownedPriority: string;
-      }
-    >
-  >();
-  const missingStyle = new Set<HTMLElement | SVGSVGElement>();
-  let strokes: {
-    node: SVGElement;
-    values: { name: string; original: string; numbers: number[]; owned: string }[];
-  }[] = [];
-  let strokesCaptured = false;
-  let strokeScale = 1;
-  const ownStyle = (node: HTMLElement | SVGSVGElement, name: string, value: string) => {
-    let values = ownedStyles.get(node);
-    if (!values) {
-      if (!node.hasAttribute('style')) missingStyle.add(node);
-      ownedStyles.set(node, (values = new Map()));
-    }
-    if (!values.has(name))
-      values.set(name, {
-        value: node.style.getPropertyValue(name),
-        priority: node.style.getPropertyPriority(name),
-        owned: value,
-        ownedPriority: '',
-      });
-    node.style.setProperty(name, value);
-    values.get(name)!.owned = node.style.getPropertyValue(name);
-    values.get(name)!.ownedPriority = node.style.getPropertyPriority(name);
-    return values.get(name)!.owned;
-  };
-  const restore = () => {
-    for (const { node, values } of strokes)
-      for (const { name, original, owned } of values)
-        if (node.getAttribute(name) === owned) node.setAttribute(name, original);
-    strokes = [];
-    strokesCaptured = false;
-    strokeScale = 1;
-    for (const [node, values] of ownedStyles)
-      for (const [name, value] of values)
-        if (
-          node.style.getPropertyValue(name) === value.owned &&
-          node.style.getPropertyPriority(name) === value.ownedPriority
-        ) {
-          if (value.value) node.style.setProperty(name, value.value, value.priority);
-          else node.style.removeProperty(name);
-        }
-    ownedStyles.clear();
-    for (const node of missingStyle) if (!node.style.length) node.removeAttribute('style');
-    missingStyle.clear();
-    transform = '';
-    if (svg.getAttribute('data-layout-camera-view') === metadata)
-      svg.removeAttribute('data-layout-camera-view');
-    metadata = '';
-  };
-  const settleNative = () => {
-    clearTimeout(timer);
-    timer = undefined;
-    if (transform) {
-      attribute(svg, 'viewBox', desired);
-      base = desired;
-      restore();
-    } else if (reserveFrames && desired) attribute(svg, 'viewBox', desired);
-    onNative?.();
-  };
-  const flush = (measureBeforeNative = true) => {
-    if (disposed) return;
-    nativeViewportProof = null;
-    const measuredViewport = measureBeforeNative ? measureReserveBeforeNative() : undefined;
-    settleNative();
-    settleFrameCover(measuredViewport);
-  };
-  const matchesTransform = (value: string) => {
-    try {
-      const expected = new DOMMatrixReadOnly(transform);
-      const actual = new DOMMatrixReadOnly(value === 'none' ? undefined : value);
-      return (
-        actual.is2D &&
-        Math.abs(actual.a - expected.a) * viewport.width +
-          Math.abs(actual.c - expected.c) * viewport.height +
-          Math.abs(actual.e - expected.e) <
-          0.01 &&
-        Math.abs(actual.b - expected.b) * viewport.width +
-          Math.abs(actual.d - expected.d) * viewport.height +
-          Math.abs(actual.f - expected.f) <
-          0.01
-      );
-    } catch {
-      return false;
-    }
-  };
-  const computedTransform = () => readLayoutCameraStyle(svg)('transform');
-  const untransformed = () => {
-    for (let element: Element | null = svg; element; element = element.parentElement) {
-      const style = readLayoutCameraStyle(element);
-      for (const name of ['transform', 'translate', 'rotate', 'scale', 'perspective']) {
-        if (
-          element === svg &&
-          name === 'transform' &&
-          transform &&
-          svg.style.getPropertyValue('transform') === transform &&
-          svg.style.getPropertyPriority('transform') === '' &&
-          matchesTransform(style('transform'))
-        )
-          continue;
-        const value = style(name);
-        if (value && value !== 'none') return false;
-      }
-      if (!['', 'normal', '1'].includes(style('zoom'))) return false;
-    }
-    return true;
-  };
-  const parsedView = (value: string) => value.split(' ').map(Number);
-  const clipped = (node: Element) => {
-    const style = readLayoutCameraStyle(node);
-    return (
-      ['hidden', 'clip'].includes(style('overflow-x')) &&
-      ['hidden', 'clip'].includes(style('overflow-y'))
-    );
-  };
-  const reserveEligible = (size: { width: number; height: number }, eligible: boolean) =>
-    Boolean(
-      reserveFrames?.length &&
-      reserveViewportValid &&
-      eligible &&
-      host &&
-      Math.abs(viewport.width - size.width) < 0.000001 &&
-      Math.abs(viewport.height - size.height) < 0.000001 &&
-      (transform ? clipped(host) : clipped(svg)),
-    );
-  const coverIncludes = (cover: readonly number[], view: readonly number[]) =>
-    view.every(Number.isFinite) &&
-    view[2] > 0 &&
-    view[3] > 0 &&
-    view[0] >= cover[0] &&
-    view[1] >= cover[1] &&
-    view[0] + view[2] <= cover[0] + cover[2] &&
-    view[1] + view[3] <= cover[1] + cover[3] &&
-    cover[2] <= view[2] * 4 &&
-    cover[3] <= view[3] * 4;
-  const coverMatches = (value: string) =>
-    Boolean(
-      frameCover &&
-      coverIncludes(frameCover, parsedView(value)) &&
-      coverIncludes(frameCover, parsedView(base)),
-    );
-  const resizedFrameCover = (value: string, size: { width: number; height: number }) => {
-    const previous = parsedView(base),
-      next = parsedView(value);
-    const margin = Math.max(previous[2], next[2]) / size.width;
-    const ratio = size.width / size.height;
-    const minX = Math.min(previous[0], next[0]),
-      minY = Math.min(previous[1], next[1]),
-      maxX = Math.max(previous[0] + previous[2], next[0] + next[2]),
-      maxY = Math.max(previous[1] + previous[3], next[1] + next[3]);
-    const width = Math.max(maxX - minX + margin * 2, (maxY - minY + margin * 2) * ratio);
-    const height = width / ratio;
-    const cover = [
-      minX + (maxX - minX - width) / 2,
-      minY + (maxY - minY - height) / 2,
-      width,
-      height,
-    ];
-    return margin > 0 &&
-      ratio > 0 &&
-      [...cover, margin, ratio, cover[0] + width, cover[1] + height].every(Number.isFinite) &&
-      coverIncludes(cover, previous) &&
-      coverIncludes(cover, next)
-      ? cover
-      : null;
-  };
-  const viewportMatches = (bounds: { width: number; height: number }, scale = 1) =>
-    Math.abs(bounds.width / scale - viewport.width) < 0.000001 &&
-    Math.abs(bounds.height / scale - viewport.height) < 0.000001;
-  const checkReserveViewport = () => {
-    // A public flush can precede ResizeObserver and the next measured-size
-    // application. Read the settled root, never its scaled transient bounds.
-    const bounds = svg.getBoundingClientRect();
-    reserveViewportValid = viewportMatches(bounds);
-    return reserveViewportValid;
-  };
-  const measureReserveBeforeNative = () => {
-    if (!frameCover || !reserveViewportValid || !transform || !untransformed()) return;
-    // Verify the matrix is still ours before interpreting transformed bounds.
-    // A release must not dirty the complete SVG with native camera writes and
-    // then synchronously lay it out just to measure its unchanged CSS viewport.
-    if (
-      svg.style.getPropertyValue('transform') !== transform ||
-      svg.style.getPropertyPriority('transform') !== ''
-    )
-      return;
-    let scale: number;
-    try {
-      const value = computedTransform();
-      if (!matchesTransform(value)) return;
-      const matrix = new DOMMatrixReadOnly(value);
-      if (
-        !matrix.is2D ||
-        !(matrix.a > 0) ||
-        matrix.a !== matrix.d ||
-        matrix.b !== 0 ||
-        matrix.c !== 0
-      )
-        return;
-      scale = matrix.a;
-    } catch {
-      // Unsupported matrix readings retain the original native measurement.
-      return;
-    }
-    const bounds = svg.getBoundingClientRect();
-    // Scaled DOMRects may round more than native ones. An inconclusive or
-    // changed measurement uses the original settled check and tolerance.
-    if (viewportMatches(bounds, scale)) return true;
-  };
-  const dropFrameCover = () => {
-    if (!frameCover) return;
-    frameCover = null;
-    if (reserveFrames && desired) applyCameraFrameBounds(reserveFrames, parsedView(desired));
-  };
-  const settleFrameCover = (measuredViewport?: boolean) => {
-    if (!frameCover) return;
-    if (
-      !reserveEligible(viewport, untransformed()) ||
-      !(measuredViewport ?? checkReserveViewport()) ||
-      !coverMatches(desired)
-    )
-      dropFrameCover();
-    else if (reserveFrames) applyCameraFrameBounds(reserveFrames, frameCover);
-  };
-  const settleForApplication = (value: string, settleCover = false) => {
-    // Reserve escape changes the native viewBox before retainFrames runs.
-    // Restore owned presentation before measuring the exact physical box;
-    // transformed DOMRects cannot establish its size without rounding loss.
-    // The old native viewBox stays intact until after this read. Uncertain
-    // ownership retains the ordinary settled measurement instead.
-    let measuredViewport: boolean | undefined;
-    if (reserveFrames && reserveInitialized && reserveViewportValid && untransformed()) {
-      if (transform) restore();
-      measuredViewport = checkReserveViewport();
-    }
-    settleNative();
-    if (settleCover) settleFrameCover(measuredViewport);
-    nativeViewportProof = measuredViewport === true ? value : null;
-  };
-  const retainFrames = (
-    value: string,
-    size: { width: number; height: number },
-    eligible: boolean,
-  ) => {
-    const measuredViewport = nativeViewportProof === value;
-    nativeViewportProof = null;
-    if (!reserveFrames) return;
-    // The first committed application reuses the binding's measured viewport.
-    // Native replays must also notice a physical resize not yet delivered to React.
-    if (reserveInitialized && !transform && !measuredViewport) checkReserveViewport();
-    reserveInitialized = true;
-    if (!reserveEligible(size, eligible)) {
-      dropFrameCover();
-      return;
-    }
-    if (!coverMatches(value)) {
-      // Rebase before preparing a different finite cover. It stays clipped at
-      // the native pose until the next bounded compositor application.
-      desired = value;
-      settleNative();
-      attribute(svg, 'viewBox', value);
-      base = value;
-      frameCover = null;
-      if (!reserveEligible(size, untransformed())) return;
-      const next = parsedView(value);
-      const width = next[2] * 2,
-        height = width / (size.width / size.height);
-      const cover = [next[0] - next[2] / 2, next[1] - next[3] / 2, width, height];
-      if (
-        ![...cover, cover[0] + width, cover[1] + height].every(Number.isFinite) ||
-        !(
-          cover[0] < next[0] &&
-          cover[1] < next[1] &&
-          cover[0] + width > next[0] + next[2] &&
-          cover[1] + height > next[1] + next[3]
-        ) ||
-        !coverIncludes(cover, next)
-      )
-        return;
-      frameCover = cover;
-    }
-    return frameCover ? { x: frameCover[0], y: frameCover[1], width: frameCover[2] } : undefined;
-  };
-  return {
-    isTransient: () => Boolean(transform),
-    canReplayNative(value: string, size: { width: number; height: number }) {
-      return (
-        !disposed &&
-        !transform &&
-        timer === undefined &&
-        !ownedStyles.size &&
-        !strokes.length &&
-        base === value &&
-        desired === value &&
-        svg.getAttribute('viewBox') === base &&
-        Math.abs(viewport.width - size.width) < 0.000001 &&
-        Math.abs(viewport.height - size.height) < 0.000001
-      );
-    },
-    supportsFixedTargets: untransformed,
-    retainFrames,
-    apply(
-      value: string,
-      size: { width: number; height: number },
-      untransformed: boolean,
-      heldPan = false,
-    ) {
-      if (disposed) return false;
-      nativeViewportProof = null;
-      desired = value;
-      const sameSize =
-        Math.abs(viewport.width - size.width) < 0.000001 &&
-        Math.abs(viewport.height - size.height) < 0.000001;
-      if (!sameSize) reserveViewportValid = false;
-      if (!base || !sameSize || !host || !untransformed) {
-        flush();
-        attribute(svg, 'viewBox', value);
-        base = value;
-        return false;
-      }
-      if (frameCover) {
-        const eligible = reserveEligible(size, untransformed);
-        if (!eligible || !coverMatches(value)) {
-          // Resize only the three clipped frame rectangles while their union
-          // can cover both poses within the existing four-viewport bound.
-          // This avoids rebasing all board geometry at half the native width.
-          const cover = eligible ? resizedFrameCover(value, size) : null;
-          if (cover) {
-            frameCover = cover;
-            applyCameraFrameBounds(reserveFrames!, cover);
-          } else {
-            settleForApplication(value);
-            attribute(svg, 'viewBox', value);
-            base = value;
-            dropFrameCover();
-            return false;
-          }
-        }
-      }
-      if (value === base && !transform) {
-        attribute(svg, 'viewBox', value);
-        return true;
-      }
-      const previous = base.split(' ').map(Number),
-        next = value.split(' ').map(Number);
-      const scale = previous[2] / next[2];
-      const x = ((previous[0] - next[0]) * size.width) / next[2];
-      const y = ((previous[1] - next[1]) * size.width) / next[2];
-      // Bound raster extents without changing the accepted native camera range.
-      if (
-        scale < 0.25 ||
-        scale > 4 ||
-        Math.abs(x) > size.width * 3 ||
-        Math.abs(y) > size.height * 3
-      ) {
-        settleForApplication(value, true);
-        attribute(svg, 'viewBox', value);
-        base = value;
-        return false;
-      }
-      // Translation leaves every non-scaling stroke exact. Defer this board
-      // traversal until the promotion actually scales, including pan-to-zoom.
-      if (scale !== 1 && !strokesCaptured) {
-        strokes = Array.from(
-          svg.querySelectorAll<SVGElement>(
-            '[vector-effect="non-scaling-stroke"][stroke-width]:not([data-layout-track-target], [data-layout-body-bounds], [stroke="transparent"], [data-layout-graphic-target], [data-layout-graphic-target] *)',
-          ),
-        ).map((node) => ({
-          node,
-          values: ['stroke-width', 'stroke-dasharray', 'stroke-dashoffset']
-            .filter((name) => node.hasAttribute(name))
-            .map((name) => {
-              const original = node.getAttribute(name)!;
-              return {
-                name,
-                original,
-                numbers: original.trim().split(/[ ,]+/).map(Number),
-                owned: '',
-              };
-            }),
-        }));
-        if (
-          strokes.some((stroke) =>
-            stroke.values.some((value) => value.numbers.some((number) => !Number.isFinite(number))),
-          )
-        ) {
-          strokes = [];
-          settleNative();
-          attribute(svg, 'viewBox', value);
-          base = value;
-          return false;
-        }
-        strokesCaptured = true;
-      }
-      if (!transform) {
-        const bounds = svg.getBoundingClientRect();
-        if (
-          Math.abs(bounds.width - size.width) >= 0.000001 ||
-          Math.abs(bounds.height - size.height) >= 0.000001
-        ) {
-          reserveViewportValid = false;
-          restore();
-          attribute(svg, 'viewBox', value);
-          base = value;
-          return false;
-        }
-        reserveViewportValid = true;
-        ownStyle(svg, 'transform-origin', '0px 0px');
-        ownStyle(svg, 'overflow-x', 'visible');
-        ownStyle(svg, 'overflow-y', 'visible');
-        ownStyle(host, 'overflow-x', 'hidden');
-        ownStyle(host, 'overflow-y', 'hidden');
-      }
-      // CSS scales the rasterized non-scaling strokes too. Compensate them so
-      // visible airwires and handles remain exact. Transparent hit geometry is
-      // restored by the native rebase before every actual pick.
-      if (scale !== strokeScale) {
-        for (const stroke of strokes) {
-          for (const metric of stroke.values) {
-            metric.owned = metric.numbers.map((number) => number / scale).join(' ');
-            attribute(stroke.node, metric.name, metric.owned);
-          }
-        }
-        strokeScale = scale;
-      }
-      transform = ownStyle(svg, 'transform', `matrix(${scale}, 0, 0, ${scale}, ${x}, ${y})`);
-      // Computed Typed OM values avoid the synchronous layout needed to obtain
-      // a resolved CSS transform immediately after writing the camera matrix.
-      if (!matchesTransform(computedTransform())) {
-        flush();
-        return false;
-      }
-      attribute(svg, 'data-layout-camera-view', value);
-      metadata = value;
-      clearTimeout(timer);
-      // Pure translation can remain exact while a captured pan pauses. Zoom
-      // and all ordinary camera updates keep the bounded idle native rebase.
-      timer = heldPan && scale === 1 ? undefined : setTimeout(flush, layoutCameraRebaseDelayMs);
-      return true;
-    },
-    flush,
-    dispose() {
-      nativeViewportProof = null;
-      settleNative();
-      dropFrameCover();
-      disposed = true;
-      if (
-        svg.style.getPropertyValue('will-change') === promotion.owned &&
-        svg.style.getPropertyPriority('will-change') === ''
-      ) {
-        if (promotion.value)
-          svg.style.setProperty('will-change', promotion.value, promotion.priority);
-        else svg.style.removeProperty('will-change');
-      }
-      if (missingRootStyle && !svg.style.length) svg.removeAttribute('style');
-    },
-  };
 }

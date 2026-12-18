@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { emptyCircuit, type Circuit, type Part } from '../lib/circuit';
+import { emptyCircuit, uid, type Circuit, type Part } from '../lib/circuit';
 import { runSchematicERC } from '../lib/schematic-erc';
 import { quote, type SExpr } from '../lib/sexpr';
+import { ProjectCore } from '../core/project-core';
+import { createProject, findSchematic } from '../lib/project';
+import { schematicSheetBlocks, schematicSheetPorts } from '../lib/schematic-hierarchy';
+import type { RuleCheckResult } from '../lib/design-rule-checks';
 
 const pin = (type: string, number = '1', name = 'PIN', x = 0, y = 0, hidden = false): SExpr => [
   'pin',
@@ -51,6 +55,48 @@ const wire = (circuit: Circuit, ax: number, ay: number, bx: number, by: number) 
 const issues = (circuit: Circuit, ruleId: string) =>
   runSchematicERC(circuit).issues.filter((issue) => issue.ruleId === ruleId);
 
+test('ERC sees a driver across native sheet pins and locates findings on their owning page', async () => {
+  const root = emptyCircuit();
+  const core = new ProjectCore(createProject(root));
+  const child = core.execute('schematic.sheet.create', {
+    schematicId: root.id,
+    name: 'Stage',
+    fileName: 'stage.kicad_sch',
+    pins: [{ name: 'DRIVE', shape: 'output' }],
+    position: { x: 25.4, y: 25.4 },
+  }) as { schematicId: string };
+  const project = core.getSnapshot().project!;
+  const makeEditable = (circuit: Circuit) => ({
+    ...circuit,
+    parts: [...circuit.parts],
+    libraries: { ...circuit.libraries },
+  });
+  const parent = makeEditable(project.schematic);
+  const blockPin = schematicSheetBlocks(parent)[0].pins[0];
+  const sheet = makeEditable(findSchematic(project, child.schematicId)!);
+  const port = schematicSheetPorts(sheet)[0];
+  const input = part(parent, 'input', blockPin.x, blockPin.y, { id: uid(), ref: 'U1' });
+  const output = part(sheet, 'output', port.x, port.y, { id: uid(), ref: 'U2' });
+  const dangling = part(sheet, 'input', port.x + 25.4, port.y, { id: uid(), ref: 'U3' });
+  core.replaceSchematic(parent);
+  core.replaceSchematic(sheet);
+  const report = (await core.query('schematic.erc', { schematicId: root.id })) as RuleCheckResult;
+  assert.ok(report.complete);
+  assert.ok(
+    !report.issues.some(
+      (issue) => issue.objectIds.includes(input.id) || issue.objectIds.includes(output.id),
+    ),
+  );
+  assert.equal(
+    report.issues.find((issue) => issue.objectIds.includes(dangling.id))?.schematicId,
+    child.schematicId,
+  );
+  const same = (await core.query('schematic.erc', {
+    schematicId: child.schematicId,
+  })) as RuleCheckResult;
+  assert.deepEqual(same.issues, report.issues);
+});
+
 test('incidental crossings remain separate while explicit junctions expose output conflicts', () => {
   const circuit = emptyCircuit();
   const a = part(circuit, 'output', -10, 0),
@@ -59,10 +105,18 @@ test('incidental crossings remain separate while explicit junctions expose outpu
   wire(circuit, 0, -10, 0, 10);
   assert.equal(issues(circuit, 'erc.output-conflict').length, 0);
   circuit.junctions.push({ id: 'junction', x: 0, y: 0 });
+  circuit.labels.push({ id: 'sw', text: 'SW', x: 10, y: 0 });
   const result = issues(circuit, 'erc.output-conflict');
   assert.equal(result.length, 1);
   assert.equal(result[0].severity, 'error');
   assert.deepEqual(result[0].objectIds, [a.id, b.id]);
+  assert.deepEqual(result[0].schematicContext, {
+    components: [
+      { reference: a.ref, pin: '1' },
+      { reference: b.ref, pin: '1' },
+    ],
+    nets: ['SW'],
+  });
 });
 
 test('labels join disconnected geometry and simulation-excluded physical pins still drive nets', () => {
@@ -256,7 +310,13 @@ test('unconnected resistor, connector and unspecified pins error unless marked n
     [connector.id, resistor.id, unspecified.id].sort(),
   );
   assert.ok(unconnected.every((issue) => issue.severity === 'error'));
-  assert.ok(unconnected.some((issue) => issue.message.includes('R1 pin 2 (passive)')));
+  const resistorIssue = unconnected.find((issue) => issue.objectIds.includes(resistor.id));
+  assert.ok(resistorIssue);
+  assert.match(resistorIssue.message, /R1 pin 2 \(passive\)/);
+  assert.deepEqual(resistorIssue.schematicContext, {
+    components: [{ reference: 'R1', pin: '2' }],
+    nets: [],
+  });
   circuit.noConnects = [
     { id: 'resistor-nc', x: 5.08, y: 0 },
     { id: 'connector-nc', x: 20, y: 0 },
@@ -294,6 +354,10 @@ test('passive pins satisfy signal drive but power nets require a power output', 
   assert.equal(undriven.length, 1);
   assert.equal(undriven[0].severity, 'error');
   assert.deepEqual(undriven[0].objectIds, [power.id]);
+  assert.deepEqual(undriven[0].schematicContext, {
+    components: [{ reference: '#PWR1', pin: '1' }],
+    nets: ['VIN'],
+  });
   assert.equal(issues(circuit, 'erc.input-undriven').length, 0);
   part(circuit, 'power_out', 0, 0);
   assert.deepEqual(issues(circuit, 'erc.power-undriven'), []);
@@ -356,6 +420,7 @@ test('dangling endpoints and zero-length wires use object identities and precise
   wire(circuit, 30, 0, 30, 0);
   const dangling = issues(circuit, 'erc.wire-dangling');
   assert.equal(dangling.length, 2);
+  assert.ok(dangling.every((issue) => issue.schematicContext === undefined));
   assert.deepEqual(
     dangling.map((issue) => issue.location),
     [

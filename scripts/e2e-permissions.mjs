@@ -96,7 +96,9 @@ try {
       window.finishPermissionResponse(value);
       window.finishPermissionResponse = null;
     }, outcome);
-    await page.locator('.chat-progress').waitFor({ state: 'detached' });
+    await panel()
+      .getByRole('button', { name: 'Stop generation', exact: true })
+      .waitFor({ state: 'hidden' });
   };
   await send('220uF');
   await mode('Auto');

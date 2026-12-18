@@ -1,6 +1,7 @@
 // Isolated headless renderer with mocked Agent and solver responses.
 // Never launches Electron, installed providers, or a real solver.
 import assert from 'node:assert/strict';
+import { selectCanvasMode } from './visualization-test-helpers.mjs';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
@@ -265,7 +266,6 @@ try {
     assert.deepEqual(Object.keys(overview.ui).sort(), [
       'active',
       'activeSchematicId',
-      'schematicSection',
       'selection',
       'view',
     ]);
@@ -382,7 +382,7 @@ try {
     context.simulation.result.traces.length,
     buildSpiceDeck(project.schematic, context.simulation.config).traces.length,
   );
-  await button('Annotation mode').click();
+  await selectCanvasMode(page, 'Annotation');
   context = await send('Same result in Annotation mode', true);
   assert.equal(context.ui.mode, 'annotation');
   assert.equal(context.simulation.result.status, 'completed');

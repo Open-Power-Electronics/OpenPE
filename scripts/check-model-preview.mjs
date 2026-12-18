@@ -1,3 +1,8 @@
+import {
+  observeGraphicsContexts,
+  verifyGraphicsContexts,
+  verifyPreviewCanvas,
+} from './webgpu-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import { readFile, mkdir } from 'node:fs/promises';
 import { build } from 'esbuild';
@@ -44,6 +49,7 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage({ viewport: { width: 800, height: 500 } });
+  await page.addInitScript(observeGraphicsContexts);
   let releasePending;
   const pending = new Promise((resolve) => {
     releasePending = resolve;
@@ -55,7 +61,13 @@ try {
   });
   await page.route('http://localhost/**', async (route) => {
     const url = new URL(route.request().url());
-    if (['/brand/openpe-mark.svg', '/brand/openpe-signal.svg'].includes(url.pathname))
+    if (
+      [
+        '/brand/openpe-mark-mono.svg',
+        '/brand/openpe-loading-body.svg',
+        '/brand/openpe-signal.svg',
+      ].includes(url.pathname)
+    )
       return route.fulfill({
         contentType: 'image/svg+xml',
         body: await readFile('public' + url.pathname),
@@ -95,6 +107,7 @@ try {
   const preview = page.locator('.model-preview');
   const ready = async () => {
     await preview.waitFor();
+    await verifyPreviewCanvas(page, preview.locator('canvas'));
     await page.waitForFunction(() => {
       const host = document.querySelector('.model-preview');
       const canvas = host?.querySelector('canvas');
@@ -106,18 +119,20 @@ try {
     assert.equal(
       await preview.locator('canvas').count(),
       1,
-      'Loading completion must retain exactly one WebGL canvas.',
+      'Loading completion must retain exactly one WebGPU canvas.',
     );
   };
   await ready();
   await page.evaluate(() => window.preview('Test:Pending'));
   const loading = preview.getByRole('status', { name: 'Loading 3D model…', exact: true });
   await loading.waitFor();
-  const logo = loading.locator('img');
-  assert.equal(await logo.getAttribute('src'), '/brand/openpe-mark.svg');
+  const mark = loading.locator('.loading-mark');
+  const signal = mark.locator('.openpe-logo-signal');
   const indicator = loading.locator('.loading-signal');
   const animation = () => indicator.evaluate((el) => getComputedStyle(el, '::after').animationName);
-  assert.equal(await animation(), 'loading-signal-flow');
+  const animationColor = () =>
+    indicator.evaluate((el) => getComputedStyle(el, '::after').backgroundColor);
+  assert.equal(await animation(), 'loading-signal-scan');
   const panelBounds = await preview.boundingBox();
   const markBounds = await loading.locator('.loading-content').boundingBox();
   assert.ok(
@@ -127,20 +142,80 @@ try {
     Math.abs(markBounds.y + markBounds.height / 2 - panelBounds.y - panelBounds.height / 2) < 1,
   );
   await page.evaluate(() => {
-    document.documentElement.dataset.motion = 'reduced';
-  });
-  assert.equal(await animation(), 'none');
-  await page.evaluate(() => {
-    document.documentElement.dataset.motion = 'full';
     document.documentElement.dataset.theme = 'dark';
+    document.documentElement.style.setProperty('--profile-accent', '#8aadeb');
   });
-  assert.equal(await logo.getAttribute('src'), '/brand/openpe-mark.svg');
+  const sampleSweep = async (time) => {
+    assert.equal(
+      await indicator.evaluate(async (element, time) => {
+        const animations = element.getAnimations({ subtree: true });
+        await Promise.all(
+          animations.map(async (animation) => {
+            animation.pause();
+            await animation.ready;
+            animation.currentTime = time;
+          }),
+        );
+        return animations.length;
+      }, time),
+      1,
+    );
+    const png = await mark.screenshot({ scale: 'css' });
+    const { data, info } = await sharp(png)
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const pixel = (x, y) => {
+      const offset = (y * info.width + x) * info.channels;
+      return [...data.subarray(offset, offset + 3)];
+    };
+    return {
+      body: pixel(14, 33),
+      passed: pixel(22, 41),
+      middle: pixel(44, 31),
+      ahead: pixel(64, 41),
+      rightEdge: pixel(67, 41),
+    };
+  };
+  const start = await sampleSweep(0);
+  const scan = await sampleSweep(840);
+  assert.deepEqual(scan.body, start.body, 'The E stays still during the sweep.');
+  assert.deepEqual(scan.body, [240, 240, 240], 'The E uses the dark theme foreground.');
+  assert.deepEqual(scan.middle, [138, 173, 235], 'The drawn signal uses the active accent.');
+  assert.deepEqual(scan.ahead, start.ahead, 'The trace ahead remains dim.');
+  assert.notDeepEqual(scan.passed, start.passed);
+  assert.deepEqual(scan.passed, scan.middle, 'The completed trace stays solid.');
   await mkdir('test-results', { recursive: true });
   await preview.screenshot({ path: 'test-results/model-loading-dark.png' });
+  const hold = await sampleSweep(1200);
+  assert.deepEqual(hold.ahead, scan.middle, 'The completed trace reaches the final segment.');
+  assert.deepEqual(hold, await sampleSweep(1300));
+  assert.deepEqual(await sampleSweep(1400), start, 'The next sweep begins at the left edge.');
+
+  const expectStatic = async () => {
+    await signal.waitFor();
+    await indicator.waitFor({ state: 'hidden' });
+    assert.equal(await animation(), 'none');
+    assert.equal(
+      await signal.evaluate((node) => getComputedStyle(node).backgroundColor),
+      'rgb(138, 173, 235)',
+    );
+  };
   await page.evaluate(() => {
-    document.documentElement.dataset.theme = 'light';
+    document.documentElement.dataset.motion = 'reduced';
   });
-  assert.equal(await logo.getAttribute('src'), '/brand/openpe-mark.svg');
+  await expectStatic();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => delete document.documentElement.dataset.motion);
+  await expectStatic();
+  await page.evaluate(() => {
+    document.documentElement.dataset.motion = 'full';
+    document.documentElement.dataset.theme = 'light';
+    document.documentElement.style.removeProperty('--profile-accent');
+  });
+  await indicator.waitFor({ state: 'visible' });
+  assert.equal(await animation(), 'loading-signal-scan');
+  assert.equal(await animationColor(), 'rgb(71, 147, 60)');
   releasePending();
   await ready();
   const before = await preview.screenshot();
@@ -181,6 +256,34 @@ try {
       canvas.width === Math.floor(host.clientWidth * Math.min(devicePixelRatio, 2))
     );
   }, beforeResize);
+  // Allow the actual inertia of the last orbit gesture to settle before loss.
+  await page.waitForFunction(() => {
+    const node = document.querySelector('.model-preview canvas');
+    const count = node.dataset.renderCount;
+    node.idleFrames = node.lastCount === count ? node.idleFrames + 1 : 0;
+    node.lastCount = count;
+    return node.idleFrames >= 5;
+  });
+  const beforeLoss = await preview.locator('canvas').screenshot();
+  await verifyPreviewCanvas(page, preview.locator('canvas'), { loss: true });
+  assert.ok(
+    beforeLoss.equals(await preview.locator('canvas').screenshot()),
+    'Device recovery preserves the orbit and image.',
+  );
+  await preview
+    .locator('canvas')
+    .evaluate((node) => window.graphicsContexts.attached.get(node).device.destroy());
+  await preview.getByRole('alert').filter({ hasText: 'WebGPU device lost' }).waitFor();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'gpu', { configurable: true, value: undefined });
+  });
+  await preview.getByRole('button', { name: 'Retry preview' }).click();
+  await preview.getByRole('alert').filter({ hasText: 'WebGPU is unavailable' }).waitFor();
+  await page.evaluate(() => {
+    delete navigator.gpu;
+  });
+  await preview.getByRole('button', { name: 'Retry preview' }).click();
+  await ready();
   await page.evaluate(() => window.preview('Test:Missing'));
   await preview.getByRole('alert').filter({ hasText: 'unavailable' }).waitFor();
   assert.equal(
@@ -198,6 +301,7 @@ try {
   await preview.screenshot({ path: 'test-results/model-preview.png' });
   await page.evaluate(() => window.preview(null));
   await preview.waitFor({ state: 'detached' });
+  console.log('Library preview', await verifyGraphicsContexts(page));
   assert.deepEqual(errors, []);
   console.log(
     'PASS: centered animated Signal E loading, reduced motion, visible 3D mesh, orbit, resize, failure/retry control, replacement and unmount.',

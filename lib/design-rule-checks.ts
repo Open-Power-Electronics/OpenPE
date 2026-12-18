@@ -90,9 +90,16 @@ export const schematicRuleDefinitions = {
 export type SchematicRuleId = keyof typeof schematicRuleDefinitions;
 export const schematicRuleIds = Object.keys(schematicRuleDefinitions) as SchematicRuleId[];
 export type SchematicRuleSeverities = Partial<Record<SchematicRuleId, DesignRuleSeverity>>;
+export const assemblyRuleDefinitions = {
+  'model-unassigned': ['No model assigned', 'warning'],
+} as const satisfies Record<string, readonly [string, RuleCheckIssue['severity']]>;
+export type AssemblyRuleId = keyof typeof assemblyRuleDefinitions;
+export const assemblyRuleIds = Object.keys(assemblyRuleDefinitions) as AssemblyRuleId[];
+export type AssemblyRuleSeverities = Partial<Record<AssemblyRuleId, DesignRuleSeverity>>;
 export type RuleSeveritySettings = {
   erc: SchematicRuleSeverities;
   drc: PCBDesignRuleSeverities;
+  arc: AssemblyRuleSeverities;
 };
 
 export function ruleSeveritySchema(ruleIds: readonly string[]) {
@@ -277,13 +284,19 @@ export type RuleCheckIssue = {
   severity: 'error' | 'warning';
   message: string;
   objectIds: string[];
+  schematicId?: string;
   location?: Point;
+  schematicContext?: {
+    components: { reference: string; pin?: string }[];
+    nets: string[];
+  };
 };
 
 export type RuleCheckFocus = {
   request: number;
   objectIds: string[];
   location?: Point;
+  bounds?: { minX: number; minY: number; maxX: number; maxY: number };
   /** Right-side panel overlap in canvas pixels, including a small visual gap. */
   occludedWidth?: number;
 };

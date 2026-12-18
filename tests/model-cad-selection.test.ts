@@ -42,7 +42,7 @@ test('presentation topology selection replaces, adds and toggles without mutatin
   assert.deepEqual(updateModelCadSelection(result, null), []);
   assert.deepEqual(updateModelCadSelection(result, null, { additive: true }), [a, b]);
   assert.notEqual(
-    modelCadSelectionKey({ kind: 'line', objectId: 'a', edgeId: 'side:0' }),
+    modelCadSelectionKey({ kind: 'edge', objectId: 'a', edgeId: 'side:1' }),
     modelCadSelectionKey({ kind: 'edge', objectId: 'a', edgeId: 'side:0' }),
   );
 });
@@ -51,7 +51,7 @@ test('solid operands contain explicit body selections only, never owning bodies 
   const selection: ModelCadSelection[] = [
     { kind: 'face', objectId: 'a', faceId: 'profile:top' },
     { kind: 'edge', objectId: 'b', edgeId: 'profile:top:0' },
-    { kind: 'line', objectId: 'c', edgeId: 'side:0' },
+    { kind: 'edge', objectId: 'c', edgeId: 'side:0' },
     { kind: 'body', objectId: 'b' },
     { kind: 'body', objectId: 'd' },
     { kind: 'body', objectId: 'b' },
@@ -60,33 +60,32 @@ test('solid operands contain explicit body selections only, never owning bodies 
   assert.deepEqual(modelCadSelectedBodyIds(selection.slice(0, 3)), []);
 });
 
-test('pruning removes stale topology and distinguishes circular edges from straight lines', () => {
+test('pruning removes stale topology and keeps valid edges', () => {
   const object = body();
   const selection: ModelCadSelection[] = [
     { kind: 'body', objectId: object.id },
     { kind: 'face', objectId: object.id, faceId: 'profile:top' },
     { kind: 'face', objectId: object.id, faceId: 'hole:0' },
     { kind: 'edge', objectId: object.id, edgeId: 'hole:top:0' },
-    { kind: 'line', objectId: object.id, edgeId: 'hole:top:0' },
-    { kind: 'line', objectId: object.id, edgeId: 'side:0' },
+    { kind: 'edge', objectId: object.id, edgeId: 'side:0' },
     { kind: 'edge', objectId: object.id, edgeId: 'side:8' },
     { kind: 'body', objectId: 'missing' },
   ];
   assert.deepEqual(pruneModelCadSelection(selection, [object]), [
     selection[0],
     selection[1],
-    selection[5],
+    selection[4],
   ]);
   assert.deepEqual(pruneModelCadSelection(selection, [{ ...object }]), [
     selection[0],
     selection[1],
-    selection[5],
+    selection[4],
   ]);
   assert.deepEqual(
     pruneModelCadSelection(selection, [
       { ...object, edgeTreatment: { kind: 'fillet', distanceMm: 0.5, edges: ['side:0'] } },
     ]),
-    [selection[0], selection[5]],
+    [selection[0], selection[4]],
   );
   assert.deepEqual(pruneModelCadSelection(selection, []), []);
 });
@@ -129,7 +128,6 @@ const topologySelection: ModelCadSelection[] = [
   { kind: 'body', objectId: 'a' },
   { kind: 'face', objectId: 'a', faceId: 'profile:top' },
   { kind: 'edge', objectId: 'a', edgeId: 'side:0' },
-  { kind: 'line', objectId: 'a', edgeId: 'side:0' },
 ];
 
 test('CAD selection defaults are immutable and each exact kind follows only its own filter', () => {
@@ -138,15 +136,13 @@ test('CAD selection defaults are immutable and each exact kind follows only its 
     bodies: true,
     faces: true,
     edges: true,
-    lines: true,
   });
   assert.equal(Reflect.set(DEFAULT_MODEL_CAD_SELECTION_FILTERS, 'bodies', false), false);
-  for (const [index, key] of (['bodies', 'faces', 'edges', 'lines'] as const).entries()) {
+  for (const [index, key] of (['bodies', 'faces', 'edges'] as const).entries()) {
     const filters: ModelCadSelectionFilters = {
       bodies: false,
       faces: false,
       edges: false,
-      lines: false,
       [key]: true,
     };
     assert.deepEqual(
@@ -165,10 +161,9 @@ test('selection filters retain eligible entities in independent containers witho
   const filtered = filterModelCadSelection(topologySelection, {
     bodies: false,
     faces: true,
-    edges: false,
-    lines: true,
+    edges: true,
   });
-  assert.deepEqual(filtered, [topologySelection[1], topologySelection[3]]);
+  assert.deepEqual(filtered, [topologySelection[1], topologySelection[2]]);
   assert.notEqual(filtered, topologySelection);
   assert.notEqual(filtered[0], topologySelection[1]);
   filtered[0].objectId = 'changed';
@@ -176,7 +171,7 @@ test('selection filters retain eligible entities in independent containers witho
   assert.deepEqual(
     modelCadSelectedBodyIds(filtered),
     [],
-    'A retained face/line does not promote its body into solid operands.',
+    'A retained face/edge does not promote its body into solid operands.',
   );
   const all = filterModelCadSelection(topologySelection, DEFAULT_MODEL_CAD_SELECTION_FILTERS);
   assert.deepEqual(all, topologySelection);
@@ -186,15 +181,14 @@ test('selection filters retain eligible entities in independent containers witho
       bodies: false,
       faces: false,
       edges: false,
-      lines: false,
     }),
     [],
   );
 });
 
 test('selection mode availability follows its exact category while Auto accepts any eligible kind', () => {
-  const none = { bodies: false, faces: false, edges: false, lines: false };
-  for (const mode of ['body', 'face', 'edge', 'line', 'auto'] as const) {
+  const none = { bodies: false, faces: false, edges: false };
+  for (const mode of ['body', 'face', 'edge', 'auto'] as const) {
     assert.equal(modelCadSelectionModeAvailable(mode, none), false);
     assert.equal(modelCadSelectionModeAvailable(mode, DEFAULT_MODEL_CAD_SELECTION_FILTERS), true);
   }
@@ -202,12 +196,11 @@ test('selection mode availability follows its exact category while Auto accepts 
     ['body', 'bodies'],
     ['face', 'faces'],
     ['edge', 'edges'],
-    ['line', 'lines'],
   ] as const) {
     const filters = { ...none, [category]: true };
     assert.equal(modelCadSelectionModeAvailable('auto', filters), true);
     assert.equal(modelCadSelectionModeAvailable(mode, filters), true);
-    for (const other of ['body', 'face', 'edge', 'line'] as const)
+    for (const other of ['body', 'face', 'edge'] as const)
       assert.equal(modelCadSelectionModeAvailable(other, filters), other === mode);
   }
 });

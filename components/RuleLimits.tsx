@@ -47,7 +47,6 @@ export function RuleValue({
   enabled,
   action,
   onChange,
-  onCommit,
   valid,
 }: {
   id: string;
@@ -57,7 +56,6 @@ export function RuleValue({
   enabled: boolean;
   action?: ReactNode;
   onChange: (value: string) => void;
-  onCommit?: () => void;
   valid: boolean;
 }) {
   return (
@@ -79,7 +77,6 @@ export function RuleValue({
           value={value}
           disabled={!enabled && valid}
           onValueChange={onChange}
-          onBlur={onCommit}
         />
         {action}
       </div>

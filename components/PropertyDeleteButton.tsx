@@ -4,16 +4,20 @@ import { Trash2 } from 'lucide-react';
 export default function PropertyDeleteButton({
   disabled,
   onClick,
+  text = false,
+  label = 'Delete object',
 }: {
   disabled?: boolean;
   onClick: () => void;
+  text?: boolean;
+  label?: string;
 }) {
   return (
     <button
       type="button"
-      className="icon-button property-delete-action"
-      aria-label="Delete object"
-      title="Delete object"
+      className={`icon-button property-delete-action${text ? ' dialog-footer-text' : ''}`}
+      aria-label={label}
+      title={label}
       data-edit-action
       disabled={disabled}
       onKeyDown={(event) => {
@@ -24,7 +28,7 @@ export default function PropertyDeleteButton({
       }}
       onClick={onClick}
     >
-      <Trash2 size={16} aria-hidden />
+      {text ? 'Delete' : <Trash2 size={16} aria-hidden />}
     </button>
   );
 }

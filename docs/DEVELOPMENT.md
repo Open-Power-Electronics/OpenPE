@@ -4,11 +4,11 @@ OpenPE targets Windows x64, macOS arm64 and Linux x64 (glibc 2.41+, Debian 13 or
 
 ## Install the app
 
-Download the Windows x64, macOS arm64 or Linux x64 installer from [OpenPE v0.1.1 Beta](https://github.com/Open-Power-Electronics/OpenPE/releases/tag/v0.1.1). Each includes ngspice, Gmsh, Elmer, libraries and examples.
+Download the Windows x64 NSIS installer, macOS arm64 DMG, or Linux x64 AppImage or Debian package from [GitHub Releases](https://github.com/Open-Power-Electronics/OpenPE/releases). Each includes ngspice, Gmsh, Elmer, libraries and examples. Replace `<version>` in the Linux commands with the installer version.
 
 For complete offline component previews, [add the official KiCad STEP library](LIBRARIES.md#add-the-official-step-library).
 
-Run the Windows NSIS setup wizard, choose the installation folder, then select
+Run the unsigned Windows NSIS setup wizard, choose the installation folder, then select
 **Install**. Fresh installations use the current user account. The finish page
 offers **Launch OpenPE**. On macOS,
 drag the app from its disk image to Applications.
@@ -23,17 +23,17 @@ On Debian 13 amd64, run the following command from the download directory.
 Then launch **OpenPE** from the desktop menu or run `openpe` as your usual user.
 
 ```sh
-sudo apt install ./openpe_0.1.1_amd64.deb
+sudo apt install ./openpe_<version>_amd64.deb
 ```
 
 To use the AppImage on a compatible Linux x64 desktop, run:
 
 ```sh
-chmod +x OpenPE-0.1.1.AppImage
-./OpenPE-0.1.1.AppImage
+chmod +x OpenPE-<version>.AppImage
+./OpenPE-<version>.AppImage
 ```
 
-If FUSE is unavailable, launch with `./OpenPE-0.1.1.AppImage --appimage-extract-and-run`. Both Linux packages require glibc 2.41 or newer. See [Linux prerequisites](#linux-prerequisites) for desktop libraries and virtual-machine graphics.
+If FUSE is unavailable, launch with `./OpenPE-<version>.AppImage --appimage-extract-and-run`. Both Linux packages require glibc 2.41 or newer. See [Linux prerequisites](#linux-prerequisites) for desktop libraries and virtual-machine graphics.
 
 ### Desktop updates
 
@@ -43,6 +43,10 @@ Select it to download and verify the update, review any unsaved work and restart
 into the new version. Cancelling the review lets you restart with the staged
 update later in the same session. An offline or failed check is silent.
 
+After the updated app opens, Home shows a dismissible notice in the bottom-right
+corner with the installed version, bundled highlights when available, and a
+link to its GitHub release notes.
+
 - Windows updates use an installed x64 NSIS build with the default OpenPE data directory.
 - macOS updates use a user-owned arm64 application whose containing folder allows replacement. Copy OpenPE to Applications or another writable folder before opening it.
 - Linux AppImage updates use an owner-controlled x64 image in a writable directory.
@@ -50,8 +54,11 @@ update later in the same session. An offline or failed check is silent.
 
 ## Run from source
 
-Install Node.js 24 and Git. On macOS, install Xcode Command Line Tools with
-`xcode-select --install`.
+Install Node.js 24 and Git, then clone [Open-Power-Electronics/OpenPE](https://github.com/Open-Power-Electronics/OpenPE) and open the checkout. On macOS, install Xcode Command Line Tools with `xcode-select --install`.
+
+Install Rust 1.92 or newer with Cargo and the `wasm32-unknown-unknown` target.
+With rustup and a current default toolchain, run `rustup target add wasm32-unknown-unknown`.
+Desktop installers already contain the compiled module.
 
 On Linux x64, follow the [Linux solver build steps](#maintainer-solver-builds)
 after `npm ci` and before
@@ -65,7 +72,7 @@ npm run dev
 
 If dependency installation skipped scripts, run `npm run postinstall` before starting Electron.
 
-`npm run dev` prepares formats and Home assets, verifies or downloads the
+`npm run dev` prepares PCB geometry, formats and Home assets, verifies or downloads the
 prebuilt solver resources, and starts Electron with renderer hot reload. Use
 `npm run dev -- --verbose` for preparation logs. If a solver release is
 unavailable, prepare [a verified local archive or rebuild](#solver-release-access).
@@ -74,7 +81,7 @@ Run one development server at a time. Save work and restart the app after Electr
 
 ## Linux prerequisites
 
-Use X11 or Wayland and the runtime libraries declared in `package.json` under `build.deb.depends`; keep the Chromium sandbox enabled. 3D previews require WebGL 2.
+Use X11 or Wayland and the runtime libraries declared in `package.json` under `build.deb.depends`. Keep the Chromium sandbox enabled. Assembly, library models and STEP previews require WebGPU. Schematic and Layout retain SVG drawing when WebGPU is unavailable.
 
 For a blocklisted virtual Mesa renderer, use `npm start -- --ignore-gpu-blocklist`; desktop checks use `OPENPE_E2E_MESA=1 npm run test:e2e`. This explicit compatibility option retains the sandbox. Proxy-based environments can use `NODE_USE_ENV_PROXY=1` and writable npm/Electron caches.
 
@@ -93,24 +100,36 @@ Prepare missing CAD/thermal resources with `npm run thermal:prepare`, ngspice wi
 
 | Command                    | Purpose                                                           |
 | -------------------------- | ----------------------------------------------------------------- |
-| `npm run check:docs`       | Check documentation names, links and commands                     |
+| `npm run check:docs`       | Check names, links, npm commands and inline test and script paths  |
 | `npm run typecheck`        | Check architecture boundaries and TypeScript                      |
-| `npm test`                 | Regenerate formats, check architecture and run data/runtime tests |
+| `npm test`                 | Prepare geometry and formats, check architecture and run tests    |
+| `npm run build:geometry`   | Compile or verify the local PCB WebAssembly module                |
 | `npm run build:format`     | Generate schemas, validators and service bundles                  |
 | `npm run examples:prepare` | Prepare portable Home assets and verify original projects         |
 | `npm run build`            | Prepare resources and build the renderer                          |
 | `npm run package`          | Build and check the host installer                                |
 
-Pass test paths after `npm test --` for focused Node checks. See
-[Verification](ARCHITECTURE.md#verification) for the feature index and
-[example regeneration](EXAMPLES.md#regeneration-and-resource-preparation) for
+Use the [verification index](ARCHITECTURE.md#verification) to select Node tests
+and pass their paths after `npm test --`. For example, check the Home catalog,
+native opening and recovery with `npm test -- tests/reference-home.test.ts tests/example-projects.test.ts`.
+The [fixture index](../tests/fixtures/README.md) lists the inputs.
+
+Development, tests and production builds check the SHA-256 hashes of the Rust
+sources, Cargo manifest, lockfile, build script and generated module before
+reusing it. A cache miss runs Cargo offline with the lockfile. Only the
+generated `public/pcb-geometry.wasm` ships alongside the compiler worker.
+After a Rust change during development, run `npm run build:geometry` and
+reload the renderer after saving. Use `npm run build:geometry -- --force`
+after a toolchain change. Run the native unit tests with
+`cargo test --locked --offline --manifest-path rust/pcb-geometry/Cargo.toml`.
+Release builds compile once with Rust 1.92.0 and each host checks the same
+module and source receipt before testing and packaging.
+[Example regeneration](EXAMPLES.md#regeneration-and-resource-preparation) covers
 the native projects and pinned KiCad versions.
 
 Before a standalone typecheck on a fresh checkout, run `npx next typegen` to
 generate the ignored `next-env.d.ts` and route types. `npm run dev` and
 `npm run build` generate these files through Next.js startup/build.
-
-On Windows, the atomic-write, host-path and local-archive tests use directory junctions without requiring file-symlink privileges; POSIX retains file and dangling symlink cases. Malicious tar link entries are encoded directly and rejected before extraction on either platform.
 
 ## Packaging
 
@@ -132,23 +151,37 @@ that seal. This build uses no Apple signing credentials and is not notarized.
 
 ### Release candidates
 
-The manual [Release build workflow](../.github/workflows/release-build.yml) builds
-Windows x64 and macOS arm64 on native runners and Linux x64 in a digest-pinned
-Debian 13 container. The requested version must match `package.json`. It runs
-documentation, type and full test checks before packaging, and uploads the
-matching installers, SHA-256 checksums and the Windows update descriptor as
-workflow artifacts. It does not push code, create tags or publish GitHub Releases.
-Review all platform results before approving publication.
+The [Release build workflow](../.github/workflows/release-build.yml) runs
+manually with read-only repository access. It builds candidates for review.
+Tagging and publication are separate maintainer actions.
 
-Publish the generated `OpenPE-<version>-x64.update.json` beside its exact NSIS
-installer to enable in-app discovery of that Windows release.
+1. Review the [release notes](releases/v0.3.0.md), the Home update highlights
+   and the version in `package.json`, `package-lock.json` and the workflow
+   default. Use the numeric version without the leading `v` for `expected_version`.
+2. Select **Actions → Release build (no publication) → Run workflow** on the
+   reviewed ref. Record the run's commit SHA. The workflow shares one Rust
+   geometry build across Windows x64, macOS arm64 and the pinned Debian 13
+   x64 container. Each host checks the version, documentation, types and
+   full test suite before packaging. Before installing dependencies, the
+   Windows Server 2022 x64 job checks that a held
+   [project lock](FORMAT.md#editing-in-one-application-at-a-time) blocks
+   a separate request for write access. Windows tests use the canonical
+   local NTFS temp directory.
+   The runner workspace and `RUNNER_TEMP` can be on [ReFS](https://github.com/actions/runner-images/issues/15315).
+3. Check the shared geometry job and all three packaging jobs. Download one
+   `OpenPE-<version>-<platform>` artifact per platform. Each includes
+   `SHA256SUMS`. Verify the four installers against their respective checksum
+   files and job summaries. Extract each artifact into its own directory so
+   one checksum file cannot overwrite another.
+4. After approval, tag the exact reviewed commit as `v<version>`. Attach the
+   four installers and include the verified SHA-256 values in the release
+   notes. GitHub supplies the two source archives. Leave workflow-only files,
+   including the shared geometry module, off the public asset list.
 
 The Linux job rebuilds the existing pinned solver archives with the documented
 toolchain, then prepares them locally. File or archive hash differences fail
 the build; the workflow never updates solver locks. A mismatch requires a
 separate maintainer rebuild and reviewed pin update before a candidate can ship.
-
-The [v0.1.1 release notes](releases/v0.1.1.md) record the published installers and their SHA-256 checksums.
 
 ## Workspace artifacts
 
@@ -156,14 +189,18 @@ The [v0.1.1 release notes](releases/v0.1.1.md) record the published installers a
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `.openpe/`                   | Development and test caches, temporary fixtures, local inputs and optional app data overrides                  |
 | `test-results/`              | Check outputs, temporary profiles, audit inputs and [benchmark snapshots](LAYOUT.md#examples-and-verification) |
-| `.next/`, `out/`, `release/` | Renderer builds, packages and maintainer solver archives                                                       |
+| `.next/dev/`, `.next/cache/` | Local development output and rebuildable compiler caches                                                       |
+| `out/`, `release/`           | Exported renderer, packages and maintainer solver archives                                                     |
 | `tmp/`                       | Local experiments                                                                                              |
 
-Classify ignored files by their consumers before cleanup. Resolve each target
-inside the workspace and reject links before recursive operations. Keep native
-designs, prepared offline resources, corresponding sources and notices, current
-builds, recovery and private Git history. See [Storage and build boundaries](ARCHITECTURE.md#storage-and-build-boundaries)
-for application-owned stores and generated files.
+Review ignored paths with `git status --ignored --short` before cleanup. Stop
+the relevant test or development process first. Resolve each target inside
+the workspace and reject links before recursive operations. Inspect temporary
+folders for nested repositories, audit inputs and recovery data. Keep native
+designs, offline resources, corresponding sources, notices and current builds.
+The [saved plugin results](PLUGINS.md#project-data-directories) beside examples
+are independent of test output. See [Storage and build boundaries](ARCHITECTURE.md#storage-and-build-boundaries)
+for the application-owned stores and generated files.
 
 ## Solver release access
 
@@ -180,9 +217,9 @@ npm run thermal:prepare -- --archive path/to/thermal.tar.gz
 
 Maintainer rebuilds write to `release/solvers/`; the locks record archive names, release tags and hashes.
 
-| Host          | Rebuild command               | Pinned toolchain                                                                         |
-| ------------- | ----------------------------- | ---------------------------------------------------------------------------------------- |
-| macOS arm64   | `npm run solvers:build-macos` | Apple clang 17.0.0, SDK 26.2, Homebrew GCC 16.2.0, CMake 4.4.5                           |
+| Host          | Rebuild command               | Pinned toolchain                                                                                                                              |
+| ------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS arm64   | `npm run solvers:build-macos` | Apple clang 17.0.0, SDK 26.2, Homebrew GCC 16.2.0, CMake 4.4.5                                                                                |
 | Debian 13 x64 | `npm run solvers:build-linux` | Debian GCC/GFortran and compiler runtimes 14.2.0-19, glibc 2.41, CMake 4.4.5, Debian patchelf 0.18.0-1.4, Make, Python 3, curl, patch and tar |
 
 The Linux builders reserve private directories at `/tmp/openpe-ngspice-linux`

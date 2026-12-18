@@ -1,5 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { canonicalGrantPath } = require('../server/host-path.cjs');
+const { ProjectLocks, designFile } = require('./project-locks.cjs');
 const normalize = canonicalGrantPath;
 
 // Opaque IDs refer only to paths granted by native dialogs in this process.
@@ -8,6 +9,8 @@ class FileGrants {
   #imports = new Map();
   #localExamples = new Map();
   #projectFiles = new Map();
+  #assemblies = new Map();
+  #locks = new Map();
   create(file = null) {
     if (file) {
       const existing = this.find(file);
@@ -17,6 +20,7 @@ class FileGrants {
       throw new Error('Close a project before opening another (maximum 12).');
     const id = randomUUID();
     this.#files.set(id, file);
+    this.#locks.set(id, new ProjectLocks());
     return id;
   }
   find(file) {
@@ -42,7 +46,15 @@ class FileGrants {
     for (const [id, files] of this.#projectFiles) if (files.has(normalized)) owners.add(id);
     return [...owners];
   }
-  setProjectFiles(id, files) {
+  assembly(id) {
+    this.get(id);
+    return this.#assemblies.get(id);
+  }
+  locks(id) {
+    this.get(id);
+    return this.#locks.get(id);
+  }
+  setProjectFiles(id, files, assembly) {
     this.get(id);
     if (
       !Array.isArray(files) ||
@@ -51,12 +63,14 @@ class FileGrants {
     )
       throw new Error('Invalid KiCad project file access.');
     for (const file of files) {
-      if (/\.kicad_(?:pro|sch|pcb)$/i.test(file) && this.owners(file).some((owner) => owner !== id))
+      if (designFile(file) && this.owners(file).some((owner) => owner !== id))
         throw new Error(
           'A KiCad source file belongs to another open project. Close that project first.',
         );
     }
     this.#projectFiles.set(id, new Set(files.map(normalize)));
+    if (assembly) this.#assemblies.set(id, assembly);
+    else this.#assemblies.delete(id);
   }
   createImport(file) {
     const existing = this.findOpen(file);
@@ -91,21 +105,22 @@ class FileGrants {
       throw new Error('This file is open in another project. Choose a different filename.');
     this.#files.set(id, file);
     this.#projectFiles.delete(id);
+    this.#assemblies.delete(id);
   }
-  release(id) {
+  release(id, revoking = false) {
     if (typeof id !== 'string') throw new Error('Invalid file access grant.');
     // Cleanup may be retried or arrive after navigation revoked the grant.
     // Unlike get/assign, releasing an absent ID cannot grant filesystem access.
+    this.#locks.get(id)?.close(revoking);
+    this.#locks.delete(id);
     this.#files.delete(id);
     this.#imports.delete(id);
     this.#localExamples.delete(id);
     this.#projectFiles.delete(id);
+    this.#assemblies.delete(id);
   }
   clear() {
-    this.#files.clear();
-    this.#imports.clear();
-    this.#localExamples.clear();
-    this.#projectFiles.clear();
+    for (const id of this.#files.keys()) this.release(id, true);
   }
 }
 module.exports = { FileGrants };

@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { modelCadKernelMesh, modelCadMesh } from '../components/model-cad-mesh';
+import {
+  createModelCadAcrylicRims,
+  modelCadKernelMesh,
+  modelCadMesh,
+} from '../components/model-cad-mesh';
+import { modelDraws, writeModelPaint } from '../components/model-gpu-scene';
+import { modelPaintWords } from '../components/model-gpu-shader';
 import { uid } from '../lib/circuit';
 import { validateModelCadObject, type ModelCadObject, type ModelCadVector } from '../lib/model-cad';
 import { disposeModelGroup } from '../lib/model-mesh';
@@ -18,6 +24,135 @@ const body = (kind: ModelCadObject['kind'] = 'box'): ModelCadObject =>
     material: 'aluminium',
     opacity: 1,
   });
+
+test('translucent PMMA uses the same acrylic optics on primitives and prepared solids', () => {
+  const acrylic = validateModelCadObject({ ...body(), material: 'pmma', opacity: 0.3 });
+  const face = {
+    attributes: { position: { array: [0, 0, 0, 1, 0, 0, 0, 1, 0] } },
+    index: { array: [0, 1, 2] },
+  };
+  const group = new THREE.Group();
+  group.add(modelCadMesh(acrylic), modelCadKernelMesh(acrylic, [face]));
+  let count = 0;
+  try {
+    group.traverse((mesh) => {
+      if (!(mesh instanceof THREE.Mesh)) return;
+      count++;
+      assert.ok(mesh.material instanceof THREE.MeshPhysicalMaterial);
+      assert.equal(mesh.material.ior, 1.49);
+      assert.equal(mesh.material.transmission, 0.92);
+      assert.equal(mesh.material.opacity, 0.3);
+      assert.equal(mesh.material.depthWrite, false);
+      assert.equal(mesh.material.transparent, true);
+    });
+    assert.equal(count, 2);
+    const scene = new THREE.Scene();
+    scene.add(group);
+    const camera = new THREE.OrthographicCamera(-30, 30, 30, -30, 0.01, 200);
+    camera.position.set(100, -88, 100);
+    camera.updateMatrixWorld();
+    scene.updateMatrixWorld();
+    const draws = modelDraws(scene, camera, 'edit');
+    assert.equal(draws.length, 2);
+    for (const draw of draws) {
+      const packet = new Float32Array(modelPaintWords);
+      writeModelPaint(packet, 0, draw, new THREE.Matrix3());
+      assert.equal(packet[31], Math.fround(0.3));
+      assert.equal(packet[40], Math.fround(((1.49 - 1) / (1.49 + 1)) ** 2));
+      assert.equal(packet[41], Math.fround(0.92));
+    }
+    for (const sample of [
+      { ...acrylic, opacity: 1 },
+      { ...acrylic, material: 'plastic' as const },
+    ]) {
+      const mesh = modelCadMesh(sample);
+      group.add(mesh);
+      assert.equal(mesh.material instanceof THREE.MeshPhysicalMaterial, false);
+    }
+  } finally {
+    disposeModelGroup(group);
+  }
+});
+
+test('editor acrylic edges follow solid and preview poses without entering picks or export', () => {
+  const acrylic = validateModelCadObject({ ...body(), material: 'pmma', opacity: 0.3 });
+  const box = modelCadMesh(acrylic);
+  const face = modelCadKernelMesh(
+    acrylic,
+    [
+      {
+        attributes: { position: { array: [0, 0, 0, 1, 0, 0, 0, 1, 0] } },
+        index: { array: [0, 1, 2] },
+      },
+    ],
+    true,
+  );
+  const solids = new THREE.Group().add(
+    box,
+    modelCadMesh({ ...acrylic, opacity: 1 }),
+    modelCadMesh({ ...body(), opacity: 0.3 }),
+  );
+  const previews = new THREE.Group().add(face);
+  const rims = createModelCadAcrylicRims(solids, previews);
+  const scene = new THREE.Scene().add(solids, previews, rims.group);
+  try {
+    rims.sync();
+    assert.equal(rims.group.visible, false);
+    assert.equal(rims.group.children.length, 2);
+    const [rim, preview] = rims.group.children;
+    assert.ok(rim instanceof THREE.LineSegments && preview instanceof THREE.LineSegments);
+    assert.equal(rim.geometry.attributes.position.count, 24, 'no diagonals across flat faces');
+    assert.equal(preview.geometry.attributes.position.count, 6);
+    assert.equal(rim.material.depthTest, true);
+    assert.equal(rim.material.depthWrite, false);
+    assert.equal(rim.userData.modelCadId, undefined);
+    let disposed = 0;
+    rim.geometry.addEventListener('dispose', () => disposed++);
+    rim.material.addEventListener('dispose', () => disposed++);
+    rims.draw(false, [], () => {
+      scene.updateMatrixWorld();
+      assert.equal(rims.group.visible, true);
+      assert.equal(rim.material.opacity, 0.6);
+      assert.equal(localRay(acrylic, 10, 8).intersectObject(rims.group).length, 0);
+    });
+    assert.equal(rims.group.visible, false);
+    solids.position.x = 12;
+    box.rotation.x = 0.5;
+    previews.visible = false;
+    rims.sync();
+    assert.equal(rims.group.children[0], rim);
+    assert.equal(preview.visible, false);
+    assert.throws(
+      () =>
+        rims.draw(true, [acrylic.id], () => {
+          scene.updateMatrixWorld();
+          assert.deepEqual(rim.matrixWorld, box.matrixWorld);
+          assert.equal(rim.material.color.getHex(), 0xffffff);
+          assert.ok(rim.material.opacity > 0.8);
+          assert.equal(box.material.opacity, 0.3);
+          throw new Error('viewport test');
+        }),
+      /viewport test/,
+    );
+    assert.equal(rims.group.visible, false);
+    box.visible = false;
+    previews.visible = true;
+    rims.sync();
+    assert.equal(rim.visible, false);
+    assert.equal(preview.visible, true);
+    solids.remove(box);
+    rims.sync();
+    assert.equal(disposed, 2);
+    rims.dispose();
+    assert.equal(disposed, 2);
+    assert.equal(rims.group.children.length, 0);
+    assert.equal(rims.group.parent, null);
+  } finally {
+    rims.dispose();
+    disposeModelGroup(box);
+    disposeModelGroup(scene);
+  }
+});
 
 test('custom colors reach primitive, kernel and translucent preview materials and survive selection', () => {
   const colored = validateModelCadObject({ ...body(), color: '#d94838', opacity: 0.8 });

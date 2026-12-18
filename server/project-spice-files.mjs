@@ -184,12 +184,15 @@ export function createProjectSpiceStore(resolveFile) {
   const stem = path.basename(projectFile, path.extname(projectFile));
   const manifestName = analysisFilename(stem, 'manifest.json');
   let nativeParent;
-  async function root(create) {
+  function assertDestination() {
     const current = resolveFile();
     if (!current || normalize(path.resolve(current)) !== normalize(projectFile))
       throw new Error(
         'The simulation project destination changed. Run again for this destination.',
       );
+  }
+  async function root(create) {
+    assertDestination();
     const logical = path.resolve(path.dirname(projectFile));
     const parent = await realpath(logical);
     if (nativeParent && normalize(parent) !== normalize(nativeParent))
@@ -226,6 +229,26 @@ export function createProjectSpiceStore(resolveFile) {
   async function latest(parent) {
     return (await flatManifest(parent))?.value.key ?? null;
   }
+  async function checkRecordFiles(parent, identities, signal) {
+    for (const [name, before] of identities) {
+      signal.throwIfAborted();
+      if (!sameFile(before, await regular(path.join(parent, name))))
+        throw new Error('A saved SPICE artifact changed while validating its record.');
+    }
+    if ((await root(false)) !== parent)
+      throw new Error('The saved SPICE result directory changed. Select the result again.');
+    assertDestination();
+    signal.throwIfAborted();
+  }
+  function checkSolverIdentity(manifest, identity) {
+    if (
+      identity &&
+      (manifest.identityVersion !== identity.identityVersion ||
+        manifest.solverSha256 !== identity.solverSha256 ||
+        manifest.solverVersion !== identity.solverVersion)
+    )
+      throw new Error('The saved simulation solver identity does not match its verified inputs.');
+  }
   async function record(key, signal, deck) {
     signal.throwIfAborted();
     const parent = await root(false);
@@ -254,16 +277,13 @@ export function createProjectSpiceStore(resolveFile) {
         throw new Error('The saved simulation solver version does not match its manifest.');
       if ((result.traces.length + 1) * result.time.length > 1100000)
         throw new Error('The saved simulation exceeds the display budget.');
-      for (const [name, before] of identities)
-        if (!sameFile(before, await regular(path.join(parent, name))))
-          throw new Error('A saved SPICE artifact changed while validating its record.');
-      await root(false);
-      signal.throwIfAborted();
+      await checkRecordFiles(parent, identities, signal);
       return {
         result,
         config,
         manifest,
         identities,
+        parent,
       };
     } catch (error) {
       signal.throwIfAborted();
@@ -273,21 +293,46 @@ export function createProjectSpiceStore(resolveFile) {
     }
   }
   return {
+    assertDestination,
     async read(key, deck, signal, identity) {
       validateKey(key);
       return locked(signal, async () => {
         const saved = await record(key, signal, deck);
         if (!saved) return null;
-        if (
-          identity &&
-          (saved.manifest.identityVersion !== identity.identityVersion ||
-            saved.manifest.solverSha256 !== identity.solverSha256 ||
-            saved.manifest.solverVersion !== identity.solverVersion)
-        )
-          throw new Error(
-            'The saved simulation solver identity does not match its verified inputs.',
-          );
+        checkSolverIdentity(saved.manifest, identity);
         return saved.result;
+      });
+    },
+    /** Consume native rows inside the same validated, destination-bound record read. */
+    readWithWaveform(key, deck, signal, identity, consume) {
+      validateKey(key);
+      return locked(signal, async () => {
+        const saved = await record(key, signal, deck);
+        if (!saved) return null;
+        if (!identity) throw new Error('A verified simulation identity is required.');
+        checkSolverIdentity(saved.manifest, identity);
+        const name = analysisFilename(stem, 'waveforms.raw');
+        const expectedRaw = saved.identities.get(name);
+        if (!expectedRaw) throw new Error('The completed run has no native waveforms.');
+        const resultId = digest(
+          JSON.stringify([
+            normalize(projectFile),
+            saved.manifest.key,
+            saved.manifest.resultSha256,
+            expectedRaw.dev,
+            expectedRaw.ino,
+            expectedRaw.size,
+            expectedRaw.mtimeMs,
+            expectedRaw.ctimeMs,
+          ]),
+        );
+        const waveform = await consume({
+          file: path.join(saved.parent, name),
+          expectedRaw,
+          resultId,
+        });
+        await checkRecordFiles(saved.parent, saved.identities, signal);
+        return { result: saved.result, waveform };
       });
     },
     readSettings(signal) {

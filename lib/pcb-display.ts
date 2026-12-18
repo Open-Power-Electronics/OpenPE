@@ -23,8 +23,6 @@ const pcbDisplayOptions = [
   'airwires',
 ] as const;
 export type PCBDisplay = Record<BoardLayer | (typeof pcbDisplayOptions)[number], boolean>;
-export const pcbInactiveLayerModes = ['Normal', 'Dim', 'Hide'] as const;
-export type PCBInactiveLayerMode = (typeof pcbInactiveLayerModes)[number];
 export const copperFillOpacity = 0.8;
 export const boardOutlineMinWidth = 0.05;
 export function defaultPCBDisplay(): PCBDisplay {
@@ -95,8 +93,8 @@ export function pcbActiveLayerPaintOrder(order: BoardLayer[], active: BoardLayer
 
 export function pcbPadBodyLayers(
   board: Pick<PCB, 'layers'>,
-  footprint: Footprint,
-  pad: Pad,
+  footprint: Pick<Footprint, 'side'>,
+  pad: Pick<Pad, 'type' | 'number' | 'layers' | 'removeUnusedLayers' | 'keepEndLayers' | 'zoneLayerConnections'>,
 ): readonly BoardLayer[] {
   if (pad.type === 'np_thru_hole') return ['Edge.Cuts'];
   const aperture = padApertureLayers(pad);
@@ -110,7 +108,9 @@ export function pcbPadBodyLayers(
   );
 }
 
-export function pcbPadSilkscreenDisplayLayers(pad: Pad) {
+export function pcbPadSilkscreenDisplayLayers(
+  pad: Pick<Pad, 'layers' | 'removeUnusedLayers' | 'keepEndLayers' | 'zoneLayerConnections'>,
+) {
   const artwork = padSilkscreenLayers(pad);
   if (!pad.removeUnusedLayers || pad.keepEndLayers) return artwork;
   return artwork.filter((layer) =>
@@ -395,11 +395,13 @@ export const pcbLayerColor = (layer: string, pour = false): string => {
               ? 'var(--pcb-silk-front)'
               : layer === 'B.SilkS'
                 ? 'var(--pcb-silk-back)'
-                : layer.endsWith('CrtYd')
-                  ? 'var(--pcb-courtyard)'
-                  : layer.endsWith('Mask')
-                    ? 'var(--pcb-mask)'
-                    : layer.endsWith('Paste')
-                      ? 'var(--pcb-paste)'
-                      : 'var(--pcb-fab)';
+                : layer === 'F.CrtYd'
+                  ? 'var(--pcb-courtyard-front)'
+                  : layer === 'B.CrtYd'
+                    ? 'var(--pcb-courtyard-back)'
+                    : layer.endsWith('Mask')
+                      ? 'var(--pcb-mask)'
+                      : layer.endsWith('Paste')
+                        ? 'var(--pcb-paste)'
+                        : 'var(--pcb-fab)';
 };

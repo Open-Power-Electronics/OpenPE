@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ProjectCore } from '../core/project-core';
 import { createPart } from '../lib/circuit';
 import { createBlankProject } from '../lib/create-blank-project';
-import { projectFromNativeFiles, projectNativeFiles } from '../lib/kicad-project';
+import { projectComponentTags, projectFromNativeFiles, projectNativeFiles } from '../lib/kicad-project';
 import { attachOnlineFootprint, projectFootprintSource } from '../lib/library-project-assets';
 import { PCBProjectSync } from '../lib/pcb-project-sync';
 import type { FootprintSource } from '../lib/pcb-sync';
@@ -117,9 +117,10 @@ test('symbol, package and native sidecars share one Core transaction, undo and r
   assert.ok(core.getNativeFiles().files.some((file) => file.name === filename));
   const recovered = parseProject(accepted.source);
   assert.deepEqual(recovered.pcb, accepted.project!.pcb);
-  const nativeByName = (project: Project) =>
-    [...project.nativeFiles!.files].sort((a, b) => a.name.localeCompare(b.name));
-  assert.deepEqual(nativeByName(recovered), nativeByName(accepted.project!));
+  assert.deepEqual(recovered.nativeFiles, core.getNativeFiles());
+  assert.deepEqual(projectComponentTags(recovered.nativeFiles)[0].componentIds, [
+    accepted.project!.schematic.parts[0].id,
+  ]);
   core.undo();
   assert.equal(core.getSnapshot().source, before.source);
   assert.ok(!core.getNativeFiles().files.some((file) => file.name === filename));
@@ -254,7 +255,7 @@ test('supporting asset additions retain native file-set limits and reject unsupp
       source: '(footprint "Unused")',
     })),
   );
-  assert.throws(() => attachOnlineFootprint(project, detail()), /1–128 text files/);
+  assert.throws(() => attachOnlineFootprint(project, detail()), /1–128 native files/);
   const valid = attachOnlineFootprint(fixture(), detail());
   const unsupported = {
     ...valid,

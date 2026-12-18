@@ -11,12 +11,13 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import Workbench from './Workbench';
+import { operationMessage } from './OperationNotice';
+import type { BrowserAssembly } from './browser-assembly';
 import type { Agent } from './Chat';
 import { createWorkspacePresentation, WorkspacePresentationContext } from './WorkspacePresentation';
 import type { ProjectAction, ProjectFileAction, ProjectNavigationItem } from './ProjectNavigation';
 import { useAppearance } from './AppearanceSettings';
 import DesktopTitlebar from './DesktopTitlebar';
-import AppHeader from './AppHeader';
 import { watchDesktopUpdates } from './DesktopUpdateButton';
 import WorkspaceLoading, { type LoadingStatus } from './WorkspaceLoading';
 import RawKiCadChat from './RawKiCadChat';
@@ -34,6 +35,7 @@ import {
 } from '@/lib/workspace-close';
 import {
   defaultAgentPreferences,
+  encodeWorkspaceRecovery,
   maxOpenProjects,
   restoreWorkspace,
   type AgentPreferences,
@@ -51,7 +53,7 @@ export type DocumentController = {
   sessionAction: (id: string, action: SessionAction) => void;
   snapshot: () => CloseSnapshot;
   fileAction: (action: Exclude<ProjectFileAction, 'reveal'>) => Promise<boolean>;
-  notify: (message: string) => void;
+  reportError: (message: string) => void;
   suspendForWorkspace: (reason: string) => () => void;
   requestClose: (
     done: (choice: CloseChoice, snapshot: CloseSnapshot) => Promise<void>,
@@ -60,12 +62,12 @@ export type DocumentController = {
 };
 type OpenDocument = {
   state: DocumentState;
+  browserAssembly?: BrowserAssembly;
   initiallyDirty: boolean;
   fileId?: string;
   openKey?: string;
   title: string;
   unsaved: boolean;
-  recovered: boolean;
   notice?: string;
 };
 
@@ -77,14 +79,21 @@ const updateRestartReason = 'OpenPE is restarting to apply an update.';
 // retain the current project-list getter without rendering an unchanged editor.
 const ProjectWorkbench = memo(Workbench);
 
+function WorkspaceStartup(status: LoadingStatus) {
+  return (
+    <>
+      <DesktopTitlebar />
+      <WorkspaceLoading {...status} />
+    </>
+  );
+}
+
 function ProjectSurface({
   active,
-  opening,
   title,
   children,
 }: {
   active: boolean;
-  opening: boolean;
   title?: string;
   children: ReactNode;
 }) {
@@ -105,14 +114,11 @@ function ProjectSurface({
   return (
     <>
       <div ref={host} hidden={!active} />
-      {active && opening && !container && (
-        <>
-          <DesktopTitlebar loading />
-          <main className="app-shell">
-            <AppHeader title={title} inert />
-            <WorkspaceLoading label="Preparing the schematic editor" detail={title} />
-          </main>
-        </>
+      {active && !container && (
+        <WorkspaceStartup
+          label={title ? 'Preparing the schematic editor' : 'Loading workspace'}
+          detail={title}
+        />
       )}
       {container && createPortal(children, container)}
     </>
@@ -179,7 +185,6 @@ export default function DesktopWorkspace() {
   const [loaded, setLoaded] = useState(false);
   const [startupLoading, setStartupLoading] = useState<LoadingStatus>({
     label: 'Loading workspace',
-    detail: 'Starting the workbench',
   });
   useEffect(() => {
     if (loaded && agents.some((agent) => agent.id === preferences.provider && agent.available))
@@ -283,7 +288,7 @@ export default function DesktopWorkspace() {
     };
     writes.current = writes.current
       .catch(() => {})
-      .then(() => writeWorkspaceRecovery(items.length ? JSON.stringify(state) : null));
+      .then(() => writeWorkspaceRecovery(items.length ? encodeWorkspaceRecovery(state) : null));
     return writes.current;
   }, []);
   useEffect(() => {
@@ -294,10 +299,7 @@ export default function DesktopWorkspace() {
       try {
         const desktop = window.openpe;
         if (desktop)
-          setStartupLoading({
-            label: 'Loading workspace',
-            detail: 'Checking for saved project drafts',
-          });
+          setStartupLoading({ label: 'Checking for saved project drafts' });
         const raw = desktop ? await (await api('state')).json() : null;
         if (!alive) return;
         if (raw) {
@@ -313,7 +315,7 @@ export default function DesktopWorkspace() {
               const managed = exampleKey && state.localExample !== false;
               const detached = managed && unsaved;
               setStartupLoading({
-                label: `${managed && !detached ? 'Reopening bundled project' : 'Restoring saved project'} ${index + 1} of ${restored.documents.length}`,
+                label: `${managed && !detached ? 'Reopening project' : 'Restoring saved project'} ${index + 1} of ${restored.documents.length}`,
                 detail: state.filename,
               });
               const local =
@@ -346,7 +348,6 @@ export default function DesktopWorkspace() {
                 fileId: local?.fileId ?? (await window.openpe?.newFile()),
                 title: restoredProject.name ?? restoredProject.schematic.title,
                 unsaved: local ? false : unsaved,
-                recovered: !local,
                 notice:
                   local?.warning ??
                   (detached
@@ -424,6 +425,7 @@ export default function DesktopWorkspace() {
                   source: update.source,
                   sourceDraft: update.sourceDraft,
                   dirty: update.dirty,
+                  saveBaseline: update.saveBaseline,
                   filename: update.filename,
                   sessions: update.sessions,
                   activeSessionId: update.activeSessionId,
@@ -463,6 +465,7 @@ export default function DesktopWorkspace() {
       notice?: string,
       openKey?: string,
       reportOpening?: (status: LoadingStatus) => void,
+      browserAssembly?: BrowserAssembly,
     ) => {
       const rejectRestarting = async (grant?: string) => {
         if (grant && !documentsRef.current.some((item) => item.fileId === grant))
@@ -501,7 +504,7 @@ export default function DesktopWorkspace() {
             : undefined;
         if (local?.id) id = local.id;
         if (local?.source) {
-          reportOpening?.({ label: 'Validating the bundled KiCad project' });
+          reportOpening?.({ label: 'Validating project' });
           project = importDocument(local.source);
         } else await resolveProject();
         grant = fileId ?? local?.fileId ?? (await window.openpe?.newFile());
@@ -545,11 +548,11 @@ export default function DesktopWorkspace() {
         {
           state,
           initiallyDirty: state.dirty,
+          browserAssembly,
           fileId: grant,
           openKey,
           title: project!.name ?? project!.schematic.title,
           unsaved,
-          recovered: false,
           notice: local?.warning ?? notice,
         },
       ]);
@@ -623,11 +626,11 @@ export default function DesktopWorkspace() {
       }
       if (action === 'reveal') {
         if (revealing.current.has(id)) return;
-        const notify = (message: string) =>
-          controllers.current.get(activeRef.current ?? 'home')?.notify(message);
+        const reportError = (message: string) =>
+          controllers.current.get(activeRef.current ?? 'home')?.reportError(message);
         const fileId = documentsRef.current.find((item) => item.state.id === id)?.fileId;
         if (!fileId || !window.openpe) {
-          notify('Save this project in the desktop app before showing it in File Explorer.');
+          reportError('Save this project in the desktop app before showing it in File Explorer.');
           return;
         }
         const reveal = window.openpe.revealFile;
@@ -646,14 +649,14 @@ export default function DesktopWorkspace() {
           )
             return;
           if ((await reveal(fileId))?.status === 'needs-save')
-            notify('The project has no saved location. Save it and try again.');
+            reportError('The project has no saved location. Save it and try again.');
         })()
           .catch((error: unknown) => {
             const message =
               error instanceof Error
                 ? error.message
                 : 'Could not show the project in File Explorer.';
-            notify(message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''));
+            reportError(operationMessage(message));
           })
           .finally(() => revealing.current.delete(id));
         return;
@@ -726,6 +729,7 @@ export default function DesktopWorkspace() {
             ...(controllers.current.get(state.id)?.snapshot() ?? {
               native: state,
               ordinaryDraftRevision: null,
+              drawingDraftRevision: null,
             }),
           }));
         const cancel = () => {
@@ -764,12 +768,9 @@ export default function DesktopWorkspace() {
               async () => window.openpe?.resolveClose(true),
               update
                 ? (error) => {
-                    const message = error.message.replace(
-                      /^Error invoking remote method '[^']+': (?:Error: )?/,
-                      '',
-                    );
+                    const message = operationMessage(error.message);
                     const controller = controllers.current.get(activeRef.current ?? 'home');
-                    if (controller) controller.notify(message);
+                    if (controller) controller.reportError(message);
                     else setError(message);
                     cancel();
                   }
@@ -811,36 +812,22 @@ export default function DesktopWorkspace() {
     [persist, selectDocument, leaveRawMode],
   );
 
-  if (!loaded)
-    return (
-      <>
-        <DesktopTitlebar loading />
-        <main className="app-shell">
-          <AppHeader inert />
-          <WorkspaceLoading {...startupLoading} />
-        </main>
-      </>
-    );
+  if (!loaded) return <WorkspaceStartup {...startupLoading} />;
   return (
     <WorkspacePresentationContext.Provider value={presentation}>
       {[null, ...documents].map((item) => {
         const id = item?.state.id ?? 'home';
         const active = !rawMode && (item ? activeId === id : activeId === null);
         return (
-          <ProjectSurface
-            key={id}
-            active={active}
-            opening={!!item && !item.recovered}
-            title={item?.title || item?.state.filename}
-          >
+          <ProjectSurface key={id} active={active} title={item?.title || item?.state.filename}>
             <ProjectWorkbench
               documentId={id}
               active={active}
               getInitialState={getInitialState}
               getInitialProject={getInitialProject}
+              initialBrowserAssembly={item?.browserAssembly}
               fileId={item?.fileId}
               initiallyDirty={item?.initiallyDirty ?? false}
-              recovered={item?.recovered ?? false}
               initialNotice={item?.notice}
               getProjects={getProjects}
               onSelectProject={selectDocument}

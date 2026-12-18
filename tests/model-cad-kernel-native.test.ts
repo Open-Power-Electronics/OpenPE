@@ -16,7 +16,12 @@ import {
 } from '../lib/model-cad';
 import { parseProject } from '../lib/project';
 import { createEnclosureStep } from '../server/enclosure-step.mjs';
-import { createModelCadPreviewService, modelCadStepGeometry } from '../server/model-cad-kernel.mjs';
+import {
+  componentStepGeometry,
+  createModelCadPreviewService,
+  modelCadStepGeometry,
+  runModelCadStep,
+} from '../server/model-cad-kernel.mjs';
 
 type Mesh = { attributes: { position: { array: number[] } }; index: { array: number[] } };
 const body = (name: string): ModelCadObject => ({
@@ -80,6 +85,53 @@ const measure = (meshes: Mesh[], pose?: ModelCadObject) => {
   }
   return { min, max, volume, triangles, solids: meshes.length };
 };
+
+test(
+  'native component STEP retains a rotated package, sub-mm lead and tilted through-bore',
+  { skip: process.env.OPENPE_TEST_MODEL_CAD !== '1', timeout: 120_000 },
+  async () => {
+    const source = componentStepGeometry([
+      { kind: 'box', position: { x: 1, y: 2, z: 1 }, size: { x: 2, y: 4, z: 2 }, rotation: 90 },
+      {
+        kind: 'cylinder',
+        position: { x: 0, y: 2, z: -0.5 },
+        size: { x: 0.2, y: 0.2, z: 1 },
+        rotation: 0,
+      },
+      {
+        kind: 'cylinder',
+        position: { x: 6, y: 2, z: 0 },
+        size: { x: 0.4, y: 0.4, z: 2 },
+        bore: 0.2,
+        rotation: 25,
+        rotationX: 45,
+        rotationY: 90,
+      },
+    ]);
+    const bytes = await runModelCadStep(source);
+    assert.equal(bytes.toString('ascii').match(/CYLINDRICAL_SURFACE\(/g)?.length, 3);
+    const occt = await createRequire(import.meta.url)('occt-import-js')();
+    const imported = occt.ReadStepFile(bytes, {
+      linearUnit: 'millimeter',
+      linearDeflectionType: 'absolute_value',
+      linearDeflection: 0.001,
+      angularDeflection: 0.1,
+    });
+    assert.equal(imported.success, true);
+    const { min, max, solids, volume } = measure(imported.meshes);
+    assert.equal(solids, 3);
+    for (const [actual, expected] of [
+      [min.x, -1],
+      [max.x, 7],
+      [min.y, 1],
+      [max.y, 3],
+      [min.z, -1],
+      [max.z, 2],
+    ])
+      assert.ok(Math.abs(actual - expected) < 1e-5);
+    assert.ok(Math.abs(volume - (16 + Math.PI * 0.07)) < 0.001);
+  },
+);
 
 test(
   'native selected edges retain unrelated corners and agree between preview and STEP',

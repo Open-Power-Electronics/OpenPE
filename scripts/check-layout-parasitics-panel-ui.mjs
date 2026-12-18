@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { assertFooterActions, assertIconAction } from './footer-test-helpers.mjs';
 
 const bundle = await build({
   stdin: {
@@ -19,7 +20,7 @@ execute:(id,args,options)=>new Promise((resolve,reject)=>window.imports.push({id
 function Fixture(){const [state,setState]=useState({board,schematic:{id:'schematic',parts:[],wires:[]},revision:1,
   mode:'net',terminalIds:[],selectedNetId:undefined,visible:true});const composing=useRef(false);
 window.updatePanel=patch=>setState(current=>({...current,...patch}));
-return state.visible&&<LayoutParasiticsPanel {...state} host={host} composing={composing}
+return state.visible&&<LayoutParasiticsPanel {...state} pages={[{ circuit: state.schematic, name: 'Root' }]} parentSchematicId={state.schematic.id} host={host} composing={composing}
   onSelectNet={({netId})=>window.updatePanel({selectedNetId:netId})}
   onModeChange={mode=>window.updatePanel({mode})}
   onClearSelection={()=>window.updatePanel(state.mode==='net'?{selectedNetId:undefined}:{terminalIds:[]})}
@@ -61,7 +62,7 @@ try {
   const netField = panel.getByRole('combobox', { name: 'PCB net' });
   const copy = panel.getByRole('button', { name: 'Copy SPICE subcircuits' });
   const clearSelection = panel.getByRole('button', { name: 'Clear selection' });
-  const importButton = panel.getByRole('button', { name: 'Import into Schematic' });
+  const importButton = panel.getByRole('button', { name: 'Import as Child Sheet' });
   const expectEvenFooterGaps = async () => {
     const [clear, clipboard, schematic] = await Promise.all(
       [clearSelection, copy, importButton].map((button) => button.boundingBox()),
@@ -82,7 +83,7 @@ try {
   const measurements = terminalPanel.getByRole('region', { name: 'Results' });
   const connections = panel.getByRole('region', { name: 'Connections', exact: true });
   const retry = panel.getByRole('button', { name: 'Retry analysis' });
-  const calculating = panel.getByRole('img', { name: 'Calculating…' });
+  const calculating = panel.getByRole('status', { name: 'Calculating…' });
   const expectResultSections = async (pane) => {
     const sections = ['Selection', 'Parameters', 'Results'];
     const headings = await pane.getByRole('heading').allTextContents();
@@ -96,8 +97,8 @@ try {
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
     );
   const expectNarrowDock = async (selectors) => {
-    // The isolated host has 12 px of padding on each side. The application
-    // uses 224 px as the shared minimum width for the Layout dock.
+    // The isolated host has 12 px of padding on each side. Exercise the panel
+    // at 224 px to cover docks constrained by available drawing space.
     await page.setViewportSize({ width: 248, height: 720 });
     await clearFrames();
     const bounds = await panel.evaluate(
@@ -294,7 +295,7 @@ try {
     '.layout-parasitics-settings',
     '.layout-parasitics-connections',
     '.layout-parasitics-branch-values',
-    '.layout-parasitics-actions',
+    '.editor-analysis-footer',
   ]);
   await page.mouse.move(1, 1);
   await copper.focus();
@@ -308,6 +309,11 @@ try {
   assert.equal(await isFocused(), false);
   assert.equal(await stroke.getAttribute('data-active'), 'false');
   await panel.getByText('F.Cu mesh pitch', { exact: true }).waitFor();
+  await assertFooterActions(panel.locator('footer'), [
+    'Clear selection',
+    'Copy SPICE subcircuits',
+    { label: 'Import as Child Sheet', iconOnly: true },
+  ]);
   await expectEvenFooterGaps();
   await copy.click();
   await page.waitForFunction(() => window.copies.length === 1);
@@ -347,15 +353,20 @@ try {
     const { id, args, options } = window.imports[0];
     return { id, args, revision: options.expectedRevision };
   });
-  assert.deepEqual(importRequest, { id: 'parasitics.importSchematic', args: input, revision: '2' });
+  assert.deepEqual(importRequest, {
+    id: 'parasitics.importSchematic',
+    args: { ...input, parentSchematicId: 'schematic' },
+    revision: '2',
+  });
   assert.equal(await importButton.isDisabled(), true);
+  await assertIconAction(importButton, 'Import as Child Sheet', { title: 'Importing…' });
   await importButton.dispatchEvent('click');
   assert.equal(await page.evaluate(() => window.imports.length), 1);
   await page.evaluate(() => window.imports[0].reject(new Error('Fixture import rejected.')));
   await panel.getByRole('alert').filter({ hasText: 'Fixture import rejected.' }).waitFor();
   await importButton.click();
   const importResponse = (revision) => ({
-    schematicId: 'schematic',
+    schematicId: 'imported-child',
     revision,
     bounds: { x: 20, y: 30, width: 90, height: 20 },
   });
@@ -392,10 +403,16 @@ try {
   await panel.getByRole('alert').filter({ hasText: 'Fixture extraction limit.' }).waitFor();
   assert.equal(await copy.isDisabled(), true);
 
+  await assertIconAction(retry, 'Retry analysis');
   await retry.click();
   await expectRequest(5, updated, '2');
   await calculating.waitFor();
   await netTab.press('End');
+  const tagsTab = tabList.getByRole('tab', { name: 'Tags', exact: true });
+  await panel.getByRole('tabpanel', { name: 'Tags' }).waitFor();
+  assert.equal(await tagsTab.getAttribute('aria-selected'), 'true');
+  assert.equal(await requests(), 6);
+  await tagsTab.press('ArrowLeft');
   await terminalPanel.waitFor();
   await terminalPanel
     .getByText('Select two pads or vias on the same net.', { exact: true })
@@ -493,7 +510,7 @@ try {
     '.layout-parasitics-settings',
     '[aria-label="Results"]',
     '.layout-parasitics-branch-values',
-    '.layout-parasitics-actions',
+    '.editor-analysis-footer',
   ]);
 
   await frequencyUnit.click();
@@ -534,7 +551,7 @@ try {
   });
   assert.deepEqual(terminalImport, {
     id: 'parasitics.importSchematic',
-    args: { ...terminalInput, frequencyHz: 250_000 },
+    args: { ...terminalInput, parentSchematicId: 'schematic', frequencyHz: 250_000 },
     revision: '2',
   });
   assert.equal(await importButton.isDisabled(), true);
@@ -555,7 +572,11 @@ try {
     const { id, args, options } = window.imports[3];
     return { id, args, revision: options.expectedRevision };
   });
-  assert.deepEqual(acImport, { id: 'parasitics.importSchematic', args: acInput, revision: '2' });
+  assert.deepEqual(acImport, {
+    id: 'parasitics.importSchematic',
+    args: { ...acInput, parentSchematicId: 'schematic' },
+    revision: '2',
+  });
   await resolveImport(3, 2);
 
   await frequency.fill('1000001');
@@ -630,7 +651,7 @@ try {
   await reply(15, measured);
   assert.deepEqual(errors, []);
   console.log(
-    'Layout Parasitics panel passed: Net and Terminal tabs, DC and SI frequency settings, frequency-aware extraction, measurement and import requests, pad and junction connections, SPICE copy, invalid/stale results, IME and cancellation.',
+    'Layout Parasitics panel passed: Net, Terminal and Tags navigation, DC and SI frequency settings, frequency-aware extraction, measurement and import requests, pad and junction connections, SPICE copy, invalid/stale results, IME and cancellation.',
   );
 } finally {
   await browser.close();

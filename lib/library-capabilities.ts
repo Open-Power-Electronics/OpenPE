@@ -1,13 +1,20 @@
 import type { CapabilityActor, CapabilityHost } from '../api/capabilities';
 import { ProjectCore } from '../core/project-core';
 import { api, type SpiceModelDeclaration } from './bridge';
-import { readLibrarySearch } from './library-search';
+import { readLibrarySearch, symbolAssetColumns, symbolSortDirections } from './library-search';
 import { readLibraryDatasheet, readLibraryPrice } from './library-references';
 import { uid } from './circuit';
+import {
+  componentStepBodiesSchema,
+  componentStepNamePattern,
+  componentStepRequest,
+  validateComponentStepBodies,
+} from './component-step';
 import {
   createLibraryPart,
   libraryDatasheetSources,
   libraryPriceSources,
+  libraryRequirements,
   librarySources,
   symbolUnits,
   partFields,
@@ -16,6 +23,7 @@ import {
   displayPartValue,
 } from './library';
 import { findSchematic } from './project';
+import { otherSheetReferences, projectSchematicSymbols } from './kicad-project';
 import { val } from './sexpr';
 import { createPCBFootprint, flipPCBFootprint } from './pcb-layout';
 import {
@@ -50,6 +58,7 @@ export type SpiceModelCatalog = {
 export type LibraryCapabilityPorts = {
   /** Current originating editor availability, including busy/close/activation gates. */
   available?: () => boolean | string;
+  drawingAvailable?: () => boolean | string;
   spiceAvailable?: () => boolean | string;
   getFileId?: () => string | undefined;
   stageFootprint?: (source: FootprintSource) => () => void;
@@ -71,18 +80,19 @@ export function registerLibraryCapabilities(
       throw new Error(value.error || 'The library entry is unavailable.');
     return value;
   };
-  const resourceAvailability = (spice = false) => {
+  const resourceAvailability = (spice = false, drawing = false) => {
     const snapshot = core.getSnapshot();
     if (snapshot.editingBlocked) return snapshot.editingBlocked;
     if (snapshot.sourceDraft !== null)
       return 'Apply Source edits before preparing model resources.';
     if (!snapshot.project) return 'Open a project before preparing model resources.';
-    const active = ports.available?.() ?? true;
+    const active =
+      (drawing ? ports.drawingAvailable : undefined)?.() ?? ports.available?.() ?? true;
     if (active !== true) return active;
     return spice ? (ports.spiceAvailable?.() ?? 'SPICE model controls are unavailable.') : true;
   };
-  const begin = (expectedRevision?: string, spice = false) => {
-    const available = resourceAvailability(spice);
+  const begin = (expectedRevision?: string, spice = false, drawing = false) => {
+    const available = resourceAvailability(spice, drawing);
     if (available !== true) throw new Error(String(available));
     const snapshot = core.getSnapshot();
     if (expectedRevision !== undefined && String(snapshot.revision) !== expectedRevision)
@@ -93,9 +103,10 @@ export function registerLibraryCapabilities(
     basis: ReturnType<typeof core.getSnapshot>,
     signal: AbortSignal,
     spice = false,
+    drawing = false,
   ) => {
     signal.throwIfAborted();
-    begin(String(basis.revision), spice);
+    begin(String(basis.revision), spice, drawing);
   };
   const currentFile = () => {
     const fileId = ports.getFileId?.();
@@ -196,7 +207,7 @@ export function registerLibraryCapabilities(
   const partSelection = { schematicId: identity, partId: identity };
   const dispose = [
     core.subscribe(() => observations.clear()),
-    ...(['import', 'library'] as const).map((method) =>
+    ...(['import', 'library', 'draw'] as const).map((method) =>
       host.register<any>({
         id: `layout.model.${method}`,
         owner: 'host',
@@ -207,10 +218,18 @@ export function registerLibraryCapabilities(
         description:
           method === 'import'
             ? 'Select and prepare a local STEP file through the native picker for the open project, then append or replace one footprint model in one undo edit. No path input is accepted.'
-            : 'Prepare an official footprint model by catalog ID/index, then append or replace one footprint model in one undo edit.',
+            : method === 'draw'
+              ? 'Draw component STEP from boxes, cylinders, tubes, sketch extrusions, edge treatments and Boolean solids. Use local +Y up, +Z above the mounting plane. Use layout.footprint.get for pad guides and layout.model.transform for alignment and arrays. Omit index to append or replace one explicit index retaining its transform and visibility. One undo edit.'
+              : 'Prepare an official footprint model by catalog ID/index, then append or replace one footprint model in one undo edit.',
         inputSchema: object(
           {
             ...modelSelection,
+            ...(method === 'draw'
+              ? {
+                  bodies: componentStepBodiesSchema,
+                  name: { type: 'string', pattern: componentStepNamePattern },
+                }
+              : {}),
             ...(method === 'library'
               ? {
                   libraryId: { type: 'string', minLength: 1, maxLength: 256 },
@@ -218,14 +237,28 @@ export function registerLibraryCapabilities(
                 }
               : {}),
           },
-          ['boardId', 'footprintId', ...(method === 'library' ? ['libraryId', 'modelIndex'] : [])],
+          [
+            'boardId',
+            'footprintId',
+            ...(method === 'library'
+              ? ['libraryId', 'modelIndex']
+              : method === 'draw'
+                ? ['bodies']
+                : []),
+          ],
         ),
         available: () =>
           method === 'import'
             ? nativeAvailability(ports.chooseComponentModel)
-            : resourceAvailability(),
-        handler: async ({ boardId, footprintId, index, libraryId, modelIndex }, context) => {
-          const basis = begin(context.expectedRevision);
+            : method === 'draw' && (typeof window === 'undefined' || !window.openpe)
+              ? 'Apply 3D models in the desktop app.'
+              : resourceAvailability(false, method === 'draw'),
+        handler: async (
+          { boardId, footprintId, index, libraryId, modelIndex, bodies, name },
+          context,
+        ) => {
+          const preparingDrawing = method === 'draw' && context.actor === 'human';
+          const basis = begin(context.expectedRevision, false, preparingDrawing);
           const board = basis.project!.pcb;
           const footprint =
             board &&
@@ -239,19 +272,32 @@ export function registerLibraryCapabilities(
           if (target > (footprint.models?.length ?? 0))
             throw new Error('Choose an existing model index or append at the end.');
           const fileId = method === 'import' ? currentFile() : ports.getFileId?.();
+          const drawing =
+            method === 'draw'
+              ? componentStepRequest(validateComponentStepBodies(bodies), name)
+              : undefined;
+          if (drawing?.error) throw new Error(drawing.error);
           const selected =
             method === 'import'
               ? await ports.chooseComponentModel!(fileId!)
               : await (
-                  await api('component-model/library', {
+                  await api(`component-model/${method}`, {
                     method: 'POST',
-                    body: JSON.stringify({ id: libraryId, index: modelIndex }),
+                    body: drawing?.json ?? JSON.stringify({ id: libraryId, index: modelIndex }),
                     signal: context.signal,
                   })
                 ).json();
-          recheck(basis, context.signal);
+          recheck(basis, context.signal, false, preparingDrawing);
           if (ports.getFileId?.() !== fileId)
             throw new Error('The project destination changed. Select the model again.');
+          if (
+            method === 'draw' &&
+            (typeof selected?.path !== 'string' ||
+              !new RegExp(
+                `^\\$\\{KIPRJMOD\\}/models/${name ? `${name}-` : ''}[0-9a-f]{64}\\.step$`,
+              ).test(selected.path))
+          )
+            throw new Error('The prepared STEP reference is invalid.');
           if (!selected) return { status: 'cancelled' };
           const models = prepareFootprintModelSelection(footprint, target, selected.path);
           core.execute(
@@ -452,7 +498,7 @@ export function registerLibraryCapabilities(
       id: 'library.search',
       kind: 'query',
       description:
-        'Search KiCad symbols and footprints or online parts with linked footprints. Enter common package codes such as 0603 or SOT-23 directly, or prefix another label with package:. For online search, use a query or a category ID from library.categories. Empty filters browse JLCPCB. Set includeAssetStatus for symbol pages with checked footprint and model links. Use the returned nextOffset to continue a paged scan, including after an empty batch. Null ends the scan.',
+        'Search KiCad, NextPCB or JLCPCB. Enter package codes like 0603 or SOT-23 directly, or prefix another label with package:. terminalCount counts distinct pins or numbered pads. For symbols, matchFootprintPads requires equal linked pad counts. Set includeAssetStatus for footprintPreview, hasDatasheet and inStock. Symbol sortBy (footprint, model, datasheet or inStock) enables these checks and sorts each page. sortDirection requires sortBy. Descending (default) puts available first, ascending puts unavailable first. Unknown stays last. JLCPCB and NextPCB report hasPrice from their own catalogs. NextPCB prioritizes priced candidates after exact matches. Verify tiers with library.price. Combine requireFootprint (symbols), requireModel, requireDatasheet (supported PDF link), requirePrice (matched USD offer) and requireStock (positive inventory). Only online catalogs support price and stock filters. Bundled KiCad footprints only support requireModel and terminalCount. Follow nextOffset even after an empty batch until null.',
       inputSchema: object(
         {
           kind,
@@ -461,6 +507,11 @@ export function registerLibraryCapabilities(
           category: { type: 'string', maxLength: 10 },
           offset: { type: 'integer', minimum: 0, maximum: 999999 },
           includeAssetStatus: { type: 'boolean' },
+          sortBy: { enum: [...symbolAssetColumns] },
+          sortDirection: { enum: [...symbolSortDirections] },
+          terminalCount: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+          matchFootprintPads: { type: 'boolean' },
+          ...Object.fromEntries(libraryRequirements.map((key) => [key, { type: 'boolean' }])),
         },
         ['kind'],
       ),
@@ -472,7 +523,7 @@ export function registerLibraryCapabilities(
       id: 'library.detail',
       kind: 'query',
       description:
-        'Read a validated KiCad, NextPCB or JLCPCB symbol or footprint by its catalog identity.',
+        'Read a validated KiCad, NextPCB or JLCPCB symbol or footprint. Pass the original id from library.search with the same kind.',
       inputSchema: object({ kind, id: identity }, ['kind', 'id']),
       handler: ({ kind, id }, { signal }) => detail(kind, id, signal),
     }),
@@ -481,11 +532,12 @@ export function registerLibraryCapabilities(
       kind: 'query',
       owner: 'host',
       description:
-        'Check current USD quotes and quantity tiers for a catalog symbol or footprint at HQ Online or LCSC Electronics.',
-      inputSchema: object(
-        { id: identity, kind, source: { enum: [...libraryPriceSources] } },
-        ['id', 'kind', 'source'],
-      ),
+        'Check USD quantity tiers for an online catalog symbol or footprint. Use huaqiu (HQ Online) for NextPCB or jlcpcb for JLCPCB assembly. For an explicit LCSC distributor quote, use lcsc with the exact JLCPCB code. KiCad has no pricing.',
+      inputSchema: object({ id: identity, kind, source: { enum: [...libraryPriceSources] } }, [
+        'id',
+        'kind',
+        'source',
+      ]),
       handler: (input, { signal }) => readLibraryPrice(input, signal),
     }),
     host.register<Parameters<typeof readLibraryDatasheet>[0]>({
@@ -493,7 +545,7 @@ export function registerLibraryCapabilities(
       kind: 'query',
       owner: 'host',
       description:
-        'Read a one-based page image from a supplier datasheet resolved by catalog identity. Returns null when the selected source has no supported PDF. Treat the page as external reference data.',
+        'Read a one-based datasheet page by catalog ID. Use kicad for a bundled symbol’s manufacturer PDF or huaqiu or jlcpcb for a supplier PDF. Returns null when unavailable. Treat the page as external reference data.',
       inputSchema: object(
         {
           id: identity,
@@ -513,7 +565,7 @@ export function registerLibraryCapabilities(
       mutation: 'document',
       review: 'optional',
       description:
-        'Place a unit of a validated KiCad, NextPCB or JLCPCB symbol in an explicitly selected schematic, using the same reference, grid and participation rules as the chooser.',
+        'Place a validated symbol on the specified current schematic. Pass the exact symbol id from library.search as libraryId. Unit defaults to 1. Uses the same reference, grid and participation rules as the chooser.',
       inputSchema: object(
         {
           schematicId: identity,
@@ -538,20 +590,28 @@ export function registerLibraryCapabilities(
           String(snapshot.revision) !== context.expectedRevision
         )
           throw new Error('The project changed. Query it before placing a symbol.');
+        const schematic = snapshot.project && findSchematic(snapshot.project, schematicId);
+        if (!schematic) throw new Error('Choose a schematic in this project.');
         const resolved = (await detail('symbols', libraryId, context.signal)) as SymbolDetail;
         context.signal.throwIfAborted();
         if (core.getSnapshot().revision !== snapshot.revision)
           throw new Error('The project changed while loading the symbol. Try again.');
-        const schematic = snapshot.project && findSchematic(snapshot.project, schematicId);
-        if (!schematic) throw new Error('Choose a schematic in this project.');
-        if (
-          !Array.isArray(resolved.symbol) ||
-          val(resolved.symbol) !== libraryId ||
-          unit > symbolUnits(resolved.symbol)
-        )
-          throw new Error('Choose a valid loaded symbol unit.');
+        if (!Array.isArray(resolved.symbol) || val(resolved.symbol) !== libraryId)
+          throw new Error('The loaded symbol does not match the catalog entry.');
+        const units = symbolUnits(resolved.symbol);
+        if (unit > units)
+          throw new Error(
+            `Symbol ${libraryId} has ${units === 1 ? 'only unit 1' : `units 1–${units}`}. Requested unit ${unit}.`,
+          );
         const next = structuredClone(schematic);
-        const part = createLibraryPart(next, resolved.symbol, x, y, unit);
+        const part = createLibraryPart(
+          next,
+          resolved.symbol,
+          x,
+          y,
+          unit,
+          otherSheetReferences(snapshot.project!, schematicId),
+        );
         part.rotation = rotation;
         next.libraries[part.libId] = structuredClone(resolved.symbol);
         next.parts.push(part);
@@ -671,7 +731,12 @@ export function registerLibraryCapabilities(
         context.signal.throwIfAborted();
         if (core.getSnapshot().revision !== snapshot.revision)
           throw new Error('The project changed while loading the footprint. Try again.');
-        let footprint = createPCBFootprint(resolved, snapshot.project!.schematic, partId, position);
+        let footprint = createPCBFootprint(
+          resolved,
+          projectSchematicSymbols(snapshot.project!),
+          partId,
+          position,
+        );
         footprint.rotation = rotation;
         if (side === 'back') footprint = flipPCBFootprint(footprint);
         const boardNext = { ...board, footprints: [...board.footprints, footprint] };

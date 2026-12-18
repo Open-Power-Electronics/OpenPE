@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createCapabilityHost } from '../api/capabilities';
 import { ProjectCore } from '../core/project-core';
 import { registerProjectCapabilities } from '../core/register-project';
+import { reviewHistoryEvictions } from '../lib/agent-tool-activity';
 import { createProject, projectFromNativeFiles } from '../lib/project';
 import { switchingStageFixture } from './fixtures/switching-stage';
 import { registerLibraryCapabilities } from '../lib/library-capabilities';
@@ -40,25 +41,44 @@ function fixture() {
   return { project, core, host, runtime, input, request, execute };
 }
 
+test('settled command arguments make room for new reviews without evicting live reviews', () => {
+  const sizes = new Map(Array.from({ length: 64 }, (_, index) => [`review-${index}`, 100]));
+  assert.deepEqual(
+    reviewHistoryEvictions(sizes, 100, (id) => id !== 'review-0'),
+    new Set(['review-1']),
+  );
+  assert.throws(() => reviewHistoryEvictions(sizes, 100, () => false), /Resolve pending commands/);
+  assert.equal(sizes.size, 64);
+});
+
+test('review storage reclaims settled captures only when needed to fit the byte budget', () => {
+  const mib = 1024 * 1024;
+  const sizes = new Map([
+    ['applying', 12 * mib],
+    ['first-settled', 8 * mib],
+    ['second-settled', 8 * mib],
+    ['recent-settled', 2 * mib],
+  ]);
+  const isSettled = (id: string) => id !== 'applying';
+  assert.deepEqual(reviewHistoryEvictions(sizes, 2 * mib, isSettled), new Set());
+  assert.deepEqual(
+    reviewHistoryEvictions(sizes, 11 * mib, isSettled),
+    new Set(['first-settled', 'second-settled']),
+  );
+  assert.throws(() => reviewHistoryEvictions(sizes, 21 * mib, isSettled), /Resolve pending commands/);
+  assert.equal(sizes.size, 4);
+});
+
 test('Review executes presentation commands and queries but holds design and file changes', async () => {
   const f = fixture();
   let selection: string[] = [];
   let view = '';
-  let section = 'hardware';
-  let sectionAllowed = true;
-  let sectionChanges = 0;
   let saves = 0;
   const remove = registerWorkbenchCapabilities(f.host, () => ({
     revision: () => String(f.core.getSnapshot().revision),
-    state: () => ({ ui: { schematicSection: section } }),
+    state: () => ({ ui: { view } }),
     view: (next: string) => {
       view = next;
-      return true;
-    },
-    schematicSection: (next) => {
-      sectionChanges++;
-      if (!sectionAllowed) return false;
-      section = next;
       return true;
     },
     selection: (ids: string[]) => {
@@ -85,28 +105,7 @@ test('Review executes presentation commands and queries but holds design and fil
     await resolve('workbench.view', { view: 'layout' });
     await resolve('workbench.selection', { ids: [f.input('').partId] });
     await resolve('workbench.panel', { panel: 'parts' });
-    await resolve('workbench.schematicSection', { section: 'simulation' });
-    assert.deepEqual(await f.host.query('workbench.state'), {
-      ui: { schematicSection: 'simulation' },
-    });
-    await resolve('workbench.schematicSection', { section: 'all' });
-    assert.equal(section, 'all');
-    const sectionCommand = f.host
-      .catalog()
-      .find((entry) => entry.id === 'workbench.schematicSection')!;
-    assert.equal(sectionCommand.mutation, 'session');
-    assert.equal(sectionCommand.review, 'none');
-    await assert.rejects(
-      resolve('workbench.schematicSection', { section: 'invalid' }),
-      /Invalid input/,
-    );
-    assert.equal(sectionChanges, 2);
-    sectionAllowed = false;
-    await assert.rejects(
-      resolve('workbench.schematicSection', { section: 'hardware' }),
-      /finish pending edits/,
-    );
-    assert.equal(section, 'all');
+    assert.deepEqual(await f.host.query('workbench.state'), { ui: { view: 'layout' } });
     await resolve('simulation.show');
     await resolveAgentCapability(
       { ...f.request('core.state', {}), tool: 'openpe_query' },

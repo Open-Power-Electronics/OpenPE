@@ -1,6 +1,19 @@
 import { type Circuit, type Point, type Wire, pinPositions, uid } from './circuit';
 import { child, quote } from './sexpr';
-export const samePoint = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) < 0.0001;
+import { schematicInterfaceAnchors } from './schematic-hierarchy';
+export function samePoint(a: Point, b: Point) {
+  const dx = a.x - b.x,
+    dy = a.y - b.y;
+  // Most grid contacts are exactly aligned or clearly separate. Keep the
+  // Euclidean boundary for near-diagonal endpoints, including off-grid pins.
+  return (
+    dx > -0.0001 &&
+    dx < 0.0001 &&
+    dy > -0.0001 &&
+    dy < 0.0001 &&
+    (dx === 0 || dy === 0 || Math.hypot(dx, dy) < 0.0001)
+  );
+}
 export function onWire(p: Point, w: Wire) {
   const dx = w.b.x - w.a.x,
     dy = w.b.y - w.a.y;
@@ -15,6 +28,54 @@ export function onWire(p: Point, w: Wire) {
 export function wireRoute(start: Point, end: Point, vertical = false): Point[] {
   const corner = vertical ? { x: start.x, y: end.y } : { x: end.x, y: start.y };
   return [start, corner, end].filter((p, i, a) => !i || !samePoint(p, a[i - 1]));
+}
+
+/** Remove redundant vertices and reject routes that double back or cross themselves. */
+export function tidyOrthogonalRoute(points: readonly Point[]): Point[] | null {
+  const result: Point[] = [];
+  for (const point of points) {
+    const last = result.at(-1);
+    if (last && samePoint(point, last)) continue;
+    if (last && last.x !== point.x && last.y !== point.y) return null;
+    const previous = result.at(-2);
+    if (last && previous) {
+      const axis = previous.x === last.x && last.x === point.x ? 'y' :
+        previous.y === last.y && last.y === point.y ? 'x' : null;
+      if (axis) {
+        if ((last[axis] - previous[axis]) * (point[axis] - last[axis]) < 0) return null;
+        result.pop();
+      }
+    }
+    result.push(point);
+  }
+  for (let i = 3; i < result.length; i++) {
+    const [a, b] = [result[i - 1], result[i]];
+    for (let j = 1; j < i - 1; j++) {
+      const [c, d] = [result[j - 1], result[j]];
+      if (Math.max(a.x, b.x) >= Math.min(c.x, d.x) &&
+        Math.max(c.x, d.x) >= Math.min(a.x, b.x) &&
+        Math.max(a.y, b.y) >= Math.min(c.y, d.y) &&
+        Math.max(c.y, d.y) >= Math.min(a.y, b.y))
+        return null;
+    }
+  }
+  return result;
+}
+
+export function orthogonalRouteCost(points: readonly Point[], turnCost: number) {
+  let cost = (points.length - 2) * turnCost;
+  for (let i = 1; i < points.length; i++)
+    cost += Math.abs(points[i].x - points[i - 1].x) + Math.abs(points[i].y - points[i - 1].y);
+  return Number(cost.toFixed(4));
+}
+
+/** Detect shared length, allowing an endpoint contact or an incidental crossing. */
+export function orthogonalWiresOverlap({ a, b }: Wire, { a: c, b: d }: Wire) {
+  const axis = a.x === b.x && a.x === c.x && a.x === d.x ? 'y' :
+    a.y === b.y && a.y === c.y && a.y === d.y ? 'x' : null;
+  return axis !== null &&
+    Math.min(Math.max(a[axis], b[axis]), Math.max(c[axis], d[axis])) -
+      Math.max(Math.min(a[axis], b[axis]), Math.min(c[axis], d[axis])) > 0.0001;
 }
 
 /** Explicit independent polylines, using the same ordered preparation as canvas
@@ -53,9 +114,10 @@ export function commitWireRoute(source: Circuit, points: Point[]): Circuit {
   const originalIds = new Set(source.wires.map((wire) => wire.id));
   const splitPoints = [
     ...points,
-    ...source.parts
-      .flatMap((p) => pinPositions(p, source.libraries[p.libId]))
-      .filter((p) => route.some((w) => onWire(p, w))),
+    ...[
+      ...source.parts.flatMap((p) => pinPositions(p, source.libraries[p.libId])),
+      ...schematicInterfaceAnchors(source),
+    ].filter((p) => route.some((w) => onWire(p, w))),
   ];
   const all = [...d.wires, ...route];
   d.wires = [];

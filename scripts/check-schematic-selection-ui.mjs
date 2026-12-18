@@ -276,18 +276,18 @@ try {
     await t.expectUnchanged();
   });
 
-  await run('marquee feedback distinguishes containment from crossing', async (t) => {
-    await t.beginBox(...firstBox);
+  await run('marquees use the same dashed stroke in both directions', async (t) => {
     const marquee = t.canvas.getByTestId('schematic-selection-box');
-    assert.equal(await marquee.getAttribute('data-crossing'), 'false');
-    assert.equal(await marquee.getAttribute('stroke-dasharray'), null);
-    await t.canvas.press('Escape');
-    await t.page.mouse.up();
-    await t.beginBox(firstBox[1], firstBox[0]);
-    assert.equal(await marquee.getAttribute('data-crossing'), 'true');
-    assert.ok(await marquee.getAttribute('stroke-dasharray'));
-    await t.canvas.press('Escape');
-    await t.page.mouse.up();
+    for (const crossing of [false, true]) {
+      const [start, end] = crossing ? [firstBox[1], firstBox[0]] : firstBox;
+      await t.beginBox(start, end);
+      assert.equal(await marquee.getAttribute('data-crossing'), String(crossing));
+      assert.equal(await marquee.getAttribute('stroke-width'), '0.8');
+      assert.equal(await marquee.getAttribute('stroke-dasharray'), '2 1.5');
+      assert.equal(await marquee.getAttribute('vector-effect'), 'non-scaling-stroke');
+      await t.canvas.press('Escape');
+      await t.page.mouse.up();
+    }
     await t.expectSelection([]);
     await t.expectUnchanged();
   });
@@ -428,7 +428,7 @@ try {
           symbols: false,
           wires: false,
           labels: false,
-          noConnects: false,
+          sheets: false,
         }),
       );
       await t.click(first);
@@ -491,7 +491,7 @@ try {
         wires: false,
         labels: false,
         text: false,
-        noConnects: false,
+        sheets: false,
       }),
     );
     const targets = t.canvas.locator('[data-probe-pin]');

@@ -156,7 +156,7 @@ test('macOS DMG updates install at the existing app path and restore it if relau
   assert.equal(await app.version(), '1.2.1');
   const launch = {
     execPath: '/usr/bin/open',
-    args: ['-n', '--env', 'OPENPE_DATA_DIR', '-a', app.bundle],
+    args: ['-n', '--env', 'OPENPE_DATA_DIR', '-a', app.bundle, '--args', '--updated'],
   };
   assert.deepEqual(app.launches, [launch, launch]);
   assert.deepEqual(

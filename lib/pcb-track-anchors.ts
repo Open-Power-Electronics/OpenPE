@@ -6,10 +6,61 @@ import { circlePolygon, type Polygon } from './pcb-polygons';
 import { borrowPCBPadCopperContour, copyPCBPadCopperContour } from './pcb-pad-contour';
 import { isOwnedPCB, isOwnedProjectNode } from './immutable-project';
 import { pcbViaCopperLayers } from './pcb-native-via';
+import {
+  edgeBounds,
+  overlapsBounds,
+  trackTouchesPolygon,
+  type GeometryBounds,
+} from './pcb-collision';
 
 export type PCBTrackAnchor = { id: string; netId: string; layers: CopperLayer[]; polygon: Polygon };
 export type CenteredPCBTrackAnchor = PCBTrackAnchor & { center: Point };
 type Options = { limitMessage: string; netId?: string; layer?: CopperLayer };
+
+export type BoundedPCBTrackAnchor = PCBTrackAnchor & {
+  bounds: GeometryBounds;
+  missWork: number;
+};
+export type PCBDragAnchor = CenteredPCBTrackAnchor & BoundedPCBTrackAnchor;
+
+/** Capture all rings, including the drill, on the same snapshot used for
+ * exact tests. Footprint drag only needs these bounds for the moving pads. */
+export function boundPCBTrackAnchor<T extends PCBTrackAnchor>(anchor: T) {
+  const { outer, holes } = anchor.polygon;
+  const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  let missWork = 2 * outer.length;
+  for (const ring of [outer, ...holes]) {
+    missWork += ring.length;
+    for (const point of ring) {
+      bounds.minX = Math.min(bounds.minX, point.x);
+      bounds.minY = Math.min(bounds.minY, point.y);
+      bounds.maxX = Math.max(bounds.maxX, point.x);
+      bounds.maxY = Math.max(bounds.maxY, point.y);
+    }
+  }
+  return { ...anchor, bounds, missWork };
+}
+
+export function preparePCBDragAnchors(board: PCB, options: Options): PCBDragAnchor[] {
+  return preparePCBTrackAnchors(board, { ...options, centers: true }).map(boundPCBTrackAnchor);
+}
+
+export function trackTouchesAnchor(
+  track: Pick<PCB['tracks'][number], 'start' | 'end' | 'width'>,
+  anchor: BoundedPCBTrackAnchor,
+  spend: (units?: number) => void,
+): boolean {
+  // Leave the contact tolerance plus a rounding margin for the exact path.
+  if (
+    !overlapsBounds(edgeBounds([track.start, track.end]), anchor.bounds, track.width / 2 + 0.000002)
+  ) {
+    // Both endpoints miss the outer ring. The original query charges two
+    // outer scans and one pass over every edge, including all holes.
+    spend(anchor.missWork);
+    return false;
+  }
+  return trackTouchesPolygon(track, anchor.polygon, spend);
+}
 
 export function preparePCBTrackAnchors(
   board: PCB,
@@ -27,7 +78,7 @@ export function preparePCBTrackAnchors(
   return fixedTrackAnchors(board, options, false);
 }
 
-/** Internal read-only contacts for Shove. Public anchors remain independent;
+/** Internal read-only contacts for Shove and footprint drag. Public anchors remain independent;
  * only owned pads on an owned basis can lend their frozen private contours. */
 export function borrowPCBTrackAnchors(board: PCB, options: Options): PCBTrackAnchor[] {
   return fixedTrackAnchors(board, options, true);

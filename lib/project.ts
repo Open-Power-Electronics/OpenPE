@@ -46,9 +46,24 @@ import { ungroupProjectSchematic } from './project-objects';
 export { schematicDocumentItems, projectDocumentFootprints } from './project-objects';
 export { projectFootprintSource, projectPackageModelPaths } from './library-project-assets';
 export { footprintModels } from './pcb-models';
+export { freeCadModel } from './freecad-model';
+export { assemblyFeatures } from './freecad-features';
+export {
+  assemblyDocument,
+  assemblyArchive,
+  assemblyModel,
+  isAssemblyArchive,
+  maxAssemblyBytes,
+  placeAssemblyShape,
+  readAssemblyArchive,
+} from './assembly-fcstd';
 export {
   projectNativeFiles,
   projectFromNativeFiles,
+  readKiCadProjectRoot,
+  projectSchematicSymbols,
+  projectSchematicPages,
+  projectSchematicFingerprint,
   replaceNativeProjectFile,
 } from './kicad-project';
 import { validateSimulationModels, type SimulationModelReference } from './simulation-models';
@@ -62,12 +77,24 @@ import { controllerModelSources } from './reference-models';
 import {
   isOwnedCircuit,
   isOwnedPCB,
+  isOwnedPointList,
   isOwnedProject,
   isOwnedProjectNode,
   ownProjectData,
 } from './immutable-project';
-import { validateNativeSourceFiles, projectNativeFilesSnapshot } from './kicad-project';
-import { modelCadFromProject } from './model-cad';
+import {
+  validateNativeSourceFiles,
+  prepareNativeFilesSnapshot,
+  projectSchematicPages,
+  projectSchematicSymbols,
+  withEditedNativeSchematic,
+} from './kicad-project';
+import {
+  hasSchematicHierarchy,
+  schematicSheetBlocks,
+  schematicSheetPorts,
+} from './schematic-hierarchy';
+import { modelCadFootprints, modelCadFromProject } from './model-cad';
 import { pcbBarcodes } from './pcb-barcode';
 import {
   MAX_NATIVE_PCB_NODES,
@@ -88,9 +115,13 @@ export type Project = {
   extensions: Record<string, unknown>;
   simulationModels?: SimulationModelReference[];
   /** Native source files retained for lossless saving; never renderer paths. */
-  nativeFiles?: { entry: string; files: { name: string; source: string; encoding?: 'latin1' }[] };
+  nativeFiles?: import('./kicad-project').KiCadProjectFiles;
 };
-export { MAX_NATIVE_PCB_SNAPSHOT_BYTES, MAX_PROJECT_BYTES } from './project-size-limits';
+export {
+  MAX_NATIVE_PCB_SNAPSHOT_BYTES,
+  MAX_PROJECT_BYTES,
+  MAX_PROJECT_REQUEST_BYTES,
+} from './project-size-limits';
 export function projectBoundTiModels(project: Project) {
   const tiModelBindings = new Map(controllerModelSources.map((model) => [`TI:${model.id}`, model]));
   const reviewedIds = new Set<string>();
@@ -105,12 +136,18 @@ export function projectBoundTiModels(project: Project) {
   return { reviewedIds, libraries };
 }
 export function findSchematic(project: Project, id: string): Circuit | undefined {
-  return project.schematic.id === id ? project.schematic : undefined;
+  return project.schematic.id === id
+    ? project.schematic
+    : projectSchematicPages(project).find(({ circuit }) => circuit.id === id)?.circuit;
 }
 export function replaceSchematic(project: Project, schematic: Circuit): Project {
-  if (!findSchematic(project, schematic.id))
+  const current = findSchematic(project, schematic.id);
+  if (!current)
     throw new Error('This schematic file is no longer in the project.');
-  return { ...project, schematic };
+  if (project.schematic.id === schematic.id && (current.original === schematic.original ||
+      JSON.stringify(schematicSheetBlocks(current)) === JSON.stringify(schematicSheetBlocks(schematic))))
+    return { ...project, schematic };
+  return withEditedNativeSchematic(project, schematic);
 }
 export function createProject(schematic: Circuit = emptyCircuit()): Project {
   return {
@@ -175,6 +212,13 @@ function bounded(value: unknown, depth: number, budget: { nodes: number; limit: 
     fail('document nesting or object count exceeds the supported limit.');
   if (typeof value === 'number' && !Number.isFinite(value)) fail('numbers must be finite.');
   if (value && typeof value === 'object') {
+    if (isOwnedPointList(value)) {
+      // The decoder constructs one object and two finite numbers per point.
+      budget.nodes += 3 * value.length;
+      if (depth + 2 > 80 || budget.nodes > budget.limit)
+        fail('document nesting or object count exceeds the supported limit.');
+      return 2;
+    }
     const owned = isOwnedProjectNode(value);
     const cached = owned ? ownedBounds.get(value) : undefined;
     if (cached) {
@@ -198,6 +242,8 @@ function bounded(value: unknown, depth: number, budget: { nodes: number; limit: 
   return 0;
 }
 type FootprintCertificate = {
+  nativePCB: boolean;
+  customPadWork: number;
   schematic: Circuit;
   nets: PCB['nets'];
   layers: PCB['layers'];
@@ -205,16 +251,23 @@ type FootprintCertificate = {
   filledVertices: number;
   textCacheVertices: number;
 };
-// Copper edits retain this exact immutable collection and its local semantic
-// context. Keep only its latest successful context; global IDs and the combined
-// board fill budget are still checked for every new candidate below.
-const ownedFootprintCertificates = new WeakMap<PCB['footprints'], FootprintCertificate>();
+// A placement changes only some packages. Keep one successful local context
+// per exact owned footprint. Link uniqueness, global IDs and combined geometry
+// limits remain checks on the complete candidate.
+type BoardFootprint = PCB['footprints'][number];
+const ownedFootprintCertificates = new WeakMap<BoardFootprint, FootprintCertificate>();
 const validatedOwnedProjects = new WeakSet<Project>();
 const validatedOwnedCircuits = new WeakMap<Circuit, { ids: string[]; pins?: string }>();
 const validatedOwnedSExpressions = new WeakSet<SExpr>();
 const validatedOwnedBoards = new WeakMap<
   PCB,
-  { libraries: Circuit['libraries']; pins: string; ids: string[] }
+  {
+    libraries: Circuit['libraries'];
+    pins: string;
+    childFiles?: Project['nativeFiles'];
+    nativePCB: boolean;
+    ids: string[];
+  }
 >();
 export function validateProject(input: unknown): asserts input is Project {
   if (validatedOwnedProjects.has(input as Project)) return;
@@ -238,6 +291,11 @@ function validateProjectContent(input: unknown): void {
     fail('unsupported retired enclosure data. Use current Model CAD objects.');
   const modelCad = modelCadFromProject(project);
   if (modelCad && !project.pcb) fail('Model CAD requires its PCB layout.');
+  const targets = modelCadFootprints(modelCad);
+  if (targets.size) {
+    for (const footprint of project.pcb!.footprints) targets.delete(footprint.id);
+    if (targets.size) fail('A Model CAD link targets a missing PCB footprint.');
+  }
   if (project.nativeFiles) validateNativeSourceFiles(project.nativeFiles, project);
   else if (project.pcb?.groupLocks?.length) fail('native PCB group locks require retained Source.');
   const ids = new Set<string>();
@@ -266,6 +324,11 @@ function validateProjectContent(input: unknown): void {
       circuitIds.push(value);
     };
     circuitId(d.id);
+    for (const block of schematicSheetBlocks(d)) {
+      circuitId(block.id);
+      for (const pin of block.pins) circuitId(pin.id);
+    }
+    for (const label of schematicSheetPorts(d)) circuitId(label.id);
     for (const text of schematicTexts(d.original)) circuitId(text.id);
     for (const box of schematicTextBoxes(d.original)) circuitId(box.id);
     for (const image of schematicImages(d.original)) circuitId(image.id);
@@ -370,6 +433,8 @@ function validateProjectContent(input: unknown): void {
         fail('raw symbol library disagrees with libId.');
     if (owned) validatedOwnedCircuits.set(d, { ids: circuitIds });
   }
+  const symbols = projectSchematicSymbols(project);
+  for (const part of symbols.parts.slice(d.parts.length)) id(part.id);
   const board = project.pcb;
   if (!board) return;
   const reusable = isOwnedPCB(board) && isOwnedCircuit(d);
@@ -379,7 +444,14 @@ function validateProjectContent(input: unknown): void {
     : '';
   if (certificate && certificate.pins === undefined) certificate.pins = pins;
   const cachedBoard = reusable ? validatedOwnedBoards.get(board) : undefined;
-  if (cachedBoard?.libraries === d.libraries && cachedBoard.pins === pins) {
+  const childFiles = symbols === d ? undefined : project.nativeFiles;
+  const nativePCB = hasNativePCBSource(project);
+  if (
+    cachedBoard?.libraries === d.libraries &&
+    cachedBoard.pins === pins &&
+    cachedBoard.childFiles === childFiles &&
+    cachedBoard.nativePCB === nativePCB
+  ) {
     for (const value of cachedBoard.ids) id(value);
     return;
   }
@@ -528,7 +600,6 @@ function validateProjectContent(input: unknown): void {
     }
   };
   let filledVertices = 0;
-  const nativePCB = hasNativePCBSource(project);
   const fillLimit = nativePCB ? MAX_SAVED_PCB_FILL_VERTICES : 60000;
   const zone = (z: BoardZone, footprint = false) => {
     id(z.id);
@@ -615,32 +686,15 @@ function validateProjectContent(input: unknown): void {
     isOwnedProjectNode(board.footprints) &&
     isOwnedProjectNode(board.nets) &&
     isOwnedProjectNode(board.layers);
-  const footprintCertificate = reusableFootprints
-    ? ownedFootprintCertificates.get(board.footprints)
-    : undefined;
-  let pendingFootprintCertificate: FootprintCertificate | undefined;
-  if (
-    footprintCertificate &&
-    footprintCertificate.schematic === d &&
-    footprintCertificate.nets === board.nets &&
-    footprintCertificate.layers === board.layers
-  ) {
-    // Replay the complete original order against all other project identities,
-    // including earlier sheets/CAD and later tracks, graphics and board zones.
-    for (const value of footprintCertificate.ids) id(value);
-    filledVertices += footprintCertificate.filledVertices;
-    textCacheVertices += footprintCertificate.textCacheVertices;
-  } else {
-    const footprintIdStart = boardIds?.length ?? 0;
-    const initialFilledVertices = filledVertices;
-    const initialTextCacheVertices = textCacheVertices;
+  const pendingFootprints = new Map<BoardFootprint, FootprintCertificate>();
+  const validateFootprints = () => {
     const linked = new Set<string>();
     let customPadWork = 0;
     for (const f of board.footprints) {
       id(f.id);
       if (f.netTiePadGroups) validatePCBNetTiePadGroups(f.netTiePadGroups, f.pads, fail);
       if (f.jumperPadGroups) validatePCBJumperPadGroups(f.jumperPadGroups, f.pads, fail);
-      const p = d.parts.find((p) => p.id === f.symbolId);
+      const p = symbols.parts.find((p) => p.id === f.symbolId);
       if (f.symbolId !== null && !p)
         fail(
           `footprint ${f.libraryId} refers to a missing schematic symbol. Remove its PCB footprint before deleting that symbol.`,
@@ -656,10 +710,34 @@ function validateProjectContent(input: unknown): void {
         fail('linked footprints derive their reference and value from the schematic symbol.');
       if (p && linked.has(p.ref)) fail(`multiple footprints refer to ${p.ref}.`);
       if (p) linked.add(p.ref);
+      const saved = reusableFootprints ? ownedFootprintCertificates.get(f) : undefined;
+      if (
+        saved &&
+        saved.schematic === symbols &&
+        saved.nets === board.nets &&
+        saved.layers === board.layers &&
+        saved.nativePCB === nativePCB
+      ) {
+        for (const value of saved.ids) id(value);
+        customPadWork += saved.customPadWork;
+        if (customPadWork > customPadWorkLimit)
+          fail('custom pads exceed the board geometry limit.');
+        textCacheVertices += saved.textCacheVertices;
+        if (textCacheVertices > maxPCBTextCacheBoardVertices)
+          fail('PCB text render caches exceed the board vertex limit.');
+        filledVertices += saved.filledVertices;
+        if (filledVertices > fillLimit)
+          fail(`saved copper fills exceed the ${fillLimit}-vertex board limit.`);
+        continue;
+      }
+      const firstId = boardIds?.length ?? 0;
+      const startWork = customPadWork;
+      const startText = textCacheVertices;
+      const startFill = filledVertices;
       const pins = new Set(
-        d.parts
+        symbols.parts
           .filter((part) => p && part.ref === p.ref)
-          .flatMap((part) => children(d.libraries[part.libId], 'symbol'))
+          .flatMap((part) => children(symbols.symbolLibrary?.(part.id) ?? d.libraries[part.libId], 'symbol'))
           .flatMap((s) => children(s, 'pin'))
           .map((p) => val(child(p, 'number'))),
       );
@@ -768,17 +846,20 @@ function validateProjectContent(input: unknown): void {
           fail('footprint reference point exceeds the board coordinate limit.');
       }
       for (const z of f.zones ?? []) zone(z, true);
+      if (reusableFootprints)
+        pendingFootprints.set(f, {
+          schematic: symbols,
+          nets: board.nets,
+          layers: board.layers,
+          nativePCB,
+          ids: boardIds!.slice(firstId),
+          customPadWork: customPadWork - startWork,
+          textCacheVertices: textCacheVertices - startText,
+          filledVertices: filledVertices - startFill,
+        });
     }
-    if (reusableFootprints)
-      pendingFootprintCertificate = {
-        schematic: d,
-        nets: board.nets,
-        layers: board.layers,
-        ids: Object.freeze(boardIds!.slice(footprintIdStart)),
-        filledVertices: filledVertices - initialFilledVertices,
-        textCacheVertices: textCacheVertices - initialTextCacheVertices,
-      };
-  }
+  };
+  validateFootprints();
   const trackRecord = (track: PCB['tracks'][number]) => {
     id(track.id);
     if (track.netId) net(track.netId);
@@ -793,8 +874,6 @@ function validateProjectContent(input: unknown): void {
       fail('Track solder-mask margin requires native paired layers.');
   };
   for (const track of board.tracks) trackRecord(track);
-  if (board.tracks.length + (board.arcTracks?.length ?? 0) > 10000)
-    fail('PCB tracks exceed the 10000-object limit.');
   for (const track of board.arcTracks ?? []) {
     trackRecord(track);
     if (!pcbArc(track)) fail('PCB arc tracks require three distinct non-collinear points.');
@@ -841,10 +920,17 @@ function validateProjectContent(input: unknown): void {
   }
   for (const z of board.zones) zone(z);
   validatePCBGroupLocks(board, fail);
-  if (reusable) validatedOwnedBoards.set(board, { libraries: d.libraries, pins, ids: boardIds! });
+  if (reusable)
+    validatedOwnedBoards.set(board, {
+      libraries: d.libraries,
+      pins,
+      childFiles,
+      nativePCB,
+      ids: boardIds!,
+    });
   // A later track/zone error must not publish a new local certificate.
-  if (pendingFootprintCertificate)
-    ownedFootprintCertificates.set(board.footprints, pendingFootprintCertificate);
+  for (const [footprint, result] of pendingFootprints)
+    ownedFootprintCertificates.set(footprint, result);
 }
 export function parseProject(source: string): Project {
   if (exceedsUtf8ByteLimit(source, MAX_NATIVE_PCB_SNAPSHOT_BYTES))
@@ -922,9 +1008,12 @@ function validateFileDocument(
   for (const label of schematic.labels ?? [])
     if ((label.scope === 'global') !== (label.shape !== undefined))
       fail('global labels require a shape; local labels cannot have one.');
-  for (const node of schematic.kicad ?? [])
+  for (const node of schematic.kicad ?? []) {
     if (node[0] === 'title_block' && child(node, 'title'))
       fail('the schematic name belongs in schematic.name, not KiCad metadata.');
+    if ((node[0] === 'sheet' || node[0] === 'hierarchical_label') && !document.nativeFiles)
+      fail('a schematic hierarchy requires its complete native project files.');
+  }
   // Later validation failures cannot publish partially accepted documents.
   for (const component of pendingComponents) validatedOwnedDocumentComponents.add(component);
 }
@@ -932,22 +1021,43 @@ const ownedProjectSources = new WeakMap<Project, string>();
 export function serializeProject(project: Project): string {
   const cached = ownedProjectSources.get(project);
   if (cached !== undefined) return cached;
+  const steps = prepareProjectSource(project);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** The synchronous serializer and interactive preparation share every check.
+ * Only immutable inputs may pause, and no partial source is observable. */
+export function* prepareProjectSource(project: Project): Generator<void, string> {
+  const cached = ownedProjectSources.get(project);
+  if (cached !== undefined) return cached;
+  const owned = isOwnedProject(project);
   validateProject(project);
+  if (owned) yield;
   const document = toProjectDocument(project, true);
+  if (owned) yield;
   // IPC/recovery/history must carry the same native bytes that Source displays.
   // The working model may still retain the pre-edit native backing files, while
   // the private object format omits redundant native defaults and raw ordering.
-  if (project.nativeFiles) document.nativeFiles = projectNativeFilesSnapshot(project);
+  if (project.nativeFiles) {
+    document.nativeFiles = yield* prepareNativeFilesSnapshot(project);
+    if (owned) yield;
+  }
   validateFileDocument(document, true);
+  if (owned) yield;
   const source = formatProjectJson(document);
   const sizeLimit = hasNativePCBSource(project) ? MAX_NATIVE_PCB_SNAPSHOT_BYTES : MAX_PROJECT_BYTES;
   if (exceedsUtf8ByteLimit(source, sizeLimit)) fail(`file exceeds ${sizeLimit / 1_000_000} MB.`);
-  if (isOwnedProject(project)) ownedProjectSources.set(project, source);
+  if (owned) ownedProjectSources.set(project, source);
   return source;
 }
 export function importDocument(source: string): Project {
   if (source.trimStart().startsWith('{')) return parseProject(source);
-  const project = createProject(parseCircuit(source));
+  const circuit = parseCircuit(source);
+  if (hasSchematicHierarchy(circuit))
+    throw new Error('Open the native project to load its schematic hierarchy.');
+  const project = createProject(circuit);
   serializeProject(project);
   return project;
 }
@@ -966,7 +1076,7 @@ export function exportKiCad(
     validateProject(project);
     if (!project.pcb)
       throw new Error('This project has no PCB layout. Create a board in Layout first.');
-    return serializePCB(project.pcb, project.schematic);
+    return serializePCB(project.pcb, projectSchematicSymbols(project));
   }
   return writeSExpr(exportKiCadSchematicTree(project, schematicId)) + '\n';
 }
@@ -1004,10 +1114,11 @@ function normalizedNativeNode(node: SExpr, owned: boolean): SExpr {
 }
 export function exportKiCadSchematicTree(project: Project, schematicId?: string): SExpr {
   validateProject(project);
-  if (schematicId !== undefined && !findSchematic(project, schematicId))
-    throw new Error('This schematic file is no longer in the project.');
-  const owned = isOwnedCircuit(project.schematic);
-  const normalized = normalizedNativeNode(materializedCircuitTree(project.schematic), owned);
+  const circuit =
+    schematicId === undefined ? project.schematic : findSchematic(project, schematicId);
+  if (!circuit) throw new Error('This schematic file is no longer in the project.');
+  const owned = isOwnedCircuit(circuit);
+  const normalized = normalizedNativeNode(materializedCircuitTree(circuit), owned);
   // Native instance assembly edits only the root and symbol containers. Reuse
   // immutable libraries/metadata instead of cloning every graphic per keypress.
   const root = owned ? [...normalized] : structuredClone(normalized);
@@ -1025,7 +1136,7 @@ export function exportKiCadSchematicTree(project: Project, schematicId?: string)
   for (const s of children(root, 'symbol')) {
     const f = project.pcb?.footprints.find((f) => f.symbolId === val(child(s, 'uuid')));
     if (!f) continue;
-    const part = project.schematic.parts.find((p) => p.id === f.symbolId);
+    const part = circuit.parts.find((p) => p.id === f.symbolId);
     if (part?.fields && Object.hasOwn(part.fields, 'Footprint')) continue;
     const property = children(s, 'property').find((p) => val(p) === 'Footprint');
     if (property) {

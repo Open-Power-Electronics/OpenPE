@@ -11,7 +11,9 @@ GUI/Agent parity covers design, simulation and project-file operations through s
 | Schematic symbol drawing, placement, Properties, wiring, connected pickup, copy/paste and removal | `schematic.*`, `part.*`, `library.*`                                                 | Validated Core edit; original identities/connections retained, copies receive fresh identities       |
 | PCB footprint drawing, placement, routing, pickup, Properties, zones and board drawings           | `layout.*`                                                                           | Shared geometry and undo, with [footprint positioning rules](LAYOUT.md#connected-footprint-drag)     |
 | Model CAD and component model selection                                                           | `modelCad.*`, `enclosure.exportStep`, `layout.model.*`                                | Exact host-prepared geometry/resource identities, then Core validation                               |
-| Electrical, PCB and Model preview checks, severities and native board minima                      | `schematic.erc`, `layout.drc`, `workbench.rules.*`, `layout.drc.settings`               | Same applied settings and checks, with native minima edits in Core                                   |
+| Electrical, PCB and Assembly preview checks, severities and native board minima                      | `schematic.erc`, `layout.drc`, `workbench.rules.*`, `layout.drc.settings`               | Same applied settings and checks, with native minima edits in Core                                   |
+| Component tags | `part.tags.get`, `part.tags`, `schematic.tags.assign`, `project.tags.delete` | Shared validation and one undoable edit per component, sheet assignment batch or whole tag deletion |
+| Net deletion | `project.net.delete.preview`, `project.net.delete` | Review and remove linked schematic and PCB connections in one edit |
 | Project component clearance and component placement rules                                          | `part.rules.get`, `part.rules`, `layout.drc.settings`                                 | Shared component rule preparation, native settings and whole-project undo                          |
 | Pad placement rules                                                                              | `pad.rules.get`, `pad.rules.list`, `pad.rules`                                         | Shared rule validation, native PCB object IDs and whole-project undo                               |
 | SPICE and Layout Thermal settings, probes, Run/Stop and supported result operations               | `simulation.*`, `thermal.*`, `part.spiceModel.*`, `part.sourceType`                    | Same mounted plugin handlers, saved-destination gates and automatic verified result restoration      |
@@ -19,7 +21,7 @@ GUI/Agent parity covers design, simulation and project-file operations through s
 | Native Source, Save/Save as, export and local history                                             | `workbench.sourceFile`, `source.*`, `project.save`, `project.export`, `workbench.export*Image`, `versions.*` | Same Source/revision gates, native grants and history restoration                      |
 | New/open/example/close/Explorer and ordinary project text                                         | `project.new/open/openExample/close/reveal`, `project.examples`, `project.files.*`   | Origin-bound workspace actions and existing file drafts/native pickers                               |
 
-Model contents and logs remain unavailable to Agents, including explicit project-file reads/writes. Ordinary files are never added automatically to Agent context. Credentials, unrelated projects and arbitrary host paths remain outside these interfaces. Display settings and provider/plugin management are separate from this parity scope. Compatible runtimes for all four Workbench Agents use the same scoped tools. See [Agent tools](#agent-tools) for provider transport limits.
+Model contents and logs remain unavailable to Agents, including explicit project-file reads/writes. Ordinary files are never added automatically to Agent context. Credentials, unrelated projects and arbitrary host paths remain outside these interfaces. Display settings and provider/plugin management are separate from this parity scope. Compatible runtimes for all Workbench Agents use the same scoped tools. See [Agent tools](#agent-tools) for provider transport limits.
 
 - [Uniform API contract](#uniform-api-contract)
 - [Project and Source capabilities](#project-and-source-capabilities)
@@ -132,7 +134,7 @@ type RevisionResult = { revision: string };
 type EditResult = RevisionResult & { selection?: string[] };
 type NativeFiles = {
   entry: string;
-  files: { name: string; source: string; encoding?: 'latin1' }[];
+  files: { name: string; source: string; encoding?: 'latin1' | 'fcstd' }[];
 };
 type CoreMetadata = {
   revision: string;
@@ -220,20 +222,57 @@ validation and undo gates.
 | ------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `schematic.label`         | `{id?,text?,position?,scope?:'global',shape?}` | Create a local/global label or update an existing label. Creation requires position, defaults text to `NET` and global shape to `input`; updates preserve omitted properties and UUID. Positions snap to 1.27 mm. Shape is `input`, `output`, `bidirectional`, `tri_state` or `passive` and requires a global label. Names must be nonblank and at most 4,096 characters. |
 | `schematic.noConnect`     | `{position:Point}`                             | Place on an existing component pin; retain an existing marker without an undo edit.                                                                                                                                                                                                                                                                                       |
-| `schematic.text.position` | `{id,position:Point}`                          | Set a Reference/Value/Sim.Params field or annotation position through `moveText`. Component field IDs use `field/<component UUID>/<field name>`.                                                                                                                                                                                                                          |
+| `schematic.text.position` | `{id,position:Point}`                          | Set a component field, sheet name or annotation position through `moveText`. Component field IDs use `field/<component UUID>/<field name>` for Reference, Value and Sim.Params. Sheet name IDs use `field/<sheet block UUID>/Sheetname`. |
 | `schematic.simplify`      | `{}`                                           | Apply the canvas menu's topology-preserving wire simplification once.                                                                                                                                                                                                                                                                                                     |
 
 Owner is `core`; editing commands declare mutation `document`. `schematic.place` and `part.footprint` are host-backed object commands documented under [Library capabilities](#library-capabilities).
 
+`schematic.sheet.create` is an object command with closed input
+`{schematicId,name,fileName,position:Point,pins:{name,shape}[]}`. The command
+snaps the position to the schematic grid. The filename is relative to the
+parent file's directory. Up to 32 named pins may use `input`, `output`,
+`bidirectional`, `tri_state` or `passive`. The result
+`{revision,schematicId,blockId}` identifies the new child sheet and its block in
+the parent. Both files share one revision and undo step.
+
+`schematic.sheet.extract` is an operation command with input
+`{schematicId,ids:string[]}`. At least one ID must identify a component on the
+parent sheet. It creates a numbered native child and returns
+`{revision,schematicId,blockId}`. The [Core](CORE.md) defines the moved geometry
+and inferred pins. `schematic.sheet.update` is an object command with input
+`{schematicId,blockId,name,pins:{id?,name,shape}[]}`. `schematicId` identifies the
+parent sheet. Include every existing pin ID once and omit the ID for each added
+pin. The command keeps existing attachment coordinates and writes paired
+parent pins and child ports. It returns `{revision,blockId}`.
+
+`schematic.sheet.resize` is an object command with closed input
+`{schematicId,blockId,width,height,handle?}`. Dimensions are absolute millimetres.
+The handle is `nw`, `n`, `ne`, `e`, `se`, `s`, `sw` or `w` and defaults to `se`.
+Keep the current width for `n` or `s` and the current height for `e` or `w`.
+The command fixes opposite edges, moves pins on resized edges, and reroutes
+their attached parent wires. Sizes below the frame's pin clearance
+or poses that change existing connectivity are rejected. The result is
+`{revision,selection:[blockId]}`.
+
+`schematic.sheet.pin.move` is an object command with closed input
+`{schematicId,blockId,pinId,position:Point}`. Position is in parent-sheet
+millimetres. It projects onto the nearest frame edge and snaps along the edge.
+The replacement lead exits outward, clears the frame and rejoins the existing
+parent route. An occupied pin position, a blocked exterior route or a pose
+that changes existing connectivity is rejected. It returns
+`{revision,selection:[blockId]}`.
+
 | ID                     | Kind / level | Input                                                                                                            | Result and behaviour                                                                                                                                                                                                                   |
 | ---------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schematic.list`       | query / —    | `{}`                                                                                                             | `{id,name,primary}[]` with one project schematic and `primary:true`.                                                                                                                                                                                      |
+| `schematic.list`       | query / —    | `{}`                                                                                                             | `{id,name,primary,parentId?,blockId?}[]` in hierarchy order. The root has `primary:true`. Children include the parent sheet and parent block UUIDs. |
 | `schematic.get`        | query / —    | `{schematicId:string}`                                                                                           | `CanonicalProject` for the current schematic.                                                                                                                                                                                                        |
 | `schematic.erc`        | query / —    | `{schematicId:string,settings?:{severities?:SchematicRuleSeverities}}`                                           | `RuleCheckResult & {revision:string, schematicId:string}`; checks the project schematic. See [Rule-check queries](#rule-check-queries).                                                                                            |
 | `schematic.drafting`   | query / —    | `{schematicId:string}`                                                                                           | Read-only `SchematicDraftingReport` with current revision, validated-sheet pin/body geometry and advisory label-linked physical islands. Pending Source is reported, never applied.                                                    |
 | `schematic.operations` | command / P  | `{schematicId, operations:Operation[]}`                                                                          | `EditResult`; 1–100 operations applied atomically.                                                                                                                                                                                     |
 | `schematic.move`       | command / O  | `{schematicId, ids:string[], delta:Point}`                                                                       | `EditResult`; leaves unselected wires in place.                                                                                                                                                                                        |
-| `schematic.drag`       | command / P  | `{schematicId, ids:string[], delta:Point}`                                                                       | `EditResult`; repositions components with attached wire rerouting and original pin connections in one undo transaction. Use for connected component movement.                                                                          |
+| `schematic.drag`       | command / P  | `{schematicId, ids:string[], delta:Point}`                                                                       | `EditResult`; repositions components and child-sheet ports with attached wire rerouting and original pin connections in one undo transaction.                                                                                           |
+| `schematic.tags.assign` | command / P  | `{schematicId, assignments:{tagId,partIds:string[],name?,color?}[]}` | `{revision:string,assigned:number}`. Add [component tags](#component-tags) in one undo edit. |
+| `schematic.organize`    | command / P  | `{schematicId, moves:{ids:string[],delta:Point}[], simplify?:boolean}` | `EditResult`; resolve up to 32 ordered group displacements of 1–256 symbols or blocks each, then reroute to the final poses once. Optional full-sheet wire simplification and net partition checks share the same edit. |
 | `schematic.transform`  | command / O  | `{schematicId, ids:string[], operation:'rotate'/'rotateReverse'/'mirrorX'/'mirrorY', pivot?:Point}`              | `EditResult`; one transform transaction.                                                                                                                                                                                               |
 | `schematic.pose`       | command / P  | `{schematicId,ids:string[],anchor:Point,target:Point,operations:SchematicMoveOperation[],connected:boolean}`     | `EditResult`; applies a complete canvas pickup pose in one undo transaction, including ordered rotations/mirrors and final translation. Connected mode reroutes attached networks; disconnected mode leaves unselected wires in place. |
 | `schematic.delete`     | command / P  | `{schematicId, ids:string[]}`                                                                                    | `EditResult`; shared deletion rules remove complete attached leads and orphan annotations while preserving surviving shared networks.                                                                                                  |
@@ -244,6 +283,11 @@ Owner is `core`; editing commands declare mutation `document`. `schematic.place`
 | `schematic.annotation` | command / O  | `{schematicId, text:string, position:Point, id?:string}`                                                         | `EditResult`. Creates native plain text at a grid-snapped position. An existing plain-text UUID updates its text and retains its position.                                                                                             |
 | `schematic.note.properties` | command / O | `{schematicId, id, changes:NoteProperties}` | `EditResult`. Edits the selected native annotation, text box, rectangle or polyline through the same preparation as the Properties dock. |
 | `part.properties`      | command / O  | `{schematicId, partId, reference?:string, value?:string, fields?:FieldRow[], position?:Point, rotation?:number}` | `EditResult`; resolves stable ID, shares reference/value/fields across units and applies value-linked simulation rules.                                                                                                                |
+| `part.tags.get` | query / — | `{partId}` | [Component tags](#component-tags) and assignment state. |
+| `part.tags` | command / O | `{partId, tagId, assigned, name?, color?}` | `{revision}` after a [component tag edit](#component-tags). |
+| `project.tags.delete` | command / O | `{tagId}` | `{revision}` after deleting the [whole tag](#component-tags). |
+| `project.net.delete.preview` | query / — | `{side,name}` | [Affected connections](#net-deletion) without editing. |
+| `project.net.delete` | command / P | `{side,name}` | [Affected connections](#net-deletion) and string revision. |
 | `part.rules.get`       | query / —    | `{fileId, partId}`                                                                                               | `ComponentRuleState`; reads inherited limits, local rules and eligible targets.                                                                                                                                                         |
 | `part.rules`           | command / O  | `{fileId, partId, rules:ComponentRule[]}`                                                                         | `EditResult`; validates and replaces the component's placement rules in one undo edit.                                                                                                                                                 |
 | `part.participation`   | command / O  | `{schematicId, partId, included:boolean}`                                                                        | `EditResult`; updates Include in SPICE simulation independently of plugin installation and physical connectivity.                                                                                                                      |
@@ -286,6 +330,14 @@ type SchematicMoveOperation = 'rotate' | 'rotateReverse' | 'mirrorX' | 'mirrorY'
 
 Selection-ID arrays are unique and bounded to 30,000. `Operation` component coordinates are bounded to ±1,000 mm and operation values to 200 characters. Properties accepts up to 200 field rows, with field names/values and text values bounded to 4,096 characters. Part participation does not add solver support. Geometry validates connectivity and preserves shared branches; an edit can fail even when it passes the input schema.
 
+The `schematic.move`, `schematic.drag`, `schematic.transform`,
+`schematic.pose` and `schematic.delete` commands accept sheet block IDs
+on the active target sheet. Connected drag follows parent pin connections.
+Deleting a block removes its descendants from the project in the same edit.
+The `schematic.delete` command also accepts parent sheet pin IDs. It removes
+the corresponding child ports and prunes attached leads on both sheets in
+the same edit.
+
 `schematic.wires` uses the same exact coordinates, deliberate splits and junction
 rules as repeated `schematic.wire` gestures. Routes are processed in input order
 on a private candidate; invalid input or final validation rejects the whole edit.
@@ -313,13 +365,14 @@ owns the exact report type and current observation limits.
 
 ### Selective discovery
 
-Discovery filters combine with AND. ids accepts 1–64 unique exact IDs; an
-unregistered requested ID fails explicitly. prefix is a literal ID prefix,
-not fuzzy search. Availability is evaluated live in full and compact results.
-Use includeSchema:false for a compact index, then fetch complete schemas only
-for the selected IDs before constructing arguments. Omitted input retains full
-discovery; catalog() remains the complete in-process method. Filtering changes
-neither commands nor execution authority.
+Discovery filters combine with AND. `ids` accepts 1–64 unique exact IDs. If any
+requested ID is unregistered, the request fails and lists the missing IDs.
+`prefix` matches literal ID prefixes. Availability is evaluated live in full and
+compact results. Use `includeSchema:false` for a compact index, then use exact
+returned IDs to fetch their full schemas before constructing arguments. If a
+capability ID is unregistered, query the relevant prefix and choose a returned
+ID. Omitted input retains full discovery. `catalog()` remains the complete
+in-process method. The host enforces the same command authority with any filter.
 
 Live Agent instructions reuse the discovered index and complete tool definitions
 within the current turn, batching schema requests for required IDs not yet known.
@@ -349,9 +402,15 @@ primitives and rounded rectangles reject explicitly without discarding their
 native records.
 
 `schematic.symbol.draw` is a Core object command accepting
-`{schematicId,name,drawing:SymbolDrawing,partId?,referencePrefix?,value?,position?}`.
+`{schematicId,name,drawing:SymbolDrawing,partId?,referencePrefix?,value?,position?,footprint?}`.
 Omit `partId` to create a component; supply its current identity to edit it.
-The result is `EditResult` with `selection:[partId]`. GUI and Agent use
+The optional companion `footprint` takes
+`{boardId?,name,drawing:FootprintDrawing,position?,reference?,value?,models?,referencePoints?}`.
+Supply the current board ID if a PCB exists. Core creates the PCB when the
+companion is supplied and the project has no PCB. A companion requires a
+primary-sheet symbol without a placed footprint. The result is `EditResult`
+with `selection:[partId]` and the companion's `footprintId` when supplied.
+GUI and Agent use
 `prepareSymbolDrawing` and the same revision, Source, close and whole-project
 transaction gates. An identical drawing adds no undo edit.
 
@@ -413,7 +472,7 @@ supported hidden native metadata. They create an instance-specific embedded
 libraries unchanged. Pins retain native metadata by number. Wired/labelled/marked
 terminal positions cannot move or disappear; disconnect them first. Existing pin
 numbers cannot be removed while `Sim.Pins`, `Sim.Device` or `Sim.Library` is
-nonblank. Normal project validation and primary-board synchronization still apply.
+nonblank. Normal project validation and project-wide PCB synchronization apply.
 
 ## Layout capabilities
 
@@ -495,40 +554,54 @@ in order. Source and close barriers apply to both operations. The
 
 ### Embedded footprint drawing
 
+`layout.footprint.get` is a Core query taking
+`{boardId,footprintId,estimateContacts?:boolean}`. It returns
+`{boardId,footprintId,name,side,modelCount,drawing:FootprintDrawing,contacts?:ComponentStepBody[]}`.
+Pass `drawing` to the drawing command after editing it. With `estimateContacts:true`,
+the query also returns [editable contact estimates](LAYOUT.md#custom-component-drawings)
+in the untransformed STEP frame. An empty set produces `[]`. Estimates outside
+the STEP bounds reject the request. Omit the option to read the 2D drawing alone.
+
 `layout.footprint.draw` is a Core object command accepting
-`{boardId,name,drawing:FootprintDrawing,footprintId?,partId?,position?,reference?,value?}`.
+`{boardId,name,drawing:FootprintDrawing,footprintId?,partId?,position?,reference?,value?,models?,referencePoints?}`.
 It returns `{revision,boardId,footprintId,selection:[footprintId]}`. Omit
 `footprintId` to create an embedded package, or supply its current identity to
 replace its local drawing. Optional `partId` links a new package to an unplaced
-primary-sheet component. Existing packages cannot be reassigned by this command.
+primary-sheet component. A new drawing accepts native `models` with validated
+paths, placement and display attributes. Prepare online assets through the
+library package service before passing their portable references. A new drawing
+can also carry up to 256 native `referencePoints` with local millimetre
+coordinates and size (`x`, `y`, `size`) and a native `layer`. Core assigns
+their UUIDs. Existing packages retain their models, reference points and
+schematic assignment.
 GUI and Agent share `prepareFootprintDrawing`, complete project validation and
 one undo transaction, including required refresh of already-filled enabled zones.
 
 ```ts
-// Pad and BoardLine are the canonical records in lib/pcb.ts.
-type FootprintDrawing = {
-  pads: (Omit<Pad, 'id' | 'netId' | 'locked' | 'unconnected'> & { id?: string })[];
-  graphics: (Omit<BoardLine, 'id' | 'locked'> & { id?: string })[];
-};
+import type { FootprintDrawing } from '../lib/footprint-drawing';
 ```
 
 Supply both complete arrays: at most 2,000 pads and 10,000 graphics. Their schemas
 derive from the generated canonical pad/graphic definitions, rather than a second
-property schema. `layout.object` supplies the existing footprint; omit pad
-`netId`, `locked`, `unconnected` and graphic `locked` from the drawing. Runtime
-discovery exposes all supported fabrication, text, layer and corner fields.
+property schema. The query omits connectivity, locks, preserved native metadata
+and SMD land offsets. Runtime discovery lists editable geometry, text, layer and
+corner fields. Omitting `drillSlot` on a drilled pad selects a round hole.
+Omitting `drillOffset` centers the hole. Changed plated slots and offset
+holes must leave a positive copper margin.
 
 Pad types are `smd`, `thru_hole` and `np_thru_hole`. Shapes are `rect`, `circle`,
-`oval`, `roundrect` and `custom`. Custom pad outlines use the [Layout
-limits](LAYOUT.md#layout-and-model), with `customAnchor:'circle'` for a circular
+`oval`, `roundrect`, `trapezoid` and `custom`. Custom pad outlines use the [Layout
+limits](LAYOUT.md#layout-and-assembly), with `customAnchor:'circle'` for a circular
 anchor. Pad dimensions and through-hole drills are 0.0001–1,000 mm, with a
 0.000001 mm minimum for circular custom anchors. Circular pads and anchors
 require equal dimensions, plated drills must fit
 inside the copper, and SMD pads cannot have drills. Rounded pads require a
 0–0.5 corner ratio.
 Local coordinates use ±100,000 mm at 0.000001 mm precision; pad rotation is within
-±360°. Graphics support lines, arcs, circles, polygons and text, using the same
-canonical record fields as board graphics. Arcs require `mid`, polygons require
+±360°. Graphics support lines, arcs, circles, cubic Bézier curves, polygons and
+text, using the same canonical record fields as board graphics. New and edited
+arc sweeps require three distinct non-collinear points including `mid` and
+must stay within the coordinate bounds. Curves require two control `points`, polygons require
 intermediate `points`, text requires `text`, and fill applies only to circles and
 polygons. Footprint dimensions are rejected. Full project geometry and aggregate
 limits also apply.
@@ -647,9 +720,9 @@ enabled zones once in the accepted transaction.
 ## Model CAD capabilities
 
 `modelCad.get`, `modelCad.add`, `modelCad.update`, `modelCad.remove`,
-`modelCad.duplicate`, `modelCad.sketch.extrude` and `modelCad.boolean` are Core-owned and require a current `boardId`. Commands
+`modelCad.duplicate`, `modelCad.machining`, `modelCad.machine`, `modelCad.sketch.extrude` and `modelCad.boolean` are Core-owned and require a current `boardId`. Commands
 have mutation `document`, review `optional` and the same revision, pending
-Source and close barriers as other document commands. The read query returns
+Source and close barriers as other document commands. The read queries return
 validated document state while Source is pending. These operations retain the
 PCB and schematic, and do not depend on simulation plugins.
 
@@ -660,8 +733,42 @@ PCB and schematic, and do not depend on simulation plugins.
 | `modelCad.update`         | command / O  | `{boardId,object:ModelCadObject}`                                                          | Same shape as add; replaces an existing object, retaining its UUID.                                                                     |
 | `modelCad.remove`         | command / O  | `{boardId,ids:string[]}`                                                                   | `{revision,boardId,modelCad}`; all selected objects must exist.                                                                         |
 | `modelCad.duplicate`      | command / P  | `{boardId,ids:string[],offset:{x,y,z}}`                                                    | `{revision,boardId,modelCad,objects:ModelCadObject[]}`; returns the new copies with fresh body UUIDs.                                   |
+| `modelCad.machining`      | query / —    | `{boardId,objectId}`                                                                       | `{boardId,part:MachiningPart}` with the stock center as the new drawing origin.                                                           |
+| `modelCad.machine`        | command / P  | `{boardId,mode:'add'/'update',part:MachiningPart}`                                         | `{revision,boardId,modelCad,object}` with one prepared solid.                                                                             |
 | `modelCad.sketch.extrude` | command / P  | `{boardId,sketch:ModelCadSketchExtrusion}`                                                 | `{revision,boardId,modelCad,object}`; one prepared solid from ordered planar contours.                                                  |
 | `modelCad.boolean`        | command / P  | `{boardId,operation:'union'/'difference'/'intersection',targetId,toolId,resultId?:string}` | `{revision,boardId,modelCad,object}`; removes both operands and inserts the prepared result at the target's position, as one undo edit. |
+
+Machining inputs use a common drawing frame in mm. Each center is relative to
+`origin` in PCB space. The stock axes initially match the PCB. Cut rotations
+are intrinsic XYZ degrees about each cutter center. The final rotation acts
+about the stock center after cutting. When both coordinate terms are nonzero,
+the installed center is rounded to nine decimal places in mm.
+
+```ts
+type MachiningShape = (
+  | { kind: 'box'; size: ModelCadVector }
+  | { kind: 'cylinder'; diameterMm: number; heightMm: number; topDiameterMm?: number }
+  | { kind: 'hexagon'; acrossFlatsMm: number; heightMm: number }
+) & Pick<ModelCadShape, 'edgeTreatment'>;
+type MachiningPart = Pick<ModelCadObject,
+  'id' | 'name' | 'material' | 'opacity' | 'color' | 'rotation' | 'footprintId'
+> & {
+  origin: ModelCadVector;
+  stock: { shape: MachiningShape; center: ModelCadVector };
+  cuts: { shape: MachiningShape; center: ModelCadVector; rotation: ModelCadVector }[];
+};
+```
+
+Use a fresh UUID for `add`. For `update`, obtain `part` with
+`modelCad.machining`, edit dimensions or the ordered list of 0–31 cutters
+and keep the same UUID. Each shape obeys the final CAD size and edge limits.
+A regular hexagon has two vertices on X and flats parallel to X.
+The query exposes rectangular and circular extrusion stock as box and
+cylinder dimensions respectively. An update keeps the existing extrusion
+profile while its stock type remains the same and untapered. Arbitrary
+polygons and unsupported Boolean trees remain ineligible.
+[Assembly](LAYOUT.md#model-cad) defines editable cuts and
+[EMC Flyback](EMC-FLYBACK.md#rebuild-in-assembly) gives a dimensioned example.
 
 GUI Boolean roles use ordered canvas body selection, without automatic operands.
 Face/edge/line picks remain typed presentation selection until explicit Use owning
@@ -676,14 +783,20 @@ type ModelCadProfile =
   | { kind: 'circle' }
   | { kind: 'polygon'; points: { x: number; y: number }[] };
 type ModelCadShape = {
-  kind: 'box' | 'cylinder' | 'extrusion' | 'boolean';
+  kind: 'box' | 'cylinder' | 'sphere' | 'cone' | 'extrusion' | 'boolean';
   size: ModelCadVector; // 0.5–1,000 mm; Boolean uses a conservative envelope.
+  topDiameterMm?: number; // Only on a tapered cylinder, smaller than the base.
   profile?: ModelCadProfile; // Required only for extrusion.
   edgeTreatment?: {
     kind: 'chamfer' | 'fillet';
     distanceMm: number; // 0.01–500 mm, with positive remaining height/area.
     edges: string[]; // Exact semantic base-edge IDs.
   };
+  finishes?: {
+    kind: 'chamfer' | 'fillet';
+    distanceMm: number;
+    edges: { min: ModelCadVector; max: ModelCadVector; lengthMm: number }[];
+  }[];
   boolean?: {
     // Required only for Boolean.
     operation: 'union' | 'difference' | 'intersection';
@@ -693,6 +806,7 @@ type ModelCadShape = {
 type ModelCadOperand = { shape: ModelCadShape; position: ModelCadVector; rotation: ModelCadVector };
 type ModelCadObject = {
   id: string; // UUID; globally unique across the project.
+  footprintId?: string; // Exact footprint UUID on the current board.
   name: string; // 1–80 characters, nonblank, no ASCII controls.
   kind: ModelCadShape['kind'];
   position: ModelCadVector; // Native axes, ±100,000 mm.
@@ -702,18 +816,42 @@ type ModelCadObject = {
   opacity: number; // 0.05–1.
   color?: string; // RGB #RRGGBB; absence uses the selected material color.
   profile?: ModelCadShape['profile'];
+  topDiameterMm?: number;
   edgeTreatment?: ModelCadShape['edgeTreatment'];
+  finishes?: ModelCadShape['finishes'];
   boolean?: ModelCadShape['boolean'];
 };
 ```
+
+A [native Assembly companion](FORMAT.md#model-cad-parameters) uses
+`encoding: 'fcstd'` only for the matching `.FCStd` entry in `NativeFiles`.
+Its `source` is the read-only `Document.xml` representation. FreeCAD resaves use the validated Assembly projection. Ordinary Source and
+Agent file writes cannot replace it. Edit solids through the CAD commands.
+
+Set `footprintId` on a solid or machining part to
+[represent a package in Assembly](LAYOUT.md#model-resolution-and-alignment).
+Updates replace the whole object or part. Retain the field to keep a link
+or omit it to unlink. The UUID must resolve on the requested PCB.
 
 Unmarked object fields remain required; extra keys are rejected. Boxes and
 cylinders use their current primitive fields. Rectangle profiles use X/Y dimensions; circle
 profiles and cylinders require equal X/Y diameters. Polygon profiles have 3–128
 vertices within ±500 mm, implicit closure, positive area, no self-crossing/touching
 and centred bounds matching X/Y dimensions. Extrusion depth is Z.
+An optional cylinder `topDiameterMm` (at least 0.5 mm and over 0.000001 mm
+smaller than the base) forms a prepared analytical frustum. Its base is at
+local −Z and its top at +Z. It permits whole-body selection and Booleans.
+A sphere requires equal X, Y and Z diameters and has no selectable edges.
+A cone uses equal base diameters X/Y and height Z. Its apex is at local +Z.
+Its base edge is `profile:bottom:0`. Frusta use result edges.
 
-Dedicated local-hole fields are unsupported, including empty `holes` arrays; native files containing them are rejected without rewriting. Openings use sketch contour Difference before extrusion. Edge treatment accepts 1–448 unique IDs: `profile:top:N`, `profile:bottom:N` or `side:N`. Indices address current base-profile segments. Circle profiles have only profile index 0 and no vertical seam. The host requires one exact matching base curve per ID; missing or ambiguous topology rejects the operation. Boolean bodies expose no editable edge catalogue.
+Dedicated local-hole fields are unsupported, including empty `holes` arrays; native files containing them are rejected without rewriting. Openings use sketch contour Difference before extrusion. Edge treatment accepts 1–448 unique IDs: `profile:top:N`, `profile:bottom:N` or `side:N`. Indices address current base-profile segments. Circle profiles have only profile index 0 and no vertical seam. The host requires one exact matching base curve per ID; missing or ambiguous topology rejects the operation. For a prepared result, `finishes` applies 1–16 sequential groups on a shape.
+Each group specifies a size of 0.01–500 mm and 1–64 unique edges. Each edge
+uses its local minimum and maximum XYZ coordinates and positive length in mm
+on the result of the preceding operation. The host resolves exactly one
+curve. The full tree allows up to 448 result-edge references. UI selection
+indices and tessellation are excluded. Component STEP bodies retain their
+own shape set, including nested operands.
 
 Boolean operand trees omit IDs/material and contain at most 32 operations with
 Boolean nesting depth four below the root. Operands retain local XYZ poses; the
@@ -793,13 +931,52 @@ type PadPlacementRuleState = {
 };
 ```
 
+## Component tags
+
+`part.tags.get` takes the native schematic `partId` and returns
+`{tags: [{id, name, color, assigned, count}]}`. Each row includes the
+component's membership and the number of current components with that tag.
+The query lists stored project tags, including the
+[initial Default tag](CORE.md#component-tags). It returns `{tags: []}` if the
+project has none. For an untagged component every row has `assigned: false`.
+
+`part.tags` takes `{partId, tagId, assigned, name?, color?}`. To create a
+tag, supply a unique ID, `assigned: true`, a name and a six-digit RGB color
+with a leading #. To assign or remove an existing tag, omit the name and color.
+Removing the final assignment removes that tag. To rename or recolor an
+already assigned tag, supply `assigned: true` and the changed fields. This
+changes the shared label or color for every member. The command returns a
+string revision. An unchanged request creates no undo entry. See the
+[native limits](FORMAT.md#component-tags) and [ownership rules](CORE.md#component-tags).
+
+`project.tags.delete` takes the existing `tagId` and removes the entire tag
+and all memberships. It returns a string revision.
+
+`schematic.tags.assign` accepts 1–128 assignment rows, one per tag ID, and
+up to 4,096 part IDs across the batch. Each row lists one or more distinct
+native symbol IDs on `schematicId`. Include both `name` and `color` for a new
+tag and omit both for an existing tag. Any invalid row rejects the entire
+batch. The result counts newly added component memberships in `assigned`.
+Existing memberships and repeated units of the same component count only
+once per tag. No existing membership is removed.
+
+## Net deletion
+
+Use `project.net.delete.preview` with `side` set to `schematic` or `pcb` and
+the exact displayed net `name` (1–4,096 characters). The result identifies
+the matched `schematic` and `pcb` names when present. Counts cover `sheets`,
+`wires`, `labels`, `powerLabels`, `junctions`, `tracks`, `vias`, `zones` and
+`pads` (connections cleared). Send the same target to `project.net.delete`
+for the [project edit](CORE.md#net-deletion). The command returns the same
+fields plus `revision`.
+
 ## Rule-check queries
 
-`schematic.erc` and `layout.drc` are Core-owned queries with mutation `false`, review `none` and no abstraction level. The Schematic and Layout controls invoke the same capability handlers available to Agent `openpe_query`; both checks are independent of SPICE Simulation and Layout Thermal. Both schemas reject extra keys. `schematicId` and `boardId` are required current project identities, each 1–200 characters. ERC targets the project schematic. DRC targets its current PCB.
+`schematic.erc` and `layout.drc` are Core-owned queries with mutation `false`, review `none` and no abstraction level. The Schematic and Layout controls invoke the same capability handlers available to Agent `openpe_query`; both checks are independent of SPICE Simulation and Layout Thermal. Both schemas reject extra keys. `schematicId` and `boardId` are required current project identities, each 1–200 characters. ERC checks the entire schematic tree. Supply any current sheet identity. Multi-sheet issues include a `schematicId` for their location. DRC targets the current PCB.
 
-`workbench.rules.get` reads the applied `{erc,drc}` severity maps for the
-mounted project. `workbench.rules.configure` accepts `{erc?,drc?}`, requires at
-least one map and returns both applied maps. A supplied map replaces that kind's
+`workbench.rules.get` reads the applied `{erc,drc,arc}` severity maps for the
+mounted project. `workbench.rules.configure` accepts `{erc?,drc?,arc?}`, requires at
+least one map and returns all applied maps. A supplied map replaces that kind's
 overrides, including `{}` to restore built-in severities. Discovery enumerates
 the rule IDs and the `error`, `warning` and `ignore` values. This host command
 changes session state with optional review. An active originating workspace and
@@ -827,7 +1004,7 @@ project data even while Source is pending and reports `editable:false` with the
 reason when edits are unavailable. `part.rules` takes the same IDs and replaces
 the component's complete rule list. An empty list clears the local rules. The
 owner and component targets are board-included components with assigned
-footprints on the primary schematic. A component can target another component
+footprints in the schematic tree. A component can target another component
 or a pad already on the accepted PCB, including before the owner is placed.
 The owner's own pads are unavailable. Obtain target IDs from the owner's
 query. Returned pads use the [placement target shape](#pad-placement-capabilities).
@@ -892,6 +1069,10 @@ type RuleCheckIssue = {
   message: string;
   objectIds: string[];
   location?: Point;
+  schematicContext?: {
+    components: { reference: string; pin?: string }[];
+    nets: string[];
+  };
 };
 
 type RuleCheckResult = {
@@ -910,21 +1091,26 @@ absent from the effective map use built-in severities. Ignored rules are omitted
 from `checkedRules` and their findings are suppressed, with `complete:false`.
 Checks using the applied map reject if it changes while the check is running.
 
+ERC findings with identified components, pins or net names include
+`schematicContext` with up to 64 component entries and eight net names.
+
 DRC settings are optional per-call overrides. Each supplied threshold is finite and within 0–1,000 mm. Supply at least one distinct supported scope when overriding `scopes`. A selected subset makes coverage partial. The result returns the full settings in canonical scope order. `useZoneClearance` enables saved-zone limits and `useKiCadClearance` enables the supported net-class and conditional limits. When clearance is in scope, `clearanceSources` lists `zones`, `netClasses`, `rules` and coverage `notes`. Each source has a `key`, `label` and original `clearance`. Rule rows also return their `condition`. Supply up to 512 distinct source keys in `clearanceOverrides` to replace limits. Set `enabled:false` to skip an individual source. Only keys present in the current source list affect the check. Omitted fields use the saved board minima and [Layout DRC defaults](DESIGN-RULES.md#layout-drc), which also define source precedence and coverage. Query overrides affect only that check. Use `layout.drc.settings` to commit board minima. Issue IDs identify findings within the computed report. Rule IDs identify the rule, and object IDs refer to the checked document's objects. A location, when present, uses millimetres. Rerun after the returned string `revision` or applied rule settings change.
 
 The two engines load by asynchronous import on demand. Core captures the immutable project and revision, then checks the cancellation signal, editing/close barrier, project identity, revision and pending Source again after loading, before running the synchronous bounded checks. Pending Source, a closing project, a missing target, cancellation or a superseded revision rejects the query instead of returning a report for older content. The host also aborts active requests on suspension, unregistration and disposal. These queries do not use a caller's `expectedRevision` as a command precondition; the returned revision identifies the checked state. CPU geometry work is bounded rather than interruptible mid-loop.
 
 Checks neither apply Source nor commit an edit, advance Core revision, create undo, change selection or modify native files. Results and settings stay outside canonical project content, Source, recovery and Git history; the human adapter retains report/presentation state separately and marks old reports stale. Standard capability lifecycle events can be emitted, but a successful check emits no Core document-change event.
 
-`workbench.rules.model` takes `{boardId}` and reads the exact current Model
-preview's `{boardId,state,errorCount,warningCount,truncated,issues}`. State is
+`workbench.rules.model` takes `{boardId}` and reads the exact current Assembly
+Rule Check (ARC) report `{boardId,state,complete,errorCount,warningCount,truncated,issues}`. State is
 `unopened`, `loading`, `ready` or `error`. Counts are `null` before a result is
-available. Up to 256 issue rows contain a fixed diagnostic `code`, `severity`
+available. The applied `arc` map accepts `model-unassigned` and uses Warning by
+default. `complete` is false before the preview is ready, on preview failure and
+when the rule is ignored. Up to 256 issue rows contain a fixed diagnostic `code`, `severity`
 and an optional `footprintId`. Renderer messages, parser output, model contents
-and native paths stay outside this result. This observation never opens Model.
+and native paths stay outside this result. This observation never opens Assembly.
 `workbench.rules.locateModel` takes `{boardId,footprintId}` from a current ready
 preview and returns the selected target. It uses the Rule row's focus and
-selection path in an active Model view, respects selection and draft gates,
+selection path in an active Assembly view, respects selection and draft gates,
 and opens Rule with the located component. Both require applied Source and a
 live project.
 
@@ -934,25 +1120,28 @@ DRC checks supported pads, tracks, native via spans, copper graphics, holes, sav
 
 Both reports cap issues at 1,000 and set `truncated:true` and `complete:false` when truncated. A DRC request on an admitted board returns a report with ordinary findings and any coverage limitations. Unsupported geometry skips the affected checks, preserves independent findings and reports the skipped coverage. `checkedRules` lists the enabled rule families that the checker can attempt for the current board. `notes` and coverage findings identify incomplete work. `complete:true` describes completion of the bounded checks, including reports that contain design errors. [Design rules](DESIGN-RULES.md) defines the coverage and limits.
 
-`pcb.courtyard-overlap` links both footprint IDs and returns a position at their shared area. `pcb.courtyard-malformed` links the affected footprint and leaves the report incomplete. `pcb.component-distance` links the two footprints involved. `pcb.pad-distance` links the owning pad and target pad or footprint. DRC resolves linked footprint references from the primary schematic on the same checked revision.
+`pcb.courtyard-overlap` links both footprint IDs and returns a position at their shared area. `pcb.courtyard-malformed` links the affected footprint and leaves the report incomplete. `pcb.component-distance` links the two footprints involved. `pcb.pad-distance` links the owning pad and target pad or footprint. DRC resolves linked footprint references across the schematic tree on the same checked revision.
 
 ## Workbench and history capabilities
 
 Owner is `host`, level is absent. Document and external commands have optional review unless otherwise specified. Session commands use no review.
+
+For a schematic, `workbench.state` reports the active `ui.selectionFilters`
+as `symbols`, `wires`, `labels`, `text` and `sheets` booleans. [Design](../DESIGN.md#schematic-canvas)
+defines the selection categories.
 
 | ID                                                                  | Kind / mutation                        | Input                                                | Result and behaviour                                                                                                                                                                                                                                              |
 | ------------------------------------------------------------------- | -------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `workbench.state`                                                   | query / false                          | `{}`                                                 | Originating project's bounded `WorkspaceContext`; without a document returns `ProjectSnapshot`.                                                                                                                                                                   |
 | `project.datasheet.page`                                            | query / false                          | `{page:integer,image?:boolean}`                      | One complete pinned PDF page: `{exampleId,projectId,bindings,document,page,pageCount,text,image?:{mimeType:'image/png',data,width,height}}`. One-based page ≤ 1,000 and actual page count; image defaults to true. No URL/path/selectors.                         |
 | `project.datasheet`                                                 | query / false                          | `{}`                                                 | `ProjectDatasheetContext` for the current example controller, including reviewed parameter JSON and source locators. No paths, URLs or example selectors are accepted.                                                                                            |
-| `workbench.view`                                                    | command / document                     | `{view:'canvas'/'source'/'layout'/'3d'}`             | `{view}`; GUI navigation validates/applies pending Source. Agent navigation has review none; leaving Source requires pending edits to be applied separately, while viewing Source retains drafts. UI names are Schematic, Source, Layout and Model.               |
-| `workbench.schematicSection`                                        | command / session                      | `{section:'hardware'/'simulation'/'all'}`            | `{section}`; selects the active schematic's presentation section. Requires Schematic view with applied Source and no conflicting Properties draft or IME composition. Native data, dirty state and undo are unchanged.                                            |
+| `workbench.view`                                                    | command / document                     | `{view:'canvas'/'source'/'layout'/'3d'}`             | `{view}`; GUI navigation validates/applies pending Source. Agent navigation has review none; leaving Source requires pending edits to be applied separately, while viewing Source retains drafts. UI names are Schematic, Source, Layout and Assembly.               |
 | `workbench.sourceFile`                                             | command / session                      | `{name:string}`                                      | `{name}`; exact listed filename, 1–1,024 characters. Requires the originating Source editor to be active, retains pending drafts and rejects Agent selection of restricted model/log files. |
 | `workbench.selection`                                               | command / session                      | `{ids:string[]}`                                     | `{ids}`; selects visible schematic objects allowed by current selection filters. Unique IDs, at most 30,000.                                                                                                                                                      |
 | `workbench.panel`                                                   | command / session                      | `{panel:'parts'/'layers'/'history'/'settings'/null}` | `{panel}`. `history` opens Git without switching editor mode. `layers` enters Schematic and opens Visualization. The GUI validates pending Source first. Agent calls for either panel require applied Source.                                                     |
 | `project.save`                                                      | command / external                     | `{saveAs?:boolean}`                                  | `{status:'saved'/'cancelled'}`; validates and uses the native dialog/live grant. Default `saveAs` is false.                                                                                                                                                       |
 | `project.export`                                                    | command / external                     | `{format:ProjectExportFormat}`                       | `{status:'exported'/'cancelled'}`. Applies Source, compiles the requested output, then opens its native picker. Preserves the native save destination and baseline.                                                                                               |
-| `enclosure.exportStep`                                              | command / external                     | `{}`                                                 | `{status:'exported',name:string}` or `{status:'cancelled'}`; requires the originating active Model view, applied Source, CAD bodies, and the native bridge. Exports the current validated CAD solids through the STEP destination picker; saving is not required. |
+| `enclosure.exportStep`                                              | command / external                     | `{}`                                                 | `{status:'exported',name:string}` or `{status:'cancelled'}`; requires the originating active Assembly view, applied Source, CAD bodies, and the native bridge. Exports the current validated CAD solids through the STEP destination picker; saving is not required. |
 | `versions.list`                                                     | query / false                          | `{offset?:integer}`                                  | `HistoryPage`; offset defaults to 0, range 0–100,000.                                                                                                                                                                                                             |
 | `versions.read`                                                     | query / false                          | `{id:string}`                                        | `{source:string}` for a validated reachable Git version. ID is 40–64 lowercase hexadecimal characters.                                                                                                                                                            |
 | `versions.create`                                                   | command / external                     | `{message:string}`                                   | `{id:string}`; message length 1–2,000; pending Source and overlapping file operations block creation.                                                                                                                                                             |
@@ -965,7 +1154,7 @@ Owner is `host`, level is absent. Document and external commands have optional r
 
 ```ts
 type ProjectExportFormat =
-  | 'netlist' // Primary schematic, KiCad intermediate XML
+  | 'netlist' // Schematic tree, KiCad intermediate XML
   | 'dxf' // PCB outline, AutoCAD 2000 DXF
   | 'gerber' // Full Gerber X2 and Excellon ZIP
   | 'drill' // Excellon drill ZIP
@@ -992,7 +1181,7 @@ type HistoryPage = {
 };
 ```
 
-`WorkspaceContext` includes bounded layer/grid/viewport, Layout/Model presentation, visible controls/errors and resident simulation observations, scoped to its project. It does not contain credentials, model bytes or solver logs. View/context capture is not a separate editable design model. Full context contracts are in [`context/`](../context/agent-workspace-context.ts).
+`WorkspaceContext` includes bounded layer/grid/viewport, Layout/Assembly presentation, visible controls/errors and resident simulation observations, scoped to its project. Workbench operation messages stay private to the renderer. It does not contain credentials, model bytes or solver logs. View/context capture is not a separate editable design model. Full context contracts are in [`context/`](../context/agent-workspace-context.ts).
 
 Layout's routing observation reports fixed `obstacleMode: "walk-around"`,
 `angle: "45"`, `clearance: 0.25` mm and `useExistingTrackWidth: false`, alongside
@@ -1004,7 +1193,7 @@ Layout's `priorityLayer` reports an explicitly selected active board layer,
 including noncopper layers, or `null` when the active layer follows `layer`.
 `layer` retains the copper tool layer. `layers` reports the eye settings.
 The [Layout selection rules](LAYOUT.md#layers-labels-and-selection) own the
-effect of the active layer and non-active layer display mode on picking.
+effect of layer priority and visibility on picking.
 
 Layout's transient track-drag observation includes `mode`, exact `pickup`, corner `endpointTolerance` or connected `posture`, the requested `delta`, whether it is `blocked` or `constrained`, and the constrained `appliedDelta` when present. Connected and corner gestures can stop at a revalidated boundary between their last displayed valid displacement and the current cursor. These describe the current human preview. The registered `layout.drag` command uses the same connected/corner engine and exact pickup. It requires the exact requested pose by default; explicit `constrain:true` enables the same bounded boundary search and returns its applied displacement.
 
@@ -1068,21 +1257,45 @@ Owner is `host`. Queries have mutation `false`; placement/assignment are object-
 
 | ID                   | Kind    | Input                                                                                                                           | Result and behaviour                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `library.categories` | query   | `{kind:'symbols'/'footprints', source:'KiCad'/'NextPCB'/'JLCPCB'}`                                                              | `{categories:[{id,name,children:Category[]}]}`; KiCad namespaces or the NextPCB and JLCPCB category trees.                                                                                                                                                                                                                                                                                                                                                           |
-| `library.search`     | query   | `{kind:'symbols'/'footprints', query?:string, library?:string, category?:string, offset?:integer, includeAssetStatus?:boolean}` | `{entries,total,libraries}`; online and asset-status searches also return `nextOffset` (number or null). Asset status is for symbol searches: verified rows include `footprintPreview:'unavailable'/'2d'/'2d-and-3d'`, omitted when unconfirmed. [Libraries](LIBRARIES.md#catalog-service-and-chooser) owns page bounds. Defaults: empty query/library/category, offset 0, no asset checks. Offset ≤999,999; query/library ≤200 characters; category ≤10 characters. |
-| `library.detail`     | query   | `{kind:'symbols'/'footprints', id:string}`                                                                                      | Validated KiCad, NextPCB or JLCPCB detail; symbols include `symbol`, `units` and optional package `warning` and `footprintPreview`. ID length 1–500.                                                                                                                                                                                                                                                                                                                 |
+| `library.categories` | query   | `{kind:'symbols'/'footprints', source:'KiCad'/'NextPCB'/'JLCPCB'}`                                                              | `{categories:[{id,name,children:Category[]}]}`; KiCad namespaces or the HQ Online and JLCPCB storefront trees.                                                                                                                                                                                                                                                                                                                                                           |
+| `library.search`     | query   | `{kind:'symbols'/'footprints', query?:string, library?:string, category?:string, offset?:integer, includeAssetStatus?:boolean, sortBy?:'footprint'/'model'/'datasheet'/'inStock', sortDirection?:'descending'/'ascending', terminalCount?:integer, matchFootprintPads?:boolean, requireFootprint?:boolean, requireModel?:boolean, requireDatasheet?:boolean, requirePrice?:boolean, requireStock?:boolean}` | `{entries,total,libraries}` with `nextOffset` (number or null) for online, asset-status and filtered scans. See the [combined search filters](#library-search-filters). Checked symbol rows include `footprintPreview:'unavailable'/'2d'/'2d-and-3d'` when confirmed. Checked entries return `hasDatasheet` and `inStock` as booleans or null (unknown). NextPCB and JLCPCB include `hasPrice` for verified HQ Online or JLCPCB assembly USD tiers respectively. KiCad has no pricing. `supplyCheckedAt` is the observation time in Unix milliseconds when available. Queries default to empty text, library and category, offset 0 and no asset checks. Offset ≤999,999, query/library ≤200 characters, category ≤10 characters. |
+| `library.detail`     | query   | `{kind:'symbols'/'footprints', id:string}`                                                                                      | Validated KiCad, NextPCB or JLCPCB detail. Symbols include `symbol`, `units` and optional package `warning` and `footprintPreview`. Bundled KiCad symbols return the resolved `footprint` assignment and `hasDatasheet` for supported manufacturer PDF references. JLCPCB detail preserves a checked `2d` result when STEP references are unavailable. ID length 1–500.                                                                                                                                                                                                                                                                                                                 |
 | `schematic.place`    | command | `{schematicId, libraryId, x, y, unit?:integer, rotation?:number, section?:'hardware'/'simulation'}`                             | `{id,reference,revision}`; unit defaults to 1, rotation to 0, requested section to `hardware` (Real). Unit 1–100, coordinates ±100,000 mm, rotation ±360°. A missing Footprint still places the component in Virtual.                                                                                                                                                                                                                                                |
 | `part.footprint`     | command | `{schematicId, partId, libraryId:string}`                                                                                       | `RevisionResult`; empty `libraryId` clears assignment and the linked package while retaining copper.                                                                                                                                                                                                                                                                                                                                                                 |
 
-Search entries include `id`, `name`, `library`, `description`, `keywords` and optional footprint information. Online catalog entries may also include `manufacturer` and `package` strings of at most 200 characters from the provider's corresponding fields. Footprint detail includes a `footprint` S-expression, `pads:string[]` and `models:[{path,offset,scale,rotate}]`. Online symbol detail can report `footprintPreview` as `unavailable`, `2d` or `2d-and-3d`. These values describe verified package conversion and the presence of a supported model reference. Model geometry is verified on demand. Temporary package-read failures can return a warning without a confirmed preview state. The authenticated routes accept catalog identities and cancel online requests on disconnect.
+### Library search filters
 
-Library search and detail HTTP responses use `Cache-Control: no-store`. Recognized package codes such as `query: '0603'` and `query: 'SOT-23'` search package metadata directly. Prefix a query with `package:` to search for a different package label. With no category, a recognized NextPCB package search counts deduplicated matches in the bounded catalog sample. Other online totals count upstream rows before package and footprint filters. Pass `nextOffset` as the next request’s `offset`, even after an empty batch. A null cursor ends the scan. KiCad totals count actual matching entries. [Libraries](LIBRARIES.md#catalog-service-and-chooser)
+All enabled conditions must hold. `terminalCount` is a nonnegative safe
+integer for the number of distinct pins or numbered pads. Symbols accept
+`matchFootprintPads` for equal linked counts and `requireFootprint` for a
+verified package. Both kinds accept `requireModel`. Symbols and online footprints accept `requireDatasheet` for supported PDF
+references. Only online symbols and footprints accept `requirePrice` and
+`requireStock`. The chooser requests both for the warehouse button. Explicit
+queries can request USD offers and positive inventory independently.
+[Catalog service and chooser](LIBRARIES.md#catalog-service-and-chooser)
+defines the evidence and page limits. Symbol requirements enable checked
+results. The host only streams entries that already satisfy every enabled
+requirement. Searches with pin or pad counts return matches on completion.
+
+For symbol searches, `sortBy` enables asset checks and orders the returned page
+by the requested field. `inStock` orders inventory alone. The chooser's
+warehouse column combines price and inventory. `descending` (default) puts available
+entries first. `ascending` puts unavailable entries first. Unknown entries
+stay last in both directions. Equal statuses retain the original page order.
+The capability rejects a direction without a column, sorting footprints, and
+sorting with `includeAssetStatus:false`. Sorting runs after the authenticated
+HTTP response and preserves `total` and `nextOffset`. Repeat the sort parameters
+on each page. Omitting both preserves the catalog order for that request.
+
+Search entries include `id`, `name`, `library`, `description`, `keywords` and optional footprint information. Pass the original search result ID and kind to `library.detail`. Pass the original symbol ID as `libraryId` to `schematic.place`. An unknown bundled entry reports the requested kind and ID. Placement checks the target schematic before loading the symbol and reports the supported units if the requested unit is unavailable. Online catalog entries may also include `manufacturer` and `package` strings of at most 200 characters from the provider's corresponding fields. Footprint detail includes a `footprint` S-expression, `pads:string[]` and `models:[{path,offset,scale,rotate}]`. Online symbol detail can report `footprintPreview` as `unavailable`, `2d` or `2d-and-3d`. These values describe verified package conversion and the presence of a supported model reference. Model geometry is verified on demand. Temporary package-read failures can return a warning without a confirmed preview state. The authenticated routes accept catalog identities and cancel online requests on disconnect.
+
+Library search and detail HTTP responses use `Cache-Control: no-store`. Recognized package codes such as `query: '0603'` and `query: 'SOT-23'` search package metadata directly. Prefix a query with `package:` to search for a different package label. Online totals count raw provider rows before filtering. NextPCB offsets count HQ Online storefront rows, including products without a unique CAD match. Pass `nextOffset` as the next request’s `offset`, even after an empty batch. A null cursor ends the scan. KiCad totals and offsets count matches after native filters and before any supplier checks. KiCad symbol queries use the same common-family ranking as the chooser. [Libraries](LIBRARIES.md#catalog-service-and-chooser)
 
 `schematic.place` prepares and adopts supported online packages with the symbol in one edit, using the existing project library when available. [Libraries](LIBRARIES.md#nextpcb-online-catalog) owns asset preparation and persistence.
 
 - KiCad filters use a namespace ID in `library`. KiCad footprint searches cover official and pinned example entries and accept native footprint IDs and pinned STEP filenames. Bundled searches reject nonempty `category`. Results retain original IDs for detail, placement and model indices. [Libraries](LIBRARIES.md#catalog-service-and-chooser)
-- NextPCB uses `library:'NextPCB'` with optional `query` and `category` filters. Category IDs are canonical positive decimal strings from its tree. Empty filters use the verified suggestion category. A keyword without a category searches across the catalog. The host reads up to 50 raw rows per page. The footprint chooser requires an allowlisted native footprint URL, and symbol candidates can lack that URL. Detail validates standalone footprints independently of symbols. Detail IDs use `NextPCB:<manufacturer_id>_<percent-encoded MPN>`. [NextPCB online catalog](LIBRARIES.md#nextpcb-online-catalog)
-- JLCPCB uses `library:'JLCPCB'` with optional `query` and `category` filters. Category IDs are canonical positive decimal IDs from its tree. Empty filters browse the entire catalog. The host returns up to 100 catalog rows per page with a declared or verified package. Exact part-number queries can find rows without a package label. Parts already known to lack a convertible footprint are omitted. With `includeAssetStatus`, list results reuse cached verification from component detail. Detail verifies the exact EasyEDA CAD identity and validates footprint geometry independently of symbol artwork. Detail IDs use `JLCPCB:C<digits>`. Supported CAD detail includes `attribution:{source:string,homepages:string[],notice:string}`. [JLCPCB online catalog](LIBRARIES.md#jlcpcb-online-catalog)
+- NextPCB uses `library:'NextPCB'` with optional `query` and `category` filters. Category IDs are canonical positive decimal strings from HQ Online. Empty filters use the storefront suggestion category. A keyword without a category searches across the storefront. The host can also submit a part number to the NextPCB metadata index during this search. The host reads up to 50 raw products per page and returns matched NextPCB CAD identities. A slow CAD lookup can end a batch early. Resume at the returned raw storefront offset. The footprint chooser requires an allowlisted native footprint URL, and symbol candidates can lack that URL. Detail validates standalone footprints independently of symbols. Detail IDs use `NextPCB:<manufacturer_id>_<percent-encoded MPN>`. [NextPCB online catalog](LIBRARIES.md#nextpcb-online-catalog)
+- JLCPCB uses `library:'JLCPCB'` with optional `query` and `category` filters. Category IDs are canonical positive decimal IDs from its tree. Empty filters browse the entire catalog. The host returns up to 100 catalog rows per page. Keyword pages rank an exact component code and then exact order numbers first. A component-code search requiring CAD checks returns the first candidate separately. Candidates with a missing package label remain eligible for CAD checks unless the query explicitly filters packages. Ordinary queries omit parts already known to lack a convertible footprint. With `includeAssetStatus`, the host confirms `footprintPreview` from the converted footprint and any readable linked STEP file. During an EasyEDA CAD or STEP pause, connection interruption, timeout, individual STEP denial or exhausted transient HTTP retry, browsing and storefront-only filters can return rows with unknown drawing status and an advancing cursor. Drawing-dependent filters report a retryable error with the part ID. Detail verifies the exact EasyEDA CAD identity and validates footprint geometry independently of symbol artwork. Detail IDs use `JLCPCB:C<digits>`. Supported CAD detail includes `attribution:{source:string,homepages:string[],notice:string}`. [JLCPCB online catalog](LIBRARIES.md#jlcpcb-online-catalog)
 
 A symbol's package `warning` preserves its independently validated schematic geometry and linked Footprint field. Placement and assignment reject pending Source and stale asynchronous results. Core requires valid resolved symbol IDs, units and footprints before committing.
 
@@ -1104,17 +1317,21 @@ Component resource selection is also host-backed and shares the GUI preparation 
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `layout.model.import`     | `{boardId,footprintId,index?}`                                                                                                                                                         | Native STEP picker; prepares a verified resource and appends/replaces one footprint model through `layout.footprint.properties`. Picker cancellation returns `{status:'cancelled'}`.                    |
 | `layout.model.library`    | `{boardId,footprintId,index?,libraryId,modelIndex}`                                                                                                                                    | Same append/replace transaction using a fixed library identity and model index.                                                                                                                         |
+| `layout.model.draw` | `{boardId,footprintId,index?,name?,bodies:ComponentStepBody[]}` | Generate a [component STEP](#component-step-models) on desktop and append or replace one link in the same transaction. |
 | `part.spiceModel.choose`  | `{schematicId,partId}`                                                                                                                                                                 | Native library picker and the GUI library-selection transaction; returns declaration metadata and an opaque observation, or cancellation.                                                               |
 | `part.spiceModel.inspect` | `{schematicId,partId}`                                                                                                                                                                 | Query the accepted project-relative library through its grant, returning declaration metadata and compatible mappings without model contents.                                                           |
 | `part.spiceModel.bind`    | `{schematicId,partId,source:'basic',passiveModel?:'R'/'C'/'L'/null}`, `{schematicId,partId,source:'external'}` or `{schematicId,partId,source:'external',observationId,name,mapping?}` | Select an intrinsic model, clear a no-file passive override with null, select the retained external model, or bind an observed declaration. Ambiguous terminal roles require an explicit valid mapping. |
 | `part.sourceType`         | `{schematicId,partId,type:'DC'/'PULSE'/'SIN'}`                                                                                                                                         | Shared intrinsic-source conversion preserving levels/timing and linked native fields.                                                                                                                   |
 
-These commands declare host ownership, object level and document mutation; inspection is a read-only host query. Successful STEP selection returns `{status:'applied',revision,boardId,footprintId,index,models}`. SPICE observations contain `{status:'available',observationId,revision,path,models,issues,bindings}` with declaration names/kinds/device/pins only. The cache holds at most eight observations and invalidates on Core changes; binding rechecks the exact component, revision, library and grant. Native selection, inspection and asynchronous library preparation recheck Source, close, active-origin and cancellation gates. SPICE resource controls require the enabled SPICE plugin. Retained inactive fields survive intrinsic/external switching. No capability accepts model bodies, executable paths or arbitrary library paths.
+These commands declare host ownership, object level and document mutation. Inspection is a read-only host query. Successful STEP selection returns `{status:'applied',revision,boardId,footprintId,index,models}`. SPICE observations contain `{status:'available',observationId,revision,path,models,issues,bindings}` with declaration names/kinds/device/pins only. The cache holds at most eight observations and invalidates on Core changes. Binding rechecks the exact component, revision, library and grant. Native selection, inspection and asynchronous model preparation recheck Source, close, active-origin and cancellation gates. SPICE resource controls require the enabled SPICE plugin. Retained inactive fields survive intrinsic/external switching. No resource capability accepts file contents, executable paths or arbitrary library paths.
 
-`library.price` takes `{id,kind,source}` with `source:'lcsc'/'huaqiu'` and
-returns the same bounded USD quote as [the chooser](LIBRARIES.md#component-pricing).
+`library.price` takes `{id,kind,source}` for an online catalog ID and returns
+a [bounded USD quote](LIBRARIES.md#component-pricing). NextPCB accepts
+`huaqiu`. JLCPCB accepts `jlcpcb` for assembly prices or `lcsc` for an explicit
+LCSC distributor quote. KiCad pricing requests are rejected before lookup.
 `library.datasheet.page` takes `{id,kind,source,page}` with
-`source:'huaqiu'/'jlcpcb'` and a one-based page up to 10,000. It returns
+`source:'kicad'/'huaqiu'/'jlcpcb'` and a one-based page up to 10,000.
+`kicad` reads manufacturer literature for bundled KiCad symbols only. It returns
 `{page,pageCount,image:{mimeType:'image/png',data,width,height}}` or `null`
 when the catalog has no supported PDF. Both are cancellable host queries using
 the chooser readers. They accept a catalog identity of 1–500 characters and
@@ -1146,8 +1363,13 @@ Owner is `host`; level is absent. List is a query with mutation `false`; change 
 | -------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `workbench.plugins.list`   | `{refresh?:boolean}`                                          | Confirmed `WorkbenchPluginCatalog`; shared cache lasts five minutes.                                                         |
 | `workbench.plugins.change` | `{action:PluginAction, id:WorkbenchPluginId}`                 | Updated `WorkbenchPluginCatalog`; reconciles lifecycle across mounted projects.                                              |
-| `provider.plugins.list`    | `{provider:'codex'/'claude', refresh?:boolean}`               | Provider catalog with `plugins`, `controlsVersion`, `browse`, `marketplaces`, `actions`, `warning` and optional `updatedAt`. |
+| `provider.plugins.list`    | `{provider:PluginProviderId, refresh?:boolean}`                | Provider catalog with `plugins`, `controlsVersion`, `browse`, `marketplaces`, `actions`, `warning` and optional `updatedAt`. |
 | `provider.plugins.change`  | `{provider:'codex'/'claude', action:PluginAction, id:string}` | `{ok:true}` after a supported provider action succeeds.                                                                      |
+
+`PluginProviderId` is `codex`, `claude`, `deepseek` or `pi`. The two
+read-only inventories use `installed: true` for listed configurations,
+`enabled: null`, `managed: true` and an empty `actions` list. Their IDs
+identify display rows and carry no mutation authority.
 
 ```ts
 type PluginAction = 'install' | 'uninstall' | 'enable' | 'disable';
@@ -1188,18 +1410,25 @@ The result is `{document,source,revision,license,attribution,documents:string[],
 
 ## SPICE capabilities
 
-`simulation.show`/`simulation.hide` belong to the host. The following six resident capabilities belong to `plugin`, carry `plugin: 'spice-simulation@openpe'` and no abstraction level. They register as settings/waveform views mount; enabled lifecycle and current resident state gate use. Query the catalog again after `simulation.show`.
+`simulation.show`/`simulation.hide` belong to the host. The following eleven resident capabilities belong to `plugin`, carry `plugin: 'spice-simulation@openpe'` and no abstraction level. They register as settings/waveform views mount. Enabled lifecycle and current resident state gate use. Query the catalog again after `simulation.show`.
 
 | ID                        | Kind / mutation    | Input                                                         | Result and behaviour                                                                                                        |
 | ------------------------- | ------------------ | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `simulation.status`       | query / false      | `{}`                                                          | `SimulationContext`.                                                                                                        |
-| `simulation.configure`    | command / session  | `{config?:SimulationConfigChanges, drafts?:SimulationDrafts}` | Updated `SimulationContext`; configuration keys depend on the supported circuit.                                            |
-| `simulation.probes`       | command / session  | `{target?:ProbeTarget/null, selected?:string[]}`              | Updated `SimulationContext`; `null` clears the probe. Selected vectors are unique, up to 256.                               |
-| `simulation.run`          | command / document | `{}`                                                          | `SimulationContext` after completion/explicit Stop; newly verified model references can enter the project in one undo edit. |
-| `simulation.cancel`       | command / session  | `{}`                                                          | `{cancelled:boolean}`; requests Stop and retains validated received samples as stopped partial results.                     |
+| `simulation.status`       | query / false      | `{}`                                                          | `SimulationContext` with `analysisProbes` and `quickResults`.                                                               |
+| `simulation.configure`    | command / session  | `{config?:SimulationConfigChanges, drafts?:SimulationDrafts}` | Updated `SimulationContext`. Configuration keys depend on the supported circuit.                                            |
+| `simulation.probes`       | command / session  | `{target?:ProbeTarget/null, selected?:string[]}`              | Updated `SimulationContext`. `null` clears the probe. Selected vectors are unique, up to 256.                               |
+| `simulation.run`          | command / document | `{}`                                                          | `SimulationContext` after completion or explicit Stop. Newly verified model references can enter the project in one undo edit. |
+| `simulation.measure`      | command / session  | `{target:ProbeTarget,time:number}`                             | `SpiceMeasurement`.                                                                                                        |
+| `simulation.measureBatch` | command / session  | `{points:{target:ProbeTarget,time:number}[]}`                 | `{measurements:SpiceMeasurement[],cached:boolean}`.                                                                        |
+| `simulation.settle`       | command / session  | `SpiceSettleInput`                                           | `SpiceSettlingResult`.                                                                                                     |
+| `simulation.checkpoint`   | command / session  | `{time:number,probes:ProbeTarget[]}`                          | `SpiceCheckpoint` for the ideal high-side Buck.                                                                              |
+| `simulation.resume`       | command / session  | `{id:string,points:{target:ProbeTarget,time:number}[]}`        | `SpiceResumeResult` for a matching checkpoint.                                                                               |
+| `simulation.cancel`       | command / session  | `{}`                                                          | `{cancelled:boolean}`. Requests Stop. A waveform Run retains validated received samples as a stopped partial result.         |
 | `simulation.presentation` | command / session  | `SimulationPresentationChanges`                               | Current `WaveformPresentation`. Requires resident waveform controls and applicable traces/results.                          |
 
-Live Agents await `simulation.run` and reuse its returned state. They query the
+Live Agents use `simulation.measure` for one value, `simulation.measureBatch`
+for several points on the same transient, and `simulation.run` for waveforms.
+They await the command and reuse its result. They query the
 already-discovered `simulation.status` only when current progress, errors,
 probes or measurements are needed, including a human-started run. Instructions
 discourage tight polling, duplicate pending runs and using `capabilities.list`
@@ -1258,9 +1487,50 @@ type WaveformPresentation = {
 
 Numeric config uses V, Hz, percent and seconds; `stop` and `step` accept any finite positive value. Text drafts use the UI card's displayed units and may be incomplete. Configure requires at least one nonempty config/drafts object, disallows the same numeric key in both, and is blocked while running. It preserves existing completed/stopped waveforms and their `resultConfig` until Run. Schema acceptance does not make an unsupported circuit parameter editable.
 
+`simulation.measure` and `simulation.measureBatch` use the current accepted settings with
+`0 <= time <= config.stop`. Each target must resolve to a compiler-supported
+voltage or current trace. Each measurement is
+`{time,value,unit:'V'|'A',vector,label,bracket:[number,number],version}`.
+`time` and both bracket entries use seconds. The bracket contains the native
+samples used for the returned value. Both entries coincide for a single native
+sample. A batch contains 1–16 distinct probe/time pairs and returns the
+measurements in request order. Its `cached` flag reports reuse of one matching
+completed sample set.
+
+`SpiceSettleInput` is `{target,startTime,period,cycles,meanTolerance,rippleLimit}`.
+`startTime` is the nonnegative time after the last relevant input change, `period`
+is positive and both use seconds. `cycles` is an integer from 2 through 64. The
+limits are finite nonnegative numbers in the probe unit. The requested window
+must fit in Duration. `SpiceSettlingResult` contains
+`{settled,stoppedEarly,cycles,label,unit,version}` and may include
+`{start,end,mean,min,max,ripple,meanDrift}` for a complete window.
+`stoppedEarly:boolean` reports whether a qualifying window terminated the active
+solver process. A naturally completed solve can report `settled:true`.
+
+`SpiceCheckpoint` contains `{id,time,stop,probes,version,traces}`, with traces
+given as `{vector,label,unit}`. Capture takes 1–16 probes and a requested time
+strictly between zero and Duration. The returned `time` is the actual pause.
+Resume takes the opaque `id` and 1–16 distinct probe/time pairs on its saved
+probes after the actual pause. `SpiceResumeResult` adds
+`{resumedFrom,simulatedThrough}` in seconds to the batch result. The exact
+types and closed schemas are defined in
+[`spice-analysis.ts`](../plugins/spice-simulation/domain/spice-analysis.ts).
+
+Quick operations execute directly in Review, share the Run and Stop lifecycle
+gates and return results only after completion. See
+[Quick measurements](SIMULATION.md#quick-measurements) for sampling, cache
+identity, checkpoint support and session limits.
+
 Presentation requires at least one property. `view` must include `vector` and at least one setting. Axis bounds must be finite/increasing and meaningful for actual samples; optional axis step is positive. Cursor time uses seconds and must be valid for the current result. `view` and `navigate` cannot be combined in one command. Vector/target identities are validated against the active sheet and current result.
 
-`SimulationContext` contains `circuitId`, `basis`, settings/waveform visibility, status, displayed settings, `config`, optional `resultConfig`, errors, probe/selected vectors, presentation and optional result. Status is `idle`, `detecting`, `unavailable`, `blocked`, `running`, `completed`, `stopped` or `failed`. A result has status `live`, `completed` or `partial`, sample count, seconds-based time range and traces with units, native extrema/endpoints, reduced curves and optional visible-window/cursor/delta observations. These curves are not the full native waveform. Exact types and reduction are in [`context/agent-simulation-context.ts`](../context/agent-simulation-context.ts).
+`SimulationContext` contains `circuitId`, `basis`, settings/waveform visibility, status, displayed settings, `config`, optional `resultConfig`, errors, probe/selected vectors, presentation and optional result. Status is `idle`, `detecting`, `unavailable`, `blocked`, `running`, `completed`, `stopped` or `failed`. A result has status `live`, `completed` or `partial`, sample count, seconds-based time range and traces with units, native extrema/endpoints, reduced curves and optional visible-window/cursor/delta observations. Exact types and reduction are in [`context/agent-simulation-context.ts`](../context/agent-simulation-context.ts).
+
+`simulation.status` adds `analysisProbes`, up to 256
+`{target,vector,label,unit}` entries from the current compiled circuit, and
+`quickResults` for matching resident results. `quickResults` is `null` or an
+object with optional `measure-batch`, `settle`, `checkpoint` and `resume`
+entries. The `resume` entry contains `{id,result:SpiceResumeResult}` for the
+originating checkpoint.
 
 Run requires active visible Schematic settings, applied Source, supported inputs,
 enabled SPICE, verified models/solver and a saved desktop destination. Stop
@@ -1278,7 +1548,7 @@ Seven resident capabilities belong to `plugin: 'pcb-thermal@openpe'`. All measur
 | --------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `thermal.status`      | `{}`                               | Bounded settings, `heatInput`, `presentation`, visibility, solver availability, run state, extrema, statistics, assumptions and selected node. Zero-based node indices share the result's 200,000-node limit. No full volume mesh. |
 | `thermal.configure`   | `{config?:Partial<ThermalConfig>,heatInput?:'manual'/'spice'}` | Updates settings or heat-input mode in the visible panel with applied Source. `heatSources` replaces the complete list of `{footprintId,powerW}`. |
-| `thermal.importSpice` | `{}`                               | Load supported signed average V·I heat inputs from full-resolution native SPICE output over the final 20% of a matching completed transient for the PCB-linked primary schematic. Both plugins must be enabled and the project saved. Session mutation; no solver/download. |
+| `thermal.importSpice` | `{}`                               | Load supported signed average V·I heat inputs from full-resolution native SPICE output over the final 20% of a matching completed transient for the PCB-linked schematic tree. Both plugins must be enabled and the project saved. Session mutation; no solver/download. |
 | `thermal.run`         | `{}`                               | Refreshes verified completed electrical losses in SPICE heat-input mode, then performs a Gmsh/Elmer steady solve; requires active visible Layout, applied Source, verified resources and a saved desktop project. Archives the complete result; external mutation.          |
 | `thermal.cancel`      | `{}`                               | `{cancelled:boolean}`; aborts owned work and discards incomplete fields.                                                                                                                                                                                                    |
 | `thermal.probe`       | `{point:{x,y,z?}/null}`            | Nearest actual solver node; omitted z uses the displayed front/back surface. Null clears it.                                                                                                                                                                                |
@@ -1349,21 +1619,24 @@ The numeric revision identifies the accepted PCB basis.
 
 `parasitics.importSchematic` is a Layout Parasitics document command at the
 operation level with optional review. It accepts exactly one of the closed
-extraction and measurement input schemas above and shares their project,
-Source, plugin and revision gates. It uses the accepted PCB to prepare a
-dashed block for the reduced Net connections between pads and physical copper
-junctions or the shortest Terminal route on the project schematic, then commits
-once through ProjectCore. Net `branchCount` matches the dock’s Branches value.
-Net `portCount` counts external pad ports. Terminal import returns
+extraction and measurement input schemas above, with optional `parentSchematicId`
+on either form. The command defaults to the root, while the dock supplies the
+current sheet. It shares the project, Source, plugin and revision gates. It
+creates a native child for the reduced Net connections or shortest Terminal route
+and commits the parent block in the same project transaction. Net `branchCount`
+matches the dock’s Branches value. Net `portCount` counts external pad terminals. Terminal returns
 `branchCount: 1` and `portCount: 2`.
 The result is `{schematicId,blockId,blockTitle,bounds,branchCount,portCount,frequencyHz,revision}`.
-`schematicId` identifies the existing schematic and `blockId` identifies the
-native rectangle UUID. `bounds` is `{x,y,width,height}` in millimetres.
+`schematicId` identifies the new child and `blockId` its native parent block.
+`blockTitle` gives the native sheet name.
+`bounds` describes the child artwork as `{x,y,width,height}` in millimetres.
 `frequencyHz` gives the evaluation frequency, and `revision` is the numeric
 revision after the successful import.
 [Schematic import](LAYOUT.md#importing-a-copper-network-into-schematic)
 
 ## Headless Node API
+
+The CAD index and storefront use separate category IDs and cursors. See [headless catalog evidence](LIBRARIES.md#headless-model-and-datasheet-lookup) for the identity and price boundaries.
 
 A trusted headless transport can set `capabilities.catalogOnly` when the host supplies its own operation catalog. The native prompt then uses that catalog and discovery instead of desktop-specific tool examples. Tool permissions are still enforced by the host. Desktop prompts retain the default guidance.
 
@@ -1374,7 +1647,7 @@ Use Node.js 24 with the project's `tsx` loader. Import the following modules fro
 | Module under `scripts/` | Contract |
 | --- | --- |
 | `headless-project.mjs` | `createHeadlessProject({templates, io})` creates a blank project. `applyDesign(instances, resolvedTemplates?)` replaces the schematic in one validated transaction using native symbols, physical pin numbers and net names. Assign `null` to an intentional no-connect. `inspect()` returns the physical pin graph and `erc()` checks the current schematic. `createHeadlessNativeIO({directory,filename})` grants an existing directory and one entry. `save()` writes the native set and `reopen()` constructs a new session from disk. |
-| `headless-catalog.mjs` | `createHeadlessCatalog()` provides paged market search with category and description, a category tree, exact MPN search, raw identity-keyed tier evidence via quoteEvidence (up to 50 products), quantity-specific HQ Online USD offers, datasheet references and identity-bound page text with `readNextPcbDatasheetPage({identity, page, signal})`, TI product model search and archive inspection/import. Treat upstream failures separately from empty search results, unquoted identities and stock quantity. Close the catalog at the end of the session. |
+| `headless-catalog.mjs` | `createHeadlessCatalog()` provides paged market search with category and description, a category tree, exact MPN search, raw CAD-index supply evidence via `quoteEvidence` (up to 50 distinct MPNs), verified HQ Online storefront offers via `quoteNextPcb`, datasheet references and identity-bound page text with `readNextPcbDatasheetPage({identity, page, signal})`, TI product model search and archive inspection/import. Treat upstream failures separately from empty search results, unquoted identities and stock quantity. Close the catalog at the end of the session. |
 | `headless-transient.mjs` | `runHeadlessTransient(project, bench, options)` drives the existing controller compiler and bundled solver. The host selects a source and grounded load, input voltage, resistance and transient timing. Results include native time samples, source and load terminal voltages and currents, and model, solver and deck hashes. `setSimulationModels(result.models)` on the session and `materializeHeadlessModels(destination,result.models,options)` preserve references and verified model files for native reopening. |
 
 Trusted drawing hosts can use `prepareHeadlessSymbol(circuit, template, instance)` for a resolved symbol with physical pins and no invented connections. `inspectHeadlessPins(circuit)` and session `inspect()` report a separate connection identity, multi-terminal `connected` flag, optional displayed net name and explicit no-connect state. Session `replaceSchematic(circuitOrNativeText)` validates the drawing before committing one edit. Native text is limited to the current schematic and retains native page metadata. The host controls catalog admission and grants. A host-advertised `schematic.preview` query may attach a bounded PNG through the existing Agent image transport.
@@ -1389,15 +1662,75 @@ A standalone host can resolve an observed supplier identity with `describeNextPc
 
 An instrument bench specifies a stop time, maximum timestep and a list of native fixture references, unique measurement names and numeric stimuli. Supported kinds are voltage (constant or PWL), probe, series sense, resistance, current and power. Current loads derate linearly below their voltage floor. Power loads use a resistive low-voltage region. Optional host-selected stress probes measure physical pin voltages and available device currents on the same time axis. One native time axis serves every channel. Voltage-source current is positive out of the source. Other branch currents are positive from native pin 1 to pin 2. Loading a project for evidence replay uses only its verified bundled external models. A trusted host may set `packedSamples:true` to return exact-sized Float64Array columns for the native time axis and signals. The default returns ordinary arrays. Both validate the complete file, endpoint, units and sample order. `readHeadlessBenchSamples(file, executedDeck, measurement, options)` reads completed native output using host-owned trace vectors and the same validation.
 
+## Power Integrity capability
+
+`powerIntegrity.solveDc` is a read-only query from `power-integrity@openpe`.
+It accepts `{boardId,sourceSupplyPadId,sourceReturnPadId,sourceVoltageV,loads,copperThicknessMm?,viaPlatingMm?,meshPitchMm?,includeField?}`.
+Each of the 1–16 loads supplies `{supplyPadId,returnPadId,currentA,minimumVoltageV?}`.
+Source voltage and load current are 0.000001–10,000 V or A. An optional minimum
+load voltage is 0–10,000 V. Copper thickness and via plating use the Layout
+Parasitics bounds and defaults, with both dimensions expressed in mm.
+`meshPitchMm` is an optional requested copper sheet pitch from 0.10 to
+10.00 mm. Omit it for Auto. Inspect Layout for board and pad IDs.
+
+The result is `{boardId,revision,result}`. `result` contains `sourceVoltageV`,
+`totalCurrentA`, `copperLossW`, effective `copperThicknessMm` and `viaPlatingMm`,
+`meshPitchMm` (largest nominal pitch or `null`), and `unmappedTrackCount`.
+`loads` preserves input order and adds `supplyVoltageV`, `returnVoltageV`,
+`voltageV`, `dropV` and `meetsMinimum` when a minimum was supplied. `conductors`
+contains `{id,kind,currentA,lossW}` for mapped native tracks and vias.
+`lossBreakdown` ranks up to 12 `{kind,id,lossW,share}` records with layer or via
+IDs and a fractional share of modeled copper losses. [Model and bounds](LAYOUT.md#power-integrity)
+
+With `includeField:true`, `result.field` is `{cells,tracks}`. Each cell has
+`{layer,netId,rings,deviationV,currentDensityAmm2}`, with outer and hole rings
+in PCB millimetres. `currentDensityAmm2` is `null` when the cell has no physical
+sheet face. Each analytic track segment has
+`{layer,netId,start,end,widthMm,startDeviationV,endDeviationV,currentDensityAmm2}`.
+Field values use the same solved DC system as the load results. Only copper
+connected to the source pads is included. Each selected net can retain up to
+60,000 ring vertices for display. If either net exceeds that limit, the solver
+returns the DC summary with `fieldUnavailable:"geometry-limit"`.
+
+The requesting project must be active with an accepted PCB, active plugin and
+no pending Source or close gate. One Worker runs per project at a time.
+Disable, uninstallation, deactivation, close, cancellation and accepted project
+changes terminate work or reject stale results. A GUI request also cancels when
+its dock hides. The DC result stays in the requesting session.
+
+`powerIntegrity.spiceInputs` is a read-only query from the same plugin. An
+empty object returns `{resultId,startS,endS,voltages,currents}` for the latest
+matching completed transient. Each voltage and current choice has
+`{vector,label}`. The interval is in seconds.
+
+To load values, pass `{selection:{resultId,startS,endS,positive,negative,loads}}`.
+`positive` and `negative` are voltage vectors from the catalog. Use `null`
+for SPICE ground. Each of the 1–16 loads has `{index,vector,reverse}`, where
+`index` is the zero-based load row and `vector` is a current choice. Both
+indexes and current vectors must be unique. The result is
+`{sourceVoltageV,loads:[{index,currentA}]}`. The calculation uses the saved
+native samples and [stability bounds](LAYOUT.md#power-integrity).
+
+The import shares the DC query's project and revision gates and requires SPICE
+Simulation and a live saved-project grant. Its catalog identifies the matching
+result and its native waveform. A changed result requires a fresh catalog. Both
+steps are load-only and leave project data and undo history intact.
+
 ## Agent tools
 
-Agent identities are shared by the renderer, recovery and generated service catalog from [`lib/agent-providers.ts`](../lib/agent-providers.ts). Local detection always returns all four entries; missing executables do not remove supported identities from Settings or the picker.
+Agent identities are shared by the renderer, recovery and generated service catalog from [`lib/agent-providers.ts`](../lib/agent-providers.ts). Local detection always returns all supported entries; missing executables do not remove supported identities from Settings or the picker.
 
-On Windows, Codex detection, model discovery and execution share CLI lookup. The npm installation in the standard per-user prefix takes precedence over the desktop process's inherited PATH. OpenPE launches its native Windows executable directly with the console hidden and owns its stdio and process lifecycle. If the npm installation is incomplete, lookup checks PATH and then the standard standalone installation directory.
+Detection, model discovery, Workbench and Raw KiCad chat and provider CLI operations share one service-owned resolver. A manually selected launcher takes precedence for that provider. If it disappears, the service reports the selected path with `custom: true` and an error until the user replaces it or restores automatic detection. Changing the selection rejects concurrent changes and conflicting turns or plugin operations. Success discards only that provider's idle continuations and plugin cache. The renderer refreshes detection and invalidates its model catalogs. Cancellation, rejected probes and failed writes retain the previous settings.
 
-Claude Code detection, model discovery and execution also share CLI lookup. On Windows, an npm launcher resolves only its fixed sibling `node_modules/@anthropic-ai/claude-code/bin/claude.exe`, which OpenPE launches directly without a shell. Lookup also checks the standard per-user npm prefix when it is absent from the desktop process's inherited PATH. Claude Code must support `--bare` for isolated model discovery.
+Automatic lookup checks PATH first, except for Windows Codex, which prefers the standard per-user npm install. The resolver inspects up to 32 command matches and fixed installation paths. It accepts absolute, normalized paths named for the CLI below, checks regular files and requires executable permission on Unix. Windows uses local drive paths, `.exe` or recognized `.cmd` layouts and only `agy.exe` for Antigravity. No command string or Windows batch file is executed. A versioned directory scan reads at most 128 entries at one level, skips linked directories and sorts dotted versions numerically, newest first. Codex also accepts hexadecimal build directories ordered by modification time. These locations describe supported layouts. A desktop app may omit its CLI or ship an incompatible version.
 
-DeepSeek Harness detection, model discovery and execution share the same launcher. On Windows, the npm launcher resolves its fixed sibling `node_modules/@deepseek-ai/dsh/lib/bin.js` and uses an external Node.js executable: a sibling `node.exe`, then absolute `node.exe` results from PATH discovery. Runtime discovery checks the sibling and at most eight PATH candidates within a shared ten-second budget, with each probe limited to five seconds. It requires Node.js 24.9.0 or newer and rejects Electron. Missing or unsupported runtimes fail detection with a diagnostic. OpenPE never substitutes its embedded Electron runtime for DeepSeek's Node.js host; the harness's native loader requires its supported runtime. Launches use argument arrays without a shell, and the harness retains responsibility for its configuration and authentication.
+- **Windows** checks the per-user npm prefix and WinGet links. Codex checks `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin` and the versioned and flat layouts under `%LOCALAPPDATA%\OpenAI\Codex\bin`. Claude Code checks `%USERPROFILE%\.local\bin` and `%APPDATA%\Claude\claude-code\<version>`. Antigravity checks `%LOCALAPPDATA%\agy\bin` and `%USERPROFILE%\.gemini\bin`.
+- **macOS and Linux** check `~/.local/bin`, `/usr/local/bin`, `/usr/bin`, Homebrew, user npm, pnpm and Volta bins, versioned nvm bins under `~/.nvm/versions/node`, and `~/.gemini/bin` for Antigravity. Linux also checks the user Nix profile. The child PATH appends the selected nvm bin when applicable and user-local, local and Homebrew bins for Node launchers. macOS checks system and user Applications for Codex, ChatGPT and DeepSeek Harness resources and checks versioned Claude binaries under `~/Library/Application Support/Claude/claude-code`.
+- **Pi** checks the managed `~/.pi/agent/bin` and an absolute `PI_CODING_AGENT_DIR` bin. Windows resolves the managed launcher or known npm CLI entries, preferring the packaged bundle.
+
+Windows Codex and Claude Code npm launchers resolve the native binaries in their known packages. Claude Code model discovery requires `--bare`.
+
+Windows DeepSeek Harness npm lookup resolves `node_modules/@deepseek-ai/dsh/lib/bin.js`. It checks a sibling Node, up to eight absolute PATH results and the standard Program Files Node installation within ten seconds, at most five seconds per probe. It requires external Node.js 24.9.0 or later and rejects Electron. For [DeepSeek Desktop](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/cli/dsh.cmd), the recognized `resources/runtime/cli/bin/dsh.cmd` layout instead launches the vendor's `DeepSeek Harness.exe` in Node mode with its fixed packaged dispatcher. OpenPE never supplies its own Electron for DeepSeek. Both distributions require `--profile` and `--patch` and use the same guarded ACP adapter.
 
 | ID         | Display name     | CLI                    | Runtime boundary                                                              |
 | ---------- | ---------------- | ---------------------- | ----------------------------------------------------------------------------- |
@@ -1405,16 +1738,19 @@ DeepSeek Harness detection, model discovery and execution share the same launche
 | `claude`   | Claude Code      | `claude`               | Scoped live OpenPE tools through the fixed stdio MCP helper.                  |
 | `deepseek` | DeepSeek Harness | `dsh`                  | Scoped live OpenPE tools through the guarded ACP adapter.                     |
 | `pi`       | Pi               | `pi`                   | Scoped live OpenPE tools through the restricted RPC adapter.                  |
+| `antigravity` | Antigravity | `agy` | Custom ACP agent with a fixed OpenPE stdio MCP server. |
 
 `installed` reports detection of a local CLI; `available` reports whether the detected integration can run under OpenPE's restrictions. Authentication remains `unknown`.
+
+Install [Antigravity CLI](https://antigravity.google/docs/cli/getting-started), sign in with `agy login`, then use **Settings → Agents → Detect agents**. Detection checks the CLI's ACP flags. Each discovery or turn starts a fresh `agy acp` in a temporary directory with a uniquely named workspace agent. The definition excludes default components and built-in tools. The adapter disables default customizations and exposes no client terminal or filesystem capabilities. When the turn has project or question access, it registers only the fixed OpenPE MCP helper under a fresh server name and requests eager schemas. During that session’s prompt it acknowledges a single call only for an exact, fully qualified tool name issued for that turn. Repeated call IDs, generic MCP dispatch, persistent grants and other permission requests are denied. The helper validates the scoped endpoint and the host still applies the normal review and project gates. Discovery attaches no servers. The CLI owns its authentication and any native account or conversation data. OpenPE closes the ACP session and removes its temporary workspace without retaining a native continuation.
 
 DeepSeek ACP disables client filesystem and terminal capabilities, rejects permission requests and starts with an empty MCP server list. A private per-turn patch registers the three project tools through the native tool registry when the Workbench capability bridge is present. Before ACP startup, the patch verifies that the registry resolves each name to its registered definition and that an unknown tool is denied. When the harness creates the session, its scoped registry excludes built-in tool schemas outside the allowlist. The execution guard admits only the registered OpenPE definitions and the native `ask_user_question` tool when the separate question bridge is present. An incompatible tool-registration, scoping or guard interface fails the turn.
 
 Pi uses a private no-session RPC process with built-in tools, discovered and configured extensions, skills, prompt templates, context files and MCP disabled. OpenPE copies its sole allowed extension, `server/pi-tools.mjs`, to a private temporary directory and removes it after the RPC session. The extension registers the three project tools for a bridged Workbench turn and `openpe_ask_user` for a turn with the separate question bridge. The CLI keeps `--no-tools` and receives a fixed `--tools` allowlist for turns with the extension. The extension checks the exact active tool set and blocks other tool calls. OpenPE requires the extension's RPC proof of that set before sending the prompt.
 
-All four Workbench adapters expose the three OpenPE tools below when the turn has a capability bridge. The transports bind each request to its run, session, project and Origin. The per-project host applies the same discovery, validation, permissions and review rules for every adapter. The separate question tool remains available on turns with a question bridge.
+All Workbench adapters expose the three OpenPE tools below when the turn has a capability bridge. The transports bind each request to its run, session, project and Origin. The per-project host applies the same discovery, validation, permissions and review rules for every adapter. The separate question tool remains available on turns with a question bridge.
 
-External HTTP tool callbacks and DeepSeek/Pi question callbacks use direct, authenticated loopback requests. They validate the turn-specific URL and token, reject redirects and bound response bodies. Provider runtime proxy settings apply to provider requests and do not receive local bridge traffic.
+External HTTP tool callbacks and DeepSeek/Pi/Antigravity question callbacks use direct, authenticated loopback requests. They validate the turn-specific URL and token, reject redirects and bound response bodies. Provider runtime proxy settings apply to provider requests and do not receive local bridge traffic.
 
 | Tool             | Arguments                         | Result                                                                                                                             |
 | ---------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -1438,20 +1774,30 @@ Next.js development serves a same-origin geometry and bundled-plugin proxy at `/
 | `POST /api/browser-preview/session` | Empty JSON object, at most 1 KiB                                  | `{token:string}`; a 64-hex process-local preview token, retained only in page memory.                                              |
 | `POST /api/browser-preview/cad`     | `{object:ModelCadObject}`, at most 512 KiB, plus `X-OpenPE-Token` | The existing `{shapeKey,meshes}` CAD result, using the same canonical validation, fixed kernel, cache and cancellation as desktop. |
 
+Authenticated `POST /api/browser-preview/fcstd` accepts exactly `{model:ModelCAD}`
+up to 1 MiB and returns the checked binary Assembly archive with content type
+`application/x-extension-fcstd`. Authenticated `POST /api/browser-preview/read-fcstd`
+takes one `application/octet-stream` file up to 32,000,000 bytes. It returns
+the verified, read-only Assembly XML as `application/xml`. Neither endpoint
+accepts a path. They share one in-flight slot. Invalid bodies return 400,
+oversized requests 413, unsupported data 422 and concurrent requests 429.
+Requests abort on disconnect.
+
 Authenticated `POST /api/browser-preview/footprint` accepts exactly `{id:string}` and returns the existing bounded footprint detail. `POST /api/browser-preview/model` accepts exactly `{id:string,index:number}` and returns the existing `{meshes,model}` library preview. IDs are nonempty and at most 256 characters; model indices are integers 0–99, matching the desktop preview range. Both request bodies are limited to 1 KiB. Only fixed bundled example identities and official KiCad library IDs/model indices resolve resources. The browser library service reads prepared resources without downloads or cache writes; project paths, native grants, model imports and model-copy routes are unavailable. CAD and component previews share a serial STEP parse queue and one bounded parser pool. The token grants only the listed development endpoints. Disconnect aborts preparation. Expired tokens fail visibly and are reacquired on the next explicit retry; failed bootstrap remains retryable. The endpoints exist only in development; packaged static builds retain Electron IPC/service startup.
 
 Authenticated `POST /api/browser-preview/price` uses the [shared price request and result](#local-http-service).
 Authenticated `POST /api/browser-preview/datasheet` uses the
 [shared datasheet request and result](#http-routes).
 
-Authenticated `POST /api/browser-preview/plugin/<action>` exposes nine fixed
+Authenticated `POST /api/browser-preview/plugin/<action>` exposes fourteen fixed
 actions. `catalog`, `guide`, `spice-status`, `thermal-status` and
 `provider-list` require an empty JSON object. `guide` accepts the optional
 `document` query. `provider-list` accepts the existing provider and refresh
 query. `change` and `provider-change` use the existing bundled and provider
-lifecycle schemas. These bodies are capped at 1 KiB. `spice-run` and
-`thermal-run` accept the corresponding
-desktop run schemas with `fileId` excluded and a 24 MiB body limit. They share
+lifecycle schemas. These bodies are capped at 1 KiB. `spice-run`, `spice-measure`,
+`spice-measure-batch`, `spice-settle`, `spice-checkpoint`, `spice-resume` and
+`thermal-run` accept the corresponding desktop schemas with `fileId` excluded
+and the project request body limit. They share
 existing validation, cancellation, lifecycle gates and output formats. Solver
 result publication, restoration, SPICE heat import, Agent chat and native file
 grants are unavailable through this proxy.
@@ -1470,23 +1816,24 @@ The registered method/path pairs are listed below. Inputs listed in braces are J
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/appearance`                                  | None                                                                                                                                                                         | Validated `Appearance`; defaults when absent. Malformed stored settings are preserved and reported.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `POST /api/appearance`                                 | `Appearance`                                                                                                                                                                 | Validated/persisted `Appearance`; serial atomic settings write.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `GET /api/agents`                                      | None                                                                                                                                                                         | `{id,installed,available,version?,path?,error?,auth:'unknown',supportsEffort?,supportsCapabilities?}[]`; all four IDs, independent of installation.                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `GET /api/models`                                      | Query `provider=codex/claude/deepseek/pi`. DeepSeek accepts an optional `model` ID.                                                                                 | `{models:[{id,label,description?,...}],defaultModel?}`, with `textInput:false` for Codex and Pi entries that cannot take text. DeepSeek returns the requested model's native effort options when `model` is supplied. Discovery cancels on disconnect and rejects unavailable runtime adapters. |
-| `GET /api/plugins`                                     | Query `provider`, optional `refresh=true`                                                                                                                                    | Provider plugin catalog and supported controls. Only these query keys are accepted.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `POST /api/plugins`                                    | `{provider,action:PluginAction,id}`                                                                                                                                          | `{ok:true}`; qualified `plugin@marketplace` ID and CLI-supported operation required. One active plugin operation per provider.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `GET /api/agents`                                      | None                                                                                                                                                                         | `{id,installed,available,version?,path?,custom,error?,auth:'unknown',supportsEffort?,supportsCapabilities?}[]`; all Agent IDs, independent of installation.                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `GET /api/models`                                      | Query `provider=codex/claude/deepseek/pi/antigravity`. DeepSeek and Antigravity accept an optional `model` ID.                                                                                 | `{models:[{id,label,description?,...}],defaultModel?}`, with `textInput:false` for Codex and Pi entries that cannot take text. Both ACP providers return the requested model's native effort options when `model` is supplied. Discovery cancels on disconnect and rejects unavailable runtime adapters. |
+| `GET /api/plugins`                                     | Query `provider=codex/claude/deepseek/pi`, optional `refresh=true`                                                                                                            | Provider plugin catalog and supported controls. Only these query keys are accepted.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `POST /api/plugins`                                    | `{provider:'codex'/'claude',action:PluginAction,id}`                                                                                                                         | `{ok:true}`; qualified `plugin@marketplace` ID and CLI-supported operation required. One active plugin operation per provider.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `GET /api/workbench-plugins`                           | No query parameters                                                                                                                                                          | Built-in and installed local workbench catalog. Malformed lifecycle/package state fails closed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `POST /api/datasheets/page`                            | `{exampleId:string,page:integer,image?:boolean}`                                                                                                                             | Authenticated, origin-checked fixed reference catalog lookup. Returns the PDF-page result above without renderer-added `projectId`/`bindings`. Rejects unknown IDs, extra fields and out-of-range pages before I/O; accepts no URL/path.                                                                                                                                                                                                                                                                                                                                    |
 | `POST /api/workbench-plugins`                          | `{id:WorkbenchPluginId,action:PluginAction}`                                                                                                                                 | `{ok:true}` for confirmed catalog identities. Local installation requires native approval. The capability wrapper subsequently reloads the catalog.                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `GET /api/pcb-design/guide`                            | Optional `document` query from the fixed guidance enum                                                                                                                       | Verified PCB guidance result above; authenticated, origin-checked and plugin-gated. Rejects unknown selectors or extra parameters before file access.                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `GET /api/libraries/:kind`                             | Path `kind=symbols/footprints`; query `q?`, `library?`, `category?`, `id?`, `offset?`, `categories?`, `includeAssetStatus?`                                                  | `categories=KiCad/NextPCB/JLCPCB` returns `{categories}` and cannot combine with nondefault search/detail inputs. A nonempty `id` returns resolved detail; otherwise see the [library search result](#library-capabilities). Only symbol searches accept `includeAssetStatus=1`. Nonempty `category` is a NextPCB or JLCPCB category ID.                                                                                                                                                                                                                                    |
+| `GET /api/libraries/:kind` | Path `kind=symbols/footprints`, query `q?`, `library?`, `category?`, `id?`, `offset?`, `categories?`, `includeAssetStatus?`, `terminalCount?`, `matchFootprintPads?`, `requireFootprint?`, `requireModel?`, `requireDatasheet?`, `requirePrice?`, `requireStock?` | `categories=KiCad/NextPCB/JLCPCB` returns `{categories}` and cannot combine with nondefault search/detail inputs. A nonempty `id` returns resolved detail. Searches support [library search filters](#library-search-filters) with `1` for enabled flags. Omit disabled flags. Symbol searches also accept `includeAssetStatus=1`. Request progress with `Accept: application/x-ndjson`. A nonempty `category` is a NextPCB or JLCPCB category ID. |
 | `GET /api/library-model`                               | Query `id`, `index?`                                                                                                                                                         | `{meshes,model}` for an existing model reference in a bundled official, pinned example or validated NextPCB or JLCPCB footprint. Index defaults to 0.                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `GET /api/library-price`                               | Query `id` (1–500 characters), `kind=symbols/footprints`, `source=lcsc/huaqiu`                                                                                               | `{source, currency:'USD', checkedAt:number, offers:{sku:string, manufacturer:string\|null, stock?:number, tiers:{quantity:number, unitPrice:number}[]}[]}`. `checkedAt` is Unix time in milliseconds. An empty `offers` array means there is no matched USD offer in the bounded lookup. Authenticated development `POST /api/browser-preview/price` accepts the same fields as JSON (2 KiB maximum). Both routes are cancellable, return no-store responses and resolve the identity in the host. [Component pricing](LIBRARIES.md#component-pricing) owns source details. |
-| `POST /api/library-datasheet`                          | `{id,kind,source,page}` (2 KiB). Catalog ID is 1–500 characters, kind is `symbols` or `footprints`, source is `huaqiu` or `jlcpcb`, and page is an integer from 1 to 10,000. | `{page,pageCount,image:{mimeType:'image/png',data,width,height}}` with base64 image data, or `null` when the selected source has no supported PDF. The route is cancellable and returns no-store responses. [Component datasheets](LIBRARIES.md#component-datasheet-preview) defines source and worker limits.                                                                                                                                                                                                                                                              |
+| `GET /api/library-price`                               | Query `id` (1–500 characters), `kind=symbols/footprints`, `source=jlcpcb/lcsc/huaqiu` (JLCPCB assembly or LCSC distributor, NextPCB only `huaqiu`) | `{source, currency:'USD', checkedAt:number, inStock?:boolean\|null, offers:{sku:string, manufacturer:string\|null, stock?:number, tiers:{quantity:number, unitPrice:number}[]}[]}`. `checkedAt` is Unix time in milliseconds. HQ Online and JLCPCB assembly also return `inStock` independently of price. An empty `offers` array means there is no matched USD offer in the bounded lookup. Authenticated development `POST /api/browser-preview/price` accepts the same fields as JSON (2 KiB maximum). Both routes are cancellable, return no-store responses and resolve the identity in the host. [Component pricing](LIBRARIES.md#component-pricing) owns source details. |
+| `POST /api/library-datasheet`                          | `{id,kind,source,page}` (2 KiB). Catalog ID is 1–500 characters, kind is `symbols` or `footprints`, source is `huaqiu`, `jlcpcb` or `kicad` (bundled symbols only), and page is an integer from 1 to 10,000. | `{page,pageCount,image:{mimeType:'image/png',data,width,height}}` with base64 image data, or `null` when the selected source has no supported PDF. The route is cancellable and returns no-store responses. [Component datasheets](LIBRARIES.md#component-datasheet-preview) defines source and worker limits.                                                                                                                                                                                                                                                              |
 | `POST /api/library-package`                            | `{id:string}`                                                                                                                                                                | Prepared NextPCB or JLCPCB footprint detail with `projectAssets:true` and verified portable model references. At most eight pending requests, serialized STEP imports; disconnect cancels. No project filesystem write or document edit.                                                                                                                                                                                                                                                                                                                                    |
 | `POST /api/model-cad/preview`                          | `{object:ModelCadObject}`                                                                                                                                                    | `{shapeKey:string,meshes}`; validates one local shape, constructs analytical STEP with fixed bundled Gmsh/OpenCASCADE operations and tessellates it with the bundled STEP parser. Disconnect cancels; independent of simulation plugins.                                                                                                                                                                                                                                                                                                                                    |
 | `GET /api/state`                                       | None                                                                                                                                                                         | Stored recovery JSON or `null`; ordered with HTTP and Electron recovery writes. The workspace consumer validates current-format content.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `POST /api/state`                                      | Validated `WorkspaceState` v2                                                                                                                                                | `{ok:true}` after the shared recovery queue atomically writes the validated JSON. Not a design-file Save API.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `DELETE /api/state`                                    | None                                                                                                                                                                         | `{ok:true}` after the shared recovery queue atomically writes JSON `null` to the current recovery file.                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `POST /api/chat/pdf-text` | Raw `application/pdf` bytes, up to 12 MiB. No query parameters or compression. | `{text:string}` with page numbers. See [Chat attachments](#chat-attachments). |
 | `POST /api/chat`                                       | `ChatRequest`                                                                                                                                                                | Chat SSE stream. One request/session, at most four active sessions.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `POST /api/chat/continuation/close`                    | `{sessionId,nativeSessionOwner,continuation}`                                                                                                                                | `{ok:true}`. Releases a matching idle native session for the authenticated originating Origin.                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `POST /api/chat/steer`                                 | `{runId,sessionId,requestId,token,prompt}`                                                                                                                                   | `{ok:true}` after native same-turn acknowledgment. Requires process authentication and the active input bridge's originating Origin/session/token; invalid, expired or unsupported input returns 409.                                                                                                                                                                                                                                                                                                                                                                       |
@@ -1498,20 +1845,37 @@ The registered method/path pairs are listed below. Inputs listed in braces are J
 | `GET /api/thermal/status`                              | No parameters                                                                                                                                                                | Verified bundled Gmsh/Elmer availability and versions; service-owned thermal plugin gate precedes detection.                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `POST /api/thermal/run`                                | `{source,config:ThermalConfig,fileId?:string}`                                                                                                                               | `{result:ThermalResult}`; one active run, disconnect cancels. Desktop requires a saved grant and publishes complete artifacts before success.                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `POST /api/thermal/spice-sources`                      | `{source,fileId:string}`                                                                                                                                                     | `{heatSources,spiceSource,losses,assumptions}` from the latest matching saved SPICE settings and verified full-resolution native power summary over the final 20%. Requires both plugins; load-only, no solve/download. Watt sources use stable footprint IDs; `losses` supplies reference, W and compiler method.                                                                                                                                                                                                                                                          |
+| `POST /api/power-integrity/spice-inputs` | `{source,fileId:string,selection?}` | Catalog or requested values from the matching saved waveform. Requires the accepted PCB, both plugins and a live saved-project grant. [Query contract](#power-integrity-capability) |
 | `POST /api/thermal/result`                             | `{source,fileId:string,config?:ThermalConfig}`                                                                                                                               | `{result:ThermalResult,config:ThermalConfig}` or `{result:null}`; load-only latest lookup matching complete PCB input, artifact hashes and verified runtime.                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `GET /api/simulation/status`                           | None                                                                                                                                                                         | `{available:true,version}` or `{available:false,error}`; plugin installed/enabled gate precedes detection.                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `POST /api/simulation/ti-model-search`                 | `{fileId:string,partNumber:string}`                                                                                                                                          | `{partNumber,models}` from a live TI product lookup. Requires a live desktop grant and enabled SPICE.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `POST /api/simulation/ti-model`                        | `{fileId:string,archive:string}`                                                                                                                                             | `{libraries:SpiceModelCatalog[]}` from the selected current TI search result. Requires a live desktop grant and enabled SPICE.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `POST /api/simulation/result`                          | `{source,config?:TransientConfig,fileId?:string}`                                                                                                                            | `{result:SimulationResult,config:TransientConfig}` or `{result:null}`; omitted config discovers the latest saved configuration; explicit config requires an exact match. Load-only.                                                                                                                                                                                                                                                                                                                                                                                         |
-| `POST /api/simulation/transient`                       | `{source,config:TransientConfig,fileId?:string}`; optional `Accept: text/event-stream`                                                                                       | JSON `SimulationResult` or simulation SSE; successful response can include `simulationModels` references. One active transient across the service.                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `POST /api/simulation/transient`                       | `{source,config:TransientConfig,fileId?:string}`; optional `Accept: text/event-stream`                                                                                       | JSON `SimulationResult` or simulation SSE; successful response can include `simulationModels` references. Shares the active solver lock with measurement.                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `POST /api/simulation/measure`                         | `{source,config:TransientConfig,fileId?:string,measurement:{target:ProbeTarget,time:number}}` | JSON `SpiceMeasurement`. |
+| `POST /api/simulation/measure-batch`                   | `{source,config:TransientConfig,fileId?:string,input:{points:{target:ProbeTarget,time:number}[]}}` | JSON `{measurements:SpiceMeasurement[],cached:boolean}`. |
+| `POST /api/simulation/settle`                          | `{source,config:TransientConfig,fileId?:string,input:SpiceSettleInput}` | JSON `SpiceSettlingResult`. |
+| `POST /api/simulation/checkpoint`                      | `{source,config:TransientConfig,fileId?:string,input:{time:number,probes:ProbeTarget[]}}` | JSON `SpiceCheckpoint`. |
+| `POST /api/simulation/resume`                          | `{source,config:TransientConfig,fileId?:string,input:{id:string,points:{target:ProbeTarget,time:number}[]}}` | JSON `SpiceResumeResult`. |
 
 Library query lengths are `q/library ≤ 200`, `id ≤ 500`; offset is 1–6 decimal digits, default 0. Model index is 1–2 decimal digits. Model resolution accepts a catalog ID/index, never a URL; fixed official package/model resources can be downloaded according to [Libraries](LIBRARIES.md). Workspace and appearance structures are defined by [`lib/workspace-state.ts`](../lib/workspace-state.ts) and [`lib/appearance.ts`](../lib/appearance.ts).
 
-For `includeAssetStatus=1`, `Accept: application/x-ndjson` selects a
-request-scoped stream on the existing library search route. A nonempty page
-starts with `{type:'progress',completed:0,total}` and emits a frame per
-confirmed check. The total is the eligible page size, at most 16. The final
-line is `{type:'result',result}` with the ordinary result, or
+For asset checks and count or model filters, `Accept: application/x-ndjson`
+selects a request-scoped stream. A nonempty scan can send
+`{type:'progress',completed,total}` frames. For NextPCB and JLCPCB symbol
+status searches without pin or pad filters, `{type:'entry',entry}` frames
+deliver provisional catalog rows and subsequent status updates for up to
+32 distinct IDs. An entry can arrive before the first progress count. The
+chooser can request detail immediately. When only optional drawing checks
+remain, one `{type:'catalog',ids,nextOffset}` frame can fix the ordered
+membership and advancing cursor early. This requires the exact set of
+previously streamed IDs. Later entries may only update those IDs. A successful
+final result must preserve the order and cursor. This frame is unavailable
+for count, footprint, model or NextPCB datasheet filters. Agent queries
+receive the final result without intermediate frames. Online scans and ordinary symbol
+asset checks report progress within the [eligible page](LIBRARIES.md#catalog-service-and-chooser).
+An uncached KiCad filter reports progress across the ranked candidates. The final
+line is `{type:'result',result}`, or
 `{type:'error',error,code?}` after a stream starts. Disconnect cancels the
 request. Other clients receive the ordinary JSON response.
 
@@ -1527,7 +1891,7 @@ Schematic and Layout. Saved appearance settings require all current fields; inco
 
 `Appearance.modelGridSpacing` accepts 0.5, 1, 2, 5 or 10 mm, independently of
 `gridSpacing` and `layoutGridSpacing`; saved settings must include it. All three drawing views share `schematicLayers.grid` visibility.
-Model spacing defaults to 5 mm and controls ground and sketch workplane lines,
+Assembly spacing defaults to 5 mm and controls ground and sketch workplane lines,
 independently of CAD snapping.
 Workspace UI observations include `modelGridSpacing` alongside the other grid settings.
 
@@ -1535,13 +1899,18 @@ Workspace recovery accepts the current workspace and per-project envelopes,
 bundled Home identities and syntactically valid opaque local example identities.
 It retains stable project IDs, complete project Source, required dirty state and
 native Source drafts, filenames, conversations, active project/conversation IDs
-and shared Agent preferences. The model preference map requires one key for each
-of the four supported Agents. The required `effort` value stores the active Agent's
+and shared Agent preferences. A dirty project may include a validated canonical
+`saveBaseline` snapshot from its last accepted open or Save. Clean projects
+use their existing Source as the baseline. If adding baselines would exceed the
+workspace envelope, DesktopWorkspace omits them and retains the project edits
+and drafts. The model preference map requires Codex, Claude Code, DeepSeek and Pi keys.
+The `antigravity` key is optional. Recovery preserves its absence. The required `effort` value stores the active Agent's
 generic preference. Optional `agentEfforts` stores supported effort values for
-inactive Codex, Claude Code and Pi entries. Optional `deepseekReasoning:{model,value}`
+inactive Codex, Claude Code, Pi and Antigravity entries. Optional `deepseekReasoning:{model,value}`
 retains one explicit native choice for that exact model. Each non-null Source
-draft is limited to 8,000,000 UTF-8 bytes, separately from the 96 MiB workspace
-envelope.
+draft is limited to 48,000,000 UTF-8 bytes, separately from the 96 MiB workspace
+envelope. A draft made with the native file editor stores
+`{edits:[{name,source}]}` against the accepted native file set.
 
 Validation requires every mandatory field and rejects unknown workspace or
 per-project fields before writes. Grants, destinations, ordinary-file drafts,
@@ -1549,7 +1918,15 @@ appearance and simulation results stay outside recovery. Example identities
 must be explicit and supported. Conversations must use the current record
 format. Existing malformed recovery remains on disk and fails validation.
 
-JSON request limits are 8 MiB by default, with route-specific limits: state 96 MiB, TI model search and selection 2 KiB each, simulation result/transient and thermal run/result/spice-sources 24 MiB, chat 32 MiB, chat/tool-result 40 MiB, chat/steer and agent-settings 128 KiB, agent-tools 32 MiB, agent-questions 256 KiB and model-cad/preview 512 KiB. These parser limits do not replace the narrower domain/tool bounds.
+JSON requests default to 8 MiB. Simulation and quick analysis, thermal run,
+result and SPICE heat import, and the assigned component model endpoint allow
+twice the 48,000,000-byte native snapshot ceiling plus 2 MiB for settings and
+identity. The factor of two covers escaping an already serialized JSON source
+string. The state route allows 96 MiB. TI model search and selection and
+component-model library attachment allow 2 KiB. Chat allows 32 MiB,
+chat/tool-result 40 MiB, chat/steer and agent-settings 128 KiB, agent-tools
+32 MiB, agent-questions 256 KiB and model-cad/preview 512 KiB. Domain and tool
+validation apply after JSON parsing.
 
 CAD preview accepts only the `object` field, never script, path or executable
 input. It returns a canonical ordered geometry JSON key excluding top-level
@@ -1576,11 +1953,41 @@ Layout Thermal requests accept private validated project Source, settings and an
 
 Confirmed unavailable library previews return HTTP 422 with `{error:string,code:"OPENPE_LIBRARY_ASSET_UNAVAILABLE"}` from desktop library detail/model reads or browser library previews. Errors generally return `{error:string}`; some SPICE errors also include `code`, including `OPENPE_SPICE_CONVERGENCE`. Common statuses are 400 for rejected input, 401 for expired authentication, 403 for Origin/plugin restrictions, 409 for conflicts/stale tool replies, 429 for chat concurrency, 422 for library/simulation/Agent-tool failures, 502 for provider/model-discovery failures and 503 for unavailable plugin state/shutdown. Stored-data and unhandled errors can return 500. After SSE starts, failures use events rather than a new HTTP error body.
 
+### Catalog PDF viewer requests
+
+The authenticated `POST /api/library-datasheet` route and its browser-preview
+counterpart accept the same `{id,kind,source}` catalog identity for the chooser
+operations below. Each input accepts only its listed additional fields.
+
+| Additional fields | Result |
+| --- | --- |
+| `operation:'thumbnail', page` | Raster-page result with a 144 px longest side |
+| `operation:'outline'` | `{entries:[{title,page,depth}]}` with up to 256 internal destinations |
+| `operation:'search', page, query` | `{matches:[{page,text,boxes}],nextPage,truncated}` |
+| `operation:'download'` | Original `application/pdf` bytes, up to 32 MiB |
+
+Search accepts a nonblank literal query of up to 160 characters and a one-based
+starting page. It returns up to 128 matches per batch. A box is
+`[left,top,width,height]` in normalized page coordinates. `nextPage:null`
+ends the search. Unavailable references return JSON `null`. These operations
+remain chooser-only. The Agent's `library.datasheet.page` contract stays on
+the raster-page result.
+
+### Chat attachments
+
+Workbench accepts up to four explicitly selected files per message in addition to the design annotations. [Agent file validation](../lib/agent-files.ts) defines the extension list and exact payloads. Each file has a basename of up to 200 characters. Paths, hidden names, extra fields and unsupported formats are rejected.
+
+- `{name, kind:'image', image:{dataUrl,width,height}}` carries a PNG using the annotation image bounds of 1,600 × 1,200 pixels and 1,000,000 data URL characters. PNG, JPEG and WebP inputs are limited to 12 MiB each, 40 megapixels and 16,384 pixels per side. The renderer sends a single re-encoded frame, reducing size as needed.
+- `{name, kind:'text' | 'pdf-text', text}` carries nonempty UTF-8 text. All text attachments together may occupy 128 KiB. Supported text includes CSV, Markdown, JSON, source code and selected KiCad and SPICE text formats. These are literal references, with no import or execution.
+- The authenticated PDF endpoint accepts at most two concurrent reads. A worker with a 160 MiB old-generation limit and a 20-second deadline extracts text from up to 64 pages. No original PDF is saved or sent to the provider. Extraction omits diagrams and has no OCR. Unsupported, oversized and textless documents fail without partial delivery. This route cannot resolve URLs, paths or reviewed datasheet identities.
+
+PNG blocks follow design screenshots in file order. Prompt metadata identifies the matching image number. File names and text are untrusted data and confer no authority. The ordinary Chat and assembled provider limits still apply. Home and Raw KiCad have no Workbench file picker.
+
 ### Chat requests and SSE
 
 ```ts
 type ChatRequest = {
-  provider: 'codex' | 'claude' | 'deepseek' | 'pi';
+  provider: 'codex' | 'claude' | 'deepseek' | 'pi' | 'antigravity';
   prompt: string; // Nonblank, at most 16,000 characters.
   context: unknown; // Required. Native continuation requires a nonempty id of at most 128 characters.
   history?: unknown[]; // Complete eligible conversation in order for a full submission.
@@ -1593,10 +2000,11 @@ type ChatRequest = {
   capabilities?: boolean;
   requestTitle?: boolean; // Ask the same CLI response for a suggested conversation title.
   annotations?: AgentAnnotation[];
+  files?: AgentFile[]; // See Chat attachments.
 };
 ```
 
-Chat requests reject unknown top-level fields. At submission the client combines the current accepted project snapshot with the sheet fingerprint and live observations in `WorkspaceContext`. [Core](CORE.md#agent-transport-and-review) owns snapshot preparation. `AgentAnnotation` is the bounded immutable screenshot/selection structure in [`lib/agent-annotations.ts`](../lib/agent-annotations.ts); up to four annotations are accepted per message. ACP images require the session's advertised image support; unsupported attachments fail visibly. DeepSeek model discovery reads the bounded, grouped ACP session catalog. Model IDs are opaque ACP select values with a 512-code-unit bound and no control characters. OpenPE preserves them through recovery and chat admission, rechecks membership in the new session and verifies the applied choice in the returned configuration before submitting a prompt. Provider credentials, arbitrary executable paths and shell commands are not request fields.
+Chat requests reject unknown top-level fields. At submission the client combines the current accepted project snapshot with the sheet fingerprint and live observations in `WorkspaceContext`. [Core](CORE.md#agent-transport-and-review) owns snapshot preparation. `AgentAnnotation` is the bounded immutable screenshot/selection structure in [`lib/agent-annotations.ts`](../lib/agent-annotations.ts); up to four annotations are accepted per message. ACP images require the session's advertised image support; unsupported attachments fail visibly. ACP model discovery reads the bounded, grouped ACP session catalog. Model IDs are opaque ACP select values with a 512-code-unit bound and no control characters. OpenPE preserves them through recovery and chat admission, rechecks membership in the new session and verifies the applied choice in the returned configuration before submitting a prompt. Provider credentials, arbitrary executable paths and shell commands are not request fields.
 
 Exactly one of `history` and `continuation` is required. A full submission includes the entire eligible history in order. The 32 MiB HTTP body and 1,048,576-character assembled text limits apply before model execution. A continuation submits only the current message, explicit attachments and bounded project context. The Workbench transcript stays complete while the original runtime manages and compacts the context it has already received.
 
@@ -1606,9 +2014,11 @@ Codex requires a supported stable 0.x app-server from 0.170.0, a confirmed ephem
 
 An unavailable or mismatched continuation returns HTTP 409 with `code: 'OPENPE_AGENT_CONTINUATION_UNAVAILABLE'` before model execution. Workbench then makes one full submission. Once a resumed turn is admitted, any runtime failure is shown as that turn's failure.
 
+Antigravity reads the ACP `model` select and the current model's `thought_level` select. Exact-model queries switch only the discovery session and preserve the original catalog default. An empty `efforts` array leaves the native level unchanged. The adapter verifies each requested model and thinking level against the returned ACP configuration before sending text or images.
+
 DeepSeek catalog entries use `deepseekReasoning: {currentValue, options:[{value,label,description?}]}` for a model whose ACP `reasoning_effort` select has been read. `null` means the model advertises no such option. Omission means its options have yet to be loaded. The option list has at most 64 distinct values and includes `currentValue`. Labels and descriptions are bounded to 100 and 300 code units. The initial catalog reads the default model's options. An exact-model query reads one selected model's configuration in an isolated discovery session without sending a prompt or replacing the catalog default. The desktop shares each successful lookup within the current catalog. An explicit `deepseekReasoningEffort` value is an opaque string of up to 128 code units without control characters. An advertised empty string requests Provider default. OpenPE checks the selected model's options again in the turn's ACP session and verifies the model and strength in the returned `session/set_config_option` state when a change is needed. Omitting the field uses the session's native setting.
 
-Model attachments use `target: 'object'` and can include a `solid` element. Its ID is the native Model CAD object UUID. The snapshot records its name, shape, position, rotation, size, material, opacity and any colour override. Its board fingerprint and Model view fingerprint retain their existing meanings. The solid properties describe the capture time. Query current Model state before editing a captured solid.
+Assembly attachments use `target: 'object'` and can include a `solid` element. Its ID is the native Model CAD object UUID. The snapshot records its name, shape, position, rotation, size, material, opacity and any colour override. Its board fingerprint and Assembly view fingerprint retain their existing meanings. The solid properties describe the capture time. Query the current Assembly state before editing a captured solid.
 
 The host derives the controller reference from the validated project. PDF pages are loaded by explicit page queries. [Datasheets](DATASHEETS.md#submission-and-on-demand-context) owns the reference and page limits.
 
@@ -1616,12 +2026,12 @@ Reasoning effort values are native provider settings, defined once in
 [`lib/agent-providers.ts`](../lib/agent-providers.ts) and generated for the service.
 Chat admission rejects values outside the selected provider's protocol: Codex
 accepts `none/minimal/low/medium/high/xhigh/max/ultra`, Claude accepts
-`low/medium/high/xhigh/max`, and Pi accepts `off/minimal/low/medium/high/xhigh/max`.
+`low/medium/high/xhigh/max`, Antigravity accepts `none/low/medium/high/xhigh/max`, and Pi accepts `off/minimal/low/medium/high/xhigh/max`.
 DeepSeek uses the separate native selection field. `none` and `off` are distinct values,
 never translated aliases. These sets bound the protocols; each model can support
 fewer values. Model discovery returns `efforts?: ReasoningEffort[]` per model;
 an empty array means no effort control, while an omitted field means its support
-is unknown. A selected model with unknown effort support uses the native setting. The composer sends the exact resolved model ID, including a selected catalog default, and queued messages retain that ID. On switching to a provider without a remembered choice, Codex and Claude Code start at `medium` and Pi starts at `high`. The composer resolves that preference against the selected model as defined in [Design](../DESIGN.md#agent-conversation), and the submitted native value reaches the provider unchanged.
+is unknown. A selected model with unknown effort support uses the native setting. The composer sends the exact resolved model ID, including a selected catalog default, and queued messages retain that ID. On switching to a provider without a remembered choice, Codex, Claude Code and Antigravity start at `medium` and Pi starts at `high`. The composer resolves that preference against the selected model as defined in [Design](../DESIGN.md#agent-conversation), and the submitted native value reaches the provider unchanged.
 
 Codex discovery paginates the installed app-server catalog with
 `includeHidden:true` and uses the returned native model IDs. It retains the
@@ -1642,7 +2052,7 @@ child's `CLAUDE_CODE_EFFORT_LEVEL`, without changing the parent environment or
 provider configuration. Its model-only `agent-info` does not claim an effective
 effort that the CLI has not reported.
 
-The provider prompt uses the validated workspace. With scoped tools, the initial overview includes sheet identities and counts, active view and selection, selected component identities and values, Source status, PCB and Model counts, analysis status and reviewed datasheet identity. Read the smallest current query for the task, including `core.state` for revisions, `schematic.get` for a sheet, `layout.get` or `modelCad.get` for geometry, and `workbench.state` for current presentation and analysis. Its optional `ui.schematicSection` is `hardware`, `simulation` or `all` for the active schematic's emphasis mode; it does not narrow canonical sheet queries or solver input. A Workbench prompt without a capability bridge retains the bounded active-sheet components, simulation fields, pin definitions and geometry-derived connections, selected-object geometry, view-specific PCB/Model summaries, reduced analysis observations and reviewed controller parameters. Connection pin tuples are `[reference,pinNumber]`. Bounded collections report `total`, `items` and optional `truncated:true` at 256 entries, with selections taking priority. The layout attachment context carries the board ID, linked sheet ID and fingerprint. Project navigation lists, duplicate design summaries, native and Source draft text, artwork, copper geometry and preservation metadata stay outside these prompt projections.
+For hierarchy or PCB group locks, Send supplies the current native design files to the local workspace validator. Only the semantic summary reaches the provider. With scoped tools, the initial overview includes sheet identities and counts, active view and selection, selected component identities and values, Source status, PCB and Assembly counts, analysis status and reviewed datasheet identity. Read the smallest current query for the task, including `core.state` for revisions, `schematic.get` for a sheet, `layout.get` or `modelCad.get` for geometry, and `workbench.state` for current presentation and analysis. A Workbench prompt without a capability bridge retains the bounded active-sheet components, simulation fields, pin definitions and geometry-derived connections, selected-object geometry, view-specific PCB/Assembly summaries, reduced analysis observations and reviewed controller parameters. Connection pin tuples are `[reference,pinNumber]`. Bounded collections report `total`, `items` and optional `truncated:true` at 256 entries, with selections taking priority. The layout attachment context carries the board ID, linked sheet ID and fingerprint. Project navigation lists, duplicate design summaries, native and Source draft text, artwork, copper geometry and preservation metadata stay outside these prompt projections.
 
 The accepted PCB's pad placement overview includes up to 32 rules, prioritizes
 the current Layout selection and identifies truncated collections. Prompt labels
@@ -1693,7 +2103,7 @@ Chat frames use `data: <JSON>\n\n`, with comment heartbeats every 15 seconds. Th
 | `capability-request` | `runId`, `sessionId`, `requestId`, `token`, `tool`, `arguments`                                                |
 | `done`               | `outcome?: 'completed'/'failed'/'cancelled'`, `continuation?` for a qualifying completed Workbench turn      |
 
-User questions use the shared `AgentQuestion` shape in `lib/chat-stream.ts`: `{id,header,question,detail?,options:{label,description}[],multiSelect}`. Codex enables `features.default_mode_request_user_input` only in the ephemeral thread configuration, leaving user configuration unchanged. Its `item/tool/requestUserInput` answers preserve question IDs and native `{answers:{[id]:{answers:string[]}}}`. Claude runs bidirectional stream-JSON with only `AskUserQuestion` enabled as a built-in tool; its `can_use_tool` control response passes the original questions plus answers keyed by question text. Every other control permission request is denied. DeepSeek uses its native `userQuestions` seam and canonical selected/custom answer items. Pi uses `openpe_ask_user` from the fixed extension. These transports grant no document, file, shell or arbitrary network authority.
+User questions use the shared `AgentQuestion` shape in `lib/chat-stream.ts`: `{id,header,question,detail?,options:{label,description}[],multiSelect}`. Codex enables `features.default_mode_request_user_input` only in the ephemeral thread configuration, leaving user configuration unchanged. Its `item/tool/requestUserInput` answers preserve question IDs and native `{answers:{[id]:{answers:string[]}}}`. Claude runs bidirectional stream-JSON with only `AskUserQuestion` enabled as a built-in tool; its `can_use_tool` control response passes the original questions plus answers keyed by question text. Every other control permission request is denied. DeepSeek uses its native `userQuestions` seam and canonical selected/custom answer items. Pi uses `openpe_ask_user` from the fixed extension. Antigravity uses the same question schema via the OpenPE MCP helper. These transports grant no document, file, shell or arbitrary network authority.
 
 Each run permits 32 question batches, four pending batches, 1–4 questions per batch and at most eight options per question. Questions have at most 4,000 characters, detail 16,000, headings 100, option labels 200 and descriptions 2,000; each explicit answer has at most 16,000 characters. All questions require an answer; single-select permits one answer and multi-select at most nine unique values including custom text. Secret and permission-intent requests are rejected. No selection is submitted automatically; waiting for the user has no response deadline. Question tokens bind run/session/Origin and are revoked after one accepted response, native cancellation, Stop, disconnect or completion. Pending questions and progress are transient mounted conversation presentation, excluded from recovery, history replay, design and undo. A continued runtime retains the answers delivered to its native session according to its context management.
 
@@ -1706,6 +2116,12 @@ Steering is text-only, nonblank and bounded to 16,000 characters, with at most 3
 ### Simulation requests and SSE
 
 HTTP simulation `source` is a validated private project snapshot string. It is not a renderer-supplied SPICE deck, executable, filename or filesystem path. `fileId` is an opaque desktop grant; desktop runs require a saved native destination.
+
+Point, batch, settling, checkpoint and resume requests share the transient
+route's active solver lock and require a live saved-project grant in desktop.
+They use verified offline models and private temporary files. Disconnect
+cancels the operation. [SPICE capabilities](#spice-capabilities) defines their
+input and output shapes.
 
 ```ts
 type TransientConfig = {
@@ -1768,7 +2184,7 @@ This desktop-only path is active after `setRawKiCadMode(true)`. The native picke
 
 `POST /api/raw-kicad/chat` is authenticated with `X-OpenPE-Token`. It accepts `{selection, provider, prompt, history, model?, effort?, deepseekReasoningEffort?}` with the same provider/model selectors as ordinary chat. `selection` is the current picker ID. `prompt` is nonblank and at most 16,000 characters. `history` holds every completed user/reply pair, in order, as `{role:'user'|'assistant', text}` entries. The complete history may occupy up to 128 KiB of encoded JSON and the full request body up to 256 KiB. An oversized request fails before provider execution. One turn may run at a time. SSE emits `text-delta`, `text-replace`, `question-request`, `question-closed`, `error` and `done`. Disconnect, mode exit and frame replacement cancel the turn.
 
-The host frames the original text with filenames and byte lengths. The mode admits Agent/model discovery and the [shared question routes](#chat-requests-and-sse), with workbench HTTP routes and native operations blocked. Normal chat cannot enable raw mode through its request body. The question bridge uses the selection ID as its session ID and a fresh run ID and token for each turn. A valid answer goes to the originating provider. A disconnected provider question request closes its card. Raw chat has no capability or steering bridge. DeepSeek's guard admits only the native question tool, and Pi's extension registers only `openpe_ask_user`. See [the mode lifecycle](ARCHITECTURE.md#raw-kicad-chat).
+The host frames the original text with filenames and byte lengths. The mode admits Agent/model discovery and the [shared question routes](#chat-requests-and-sse), with workbench HTTP routes and native operations blocked. Normal chat cannot enable raw mode through its request body. The question bridge uses the selection ID as its session ID and a fresh run ID and token for each turn. A valid answer goes to the originating provider. A disconnected provider question request closes its card. Raw chat has no capability or steering bridge. DeepSeek's guard admits only the native question tool, and the Pi extension and Antigravity MCP helper register only `openpe_ask_user`. See [the mode lifecycle](ARCHITECTURE.md#raw-kicad-chat).
 
 ## Electron bridge
 
@@ -1777,6 +2193,7 @@ The host frames the original text with filenames and byte lengths. The mode admi
 | Method                                      | Input                                                                                    | Result and behaviour                                                                                                                                                                                                                                                                            |
 | ------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `connection()`                              | None                                                                                     | `{base,token}`; authenticated service connection.                                                                                                                                                                                                                                               |
+| `configureAgentCli(provider, action)` | A supported Agent ID and `choose` or `automatic` | Desktop Workbench only. `openpe:configure-agent-cli` opens a native single-file picker or clears the override. Returns `false` on cancellation and `true` after a successful change. The host checks the main frame and document generation, validates the CLI and its version and capability probes before saving a choice, and rejects extra arguments. No path is accepted from the renderer. |
 | `writeWorkspaceRecovery(content)`           | Serialized `WorkspaceState` v2 string, or `null` to clear                                | `void` after validated, queued atomic recovery persistence.                                                                                                                                                                                                                                     |
 | `open(onProgress?)`                         | Optional project opening progress callback                                               | Native file picker; `{source,name,native:true,openId}`, an already-open `{fileId}`, or cancellation `null`.                                                                                                                                                                                     |
 | `acceptOpen(openId)`                        | The numeric request ID returned by `open()` or `openRecent()`                            | Creates an opaque grant only for the matching verified pending open; stale or missing request IDs fail; returns `fileId:string`.                                                                                                                                                                |
@@ -1821,6 +2238,13 @@ originating renderer during a download defers restart. The native close
 notification carries the optional reason `update` when restarting. Desktop
 update state is shared across workspace views. See the
 [startup check and release selection](ARCHITECTURE.md#startup-and-plugin-lifecycle).
+
+`updateNotice()` invokes `openpe:update-notice` and returns the installed version
+or `null`. `dismissUpdateNotice()` invokes `openpe:dismiss-update-notice` to clear
+the notice for the current launch. `openUpdateReleaseNotes()` invokes
+`openpe:open-update-release-notes` and opens the fixed GitHub release page for the
+offered version. All three are argument-free trusted main-frame calls. The notice
+is available to Home after a packaged update relaunch.
 
 `setRawKiCadMode(value: boolean)` invokes `openpe:set-raw-kicad-mode` for the trusted main frame. `chooseRawKiCadFiles()` invokes `openpe:choose-raw-kicad-files` while the mode is active and returns `{ id, names }` or `null`. A caller cannot supply paths or file contents. [Raw KiCad transport](#raw-kicad-transport) owns selection and turn limits.
 
@@ -1876,13 +2300,17 @@ listed unpinned native ID. Pinned entries reject removal until unpinned. Removal
 native files, grants, open editors or Git history. Errors preserve the list;
 success emits `openpe:recent-changed`.
 
-`previewRecent(id)` invokes `openpe:preview-recent` with a listed Recent ID and
-returns its validated primary `Circuit` for read-only schematic thumbnails.
-The host resolves the ID and uses the ordinary bounded native reader without
-allocating a grant or staging an open. It rechecks the entry and trusted frame
-after reading, limits the serialized circuit to 8 MB, coalesces concurrent reads
-by ID and serializes at most 32 pending preview IDs. It never updates Recent,
-Core, native bytes, models, fills or history. Visible Home cards load lazily,
+`previewRecent(id)` invokes `openpe:preview-recent` with a listed Recent ID.
+`previewExample(id)` invokes `openpe:preview-example` with a listed
+`local-<SHA-256>` example ID. Both return the validated root `Circuit` for
+read-only schematic thumbnails, including native sheet blocks and ports.
+Example preview resolution requires an unlinked file inside the discovered
+example root. Both requests use the ordinary bounded native reader without
+allocating a grant or staging an open. The host rechecks the entry and trusted
+frame after reading, limits the serialized circuit to 8 MB, coalesces reads by
+renderer origin and ID, and serializes up to 32 pending previews across both
+routes. It never updates Recent, Core, native bytes, models, fills or history.
+Visible Home cards load lazily,
 retain only their current thumbnail and refresh on Home/list activation; hidden
 or replaced card responses cannot publish. Missing/unsupported files show a
 per-card preview error without blocking other cards or opening actions.
@@ -1894,6 +2322,13 @@ Inputs never let a renderer choose an arbitrary filesystem path. Returned save p
 `inspectSpiceModel(fileId, library)` uses `openpe:inspect-spice-model` to inspect a traversal-free project-relative SPICE reference through a live grant. It returns `{path,models,issues}`, or `null` when an unsaved project has no prepared TI library or the path is absolute. A private bounded directory listing supplies an opaque observation to the shared directory reader; hidden/private files, links, missing files, expired grants, changed files, unsupported extensions and files over 2 MiB fail. A hash-matching TI import can be inspected from its private cache until it is saved. Frame and location checks surround the read. It uses the same declaration scanner, returns no model bodies, follows no includes and changes no binding. Both native inspection paths and the TI selection route share the declaration scanner in `plugins/spice-simulation/host/spice-model-declarations.cjs`. Properties invokes it only while active with SPICE available, rejects stale revision/origin results and retains the accepted binding on failure. Absolute references require the native picker.
 
 `chooseSpiceModel` uses `openpe:choose-spice-model` through `plugins/spice-simulation/electron/spice-model-picker.cjs`. The host checks the main frame and live project grant before and after the picker and bounded file inspection, permits one picker at a time and rejects links, nonregular files, changed bytes and paths over 4,096 characters. The optional current-library path only sets the native dialog location: an absolute local library or a traversal-free project-relative library is accepted within the same 4,096-character and extension bounds. Relative hints require a saved project location; unsaved projects ignore them. No hint authorizes inspection, follows includes or grants file access; inspection outside the project directory requires an explicit native selection. No other renderer dialog options are accepted. The selected .lib/.mod/.cir/.sp/.spice file is at most 2 MiB; an ASCII declaration scanner permits opaque vendor 8-bit comment/body text, rejects binary controls and scans at most 256 unambiguous top-level declarations with 64 ports each and returns only device entries. Exact pinned TI file hashes select reviewed public controller names generated from the canonical TI/reference records. Other files expose unreferenced declarations; subcircuit and primitive instance references hide helper dependencies, respecting local model/subcircuit scope and ignoring control blocks. A declaration cycle without an independent entry returns an empty model list. Unreferenced declarations in unreviewed files have no guaranteed physical classification. `SpiceModelDeclaration` is `{name:string, kind:"model"|"subcircuit", device?:string, pins:string[]}`; names/ports are bounded to 128 ASCII characters. Identical definitions deduplicate; conflicting same-name definitions are skipped with bounded issues, and a file with no unambiguous definitions fails. The host never follows includes, reads another file, returns model bodies, copies the file or executes its directives. The renderer applies validated declarations through ordinary Properties transactions with revision/Source/project/plugin guards. Model catalogs do not enter design/recovery/history; only the selected external binding and active source are retained. Runtime compilation and pinned hash checks remain independent.
+
+Accepting an open binds the [design files](FORMAT.md#native-access-and-writes)
+to the native grant. Previews and example preparation do not hold them.
+Only the host can use the retained file handles. A failed acquisition releases
+the new reservations. A successful Save as transfers ownership to the new
+destination. Release, main-frame replacement, renderer loss and window
+closure revoke the associated access. External edits enter through Open.
 
 Directory browsing uses `openpe:project-directory` and
 `openpe:project-file-preview`, `openpe:project-file-write` and
@@ -1930,7 +2365,7 @@ Project export uses `openpe:export` with `{source:string,name:string,format:Proj
 
 Image export accepts a verified PNG data URL, at most 48,000,000 characters, with integer dimensions from 1 to 4,096 pixels. It opens a native picker and does not change project dirty state or destination grants.
 
-Model STEP export retains the `exportEnclosure` bridge method and `enclosure.exportStep` capability as current protocol identifiers. It accepts at most 8,000,000 bytes of validated source containing CAD bodies. The host reuses the preview kernel's fixed OpenCASCADE construction with verified packaged Gmsh, a 60-second geometry bound and completed-artifact validation, then opens the native STEP/STP picker and writes atomically to that selection. Renderer input supplies no path, executable or script. Overlapping independent bodies remain separate unless explicitly combined. STEP contains analytical profiles, selected-edge treatments and Boolean cutouts with their XYZ poses, excluding PCB/package shapes and material/color/opacity properties. Export is independent of Layout Thermal plugin state and does not run a solve, edit the project or grant a native project destination.
+STEP export from Assembly retains the `exportEnclosure` bridge method and `enclosure.exportStep` capability as current protocol identifiers. It accepts validated source containing CAD bodies within the Core snapshot limits. The host reuses the preview kernel's fixed OpenCASCADE construction with verified packaged Gmsh, a 60-second geometry bound and completed-artifact validation, then opens the native STEP/STP picker and writes atomically to that selection. Renderer input supplies no path, executable or script. Overlapping independent bodies remain separate unless explicitly combined. STEP contains analytical profiles, selected-edge treatments and Boolean cutouts with their XYZ poses, excluding PCB/package shapes and material/color/opacity properties. Export is independent of Layout Thermal plugin state and does not run a solve, edit the project or grant a native project destination.
 
 ## Examples
 
@@ -2076,6 +2511,55 @@ Update this reference when registered IDs, schemas, metadata, results, routes, b
 
 ## Component STEP models
 
+Desktop `layout.model.draw` takes 1–64 independent solids in millimetres.
+Each `ComponentStepBody` requires `kind`, `size:{x,y,z}`, `position:{x,y,z}`
+and `rotation:number`. Optional `rotationX` and `rotationY` are numbers.
+Position is the center within ±1,000 mm on each axis.
+
+- Plain `box` and `cylinder` dimensions range from 0.01 to 1,000 mm.
+  Cylinders require equal X and Y diameters. Only a plain cylinder accepts
+  `bore`, the diameter of a concentric local Z through-hole from 0.01 to
+  999.98 mm with at least 0.01 mm of radial wall. Omit it for a solid cylinder.
+- `extrusion` requires `profile`. `boolean` requires `boolean`. These shapes,
+  `topDiameterMm` on a cylinder and `edgeTreatment` on eligible solids
+  follow the [Model CAD](#model-cad-capabilities) shape rules, including the 0.5 mm
+  minimum dimension, operand frames and bounded nesting. Use a Difference
+  for a hole in a prepared shape. A shape carries no `bore` in this case.
+  Body IDs, name, appearance and footprint links do not belong in the shape.
+
+Apply `rotation` about Z, then `rotationY` and `rotationX` before translation.
+Angles are right-handed in degrees within ±360°. Omitted tilts are zero.
+The [mounting frame](LAYOUT.md#custom-component-drawings) uses upward Y.
+Omit `index` to append. Replacing an existing zero-based slot retains its
+transform, visibility and opacity. The footprint must be unlocked.
+
+The read-only `layout.model.transform` query takes
+`{boardId,footprintId,bodies,selected,operation}` and returns `{bodies,selected}`
+for further editing or submission to `layout.model.draw`. Selection is a zero-based
+solid index. Every operation works in the local drawing frame before any slot transform.
+
+- `{kind:'seat'}` moves the lowest point of the rotated solid to Z = 0. Boolean and edge-treated solids require an explicit center instead.
+- `{kind:'mirrorX'}` or `{kind:'mirrorY'}` reflects the center, orientation, polygon vertices, edge indices and nested operand frames in the specified axis.
+- `{kind:'alignPad',padId}` sets XY to a pad or its offset drill center, preserving Z.
+- `{kind:'array',copies,spacing:{x,y,z}}` appends 1–63 copies and selects the last.
+  Signed spacing is bounded by ±2,000 mm per axis. At least one component must be
+  nonzero. Every copy must fit the position and total solid limits.
+
+Authenticated desktop `POST /api/component-model/draw` accepts
+`{bodies:ComponentStepBody[],name?:string}` within 32 KiB. Model uses the
+same UTF-8 encoding as `layout.model.draw`, including the file stem.
+An oversized array remains editable and undoable. Model flags it before Place,
+and project Save stops before applying any related drawings. The capability
+rechecks the encoded size before service I/O. A supplied name has
+1–48 letters, digits, underscores or hyphens and starts with a letter or digit.
+The name prefixes the content hash in the portable STEP filename. Up to two generations can run
+concurrently. Disconnect or shutdown cancels preparation. The host validates
+the closed geometry schema, constructs analytical STEP with the bundled CAD
+kernel, normalizes the export timestamp and verifies tessellation before
+returning `{path}` from the content-addressed store. Only the shared capability
+can commit the assignment through Core. The route takes no script, model
+bytes, destination, executable or grant. Browser development has no such route.
+
 `window.openpe.chooseComponentModel(fileId)` invokes `openpe:choose-component-model`. It requires a live project grant and trusted main frame, including for unsaved projects. It selects one local `.step`/`.stp` file, validates at most 32 MiB without links or changed bytes, and tessellates before returning `{path:string}` or `null` on cancellation. Frame and location checks surround asynchronous work. The path is a portable content-addressed `${KIPRJMOD}/models/<SHA-256>.step` reference. Shared Properties commits the assignment through Core after revision, selection and activation checks.
 
 Authenticated `POST /api/component-model` accepts `{source:string,fileId?:string,index:number}` with exactly one selector. `footprintId:string` selects an existing PCB instance. `libraryId:string` (at most 500 characters) selects an exact downloaded NextPCB or JLCPCB footprint in the project's native library. The service parses the current project and resolves the requested model index. Project-relative reads use the granted location or the approved content-addressed cache. A live unsaved grant also permits exact hash-verified bundled portable references for a PCB instance. Bounded official library references use the library service. Invalid or revoked grants and changed locations fail project-relative reads. The STEP worker pool returns bounded `{meshes:MeshData[]}` geometry and disconnect aborts preview. Local relative reads reject traversal, hidden paths, links and changed or oversized bytes. Absolute native references require reselection through the picker.
@@ -2088,8 +2572,9 @@ segment limit. It loads the validated native footprint and stages each supported
 STEP in the component model store and changes only the native model path to the
 returned content-addressed project reference. The result is footprint detail
 with `projectAssets:true`; offset, scale, rotation, visibility and opacity are
-retained. An EasyEDA STEP response of HTTP 403 or 404 omits only that model from
-the prepared package. The renderer shares this preparation across package synchronization,
+retained. A confirmed unavailable STEP is omitted from the prepared package.
+EasyEDA STEP responses of HTTP 403 or 404 also omit the affected model.
+Temporary reads remain retryable. The renderer shares this preparation across package synchronization,
 Properties and GUI/Agent placement. Core adds the package's `.kicad_mod` and
 `fp-lib-table` in the same accepted edit. Save/Save as publishes native sidecars
 and STEP bytes through existing granted writers. Prepared metadata is no grant

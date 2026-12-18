@@ -7,7 +7,7 @@ type GridBounds = { minX: number; maxX: number; minY: number; maxY: number };
 export function createModelGridScene(root: THREE.Group) {
   const material = new THREE.LineBasicMaterial({
     transparent: true,
-    opacity: 0.17,
+    opacity: 0.11,
     depthTest: false,
     depthWrite: false,
   });

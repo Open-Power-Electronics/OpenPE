@@ -1,5 +1,5 @@
 import { createNextPcbLibrary } from '../server/nextpcb-library.mjs';
-import { readNextpcbSupplyEvidence, readNextpcbSupplyPrices } from '../server/nextpcb-prices.mjs';
+import { readNextpcbSupplyEvidence } from '../server/nextpcb-prices.mjs';
 import {
   searchTiModels,
   tiProductNumber,
@@ -114,11 +114,9 @@ export function createHeadlessCatalog({
 
   return Object.freeze({
     categories: (signal) =>
-      nextpcb.request({ action: 'categories', kind: 'symbols', signal: requestSignal(signal) }),
-    async searchPage({ query = '', category = '', offset = 0, signal }) {
-      const page = await nextpcb.request({
-        action: 'search',
-        kind: 'symbols',
+      nextpcb.cadCategories(requestSignal(signal)),
+    async searchPage({ query = '', category = '', offset = 0, signal = undefined }) {
+      const page = await nextpcb.cadSearch({
         query,
         category,
         offset,
@@ -177,10 +175,7 @@ export function createHeadlessCatalog({
         if (offsets.has(offset))
           throw new HeadlessCatalogError('INVALID_RESPONSE', 'NextPCB repeated a search page.');
         offsets.add(offset);
-        const page = await nextpcb.request({
-          action: 'search',
-          kind: 'symbols',
-          library: 'NextPCB',
+        const page = await nextpcb.cadSearch({
           query,
           offset,
           signal: operationSignal,
@@ -230,13 +225,7 @@ export function createHeadlessCatalog({
           'Choose a NextPCB identity and positive quantity.',
         );
 
-      const [result] = await readNextpcbSupplyPrices(
-        fetcher,
-        [{ manufacturer_id: part.manufacturerId, mpn: part.mpn }],
-        requestSignal(signal),
-      );
-      if (result.error) throw new HeadlessCatalogError('UPSTREAM_ERROR', result.error);
-      const quote = result.quote;
+      const quote = await nextpcb.price(identity, requestSignal(signal));
       const offers = quote.offers.map((offer) => rateOffer(offer, quantity));
       const availability =
         offers.length === 0

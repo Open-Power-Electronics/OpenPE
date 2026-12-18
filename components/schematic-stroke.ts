@@ -1,3 +1,5 @@
+export const schematicSymbolStrokeWidth = 0.26;
+
 const dashArrays = new Map([
   ['dash', '1.5 1'],
   ['dot', '0.2 0.8'],

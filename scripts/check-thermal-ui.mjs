@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { tsImport } from 'tsx/esm/api';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
+import { assertFooterActions, assertIconAction } from './footer-test-helpers.mjs';
 
 const { createProject, serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
 const { prepareThermalModel } = await tsImport(
@@ -457,6 +458,9 @@ try {
   );
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   await pendingSpice;
+  const stop = panel.getByRole('button', { name: 'Stop', exact: true });
+  await stop.waitFor();
+  await assertIconAction(stop, 'Stop');
   const beforeCancelledImport = requests;
   await page.evaluate(() => window.thermalTest.setSpiceAvailable(false));
   await page.waitForFunction(() => window.spiceHeatAborts >= 1);
@@ -529,6 +533,10 @@ try {
   assert.equal(state.result.hottest.temperatureC, 70);
   assert.ok([0, 1, 2, 3].includes(state.probe.node));
   await page.getByRole('button', { name: 'Export temperature map PNG', exact: true }).waitFor();
+  await assertFooterActions(panel.locator('footer'), [
+    'Export temperature map PNG',
+    { label: 'Run', iconOnly: true },
+  ]);
   await page.evaluate(() => window.thermalTest.host.execute('thermal.exportImage', {}, { actor: 'agent' }));
   await page.waitForFunction(() => window.thermalExports.length === 1);
   assert.equal(
@@ -564,7 +572,8 @@ try {
   await pendingLookup;
   await panel
     .locator('footer')
-    .getByRole('progressbar', { name: 'Loading saved thermal results…', exact: true })
+    .getByRole('status', { name: 'Loading saved thermal results…', exact: true })
+    .locator('.loading-signal')
     .waitFor();
   const loadingBox = await page.locator('[data-saved-result-loading]').boundingBox();
   const runBox = await page.getByRole('button', { name: 'Run', exact: true }).boundingBox();

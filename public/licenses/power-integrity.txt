@@ -1,0 +1,12 @@
+Power Integrity copper-loss share calculation
+
+Adapted from Firedance's kicad-irdrop, which is licensed under the Apache License,
+Version 2.0. The source is src/kicad_irdrop/solver.py at commit
+f1dc4b63ee128876d9d0b257dada8aa996031322.
+
+https://github.com/firedanceio/kicad-irdrop/blob/f1dc4b63ee128876d9d0b257dada8aa996031322/src/kicad_irdrop/solver.py
+https://www.apache.org/licenses/LICENSE-2.0
+
+OpenPE computes share and ranking in TypeScript over its own PCB model. It
+groups planar copper loss by layer and via barrel loss by native via identity.
+The upstream board reader and Python runtime are not distributed with OpenPE.

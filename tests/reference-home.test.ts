@@ -1,10 +1,11 @@
 import { createReferenceExample, referenceExamples } from '../lib/reference-examples';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultExamples } from '../lib/default-examples';
+import { createHomeExample } from '../lib/create-home-example';
 import { homeExampleCatalog, homeExamples, homeRecent } from '../lib/home-examples';
 import { validExampleKey } from '../lib/workspace-example';
 import { parseProject, serializeProject } from '../lib/project';
+import { projectComponentTags } from '../lib/kicad-project';
 import { createSession } from '../lib/chat-sessions';
 import { defaultAgentPreferences, restoreWorkspace } from '../lib/workspace-state';
 import { restoreWorkspace as restoreServiceWorkspace } from '../server/workspace-format.mjs';
@@ -32,32 +33,23 @@ test('Home retains nine Reference examples and prepares fixed Recent EMC separat
     ['emc-flyback-demo'],
   );
   assert.equal(new Set(homeExampleCatalog.map((entry) => entry.id)).size, 10);
-  const defaults = defaultExamples();
-  const restartedDefaults = defaultExamples();
-  assert.equal(defaults.length, 10);
-  assert.deepEqual(
-    defaults.map((entry) => [entry.key, entry.name]),
-    homeExampleCatalog.map((entry) => [`example:${entry.id}`, entry.title]),
-  );
-  for (const entry of defaults) {
-    assert.equal(
-      entry.createSource(),
-      restartedDefaults.find((item) => item.key === entry.key)!.createSource(),
-      'Managed template UUIDs and serialized bytes stay stable across process factories.',
+  assert.deepEqual(homeExampleCatalog, [...homeRecent, ...homeExamples]);
+  for (const { id, title } of homeExampleCatalog) {
+    const project = createHomeExample(id);
+    assert.equal(project.name, title);
+    assert.ok(project.schematic.parts.length > 0, id);
+    const tags = projectComponentTags(project.nativeFiles);
+    assert.deepEqual(
+      tags.map(tag => tag.name),
+      id === 'emc-flyback-demo' ? ['Primary loop', 'Gate charge'] : [],
+      id,
     );
-    const project = parseProject(entry.createSource());
-    assert.equal(project.name, entry.name);
-    assert.ok(project.schematic.parts.length > 0, entry.key);
-    assert.ok(project.pcb && project.pcb.footprints.length > 0, entry.key);
-    assert.ok(project.pcb.tracks.length > 0, entry.key);
-    assert.ok(validExampleKey(entry.key));
-    assert.equal(
-      serializeProject(parseProject(serializeProject(project))),
-      serializeProject(project),
-    );
+    assert.ok(project.pcb && project.pcb.footprints.length > 0, id);
+    assert.ok(project.pcb.tracks.length > 0, id);
+    assert.ok(validExampleKey(`example:${id}`));
+    const source = serializeProject(project);
+    assert.equal(serializeProject(parseProject(source)), source);
   }
-  assert.equal(defaults[0].key, 'example:emc-flyback-demo');
-  assert.ok(defaults.slice(1).every((entry) => entry.key.startsWith('example:reference-')));
 });
 
 test('removed catalog identities fail recovery without detaching or rewriting the project', () => {
@@ -67,10 +59,6 @@ test('removed catalog identities fail recovery without detaching or rewriting th
   project.extensions['org.openpe.reference-example'] = { id: removedId };
   const source = serializeProject(project);
   assert.equal(validExampleKey(key), false);
-  assert.equal(
-    defaultExamples().some((entry) => entry.key === key),
-    false,
-  );
   for (const dirty of [false, true]) {
     const session = createSession('Keep project conversation');
     session.messages.push({
@@ -140,8 +128,5 @@ test('Reference recovery keeps complete boards and pending source with explicit 
   assert.equal(recovered.source, doc.source);
   assert.equal(recovered.dirty, false);
   assert.deepEqual(parseProject(recovered.source).pcb, project.pcb);
-  for (const current of referenceExamples) {
-    assert.equal(validExampleKey(`example:${current.id}`), true);
-  }
   assert.equal(validExampleKey('example:unknown'), false);
 });

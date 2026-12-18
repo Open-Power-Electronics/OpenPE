@@ -88,11 +88,11 @@ try {
     { queries: 1, observers: 1 },
     JSON.stringify(await page.evaluate(() => window.overlayFixture.stats.observations)),
   );
-  // Injecting the replacement script is itself a child-list mutation. The new
-  // module must reuse the original observer and invalidate that same state once.
+  // The replacement script cannot open an overlay. It must keep the original
+  // document observer and the existing closed result.
   await page.addScriptTag({ content: bundles[1] });
   const result = await page.evaluate(async () => {
-    const selector = 'dialog[open], [role="listbox"], [role="menu"]';
+    const selector = 'dialog[open], [role="listbox"], [role="menu"], [data-project-opening]';
     const { nativeQuery, labels, stats } = window.overlayFixture;
     const checks = [];
     const ensure = (value, message) => {
@@ -120,6 +120,12 @@ try {
       check(label, root);
       ensure(count(root) === before + 1, `${label}: selector-affecting mutations requery once.`);
     }
+    function unrelated(label, change) {
+      const before = count();
+      change();
+      check(label);
+      ensure(count() === before, `${label}: closed result survives unrelated mutations.`);
+    }
     const delivered = () => new Promise((resolve) => setTimeout(resolve, 0));
     check('new module after refresh');
     ensure(
@@ -127,7 +133,7 @@ try {
       'The bundles expose distinct module function instances.',
     );
     ensure(
-      stats.observers === 1 && count() === 2,
+      stats.observers === 1 && count() === 1,
       'A replacement bundle shares the existing document observer.',
     );
     ensure(
@@ -142,14 +148,16 @@ try {
     ensure(oracle(document), 'Hidden overlays preserve the original selector semantics.');
     mutate('synchronous subtree removal', () => nested.remove());
     const list = document.createElement('div');
-    mutate('unrelated element mount', () => document.body.append(list));
+    unrelated('unrelated element mount', () => document.body.append(list));
+    mutate('project opening', () => list.setAttribute('data-project-opening', ''));
+    mutate('project opening finished', () => list.removeAttribute('data-project-opening'));
     mutate('role becomes listbox', () => list.setAttribute('role', 'listbox'));
     mutate('role changes to unrelated value', () => list.setAttribute('role', 'tree'));
     mutate('role becomes menu', () => list.setAttribute('role', 'menu'));
     mutate('role removed', () => list.removeAttribute('role'));
 
     const dialog = document.createElement('dialog');
-    mutate('closed dialog mount', () => document.body.append(dialog));
+    unrelated('closed dialog mount', () => document.body.append(dialog));
     mutate('dialog open property', () => {
       dialog.open = true;
     });
@@ -174,7 +182,7 @@ try {
     mutate('last coexisting overlay closes', () => list.removeAttribute('role'));
 
     const eventTarget = document.createElement('button');
-    mutate('event target mount', () => document.body.append(eventTarget));
+    unrelated('event target mount', () => document.body.append(eventTarget));
     let eventChecks = 0;
     eventTarget.addEventListener('click', () => {
       stable('same-event stable calls before mount');
@@ -219,7 +227,7 @@ try {
     const characters = document.createTextNode('before');
     text.append(characters);
     svg.append(group, text);
-    mutate('large SVG subtree mount', () => document.body.append(svg));
+    unrelated('large SVG subtree mount', () => document.body.append(svg));
     const beforeGeometry = count();
     const callbacksBeforeGeometry = stats.callbacks.main || 0;
     for (let index = 0; index < shapes.length; index++) {
@@ -239,10 +247,10 @@ try {
       (stats.callbacks.main || 0) === callbacksBeforeGeometry,
       'Unrelated attributes and character data are not observed.',
     );
-    mutate('textContent child-list replacement', () => {
+    unrelated('textContent child-list replacement', () => {
       text.textContent = 'replacement';
     });
-    mutate('batch SVG child-list change', () => {
+    unrelated('batch SVG child-list change', () => {
       const fragment = document.createDocumentFragment();
       for (let index = 0; index < 512; index++)
         fragment.append(document.createElementNS(svg.namespaceURI, 'path'));
@@ -250,6 +258,18 @@ try {
     });
     mutate('role attribute on SVG', () => group.setAttribute('role', 'menu'));
     mutate('SVG role removed', () => group.removeAttribute('role'));
+    const beforeBatch = count();
+    group.replaceChildren(...shapes);
+    text.textContent = 'delivered replacement';
+    await delivered();
+    stable('delivered drawing changes');
+    ensure(count() === beforeBatch, 'Delivered changes must also avoid a document scan.');
+    const added = document.createElementNS(svg.namespaceURI, 'g');
+    added.innerHTML = '<g><g data-project-opening=""></g></g>';
+    group.append(added);
+    await delivered();
+    ensure(check('project opening inside an added SVG subtree'), 'Nested markers block actions.');
+    mutate('marker subtree detached', () => added.remove());
 
     const other = document.implementation.createHTMLDocument('Other document');
     labels.set(other, 'other');
@@ -309,7 +329,7 @@ try {
       );
       ensure(!options.characterData, 'Observers exclude character data.');
       ensure(
-        [...options.attributeFilter].sort().join(',') === 'open,role',
+        [...options.attributeFilter].sort().join(',') === 'data-project-opening,open,role',
         'Only selector-affecting attributes are observed.',
       );
     }

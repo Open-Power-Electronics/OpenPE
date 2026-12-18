@@ -1,22 +1,34 @@
 'use client';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import {
   Bot,
   CheckCircle2,
-  LoaderCircle,
+  FolderOpen,
+  Lightbulb,
+  RotateCcw,
   RotateCw,
   Sun,
   Unplug,
   PanelsTopLeft,
 } from 'lucide-react';
 import type { Agent } from './Chat';
-import AppearanceSettings, { ToggleSetting, type useAppearance } from './AppearanceSettings';
+import AppearanceSettings, {
+  ToggleSetting,
+  type AppearanceSettingsHandle,
+  type useAppearance,
+} from './AppearanceSettings';
 import AgentLogo from './AgentLogo';
+import { agentVersion } from './agent-version';
 import Dialog from './Dialog';
+import FooterAction from './FooterAction';
+import LoadingSignal from './LoadingSignal';
 import { agentProviders } from '@/lib/agent-providers';
+import { defaultAppearance } from '@/lib/appearance';
 import { useAgentSettings } from './AgentSettings';
 import Select from './Select';
 import type { FollowUpMode } from '@/lib/agent-settings';
+import ModelPreviewSettings, { ModelTransparencySettings } from './ModelPreviewSettings';
+import ModelRenderSettings, { type RenderSettingsHandle } from './ModelRenderSettings';
 
 export default function SettingsDialog({
   appearance,
@@ -38,28 +50,108 @@ export default function SettingsDialog({
   initialSection?: 'appearance' | 'workspace' | 'agents';
 }) {
   const [section, setSection] = useState<string>(initialSection);
+  const [appearanceResetCount, setAppearanceResetCount] = useState(0);
+  const appearancePanel = useRef<AppearanceSettingsHandle>(null);
+  const renderPanel = useRef<RenderSettingsHandle>(null);
   const [switchingMode, setSwitchingMode] = useState(false);
   const [modeError, setModeError] = useState('');
   const agentSettings = useAgentSettings();
+  const [changingCli, setChangingCli] = useState('');
+  const [cliError, setCliError] = useState('');
+  const cliPending = useRef(false);
+  const composing = useRef(false);
+  async function configureCli(
+    provider: (typeof agentProviders)[number]['id'],
+    action: 'choose' | 'automatic',
+  ) {
+    if (!window.openpe || detecting || cliPending.current || composing.current) return;
+    cliPending.current = true;
+    setChangingCli(provider);
+    setCliError('');
+    try {
+      if (await window.openpe.configureAgentCli(provider, action)) await onDetect();
+    } catch (reason) {
+      setCliError(
+        (reason as Error).message.replace(
+          /^Error invoking remote method '[^']+': (?:Error: )?/,
+          '',
+        ),
+      );
+    } finally {
+      setChangingCli('');
+      cliPending.current = false;
+    }
+  }
   const { layoutPreferences } = appearance;
   const id = useId();
   const sections = [
     { id: 'appearance', label: 'Appearance', icon: Sun },
     { id: 'workspace', label: 'Workspace', icon: PanelsTopLeft },
+    { id: 'render', label: 'Render', icon: Lightbulb },
     { id: 'agents', label: 'Agents', icon: Bot },
   ];
+  function resetAppearance() {
+    const { leftButtonDrag, schematicLayers, gridSpacing, layoutGridSpacing, modelGridSpacing } =
+      appearance.appearance;
+    appearance.update({
+      ...defaultAppearance,
+      leftButtonDrag,
+      schematicLayers,
+      gridSpacing,
+      layoutGridSpacing,
+      modelGridSpacing,
+    });
+    setAppearanceResetCount((count) => count + 1);
+  }
+  function saveSettings(action: 'apply' | 'done') {
+    const applyPalette = appearancePanel.current?.preparePalette();
+    if (!applyPalette) {
+      setSection('appearance');
+      return;
+    }
+    if (!renderPanel.current?.save()) {
+      setSection('render');
+      return;
+    }
+    applyPalette();
+    if (action === 'done') onClose();
+  }
   return (
     <Dialog
       title="Settings"
       className="settings-dialog"
       onClose={onClose}
       footer={
-        <button type="button" className="dialog-button primary" onClick={onClose}>
-          Done
-        </button>
+        <>
+          {section === 'appearance' && (
+            <FooterAction
+              label="Reset"
+              variant="secondary"
+              disabled={!appearance.ready}
+              onClick={resetAppearance}
+            />
+          )}
+          {section === 'render' && (
+            <FooterAction
+              label="Reset"
+              variant="secondary"
+              onClick={() => renderPanel.current?.reset()}
+            />
+          )}
+          <FooterAction label="Apply" variant="secondary" onClick={() => saveSettings('apply')} />
+          <FooterAction label="Done" onClick={() => saveSettings('done')} />
+        </>
       }
     >
-      <div className="settings-layout">
+      <div
+        className="settings-layout"
+        onCompositionStart={() => {
+          composing.current = true;
+        }}
+        onCompositionEnd={() => {
+          composing.current = false;
+        }}
+      >
         <nav
           className="settings-sidebar"
           role="tablist"
@@ -106,7 +198,11 @@ export default function SettingsDialog({
           tabIndex={0}
         >
           <div className="settings-pane-content">
-            <AppearanceSettings settings={appearance} />
+            <AppearanceSettings
+              key={appearanceResetCount}
+              ref={appearancePanel}
+              settings={appearance}
+            />
           </div>
         </div>
         <div
@@ -121,65 +217,102 @@ export default function SettingsDialog({
             <div className="settings-section-header">
               <h3 className="settings-section-heading">Workspace</h3>
             </div>
-            <div className="settings-field">
-              <span>Messages sent while the Agent is running</span>
-              <Select
-                label="Messages sent while running"
-                value={agentSettings.settings.followUpMode}
-                disabled={!agentSettings.ready}
-                onChange={(value) => agentSettings.update({ followUpMode: value as FollowUpMode })}
-                options={[
-                  { value: 'queue', label: 'Queue' },
-                  { value: 'steer', label: 'Steer' },
-                ]}
-              />
-              {agentSettings.error && (
-                <p className="dialog-error" role="alert">
-                  {agentSettings.error}
-                </p>
-              )}
+            <div className="workspace-settings">
+              <section aria-labelledby={id + '-workflow-heading'}>
+                <h4 id={id + '-workflow-heading'} className="settings-group-heading">
+                  Agent workflow
+                </h4>
+                <div className="appearance-card appearance-group">
+                  <div className="appearance-row">
+                    <span>Messages sent while the Agent is running</span>
+                    <Select
+                      label="Messages sent while running"
+                      value={agentSettings.settings.followUpMode}
+                      disabled={!agentSettings.ready}
+                      popupMatchWidth="content"
+                      popupClassName="follow-up-mode-menu"
+                      onChange={(value) =>
+                        agentSettings.update({ followUpMode: value as FollowUpMode })
+                      }
+                      options={[
+                        {
+                          value: 'queue',
+                          label: 'Queue',
+                          description: 'Send messages in order after the current task succeeds.',
+                        },
+                        {
+                          value: 'steer',
+                          label: 'Steer',
+                          description:
+                            'Send text to the active Codex turn. Attachments and other Agents use the queue.',
+                        },
+                      ]}
+                    />
+                  </div>
+                  {onEnterRawMode && (
+                    <ToggleSetting
+                      label="OpenPE harness"
+                      checked
+                      disabled={switchingMode}
+                      onChange={async () => {
+                        if (switchingMode) return;
+                        setSwitchingMode(true);
+                        setModeError('');
+                        try {
+                          await onEnterRawMode();
+                          onClose();
+                        } catch (error) {
+                          setModeError((error as Error).message);
+                        } finally {
+                          setSwitchingMode(false);
+                        }
+                      }}
+                    />
+                  )}
+                  {agentSettings.error && (
+                    <p className="dialog-error" role="alert">
+                      {agentSettings.error}
+                    </p>
+                  )}
+                  {modeError && (
+                    <p className="dialog-error" role="alert">
+                      {modeError}
+                    </p>
+                  )}
+                </div>
+              </section>
+              <section aria-labelledby={id + '-layout-heading'}>
+                <h4 id={id + '-layout-heading'} className="settings-group-heading">
+                  Layout
+                </h4>
+                <div className="appearance-card appearance-group">
+                  <ToggleSetting
+                    label="Layout shadow suggestions"
+                    checked={layoutPreferences.enabled}
+                    disabled={layoutPreferences.busy}
+                    onChange={layoutPreferences.update}
+                  />
+                  {layoutPreferences.error && (
+                    <p className="dialog-error" role="alert">
+                      {layoutPreferences.error}
+                    </p>
+                  )}
+                </div>
+              </section>
+              <ModelPreviewSettings />
+              <ModelTransparencySettings />
             </div>
-            {onEnterRawMode && (
-              <>
-                <ToggleSetting
-                  className="settings-field"
-                  label="OpenPE harness"
-                  checked
-                  disabled={switchingMode}
-                  onChange={async () => {
-                    if (switchingMode) return;
-                    setSwitchingMode(true);
-                    setModeError('');
-                    try {
-                      await onEnterRawMode();
-                      onClose();
-                    } catch (error) {
-                      setModeError((error as Error).message);
-                    } finally {
-                      setSwitchingMode(false);
-                    }
-                  }}
-                />
-                {modeError && (
-                  <p className="dialog-error" role="alert">
-                    {modeError}
-                  </p>
-                )}
-              </>
-            )}
-            <ToggleSetting
-              className="settings-field"
-              label="Layout shadow suggestions"
-              checked={layoutPreferences.enabled}
-              disabled={layoutPreferences.busy}
-              onChange={layoutPreferences.update}
-            />
-            {layoutPreferences.error && (
-              <p className="dialog-error" role="alert">
-                {layoutPreferences.error}
-              </p>
-            )}
           </div>
+        </div>
+        <div
+          className="settings-pane"
+          role="tabpanel"
+          id={id + '-render'}
+          aria-labelledby={id + '-render-tab'}
+          hidden={section !== 'render'}
+          tabIndex={0}
+        >
+          <ModelRenderSettings ref={renderPanel} />
         </div>
         <div
           className="settings-pane"
@@ -193,24 +326,39 @@ export default function SettingsDialog({
             <div className="settings-section-header">
               <h3 className="settings-section-heading">Agents</h3>
               <button
-                className="icon-button"
+                className="icon-button settings-detect-agents"
                 aria-label="Detect agents"
-                title="Detect agents"
-                onClick={() => void onDetect()}
-                disabled={detecting}
+                title={detecting ? 'Detecting…' : 'Detect agents'}
+                aria-busy={detecting}
+                onClick={() => {
+                  if (composing.current || cliPending.current) return;
+                  setCliError('');
+                  void onDetect();
+                }}
+                disabled={detecting || !!changingCli}
               >
-                {detecting ? <LoaderCircle className="spin" size={17} /> : <RotateCw size={17} />}
+                <RotateCw size={16} aria-hidden="true" />
               </button>
             </div>
-            {error && (
+            {(cliError || error) && (
               <p className="dialog-error" role="alert">
-                {error}
+                {cliError || error}
               </p>
             )}
             <div className="agent-connections">
               {agentProviders.map(({ id, settingsName }) => {
                 const a = agents.find((a) => a.id === id);
-                const installed = a?.installed;
+                const version = agentVersion(a?.version);
+                const busy = detecting || changingCli === id;
+                const status = busy
+                  ? 'Detecting…'
+                  : a?.available
+                    ? 'CLI detected · Sign-in not verified'
+                    : a?.installed
+                      ? 'CLI detected · unavailable'
+                      : 'Not detected';
+                const choose = 'Choose CLI for ' + settingsName;
+                const automatic = 'Use automatic detection for ' + settingsName;
                 return (
                   <div className="connection-item" key={id}>
                     <div className={`connection-icon ${id}`}>
@@ -218,31 +366,59 @@ export default function SettingsDialog({
                     </div>
                     <div>
                       <strong>{settingsName}</strong>
-                      <span>
-                        {detecting
-                          ? 'Detecting…'
-                          : a?.available
-                            ? a.version || 'CLI detected'
-                            : installed
-                              ? 'CLI detected · unavailable'
-                              : 'Not detected'}
-                      </span>
+                      {version && <span>{version}</span>}
+                      {a?.path && (
+                        <span className="connection-path" title={a.path}>
+                          {a.custom && <b>Custom · </b>}
+                          <bdi>{a.path}</bdi>
+                        </span>
+                      )}
+                      {a?.custom && !busy && !a.available && (
+                        <span role="alert">
+                          {a.error || 'Choose a CLI or use automatic detection.'}
+                        </span>
+                      )}
                     </div>
-                    {detecting ? (
-                      <LoaderCircle size={18} className="spin muted" />
-                    ) : a?.available ? (
-                      <span role="img" aria-label="CLI detected; sign-in not verified">
-                        <CheckCircle2 size={19} className="green" />
-                      </span>
-                    ) : (
-                      <span
-                        role="img"
-                        aria-description={a?.error}
-                        aria-label={installed ? 'CLI unavailable' : 'Not detected'}
-                      >
-                        <Unplug size={19} className="muted" />
-                      </span>
+                    {typeof window !== 'undefined' && window.openpe && (
+                      <div className="connection-actions">
+                        {a?.custom && (
+                          <button
+                            type="button"
+                            className="icon-button"
+                            disabled={detecting || !!changingCli}
+                            aria-label={automatic}
+                            title={automatic}
+                            onClick={() => void configureCli(id, 'automatic')}
+                          >
+                            <RotateCcw size={16} aria-hidden="true" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="icon-button"
+                          disabled={detecting || !!changingCli}
+                          aria-label={choose}
+                          title={choose}
+                          onClick={() => void configureCli(id, 'choose')}
+                        >
+                          <FolderOpen size={17} aria-hidden="true" />
+                        </button>
+                      </div>
                     )}
+                    <span
+                      role="img"
+                      title={status}
+                      aria-label={status}
+                      aria-description={!busy && !a?.available ? a?.error : undefined}
+                    >
+                      {busy ? (
+                        <LoadingSignal size={18} />
+                      ) : a?.available ? (
+                        <CheckCircle2 size={19} className="green" />
+                      ) : (
+                        <Unplug size={19} className="muted" />
+                      )}
+                    </span>
                   </div>
                 );
               })}

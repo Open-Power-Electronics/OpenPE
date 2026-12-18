@@ -1,7 +1,7 @@
 // Real DesktopWorkspace, Workbench and Core, with an in-renderer SSE fixture.
 // No Electron, installed provider, external service or solver is launched.
 import assert from 'node:assert/strict';
-import { readFile, mkdir } from 'node:fs/promises';
+import { readFile, mkdir, readdir } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
@@ -13,7 +13,7 @@ const { switchingStageFixture } = await tsImport(
   '../tests/fixtures/switching-stage.ts',
   import.meta.url,
 );
-const { createProject, serializeProject, parseProject } = await tsImport(
+const { createProject, serializeProject, parseProject, projectFromNativeFiles } = await tsImport(
   '../lib/project.ts',
   import.meta.url,
 );
@@ -22,9 +22,31 @@ const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
   '../lib/appearance.ts',
   import.meta.url,
 );
-const project = createProject(switchingStageFixture());
+const boost = process.argv.includes('--boost');
+const netDelete = process.argv.includes('--net-delete');
+const organizeOnly = boost || process.argv.includes('--organize');
+const fixtureStem = boost ? 'lm5001-soic8-boost' : 'hierarchy';
+const fixtureDirectory = new URL(
+  boost ? '../examples/lm5001-soic8-boost/' : '../tests/fixtures/schematic-hierarchy/',
+  import.meta.url,
+);
+const project = netDelete
+  ? (await tsImport('../lib/project-example.ts', import.meta.url)).exampleProject()
+  : organizeOnly
+  ? projectFromNativeFiles({
+      entry: `${fixtureStem}.kicad_pro`,
+      files: await Promise.all(
+        (await readdir(fixtureDirectory))
+          .filter((name) => /\.kicad_(pro|sch|pcb)$/.test(name))
+          .map(async (name) => ({
+            name,
+            source: await readFile(new URL(name, fixtureDirectory), 'utf8'),
+          })),
+      ),
+    })
+  : createProject(switchingStageFixture());
 const target = project.schematic.parts.find((part) => part.ref === 'R1');
-assert.ok(target);
+if (!organizeOnly) assert.ok(target);
 const source = serializeProject(project);
 const documentId = '00000000-0000-4000-8000-000000000001';
 let state = {
@@ -102,6 +124,7 @@ async function runChecks() {
     const emit = (event) =>
       controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
     const next = () => {
+      if (!controller) return;
       const step = remaining.shift();
       if (!step) {
         if (window.pauseToolCompletion) {
@@ -147,7 +170,9 @@ async function runChecks() {
             controller = value;
             queueMicrotask(next);
           },
-          cancel() {},
+          cancel() {
+            controller = undefined;
+          },
         });
         return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } });
       }
@@ -194,6 +219,8 @@ async function runChecks() {
       });
     if (pathname === '/api/workbench-plugins')
       return route.fulfill({ json: bundledWorkbenchCatalog() });
+    if (netDelete && pathname === '/api/libraries/footprints')
+      return route.fulfill({ json: { footprint: ['footprint', '"Fixture"'], models: [] } });
     if (/^\/(brand|agents|cursors)\/[\w.-]+\.(svg|png)$/.test(pathname))
       return route.fulfill({
         body: await readFile('public' + pathname),
@@ -246,16 +273,24 @@ async function runChecks() {
     await reply.evaluate((element) => {
       window.agentCompletionMotion = null;
       const observer = new MutationObserver(() => {
-        if (!element.querySelector('.agent-process > summary')) return;
+        const summary = element.querySelector('.agent-process > summary');
+        if (!summary) return;
         const work = element.querySelector('.agent-live-work');
         const answer = element.querySelector('.agent-answer-part');
+        const fold = work
+          ?.getAnimations()
+          .find((animation) => animation.transitionProperty === 'grid-template-rows');
+        const entry = answer
+          ?.getAnimations()
+          .find((animation) => animation.id === 'agent-answer-entry');
         window.agentCompletionMotion = {
           work:
             work?.getAnimations().some((animation) => animation.playState === 'running') ?? false,
           inaccessible: Boolean(work?.inert && work.getAttribute('aria-hidden') === 'true'),
-          answer:
-            answer?.getAnimations().some((animation) => animation.id === 'agent-answer-entry') ??
-            false,
+          answer: Boolean(entry),
+          foldDuration: fold?.effect.getTiming().duration ?? 0,
+          answerDuration: entry?.effect.getTiming().duration ?? 0,
+          headerDuration: summary.getAnimations()[0]?.effect.getTiming().duration ?? 0,
         };
         observer.disconnect();
       });
@@ -273,6 +308,361 @@ async function runChecks() {
       ...(input === undefined ? {} : { input }),
     },
   });
+  if (netDelete) {
+    const { openVisualization } = await import('./visualization-test-helpers.mjs');
+    const switchTo = async (name) => {
+      await button(name).click();
+      await page.getByRole('complementary', { name: name + ' sidebar', exact: true }).waitFor();
+      await openVisualization(page);
+    };
+    await mkdir('test-results/agent-tools', { recursive: true });
+    const nets = page.getByRole('tab', { name: 'Nets', exact: true });
+    const menu = page.getByRole('menu', { name: 'Net actions' });
+    const review = page.getByRole('region', { name: 'Review net deletion' });
+    const remove = review.getByRole('button', { name: 'Delete', exact: true });
+    const step = async (name, keyboard = false) => {
+      await nets.click();
+      const row = button('Highlight ' + name);
+      if (keyboard) await row.press('Shift+F10');
+      else await row.click({ button: 'right' });
+      await menu.waitFor();
+      assert.equal(await menu.getByRole('menuitem').count(), 1);
+      if (keyboard) {
+        await page.screenshot({ path: 'test-results/agent-tools/schematic-net-menu.png' });
+      }
+      await menu.getByRole('menuitem', { name: 'Delete net', exact: true }).click();
+      await review.waitFor();
+      await review.getByText('PCB · /OUT', { exact: true }).waitFor().catch(async (error) => {
+        throw new Error(error.message + '\n' + (await review.innerText()));
+      });
+      assert.match(await review.innerText(), /Schematic · OUT/);
+      assert.match(await review.innerText(), /2 wires, 1 label/);
+      assert.match(await review.innerText(), /2 tracks, 1 via, 2 pad connections/);
+      return row;
+    };
+    const schematic = await step('OUT', true);
+    await remove.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+    await review.waitFor();
+    await page.keyboard.press('Escape');
+    await review.waitFor({ state: 'detached' });
+    assert.ok(await schematic.isVisible());
+    await switchTo('Assembly');
+    await step('/OUT');
+    await review.getByRole('button', { name: 'Cancel' }).click();
+    await switchTo('Layout');
+    const layout = await step('/OUT');
+    await page.screenshot({ path: 'test-results/agent-tools/layout-net-delete.png' });
+    await remove.click();
+    await layout.waitFor({ state: 'hidden' });
+    await switchTo('Schematic');
+    await nets.click();
+    await button('Highlight GND').waitFor();
+    assert.equal(await schematic.count(), 0);
+    await page
+      .getByRole('group', { name: 'Schematic tools' })
+      .getByRole('button', { name: 'Undo', exact: true })
+      .click();
+    await schematic.waitFor();
+    await switchTo('Layout');
+    await nets.click();
+    await layout.waitFor();
+    assert.deepEqual(errors, []);
+    console.log('Schematic, Assembly and Layout net actions share a single deletion and undo.');
+    return;
+  }
+  if (organizeOnly) {
+    const { projectSchematicPages } = await tsImport('../lib/kicad-project.ts', import.meta.url);
+    const [root, child] = projectSchematicPages(project);
+    const canvas = page.getByTestId('schematic-canvas');
+    const menu = page.getByRole('menu', { name: 'Canvas actions', exact: true });
+    const draft = page.getByRole('textbox', { name: 'Message your agent' });
+    const toolbar = page.getByRole('group', { name: 'Schematic tools', exact: true });
+    const agent = menu.getByRole('menuitem', { name: 'Agent', exact: true });
+    const submenu = page.getByRole('menu', { name: 'Agent', exact: true });
+    const prompt = submenu.getByRole('textbox', { name: 'Agent prompt (optional)' });
+    const organize = submenu.getByRole('menuitemradio', { name: 'Organize schematic' });
+    const assign = submenu.getByRole('menuitemradio', { name: 'Assign tags' });
+    const run = submenu.getByRole('button', { name: 'Run', exact: true });
+    const captureMenu = async (name) => {
+      const bounds = await Promise.all([menu.boundingBox(), submenu.boundingBox()]);
+      const x = Math.min(...bounds.map((rect) => rect.x)) - 6;
+      const y = Math.min(...bounds.map((rect) => rect.y)) - 6;
+      const width = Math.max(...bounds.map((rect) => rect.x + rect.width)) - x + 6;
+      const height = Math.max(...bounds.map((rect) => rect.y + rect.height)) - y + 6;
+      const viewport = page.viewportSize();
+      assert.ok(x >= 0 && y >= 0 && x + width <= viewport.width && y + height <= viewport.height);
+      await page.screenshot({
+        path: 'test-results/agent-tools/' + name + '.png',
+        clip: { x, y, width, height },
+      });
+    };
+    const openActions = async (via = 'click') => {
+      const position = await canvas.evaluate((svg, via) => {
+        const { left, top, width, height } = svg.getBoundingClientRect();
+        const offsets = via === 'hover' ? [0.07, 0.2, 0.6] : [0.85, 0.2, 0.6];
+        for (const row of offsets)
+          for (const col of offsets) {
+            const x = width * col,
+              y = height * row;
+            if (
+              document.elementFromPoint(left + x, top + y)?.matches('[data-schematic-background]')
+            )
+              return { x, y };
+          }
+      }, via);
+      assert.ok(position);
+      await canvas.click({ button: 'right', position });
+      await agent.waitFor();
+      assert.equal(await menu.getByRole('textbox').count(), 0);
+      assert.equal(await submenu.count(), 0);
+      if (via === 'keyboard') await agent.press('ArrowRight');
+      else if (via === 'hover') await agent.hover();
+      else await agent.click();
+      await organize.waitFor();
+      await assign.waitFor();
+      const parentBox = await menu.boundingBox();
+      const childBox = await submenu.boundingBox();
+      assert.ok(childBox.x >= 8 && childBox.x + childBox.width <= page.viewportSize().width - 8);
+      if (via === 'hover') assert.ok(childBox.x >= parentBox.x + parentBox.width);
+      if (via === 'keyboard') assert.ok(childBox.x + childBox.width <= parentBox.x);
+      assert.equal(await prompt.count(), 0);
+      assert.equal(await run.count(), 0);
+      assert.equal(await page.getByRole('dialog', { name: 'Agent actions' }).count(), 0);
+    };
+    await draft.fill('Keep this draft.');
+    await page.evaluate(() => {
+      window.organizationAnimations = [];
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (frames, options) {
+        if (frames[0]?.translate)
+          window.organizationAnimations.push(this.getAttribute('data-selection-id'));
+        return animate.call(this, frames, options);
+      };
+    });
+    const boostIds = root.circuit.parts
+      .filter(({ ref }) => !ref.startsWith('#'))
+      .map(({ id }) => id);
+    const cases = boost
+      ? [[root, null, boostIds]]
+      : [
+          [root, child, [child.blockId]],
+          [child, root, [child.circuit.parts[0].id]],
+        ];
+    for (const [sheet, other, objectIds] of cases) {
+      if (sheet === child) {
+        await canvas
+          .getByRole('button', { name: 'Open sheet Input Filter', exact: true })
+          .locator(':scope > .schematic-sheet-frame')
+          .dblclick({ position: { x: 25, y: 25 } });
+        await page.getByRole('navigation', { name: 'Sheet path', exact: true }).waitFor();
+      }
+      const count = await page.evaluate(() => window.toolResponses.length);
+      const moves = objectIds.map((id) => ({ ids: [id], delta: { x: 1.27, y: 0 } }));
+      const plan = [
+        ...(other
+          ? [execute('schematic.organize', { schematicId: other.circuit.id, moves: [] })]
+          : []),
+        execute('schematic.organize', { schematicId: sheet.circuit.id, moves, simplify: true }),
+      ];
+      await page.evaluate((plan) => {
+        window.toolPlan = plan;
+      }, plan);
+      await openActions();
+      await organize.click();
+      assert.equal(await prompt.inputValue(), '');
+      if (sheet === child) await prompt.fill('Keep the filter together.');
+      await run.click();
+      await page.waitForFunction((end) => window.toolResponses.length === end, count + plan.length);
+      const responses = await page.evaluate((count) => window.toolResponses.slice(count), count);
+      if (other) assert.match(responses[0].error, /where the action started/);
+      const accepted = responses.at(-1);
+      assert.equal(accepted.error, undefined);
+      assert.match(accepted.result.revision, /^[0-9]+$/);
+      const sent = await page.evaluate(() => window.chatRequests.at(-1));
+      assert.equal(sent.context.id, sheet.circuit.id);
+      assert.equal(sent.context.workspace.ui.activeSchematicId, sheet.circuit.id);
+      assert.ok(sent.prompt.includes(sheet.circuit.id));
+      assert.equal(
+        sent.prompt.includes('User instructions: Keep the filter together.'),
+        sheet === child,
+      );
+      assert.notEqual(sent.sessionId, 'tools-session');
+      const [, schemaText, geometryText] = sent.prompt.match(
+        /schematic\.organize input schema: ([^\n]+)\nSheet geometry: (.*)$/s,
+      );
+      assert.equal(JSON.parse(schemaText).properties.moves.maxItems, 32);
+      const geometry = JSON.parse(geometryText);
+      assert.equal(geometry.wires.total, sheet.circuit.wires.length);
+      assert.ok(sent.prompt.length < 16000);
+      if (boost) {
+        assert.equal(sent.model, 'fixture-model');
+        assert.equal(sent.effort, 'low');
+        for (const category of Object.values(geometry)) assert.equal(category.truncated, false);
+        assert.ok(
+          geometry.symbols.items.some(([, ref, , , , pins]) => ref === 'U1' && pins.length > 1),
+        );
+      }
+      assert.equal(await draft.inputValue(), 'Keep this draft.');
+      assert.equal(await page.locator('.message.assistant').count(), 0);
+      await page.getByText('Schematic organized', { exact: true }).waitFor();
+      assert.ok(
+        await page.evaluate(
+          (ids) => ids.every((id) => window.organizationAnimations.includes(id)),
+          objectIds,
+        ),
+      );
+    }
+    if (!boost) {
+      const partIds = child.circuit.parts.map(({ id }) => id);
+      const schematicId = child.circuit.id;
+      const count = await page.evaluate(() => window.toolResponses.length);
+      const plan = [
+        query('part.tags.get', { partId: child.blockId }),
+        query('part.tags.get', { partId: partIds[0] }),
+        execute('schematic.organize', { schematicId, moves: [] }),
+        execute('schematic.tags.assign', {
+          schematicId,
+          assignments: [{ tagId: 'filter', name: 'Input filter', color: '#45933c', partIds }],
+        }),
+      ];
+      await page.evaluate((plan) => {
+        window.toolPlan = plan;
+        window.duplicateNextTool = true;
+      }, plan);
+      await openActions('keyboard');
+      assert.ok(await organize.evaluate((button) => document.activeElement === button));
+      await page.keyboard.press('ArrowLeft');
+      await submenu.waitFor({ state: 'detached' });
+      assert.ok(await agent.evaluate((button) => document.activeElement === button));
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Enter');
+      await prompt.fill('Keep the wires straight.');
+      await prompt.press('Escape');
+      await submenu.waitFor({ state: 'detached' });
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'detached' });
+      await openActions('hover');
+      await mkdir('test-results/agent-tools', { recursive: true });
+      await captureMenu('schematic-actions');
+      await menu.getByRole('menuitem', { name: 'Fit to canvas' }).hover();
+      await submenu.waitFor({ state: 'detached' });
+      await agent.hover();
+      await organize.click();
+      assert.equal(await prompt.inputValue(), '');
+      await prompt.fill('Keep the wires straight.');
+      await prompt.press('ArrowUp');
+      await page.keyboard.press('ArrowDown');
+      assert.ok(await assign.evaluate((button) => document.activeElement === button));
+      await page.keyboard.press('Enter');
+      assert.equal(await prompt.inputValue(), '');
+      assert.equal(await assign.getAttribute('aria-checked'), 'true');
+      assert.ok(await prompt.evaluate((node) => document.activeElement === node));
+      await captureMenu('schematic-assign-prompt');
+      await prompt.fill('Group R1 and C1 as Input filter.');
+      await organize.click();
+      assert.equal(await prompt.inputValue(), 'Keep the wires straight.');
+      await assign.click();
+      await prompt.dispatchEvent('keydown', { key: 'Escape', keyCode: 229 });
+      await prompt.dispatchEvent('compositionstart');
+      await prompt.press('Enter');
+      await run.dispatchEvent('click');
+      await prompt.dispatchEvent('compositionend');
+      assert.equal(await prompt.inputValue(), 'Group R1 and C1 as Input filter.');
+      assert.equal(await page.evaluate(() => window.toolResponses.length), count);
+      await prompt.press('Enter');
+      await page.getByText('Tags assigned', { exact: true }).waitFor();
+      const responses = await page.evaluate((count) => window.toolResponses.slice(count), count);
+      assert.equal(responses.length, plan.length);
+      assert.match(responses[0].error, /current schematic sheet/);
+      assert.deepEqual(responses[1].result, { tags: [] });
+      assert.match(responses[2].error, /only one schematic.tags.assign/);
+      assert.equal(responses[3].result.assigned, partIds.length);
+      const sent = await page.evaluate(() => window.chatRequests.at(-1));
+      assert.equal(sent.context.id, schematicId);
+      assert.ok(sent.prompt.includes('User instructions: Group R1 and C1 as Input filter.'));
+      assert.ok(!sent.prompt.includes('Keep the wires straight.'));
+      const context = JSON.parse(sent.prompt.split('\nSheet components: ').at(-1));
+      assert.deepEqual(
+        context.components.items.map(([id]) => id),
+        partIds,
+      );
+      assert.ok(context.components.items.every((row) => row[4].includes('/VBUS')));
+      await page.getByRole('tab', { name: 'Tags', exact: true }).click();
+      const tag = page.getByRole('button', { name: 'Highlight tag Input filter', exact: true });
+      await tag.click();
+      assert.equal(await tag.getAttribute('aria-pressed'), 'true');
+      assert.equal((await tag.textContent()).trim(), 'Input filter');
+      const path = canvas.locator('[data-schematic-path]').first();
+      await path.waitFor({ state: 'attached' });
+      assert.equal(
+        await path.evaluate((line) => getComputedStyle(line).strokeWidth),
+        await canvas.locator('[data-selection-id] [data-vector-ink] line[stroke="var(--wire)"]').first()
+          .evaluate((line) => getComputedStyle(line).strokeWidth),
+      );
+      await page.screenshot({ path: 'test-results/agent-tools/schematic-tag-result.png' });
+      const undo = toolbar.getByRole('button', { name: 'Undo', exact: true });
+      const tagMenu = page.getByRole('menu', { name: 'Tag actions for Input filter' });
+      const deleteTag = tagMenu.getByRole('menuitem', { name: 'Delete tag', exact: true });
+      await tag.click({ button: 'right' });
+      await deleteTag.waitFor();
+      await page.screenshot({ path: 'test-results/agent-tools/schematic-tag-menu.png' });
+      await deleteTag.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+      await page.keyboard.press('Escape');
+      await tagMenu.waitFor({ state: 'detached' });
+      assert.equal(await tag.getAttribute('aria-pressed'), 'true');
+      await tag.press('Shift+F10');
+      await deleteTag.click();
+      await tag.waitFor({ state: 'detached' });
+      assert.equal(await path.count(), 0);
+      await undo.click();
+      await tag.waitFor();
+      assert.equal(await tag.getAttribute('aria-pressed'), 'false');
+      await page.getByTestId('part-R1').click();
+      await page.getByRole('tab', { name: 'Setup', exact: true }).click();
+      const assigned = page.getByRole('checkbox', { name: 'Assign tag Input filter' });
+      await assigned.waitFor();
+      assert.ok(await assigned.isChecked());
+      await assigned.click({ button: 'right' });
+      await deleteTag.click();
+      await tag.waitFor({ state: 'detached' });
+      await assigned.waitFor({ state: 'detached' });
+      await undo.click();
+      await tag.waitFor();
+      await undo.click();
+      await tag.waitFor({ state: 'detached' });
+      await page.evaluate(() => {
+        window.toolPlan = [];
+        window.pauseToolCompletion = true;
+      });
+      await openActions();
+      await assign.click();
+      await run.click();
+      await page.waitForFunction(() => !!window.resumeToolCompletion);
+      const cancel = page.getByRole('button', { name: 'Cancel Agent action' });
+      await cancel.click();
+      await cancel.waitFor({ state: 'detached' });
+      await page.evaluate(() => window.resumeToolCompletion());
+      assert.equal(await tag.count(), 0);
+      await openActions();
+      await assign.click();
+      await prompt.press('Enter');
+      await page.getByText('No new tags assigned', { exact: true }).waitFor();
+      assert.ok(
+        !(await page.evaluate(() =>
+          window.chatRequests.at(-1).prompt.includes('User instructions:'),
+        )),
+      );
+      assert.equal(await draft.inputValue(), 'Keep this draft.');
+      assert.equal(await page.locator('.message.assistant').count(), 0);
+    }
+    assert.deepEqual(errors, []);
+    console.log(
+      boost
+        ? 'LM5001 Boost organized and animated from its initial geometry and a single Agent command.'
+        : 'Schematic actions scope organization and tag assignment to the active sheet, preserve drafts and undo the batch.',
+    );
+    return;
+  }
   const snapshot = async () => (await send([query('project.snapshot')]))[0].result;
   const readPart = (snapshot) =>
     parseProject(JSON.stringify(snapshot.project)).schematic.parts.find(
@@ -293,16 +683,18 @@ async function runChecks() {
     ),
   );
   assert.equal(readPart(current).value, target.value);
-  await page.locator('.message.assistant').first().locator('.agent-process > summary').click();
-  await page.locator('.message.assistant').first().locator('.agent-tool-history > summary').click();
-  const firstTool = page.locator('.agent-tool-call').first();
+  const firstReply = page.locator('.message.assistant').first();
+  await firstReply.locator('.agent-process > summary').click();
+  assert.equal(await firstReply.locator('.agent-tool-call').count(), 0);
+  const firstBatch = firstReply.locator('.agent-tool-history > summary');
+  await firstBatch.getByText('1 tool call', { exact: true }).click();
+  const firstTool = firstReply.locator('.agent-tool-call').first();
   assert.equal(await firstTool.getAttribute('data-tool-status'), 'completed');
   assert.ok(
     (await firstTool.boundingBox()).height <= 36,
     'Settled tools use a single compact row.',
   );
   assert.doesNotMatch(await firstTool.innerText(), /openpe_query|<1s|Completed/);
-  const firstReply = page.locator('.message.assistant').first();
   assert.equal(await firstReply.locator('.agent-file-changes').count(), 0);
   assert.ok(
     await firstReply.evaluate((reply) => {
@@ -345,8 +737,19 @@ async function runChecks() {
   );
   await liveWork.locator('.agent-process-body').waitFor();
   assert.match(await liveWork.innerText(), /Before tools\.|Checking results/);
+  const liveCollections = liveWork.locator('.agent-tool-history');
+  assert.equal(await liveCollections.count(), 3);
   assert.equal(await liveWork.locator('.agent-tool-call:visible').count(), 0);
-  assert.equal(await liveWork.locator('.agent-tool-history:not([open])').count(), 3);
+  for (const summary of await liveCollections.locator(':scope > summary').all()) {
+    await summary.click();
+  }
+  const directCalls = liveWork.locator('.agent-tool-call:visible');
+  await directCalls.nth(8).waitFor();
+  assert.deepEqual(await directCalls.locator('.tool-identity').allTextContents(), [
+    ...Array(7).fill('core.state'),
+    'project.snapshot',
+    'core.state',
+  ]);
   assert.doesNotMatch(await liveWork.innerText(), /earlier tool|Needs attention/);
   assert.equal(
     await liveWork
@@ -362,6 +765,9 @@ async function runChecks() {
     work: true,
     inaccessible: true,
     answer: true,
+    foldDuration: 320,
+    answerDuration: 320,
+    headerDuration: 300,
   });
   assert.equal(await timelineReply.locator('.agent-process[open]').count(), 0);
   assert.equal(await timelineReply.locator('.agent-process').count(), 1);
@@ -376,8 +782,9 @@ async function runChecks() {
   await mkdir('test-results/agent-tools', { recursive: true });
   await timelineReply.screenshot({ path: 'test-results/agent-tools/compact.png' });
   const workSummary = timelineReply.locator('.agent-process > summary');
-  const workChevron = workSummary.locator(':scope > .agent-process-chevron');
+  const workChevron = workSummary.locator('.agent-process-identity > .agent-process-chevron');
   await workChevron.waitFor({ state: 'visible' });
+  assert.equal(await timelineReply.locator('.agent-stop-notice').count(), 0);
   assert.equal(
     await workChevron.evaluate((element) => getComputedStyle(element).transform),
     'none',
@@ -394,10 +801,8 @@ async function runChecks() {
     0,
     'IME cannot toggle completed work.',
   );
-  for (const summary of await timelineReply.locator('.agent-process > summary').all()) {
-    await summary.click();
-    await summary.locator('..').locator('.agent-process-body').waitFor();
-  }
+  await workSummary.click();
+  await timelineReply.locator('.agent-process-body').waitFor();
   assert.equal(
     await workChevron.evaluate(async (element) => {
       await Promise.all(element.getAnimations().map((motion) => motion.finished));
@@ -428,31 +833,55 @@ async function runChecks() {
     ],
   );
   assert.equal(await timelineReply.locator('.agent-tool-call:visible').count(), 0);
-  await timelineReply.locator('.agent-tool-history > summary').first().click();
-  const carousel = timelineReply.locator('.agent-tool-history-body').first();
-  assert.ok((await timelineReply.locator('.agent-process-body').boundingBox()).height <= 362);
-  assert.equal(
-    await carousel.evaluate((element) => {
-      const bounds = element.getBoundingClientRect();
-      const visible = [...element.querySelectorAll('.agent-tool-call')].filter((row) => {
-        const box = row.getBoundingClientRect();
-        return box.bottom > bounds.top + 1 && box.top < bounds.bottom - 1;
-      });
-      return (
-        visible.length === 5 && element.scrollTop > 0 && element.scrollHeight > element.clientHeight
-      );
-    }),
-    true,
+  const groupedSummary = timelineReply.locator('.agent-tool-history > summary').first();
+  await groupedSummary.click();
+  const rowStyle = (element) => {
+    const style = getComputedStyle(element);
+    const row = element.getBoundingClientRect();
+    const icon = element.firstElementChild;
+    const label = element.querySelector('.tool-identity');
+    const labelStyle = getComputedStyle(label);
+    const state = element.querySelector('.tool-state').getBoundingClientRect();
+    const arrow = element.querySelector('.tool-chevron').getBoundingClientRect();
+    return [
+      style.minHeight,
+      style.padding,
+      style.gap,
+      style.fontSize,
+      getComputedStyle(icon).color,
+      icon.getBoundingClientRect().left - row.left,
+      labelStyle.color,
+      labelStyle.fontSize,
+      labelStyle.fontWeight,
+      label.getBoundingClientRect().left - row.left,
+      row.right - state.right,
+      row.right - arrow.right,
+    ];
+  };
+  assert.deepEqual(
+    await groupedSummary.evaluate(rowStyle),
+    await timelineReply
+      .locator('.agent-tool-call:visible > details > summary')
+      .first()
+      .evaluate(rowStyle),
+    'A folded batch shares the tool row layout and trailing arrow alignment.',
   );
-  await carousel.evaluate((element) => {
-    element.scrollTop = 0;
-  });
-  assert.equal(await carousel.evaluate((element) => element.scrollTop), 0);
+  const historyBody = groupedSummary.locator('..').locator(':scope > .agent-tool-history-body');
+  assert.equal(await historyBody.locator('.agent-tool-call:visible').count(), 7);
+  assert.ok(
+    await historyBody.evaluate(
+      (element) =>
+        element.scrollHeight <= element.clientHeight + 1 &&
+        getComputedStyle(element).overflowY === 'visible' &&
+        getComputedStyle(element.closest('.agent-process-body')).overflowY === 'visible',
+    ),
+  );
   await mkdir('test-results/agent-tools', { recursive: true });
   await timelineReply.screenshot({ path: 'test-results/agent-tools/timeline.png' });
   assert.equal(await timelineReply.locator('.agent-tool-issues').count(), 0);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+
   await page.evaluate(() => {
+    document.documentElement.dataset.motion = 'reduced';
     window.pauseToolCompletion = true;
     window.resumeToolCompletion = null;
   });
@@ -466,8 +895,9 @@ async function runChecks() {
   const reducedMotion = await page.evaluate(() => window.agentCompletionMotion);
   assert.equal(reducedMotion.work, false);
   assert.equal(reducedMotion.answer, false);
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  assert.equal(reducedMotion.headerDuration, 0);
   await page.evaluate(() => {
+    delete document.documentElement.dataset.motion;
     window.pauseToolCompletion = true;
     window.resumeToolCompletion = null;
     window.rejectToolDeliveryAt = window.toolResponses.length + 8;
@@ -489,10 +919,16 @@ async function runChecks() {
   const issueGroups = issueReply.locator('.agent-tool-history > summary');
   const executionIssue = { name: '1 tool failed', exact: true };
   const deliveryIssue = { name: '1 result delivery error', exact: true };
-  await issueGroups.first().getByRole('img', executionIssue).waitFor();
-  await issueGroups.last().getByRole('img', deliveryIssue).waitFor();
-  assert.equal(await issueReply.locator('.agent-tool-history[open]').count(), 0);
-  assert.equal(await issueReply.locator('.agent-tool-call').count(), 0);
+  const failedCall = issueReply.locator('[data-tool-status=failed]');
+  assert.equal(await issueGroups.count(), 2);
+  assert.equal(await issueReply.locator('.agent-tool-call:visible').count(), 0);
+  for (const summary of await issueGroups.all()) await summary.click();
+  await failedCall.getByText('Call failed', { exact: true }).waitFor();
+  await issueReply
+    .locator('.agent-tool-call')
+    .getByText('Delivery failed', { exact: true })
+    .waitFor();
+  assert.equal(await issueReply.locator('.agent-tool-call:visible').count(), 14);
   await page.evaluate(() => window.resumeToolCompletion());
   const responsesWithIssues = await issueRun;
   const hostFailure = responsesWithIssues[0];
@@ -505,9 +941,9 @@ async function runChecks() {
     exact: true,
   });
   await aggregate.waitFor();
-  const failedTurn = issueSummary.getByText('Failed', { exact: true });
+  const failedTurn = issueSummary.getByText('Run failed', { exact: true });
   await failedTurn.waitFor();
-  assert.equal(await aggregate.textContent(), '2');
+  assert.equal(await aggregate.textContent(), '2 tool issues');
   assert.deepEqual((await issueSummary.getAttribute('aria-describedby')).split(' '), [
     await failedTurn.getAttribute('id'),
     await aggregate.getAttribute('id'),
@@ -515,52 +951,38 @@ async function runChecks() {
   assert.equal(await issueReply.locator('.agent-process-body').count(), 0);
   await issueSummary.press('Enter');
   await issueGroups.first().getByRole('img', executionIssue).waitFor();
-  await issueGroups.last().getByRole('img', deliveryIssue).waitFor();
+  const groupedWarning = issueGroups.last().getByRole('img', deliveryIssue);
+  await groupedWarning.waitFor();
+  assert.equal(await groupedWarning.innerText(), '');
+  assert.equal(await groupedWarning.getAttribute('title'), deliveryIssue.name);
+  assert.equal(await groupedWarning.locator('svg').count(), 1);
   const issueWork = issueReply.locator('.agent-process-body');
-  await page.waitForFunction(() => {
-    const reply = Array.from(document.querySelectorAll('.message.assistant')).at(-1);
-    const work = reply.querySelector('.agent-process-body');
-    const summary = work?.querySelector('[data-tool-issues="1"]:last-child > details > summary');
-    if (!summary || work.scrollTop === 0) return false;
-    const bounds = work.getBoundingClientRect();
-    const group = summary.getBoundingClientRect();
-    return group.top >= bounds.top - 1 && group.bottom <= bounds.bottom + 1;
-  });
+  assert.equal(
+    await issueWork.evaluate((element) => getComputedStyle(element).overflowY),
+    'visible',
+  );
   assert.ok(await issueSummary.evaluate((element) => element === document.activeElement));
+  await issueGroups.first().press('Enter');
   await issueGroups.last().press('Enter');
   const deliveryRow = issueReply.locator('[data-tool-delivery-error]');
-  await deliveryRow.getByRole('region', { name: 'Result delivery error', exact: true }).waitFor();
-  await page.waitForFunction(() => {
-    const row = document.querySelector('[data-tool-delivery-error]');
-    const body = row?.closest('.agent-tool-history-body');
-    if (!body || body.scrollTop === 0 || body.scrollHeight - body.clientHeight - body.scrollTop < 2)
-      return false;
-    const bounds = body.getBoundingClientRect();
-    const rowSummary = row.querySelector('summary').getBoundingClientRect();
-    return rowSummary.top >= bounds.top - 1 && rowSummary.bottom <= bounds.bottom + 1;
+  const deliverySummary = deliveryRow.locator(':scope > details > summary');
+  const deliveryDiagnostic = deliveryRow.getByRole('region', {
+    name: 'Result delivery error',
+    exact: true,
   });
+  await deliverySummary.getByText('Delivery failed', { exact: true }).waitFor();
+  assert.equal(await deliveryDiagnostic.isVisible(), false);
   assert.ok(await issueGroups.last().evaluate((element) => element === document.activeElement));
-  const deliveryHistory = deliveryRow.locator('..');
-  const manualTail = await deliveryHistory.evaluate((element) => {
-    element.scrollTop = element.scrollHeight;
-    return element.scrollTop;
-  });
   await issueGroups.last().press('Enter');
   await issueGroups.last().press('Enter');
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
-  assert.equal(await deliveryHistory.evaluate((element) => element.scrollTop), manualTail);
+  await deliverySummary.waitFor();
   assert.equal(await deliveryRow.getAttribute('data-tool-status'), 'completed');
+  await deliverySummary.press('Enter');
+  await deliveryDiagnostic.waitFor();
   await issueGroups.last().press('Enter');
-  await issueGroups.first().press('Enter');
-  await issueReply
-    .locator('[data-tool-status="failed"]')
-    .getByRole('region', { name: 'Tool error', exact: true })
-    .waitFor();
-  await issueWork.evaluate((element) => {
-    element.scrollTop = 0;
-  });
+  await failedCall.getByText('Call failed', { exact: true }).waitFor();
+  await failedCall.locator(':scope > details > summary').press('Enter');
+  await failedCall.getByRole('region', { name: 'Tool error', exact: true }).waitFor();
   await issueSummary.press('Enter');
   await issueSummary.press('Enter');
   await page.evaluate(
@@ -568,7 +990,6 @@ async function runChecks() {
   );
   assert.equal(await issueWork.evaluate((element) => element.scrollTop), 0);
   await issueSummary.press('Enter');
-  await button('Latest messages').click();
   const issuePanel = page.locator('.chat-panel:visible');
   const panelWidth = await issuePanel.evaluate((panel) => panel.style.width);
   await issuePanel.evaluate((panel) => {
@@ -582,7 +1003,13 @@ async function runChecks() {
     const elapsed = await issueSummary.getByLabel('Elapsed time', { exact: true }).boundingBox();
     const badge = await aggregate.boundingBox();
     const failed = await failedTurn.boundingBox();
-    assert.ok(failed.x + failed.width < badge.x && badge.x + badge.width < elapsed.x);
+    const name = await issueSummary.getByText('Codex', { exact: true }).boundingBox();
+    assert.ok(name.x + name.width < elapsed.x && elapsed.x + elapsed.width < failed.x);
+    assert.ok(failed.x + failed.width < badge.x);
+    assert.notEqual(
+      await failedTurn.evaluate((element) => getComputedStyle(element).color),
+      await aggregate.evaluate((element) => getComputedStyle(element).color),
+    );
     await issueSummary.screenshot({ path: `test-results/agent-tools/issues-${theme}-328.png` });
   }
   await issuePanel.evaluate((panel, width) => {
@@ -592,10 +1019,17 @@ async function runChecks() {
     delete document.documentElement.dataset.theme;
     document.documentElement.style.removeProperty('--font-step');
   });
+  const recoveredCalls = await send([query(''), query('core.state')]);
+  assert.ok(recoveredCalls[0].error && recoveredCalls[1].result);
+  const recoveredReply = page.locator('.message.assistant').last();
+  const recoveredSummary = recoveredReply.locator('.agent-process > summary');
+  await recoveredSummary.getByRole('img', executionIssue).waitFor();
+  assert.equal(await recoveredSummary.getByText('1 tool issue', { exact: true }).count(), 1);
+  assert.equal(await recoveredReply.locator('[data-outcome="failed"]').count(), 0);
   if (process.argv.includes('--timeline-only')) {
     assert.deepEqual(errors, []);
     console.log(
-      'Agent chronology passed: interleaved work, bounded batches, issue counts and first-expansion reveal, retained reading positions and separate diagnostics.',
+      'Agent chronology passed: interleaved work, complete batches, issue counts and separate diagnostics.',
     );
     return;
   }
@@ -613,11 +1047,24 @@ async function runChecks() {
   assert.equal(await proposalReply.locator('.agent-file-changes').count(), 0);
   await page.locator('.project-navigation .dirty-dot').waitFor();
   assert.equal(await page.locator('.editor-view-switch .dirty-dot').count(), 0);
-  assert.equal(await page.locator('.breadcrumb > .dirty-dot').count(), 0);
+  assert.equal(await page.locator('.app-header .dirty-dot').count(), 0);
   await button('Undo').click();
   current = await snapshot();
-  assert.match(await firstTool.locator('pre').last().innerText(), /revision/);
-  assert.equal(await firstTool.getByText('Preview truncated', { exact: true }).count(), 1);
+  assert.match(
+    await firstTool.getByLabel('project.snapshot result', { exact: true }).innerText(),
+    /revision/,
+  );
+  for (const [section, count] of [
+    ['arguments', 0],
+    ['result', 1],
+  ]) {
+    const preview = firstTool.getByRole('group', {
+      name: `project.snapshot ${section} details`,
+      exact: true,
+    });
+    assert.equal(await preview.getByText('Preview truncated', { exact: true }).count(), count);
+  }
+  await firstTool.getByText('Results', { exact: true }).waitFor();
   await firstTool.locator('summary').click();
   const props = { schematicId: project.schematic.id, partId: target.id, value: '47k' };
   const beforeNavigation = await snapshot();
@@ -774,8 +1221,8 @@ async function runChecks() {
   );
   current = await snapshot();
   await reviewReply.locator('.agent-process > summary').click();
-  await reviewReply.locator('.agent-tool-history > summary').click();
   await reviewReply.locator('.agent-process[open]').waitFor({ state: 'attached' });
+  await reviewReply.locator('.agent-tool-history > summary').click();
   await reviewReply.locator('[data-tool-status="applied"]').waitFor();
   assert.equal(await page.locator('[data-tool-status="applied"]').count(), 1);
   assert.equal(await reviewReply.locator('.agent-file-changes').count(), 0);
@@ -902,35 +1349,15 @@ async function runChecks() {
     window.chatRequests.length,
     window.toolResponses.length,
   ]);
-  const fullCommand = longReview.getByLabel('part.properties full command', { exact: true });
-  assert.equal(
-    await fullCommand.count(),
-    0,
-    'The full command reader stays lazy with its disclosure.',
-  );
-  const preview = await longReview
-    .getByLabel('part.properties arguments', { exact: true })
-    .textContent();
-  assert.doesNotMatch(preview, /-full-command-tail/);
-  await longReview.getByText('Preview truncated', { exact: true }).waitFor();
-  const fullCommandSummary = longReview.getByText('Full command', { exact: true });
-  await fullCommandSummary.dispatchEvent('keydown', {
-    key: 'Enter',
-    keyCode: 229,
-    isComposing: true,
-  });
-  assert.equal(await fullCommand.count(), 0);
-  await fullCommandSummary.press('Enter');
-  await fullCommandSummary.press('Tab');
+  const fullCommand = longReview.getByLabel('part.properties arguments', { exact: true });
+  await fullCommand.getByText(longValue, { exact: true }).waitFor();
+  await longReview.locator(':scope > details > summary').press('Tab');
   assert.equal(
     await fullCommand.evaluate((element) => element === document.activeElement),
     true,
-    'Immediate Tab after expanding Full command reaches its reader.',
+    'The Arguments reader is the first focus target after expanding the tool.',
   );
-  assert.equal(
-    await fullCommand.textContent(),
-    JSON.stringify({ name: 'part.properties', input: { ...props, value: longValue } }, null, 2),
-  );
+  assert.equal(await longReview.locator('.tool-preview :is(button, summary)').count(), 0);
   assert.equal(await longReview.getByRole('button', { name: /^Copy / }).count(), 0);
   assert.deepEqual(
     await page.evaluate(() => [window.chatRequests.length, window.toolResponses.length]),
@@ -1059,7 +1486,7 @@ async function runChecks() {
   const failedTool = failedReply.locator('.agent-tool-call').last();
   await failedTool.waitFor();
   assert.equal(await failedTool.getAttribute('data-tool-status'), 'failed');
-  assert.match(await failedTool.innerText(), /Source|source/);
+  await failedTool.locator(':scope > details > summary').press('Enter');
   const toolError = failedTool.getByRole('region', { name: 'Tool error', exact: true });
   const requestsBeforeReadingError = await page.evaluate(() => [
     window.chatRequests.length,

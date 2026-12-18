@@ -1,4 +1,5 @@
 import type { Point } from './circuit';
+import { pcbGeometry } from './pcb-geometry-kernel';
 import { requireSupportedPCBCopper, type Footprint, type Pad, type PCB } from './pcb';
 import { footprintPoint, padPosition } from './pcb-layout';
 import { isOwnedPCB, isOwnedProjectNode } from './immutable-project';
@@ -40,7 +41,7 @@ type Bounds = {
 type Edge = { points: readonly [Point, Point]; ring: number } & Bounds;
 type Spend = (units?: number) => void;
 type EdgeTree = Bounds & { edges?: Edge[]; children?: [EdgeTree, EdgeTree] };
-type PadGeometry = Bounds & {
+type ContourGeometry = Bounds & {
   points: Point[];
   edges: [Point, Point][];
   polygon: Polygon;
@@ -54,27 +55,28 @@ type Body = Bounds & {
   radius: number;
   layers: readonly string[];
   anchor?: Anchor;
-  sharedPad?: PadGeometry;
+  sharedContour?: ContourGeometry;
   barrel?: object;
 };
 type CopperKind = 'pad' | 'track' | 'via' | 'fill';
-type NetInput = { sources: (object | CopperKind)[]; filled: boolean };
+type NetInput = { sources: (object | CopperKind)[] };
 type SavedNet = NetInput & { edges: Airwire[]; workUnits: number };
 type SavedPartition = {
   layers: PCB['layers'];
-  fillSources: object[];
   nets: Map<string, SavedNet>;
 };
-// Each exact owned package array retains only its latest successful partition,
-// never boards or a revision history. Changed copper nets remain independent
-// full calculations; the containing analysis always checks aggregate bounds.
-const ownedNetPartitions = new WeakMap<PCB['footprints'], SavedPartition>();
+// The net list scopes one successful partition across placements. Local pours
+// also depend on package transforms, so scope those boards to the exact package
+// array instead. Each net still checks every source in its original order.
+const ownedNetPartitions = new WeakMap<PCB['nets'] | PCB['footprints'], SavedPartition>();
 const sameSources = (a: readonly unknown[], b: readonly unknown[]) =>
   a.length === b.length && a.every((source, index) => source === b[index]);
 const copyAirwires = (edges: Airwire[]) =>
   edges.map((edge) => ({ ...edge, start: { ...edge.start }, end: { ...edge.end } }));
 const epsilon = 0.000001;
-const ownedPadGeometry = new WeakMap<Footprint, Map<Pad, PadGeometry>>();
+// Private pad contours and owned board fills retain their exact edge index.
+// Every analysis still charges its construction and checks total work.
+const contourGeometry = new WeakMap<Polygon, ContourGeometry>();
 type CopperGeometry = Readonly<
   Bounds & {
     points: readonly Point[];
@@ -107,17 +109,11 @@ function bodyEdges(points: readonly Point[], polygon?: Polygon): [Point, Point][
     ? [[points[0], points[0]]]
     : points.slice(1).map((point, index) => [points[index], point]);
 }
-function retainedPadGeometry(
-  footprint: Footprint,
-  pad: Pad,
-  polygon: Polygon,
-): PadGeometry | undefined {
-  if (!isOwnedProjectNode(footprint) || !isOwnedProjectNode(pad)) return;
-  const shapes = ownedPadGeometry.get(footprint);
-  const saved = shapes?.get(pad);
+function retainedContourGeometry(polygon: Polygon): ContourGeometry {
+  const saved = contourGeometry.get(polygon);
   if (saved) return saved;
   const points = polygon.outer;
-  const geometry: PadGeometry = {
+  const geometry: ContourGeometry = {
     points,
     edges: bodyEdges(points, polygon),
     polygon,
@@ -126,15 +122,13 @@ function retainedPadGeometry(
     minY: Math.min(...points.map((point) => point.y)),
     maxY: Math.max(...points.map((point) => point.y)),
   };
-  const next = shapes ?? new Map<Pad, PadGeometry>();
-  next.set(pad, geometry);
-  if (!shapes) ownedPadGeometry.set(footprint, next);
+  contourGeometry.set(polygon, geometry);
   return geometry;
 }
 export function padCopperLayers(
   board: Pick<PCB, 'layers'>,
-  footprint: Footprint,
-  pad: Pad,
+  footprint: Pick<Footprint, 'side'>,
+  pad: Pick<Pad, 'type' | 'layers'>,
 ): PCB['layers'][number][] {
   if (pad.type === 'np_thru_hole') return [];
   return pad.layers
@@ -143,9 +137,12 @@ export function padCopperLayers(
       ? [...board.layers]
       : [footprint.side === 'front' ? 'F.Cu' : 'B.Cu'];
 }
-function edgeTree(body: Body, spend: Spend): EdgeTree {
+function edgeTree(
+  body: Pick<Body, 'edgeTree' | 'sharedContour' | 'polygon' | 'edges'>,
+  spend: Spend,
+): EdgeTree {
   if (body.edgeTree) return body.edgeTree;
-  const shared = body.sharedPad;
+  const shared = body.sharedContour;
   if (shared?.tree) {
     // Retention removes construction/sort CPU, never its logical work charge.
     // Replay once for this analysis body, matching an uncached construction.
@@ -169,10 +166,10 @@ function edgeTree(body: Body, spend: Spend): EdgeTree {
       bounds.maxY = Math.max(bounds.maxY, edge.maxY);
     }
     if (edges.length <= 8) return { ...bounds, edges };
-    const axis = bounds.maxX - bounds.minX >= bounds.maxY - bounds.minY ? 'X' : 'Y';
+    const horizontal = bounds.maxX - bounds.minX >= bounds.maxY - bounds.minY;
     edges.sort((a, b) => {
       charge();
-      return a[`min${axis}`] + a[`max${axis}`] - b[`min${axis}`] - b[`max${axis}`];
+      return horizontal ? a.minX + a.maxX - b.minX - b.maxX : a.minY + a.maxY - b.minY - b.maxY;
     });
     const middle = Math.floor(edges.length / 2);
     return {
@@ -203,6 +200,20 @@ function edgeTree(body: Body, spend: Spend): EdgeTree {
   if (shared) shared.tree = { value: tree, workUnits };
   return (body.edgeTree = tree);
 }
+
+/** Speculation can populate a small immutable edge index but cannot grant a
+ * contact or spend work on behalf of an analysis. Every actual body still
+ * replays the full construction cost against its own operation limit. */
+export function preparePCBPadContacts(footprint: Footprint, pad: Pad) {
+  if (!isOwnedProjectNode(footprint) || !isOwnedProjectNode(pad) || !footprint.pads.includes(pad))
+    return;
+  const polygon = borrowPCBPadCopperContour(footprint, pad);
+  if (polygon.outer.length + polygon.holes.reduce((n, ring) => n + ring.length, 0) > 512) return;
+  const sharedContour = retainedContourGeometry(polygon);
+  if (!sharedContour.tree)
+    edgeTree({ polygon, edges: sharedContour.edges, sharedContour }, () => {});
+}
+
 function boundaryTouches(a: Body, b: Body, spend: Spend): boolean {
   const [query, indexed] = a.edges.length <= b.edges.length ? [a, b] : [b, a];
   const tree = edgeTree(indexed, spend);
@@ -222,7 +233,11 @@ function boundaryTouches(a: Body, b: Body, spend: Spend): boolean {
         spend();
         if (maxX < edge.minX || edge.maxX < minX || maxY < edge.minY || edge.maxY < minY) continue;
         spend();
-        if (segmentDistance(p, q, ...edge.points) <= radius ** 2) return true;
+        const [c, d] = edge.points;
+        const distance = pcbGeometry
+          ? pcbGeometry.segmentDistance(p.x, p.y, q.x, q.y, c.x, c.y, d.x, d.y)
+          : segmentDistance(p, q, c, d);
+        if (distance <= radius ** 2) return true;
       }
       return false;
     };
@@ -456,6 +471,22 @@ export function analyzePCBConnectivity(
   options?: {
     pruning?: ReturnType<typeof resolvePCBPrunedCopper>;
   },
+) {
+  return analyzeCopper(board, mode, options?.pruning);
+}
+
+/** Read physical groups before linking disconnected pads. */
+export function pcbPadGroups(board: PCB) {
+  const groups = new Map<string, string>();
+  const { warnings } = analyzeCopper(board, undefined, undefined, groups);
+  return { groups, warnings };
+}
+
+function analyzeCopper(
+  board: PCB,
+  mode?: 'inspection',
+  resolved?: ReturnType<typeof resolvePCBPrunedCopper>,
+  padGroups?: Map<string, string>,
 ): {
   edges: Airwire[];
   padCount: number;
@@ -463,7 +494,7 @@ export function analyzePCBConnectivity(
 } {
   requireSupportedPCBCopper(board, mode ? 'Copper connectivity' : 'Airwire preview', mode);
   const inspection = mode === 'inspection';
-  const pruning = inspection ? options?.pruning : undefined;
+  const pruning = inspection ? resolved : undefined;
   const usesViaSections = (via: PCB['vias'][number]) =>
     Boolean(
       via.backdrills || via.padstack || via.span || via.startEndOnly || via.removeUnusedLayers,
@@ -481,8 +512,13 @@ export function analyzePCBConnectivity(
           footprint.pads.some((pad) => pad.padstack || pad.nativeCustomPad) ||
           footprint.graphics.some((graphic) => graphic.netId),
       ));
-  const owned = !nativeBodies && isOwnedPCB(board);
-  const previousPartition = owned ? ownedNetPartitions.get(board.footprints) : undefined;
+  const owned = !padGroups && !nativeBodies && isOwnedPCB(board);
+  const partitionKey = owned
+    ? board.footprints.some((f) => f.zones?.length)
+      ? board.footprints
+      : board.nets
+    : undefined;
+  const previousPartition = partitionKey && ownedNetPartitions.get(partitionKey);
   const previous =
     owned && previousPartition?.layers === board.layers ? previousPartition : undefined;
   const inputs = new Map<string, NetInput>();
@@ -508,17 +544,15 @@ export function analyzePCBConnectivity(
     layers: readonly string[],
     anchor?: Anchor,
     polygon?: Polygon,
-    sharedPad?: PadGeometry,
+    sharedContour?: ContourGeometry,
     source?: object,
-    filled = false,
     kind: CopperKind = 'pad',
     geometry?: CopperGeometry,
   ) => {
     if (!netId || (!layers.length && !anchor)) return;
     if (owned) {
-      const input = inputs.get(netId) ?? { sources: [], filled: false };
+      const input = inputs.get(netId) ?? { sources: [] };
       input.sources.push(kind, source!);
-      input.filled ||= filled;
       inputs.set(netId, input);
     }
     if (++bodies > 15000)
@@ -527,16 +561,16 @@ export function analyzePCBConnectivity(
       );
     const body: Body = {
       points: geometry?.points ?? points,
-      edges: geometry?.edges ?? sharedPad?.edges ?? bodyEdges(points, polygon),
+      edges: geometry?.edges ?? sharedContour?.edges ?? bodyEdges(points, polygon),
       radius,
       layers,
       anchor,
       polygon,
-      minX: geometry?.minX ?? sharedPad?.minX ?? Math.min(...points.map((p) => p.x)) - radius,
-      maxX: geometry?.maxX ?? sharedPad?.maxX ?? Math.max(...points.map((p) => p.x)) + radius,
-      minY: geometry?.minY ?? sharedPad?.minY ?? Math.min(...points.map((p) => p.y)) - radius,
-      maxY: geometry?.maxY ?? sharedPad?.maxY ?? Math.max(...points.map((p) => p.y)) + radius,
-      sharedPad,
+      minX: geometry?.minX ?? sharedContour?.minX ?? Math.min(...points.map((p) => p.x)) - radius,
+      maxX: geometry?.maxX ?? sharedContour?.maxX ?? Math.max(...points.map((p) => p.x)) + radius,
+      minY: geometry?.minY ?? sharedContour?.minY ?? Math.min(...points.map((p) => p.y)) - radius,
+      maxY: geometry?.maxY ?? sharedContour?.maxY ?? Math.max(...points.map((p) => p.y)) + radius,
+      sharedContour,
     };
     const list = nets.get(netId) ?? [];
     list.push(body);
@@ -548,10 +582,7 @@ export function analyzePCBConnectivity(
       const pruned = pruning?.pads.get(pad);
       const layers = pruned ?? padCopperLayers(board, footprint, pad);
       if (!pad.netId || (!layers.length && !pruned)) continue;
-      if (++padCount > 3000)
-        throw new Error(
-          'Airwire preview supports at most 3000 assigned pads. Check this board in KiCad.',
-        );
+      padCount++;
       if (!layers.length) {
         const anchor = { ...padPosition(footprint, pad), id: pad.id };
         add(pad.netId, [anchor], 0, [], anchor);
@@ -585,8 +616,12 @@ export function analyzePCBConnectivity(
         layers,
         { ...padPosition(footprint, pad), id: pad.id },
         polygon,
-        retainedPadGeometry(footprint, pad, polygon),
-        pad,
+        isOwnedProjectNode(footprint) && isOwnedProjectNode(pad)
+          ? retainedContourGeometry(polygon)
+          : undefined,
+        // The owned package determines the ordered pads and their world pose.
+        // Moving it must invalidate the net even when the pad record is shared.
+        footprint,
       );
     }
   for (const track of board.tracks) {
@@ -607,7 +642,6 @@ export function analyzePCBConnectivity(
       undefined,
       undefined,
       track,
-      false,
       'track',
       geometry,
     );
@@ -646,7 +680,6 @@ export function analyzePCBConnectivity(
       undefined,
       undefined,
       via,
-      false,
       'via',
       geometry,
     );
@@ -666,23 +699,11 @@ export function analyzePCBConnectivity(
   }
   const fills = borrowFilledCopperPolygons(board);
   const zones = worldZones(board);
-  const zoneSources = owned
-    ? [...board.zones, ...board.footprints.flatMap((footprint) => footprint.zones ?? [])]
-    : [];
-  // Transformed footprint zones are fresh wrappers. Their original packets and
-  // this partition's exact package identity certify the transform. Include all
-  // active fills in the key: repeated zone IDs retain the fill map's last match.
-  const fillSources = owned
-    ? zones.flatMap((zone, index) =>
-        zone.layer.endsWith('.Cu') &&
-        !zone.keepout &&
-        zone.fillEnabled !== false &&
-        zone.filledPolygons !== undefined
-          ? [zoneSources[index]]
-          : [],
-      )
-    : [];
-  for (const [zoneIndex, zone] of zones.entries())
+  // worldZones skips empty and inactive zones, so its indices cannot identify
+  // native records. The partition requires identical layers and all package
+  // transforms for local zones. The board zone array covers the remaining inputs,
+  // including the last match for a repeated zone ID.
+  for (const zone of zones)
     for (const polygon of fills.get(zone.id) ?? [])
       add(
         zone.netId,
@@ -691,22 +712,15 @@ export function analyzePCBConnectivity(
         [zone.layer],
         undefined,
         polygon,
-        undefined,
-        zoneSources[zoneIndex],
-        true,
+        owned && isOwnedProjectNode(polygon) ? retainedContourGeometry(polygon) : undefined,
+        board.zones,
         'fill',
       );
   const edges: Airwire[] = [];
   for (const [netId, items] of nets) {
     const input = inputs.get(netId);
     const saved = previous?.nets.get(netId);
-    if (
-      input &&
-      saved &&
-      input.filled === saved.filled &&
-      sameSources(input.sources, saved.sources) &&
-      (!input.filled || sameSources(fillSources, previous!.fillSources))
-    ) {
+    if (input && saved && sameSources(input.sources, saved.sources)) {
       // Charge the same contacts, tree preparation and MST comparisons that a
       // fresh calculation would perform, including unchanged nets after edits.
       spend(saved.workUnits);
@@ -726,35 +740,12 @@ export function analyzePCBConnectivity(
       groups.set(key, group);
     });
     const components = [...groups.values()];
-    const used = new Set<number>();
-    const nearest: { distance: number; start?: Anchor; end?: Anchor }[] = components.map(() => ({
-      distance: Infinity,
-    }));
-    if (nearest.length) nearest[0].distance = 0;
-    for (let step = 0; step < components.length; step++) {
-      let next = -1;
-      for (let i = 0; i < components.length; i++)
-        if (!used.has(i) && (next < 0 || nearest[i].distance < nearest[next].distance)) next = i;
-      used.add(next);
-      const { start, end } = nearest[next];
-      if (start && end)
-        edges.push({
-          id: `${netId}:${start.id}:${end.id}`,
-          netId,
-          start,
-          end,
-          startPadId: start.id,
-          endPadId: end.id,
-        });
-      for (let i = 0; i < components.length; i++)
-        if (!used.has(i))
-          for (const start of components[next])
-            for (const end of components[i]) {
-              spend();
-              const d = distance(start, end);
-              if (d < nearest[i].distance) nearest[i] = { distance: d, start, end };
-            }
+    if (padGroups) {
+      for (const component of components)
+        for (const pad of component) padGroups.set(pad.id, component[0].id);
+      continue;
     }
+    edges.push(...linkPCBPadGroups(netId, components, spend));
     if (input)
       nextNets!.set(netId, {
         ...input,
@@ -774,11 +765,46 @@ export function analyzePCBConnectivity(
       : [],
   };
   // Failed aggregate calculations publish no partial partition or acceptance.
-  if (nextNets)
-    ownedNetPartitions.set(board.footprints, { layers: board.layers, fillSources, nets: nextNets });
+  if (partitionKey && nextNets)
+    ownedNetPartitions.set(partitionKey, { layers: board.layers, nets: nextNets });
   for (const [source, geometry] of pendingTracks)
     ownedTrackGeometry.set(source, { layers: board.layers, geometry });
   for (const [source, geometry] of pendingVias)
     ownedViaGeometry.set(source, { layers: board.layers, geometry });
   return result;
+}
+
+/** Minimum airwire tree between the supplied physical pad groups. */
+export function linkPCBPadGroups(netId: string, components: Anchor[][], spend: Spend) {
+  const edges: Airwire[] = [];
+  const used = new Set<number>();
+  const nearest: { distance: number; start?: Anchor; end?: Anchor }[] = components.map(() => ({
+    distance: Infinity,
+  }));
+  if (nearest.length) nearest[0].distance = 0;
+  for (let step = 0; step < components.length; step++) {
+    let next = -1;
+    for (let i = 0; i < components.length; i++)
+      if (!used.has(i) && (next < 0 || nearest[i].distance < nearest[next].distance)) next = i;
+    used.add(next);
+    const { start, end } = nearest[next];
+    if (start && end)
+      edges.push({
+        id: `${netId}:${start.id}:${end.id}`,
+        netId,
+        start,
+        end,
+        startPadId: start.id,
+        endPadId: end.id,
+      });
+    for (let i = 0; i < components.length; i++)
+      if (!used.has(i))
+        for (const start of components[next])
+          for (const end of components[i]) {
+            spend();
+            const d = distance(start, end);
+            if (d < nearest[i].distance) nearest[i] = { distance: d, start, end };
+          }
+  }
+  return edges;
 }

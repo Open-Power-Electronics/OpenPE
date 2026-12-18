@@ -4,7 +4,13 @@ import { uid } from '../lib/circuit';
 import { ownProject, ownProjectData } from '../lib/immutable-project';
 import { ProjectCore } from '../core/project-core';
 import { projectFromNativeFiles } from '../lib/kicad-project';
-import { MODEL_CAD_EXTENSION } from '../lib/model-cad';
+import {
+  MODEL_CAD_EXTENSION,
+  modelCadFromProject,
+  newModelCadObject,
+  validateModelCad,
+  withModelCad,
+} from '../lib/model-cad';
 import type { BoardLine } from '../lib/pcb';
 import { invalidatePCBFill } from '../lib/pcb';
 import { exampleProject } from '../lib/project-example';
@@ -328,6 +334,70 @@ test('late failed candidates remain retryable with a new owned footprint collect
   validateProject(renamed);
   validateProject(copperPose(accepted, 0.06));
   assert.equal(serializeProject(renamed), serializeProject(structuredClone(renamed)));
+});
+
+test('a saved native board and its unchanged packages cannot keep native-only zone privileges', () => {
+  const project = projectFromNativeFiles(projectNativeFiles(exampleProject()));
+  const board = project.pcb!;
+  const empty = { ...board.zones[0], id: uid(), outline: [] };
+  delete empty.filledPolygons;
+  board.footprints[0].zones = [empty];
+  const native = ownProject(project);
+  validateProject(native);
+  const stripped = { ...native };
+  delete stripped.nativeFiles;
+  const plain = ownProject(stripped, native);
+  assert.equal(plain.pcb, native.pcb);
+  sameFailure(plain, /empty native zone/);
+  sameFailure(copperPose(plain, 0.02), /empty native zone/);
+  validateProject(copperPose(native, 0.03));
+});
+
+test('owned CAD reuse still checks the receiving board, global IDs and changed native settings', () => {
+  const project = exampleProject();
+  const pcb = project.pcb!;
+  const body = { ...newModelCadObject(pcb, 'box'), footprintId: pcb.footprints[0].id };
+  const files = projectNativeFiles(withModelCad(project, { version: 1, objects: [body] }));
+  const loaded = ownProject(projectFromNativeFiles(files));
+  const cad = modelCadFromProject(loaded)!;
+  validateProject(loaded);
+  const moved = copperPose(loaded, 0.02);
+  assert.equal(modelCadFromProject(moved), cad);
+  assert.deepEqual(projectNativeFiles(moved), projectNativeFiles(structuredClone(moved)));
+  sameFailure(ownProject({ ...moved, id: body.id }, moved), /duplicate UUID/);
+  const board = moved.pcb!;
+  const footprints = board.footprints.map((fp) =>
+    fp.id === body.footprintId ? { ...fp, id: uid() } : fp,
+  );
+  sameFailure(
+    ownProject({ ...moved, pcb: { ...board, footprints } }, moved),
+    /missing PCB footprint/,
+  );
+  const changed = structuredClone(moved.nativeFiles!);
+  const assembly = changed.files.find(file => file.encoding === 'fcstd')!;
+  assembly.source += '!';
+  sameFailure(ownProject({ ...moved, nativeFiles: changed }, moved), /damaged Assembly/);
+  assert.deepEqual(projectNativeFiles(loaded), files);
+});
+
+test('mutable CAD imports and caller-frozen wrappers never certify nested parameters', () => {
+  const project = exampleProject();
+  const body = newModelCadObject(project.pcb!, 'box');
+  const files = projectNativeFiles(withModelCad(project, { version: 1, objects: [body] }));
+  const owned = ownProject(projectFromNativeFiles(files));
+  validateProject(owned);
+  const imported = projectFromNativeFiles(owned.nativeFiles!);
+  const external = Object.freeze(modelCadFromProject(imported)!);
+  validateModelCad(external);
+  external.objects[0].name = ' ';
+  assert.throws(() => validateModelCad(external), /object name/);
+  const invalid = ownProjectData(external);
+  for (let i = 0; i < 2; i++) assert.throws(() => validateModelCad(invalid), /object name/);
+  assert.deepEqual(
+    modelCadFromProject(projectFromNativeFiles(owned.nativeFiles!)),
+    modelCadFromProject(owned),
+  );
+  assert.deepEqual(projectNativeFiles(owned), files);
 });
 
 test('owned copper commits retain complete Source/native bytes and independent public file containers', () => {

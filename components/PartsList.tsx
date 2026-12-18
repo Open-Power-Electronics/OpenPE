@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
-import { ArrowUpRight, List, Search, X } from 'lucide-react';
+import { List, Locate } from 'lucide-react';
 import type { Part } from '@/lib/circuit';
 import { displayPartValue, partFields } from '@/lib/library';
 import Dialog, { type DialogSizeProps } from './Dialog';
+import SearchField from './SearchField';
 
 export default function PartsList({
   parts,
@@ -20,7 +21,6 @@ export default function PartsList({
   onClose: () => void;
 } & DialogSizeProps) {
   const [query, setQuery] = useState('');
-  const searchRef = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
   const components = parts
     .filter((part) => !part.ref.startsWith('#'))
@@ -44,54 +44,37 @@ export default function PartsList({
       minWidth={340}
     >
       <div className="parts-panel-navigation">
-        <div className="library-search parts-panel-search">
-          <Search size={16} aria-hidden />
-          <input
-            ref={searchRef}
-            data-autofocus
-            aria-label="Search parts"
-            placeholder="Reference, value or footprint"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onCompositionStart={() => {
-              composing.current = true;
-            }}
-            onCompositionEnd={() => {
-              composing.current = false;
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter' && event.key !== 'Escape') return;
-              if (
-                composing.current ||
-                event.nativeEvent.isComposing ||
-                event.nativeEvent.keyCode === 229
-              ) {
-                event.preventDefault();
-                event.stopPropagation();
-                return;
-              }
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                event.stopPropagation();
-                if (matches.length === 1) onLocate(matches[0].part.id);
-              }
-            }}
-          />
-          {query && (
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Clear parts search"
-              title="Clear parts search"
-              onClick={() => {
-                setQuery('');
-                searchRef.current?.focus();
-              }}
-            >
-              <X size={15} aria-hidden />
-            </button>
-          )}
-        </div>
+        <SearchField
+          className="parts-panel-search"
+          data-autofocus
+          aria-label="Search parts"
+          clearLabel="Clear parts search"
+          placeholder="Reference, value or footprint"
+          value={query}
+          onChange={setQuery}
+          composing={composing}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' && event.key !== 'Escape') return;
+            if (
+              composing.current ||
+              event.nativeEvent.isComposing ||
+              event.nativeEvent.keyCode === 229
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              return;
+            }
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              event.stopPropagation();
+              if (!event.repeat && matches.length === 1) onLocate(matches[0].part.id);
+            }
+          }}
+        >
+          <span className="parts-match-count" role="status">
+            {search && `${matches.length} of ${components.length}`}
+          </span>
+        </SearchField>
         <div className="parts-panel-heading" aria-hidden="true">
           <div>
             <span>Ref.</span>
@@ -110,6 +93,7 @@ export default function PartsList({
                 className="parts-panel-edit"
                 aria-description={[p.ref, value, footprint].join(' · ')}
                 aria-label={'Edit ' + p.ref}
+                aria-current={selected === p.id || undefined}
                 data-autofocus={selected === p.id || undefined}
                 onClick={() => onEdit(p.id)}
               >
@@ -125,7 +109,7 @@ export default function PartsList({
                 title="Locate part"
                 onClick={() => onLocate(p.id)}
               >
-                <ArrowUpRight size={15} />
+                <Locate size={16} aria-hidden />
               </button>
             </div>
           );

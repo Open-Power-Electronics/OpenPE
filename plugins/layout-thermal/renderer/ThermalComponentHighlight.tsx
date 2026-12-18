@@ -1,5 +1,6 @@
 'use client';
 
+import { projectSchematicSymbols } from '@/lib/kicad-project';
 import { memo } from 'react';
 import type { Footprint } from '@/lib/pcb';
 import type { PCBDisplay } from '@/lib/pcb-display';
@@ -23,7 +24,7 @@ export default memo(function ThermalComponentHighlight({
   if (!bounds) return null;
   const reference =
     footprint.reference ||
-    project.schematic.parts.find((part) => part.id === footprint.symbolId)?.ref ||
+    projectSchematicSymbols(project).parts.find((part) => part.id === footprint.symbolId)?.ref ||
     footprint.id.slice(0, 8);
   return (
     <g

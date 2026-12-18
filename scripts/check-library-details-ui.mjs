@@ -1,3 +1,4 @@
+import { observeGraphicsContexts, verifyGraphicsContexts, verifyPreviewCanvas } from './webgpu-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
@@ -12,7 +13,7 @@ symbol[1] = '"' + sourceId + '"';
 const entries = {
   symbols: {
     id: sourceId,
-    name: 'Precision controller',
+    name: 'AMP12345A-S08-Q1/TR',
     library: 'NextPCB',
     manufacturer: 'Example Semiconductor',
     package: 'SOP-8',
@@ -153,6 +154,7 @@ const kicadEntries = {
     name: 'Fixture',
     library: 'Device',
     description: 'Bundled fixture symbol.',
+    hasDatasheet: true,
     keywords: 'fixture symbol',
     symbol: localSymbol,
     units: 1,
@@ -174,7 +176,7 @@ const bundle = await build({
     for(const[key,color]of Object.entries(appearanceVariables(defaultAppearance,value)))document.documentElement.style.setProperty(key,color)};
   function App(){const[kind,setKind]=useState('symbols');window.setKind=setKind;
     const[source,setSource]=useState('NextPCB');window.setSource=setSource;return <Chooser key={source+kind}
-    kind={kind==='models'?'footprints':kind} requireModel={kind==='models'}
+    kind={kind==='models'?'footprints':kind} requireModel={kind==='models'} targetCount={2}
     initialLibrary={source} initialSearch="Fixture" onClose={()=>{}} onChoose={()=>{window.placements=(window.placements||0)+1}}/>}createRoot(document.getElementById('root')).render(<App/>);`,
     resolveDir: process.cwd(),
     loader: 'tsx',
@@ -187,36 +189,13 @@ const bundle = await build({
     {
       name: 'preview-frame-probe',
       setup(build) {
-        build.onResolve({ filter: /^three$/ }, ({ importer }) => {
-          if (importer.endsWith('ModelPreview.tsx'))
-            return { path: 'renderer', namespace: 'preview-frame-probe' };
+        build.onLoad({filter: /[\\/]model-preview-surface\.ts$/},async ({path})=>{
+          const source=await readFile(path,'utf8');
+          const draw = 'viewport.render(scene, camera);';
+          assert.ok(source.includes(draw));
+          return { loader:'ts', contents:source.replace(draw,
+            draw+'canvas.previewPose=[...camera.position.toArray(),...camera.quaternion.toArray()];')};
         });
-        build.onLoad({ filter: /renderer/, namespace: 'preview-frame-probe' }, () => ({
-          resolveDir: process.cwd(),
-          contents: `
-          export * from 'three';
-          export class WebGLRenderer {
-            domElement = document.createElement('canvas');
-            frame = 0;
-            setPixelRatio() {}
-            setSize(width,height) {
-              this.domElement.width=width;
-              this.domElement.height=height;
-            }
-            render(scene,camera) {
-              this.domElement.previewPose=[...camera.position.toArray(),...camera.quaternion.toArray()];
-            }
-            setAnimationLoop(render) {
-              cancelAnimationFrame(this.frame);
-              this.domElement.previewRunning=!!render;
-              if (render) {
-                const tick=()=>{render();this.frame=requestAnimationFrame(tick);};
-                this.frame=requestAnimationFrame(tick);
-              }
-            }
-            dispose() {this.setAnimationLoop(null);}
-          }`,
-        }));
       },
     },
   ],
@@ -228,11 +207,70 @@ const browser = await chromium.launch({
 });
 const unavailableCode = 'OPENPE_LIBRARY_ASSET_UNAVAILABLE';
 const pasteWarning = 'Footprint unavailable: EasyEDA CAD: Unsupported front paste region path.';
+
+async function checkColumnResize(page) {
+  const grip = page.getByRole('button', { name: 'Resize Package column width' });
+  const list = page.locator('.library-component-results');
+  const measure = () =>
+    list.evaluate((node) => {
+      const row = node.querySelector('button[data-index][aria-pressed="true"]');
+      const name = row.querySelector('strong').getBoundingClientRect();
+      const pkg = row.querySelector('.library-result-package').getBoundingClientRect();
+      const heading = node.querySelector('[aria-label="Sort by Package"]').getBoundingClientRect();
+      return {
+        name: name.width,
+        package: pkg.width,
+        aligned: Math.abs(heading.x - pkg.x) < 1 && Math.abs(heading.width - pkg.width) < 1,
+        status: row.querySelector('.library-result-asset').getBoundingClientRect().x,
+        overflow: node.scrollWidth > node.clientWidth,
+      };
+    });
+  await grip.scrollIntoViewIfNeeded();
+  const before = await measure();
+  const drag = async (delta) => {
+    const box = await grip.boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + delta, y + 26, { steps: 4 });
+  };
+  await drag(-32);
+  await page.mouse.up();
+  const wider = await measure();
+  assert.ok(Math.abs(wider.package - before.package - 32) < 1, JSON.stringify({ before, wider }));
+  assert.equal(wider.aligned, true);
+  assert.equal(wider.status, before.status);
+  assert.equal(wider.overflow, false);
+  assert.equal(await list.locator('.library-result-columns [aria-pressed="true"]').count(), 0);
+  await drag(-500);
+  const limited = await measure();
+  assert.ok(Math.abs(limited.name - 60) < 1, JSON.stringify(limited));
+  assert.ok(limited.aligned && !limited.overflow);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  assert.deepEqual(await measure(), wider, 'Escape restores the split and keeps the chooser open.');
+  await grip.dispatchEvent('keydown', { key: 'ArrowRight', keyCode: 229, cancelable: true });
+  assert.deepEqual(await measure(), wider);
+  await grip.press('ArrowRight');
+  assert.ok(Math.abs((await measure()).package - wider.package + 16) < 1);
+  await grip.dblclick();
+  assert.deepEqual(await measure(), before);
+  await drag(90);
+  await page.mouse.up();
+  assert.equal((await measure()).package, 40);
+  await grip.press('Home');
+  assert.deepEqual(await measure(), before);
+}
+
 try {
   const page = await browser.newPage({ viewport: { width: 1120, height: 800 } });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const initialDetail = Promise.withResolvers();
+  const pdfRequests = [];
+  const searches = [];
+  let noOffer = false;
   let modelReads = 0,
     packageReads = 0,
     renderModels = false,
@@ -241,9 +279,51 @@ try {
     unsupportedPackage = false;
   await page.route('http://localhost/**', async (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname === '/api/library-datasheet') {
+      pdfRequests.push(route.request().postDataJSON());
+      return route.fulfill({
+        json: {
+          page: 1,
+          pageCount: 1,
+          image: {
+            mimeType: 'image/png',
+            width: 1,
+            height: 1,
+            data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          },
+        },
+      });
+    }
+    if (url.pathname === '/api/library-price') {
+      const source = url.searchParams.get('source');
+      assert.ok(url.searchParams.get('id').startsWith(source === 'jlcpcb' ? 'JLCPCB:' : 'NextPCB:'));
+      return route.fulfill({
+        json: {
+          source,
+          inStock: true,
+          currency: 'USD',
+          checkedAt: 1_760_000_000_000,
+          offers: noOffer ? [] : [
+            {
+              sku: source === 'jlcpcb' ? 'C7593' : '1001',
+              manufacturer: 'Example Semiconductor',
+              stock: 12045,
+              tiers: [
+                { quantity: 1, unitPrice: source === 'jlcpcb' ? 0.21 : 0.25 },
+                { quantity: 10, unitPrice: 0.1971 },
+                { quantity: 100, unitPrice: 0.16235 },
+                { quantity: 1000, unitPrice: 0.137 },
+              ],
+            },
+          ],
+        },
+      });
+    }
     if (url.pathname === '/api/library-model') {
       modelReads++;
-      if (renderModels)
+      const alternateModelAvailable =
+        multipleModels && !modelMissing && url.searchParams.get('index') === '1';
+      if (renderModels || alternateModelAvailable)
         return route.fulfill({
           json: {
             meshes: [
@@ -307,7 +387,25 @@ try {
         }
       }
       if (url.searchParams.has('id')) return route.fulfill({ json: entry });
+      searches.push(Object.fromEntries(url.searchParams));
+      if (url.searchParams.has('requireDatasheet')) entry = { ...entry, hasDatasheet: true };
+      if (url.searchParams.has('requirePrice')) entry = { ...entry, hasPrice: true, inStock: true };
       const result = { entries: [entry], libraries: [entry.library], total: 1, nextOffset: null };
+      const offset = Number(url.searchParams.get('offset'));
+      if (jlc && url.searchParams.has('requirePrice')) {
+        const matches = Array.from({ length: 32 }, (_, index) => ({
+          ...entry, id: 'JLCPCB:C' + (7593 + index), name: 'Verified ' + (index + 1),
+          footprintPreview: undefined,
+        }));
+        return route.fulfill({
+          contentType: 'application/x-ndjson',
+          body: [...matches.map((entry) => ({ type: 'entry', entry })),
+            { type: 'error', error: 'Drawing check interrupted.' },
+          ].map((frame) => JSON.stringify(frame) + '\n').join(''),
+        });
+      }
+      if (url.searchParams.has('requirePrice') && offset < 160)
+        Object.assign(result, { entries: [], nextOffset: offset + 16, total: 161 });
       if (route.request().headers().accept === 'application/x-ndjson')
         return route.fulfill({
           contentType: 'application/x-ndjson',
@@ -317,6 +415,7 @@ try {
     }
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
+  await page.addInitScript(observeGraphicsContexts);
   await page.goto('http://localhost');
   for (const file of ['app/globals.css', 'app/workspace.css'])
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
@@ -332,7 +431,7 @@ try {
   });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const place = page.getByRole('button', { name: 'Place', exact: true });
-  const modelTab = page.getByRole('button', { name: '3D model', exact: true });
+  const modelTab = page.getByRole('button', { name: 'Model', exact: true });
   const footprintTab = page.getByRole('button', { name: 'Footprint', exact: true });
   async function assertPlanarCamera(kind) {
     const label = kind === 'symbol' ? 'Symbol preview' : 'Footprint preview';
@@ -421,10 +520,11 @@ try {
   const sourceField = page.getByRole('combobox', { name: 'Library source', exact: true });
   const subcategory = page.getByRole('combobox', { name: 'Category level 2', exact: true });
   const selectSource = async (source, id) => {
+    const labels = { NextPCB: 'HQ Online · NextPCB', JLCPCB: 'JLCPCB · EasyEDA' };
     await sourceField.click();
     await page
       .getByRole('listbox', { name: 'Library source', exact: true })
-      .getByRole('option', { name: source, exact: true })
+      .getByRole('option', { name: labels[source] ?? source, exact: true })
       .click();
     await page.locator('.library-detail-id').filter({ hasText: id }).waitFor();
   };
@@ -432,16 +532,19 @@ try {
     page.evaluate(() =>
       [
         '.library-source-filters > button',
-        '.library-search',
+        '.library-search-row',
         '.library-results',
         '.library-results button[data-index]',
         '.library-detail',
         '.preview-tabs',
-        '.symbol-detail-preview, .library-preview-stage',
+        '.symbol-detail-preview, .assignment-preview-stage',
       ].map((selector) =>
         [...document.querySelectorAll(selector)].slice(0, 3).map((node) => {
           const { width, height } = node.getBoundingClientRect();
-          return [width, height];
+          // A stacked detail pane grows with provider-specific information cards.
+          const stackedDetail =
+            selector === '.library-detail' && getComputedStyle(node).overflowY === 'visible';
+          return stackedDetail ? [width] : [width, height];
         }),
       ),
     );
@@ -504,12 +607,16 @@ try {
       entries[kind].id,
     );
     await page.locator('.library-info-section').first().waitFor();
-    assert.equal(
-      await modelTab.isDisabled(),
-      true,
-      'Known missing models are disabled immediately.',
-    );
-    assert.equal(await footprintTab.isEnabled(), true);
+    if (kind === 'symbols') {
+      await page.getByRole('cell', { name: '$0.25', exact: true }).waitFor();
+      await page
+        .locator('.library-results button[aria-label*="USD quote: Available (HQ Online)"]')
+        .waitFor();
+      assert.equal(await modelTab.isDisabled(), true, 'Known missing models are disabled immediately.');
+      assert.equal(await footprintTab.isEnabled(), true);
+    } else {
+      assert.equal(await page.locator('.preview-tabs, .library-pricing').count(), 0);
+    }
     const section = (name) =>
       page
         .locator('.library-info-section')
@@ -531,82 +638,99 @@ try {
           ),
         ),
       );
-    assert.equal(pairs.Source, 'NextPCB');
+    assert.equal(pairs.Source, 'HQ Online');
+    assert.equal(pairs.Library, 'NextPCB');
+    assert.deepEqual(await page.locator('.library-search-row > button').allTextContents(), ['Search']);
+    for (const field of ['Pins', 'Pins in unit', 'Pads']) assert.equal(Object.hasOwn(pairs, field), false);
     assert.equal(await page.getByRole('region', { name: 'CAD source', exact: true }).count(), 0);
-    assert.equal(pairs.Manufacturer, 'Example Semiconductor');
+    assert.equal(pairs.Manufacturer, kind === 'symbols' ? 'Example Semiconductor' : undefined);
     assert.equal(pairs.Package, 'SOP-8');
     assert.equal(Object.hasOwn(pairs, 'Keywords'), false);
     assert.equal(await page.locator('.dialog-footer').getByRole('button').count(), 1);
     if (kind === 'symbols') {
-      assert.equal(await place.innerText(), '');
+      assert.equal(await place.innerText(), 'Place');
       assert.equal(await place.getAttribute('title'), 'Place');
       assert.equal(await place.isEnabled(), true);
       await place.click();
       await place.click();
       assert.equal(await page.evaluate(() => window.placements), 1);
-      assert.equal(await place.locator('svg').count(), 1);
+      assert.equal(await place.locator('svg').count(), 0);
       await section('Symbol details').waitFor();
       assert.equal(await section('Symbol details').count(), 1);
       assert.equal(pairs.Units, '1');
       assert.equal(pairs.Prefix, 'R');
     } else {
-      assert.equal(await section('3D models').count(), 1);
-      assert.equal(pairs.Pads, '2');
+      assert.equal(await section('3D models').count(), 0);
     }
+    const headings = page.locator('.library-result-columns > button');
+    const textWidths = () =>
+      headings.evaluateAll((buttons) =>
+        buttons.slice(0, 2).map((button) => button.getBoundingClientRect().width),
+      );
+    const priceHeading = page.getByRole('button', { name: 'Sort by Price & stock' });
     for (const width of [1120, 360]) {
       await page.setViewportSize({ width, height: 800 });
       await selectSource('JLCPCB', jlcEntries[kind].id);
       const reference = await geometry();
+      const onlineWidths = await textWidths();
+      if (kind === 'symbols') assert.equal(await priceHeading.count(), 1);
       await selectSource('KiCad', kicadEntries[kind].id);
       await assertTopControls();
       assert.equal(await subcategory.isDisabled(), true);
       assert.equal(await subcategory.textContent(), 'No subcategories');
       assert.deepEqual(await geometry(), reference, 'KiCad uses the JLCPCB chooser layout.');
+      const grip = page.getByRole('button', { name: 'Resize Package column width' });
+      const packageHeading = page.getByRole('button', { name: 'Sort by Package', exact: true });
+      let packageWidth;
       if (kind === 'symbols') {
-        assert.deepEqual(await page.locator('.library-result-columns > button').allTextContents(), [
-          'Name',
-          'Package',
-          'Footprint',
-          'Model',
-        ]);
-        const assetColumns = page.locator('.library-result-columns > [data-asset-column]');
-        const sortFootprint = assetColumns.first();
-        const textStart = () =>
-          sortFootprint.locator('span').evaluate((label) => label.getBoundingClientRect().left);
-        const initialStart = await textStart();
-        await sortFootprint.click();
-        assert.equal(
-          await textStart(),
-          initialStart,
-          'The sort indicator does not move the title.',
+        const labels = ['Name', 'Package', 'Footprint', 'Model', 'Datasheet'];
+        assert.equal(await headings.count(), labels.length);
+        const widths = await textWidths();
+        const gap = await headings.first().evaluate((button) =>
+          parseFloat(getComputedStyle(button.parentElement).columnGap),
         );
+        const gain = (24 + gap) / 2;
         assert.ok(
-          await assetColumns.evaluateAll((columns) =>
-            columns.every((column) => {
-              const label = column.querySelector('span');
-              return label.scrollWidth <= label.clientWidth;
-            }),
-          ),
-          'Asset column headings fit at both dialog widths.',
+          widths.every((size, index) => Math.abs(size - onlineWidths[index] - gain) < 1),
+          JSON.stringify({ widths, onlineWidths, gain }),
         );
+        for (const [index, label] of labels.entries()) {
+          const button = headings.nth(index);
+          assert.equal(await button.getAttribute('aria-label'), `Sort by ${label}`);
+          assert.equal(await button.getAttribute('title'), `Sort by ${label}`);
+          assert.equal(await button.textContent(), index < 2 ? label : '');
+        }
+        const assetColumns = page.locator('.library-result-columns > [data-asset-column]');
+        await checkColumnResize(page);
+        const sortFootprint = assetColumns.first();
+        const iconPosition = () => sortFootprint.locator('svg').first().boundingBox();
+        const initialPosition = await iconPosition();
+        await sortFootprint.click();
+        assert.deepEqual(await iconPosition(), initialPosition, 'Sorting keeps the icon in place.');
         const list = page.locator('.library-component-results');
-        const columnOffsets = await list.evaluate((node) => {
+        const columns = await list.evaluate((node) => {
           const center = (element) => {
             const { left, width } = element.getBoundingClientRect();
             return left + width / 2;
           };
-          const headers = node.querySelectorAll('[data-asset-column]');
-          const indicators = node.querySelectorAll('button[data-index] .library-result-asset svg');
-          return [...headers].map((header, index) =>
-            Math.abs(center(header) - center(indicators[index])),
-          );
+          const headers = node.querySelectorAll('[data-asset-column] > svg:first-child');
+          const row = node.querySelector('button[data-index]');
+          const indicators = row.querySelectorAll('.library-result-asset svg');
+          return {
+            overflow: node.scrollWidth > node.clientWidth,
+            nameShare: row.querySelector('strong').clientWidth / row.clientWidth,
+            offsets: [...headers].map((header, index) =>
+              Math.abs(center(header) - center(indicators[index])),
+            ),
+          };
         });
-        assert.ok(
-          columnOffsets.every((offset) => offset < 1),
-          'Checkboxes align with their headers.',
-        );
+        assert.equal(columns.overflow, false);
+        assert.equal(columns.offsets.length, 3);
+        assert.ok(columns.offsets.every((offset) => offset < 1), 'Status icons align with headers.');
+        if (width === 1120) assert.ok(columns.nameShare >= 0.5, 'Reserve half the row for the MPN.');
         await sortFootprint.click();
         await sortFootprint.click();
+        await page.screenshot({ path: `test-results/library-chooser-ui/kicad-columns-${width}.png` });
         assert.equal(
           await page.getByRole('button', { name: 'Symbol', exact: true }).isEnabled(),
           true,
@@ -624,11 +748,35 @@ try {
           'Switching geometry keeps the same preview frame.',
         );
         if (width === 1120) await assertPlanarCamera('footprint');
+        if (width === 1120) {
+          assert.equal(await page.locator('.library-pricing').count(), 0);
+          assert.equal(await page.getByRole('button', { name: 'Require Price & stock' }).count(), 0);
+          assert.deepEqual(pdfRequests, []);
+          await page.getByRole('button', { name: 'Datasheet', exact: true }).click();
+          await page.locator('.library-pdf-inline img').first().waitFor();
+          assert.deepEqual(pdfRequests, [
+            { id: kicadEntries.symbols.id, source: 'kicad', kind: 'symbols', page: 1 },
+          ]);
+        }
+        await grip.press('ArrowLeft');
+        packageWidth = (await packageHeading.boundingBox()).width;
       } else if (width === 1120) {
         await assertPlanarCamera('footprint');
       }
       await selectSource('NextPCB', entries[kind].id);
+      if (kind === 'symbols') {
+        assert.equal(await priceHeading.count(), 1);
+        assert.equal((await packageHeading.boundingBox()).width, packageWidth);
+        await grip.press('Home');
+        assert.deepEqual(await textWidths(), onlineWidths);
+      } else {
+        assert.equal(await grip.count(), 0);
+      }
       assert.deepEqual(await geometry(), reference, 'NextPCB uses the JLCPCB chooser layout.');
+      if (kind === 'symbols' && width === 1120) {
+        const part = page.locator('.library-component-results button[data-index] strong').first();
+        assert.ok(await part.evaluate((name) => name.scrollWidth <= name.clientWidth));
+      }
       assert.ok(
         await page.locator('.preview-tabs > button').evaluateAll((buttons) =>
           buttons.every((button) => {
@@ -685,14 +833,15 @@ try {
       await page.screenshot({ path: `test-results/library-chooser-ui/${kind}-${width}-info.png` });
     }
     await page.setViewportSize({ width: 1120, height: 500 });
-    await page.getByRole('button', { name: 'Maximize dialog' }).click();
+    const header = page.getByRole('dialog').locator('.dialog-header');
+    assert.equal(await header.getByRole('button').count(), 1);
+    assert.equal(await header.getByRole('button', { name: 'Close dialog', exact: true }).count(), 1);
     await assertTopControls();
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       true,
     );
-    await page.screenshot({ path: `test-results/library-chooser-ui/${kind}-maximized-short.png` });
-    await page.getByRole('button', { name: 'Restore dialog' }).click();
+    await page.screenshot({ path: `test-results/library-chooser-ui/${kind}-short.png` });
   }
   await page.evaluate(() => window.setSource('JLCPCB'));
   for (const [kind, width] of [
@@ -706,10 +855,20 @@ try {
     await source
       .getByRole('heading', { name: 'JLCEDA/EasyEDA Official Library', exact: true })
       .waitFor();
+    if (kind === 'symbols') await page.getByRole('cell', { name: '$0.21', exact: true }).waitFor();
     assert.equal(
       await source.evaluate((node) => node.nextElementSibling?.getAttribute('aria-label')),
-      'Price',
+      kind === 'symbols' ? 'Price' : undefined,
     );
+    if (kind === 'symbols') {
+      assert.equal(await page.locator('.library-detail > .library-pricing:last-child').count(), 1);
+      const suppliers = page.getByRole('group', { name: 'Price source' });
+      assert.equal(await suppliers.getByRole('button', { name: /HQ Online/ }).count(), 0);
+      assert.equal(await suppliers.getByRole('button', { name: 'Refresh JLCPCB assembly price' }).count(), 1);
+      assert.equal(await page.locator('.library-pricing').getByText('$0.21', { exact: true }).count(), 1);
+      assert.equal(await page.locator('.library-price-table tbody tr').count(), 4);
+      assert.ok(await page.locator('.library-pricing').evaluate((node) => node.scrollWidth <= node.clientWidth));
+    }
     const jlc = source.getByRole('link', { name: 'JLCEDA official website', exact: true });
     const easyeda = source.getByRole('link', { name: 'EasyEDA official website', exact: true });
     assert.equal(await jlc.getAttribute('href'), 'https://lceda.cn/');
@@ -843,20 +1002,17 @@ try {
   assert.equal(modelReads, 2);
 
   unsupportedPackage = true;
-  let readsBefore;
-  for (const kind of ['footprints', 'symbols']) {
-    await page.evaluate((value) => window.setKind(value), kind);
-    await page
-      .getByRole('dialog', { name: kind === 'symbols' ? 'Components' : 'Footprints', exact: true })
-      .getByRole('button', { name: 'Footprint', exact: true })
-      .waitFor();
-    for (const tab of [footprintTab, modelTab]) {
-      assert.equal(await tab.isDisabled(), true);
-      assert.equal(await tab.getAttribute('title'), pasteWarning);
-    }
-    assert.equal(await page.getByText(pasteWarning, { exact: true }).count(), 0);
-    if (kind === 'footprints') readsBefore = packageReads;
+  await page.evaluate(() => window.setKind('footprints'));
+  await page.getByText(pasteWarning, { exact: true }).waitFor();
+  assert.equal(await page.locator('.preview-tabs').count(), 0);
+  const readsBefore = packageReads;
+  await page.evaluate(() => window.setKind('symbols'));
+  await footprintTab.waitFor();
+  for (const tab of [footprintTab, modelTab]) {
+    assert.equal(await tab.isDisabled(), true);
+    assert.equal(await tab.getAttribute('title'), pasteWarning);
   }
+  assert.equal(await page.getByText(pasteWarning, { exact: true }).count(), 0);
   assert.equal(await place.isEnabled(), true);
   assert.equal(packageReads, readsBefore, 'Known unsupported CAD needs no extra request.');
 
@@ -872,10 +1028,18 @@ try {
   for (const kind of ['models', 'symbols']) {
     modelMissing = true;
     await page.evaluate((value) => window.setKind(value), kind);
-    await modelTab.click();
+    if (kind === 'models') {
+      await page.getByRole('textbox', { name: 'Search models', exact: true }).waitFor();
+      assert.deepEqual(await page.locator('.library-search-row > button').allTextContents(), ['Search']);
+      assert.equal(await page.getByText('Pads', { exact: true }).count(), 0);
+      const fixed = page.getByRole('button', { name: 'Require 3D model', exact: true });
+      assert.equal(await fixed.isDisabled(), true);
+      assert.equal(await fixed.getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.getByRole('button', { name: 'Pin match', exact: true }).count(), 0);
+    } else await modelTab.click();
     await page.getByText('The linked STEP model is unavailable.', { exact: true }).waitFor();
     if (kind === 'models') assert.equal(await useModel.isDisabled(), true);
-    assert.equal(await modelTab.isEnabled(), true, 'Another model keeps the 3D tab available.');
+    assert.equal(await modelSelector.isEnabled(), true, 'Another model remains selectable.');
     await modelSelector.press('Enter');
     assert.equal(await unavailableOption.isDisabled(), true);
     modelMissing = false;
@@ -887,7 +1051,7 @@ try {
       }),
       modelSelector.press('Enter'),
     ]);
-    if (kind === 'models') assert.equal(await useModel.isEnabled(), true);
+    if (kind === 'models') await useModel.and(page.locator(':enabled')).waitFor();
   }
   renderModels = true;
   multipleModels = false;
@@ -908,19 +1072,18 @@ try {
       'The model retains its position, zoom and orientation.',
     );
   }
-  for (const kind of ['footprints', 'symbols']) {
-    await page.evaluate((value) => window.setKind(value), kind);
-    let symbolFit;
-    let symbolPose;
-    if (kind === 'symbols') {
-      await symbolPreview.waitFor();
-      symbolFit = await symbolPreview.getAttribute('viewBox');
-      await symbolPreview.press('ArrowUp');
-      await symbolPreview.press('=');
-      symbolPose = await symbolPreview.getAttribute('viewBox');
-      assert.notEqual(symbolPose, symbolFit);
-      await footprintTab.click();
-    }
+  {
+    await page.evaluate(() => window.setKind('footprints'));
+    await page.getByRole('dialog', { name: 'Footprints', exact: true }).waitFor();
+    await page.evaluate(() => window.setKind('symbols'));
+    await symbolTab.click();
+    await symbolPreview.waitFor();
+    const symbolFit = await symbolPreview.getAttribute('viewBox');
+    await symbolPreview.press('ArrowUp');
+    await symbolPreview.press('=');
+    const symbolPose = await symbolPreview.getAttribute('viewBox');
+    assert.notEqual(symbolPose, symbolFit);
+    await footprintTab.click();
     await footprintPreview.waitFor();
     const footprintFit = await footprintPreview.getAttribute('viewBox');
     await footprintPreview.press('ArrowLeft');
@@ -940,6 +1103,7 @@ try {
     await fit('model').waitFor();
     assert.deepEqual(await iconSize('model'), [16, 16]);
     const canvas = page.locator('.model-preview canvas');
+    await verifyPreviewCanvas(page,canvas);
     const fittedModel = await cameraAfterFrames(canvas);
     await canvas.evaluate((node) => (window.retainedModelCanvas = node));
     const bounds = await canvas.boundingBox();
@@ -950,19 +1114,18 @@ try {
     await page.mouse.up({ button: 'right' });
     const movedModel = await cameraAfterFrames(canvas);
     assert.notDeepEqual(movedModel, fittedModel);
-    if (kind === 'symbols') {
-      await symbolTab.click();
-      assert.deepEqual(await iconSize('symbol'), [16, 16]);
-      assert.equal(await symbolPreview.getAttribute('viewBox'), symbolPose);
-      await fit('symbol').click();
-      assert.equal(await symbolPreview.getAttribute('viewBox'), symbolFit);
-    }
+    await symbolTab.click();
+    assert.deepEqual(await iconSize('symbol'), [16, 16]);
+    assert.equal(await symbolPreview.getAttribute('viewBox'), symbolPose);
+    await fit('symbol').click();
+    assert.equal(await symbolPreview.getAttribute('viewBox'), symbolFit);
     await footprintTab.click();
     assert.equal(await footprintPreview.getAttribute('viewBox'), footprintPose);
     assert.equal(await canvas.isVisible(), false);
-    assert.equal(await canvas.evaluate((node) => node.previewRunning), false);
+    const frame = await canvas.getAttribute('data-render-count');
     const hiddenPose = await cameraAfterFrames(canvas);
     assertSamePose(await cameraAfterFrames(canvas), hiddenPose);
+    assert.equal(await canvas.getAttribute('data-render-count'),frame);
     await modelTab.click();
     await fit('model').waitFor();
     assert.equal(await canvas.evaluate((node) => node === window.retainedModelCanvas), true);
@@ -975,6 +1138,146 @@ try {
     await fit('footprint').click();
     assert.equal(await footprintPreview.getAttribute('viewBox'), footprintFit);
   }
+  const filters = page.getByRole('group', { name: 'Search filters' });
+  const filter = (name) => filters.getByRole('button', { name, exact: true });
+  await page.setViewportSize({ width: 1120, height: 800 });
+  await page.evaluate(() => { window.setSource('NextPCB'); window.setKind('symbols'); });
+  await page.locator('.library-detail-id').filter({ hasText: sourceId }).waitFor();
+  const bar = await filters.boundingBox();
+  const searchButton = await page.locator('.library-search-row > button').boundingBox();
+  assert.ok(bar.x > searchButton.x + searchButton.width && Math.abs(bar.y - searchButton.y) < 1);
+  const searchField = await page.locator('.library-search').boundingBox();
+  assert.equal(bar.height, searchButton.height);
+  assert.equal(bar.height, searchField.height);
+  assert.equal(bar.y, searchField.y);
+  for (const icon of await filters.locator('svg:visible').all()) {
+    const box = await icon.boundingBox();
+    assert.ok(Math.abs(box.y + box.height / 2 - bar.y - bar.height / 2) < 0.5);
+  }
+  assert.equal(await filters.locator('[aria-pressed]:visible').count(), 4);
+  const category = await subcategory.boundingBox();
+  assert.ok(Math.abs(bar.x - category.x) < 1 && Math.abs(bar.width - category.width) < 1);
+  const trigger = filter('Pin filters');
+  const panel = filters.getByRole('group', { name: 'Pin filter settings' });
+  const pins = panel.getByRole('textbox', { name: 'Pin count' });
+  const matchPads = filter('Match footprint pad count');
+  const searchStart = searches.length;
+  await trigger.click();
+  await pins.waitFor();
+  await pins.fill('2');
+  assert.equal(await pins.evaluate((node) =>
+    node.dispatchEvent(new KeyboardEvent('keydown', {
+      bubbles: true, cancelable: true, key: 'Enter', keyCode: 229,
+    }))), false);
+  await pins.fill('2.5');
+  await pins.press('Enter');
+  assert.equal(await pins.getAttribute('aria-invalid'), 'true');
+  assert.equal(searches.length, searchStart);
+  await pins.fill('2');
+  await matchPads.click();
+  await page.screenshot({ path: 'test-results/library-chooser-ui/pin-filters.png' });
+  await pins.press('Enter');
+  await panel.waitFor({ state: 'hidden' });
+  await page.locator('.library-detail-id').filter({ hasText: sourceId }).waitFor();
+  assert.equal(searches.at(-1).matchFootprintPads, '1');
+  assert.equal(searches.at(-1).terminalCount, '2');
+  assert.equal(await trigger.locator('strong').innerText(), '2');
+  for (const width of [676, 360, 1120]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const step of ['5px', '0px']) {
+      await page.evaluate((size) => document.documentElement.style.setProperty('--font-step', size), step);
+      assert.ok(await filters.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+        `Filters fit at ${width}px, font step ${step}`);
+      if (width > 600) {
+        const side = await subcategory.boundingBox();
+        const controls = await filters.boundingBox();
+        assert.ok(Math.abs(controls.x - side.x) < 1 && Math.abs(controls.width - side.width) < 1);
+      }
+    }
+  }
+  await trigger.click();
+  await pins.fill('8');
+  await pins.press('Escape');
+  await panel.waitFor({ state: 'hidden' });
+  await selectSource('KiCad', kicadEntries.symbols.id);
+  await trigger.click();
+  assert.equal(await pins.inputValue(), '');
+  assert.equal(await matchPads.getAttribute('aria-pressed'), 'false');
+  await trigger.click();
+  await selectSource('NextPCB', sourceId);
+  await trigger.click();
+  assert.equal(await pins.inputValue(), '8');
+  assert.equal(await matchPads.getAttribute('aria-pressed'), 'true');
+  await pins.fill('0');
+  await panel.getByRole('button', { name: 'Apply' }).click();
+  await page.locator('.library-detail-id').filter({ hasText: sourceId }).waitFor();
+  assert.equal(searches.at(-1).terminalCount, '0');
+  await trigger.click();
+  await panel.getByRole('button', { name: 'Reset' }).click();
+  await page.locator('.library-detail-id').filter({ hasText: sourceId }).waitFor();
+  assert.equal(searches.at(-1).terminalCount, undefined);
+  assert.equal(searches.at(-1).matchFootprintPads, undefined);
+  const pinMatch = filter('Pin match');
+  assert.equal(await pinMatch.count(), 0);
+  const footprint = filter('Require Footprint');
+  const availability = filter('Require Price & stock');
+  assert.equal(await footprint.evaluate((node) =>
+    node.dispatchEvent(new KeyboardEvent('keydown', {
+      bubbles: true, cancelable: true, key: 'Enter', keyCode: 229,
+    }))), false);
+  assert.equal(await footprint.getAttribute('aria-pressed'), 'false');
+  await footprint.press('Space');
+  await filter('Require Datasheet').click();
+  const start = searches.length;
+  await availability.click();
+  await page.locator('.library-detail-id').filter({ hasText: sourceId }).waitFor();
+  assert.deepEqual(
+    searches.slice(start).filter((query) => query.requirePrice).map((query) => query.offset),
+    Array.from({ length: 11 }, (_, i) => String(i * 16)),
+    'Sparse combined filters follow the supplier cursor without manual paging.',
+  );
+  assert.deepEqual(searches.at(-1), {
+    q: 'Fixture', library: 'NextPCB', offset: '160', includeAssetStatus: '1',
+    requireFootprint: '1', requireDatasheet: '1', requirePrice: '1', requireStock: '1',
+  });
+  await page.screenshot({ path: 'test-results/library-chooser-ui/required-assets.png' });
+  await selectSource('KiCad', kicadEntries.symbols.id);
+  assert.equal(await availability.count(), 0);
+  await selectSource('NextPCB', sourceId);
+  assert.equal(await availability.getAttribute('aria-pressed'), 'true');
+  assert.equal(await filter('Clear filters').count(), 0);
+  await page.getByRole('cell', { name: '$0.25', exact: true }).waitFor();
+  noOffer = true;
+  await page.getByRole('button', { name: 'Refresh HQ Online price' }).click();
+  await page.getByText('No matching symbols.', { exact: true }).waitFor();
+  assert.equal(await page.locator('.library-results button[data-index]').count(), 0);
+  noOffer = false;
+  await availability.click();
+  await footprint.click();
+  await filter('Require Datasheet').click();
+  await page.locator('.library-detail-id').filter({ hasText: sourceId }).waitFor();
+  assert.equal(await filters.locator('[aria-pressed="true"]').count(), 0);
+  assert.equal(searches.at(-1).requirePrice, undefined);
+  assert.equal(searches.at(-1).requireStock, undefined);
+  await selectSource('JLCPCB', jlcEntries.symbols.id);
+  await availability.click();
+  await page.getByText('Drawing check interrupted.', { exact: true }).waitFor();
+  const matches = page.locator('.library-results button[data-index]');
+  assert.equal(await matches.count(), 32, 'Retain the entire verified price stream on CAD failure.');
+  assert.equal(await matches.locator('[data-status="checking"]').count(), 0);
+  assert.match(await matches.last().getAttribute('aria-label'), /Verified 32.*Price & stock: Available/);
+  await page.evaluate(() => window.setKind('footprints'));
+  await selectSource('KiCad', kicadEntries.footprints.id);
+  assert.equal(await trigger.count(), 0);
+  assert.equal(await availability.count(), 0);
+  await pinMatch.click();
+  await page.locator('.library-detail-id').filter({ hasText: kicadEntries.footprints.id }).waitFor();
+  assert.equal(searches.at(-1).terminalCount, '2');
+  await filter('Require 3D model').click();
+  await page.locator('.library-detail-id').filter({ hasText: kicadEntries.footprints.id }).waitFor();
+  assert.equal(searches.at(-1).requireModel, '1');
+  assert.equal(searches.at(-1).terminalCount, '2');
+  await page.screenshot({ path: 'test-results/library-chooser-ui/footprint-pin-match.png' });
   assert.deepEqual(await page.evaluate(() => window.openedHomepages), [
     'jlceda',
     'easyeda',
@@ -985,6 +1288,7 @@ try {
   ]);
   assert.equal(await page.evaluate(() => window.placements), 1);
   assert.equal(page.context().pages().length, 1);
+  console.log('Footprint library',await verifyGraphicsContexts(page));
   assert.deepEqual(errors, []);
   console.log(
     'PASS: categorized details, responsive filters, attribution and asset availability for symbols and footprints.',

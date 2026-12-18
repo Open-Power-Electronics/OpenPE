@@ -48,6 +48,31 @@ function nativeFixture(): KiCadProjectFiles {
   };
 }
 
+test('native boards round-trip more than ten thousand straight track records', () => {
+  const bundle = nativeFixture();
+  const file = bundle.files.find(({ name }) => name.endsWith('.kicad_pcb'))!;
+  const board = parseSExpr(file.source);
+  const added = Array.from({ length: 10_002 }, (_, index) => {
+    const x = (index % 110) * 2 + 1;
+    const y = Math.floor(index / 110) + 1;
+    return [
+      'segment',
+      ['start', String(x), String(y)],
+      ['end', String(x + 1), String(y)],
+      ['width', '0.25'],
+      ['layer', '"F.Cu"'],
+      ['net', '0'],
+      ['uuid', JSON.stringify(uid())],
+    ];
+  });
+  board.push(...added);
+  file.source = writeSExpr(board) + '\n';
+  const project = projectFromNativeFiles(bundle);
+  const restored = parseProject(serializeProject(project));
+  assert.ok(restored.pcb!.tracks.length >= added.length);
+  assert.deepEqual(restored.pcb!.tracks, project.pcb!.tracks);
+});
+
 test('native schematic note thickness survives private snapshots and ordinary edits', () => {
   const bundle = nativeFixture();
   const file = bundle.files.find((item) => item.name.endsWith('.kicad_sch'))!;
@@ -853,11 +878,17 @@ test('Save as renames the project, schematic and board while preserving support 
   assert.equal(files.entry, 'Personal.kicad_pro');
   const designFile = /\.kicad_(pro|sch|pcb)$/;
   assert.deepEqual(
-    files.files.filter((file) => designFile.test(file.name)).map(({ name }) => name).sort(),
+    files.files
+      .filter((file) => designFile.test(file.name))
+      .map(({ name }) => name)
+      .sort(),
     ['Personal.kicad_pcb', 'Personal.kicad_pro', 'Personal.kicad_sch'],
   );
   for (const support of bundle.files.filter((file) => !designFile.test(file.name)))
-    assert.deepEqual(files.files.find((file) => file.name === support.name), support);
+    assert.deepEqual(
+      files.files.find((file) => file.name === support.name),
+      support,
+    );
   const settings = JSON.parse(files.files.find((file) => file.name === files.entry)!.source);
   assert.equal(settings.meta.filename, 'Personal.kicad_pro');
   assert.equal(settings.board.custom, true);

@@ -1,3 +1,5 @@
+import { observeGraphicsContexts, verifyGraphicsContexts } from './webgpu-test-helpers.mjs';
+import { observeModelViewport } from './model-viewport-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -70,22 +72,24 @@ function measureModelRenderSurfaces(image) {
   );
 }
 
-// Isolated real WebGL/React coverage. No Electron, native files, providers,
+// Isolated real WebGPU/React coverage. No Electron, native files, providers,
 // solvers or remote resources run; the STEP service returns fixed box geometry.
 const lifecycleOnly = process.argv.includes('--lifecycle-only');
 const preparationBaseline = process.argv.includes('--preparation-baseline');
 const highDpi = process.argv.includes('--high-dpi');
-const rendererSource = await readFile('components/model-studio-renderer.ts', 'utf8');
-const sampleTarget = rendererSource.match(/export const MODEL_RENDER_SAMPLES = (\d+);/);
-assert.ok(sampleTarget, 'Find the current renderer sample target.');
-const expectedRenderSamples = lifecycleOnly ? 1 : Number(sampleTarget[1]);
-const outputDirectory = lifecycleOnly
+const { defaultRenderSettings } = await tsImport(
+  '../lib/model-render-settings.ts',
+  import.meta.url,
+);
+const expectedRenderSamples = lifecycleOnly ? 1 : defaultRenderSettings.samples;
+const outputBase = lifecycleOnly
   ? 'test-results/model-render-lifecycle'
   : preparationBaseline
     ? 'test-results/model-render-preparation-baseline'
     : highDpi
       ? 'test-results/model-render-high-dpi'
       : 'test-results/model-render-ui';
+const outputDirectory = outputBase + '-webgpu';
 const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
 const { modelCadGeometryKey } = await tsImport('../lib/model-cad.ts', import.meta.url);
 const board = createEmptyPCB();
@@ -241,18 +245,43 @@ const parsedColoredModel = {
 };
 coloredGeometry.dispose();
 
+// The browser harness injects one script into an otherwise empty page. Serve
+// the production module workers from that page's isolated origin.
+const workerBundle = await build({
+  entryPoints: [
+    'components/model-board-geometry.worker.ts',
+    'components/model-render-images.worker.ts',
+    'components/model-render-geometry.worker.ts',
+  ],
+  bundle: true,
+  write: false,
+  platform: 'browser',
+  format: 'esm',
+  outdir: `${outputDirectory}/workers`,
+  define: { 'process.env.NODE_ENV': '"production"' },
+});
+const workers = new Map(
+  workerBundle.outputFiles.map((file) => [
+    '/' + path.basename(file.path, '.js') + '.ts',
+    file.text,
+  ]),
+);
+const startedWorkers = [];
 const bundle = await build({
   stdin: {
     contents: `import React,{useRef,useState}from'react';import{createRoot}from'react-dom/client';
 import Preview from'./components/PCBModelPreview';
+import {saveModelRenderSettings} from './components/useModelRenderSettings';
+window.saveRenderSettings=saveModelRenderSettings;
+import {createCapabilityHost} from './api/capabilities';
 function Footer({center}){return <footer className="status-bar"><div className="status-center">{center}</div></footer>;}
 function Harness(){const [active,setActive]=useState(true),[sidebar,setSidebar]=useState(true),[mounted,setMounted]=useState(true);
  const[modelCad,setModelCad]=useState(window.initialFixture.modelCad);
  const view=useRef(window.initialFixture.view);
- const[host]=useState(()=>({catalog:()=>[],execute:async()=>{window.renderCommits++;throw Error('Rendering cannot edit this fixture.')}}));
+ const[host]=useState(()=>({...createCapabilityHost(),execute:async()=>{window.renderCommits++;throw Error('Rendering cannot edit this fixture.')}}));
  window.setRenderActive=setActive;window.setRenderSidebar=setSidebar;window.setRenderMounted=setMounted;window.setRenderCad=setModelCad;
  return mounted?<div style={{height:'100vh'}}><Preview board={window.initialFixture.board} modelCad={modelCad}
- viewState={view} active={active} visible={active} sidebarVisible={sidebar} capabilityHost={host} errorTarget={null} statusBar={<Footer/>}/></div>:null;}
+ viewState={view} active={active} visible={active} sidebarVisible={sidebar} capabilityHost={host} statusBar={<Footer/>}/></div>:null;}
 createRoot(document.getElementById('root')).render(<Harness/>);`,
     resolveDir: process.cwd(),
     loader: 'tsx',
@@ -262,19 +291,109 @@ createRoot(document.getElementById('root')).render(<Harness/>);`,
   outdir: `${outputDirectory}/bundle`,
   platform: 'browser',
   jsx: 'automatic',
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: { 'process.env.NODE_ENV': '"production"', 'import.meta.url': 'location.href' },
   plugins: [
     {
       name: 'inspect-model-render',
       setup(plugin) {
-        plugin.onLoad({ filter: /[\\/]model-render-denoise\.ts$/ }, async ({ path: filename }) => {
+        plugin.onLoad({ filter: /[\\/]model-render-webgpu\.ts$/ }, async ({ path: filename }) => {
+          let source = await readFile(filename, 'utf8');
+          for (const [marker, added] of [
+            [
+              'const owner = new AbortController();',
+              `
+              window.renderPhaseTimings ??= {compilations:[],sceneUploads:[],cameraTypes:[]};
+              const owner = new AbortController();
+              window.inspectPathTracer=()=>({samples:complete,compiling:!pipelines||!prepared,
+                quality:{samples:target,workingSize:[width,height]},
+                maskMaterials:(window.traceMaterials??[]).filter(material=>material.name==='OpenPE Render mask')
+                  .map(material=>({normal:!!material.normalMap,clearcoatNormal:!!material.clearcoatNormalMap,transmission:material.transmission}))});
+            `,
+            ],
+            [
+              'const shader = device.createShaderModule({',
+              `
+              window.traceShader = studioComputeShader;
+              const compileStarted=performance.now();
+              const shader = device.createShaderModule({`,
+            ],
+            [
+              'return { device, trace, resolve, guide, filter };',
+              `
+              window.renderPhaseTimings.compilations.push({elapsedMs:performance.now()-compileStarted,shaderLength:studioComputeShader.length});
+              return { device, trace, resolve, guide, filter };`,
+            ],
+            [
+              'return ready;',
+              `
+              if(window.holdRenderShader){window.holdRenderShader=false;
+                await new Promise(resolve=>window.releaseRenderShader=resolve);}
+              return ready;`,
+            ],
+            [
+              'const packed = job.take();',
+              'const uploadStarted=performance.now(); const packed = job.take();',
+            ],
+            [
+              'return { entries, packet };',
+              `
+              window.renderPhaseTimings.sceneUploads.push(performance.now()-uploadStarted);
+              window.traceMaterials=job.materials;
+              return { entries, packet };`,
+            ],
+            [
+              'device.queue.writeBuffer(out.uniforms, 0, model.packet);',
+              `
+              window.renderPhaseTimings.cameraTypes.push(new Uint32Array(model.packet.buffer)[38]);
+              device.queue.writeBuffer(out.uniforms, 0, model.packet);`,
+            ],
+            // Test-only snapshots of two actual integrals. Production never
+            // requests readback permission for these buffers.
+            ['const publish = end && (', 'const publish = end && (next===1 || '],
+            [
+              'dispatch(encoder, trace, out.main, ...studioTraceGrid(width, height, row, rows));',
+              `
+              window.renderSamplingStarted ??= performance.now();
+              window.renderTraceTiles=(window.renderTraceTiles??0)+1;
+              const grid=studioTraceGrid(width,height,row,rows);
+              const hits=window.traceRowsSeen??=new Uint32Array(height);
+              const columns=Math.min(width,grid[0]*traceColumns);
+              for(let i=0;i<grid[1];i++){
+                const start=(row+i*rows)*traceRows;
+                const end=Math.min(height,start+traceRows);
+                for(let y=start;y<end;y++)hits[y]+=count;
+                window.tracePixels=(window.tracePixels??0)+columns*(end-start)*count;
+              }
+              dispatch(encoder, trace, out.main, ...grid);`,
+            ],
+            [
+              'if (publish) displayed = next;',
+              `
+              if(publish&&(next===1||next===target)&&!window.renderAccumulationStats?.some(item=>item.samples===next)){
+                window.readIntegral=window.modelGPUProbe.read('Assembly resolve').then(data=>window.recordAccumulation(next,new Float16Array(data),width,20,height-100));
+              }
+              if(publish)displayed=next;
+              if(next===target)window.renderSamplingCompleted??=performance.now();`,
+            ],
+            [
+              'present(view, selected) {',
+              `present(view, selected) {
+              window.renderPresentations=(window.renderPresentations??0)+1;`,
+            ],
+          ]) {
+            assert.ok(source.includes(marker), 'Instrument current WebGPU rendering at ' + marker);
+            source = source.replace(marker, added);
+          }
+          return { contents: source, loader: 'ts', resolveDir: path.dirname(filename) };
+        });
+        plugin.onLoad({ filter: /[\\/]model-gpu-filter\.ts$/ }, async ({ path: filename }) => {
           const source = await readFile(filename, 'utf8');
-          const marker = '          quad.render(renderer);';
-          assert.ok(source.includes(marker), 'Instrument each guided denoise pass.');
+          const marker = 'pass.setPipeline(pipeline);';
+          assert.ok(source.includes(marker));
           return {
             contents: source.replace(
               marker,
-              '          window.renderDenoisePasses=(window.renderDenoisePasses??0)+1; quad.render(renderer);',
+              'window.renderDenoisePasses=(window.renderDenoisePasses??0)+1; pass.setPipeline(pipeline);',
             ),
             loader: 'ts',
             resolveDir: path.dirname(filename),
@@ -283,72 +402,15 @@ createRoot(document.getElementById('root')).render(<Harness/>);`,
         plugin.onLoad({ filter: /[\\/]model-studio-renderer\.ts$/ }, async ({ path: filename }) => {
           let source = await readFile(filename, 'utf8');
           if (lifecycleOnly)
-            source = source.replace(/MODEL_RENDER_SAMPLES = \d+/, 'MODEL_RENDER_SAMPLES = 1');
-          const marker = '  const tracer = new PathTracingRenderer(renderer);';
-          assert.ok(source.includes(marker));
-          source = source.replace(
-            marker,
-            `  window.renderPhaseTimings ??= {compilations:[],sceneUploads:[],cameraTypes:[]};
-            const backendStarted=performance.now();
-            let traceSeed=0x4f50454e;
-            const withTraceRandom=(action)=>{const original=Math.random;
-              Math.random=()=>{traceSeed=(Math.imul(traceSeed,1664525)+1013904223)>>>0;return traceSeed/4294967296;};
-              try{return action();}finally{Math.random=original;}};
-            const tracer=withTraceRandom(()=>new PathTracingRenderer(renderer));
-            window.renderPhaseTimings.backendMs=performance.now()-backendStarted;
-            window.inspectPathTracer=()=>({samples:tracer.samples,compiling:tracer.isCompiling,compilePending:!!tracer._compilePromise,geometry:generator.geometry.attributes.position?.count,programs:renderer.info.programs?.length,quality:{samples:MODEL_RENDER_SAMPLES,bounces:material.bounces,transmissiveBounces:material.transmissiveBounces,workingSize:[tracer.target.width,tracer.target.height],mis:material.defines.FEATURE_MIS},maskMaterials:(window.traceMaterials??[]).filter(material=>material.name==='OpenPE Render mask').map(material=>({normal:!!material.normalMap,clearcoatNormal:!!material.clearcoatNormalMap,transmission:material.transmission}))});`,
-          );
-          source = source.replace(
-            '      const results = generator.generate();',
-            '      const results = generator.generate(); window.traceMaterials=results.materials; results.lights.forEach((light,index)=>light.uuid="fixture-light-"+index);',
-          );
-          source = source.replace(
-            '    setScene(scene, camera) {',
-            '    setScene(scene, camera) { const uploadStarted=performance.now();',
-          );
-          source = source.replace(
-            '      denoisedSample = -1;\n    },\n    updateCamera(camera)',
-            '      window.renderPhaseTimings.sceneUploads.push(performance.now()-uploadStarted);\n      denoisedSample = -1;\n    },\n    updateCamera(camera)',
-          );
-          const cameraMarker = '      tracer.setCamera(camera);';
-          assert.equal(source.split(cameraMarker).length - 1, 2);
-          source = source.replaceAll(
-            cameraMarker,
-            `${cameraMarker} window.renderPhaseTimings.cameraTypes.push(material.defines.CAMERA_TYPE);`,
-          );
-          source = source.replace(
-            '      tracer.update();',
-            `      window.renderSamplingStarted ??= performance.now();
-            window.renderTraceTiles=(window.renderTraceTiles??0)+1;
-            withTraceRandom(()=>tracer.update());
-            const sample=Math.round(tracer.samples);
-            if((sample===1||sample===MODEL_RENDER_SAMPLES)&&Math.abs(sample-tracer.samples)<1e-8&&!window.renderAccumulationStats?.some(item=>item.samples===sample)){
-              const target=tracer.target,pixels=new Float32Array(32*32*4);
-              renderer.readRenderTargetPixels(target,20,target.height-100,32,32,pixels);
-              let sum=0,squares=0,alpha=0,min=Infinity,max=-Infinity;
-              for(let i=0;i<pixels.length;i+=4){const value=.2126*pixels[i]+.7152*pixels[i+1]+.0722*pixels[i+2];sum+=value;squares+=value*value;alpha+=pixels[i+3];min=Math.min(min,value);max=Math.max(max,value);}
-              (window.renderAccumulationStats??=[]).push({samples:sample,mean:sum/1024,variance:squares/1024-(sum/1024)**2,alpha:alpha/1024,min,max});
-            }
-            if(tracer.samples>=MODEL_RENDER_SAMPLES) window.renderSamplingCompleted ??= performance.now();`,
-          );
-          source = source.replace(
-            '        advanceModelRenderFrame(backend);',
-            '        if(!backend.compiling&&backend.samples<MODEL_RENDER_SAMPLES) window.renderSamplingFrames=(window.renderSamplingFrames??0)+1; advanceModelRenderFrame(backend);',
-          );
+            source = source.replace('const target = settings.samples;', 'const target = 1;');
           for (const [marker, replacement] of [
             [
-              '  const transmission = new Map<THREE.MeshPhysicalMaterial, number>();',
-              '  window.renderRasterFrames=(window.renderRasterFrames??0)+1; const transmission = new Map<THREE.MeshPhysicalMaterial, number>();',
+              'if (tracer.samples < target) tracer.renderSample();',
+              'if (tracer.samples < target) { if(!tracer.compiling) window.renderSamplingFrames=(window.renderSamplingFrames??0)+1; tracer.renderSample(); }',
             ],
             [
-              '    present(camera, selected) {',
-              '    present(camera, selected) { window.renderPresentations=(window.renderPresentations??0)+1;',
-            ],
-            [
-              'return renderer.compileAsync(primary._fsQuad._mesh, compileCamera).then(() => {',
-              `return renderer.compileAsync(primary._fsQuad._mesh, compileCamera).then(async () => {
-                if(window.holdRenderShader){window.holdRenderShader=false;
-                  await new Promise(resolve=>window.releaseRenderShader=resolve);}`,
+              '  const createTracer = () =>',
+              '  const draw=preview.render.bind(preview); preview.render=(...args)=>{window.renderRasterFrames=(window.renderRasterFrames??0)+1;return draw(...args);}; const createTracer = () =>',
             ],
           ]) {
             assert.ok(source.includes(marker), `Instrument current rendering at ${marker}`);
@@ -358,12 +420,14 @@ createRoot(document.getElementById('root')).render(<Harness/>);`,
         });
         plugin.onLoad({ filter: /[\\/]PCBModelPreview\.tsx$/ }, async ({ path: filename }) => {
           let source = await readFile(filename, 'utf8');
+          // Keep the progress target in sync with this fixture's one-sample renderer.
+          if (lifecycleOnly) source = source.replaceAll('target: studioSettings.samples', 'target: 1');
           const replacements = [
             [
-              '          studio = createModelStudioRenderer(renderer, scene, group, [groundGroup]);',
+              '          studio = createModelStudioRenderer(renderer, scene, group, [groundGroup], studioSettings);',
               `          if(pendingRenderImport())throw Error('Render started before model import completed.');
               window.renderBackendStarts=(window.renderBackendStarts??0)+1;
-              studio = createModelStudioRenderer(renderer, scene, group, [groundGroup]);`,
+              studio = createModelStudioRenderer(renderer, scene, group, [groundGroup], studioSettings);`,
             ],
             [
               '    const yieldBuild = async () => {',
@@ -373,16 +437,8 @@ createRoot(document.getElementById('root')).render(<Harness/>);`,
             [
               '      redraw.current = render;',
               `      redraw.current = render;
-              if(!window.renderTextureAllocations){
-                window.renderTextureAllocations=new Map();window.renderTextureCounter=0;
-                const gl=renderer.getContext(),create=gl.createTexture.bind(gl),remove=gl.deleteTexture.bind(gl);
-                gl.createTexture=()=>{const texture=create();window.renderTextureAllocations.set(texture,{id:++window.renderTextureCounter,stack:new Error().stack});return texture;};
-                gl.deleteTexture=texture=>{window.renderTextureAllocations.delete(texture);remove(texture);};
-                const compileAsync=renderer.compileAsync.bind(renderer);
-                renderer.compileAsync=(...args)=>{const started=performance.now();return compileAsync(...args).then(value=>{window.renderPhaseTimings?.compilations.push({elapsedMs:performance.now()-started,shaderLength:args[0].material?.fragmentShader?.length});return value;});};
-              }
               window.inspectRender=()=>({renderer,scene,camera,group,components,cadGroup,groundGroup,previewGroup,sketchGroup,edgeGroup,faceGroup,operandGhostGroup,board,modelCad});
-              window.exportRenderImage=()=>exportPNG.current();`,
+              window.exportRenderImage=()=>saveImage();`,
             ],
           ];
           for (const [marker, replacement] of replacements) {
@@ -403,13 +459,17 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage({
-    viewport: { width: 1200, height: 820 },
+    // Keep the measured canvas at 906 × 747 CSS pixels with the current sidebar.
+    viewport: { width: 1216, height: 819 },
     deviceScaleFactor: highDpi ? 2 : 1,
   });
   const errors = [];
   const consoleErrors = [];
   const deprecationWarnings = [];
-  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('pageerror', (error) => {
+    console.error(error);
+    errors.push(error.message);
+  });
   page.on('console', (message) => {
     if (message.type() === 'warning' && /THREE\.(?:Clock|Source):/.test(message.text()))
       deprecationWarnings.push(message.text());
@@ -418,27 +478,57 @@ try {
       console.error('Browser error:', message.text());
     }
   });
-  await page.addInitScript((value) => {
-    // Fix fixture-only light ordering, blue noise and stratification. Pixel
-    // regressions compare one repeatable scene, not a lucky Monte Carlo run.
-    let seed = 0x4f50454e;
-    Math.random = () => {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      return seed / 4294967296;
-    };
-    window.initialFixture = value;
-    window.holdRenderBuild = true;
-    window.holdRenderShader = true;
-    window.renderCommits = 0;
-    window.renderExports = [];
-    window.openpe = {
-      connection: async () => ({ base: 'http://localhost', token: 'test' }),
-      exportImage: async (image) => {
-        window.renderExports.push(image);
-        return { name: 'render.png' };
-      },
-    };
-  }, fixture);
+  await page.addInitScript(observeGraphicsContexts);
+  await page.addInitScript(observeModelViewport, { capture: true });
+  await page.addInitScript(
+    ({ value }) => {
+      // Fix fixture-only light ordering, blue noise and stratification. Pixel
+      // regressions compare one repeatable scene, not a lucky Monte Carlo run.
+      let seed = 0x4f50454e;
+      Math.random = () => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      window.recordAccumulation = (samples, pixels, width, left, top) => {
+        let sum = 0,
+          squares = 0,
+          alpha = 0,
+          min = Infinity,
+          max = -Infinity;
+        for (let y = top; y < top + 32; y++)
+          for (let x = left; x < left + 32; x++) {
+            const i = (y * width + x) * 4;
+            const light = 0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2];
+            sum += light;
+            squares += light * light;
+            alpha += pixels[i + 3];
+            min = Math.min(min, light);
+            max = Math.max(max, light);
+          }
+        (window.renderAccumulationStats ??= []).push({
+          samples,
+          mean: sum / 1024,
+          variance: squares / 1024 - (sum / 1024) ** 2,
+          alpha: alpha / 1024,
+          min,
+          max,
+        });
+      };
+      window.initialFixture = value;
+      window.holdRenderBuild = true;
+      window.holdRenderShader = true;
+      window.renderCommits = 0;
+      window.renderExports = [];
+      window.openpe = {
+        connection: async () => ({ base: 'http://localhost', token: 'test' }),
+        exportImage: async (image) => {
+          window.renderExports.push(image);
+          return { name: 'render.png' };
+        },
+      };
+    },
+    { value: fixture },
+  );
   let releaseComponentImport;
   const componentImport = new Promise((resolve) => {
     releaseComponentImport = resolve;
@@ -447,6 +537,10 @@ try {
   let failCadImport = false;
   await page.route('http://localhost/**', async (route) => {
     const url = new URL(route.request().url());
+    if (workers.has(url.pathname)) {
+      startedWorkers.push(url.pathname);
+      return route.fulfill({ contentType: 'text/javascript', body: workers.get(url.pathname) });
+    }
     if (url.pathname === '/api/libraries/footprints') {
       const model =
         url.searchParams.get('id') === 'Fixture:Colors' ? 'Colors.step' : 'Fixture.step';
@@ -487,13 +581,42 @@ try {
 
   const button = page.getByRole('button', { name: 'Render', exact: true });
   const canvasHost = page.locator('.pcb-model-canvas');
+  const settings = page.getByRole('group', { name: 'Render settings', exact: true });
+  const slider = (name) => settings.getByRole('slider', { name, exact: true });
+  const dragRender = async (name, index, value, cancel = false) => {
+    const field = slider(name);
+    await field.scrollIntoViewIfNeeded();
+    const box = await field.boundingBox();
+    const steps = Number(await field.getAttribute('max'));
+    const original = await field.getAttribute('aria-valuetext');
+    const saved = () => page.evaluate(() => localStorage.getItem('openpe.model-render-settings'));
+    const before = await saved();
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + Math.max(1, (index / steps) * box.width), y, { steps: 4 });
+    assert.equal(await field.getAttribute('aria-valuetext'), value);
+    assert.equal(await saved(), before, 'Dragging a ruler keeps the active render intact.');
+    if (cancel) await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.equal(await field.getAttribute('aria-valuetext'), cancel ? original : value);
+    if (cancel) assert.equal(await saved(), before);
+  };
   await button.waitFor();
+  assert.equal(await settings.isVisible(), false);
   await page.waitForFunction(() => typeof window.releaseRenderBuild === 'function');
   assert.equal(await button.isDisabled(), true, 'Render stays disabled until the scene is ready.');
   await page.evaluate(() => window.releaseRenderBuild());
   await page.waitForFunction(() =>
     document.querySelector('.pcb-model-status')?.textContent.includes('Loading components'),
   );
+  const statusBar = await page.locator('.status-bar:visible').boundingBox();
+  const rowHeights = await page
+    .locator('.editor-toolbar:visible, .editor-display-drawer-header:visible')
+    .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+  assert.equal(rowHeights.length, 4);
+  for (const height of rowHeights) assert.ok(Math.abs(height - statusBar.height) < 1);
+  const beforeRender = await canvasHost.boundingBox();
   await button.click();
   await page.waitForFunction(() =>
     document
@@ -502,6 +625,67 @@ try {
   );
   assert.equal(await button.getAttribute('aria-pressed'), 'true', 'Import queues Render.');
   assert.equal(await button.getAttribute('aria-busy'), 'true', 'Import reports pending work.');
+  assert.equal(await button.getAttribute('aria-expanded'), 'true');
+  await settings.waitFor();
+  assert.deepEqual(await canvasHost.boundingBox(), beforeRender, 'Render keeps the canvas bounds.');
+  assert.equal(await settings.getByRole('slider').count(), 3);
+  assert.equal(await settings.getByRole('combobox').count(), 0);
+  const scale = slider('Resolution scale');
+  await scale.dispatchEvent('keydown', { key: 'ArrowRight', keyCode: 229 });
+  assert.equal(await scale.getAttribute('aria-valuetext'), '2×');
+  await scale.press('ArrowLeft');
+  assert.equal(await scale.getAttribute('aria-valuetext'), '1.75×');
+  for (const name of ['Samples per pixel', 'Resolution scale', 'Light rotation']) {
+    const ruler = slider(name);
+    await ruler.hover();
+    assert.equal(await ruler.evaluate(input => getComputedStyle(input).cursor), 'pointer', name);
+  }
+  await dragRender('Resolution scale', 2, '1.25×');
+  await dragRender('Light rotation', 6, '90°', true);
+  await dragRender('Light rotation', 6, '90°');
+  await page.mouse.move(2, 2);
+  await page.locator('.model-display-panel .editor-visualization-drawer').screenshot({
+    path: `${outputDirectory}/render-controls.png`,
+    animations: 'disabled',
+  });
+  await dragRender('Resolution scale', 5, '2×');
+  await slider('Light rotation').press('Home');
+  assert.equal(await slider('Light rotation').getAttribute('aria-valuetext'), '0°');
+  const initialScale = await scale.boundingBox();
+  const explosion = page.getByRole('button', { name: 'Explosion', exact: true });
+  await explosion.click();
+  const panel = page.getByRole('tabpanel', { name: 'Views', exact: true });
+  assert.ok(
+    await panel.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop < 1),
+    'Expanding both groups reveals the distance control in the same drawer.',
+  );
+  assert.ok(await settings.isVisible());
+  const rulers = await panel.getByRole('slider').evaluateAll((fields) =>
+    fields.map((field) => {
+      const { x, width, height } = field.getBoundingClientRect();
+      return { x, width, height };
+    }),
+  );
+  assert.equal(rulers.length, 4);
+  assert.equal(rulers[0].width, initialScale.width);
+  assert.equal(rulers[0].x, initialScale.x);
+  for (const ruler of rulers) assert.deepEqual(ruler, rulers[0]);
+  await page.locator('.model-display-panel .editor-visualization-drawer').screenshot({
+    path: `${outputDirectory}/render-explosion-controls.png`,
+    animations: 'disabled',
+  });
+  const distance = page.getByLabel('Distance (mm)', { exact: true });
+  await distance.fill('3.2');
+  await distance.press('Enter');
+  await explosion.focus();
+  await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+  await page.locator('.model-display-panel .editor-visualization-drawer').screenshot({
+    path: `${outputDirectory}/render-explosion-dark.png`,
+    animations: 'disabled',
+  });
+  await page.evaluate(() => delete document.documentElement.dataset.theme);
+  await explosion.click();
+  assert.deepEqual(await canvasHost.boundingBox(), beforeRender);
   assert.match(
     await page.locator('[data-model-render-status]').textContent(),
     /components · 0\/2 · J1/,
@@ -519,18 +703,22 @@ try {
         (error) => ({ error: error.message }),
       );
     });
-  const assertImportExportCancelled = async (message) => {
+  const assertImportExportCancelled = async (message, reason = /changed or was stopped/) => {
     const result = await page.evaluate(() => window.importRenderExport);
-    assert.match(result.error ?? '', /changed or was stopped/, message);
+    assert.match(result.error ?? '', reason, message);
     assert.equal(await page.evaluate(() => window.renderExports.length), 0);
   };
   await beginImportExport();
   await button.click();
   await assertImportExportCancelled('Stopping queued Render cancels its pending export.');
+  assert.equal(await settings.isVisible(), false);
   await button.click();
   await beginImportExport();
   await page.evaluate(() => window.setRenderActive(false));
-  await assertImportExportCancelled('Hiding Model cancels an export waiting for imports.');
+  await assertImportExportCancelled(
+    'Hiding Model cancels an export waiting for imports.',
+    /Open the originating project's Assembly view|changed or was stopped/,
+  );
   assert.equal(
     await page.evaluate(() => typeof window.inspectPathTracer),
     'undefined',
@@ -628,6 +816,11 @@ try {
     'IME retains standard rendering.',
   );
   const standardPNG = await exportImage();
+  assert.deepEqual(
+    startedWorkers,
+    ['/model-board-geometry.worker.ts'],
+    'Ordinary viewing prepares the PCB without starting any path-tracing work.',
+  );
   await writeFile(`${outputDirectory}/standard.png`, standardPNG);
   const renderStarted = Date.now();
   await button.evaluate((element) =>
@@ -655,7 +848,7 @@ try {
   assert.deepEqual(
     await sharp(retainedPreparingImage).raw().toBuffer(),
     await sharp(preparingImage).raw().toBuffer(),
-    'The non-preserved WebGL drawing buffer retains its composited image while waiting.',
+    'The composited preview remains visible between WebGPU submissions.',
   );
   assert.ok(
     (await sharp(retainedPreparingImage).stats()).channels.some((channel) => channel.stdev > 10),
@@ -716,11 +909,9 @@ try {
       0,
       'Path tracing prepares successfully.',
     );
-    assert.equal(
-      await page.locator('footer [data-model-render-status]').count(),
-      0,
-      'Completed rendering clears the bottom status text while retaining the image.',
-    );
+    // The sample counter is updated on the rendering frame. React removes
+    // the progress text on its following commit.
+    await page.locator('footer [data-model-render-status]').waitFor({state:'detached',timeout:5000});
     studioPNG = await exportImage();
   } finally {
     clearInterval(renderDiagnostic);
@@ -734,31 +925,53 @@ try {
     () => window.renderSamplingStarted - window.renderEnabledAt,
   );
   const preparationPhases = await page.evaluate(() => window.renderPhaseTimings);
-  const accumulationStats = await page.evaluate(() => window.renderAccumulationStats);
+  const accumulationStats = await page.evaluate(async () => {
+    await window.readIntegral;
+    return window.renderAccumulationStats;
+  });
   const samplingWork = await page.evaluate(() => ({
     tiles: window.renderTraceTiles,
+    pixels: window.tracePixels,
     frames: window.renderSamplingFrames,
     denoisePasses: window.renderDenoisePasses,
     rasterFrames: window.renderRasterFrames,
     presentations: window.renderPresentations,
   }));
-  assert.equal(
-    samplingWork.tiles,
-    expectedRenderSamples * 9,
-    'Complete every tile of every sample.',
-  );
+  assert.equal(await canvasHost.getAttribute('data-render-backend'), 'webgpu');
+  const deviceStats = await canvasHost
+    .locator('canvas')
+    .evaluate((canvas) => window.modelGPUProbe.inspect(canvas));
+  for (const key of ['actual', 'viewportBackend', 'presentationBackend', 'renderPreviewBackend'])
+    assert.equal(deviceStats[key], 'webgpu', key);
+  assert.equal(deviceStats.sameDevice, true);
+  assert.equal(deviceStats.devices, 1);
+  for (const phase of ['edit', 'shadow', 'live', 'sample', 'presentation'])
+    assert.ok(deviceStats.submits['Assembly ' + phase] > 0, phase);
+  assert.ok(samplingWork.denoisePasses >= 4, 'Run native reconstruction on the device.');
   const quality = await page.evaluate(() => window.inspectPathTracer().quality);
-  assert.deepEqual(
-    quality,
-    {
-      samples: expectedRenderSamples,
-      bounces: 3,
-      transmissiveBounces: 3,
-      workingSize: [1359, 1120],
-      mis: 1,
-    },
-    'Render supersamples the viewport and retains full sampling and optical paths.',
+  const workingSize = [906, 747].map((n) => Math.floor(n * defaultRenderSettings.scale));
+  const target = { samples: expectedRenderSamples, workingSize };
+  assert.deepEqual(quality, target);
+  assert.equal(deviceStats.resolvePixels, workingSize[0] * workingSize[1]);
+  assert.ok(
+    await page.evaluate(
+      ({ samples, workingSize }) =>
+        window.traceRowsSeen?.length === workingSize[1] &&
+        window.traceRowsSeen.every((count) => count === samples),
+      target,
+    ),
+    'Every interleaved tile row receives exactly the target sample count.',
   );
+  assert.equal(
+    samplingWork.pixels,
+    expectedRenderSamples * workingSize[0] * workingSize[1],
+    'Complete every row of every sample.',
+  );
+  const shader = await page.evaluate(() => window.traceShader);
+  assert.match(shader, /bounces>=3u/);
+  assert.match(shader, /passes<3u/);
+  assert.match(shader, /power\(lightPdf,brdf.w\)/);
+  assert.match(shader, /power\(bsdfPdf,panelPdf/);
   const maskMaterials = await page.evaluate(() => window.inspectPathTracer().maskMaterials);
   assert.ok(
     maskMaterials.some(
@@ -771,6 +984,11 @@ try {
     'PNG waits for the actual path tracer to converge.',
   );
   await writeFile(`${outputDirectory}/studio.png`, studioPNG);
+  assert.deepEqual(
+    startedWorkers.slice().sort(),
+    [...workers.keys()].sort(),
+    'The surface, paint and geometry jobs run once.',
+  );
   const standard = await sharp(standardPNG)
     .ensureAlpha()
     .raw()
@@ -780,9 +998,18 @@ try {
   const silkProbes = await page.evaluate(({ width, height }) => {
     const { board, camera } = window.inspectRender();
     // Centre of the O counter, followed by the four native stroke centre lines.
-    const probes = [[32, 26.05], [31.667, 26.05], [32.333, 26.05], [32, 25.548], [32, 26.548]];
+    const probes = [
+      [32, 26.05],
+      [31.667, 26.05],
+      [32.333, 26.05],
+      [32, 25.548],
+      [32, 26.548],
+    ];
     return probes.map(([x, y]) => {
-      const ndc = camera.position.clone().set(x, -y, board.thickness / 2 + 0.03).project(camera);
+      const ndc = camera.position
+        .clone()
+        .set(x, -y, board.thickness / 2 + 0.03)
+        .project(camera);
       return [
         Math.max(0, Math.min(width - 1, Math.floor(((ndc.x + 1) * width) / 2))),
         Math.max(0, Math.min(height - 1, Math.floor(((1 - ndc.y) * height) / 2))),
@@ -884,7 +1111,7 @@ try {
   const surfaceNoise = measureModelRenderSurfaces(studio);
   await canvasHost.screenshot({ path: `${outputDirectory}/studio-viewport.png` });
 
-  await page.getByRole('tab', { name: 'Display', exact: true }).click();
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
   await page.getByRole('tab', { name: 'Views', exact: true }).click();
   assert.equal(
     await button.getAttribute('aria-pressed'),
@@ -949,11 +1176,12 @@ try {
   for (const key of ['board', 'modelCad', 'geometry', 'materials', 'helpers', 'commits'])
     assert.deepEqual(restored[key], before[key], `Toggle-off restores ${key}.`);
   await writeFile(`${outputDirectory}/restored.png`, await exportImage());
-  const gpuMemory = () => page.evaluate(() => ({ ...window.inspectRender().renderer.info.memory }));
+  const gpuMemory = () =>
+    page.evaluate(() => ({
+      textures: window.modelGPUProbe.textures.size,
+      buffers: window.modelGPUProbe.buffers.size,
+    }));
   const releasedMemory = await gpuMemory();
-  const retainedAllocations = await page.evaluate(() =>
-    [...window.renderTextureAllocations.values()].map((item) => item.id),
-  );
   let pendingExportCancelled = false;
   for (let cycle = 0; cycle < 2; cycle++) {
     await button.click();
@@ -988,22 +1216,11 @@ try {
       pendingExportCancelled = true;
     }
     const currentMemory = await gpuMemory();
-    if (currentMemory.textures !== releasedMemory.textures) {
+    if (currentMemory.textures !== releasedMemory.textures)
       console.log(
-        'Retained texture allocations:',
-        JSON.stringify(
-          await page.evaluate(
-            (ids) =>
-              [...window.renderTextureAllocations.values()].filter(
-                (item) => !ids.includes(item.id),
-              ),
-            retainedAllocations,
-          ),
-          null,
-          2,
-        ),
+        'Retained textures',
+        await page.evaluate(() => [...window.modelGPUProbe.textures.values()]),
       );
-    }
     assert.deepEqual(
       currentMemory,
       releasedMemory,
@@ -1072,7 +1289,12 @@ try {
     releaseCadImport = resolve;
   });
   failCadImport = false;
-  await page.getByRole('button', { name: 'Retry CAD geometry', exact: true }).click();
+  assert.equal(await page.getByRole('button', { name: 'Retry CAD geometry', exact: true }).count(), 0);
+  await page.evaluate(() => window.setRenderActive(false));
+  await page.evaluate(async () => {
+    for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame);
+  });
+  await page.evaluate(() => window.setRenderActive(true));
   await page.waitForFunction(() =>
     document
       .querySelector('[data-model-render-status]')
@@ -1154,9 +1376,63 @@ try {
     backendStarts + 2,
     'Each completed CAD scene starts exactly one Render backend.',
   );
+  if (!lifecycleOnly) {
+    const cameraPose = () =>
+      page.evaluate(() => {
+        const { position, quaternion, up, zoom } = window.inspectRender().camera;
+        return [...position.toArray(), ...quaternion.toArray(), ...up.toArray(), zoom];
+      });
+    const pose = await cameraPose();
+    for (const [index, samples] of [8, 128].entries()) {
+      const expected = {
+        ...defaultRenderSettings,
+        samples,
+        scale: 0.75,
+        background: '#334455',
+        floor: '#887766',
+        key: 150,
+        rotation: 90,
+      };
+      if (!index) await page.evaluate((settings) => window.saveRenderSettings(settings), expected);
+      else {
+        await dragRender('Samples per pixel', 4, String(samples));
+        assert.deepEqual(
+          await page.evaluate(() =>
+            JSON.parse(localStorage.getItem('openpe.model-render-settings')),
+          ),
+          expected,
+          'Quick settings preserve studio colors and lighting.',
+        );
+      }
+      await page.waitForFunction(
+        (target) => {
+          const view = document.querySelector('.pcb-model-canvas')?.dataset;
+          return view?.renderTarget === target && view.renderSamples === target;
+        },
+        String(samples),
+        { timeout: 90000 },
+      );
+      assert.equal(
+        await page.evaluate(() => window.renderBackendStarts),
+        backendStarts + 3 + index,
+      );
+      assert.deepEqual(await cameraPose(), pose, 'Render settings preserve the live camera.');
+      const refreshed = await page.evaluate(() => window.inspectPathTracer().quality);
+      assert.equal(refreshed.samples, samples);
+      const programs = await page.evaluate(() => ({
+        linked: window.renderPhaseTimings.compilations.length,
+        devices: window.modelGPUProbe.stats.devices,
+      }));
+      assert.equal(programs.linked, 1, 'Changing the scene or quality reuses linked programs.');
+      assert.equal(programs.devices, 1);
+      assert.ok(refreshed.workingSize[0] < quality.workingSize[0]);
+      assert.ok(refreshed.workingSize[1] < quality.workingSize[1]);
+    }
+  }
   await button.click();
   await page.evaluate(() => window.setRenderMounted(false));
   await canvasHost.waitFor({ state: 'detached' });
+  const graphics = await verifyGraphicsContexts(page);
   assert.deepEqual(errors, []);
   assert.deepEqual(
     consoleErrors,
@@ -1177,7 +1453,10 @@ try {
         samplingElapsedMs,
         preparationElapsedMs,
         preparationPhases,
+        startedWorkers,
         accumulationStats,
+        deviceStats,
+        graphics,
         samplingWork,
         quality,
         floorNoise,

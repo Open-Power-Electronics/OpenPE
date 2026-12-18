@@ -1,6 +1,7 @@
 /** Bounded, browser-safe PCB reader for native KiCad projects. */
 import { nativeIdentity, normalizeNativePCBIdentifiers } from './kicad-project-identity';
-import type { Circuit, Point } from './circuit';
+import type { Point } from './circuit';
+import type { SchematicSymbols } from './schematic-hierarchy';
 import type { PCB, BoardLine, BoardText, BoardZone, Footprint, Pad, BoardLayer } from './pcb';
 import {
   maxPCBZonePriority,
@@ -398,7 +399,7 @@ export function pcbTableDrawings(records?: readonly SExpr[]) {
 
 export function parseKiCadPCB(
   source: string,
-  schematic: Circuit,
+  schematic: SchematicSymbols,
   stableIdSeed: string,
   referenceMapping?: Record<string, string>,
 ) {
@@ -413,7 +414,7 @@ export function parseNativePCBSource(source: string, owned = false): SExpr {
 /** Project a parsed board without changing its native records. */
 function parseKiCadPCBTree(
   tree: SExpr,
-  schematic: Circuit,
+  schematic: SchematicSymbols,
   stableIdSeed: string,
   referenceMapping: Record<string, string> = {},
 ): {
@@ -1142,6 +1143,18 @@ function parseKiCadPCBTree(
   const reverseReferences = new Map(
     Object.entries(referenceMapping).map(([original, converted]) => [converted, original]),
   );
+  const rootPrefix = `/${schematic.id.toLowerCase()}`;
+  // KiCad board paths are relative to the project root. OpenPE also writes the
+  // explicit root UUID. Both paths must identify the same complete instance.
+  const relativePath = (path: string) => {
+    const normalized = path.toLowerCase();
+    return normalized.startsWith(rootPrefix + '/')
+      ? normalized.slice(rootPrefix.length)
+      : normalized;
+  };
+  const byPath =
+    schematic.symbolPath &&
+    new Map(schematic.parts.map((part) => [relativePath(schematic.symbolPath!(part.id)!), part]));
   const footprints = children(root, 'footprint').map((n, fi): Footprint => {
     if (typeof n[1] !== 'string') fail('Expected a native footprint library identity.');
     allow(
@@ -1257,13 +1270,15 @@ function parseKiCadPCBTree(
     const reference = val(referenceField, 2),
       value = val(valueField, 2);
     const originalReference = reverseReferences.get(reference) ?? reference;
-    const nativeSymbol = val(child(n, 'path')).split('/').filter(Boolean).at(-1);
-    const part =
-      schematic.parts.find((p) => p.id === nativeSymbol) ??
-      schematic.parts.find((p) => p.ref === originalReference);
+    const path = val(child(n, 'path')).toLowerCase();
+    const nativeSymbol = path.split('/').filter(Boolean).at(-1);
+    const part = byPath
+      ? byPath.get(relativePath(path))
+      : (schematic.parts.find((p) => p.id === nativeSymbol) ??
+        schematic.parts.find((p) => p.ref === originalReference));
     const symbolPins = new Set(
       part
-        ? children(schematic.libraries[part.libId], 'symbol')
+        ? children(schematic.symbolLibrary?.(part.id) ?? schematic.libraries[part.libId], 'symbol')
             .flatMap((s) => children(s, 'pin'))
             .map((p) => val(child(p, 'number')))
         : [],

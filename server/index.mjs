@@ -5,12 +5,16 @@ import {
 } from '../plugins/runtime/host.mjs';
 import express from 'express';
 import { createComponentModelStore, registerComponentModels } from './component-models.mjs';
+import { componentStepRequestBytes } from './component-step-format.mjs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { atomicWrite } from './atomic-write.mjs';
 import { createWorkspaceRecoveryStore } from './workspace-storage.mjs';
+import { MAX_PROJECT_REQUEST_BYTES } from './project-format.mjs';
 import { validateAnnotations, validateLayoutAnnotationContext } from './annotation-format.mjs';
+import { validateAgentFiles } from './agent-file-format.mjs';
+import { registerAgentPdf } from './agent-pdf.mjs';
 import { agentPromptContext, validateAgentWorkspaceContext } from './agent-context-format.mjs';
 import { detectAgents, runAgent, runRawAgent } from './agents.mjs';
 import {
@@ -35,21 +39,33 @@ import { createLibraryService } from './libraries.mjs';
 import { libraryAssetFailure } from './library-asset-error.mjs';
 import { registerLibraryDatasheetPreview } from './library-datasheets.mjs';
 import { isLibraryPriceRequest } from './library-prices.mjs';
-import { isOnlineLibrary, librarySources } from './library-format.mjs';
+import {
+  isOnlineLibrary,
+  libraryRequirements,
+  librarySources,
+  supportsLibraryRequirement,
+} from './library-format.mjs';
 import { registerAppearance } from './appearance.mjs';
 import { registerAgentSettings } from './agent-settings.mjs';
+import { createAgentCliSettings } from './agent-cli-settings.mjs';
 import {
   registerSpice,
   runSimulation,
+  runSpiceMeasurement,
+  spiceAnalysisRoutes,
   detectSpice,
   findSimulationResult,
 } from '../plugins/spice-simulation/host/spice.mjs';
 import { registerThermal } from '../plugins/layout-thermal/host/thermal.mjs';
 import {
+  powerIntegritySpiceInputsRoute,
+  registerPowerIntegritySpice,
+} from '../plugins/power-integrity/host/spice-import.mjs';
+import {
   detectThermal,
   runThermalSimulation,
 } from '../plugins/layout-thermal/host/thermal-runtime.mjs';
-import { createModelCadPreviewService } from './model-cad-kernel.mjs';
+import { createModelCadPreviewService, runModelCadStep } from './model-cad-kernel.mjs';
 import { createDatasheetService, registerDatasheets } from './datasheets.mjs';
 import { createRawKiCadSession, rawKiCadExtensions } from './raw-kicad-chat.mjs';
 export async function startServer({
@@ -67,6 +83,7 @@ export async function startServer({
   libraryModelFetcher = fetch,
   priceFetcher = fetch,
   simulationRunner = runSimulation,
+  simulationMeasurementRunner = /** @type {typeof runSpiceMeasurement | undefined} */ (undefined),
   simulationDetector = detectSpice,
   simulationResultLoader = findSimulationResult,
   simulationRoot = undefined,
@@ -74,6 +91,7 @@ export async function startServer({
   thermalRunner = runThermalSimulation,
   thermalDetector = detectThermal,
   modelCadPreviewFactory = createModelCadPreviewService,
+  componentStepRunner = runModelCadStep,
   datasheetFetcher = fetch,
   datasheetRoots = undefined,
   datasheetServiceFactory = createDatasheetService,
@@ -145,10 +163,13 @@ export async function startServer({
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
+    if (!devOrigin && req.path === '/pcb-geometry-worker.js') res.vary('Sec-Fetch-Dest');
     if (!devOrigin)
       res.setHeader(
         'Content-Security-Policy',
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
+        req.path === '/pcb-geometry-worker.js' && req.get('Sec-Fetch-Dest') === 'worker'
+          ? "default-src 'none'; script-src 'wasm-unsafe-eval'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+          : "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
       );
     next();
   });
@@ -217,32 +238,53 @@ export async function startServer({
     next();
   });
   registerLibraryDatasheetPreview(app, '/api/library-datasheet', libraries);
+  const closeAgentPdf = registerAgentPdf(app);
   // Recovery envelopes JSON-escape an already bounded project source string.
   app.use('/api/state', express.json({ limit: '96mb' }));
-  // Simulation also wraps a bounded project string in a JSON request envelope.
-  app.use(['/api/simulation/transient', '/api/simulation/result'], express.json({ limit: '24mb' }));
-  app.use(['/api/simulation/ti-model', '/api/simulation/ti-model-search'], express.json({ limit: '2kb' }));
+  app.use('/api/component-model/library', express.json({ limit: '2kb' }));
+  app.use('/api/component-model/draw', express.json({ limit: componentStepRequestBytes }));
+  const projectRequest = express.json({ limit: MAX_PROJECT_REQUEST_BYTES });
   app.use(
-    ['/api/thermal/run', '/api/thermal/result', '/api/thermal/spice-sources'],
-    express.json({ limit: '24mb' }),
+    [
+      '/api/simulation/transient',
+      '/api/simulation/result',
+      ...spiceAnalysisRoutes,
+      '/api/thermal/run',
+      '/api/thermal/result',
+      '/api/thermal/spice-sources',
+      powerIntegritySpiceInputsRoute,
+      '/api/component-model',
+    ],
+    projectRequest,
   );
+  app.use(['/api/simulation/ti-model', '/api/simulation/ti-model-search'], express.json({ limit: '2kb' }));
   app.use('/api/chat/tool-result', express.json({ limit: '40mb' }));
   app.use(['/api/chat/steer', '/api/agent-settings'], express.json({ limit: '128kb' }));
   app.use('/api/raw-kicad/chat', express.json({ limit: '256kb' }));
   app.use('/api/chat', express.json({ limit: '32mb' }));
   app.use('/api/model-cad/preview', express.json({ limit: '512kb' }));
-  app.use('/api/component-model', express.json({ limit: '24mb' }));
   app.use('/api/runtime-plugins/run', express.json({ limit: '12mb' }));
   app.use(express.json({ limit: '8mb' }));
   app.use('/api', (_req, res, next) => {
     if (!res.destroyed) next();
   });
-  registerComponentModels(app, componentModels, libraries, componentModelFiles);
+  const closeComponentModels = registerComponentModels(
+    app,
+    componentModels,
+    libraries,
+    componentModelFiles,
+    componentStepRunner,
+    thermalRoot,
+  );
   registerAppearance(app, dataDir, atomicWrite);
   registerAgentSettings(app, dataDir, atomicWrite);
   const datasheets = datasheetServiceFactory({ request: datasheetFetcher, roots: datasheetRoots });
   registerDatasheets(app, datasheets);
-  const plugins = registerPlugins(app, cwd, { service: pluginServiceFactory(cwd, { dataDir }) });
+  const cli = await createAgentCliSettings(dataDir);
+  const plugins = registerPlugins(app, cwd, {
+    service: pluginServiceFactory(cwd, { dataDir, resolve: cli.resolve }),
+    changing: cli.changing,
+  });
   const runtimePlugins = createRuntimePlugins(dataDir);
   registerRuntimePlugins(app, runtimePlugins);
   const workbenchPlugins = createWorkbenchPlugins(dataDir, { runtime: runtimePlugins });
@@ -276,7 +318,17 @@ export async function startServer({
     (deck, signal, store, resultFiles) =>
       simulationResultLoader(deck, signal, store, simulationRoot, resultFiles),
     simulationProjectRoot,
+    undefined,
+    simulationMeasurementRunner
+      ? (deck, input, signal, store) =>
+          simulationMeasurementRunner(deck, input, signal, store, simulationRoot)
+      : undefined,
+    simulationRoot,
   );
+  const closePowerIntegritySpice = registerPowerIntegritySpice(app, {
+    plugins: workbenchPlugins,
+    prepareWaveform: simulations.prepareCompletedWaveform,
+  });
   app.get('/api/libraries/:kind', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!['symbols', 'footprints'].includes(req.params.kind))
@@ -289,8 +341,13 @@ export async function startServer({
       categories,
       category = '',
       includeAssetStatus,
+      terminalCount,
+      matchFootprintPads,
     } = req.query;
     const stream = req.get('accept') === 'application/x-ndjson';
+    const required = libraryRequirements.filter((key) => req.query[key] !== undefined);
+    const filtered =
+      terminalCount !== undefined || matchFootprintPads !== undefined || required.length > 0;
     if (
       typeof q !== 'string' ||
       q.length > 200 ||
@@ -302,7 +359,16 @@ export async function startServer({
           req.params.kind !== 'symbols' ||
           id !== undefined ||
           categories !== undefined)) ||
-      (stream && includeAssetStatus !== '1') ||
+      (terminalCount !== undefined &&
+        (typeof terminalCount !== 'string' ||
+          !/^\d{1,16}$/.test(terminalCount) ||
+          !Number.isSafeInteger(Number(terminalCount)))) ||
+      (matchFootprintPads !== undefined &&
+        (matchFootprintPads !== '1' || req.params.kind !== 'symbols')) ||
+      required.some((key) =>
+        req.query[key] !== '1' || !supportsLibraryRequirement(key, req.params.kind, library)) ||
+      (filtered && (id !== undefined || categories !== undefined)) ||
+      (stream && includeAssetStatus !== '1' && !filtered) ||
       (category !== '' && (!/^[1-9]\d{0,9}$/.test(category) || !isOnlineLibrary(library))) ||
       (id !== undefined && !!category) ||
       (categories !== undefined &&
@@ -334,8 +400,18 @@ export async function startServer({
         category,
         offset: Number(offset),
         includeAssetStatus: includeAssetStatus === '1',
+        ...(terminalCount !== undefined && { terminalCount: Number(terminalCount) }),
+        matchFootprintPads: matchFootprintPads === '1',
+        ...Object.fromEntries(required.map((key) => [key, true])),
         signal: control.signal,
         ...(stream && {
+          onCatalog({ ids, nextOffset }) {
+            if (!res.destroyed)
+              res.write(JSON.stringify({ type: 'catalog', ids, nextOffset }) + '\n');
+          },
+          onEntry(entry) {
+            if (!res.destroyed) res.write(JSON.stringify({ type: 'entry', entry }) + '\n');
+          },
           onProgress(progress) {
             if (!res.destroyed) res.write(JSON.stringify({ type: 'progress', ...progress }) + '\n');
           },
@@ -371,13 +447,17 @@ export async function startServer({
     const control = new AbortController();
     res.on('close', () => control.abort());
     try {
-      const result = await libraries.model(id, Number(index), control.signal);
-      if (!res.destroyed) res.json(result);
+      const result = await libraries.modelResponse(id, Number(index), control.signal);
+      if (!res.destroyed) res.type('application/json; charset=utf-8').send(result);
     } catch (e) {
       if (!res.destroyed) res.status(422).json(libraryAssetFailure(e));
     }
   });
-  app.get('/api/agents', async (_req, res) => res.json(await detectAgents()));
+  app.get('/api/agents', async (req, res) => {
+    if (Object.keys(req.query).length)
+      return res.status(400).json({ error: 'Agent detection takes no options.' });
+    res.json(await detectAgents(cli));
+  });
   app.post('/api/model-cad/preview', async (req, res) => {
     if (
       !req.body ||
@@ -401,7 +481,8 @@ export async function startServer({
     if (!isAgentProvider(provider)) return res.status(400).json({ error: 'Unknown agent.' });
     if (
       Object.keys(req.query).some((key) => key !== 'provider' && key !== 'model') ||
-      (model !== undefined && (provider !== 'deepseek' || !validAgentModelId(provider, model)))
+      (model !== undefined &&
+        (!['deepseek', 'antigravity'].includes(provider) || !validAgentModelId(provider, model)))
     )
       return res.status(400).json({ error: 'Invalid model discovery request.' });
     const control = new AbortController();
@@ -409,6 +490,7 @@ export async function startServer({
     try {
       res.json(
         await modelLister(provider, cwd, control.signal, {
+          resolve: cli.resolve,
           ...(model !== undefined && { model }),
           ...(rawKiCad.active() && { raw: true }),
         }),
@@ -555,7 +637,7 @@ export async function startServer({
         },
         emit,
         control.signal,
-        { questions },
+        { questions, resolve: cli.resolve },
       );
       outcome = result?.outcome || 'failed';
     } catch (error) {
@@ -601,6 +683,7 @@ export async function startServer({
             'history',
             'sessionId',
             'annotations',
+            'files',
             'effort',
             'deepseekReasoningEffort',
             'model',
@@ -633,6 +716,7 @@ export async function startServer({
     let workspaceProject;
     try {
       validateAnnotations(b.annotations);
+      validateAgentFiles(b.files);
       validateLayoutAnnotationContext(b.context.layout);
       workspaceProject = validateAgentWorkspaceContext(
         b.context.workspace,
@@ -643,6 +727,8 @@ export async function startServer({
       return res.status(400).json({ error: error.message });
     }
     const sessionId = b.sessionId;
+    if (cli.changing(b.provider))
+      return res.status(409).json({ error: 'The Agent CLI selection is changing.' });
     if (active.has(sessionId))
       return res.status(409).json({ error: 'An agent is already running in this session.' });
     if (active.size >= 4)
@@ -675,7 +761,7 @@ export async function startServer({
     };
     const startedGeneration = nativeSessions.generation;
     const control = new AbortController();
-    active.set(sessionId, control);
+    active.set(sessionId, { control, provider: b.provider });
     const nativeTurn = nativeSession && Promise.withResolvers();
     if (nativeTurn) nativeTurns.add(nativeTurn.promise);
     if (previousSession) resumedTurns.add(control);
@@ -714,7 +800,7 @@ export async function startServer({
     }, 15000);
     res.on('close', () => {
       control.abort();
-      if (active.get(sessionId) === control) active.delete(sessionId);
+      if (active.get(sessionId)?.control === control) active.delete(sessionId);
     });
     let outcome = 'failed';
     emit({ type: 'status', stage: 'connected', text: 'Connected to local service…' });
@@ -728,6 +814,7 @@ export async function startServer({
         workspaceProject && agentPromptContext(b.context, !!bridge, workspaceProject);
       workspaceProject = undefined;
       const result = await agentRunner(b.provider, b, cwd, emit, control.signal, {
+        resolve: cli.resolve,
         promptContext,
         input: inputBridge,
         questions,
@@ -756,13 +843,19 @@ export async function startServer({
       inputBridge.close();
       inputBridges.delete(inputBridge.id);
       if (bridge) agentBridges.delete(bridge.id);
-      if (active.get(sessionId) === control) active.delete(sessionId);
+      if (active.get(sessionId)?.control === control) active.delete(sessionId);
       const session = nativeSession?.session;
       if (previousSession && previousSession !== session) nativeSessions.dispose(previousSession);
       let continuation;
       if (session) {
         if (outcome === 'completed' && !control.signal.aborted && !res.destroyed)
-          continuation = nativeSessions.remember(owner, scope, session, startedGeneration);
+          continuation = nativeSessions.remember(
+            owner,
+            scope,
+            session,
+            startedGeneration,
+            b.provider,
+          );
         else nativeSessions.dispose(session);
       }
       if (nativeTurn) {
@@ -789,6 +882,17 @@ export async function startServer({
   return {
     base,
     componentModels,
+    describeAgentCli: cli.describe,
+    async configureAgentCli(id, file, authorize) {
+      await cli.change(id, file, () => {
+        authorize();
+        if (closing || rawKiCad.active()) throw new Error('Agent settings are unavailable.');
+        if (plugins.busy(id) || [...active.values()].some((turn) => turn.provider === id))
+          throw new Error('Wait for this Agent to finish before changing its CLI.');
+      });
+      nativeSessions.discardProvider(id);
+      plugins.invalidate(id);
+    },
     installPluginPackage: (pkg) => runtimePlugins.install(pkg),
     previewPluginPackage: readPluginPackage,
     token,
@@ -801,7 +905,7 @@ export async function startServer({
       if (value === rawKiCad.active()) return;
       rawKiCad.setActive(value);
       resetAgentSessions();
-      for (const control of active.values()) control.abort();
+      for (const { control } of active.values()) control.abort();
       rawTurn?.abort();
       for (const response of apiResponses) response.destroy();
     },
@@ -812,13 +916,16 @@ export async function startServer({
       plugins.close();
       unsubscribePcbDesign();
       pcbDesign.close();
+      closePowerIntegritySpice();
       simulations.close();
       thermal.close();
       modelCadPreviews.close();
+      closeComponentModels();
+      closeAgentPdf();
       datasheets.close();
       libraries.close();
       resetAgentSessions();
-      for (const control of active.values()) control.abort();
+      for (const { control } of active.values()) control.abort();
       rawTurn?.abort();
       server.close();
       return closing;

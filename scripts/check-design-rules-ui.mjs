@@ -7,8 +7,9 @@ import { tsImport } from 'tsx/esm/api';
 import { setTimeout as delay } from 'node:timers/promises';
 import { defaultAgentPreferences } from '../server/workspace-format.mjs';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
+import { assertFooterActions } from './footer-test-helpers.mjs';
 
-import { setLayoutVisibility, toggleLayoutVisualization } from './visualization-test-helpers.mjs';
+import { openVisualization, setLayoutVisibility, toggleLayoutVisualization } from './visualization-test-helpers.mjs';
 
 // Real DesktopWorkspace, Core and deferred engines. All native/service state is
 // in memory; no Electron, user data, providers, model downloads or solver runs.
@@ -177,9 +178,17 @@ const bundle = await build({
           async ({ path: file }) => {
             const original = await readFile(file, 'utf8');
             const marker = '      measurementScale.current = () => visibleHeight()';
-            assert.ok(original.includes(marker), 'Test observes the real Model projection.');
+            assert.ok(original.includes(marker), 'Test observes the real Assembly projection.');
             return {
               contents: original.replace(marker, `
+      window.ruleTestModelTag = (id) => {
+        const object = components.children.find((item) => item.visible && item.userData.footprintId === id);
+        let color;
+        object?.traverse((node) => {
+          if (node.isMesh && node.material.color) color = node.material.color.getHexString();
+        });
+        return color;
+      };
       window.ruleTestModelPosition = (id) => {
         const object = components.children.find((item) => item.visible && item.userData.footprintId === id);
         if (!object || !host.current) return null;
@@ -196,7 +205,7 @@ ${marker}`),
         );
         plugin.onLoad({ filter: /[\\/]core[\\/]project-core\.ts$/ }, async ({ path: file }) => {
           const original = await readFile(file, 'utf8');
-          const marker = '    this.assertDraft(options.draft ?? null);';
+          const marker = '    assertSourceDraft(options.draft ?? null);';
           assert.ok(
             original.includes(marker),
             'Test instrumentation observes actual Core instances.',
@@ -249,13 +258,35 @@ const files = new Map(
     file,
   ]),
 );
-const engineChunk = (engine) =>
-  '/bundles/' +
-  path.basename(
-    Object.keys(outputs).find((file) => outputs[file].entryPoint === `lib/${engine}.ts`),
-  );
-const ercChunk = engineChunk('schematic-erc'),
-  drcChunk = engineChunk('pcb-drc');
+// esbuild leaves module-worker URLs relative to the importing chunk. Serve
+// the same worker entries at those URLs so cancellation holds the real DRC
+// startup request, including the first automatic check after Layout opens.
+const workers = await build({
+  entryPoints: [
+    'components/pcbRuleCheck.worker.ts',
+    'components/pcbTagPaths.worker.ts',
+    'components/pcbDisplay.worker.ts',
+    'components/pcbFill.worker.ts',
+    'components/pcbCommitFill.worker.ts',
+    'components/pcbZoneClip.worker.ts',
+  ],
+  bundle: true,
+  write: false,
+  platform: 'browser',
+  format: 'esm',
+  minify: true,
+  outdir: outputDirectory,
+});
+for (const file of workers.outputFiles)
+  files.set('/bundles/' + path.basename(file.path, '.js') + '.ts', file);
+const ercEntry = Object.keys(outputs).find(
+  (file) => outputs[file].entryPoint === 'lib/schematic-erc.ts',
+);
+assert.ok(ercEntry);
+const ercChunk = '/bundles/' + path.basename(ercEntry);
+const drcChunk = '/bundles/pcbRuleCheck.worker.ts';
+assert.ok(files.has(drcChunk));
+assert.ok(!startupInputs.includes('lib/pcb-rule-check.ts'), 'Layout checks stay lazy.');
 const browser = await chromium.launch({
   headless: true,
   channel:
@@ -373,12 +404,8 @@ try {
     type: 'module',
     url: 'http://localhost/bundles/' + path.basename(entry),
   });
-  const recoveryToast = page.getByRole('status').filter({
-    hasText: 'Recovered your previous project draft.',
-  });
-  await recoveryToast.waitFor();
-  assert.equal(await recoveryToast.getByRole('button').count(), 0);
-  await recoveryToast.waitFor({ state: 'hidden', timeout: 3000 });
+  await page.getByTestId('schematic-canvas').waitFor();
+  assert.equal(await page.getByText('Recovered your previous project draft.').count(), 0);
   const button = (name) => page.getByRole('button', { name, exact: true });
   const settled = async () => {
     // Successful writes hide the saving status. Observe persisted Core content
@@ -550,16 +577,18 @@ try {
       `Severity levels and numerical limits ${stacked ? 'stack' : 'appear side by side'}.`,
     );
   };
-  const openRuleSettings = async (category, action = 'Rules') => {
-    await button(action).click();
+  const openRuleSettings = async (category) => {
+    await button('Rules').click();
     await assertRuleCategory(category);
     await checks.waitFor();
     assert.equal(await ruleSettings.getByRole('tablist').count(), 1);
     assert.deepEqual(await ruleCategories.getByRole('tab').allTextContents(), [
       'Schematic',
       'Layout',
+      'Assembly',
     ]);
-    assert.equal(await checks.getByRole('combobox').count(), category === 'Schematic' ? 14 : 8);
+    const severityCounts = { Schematic: 14, Layout: 8, Assembly: 1 };
+    assert.equal(await checks.getByRole('combobox').count(), severityCounts[category]);
     assert.equal(await checks.getByRole('spinbutton').count(), 0);
     await assertRuleHeadingIcon(checks, 'Severity levels', 'list-checks');
     assert.equal(await ruleSettings.locator('h3 svg').count(), 0);
@@ -567,9 +596,9 @@ try {
     await assertRuleHeadingIcon(numericalLimits, 'Numerical limits', 'numerical-limits');
     assert.equal(
       await numericalLimits.getByRole('spinbutton').count(),
-      category === 'Schematic' ? 0 : 12,
+      category === 'Layout' ? 12 : 0,
     );
-    if (category === 'Schematic') {
+    if (category !== 'Layout') {
       const limitsHint = numericalLimits.getByText('No settings available.', { exact: true });
       await limitsHint.waitFor();
       assert.equal(await numericalLimits.getByRole('combobox').count(), 0);
@@ -607,7 +636,6 @@ try {
     const sourceView =
       (await page.locator('.editor').getAttribute('data-editor-view')) === 'source';
     assert.deepEqual(order, [
-      'Draw component',
       'List',
       'Git',
       'Rules',
@@ -636,13 +664,11 @@ try {
       .boundingBox();
     const trigger = await action.boundingBox();
     assert.ok(Math.abs(bounds.x - trigger.x) <= 1);
-    const maxWidths = { ERC: 384, DRC: 384, Model: 480 };
-    const maxWidth = maxWidths[kind];
-    assert.ok(bounds.width <= maxWidth + 1 && bounds.width <= drawing.width - 8);
+    assert.ok(bounds.width <= 385 && bounds.width <= drawing.width - 8);
     assert.ok(bounds.y > drawing.y);
     assert.ok(Math.abs(bounds.y + bounds.height + 8 - footer.y) <= 2);
     assert.equal(await panel(kind).getByRole('tab').count(), 0);
-    if (kind === 'Model')
+    if (kind === 'ARC')
       await panel(kind).getByRole('separator', { name: 'Resize Rule panel' }).waitFor();
     assert.equal(await page.locator('dialog[open]').count(), 0);
     assert.equal(await ruleButton.getAttribute('aria-expanded'), 'true');
@@ -684,6 +710,7 @@ try {
     });
   };
   const assertCurrentCounts = async (kind) => {
+    assert.equal(await panel(kind).getByText(/^(?:\d+|—) (?:errors?|warnings?)$/).count(), 0);
     for (const [severity, label] of [
       ['error', 'errors'],
       ['warning', 'warnings'],
@@ -721,7 +748,7 @@ try {
         assert.equal(
           await count.evaluate((element) => {
             const probe = document.createElement('span');
-            probe.style.color = 'var(--brand-ink)';
+            probe.style.color = 'var(--profile-accent)';
             document.body.append(probe);
             const expectedColor = getComputedStyle(probe).color;
             probe.remove();
@@ -735,7 +762,7 @@ try {
   };
   const assertViewReport = async () => {
     const view = await page.locator('.editor').getAttribute('data-editor-view');
-    const expected = view === '3d' ? 'Model checks' : view === 'layout' ? 'DRC' : 'ERC';
+    const expected = view === '3d' ? 'ARC' : view === 'layout' ? 'DRC' : 'ERC';
     await panel().getByRole('heading', { name: expected, exact: true }).waitFor();
   };
   const waitForRuleReady = (kind) =>
@@ -788,7 +815,7 @@ try {
       const point = marker.getBoundingClientRect();
       const drawing = document.querySelector(`[data-testid="${testId}"]`).getBoundingClientRect();
       const popup = document
-        .querySelector('[role="dialog"][aria-label="Rule"]')
+        .querySelector('dialog[aria-label="Rule"]')
         .getBoundingClientRect();
       return (
         point.left >= drawing.left &&
@@ -830,7 +857,7 @@ try {
       );
       const after = await measure();
       assert.ok(Math.abs(after.gap - 12) < 1, 'The Agent-to-editor gap stays at 12 px.');
-      assert.deepEqual(after.leftInsets, [12, 12, 12], 'Agent content keeps its left inset.');
+      assert.deepEqual(after.leftInsets, [4, 4, 4], 'Agent content stays 4 px from the rail.');
       assert.ok(Math.abs(after.scale - before.scale) < 0.001, 'Window resize keeps drawing scale.');
       assert.ok(
         after.center.every((coordinate, axis) => Math.abs(coordinate - before.center[axis]) < 0.1),
@@ -948,6 +975,12 @@ try {
     name: /Locate issue: Q1 pin 1 .*is unconnected/,
   });
   await ercIssue.waitFor();
+  const unconnectedPins = panel('ERC').getByRole('list', {
+    name: 'Unconnected pin',
+    exact: true,
+  });
+  assert.ok((await unconnectedPins.getByRole('button').count()) > 1);
+  assert.equal(await ercIssue.innerText(), 'Q1 pin 1');
   await assertCurrentCounts('ERC');
   await button('Close Rule').click();
   await page.evaluate(() => window.holdRuleIdle());
@@ -1066,13 +1099,14 @@ try {
   );
   await button('Recheck ERC').click();
   await ercIssue.waitFor();
-  await openRuleSettings('Schematic', 'ERC settings');
+  assert.equal(await panel('ERC').getByRole('button', { name: 'ERC settings' }).count(), 0);
+  await openRuleSettings('Schematic');
   await ruleSettings.getByRole('button', { name: 'Done', exact: true }).click();
   await ruleSettings.waitFor({ state: 'hidden' });
   assert.equal(
     await button('Rules').evaluate((trigger) => document.activeElement === trigger),
     true,
-    'Closing Rules from the report returns focus to the toolbar action.',
+    'Closing Rules returns focus to its toolbar action.',
   );
   await settled();
   assert.equal(
@@ -1262,23 +1296,14 @@ try {
     'Hidden-layer violations locate only the marker.',
   );
   await setLayoutVisibility(page, 'F.Cu', true);
-  const clearance = panel('DRC').getByRole('spinbutton', {
-    name: 'Minimum copper clearance (board-wide) (mm)',
-    exact: true,
+  assert.equal(await panel('DRC').getByRole('spinbutton').count(), 0);
+  assert.equal(await panel('DRC').getByRole('button', { name: 'DRC settings' }).count(), 0);
+  const clearance = numericalLimits.getByRole('spinbutton', {
+    name: 'Minimum copper clearance (board-wide) (mm)', exact: true,
   });
-  const beforeInvalidEdit = await runCount('layout.drc');
-  await clearance.fill('1000.1');
-  assert.equal(Number(await clearance.inputValue()), 1000.1);
-  assert.equal(await clearance.getAttribute('aria-invalid'), 'true');
-  assert.equal(await button('Recheck DRC').isDisabled(), true);
-  assert.equal(
-    await runCount('layout.drc'),
-    beforeInvalidEdit,
-    'An invalid DRC draft blocks rechecking.',
-  );
-  await clearance.fill('0.15');
   const editAnnular = async (value) => {
-    await openRuleSettings('Layout', 'DRC settings');
+    await openRuleSettings('Layout');
+    const before = await snapshot(1);
     const settings = ruleSettings;
     assert.equal(await severityControls(numericalLimits).count(), 12);
     for (const name of ['Copper connectivity', 'Outline & keepouts', 'Footprint courtyards']) {
@@ -1389,6 +1414,8 @@ try {
       0,
     );
     await ruleCategory('Schematic').press('End');
+    await assertRuleCategory('Assembly');
+    await ruleCategory('Assembly').press('ArrowLeft');
     await assertRuleCategory('Layout');
     const outlineChecks = ruleGroup(checks, 'Outline & keepouts');
     await chooseRuleSeverity(outlineChecks, 'Board outline', 'Warning');
@@ -1449,19 +1476,21 @@ try {
     await assertRuleCategory('Layout');
     assert.equal(Number(await annular.inputValue()), 1000.1, 'Done retains the invalid draft.');
     assert.equal(await annular.getAttribute('aria-invalid'), 'true');
+    await unchanged(1, before, 'An invalid Rules draft cannot commit native limits.');
     await settings.getByRole('button', { name: 'Close dialog', exact: true }).click();
     await settings.waitFor({ state: 'hidden' });
     await openRuleSettings('Layout');
-    assert.equal(await annular.inputValue(), '1000.10', 'Both entry points retain the same draft.');
+    assert.equal(await annular.inputValue(), '1000.10', 'Reopening Rules retains the same draft.');
     assert.equal(await annular.getAttribute('aria-invalid'), 'true');
     const runsBeforeReset = await runCount('layout.drc');
     await reset.click();
     const confirmation = page.getByRole('dialog', { name: 'Reset rule settings?', exact: true });
     const cancelReset = confirmation.getByRole('button', { name: 'Cancel', exact: true });
     await cancelReset.waitFor();
-    assert.equal(await confirmation.locator(':scope > .dialog-content').count(), 0);
-    assert.equal(await confirmation.getAttribute('aria-describedby'), null);
-    assert.equal(await confirmation.getByRole('button', { name: 'Maximize dialog' }).count(), 0);
+    const description = confirmation.locator(':scope > .dialog-content');
+    assert.equal(await description.textContent(), 'Restore default rule settings.');
+    assert.equal(await confirmation.getAttribute('aria-describedby'), await description.getAttribute('id'));
+    assert.equal(await confirmation.locator('.dialog-header').getByRole('button').count(), 1);
     assert.equal(await confirmation.getByRole('button', { name: 'Close dialog' }).count(), 1);
     assert.equal(await cancelReset.evaluate((button) => document.activeElement === button), true);
     await cancelReset.click();
@@ -1475,6 +1504,8 @@ try {
     assert.equal(await annular.inputValue(), '0.05');
     assert.equal(await runCount('layout.drc'), runsBeforeReset);
     await annular.fill(value);
+    await clearance.fill('0.154321');
+    await unchanged(1, before, 'Editing Rules leaves native limits unchanged until Done.');
     await annular.dispatchEvent('compositionstart');
     await done.dispatchEvent('click');
     assert.equal(await settings.isVisible(), true);
@@ -1490,10 +1521,10 @@ try {
   });
   await padIssue.waitFor();
   assert.equal(await padIssue.locator('button').count(), 0);
-  const padTag = await padIssue.getByText('J1 pad 1', { exact: true }).boundingBox();
+  const padContext = await padIssue.getByText(/\bJ1 pad 1$/).boundingBox();
   const padRuleName = await padIssue.getByText('Annular ring', { exact: true }).boundingBox();
-  assert.ok(padTag.x > padRuleName.x + padRuleName.width);
-  assert.ok(Math.abs(padTag.y - padRuleName.y) <= 2);
+  assert.ok(padContext.y >= padRuleName.y + padRuleName.height);
+  assert.ok(padContext.x > padRuleName.x, 'Finding details are indented from the rule title.');
   await padIssue.focus();
   await padIssue.press('Enter');
   await markerUncovered('DRC', 'layout-canvas');
@@ -1511,24 +1542,27 @@ try {
       .rules;
   const siblingSources = ({ native }) => native.files.filter((file) => file.name !== native.entry);
   assert.equal(nativeRules(updatedAnnular).min_via_annular_width, 0.15);
+  assert.equal(nativeRules(updatedAnnular).min_clearance, 0.154321);
   assert.equal(updatedAnnular.undoDepth, boardBaseline.undoDepth + 2);
   assert.deepEqual(siblingSources(updatedAnnular), siblingSources(boardBaseline));
-  const minimum = panel('DRC').getByRole('spinbutton', {
+  await openRuleSettings('Layout');
+  const minimum = numericalLimits.getByRole('spinbutton', {
     name: 'Minimum track width (mm)',
     exact: true,
   });
   await minimum.fill('0.05');
-  assert.equal(
-    await panel('DRC')
-      .getByText(/Outdated|Design or limits changed/)
-      .count(),
-    0,
-  );
-  assert.equal(await shortIssue.isDisabled(), true);
+  await unchanged(1, updatedAnnular, 'Changing the track width draft does not edit the project.');
+  await ruleSettings.getByRole('button', { name: 'Done', exact: true }).click();
+  await ruleSettings.waitFor({ state: 'hidden' });
+  await waitForFooterCounts();
+  await openDRC();
+  const beforeRecheck = await snapshot(1);
   await button('Recheck DRC').click();
+  await waitForRuleReady('DRC');
   await shortIssue.waitFor();
   await widthIssue.waitFor({ state: 'detached' });
   const updatedWidth = await snapshot(1);
+  assert.deepEqual(updatedWidth, beforeRecheck, 'Recheck uses the applied rules without a write.');
   assert.equal(nativeRules(updatedWidth).min_track_width, 0.05);
   assert.equal(updatedWidth.undoDepth, updatedAnnular.undoDepth + 1);
   assert.deepEqual(siblingSources(updatedWidth), siblingSources(boardBaseline));
@@ -1573,12 +1607,15 @@ try {
   );
   await button('Close Rule').click();
   await button('Layout').click();
-  await openDRC();
+  await openRuleSettings('Layout');
   assert.equal(
     await minimum.inputValue(),
     '0.05',
     'Per-project DRC settings survive view switches.',
   );
+  await ruleSettings.getByRole('button', { name: 'Done', exact: true }).click();
+  await ruleSettings.waitFor({ state: 'hidden' });
+  await openDRC();
   await clean('DRC').waitFor();
   assert.equal(await layout.locator('[data-rule-check-marker]').count(), 0);
   await button('Close Rule').click();
@@ -1610,6 +1647,7 @@ try {
   await waitForFooterCounts();
   await openDRC();
   await button('Recheck DRC').click();
+  await waitForRuleReady('DRC');
   const outlineIssue = panel('DRC').locator('li:has(span[aria-description="pcb.outline"]) button');
   await outlineIssue.waitFor();
   await outlineIssue.focus();
@@ -1650,7 +1688,7 @@ try {
   await openERC();
   await clean('ERC').waitFor();
   assert.equal(await page.locator('.editor').getAttribute('data-editor-view'), 'source');
-  await button('Model').click();
+  await button('Assembly').click();
   await panel().waitFor({ state: 'detached' });
   await unchanged(1, navigationBaseline, 'Changing views preserves native files and undo.');
   const modelDRCRuns = await runCount('layout.drc');
@@ -1667,29 +1705,58 @@ try {
   assert.equal(
     await ruleButton.locator('[data-rule-warnings]').getAttribute('data-rule-warnings'),
     '1',
-    'First Model admission publishes its own missing-model warning before Rule opens.',
+    'First Assembly admission publishes its own missing-model warning before Rule opens.',
   );
   assert.equal(
     await runCount('layout.drc'),
     modelDRCRuns,
-    'Model uses its own preview counts, not DRC.',
+    'Assembly uses its own preview counts, not DRC.',
   );
   await ruleButton.click();
-  await assertRulePlacement('Model');
+  await assertRulePlacement('ARC');
   await assertViewReport();
   assert.equal(
     await runCount('layout.drc'),
     modelDRCRuns,
-    'Opening the Model report does not run DRC.',
+    'Opening the Assembly report does not run DRC.',
   );
   assert.equal(
     await page.locator('.pcb-model-issues').count(),
     0,
-    'Editable Model has no separate issue control.',
+    'Editable Assembly has no separate issue control.',
   );
-  const modelIssue = panel().getByRole('button', { name: 'Locate J1: No 3D model', exact: true });
+  const modelIssue = panel().getByRole('button', { name: 'Locate J1: No model assigned', exact: true });
   await modelIssue.waitFor();
+  assert.equal(await modelIssue.innerText(), 'No model assigned\nJ1');
+  await waitForRuleReady('ARC');
+  await panel().screenshot({ path: 'test-results/design-rules-panel-arc.png' });
+  await button('Recheck ARC').click();
+  await waitForRuleReady('ARC');
+  assert.equal(await runCount('layout.drc'), modelDRCRuns);
+  await button('Full screen').click();
+  const assemblyViewport = page.locator('.editor[data-editor-view="3d"] .pcb-object-stage');
+  const initialViewport = await assemblyViewport.boundingBox();
+  assert.deepEqual(await panel().boundingBox(), initialViewport);
+  assert.equal(await button('Rules').isVisible(), true);
+  const agentDraft = page.locator('.chat-panel:visible .composer textarea');
+  await agentDraft.fill('Keep the conversation available');
+  assert.equal(await agentDraft.inputValue(), 'Keep the conversation available');
+  await agentDraft.fill('');
+  const conversationDivider = page.getByRole('separator', {
+    name: 'Resize conversation and schematic',
+    exact: true,
+  });
+  await conversationDivider.press('ArrowRight');
+  const resizedViewport = await assemblyViewport.boundingBox();
+  assert.ok(resizedViewport.width < initialViewport.width);
+  assert.deepEqual(await panel().boundingBox(), resizedViewport);
+  await conversationDivider.press('ArrowLeft');
+  await page.locator('.workspace:visible').screenshot({
+    path: 'test-results/design-rules-workspace-arc-expanded.png',
+    animations: 'disabled',
+  });
   await modelIssue.click();
+  assert.equal(await panel().evaluate((element) => element.matches(':popover-open')), false);
   assert.equal(await panel().isVisible(), true);
   assert.equal(await page.locator('.editor').getAttribute('data-editor-view'), '3d');
   assert.equal(
@@ -1699,10 +1766,36 @@ try {
       .inputValue(),
     'J1',
   );
+  await button('Close Rule').click();
+  await openRuleSettings('Assembly');
+  const modelRules = ruleGroup(checks, '3D models');
+  assert.deepEqual(await readRuleSeverities(modelRules), [
+    { name: 'No model assigned severity', severity: 'Warning' },
+  ]);
+  await chooseRuleSeverity(modelRules, 'No model assigned', 'Error');
+  await ruleSettings.getByRole('button', { name: 'Done', exact: true }).click();
+  await ruleButton.locator('[data-rule-errors="1"]').waitFor();
+  await ruleButton.click();
+  assert.equal(await modelIssue.getAttribute('data-severity'), 'error');
+  await button('Close Rule').click();
+  await openRuleSettings('Assembly');
+  await chooseRuleSeverity(modelRules, 'No model assigned', 'Off');
+  await ruleSettings.getByRole('button', { name: 'Done', exact: true }).click();
+  await ruleButton.locator('[data-rule-errors="0"]').waitFor();
+  assert.equal(await ruleButton.locator('svg.lucide-circle-check').count(), 0);
+  await ruleButton.click();
+  await panel().getByText('Partial report', { exact: true }).waitFor();
+  assert.equal(await modelIssue.count(), 0);
+  assert.equal(await panel().getByText('No violations', { exact: true }).count(), 0);
+  await button('Close Rule').click();
+  await openRuleSettings('Assembly');
+  await chooseRuleSeverity(modelRules, 'No model assigned', 'Warning');
+  await ruleSettings.getByRole('button', { name: 'Done', exact: true }).click();
+  await ruleButton.locator('[data-rule-warnings="1"]').waitFor();
   await unchanged(
     1,
     navigationBaseline,
-    'Model issue inspection and locating preserve native files, revision and undo.',
+    'Assembly issue inspection and locating preserve native files, revision and undo.',
   );
   await selectProject(0);
   await openERC(true, true);
@@ -1743,6 +1836,7 @@ try {
   assert.deepEqual(await categories.getByRole('tab').allTextContents(), [
     'Appearance',
     'Workspace',
+    'Render',
     'Agents',
   ]);
   const settingsBounds = await settings.boundingBox();
@@ -1751,6 +1845,9 @@ try {
   const assertRuleSettingsEntry = async (mode) => {
     await button(mode).click();
     const trigger = button('Rules');
+    const draw = page.locator('.app-header-actions .header-project-draw');
+    assert.equal(await draw.getAttribute('aria-label'), 'Draw component');
+    assert.equal(await draw.getAttribute('aria-expanded'), 'false');
     const windowActions = page.locator(
       '.editor-mode-actions button[aria-haspopup="dialog"]:visible',
     );
@@ -1762,7 +1859,6 @@ try {
         ]),
       ),
       [
-        ['Draw component', true],
         ['List', true],
         ['Git', true],
         ['Rules', true],
@@ -1785,20 +1881,15 @@ try {
       'IME activation cannot open the Rules dialog.',
     );
     assert.equal(await trigger.locator('svg.lucide-clipboard-check').count(), 1);
-    await openRuleSettings(mode === 'Schematic' || mode === 'Source' ? 'Schematic' : 'Layout');
-    await ruleSettings.getByRole('button', { name: 'Maximize dialog', exact: true }).waitFor();
+    await openRuleSettings(mode === 'Source' ? 'Schematic' : mode);
+    const header = ruleSettings.locator('.dialog-header');
+    await header.getByRole('button', { name: 'Close dialog', exact: true }).waitFor();
+    assert.equal(await header.getByRole('button').count(), 1);
     assert.equal(
       await ruleSettings.locator('.dialog-header .dialog-icon svg.lucide-clipboard-check').count(),
       1,
     );
-    const footerActions = ruleSettings.locator('.dialog-footer > .dialog-footer-toolbar');
-    assert.equal(
-      await footerActions
-        .locator('.icon-button.dialog-footer-icon[aria-label="Reset to default"]')
-        .count(),
-      1,
-    );
-    assert.equal(await footerActions.getByRole('button', { name: 'Done', exact: true }).count(), 1);
+    await assertFooterActions(ruleSettings.locator('.dialog-footer'), ['Reset to default', 'Done']);
     const bounds = await ruleSettings.boundingBox();
     assert.ok(Math.abs(bounds.width - settingsBounds.width) <= 1);
     assert.ok(Math.abs(bounds.height - settingsBounds.height) <= 1);
@@ -1837,20 +1928,28 @@ try {
     page.getByRole('complementary', { name: 'Layout sidebar', exact: true }),
     'Resize layout sidebar width',
   );
-  await assertRuleSettingsEntry('Model');
+  await assertRuleSettingsEntry('Assembly');
   await assertDefaultSidebarWidth(
-    page.getByRole('complementary', { name: 'Model sidebar', exact: true }),
-    'Resize model properties width',
+    page.getByRole('complementary', { name: 'Assembly sidebar', exact: true }),
+    'Resize assembly properties width',
   );
-  await openRuleSettings('Layout');
+  await openRuleSettings('Assembly');
+  await ruleCategory('Assembly').press('ArrowLeft');
+  await assertRuleCategory('Layout');
   await assertRuleSettingsSingleLine();
   await ruleCategory('Layout').press('ArrowRight');
+  await assertRuleCategory('Assembly');
+  await ruleCategory('Assembly').press('ArrowRight');
   await assertRuleCategory('Schematic');
   await assertRuleSettingsSingleLine();
   await ruleCategory('Layout').click();
   await assertRuleCategory('Layout');
   const wideViewport = page.viewportSize();
   await page.setViewportSize({ width: 640, height: wideViewport.height });
+  await assertRuleColumns(true);
+  await assertRuleSettingsSingleLine();
+  await ruleCategory('Assembly').click();
+  await assertRuleCategory('Assembly');
   await assertRuleColumns(true);
   await assertRuleSettingsSingleLine();
   await ruleCategory('Schematic').click();
@@ -1889,13 +1988,15 @@ try {
   assert.equal(await componentClearance.isEnabled(), true);
   await done.click();
   await ruleSettings.waitFor({ state: 'hidden' });
-  await openRuleSettings('Layout');
+  await openRuleSettings('Assembly');
+  await ruleCategory('Layout').click();
   assert.equal(await clearanceSeverity.getAttribute('aria-description'), 'Warning');
   await chooseRuleSeverity(placement, 'Component clearance', 'Off');
   assert.equal(await componentClearance.isDisabled(), true);
   await done.click();
   await ruleSettings.waitFor({ state: 'hidden' });
-  await openRuleSettings('Layout');
+  await openRuleSettings('Assembly');
+  await ruleCategory('Layout').click();
   assert.equal(await clearanceSeverity.getAttribute('aria-description'), 'Off');
   assert.equal(await componentClearance.isDisabled(), true);
   await chooseRuleSeverity(placement, 'Component clearance', 'Error');
@@ -1952,22 +2053,197 @@ try {
     window.ruleTestCores[id].load({ ...project, id });
   }, { id: projectIds[0], project: pickProject });
   await button('Schematic').click();
+  await page.getByTestId('part-Q1').waitFor();
+  const beforeTags = await snapshot(0);
   await page.getByTestId('part-Q1').click();
-  await page.getByRole('tab', { name: 'Rule', exact: true }).click();
-  const clearanceEditor = button('Edit project clearance');
-  await clearanceEditor.press('Enter');
-  await assertRuleCategory('Layout');
-  assert.equal(Number(await componentClearance.inputValue()), 0);
-  await ruleSettings.getByRole('button', { name: 'Close dialog', exact: true }).click();
-  await ruleSettings.waitFor({ state: 'hidden' });
-  assert.equal(await clearanceEditor.evaluate((element) => document.activeElement === element), true);
+  const setup = page.getByRole('tab', { name: 'Setup', exact: true });
+  await setup.click();
+  const setupPanel = page.getByRole('tabpanel', { name: 'Setup', exact: true });
+  const assignments = setupPanel.getByRole('checkbox', { name: /^Assign tag / });
+  await button('Add tag').waitFor();
+  assert.equal(await assignments.count(), 0);
+  await button('Add tag').click();
+  const tagName = setupPanel.getByRole('textbox', { name: 'Tag name' });
+  await tagName.fill('Power stage');
+  await tagName.dispatchEvent('compositionstart');
+  await button('Apply tag').dispatchEvent('click');
+  await tagName.dispatchEvent('compositionend');
+  await tagName.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+  assert.equal(await tagName.isVisible(), true);
+  const hex = setupPanel.getByRole('textbox', { name: 'Tag color HEX' });
+  await hex.fill('#ff00');
+  await button('Apply tag').click();
+  assert.equal(await tagName.isVisible(), true);
+  await page.getByRole('tab', { name: 'General', exact: true }).click();
+  await setup.click();
+  assert.equal(await tagName.inputValue(), 'Power stage');
+  assert.equal(await hex.inputValue(), '#ff00');
+  await unchanged(0, beforeTags, 'Unapplied tag drafts leave the design unchanged.');
+  await hex.fill('#fe1234');
+  await setupPanel.screenshot({ path: 'test-results/component-setup-edit.png' });
+  await button('Apply tag').click();
+  const assignment = page.getByRole('checkbox', { name: 'Assign tag Power stage' });
+  await assignment.waitFor();
+  assert.equal(await assignment.isChecked(), true);
+  assert.equal(await assignments.count(), 1);
+  assert.equal((await snapshot(0)).undoDepth, beforeTags.undoDepth + 1);
+  await page.getByTestId('part-Q2').click();
+  await setup.click();
+  await assignment.waitFor();
+  assert.equal(await assignment.isChecked(), false);
+  assert.equal(await assignments.count(), 1);
+  await assignment.check();
+  await button('Edit tag Power stage').click();
+  await setupPanel.getByText('Changes apply to all components with this tag.').waitFor();
+  await tagName.fill('Switches');
+  await button('Apply tag').click();
+  await button('Edit tag Switches').waitFor();
+  await page.evaluate((id) => window.ruleTestCores[id].undo(), projectIds[0]);
+  await settled();
+  await page.getByTestId('part-Q2').click();
+  await setup.click();
+  await assignment.waitFor();
+  await assignment.uncheck();
+  await button('Edit tag Power stage').waitFor({ state: 'hidden' });
+  assert.equal(await assignment.isChecked(), false);
+  assert.equal(await assignments.count(), 1);
+  await page.getByTestId('part-Q1').click();
+  await setup.click();
+  await button('Edit tag Power stage').waitFor();
+  const alignment = await assignment.evaluate((input) => {
+    const checkbox = input.getBoundingClientRect();
+    const text = input.parentElement.lastElementChild.getBoundingClientRect();
+    return { width: checkbox.width, height: checkbox.height, aligned: text.left > checkbox.right &&
+      Math.abs(text.y + text.height / 2 - checkbox.y - checkbox.height / 2) <= 1 };
+  });
+  assert.deepEqual(alignment, { width: 14, height: 14, aligned: true });
+  const showTags = async () => {
+    const drawer = await openVisualization(page);
+    await drawer.getByRole('tab', { name: 'Tags', exact: true }).click();
+    assert.equal(await drawer.getByRole('button', { name: 'Highlight tag Default' }).count(), 0);
+  };
+  await showTags();
+  const highlightTag = button('Highlight tag Power stage');
+  const marked = page.locator('[data-component-tag]:visible');
+  const colorButton = button('Edit color for Power stage');
+  const colorEditor = page.getByRole('group', { name: 'Color for Power stage' });
+  const colorHex = colorEditor.getByRole('textbox', { name: 'Tag color HEX' });
+  const palette = page.getByRole('dialog', { name: 'Choose tag color' });
+  const beforeColor = await snapshot(0);
+  await colorButton.click();
+  await palette.waitFor();
+  await page.screenshot({ path: 'test-results/component-visualization-color.png' });
+  await palette.getByRole('option', { name: 'Cyan' }).click();
+  assert.equal(await colorHex.inputValue(), '#129ec3');
+  await colorHex.fill('#123');
+  assert.equal(await button('Apply tag color').isDisabled(), true);
+  await (await openVisualization(page)).getByRole('tab', { name: 'Nets' }).click();
+  await showTags();
+  assert.equal(await colorHex.inputValue(), '#123');
+  await colorHex.fill('A02CD9');
+  await colorHex.dispatchEvent('compositionstart');
+  await button('Apply tag color').dispatchEvent('click');
+  await colorHex.dispatchEvent('compositionend');
+  await colorHex.dispatchEvent('keydown', { key: 'Escape', keyCode: 229 });
+  await unchanged(0, beforeColor, 'Color and IME drafts leave the project untouched.');
+  assert.equal(await highlightTag.getAttribute('aria-pressed'), 'false');
+  await button('Apply tag color').click();
+  await colorEditor.waitFor({ state: 'hidden' });
+  const recolored = await snapshot(0);
+  assert.equal(recolored.undoDepth, beforeColor.undoDepth + 1);
+  assert.equal(await highlightTag.getAttribute('aria-pressed'), 'false');
+  await highlightTag.click();
+  await marked.waitFor();
+  assert.equal(await marked.getAttribute('data-tag-color'), '#a02cd9');
+  await colorButton.click();
+  await palette.getByRole('option', { name: 'Blue' }).click();
+  await page.evaluate((id) => window.ruleTestCores[id].undo(), projectIds[0]);
+  await colorEditor.getByRole('alert').waitFor();
+  assert.equal(await colorHex.inputValue(), '#1d4ed8');
+  assert.equal(await button('Apply tag color').isDisabled(), true);
+  await button('Cancel tag color').click();
+  assert.equal(await marked.getAttribute('data-tag-color'), '#fe1234');
+  await highlightTag.click();
+  const tagged = await snapshot(0);
+  assert.deepEqual(tagged.native, beforeColor.native);
+  assert.equal(await marked.count(), 0);
+  await highlightTag.click();
+  await marked.waitFor();
+  assert.equal(await marked.getAttribute('data-tag-color'), '#fe1234');
+  assert.equal(await page.getByTestId('part-Q2').getAttribute('opacity'),'0.25');
+  assert.equal(await page.getByText('Highlight tags',{exact:true}).count(),0);
+  assert.equal(await page.getByText(/To create a tag/).count(),0);
+  await page.locator('.editor:visible').screenshot({ path: 'test-results/component-setup-tags-schematic.png' });
+  assert.equal(await marked.getAttribute('data-component-tag'), pickProject.schematic.parts[0].id);
+  await button('Layout').click();
+  await page.getByRole('complementary', { name: 'Layout sidebar', exact: true }).waitFor();
+  await showTags();
+  assert.equal(await highlightTag.getAttribute('aria-pressed'), 'true');
+  await marked.waitFor();
+  assert.equal(await marked.getAttribute('data-component-tag'), pickProject.pcb.footprints[0].id);
+  assert.equal(await marked.count(), 1);
+  await unchanged(0, tagged, 'Switching editors with a highlighted tag leaves native bytes intact.');
+  await colorButton.click();
+  await palette.getByRole('option', { name: 'Cyan' }).click();
+  await button('Apply tag color').click();
+  await colorEditor.waitFor({ state: 'hidden' });
+  assert.equal(await marked.getAttribute('data-tag-color'), '#129ec3');
+  assert.equal(await highlightTag.getAttribute('aria-pressed'), 'true');
+  assert.equal((await snapshot(0)).undoDepth, tagged.undoDepth + 1);
+  await page.locator('.editor:visible').screenshot({ path: 'test-results/component-setup-tags-layout.png' });
+  await button('Assembly').click();
+  await page.getByRole('complementary', { name: 'Assembly sidebar', exact: true }).waitFor();
+  await showTags();
+  assert.equal(await highlightTag.getAttribute('aria-pressed'), 'true');
+  const taggedModel = pickProject.pcb.footprints[0].id;
+  const untaggedModel = pickProject.pcb.footprints[1].id;
+  await page.waitForFunction((ids) => ids.every((id) => window.ruleTestModelTag?.(id)), [taggedModel, untaggedModel]);
+  const tinted = await page.evaluate((id) => window.ruleTestModelTag(id), taggedModel);
+  const untaggedColor = await page.evaluate((id) => window.ruleTestModelTag(id), untaggedModel);
+  assert.notEqual(tinted, untaggedColor);
+  assert.match(await colorButton.getAttribute('title'), /#129EC3/);
+  await colorButton.click();
+  await palette.getByRole('option', { name: 'Purple' }).click();
+  await button('Apply tag color').click();
+  await colorEditor.waitFor({ state: 'hidden' });
+  await page.waitForFunction(([id, color]) => window.ruleTestModelTag(id) !== color, [taggedModel, tinted]);
+  const updatedTint = await page.evaluate((id) => window.ruleTestModelTag(id), taggedModel);
+  const assemblyColor = await snapshot(0);
+  assert.equal(assemblyColor.undoDepth, tagged.undoDepth + 2);
+  assert.equal(await highlightTag.getAttribute('aria-pressed'), 'true');
+  await page.locator('.editor:visible').screenshot({ path: 'test-results/component-setup-tags-assembly.png' });
+  await highlightTag.click();
+  await page.waitForFunction(([id, color]) => window.ruleTestModelTag(id) !== color, [taggedModel, updatedTint]);
+  assert.equal(await page.evaluate((id) => window.ruleTestModelTag(id), untaggedModel), untaggedColor);
+  await button('Schematic').click();
+  await page.getByRole('complementary', { name: 'Schematic sidebar', exact: true }).waitFor();
+  await showTags();
+  assert.equal(await highlightTag.getAttribute('aria-pressed'), 'false');
+  assert.equal(await marked.count(), 0);
+  assert.match(await colorButton.getAttribute('title'), /#8054C4/);
+  await unchanged(0, assemblyColor, 'Toggling a tag highlight is presentation only.');
+  await page.evaluate(({ id, depth }) => {
+    const core = window.ruleTestCores[id];
+    while (core.getSnapshot().undoDepth > depth) core.undo();
+  }, { id: projectIds[0], depth: beforeTags.undoDepth });
+  await highlightTag.waitFor({ state: 'hidden' });
+  const restoredTags = await snapshot(0);
+  assert.deepEqual(restoredTags.native, beforeTags.native);
+  assert.equal(await page.getByRole('button', { name: /^Highlight tag / }).count(), 0);
+  assert.equal(await marked.count(), 0);
+  assert.equal(await button('Clear tag highlights').count(), 0);
+  await page.locator('.editor:visible').screenshot({ path: 'test-results/component-setup-untagged.png' });
+  await unchanged(0, restoredTags, 'Clearing all assignments leaves an empty tag list.');
+  await page.getByTestId('part-Q1').click();
+  await setup.click();
+  assert.equal(await button('Edit project clearance').count(), 0);
 
   const [ownerFootprint, targetFootprint] = pickProject.pcb.footprints;
   const [ownerPad] = ownerFootprint.pads;
   const [targetPad] = targetFootprint.pads;
   const owner = page.getByTestId('part-Q1');
   const target = page.getByTestId('part-Q2');
-  const inspector = page.getByRole('tabpanel', { name: 'Rule', exact: true });
+  const inspector = page.getByRole('tabpanel', { name: /^(Setup|Rule)$/ });
   const add = inspector.getByRole('button', { name: 'Add target', exact: true });
   const targetInput = inspector.getByRole('combobox', { name: 'Target 1', exact: true });
   const targetMenu = page.getByRole('listbox', { name: 'Target 1', exact: true });
@@ -2090,7 +2366,7 @@ try {
     await page.mouse.click(at.x, at.y);
   };
   await clickLayoutAt({ x: ownerFootprint.x + 2, y: ownerFootprint.y });
-  await page.getByRole('tab', { name: 'Rule', exact: true }).click();
+  await page.getByRole('tab', { name: 'Setup', exact: true }).click();
   const layoutPickBaseline = await snapshot(0);
   await beginPick();
   await openTarget();
@@ -2116,14 +2392,15 @@ try {
   const clearedComponentPad = await clearRule('Q2 pad 1');
   assert.deepEqual(clearedComponentPad.native, componentPadBaseline.native);
 
-  await button('Model').click();
+  await button('Assembly').click();
+  await page.getByRole('complementary', { name: 'Assembly sidebar', exact: true }).waitFor();
   const modelPosition = async (id) => {
     await page.waitForFunction((id) => window.ruleTestModelPosition?.(id), id);
     return page.evaluate((id) => window.ruleTestModelPosition(id), id);
   };
   const ownerModelPoint = await modelPosition(ownerFootprint.id);
   await page.mouse.click(ownerModelPoint.x, ownerModelPoint.y);
-  await page.getByRole('tab', { name: 'Rule', exact: true }).click();
+  await page.getByRole('tab', { name: 'Setup', exact: true }).click();
   const modelPickBaseline = await snapshot(0);
   await beginPick();
   await openTarget();
@@ -2189,7 +2466,7 @@ try {
   assert.equal(await awayFinding.count(), 0, 'DRC drops findings for the replaced component rule.');
   await unchanged(0, closeApplied, 'Manual DRC checks the applied Keep close rule read-only.');
 
-  await openRuleSettings('Layout', 'DRC settings');
+  await openRuleSettings('Layout');
   await chooseRuleSeverity(ruleGroup(checks, 'Component placement'), 'Component distance', 'Warning');
   await done.click();
   await ruleSettings.waitFor({ state: 'hidden' });
@@ -2283,7 +2560,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    'Workspace rule checks passed: component and pad target picking, qualitative pad preferences, automatic and manual distance DRC, severity and pair locating; settled counts, panel retry/IME, Layout cancellation/restart, Model diagnostics, lazy engines, Source/close/project gates, native bytes, undo and recovery.',
+    'Workspace checks passed for component tags, three-view highlighting, component and pad target picking, qualitative pad preferences, automatic and manual distance DRC, severity and pair locating; settled counts, panel retry/IME, Layout cancellation/restart, Assembly diagnostics, lazy engines, Source/close/project gates, native bytes, undo and recovery.',
   );
 } finally {
   releaseERC();

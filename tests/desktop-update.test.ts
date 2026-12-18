@@ -26,20 +26,18 @@ function release(tag: string, ...assets: ReturnType<typeof asset>[]) {
 function fixture(
   options: {
     releases?: unknown;
-    manifest?: Buffer;
     download?: typeof fetch;
-    install?: (file: string) => Promise<void>;
+    install?: (
+      file: string,
+      version: string,
+      verified: { sha256: string; size: number },
+    ) => Promise<void>;
     nsis?: boolean;
   } = {},
 ) {
   const version = '1.3.0';
-  const marker =
-    options.manifest ?? Buffer.from(JSON.stringify({ version, sha256: sha256(bytes) }));
-  const markerName = `OpenPE-${version}-x64.update.json`;
   const fileName = (options.nsis ? nsisName : appImageName)(version);
-  const entries = options.releases ?? [
-    release(`v${version}`, asset(fileName), ...(options.nsis ? [asset(markerName, marker)] : [])),
-  ];
+  const entries = options.releases ?? [release(`v${version}`, asset(fileName))];
   const requests: string[] = [];
   const events: { phase: string; progress?: number; error?: string }[] = [];
   const updater = createDesktopUpdate({
@@ -47,14 +45,12 @@ function fixture(
     installer: {
       retainsDownload: !!options.nsis,
       assetName: options.nsis ? nsisName : appImageName,
-      markerName: options.nsis ? (value: string) => `OpenPE-${value}-x64.update.json` : undefined,
       install: options.install ?? (async () => {}),
     },
     fetcher: async (url: string, init: RequestInit) => {
       requests.push(url);
       assert.equal(init.credentials, 'omit');
       if (url.startsWith('https://api.github.com/')) return Response.json(entries);
-      if (url === `${base}/v${version}/${markerName}`) return new Response(new Uint8Array(marker));
       return options.download ? options.download(url, init) : new Response(bytes);
     },
     onChange: (update: (typeof events)[number]) => events.push(update),
@@ -62,27 +58,23 @@ function fixture(
   return { updater, requests, events };
 }
 
-test('desktop update selects the highest newer eligible release and ignores legacy Windows installers', async (t) => {
+test('Windows update selects the highest eligible release with a validated NSIS asset', async (t) => {
   const { updater } = fixture({
     nsis: true,
     releases: [
       release('v1.9.0', asset(nsisName('1.9.0'))),
-      release('v1.10.0', asset(nsisName('1.10.0')), asset('OpenPE-1.10.0-x64.update.json')),
+      release('v1.10.0', asset(nsisName('1.10.0'))),
       {
-        ...release('v9.1.0', asset(nsisName('9.1.0')), asset('OpenPE-9.1.0-x64.update.json')),
+        ...release('v9.1.0', asset(nsisName('9.1.0'))),
         draft: true,
       },
       release('solvers-ngspice-47-darwin-arm64-1', asset(nsisName('9.2.0'))),
       release('v9.3.0', asset(appImageName('9.3.0'))),
-      release('v9.4.0\n', asset(nsisName('9.4.0\n')), asset('OpenPE-9.4.0\n-x64.update.json')),
+      release('v9.4.0\n', asset(nsisName('9.4.0\n'))),
       release('v9.5.0-beta.1', asset(nsisName('9.5.0-beta.1'))),
       release('v09.6.0', asset(nsisName('09.6.0'))),
-      release(
-        'v9.7.0',
-        { ...asset(nsisName('9.7.0')), digest: '' },
-        asset('OpenPE-9.7.0-x64.update.json'),
-      ),
-      release('v1.2.0', asset(nsisName('1.2.0')), asset('OpenPE-1.2.0-x64.update.json')),
+      release('v9.7.0', { ...asset(nsisName('9.7.0')), digest: '' }),
+      release('v1.2.0', asset(nsisName('1.2.0'))),
       null,
     ],
   });
@@ -92,9 +84,10 @@ test('desktop update selects the highest newer eligible release and ignores lega
   assert.deepEqual(updater.status(), { version: '1.10.0', phase: 'available' });
 });
 
-test('desktop update verifies the official asset, requests restart and reuses it after cancelled review', async (t) => {
+test('Windows verifies the GitHub asset digest without a sidecar and reuses the staged download', async (t) => {
   let installCount = 0;
   const { updater, requests, events } = fixture({
+    nsis: true,
     download: async (url, init) => {
       if (url === cdn) {
         assert.equal(init?.redirect, 'error');
@@ -103,8 +96,11 @@ test('desktop update verifies the official asset, requests restart and reuses it
       assert.equal(init?.redirect, 'manual');
       return Response.redirect(cdn);
     },
-    async install(file) {
+    async install(file, version, { sha256: digest, size }) {
       assert.deepEqual(await readFile(file), bytes);
+      assert.equal(version, '1.3.0');
+      assert.equal(digest, sha256(bytes));
+      assert.equal(size, bytes.length);
       installCount++;
     },
   });
@@ -118,22 +114,18 @@ test('desktop update verifies the official asset, requests restart and reuses it
   await updater.start(() => true);
   await updater.install();
   assert.equal(installCount, 1);
-  assert.deepEqual(requests.slice(1), [`${base}/v1.3.0/${appImageName('1.3.0')}`, cdn]);
+  assert.deepEqual(requests.slice(1), [`${base}/v1.3.0/${nsisName('1.3.0')}`, cdn]);
   assert.deepEqual(
     events.filter(({ phase }) => phase === 'downloading').map(({ progress }) => progress),
     [0, 99],
   );
 });
 
-test('desktop update refuses changed bytes, foreign redirects and a mismatched Windows marker', async (t) => {
+test('desktop update refuses mismatched digests, oversized downloads and foreign redirects', async (t) => {
   const errors = [
-    fixture({ download: async () => new Response(Buffer.alloc(bytes.length)) }),
+    fixture({ nsis: true, download: async () => new Response(Buffer.alloc(bytes.length)) }),
     fixture({ download: async () => new Response(Buffer.concat([bytes, bytes])) }),
     fixture({ download: async () => Response.redirect('https://example.org/installer') }),
-    fixture({
-      nsis: true,
-      manifest: Buffer.from(JSON.stringify({ version: '1.3.0', sha256: 'a'.repeat(64) })),
-    }),
   ];
   for (const { updater, requests } of errors) {
     t.after(updater.close);

@@ -4,6 +4,11 @@ import type { PluginManifest } from '../../../api/plugins';
 import { workbenchPluginLifecycle } from '../../../lib/workbench-plugins';
 import { emptyCapabilityInput, type CapabilityHost } from '../../../api/capabilities';
 import type { ProbeTarget, TransientConfig } from '../domain/spice';
+import {
+  spiceAnalysisSchemas,
+  spiceProbeTargetSchema,
+  type SpiceAnalysisInputs,
+} from '../domain/spice-analysis';
 import type { WaveformAxis } from '../domain/waveform-view';
 
 export type SimulationNumericKey = 'voltage' | 'frequency' | 'duty' | 'stop' | 'step';
@@ -32,10 +37,16 @@ export type SimulationPresentationInput = {
 export type SimulationCapabilityAdapter = {
   available: () => boolean | string;
   canRun: () => boolean | string;
+  canMeasure: (operation: keyof SpiceAnalysisInputs) => boolean | string;
   read: () => unknown;
   configure: (input: SimulationConfigurationInput, signal: AbortSignal) => Promise<unknown>;
   probes: (input: SimulationProbesInput, signal: AbortSignal) => Promise<unknown>;
   run: (signal: AbortSignal) => Promise<unknown>;
+  analyze: (
+    operation: keyof SpiceAnalysisInputs,
+    input: SpiceAnalysisInputs[keyof SpiceAnalysisInputs],
+    signal: AbortSignal,
+  ) => Promise<unknown>;
   cancel: () => unknown;
 };
 
@@ -52,6 +63,33 @@ const selectionProperties = Object.fromEntries(
     { type: 'string', maxLength: 128 },
   ]),
 );
+const analyses = [
+  [
+    'measure',
+    'simulation.measure',
+    'Measure one supported schematic voltage or current at a specified time in seconds.',
+  ],
+  [
+    'measure-batch',
+    'simulation.measureBatch',
+    'Measure up to 16 schematic probe/time pairs in one transient or reuse a matching completed batch. Times use seconds. See simulation.status for probes.',
+  ],
+  [
+    'settle',
+    'simulation.settle',
+    'Stop at the first qualifying periodic window after startTime. Specify period in seconds, consecutive cycles and absolute mean-drift and ripple limits in the probe unit.',
+  ],
+  [
+    'checkpoint',
+    'simulation.checkpoint',
+    'Pause the ideal switching Buck at a requested time in seconds and retain a private checkpoint for the selected probes. Configure Duration through the latest planned measurement.',
+  ],
+  [
+    'resume',
+    'simulation.resume',
+    'Resume a matching checkpoint and measure its probes at later times in seconds within the original Duration.',
+  ],
+] as const;
 
 /** Bundled plugin adapter: human controls and Agent commands share these handlers. */
 export function registerSimulationCapabilities(
@@ -71,7 +109,7 @@ export function registerSimulationCapabilities(
       id: 'simulation.status',
       kind: 'query',
       description:
-        'Read simulation settings, support errors, probes, every trace, reduced curves and exact measurements.',
+        'Read simulation settings, support errors, quick-measurement probes and results, waveform traces and reduced curves.',
       inputSchema: emptyCapabilityInput,
       handler: () => adapter.read(),
     }),
@@ -124,19 +162,7 @@ export function registerSimulationCapabilities(
         minProperties: 1,
         properties: {
           target: {
-            anyOf: [
-              { type: 'null' },
-              {
-                type: 'object',
-                required: ['kind', 'id'],
-                properties: {
-                  kind: { enum: ['voltage', 'current'] },
-                  id: { type: 'string', minLength: 1, maxLength: 128 },
-                  pin: { type: 'number' },
-                },
-                additionalProperties: false,
-              },
-            ],
+            anyOf: [{ type: 'null' }, spiceProbeTargetSchema],
           },
           selected: {
             type: 'array',
@@ -162,6 +188,21 @@ export function registerSimulationCapabilities(
       inputSchema: emptyCapabilityInput,
       handler: (_input, { signal }) => adapter.run(signal),
     }),
+    ...analyses.map(([operation, id, description]) =>
+      scope.register<SpiceAnalysisInputs[typeof operation]>({
+        owner: 'plugin',
+        ...shared,
+        id,
+        kind: 'command',
+        description,
+        mutation: 'session',
+        review: 'none',
+        available: () =>
+          adapter.available() === true ? adapter.canMeasure(operation) : adapter.available(),
+        inputSchema: spiceAnalysisSchemas[operation],
+        handler: (input, { signal }) => adapter.analyze(operation, input, signal),
+      }),
+    ),
     scope.register({
       owner: 'plugin',
       ...shared,
@@ -169,7 +210,7 @@ export function registerSimulationCapabilities(
       kind: 'command',
       revision: 'independent',
       description:
-        'Stop the active transient run and retain received samples as partial results for inspection.',
+        'Stop the active transient. A waveform Run retains its received samples as a partial result. Quick measurements and checkpoint work are cancelled.',
       mutation: 'session',
       review: 'none',
       inputSchema: emptyCapabilityInput,

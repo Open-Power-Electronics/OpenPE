@@ -214,7 +214,7 @@ test('local API enforces token and origin, saves atomically and restores state',
       200,
     );
     assert.deepEqual(await (await fetch(s.base + '/api/state', { headers })).json(), draftPayload);
-    for (const sourceDraft of [42, {}, 'Ω'.repeat(4_000_001)]) {
+    for (const sourceDraft of [42, {}, 'Ω'.repeat(24_000_001)]) {
       assert.equal(
         (
           await fetch(s.base + '/api/state', {

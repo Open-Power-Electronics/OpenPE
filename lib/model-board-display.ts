@@ -22,7 +22,9 @@ export type ModelBoardDisplayGroups = Record<ModelBoardDisplayKey, Group>;
 export const modelBoardDisplayColors = Object.fromEntries(
   modelBoardDisplayLayers.map(({ key, color }) => [key, color]),
 ) as Record<ModelBoardDisplayKey, number>;
+export const defaultModelSolderMaskColor = `#${modelBoardDisplayColors.mask.toString(16).padStart(6, '0')}`;
 export const componentModelEstimateColor = 0x666b72;
+export const modelEdgeColors = { light: 0x646a70, dark: 0x989da3 };
 
 /** Keep the assembled lacquer/light response, with a matching backing for detached inspection. */
 export function createModelSolderMaskSurface(geometry: BufferGeometry) {
@@ -53,6 +55,16 @@ export function createModelSolderMaskSurface(geometry: BufferGeometry) {
   backing.raycast = () => {};
   coating.add(backing);
   return coating;
+}
+
+export function applyModelSolderMaskColor(group: Group, color: string) {
+  for (const object of group.children)
+    if (
+      object instanceof Mesh &&
+      object.userData.modelSolderMask &&
+      object.material instanceof MeshBasicMaterial
+    )
+      object.material.color.set(color);
 }
 
 /** Retain the same lacquer shader and geometry across assembly/explosion, avoiding a colour jump. */

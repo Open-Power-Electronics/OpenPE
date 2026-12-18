@@ -18,6 +18,7 @@ Each built-in plugin has an independent root:
 | `plugins/pe-layout-skill/`   | Guidance capability, verified upstream resources and service |
 | `plugins/layout-parasitics/` | Pure copper network analysis, SPICE serialization and panel query |
 | `plugins/emc-analysis/` | Pure PCB review/check geometry, manual review/report contracts and panel queries |
+| `plugins/power-integrity/` | DC nodal solve, renderer Worker, dock, board overlay and saved SPICE input adapter |
 
 Each root owns `manifest.json` and its `domain/`, `renderer/`, `host/`,
 `electron/` or `resources/` directories as needed. Core native simulation fields,
@@ -44,6 +45,7 @@ named by its built-in manifest's `projectDirectory`:
 | PE Layout Skill   | `pe-layout-skill/` when project-owned data is needed; currently none   |
 | Layout Parasitics | Session-local R/L results and copyable SPICE subcircuits. An explicit import adds an editable R/L block to the project schematic. |
 | EMC Analysis | No project data; intent, review, checklist and exceptions stay in the panel session; explicit report downloads are separate artifacts |
+| Power Integrity | Session-local setup and DC results |
 
 The shared `plugins/runtime/project-data.mjs` maps plugin identities to these
 names. Local plugin identities use `name@publisher` to avoid publisher collisions;
@@ -69,7 +71,7 @@ In desktop Plugins, choose **Install plugin from file**, select an
 native confirmation. Installation copies the reviewed package into app data at
 `plugins/<id>/package.json`. Disable/uninstall cancels active workers. Uninstall
 removes that package; reinstall requires the original file. Replacement requires
-uninstall and a fresh permission approval. Browser development exposes the five
+uninstall and a fresh permission approval. Browser development exposes the six
 built-in features; local installation/execution requires desktop.
 
 A version-1 package is UTF-8 JSON with `format: "openpe-plugin"`, `version: 1`,
@@ -107,8 +109,9 @@ uses a native picker, never a renderer-supplied path/source or Agent tool.
 | [SPICE Simulation](SIMULATION.md)                | `spice-simulation@openpe`  | Schematic Plugins toolbar group and component SPICE Properties | Transient waveforms and probe readouts                                             |
 | [Layout Thermal](THERMAL.md)                     | `pcb-thermal@openpe`       | Layout Plugins toolbar group                                   | Board temperature map, probes and image export                                     |
 | [PE Layout Skill](#pe-layout-skill)              | `ai-pcb-layout@openpe`     | Plugin details and scoped Agent guidance                       | Verified bundled workflow and references                                           |
-| [Layout Parasitics](LAYOUT.md#layout-parasitics) | `layout-parasitics@openpe` | Layout Plugins toolbar group                                   | Copper R/L extraction, two-terminal measurement and native schematic import |
+| [Layout Parasitics](LAYOUT.md#layout-parasitics) | `layout-parasitics@openpe` | Layout Plugins toolbar group                                   | Copper R/L extraction, terminal and [tag measurements](LAYOUT.md#measuring-tagged-routes) and native schematic import |
 | [EMC Analysis](EMC.md) | `emc-analysis@openpe` | Layout Plugins toolbar group | Explicit intent, geometric findings, locating, manual review/exceptions and HTML/JSON reports |
+| [Power Integrity](LAYOUT.md#power-integrity) | `power-integrity@openpe` | Layout Plugins toolbar group | DC load voltage and drop, copper loss shares and per-layer voltage and current density maps |
 
 Toolbar groups appear when an installed and enabled plugin contributes an
 action. Use the shared [toolbar order and spacing](../DESIGN.md#toolbars-and-tool-settings).
@@ -125,13 +128,17 @@ categories without changing the conversation Agent or mounted project state:
 
 | Category            | Entries                                                                                         |
 | ------------------- | ----------------------------------------------------------------------------------------------- |
-| Marketplace         | Local allowlisted workbench catalog, including uninstalled entries                              |
-| OpenPE              | Installed workbench features and provider plugins with a successful OpenPE installation receipt |
+| All plugins         | Installed plugins grouped by origin                                                            |
+| OpenPE              | Workbench plugin catalog, including available packaged plugins, and OpenPE-installed provider plugins |
 | Codex / Claude Code | Installed provider plugins without a matching receipt                                           |
+| DeepSeek Harness    | Selected bundles recorded as direct dependencies of local profiles                             |
+| Pi                  | Packages configured for the local Pi user                                                       |
 | Unknown origin      | Entries whose installation records could not be read                                            |
 
-All plugins combines installed entries. Provider lists load independently;
-failures retain successful categories and native controls. Rows are keyed by
+The page opens to All plugins. Search applies to the selected view.
+Provider entries identified by the `@builtin` marketplace suffix are
+omitted from visible lists and counts. Provider lists load independently.
+Failures retain successful categories and native controls. Rows are keyed by
 provider, qualified plugin ID and scope.
 Enable/disable acts immediately; Uninstall requires confirmation. Keep confirmed
 rows and empty states during refresh/mutations, with per-provider loading and
@@ -143,44 +150,29 @@ than 552 px. Show counts beside
 category names. Preserve projects, drafts, conversations and the Home brief
 through navigation. Keep provider choice in the category list.
 
-Group the main list by origin, with a shared search field, quiet category
-dividers and softly bordered rows. Each row shows a 44 px mark, name and
-short description. Installed rows expose a detail action and a separate
+Align the search field, local install and refresh on one line beside the title.
+Below 552 px of catalog width, move the whole toolbar under the title and let
+the search field fill the remaining space. All plugins shows a heading for
+each origin with matching entries. A category shows its own list below the
+page title. Each softly bordered row shows a 44 px mark,
+name and short description. Installed rows expose a detail action and a separate
 enabled switch where the provider confirms the state. Details show
-publisher, version, source, origin, scope and available actions. Marketplace
+publisher, version, source, origin, scope and available actions. Install
 actions use transparent resting surfaces. Detail and uninstall confirmation
-footers use icon-only actions with accessible names and hover titles.
+footers follow the [shared footer treatment](../DESIGN.md#dialogs-and-native-actions).
 Successful changes update silently. Use the relevant category or action for
 loading, warnings and recoverable errors.
 
 ## Analysis docks and footers
 
-SPICE settings, Layout Thermal and Layout Parasitics keep their headers and
-footers fixed around a scrolling settings body. Their panels share the right
-sidebar with the [editor disclosures](../DESIGN.md#properties-visualization-and-selection).
+The four Layout panels follow the [shared analysis dock](../DESIGN.md#analysis-dock).
+SPICE settings also keeps its header and footer fixed around a scrolling
+body in the Schematic sidebar.
 
-EMC Analysis keeps its header and Check/Recheck/Retry footer fixed. Setup,
-Findings and Checklist share the scrolling body. Setup declares native intent
-and user budgets; findings group/filter with evidence, remediation and locating;
-manual decisions and justified exceptions stay bound to the current report.
-Opening can seed the single net named by current track/via selections.
-
-Use Properties surfaces, 10 px exposed corners and 8/12 px body insets for
-SPICE and Thermal. Settings rows have 4 px gaps and 64% value columns with a
-112 px minimum. Action footers have a surface background, soft top divider,
-2/12 px insets and a shared 35 px minimum height that grows with interface
-text. Each footer sits directly above the editor disclosures. Wrapping feedback
-can expand the footer.
-
-Footer actions use 14 px icons in square targets matching the adjacent Grid
-button's height at each text size. Keep resting backgrounds transparent and
-retain hover and keyboard-focus feedback, accessible action names and hover
-titles. Use Play for Run, Square for Stop and a circular arrow for Reset.
-Parasitics automatically extracts the selected net or measures a selected
-terminal pair in the shared results presentation. Both tabs offer Clear
-selection, Copy SPICE subcircuits and Import into Schematic, with Retry analysis
-after an analysis error.
-[Layout Parasitics interaction](../DESIGN.md#layout-parasitics)
+SPICE and Thermal settings rows use 4 px gaps and 64% value columns with a
+112 px minimum. Power Integrity and Layout Thermal place **Import from SPICE**
+before the first setting. It uses the outlined secondary button with the
+bundled SPICE Simulation mark.
 
 ## Shared capability interface
 
@@ -194,10 +186,12 @@ See [Agent tools](API.md#agent-tools) for provider transports.
 | `pcbDesign.guide`                    | Read a fixed, verified workflow/reference when enabled                                                                               |
 | `parasitics.extractNetwork`          | [Selected-net copper nodes, R/L branches, pad ports and SPICE subcircuits](LAYOUT.md#copper-rl-networks) |
 | `parasitics.measure`                 | [Measure equivalent resistance and shortest-route quantities between two copper terminals at the selected frequency](LAYOUT.md#two-terminal-measurement) |
-| `parasitics.importSchematic`         | [Add the reduced net or two-terminal route to the project schematic with one undo](LAYOUT.md#importing-a-copper-network-into-schematic) |
+| `parasitics.importSchematic`         | [Import the reduced net or two-terminal route as a child sheet with one undo](LAYOUT.md#importing-a-copper-network-into-schematic) |
 | `emc.inspectLayout` | Read-only selected-net routing evidence against a user segment-length budget; no regulatory assessment |
 | `emc.reviewLayout` | Read-only intent-driven geometric review with explicit evidence, confidence, remediation and per-check coverage; no regulatory assessment |
 | `emc.exportReport` | [Current PCB review with explicit checklist evidence and exceptions, downloaded as HTML or JSON](EMC.md#manual-review-exceptions-and-reports) |
+| `powerIntegrity.solveDc` | [DC supply and return solve on the accepted PCB](API.md#power-integrity-capability) |
+| `powerIntegrity.spiceInputs` | [Steady-state input values from a matching completed SPICE run](API.md#power-integrity-capability) |
 | `simulation.*`                       | [SPICE settings, runs, probes and waveforms](SIMULATION.md#shared-simulation-capabilities)                                           |
 | `thermal.*`                          | [Layout Thermal settings, runs, probes and images](THERMAL.md#interface)                                                             |
 
@@ -215,28 +209,25 @@ project aborts its owned work but cannot undo completed external writes. See
 
 Built-in plugins start installed and enabled. Their Install action activates packaged
 resources without downloading code or running provider CLIs. Uninstalled
-entries remain in Marketplace.
+packaged plugins remain available to install in the OpenPE category.
 
 `plugins/catalog.mjs` validates the built-in manifests. Installed local packages
 extend the catalog without rebuilding OpenPE.
-In `dev:web`, all five bundled plugins start installed and enabled. The
-development host keeps Marketplace changes in process memory and resets them
+In `dev:web`, all six bundled plugins start installed and enabled. The
+development host keeps plugin changes in process memory and resets them
 on restart. Layout Parasitics uses the renderer, PE Layout Skill serves bundled
 guidance, and the solver plugins use the bundled runtimes. SPICE and manual
 thermal runs keep results in the current renderer session. Codex and Claude
 Code plugin management uses the same provider adapters and OpenPE receipts as
 desktop. Native project result operations require the desktop host.
 
-`server/workbench-plugins.mjs` atomically persists flags in
-`workbench-plugins-v1.json`, separate from projects, recovery and provider
-receipts. Saved state must include each built-in catalog entry
-exactly once with explicit installation and enabled flags. Missing files
-initialize the bundled defaults. Partial, obsolete or malformed files are
-preserved and fail closed.
-
-The current catalog requires an explicit `emc-analysis@openpe` row as well as the
-other four entries. A settings file missing it prevents catalog access and plugin
-execution; it is preserved without adding inferred flags or resetting choices.
+`server/workbench-plugins.mjs` atomically persists installation and enabled flags
+in application data. `workbench-plugins-v1.json` owns SPICE Simulation, Layout
+Thermal, PE Layout Skill, Layout Parasitics and EMC Analysis.
+`workbench-power-integrity-v1.json` owns Power Integrity. Each record requires
+exactly one explicit row per assigned plugin. Each missing file initializes its
+own bundled defaults. A partial, obsolete or malformed file is preserved and
+blocks catalog access and capability gates that depend on that record.
 
 | Action              | Effect                                                                                                                      |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -247,17 +238,22 @@ Uninstall retains native documents, model/footprint files, completed analysis
 records, verified caches and bundled runtimes. Component simulation attributes
 remain native design data editable through Source; the Schematic SPICE Simulation
 action, Properties parameter section and settings-dock participation switches require the plugin to be installed
-and enabled. Shared component Properties exposes parameters in Schematic, Layout
-and Model; the action and participation switches remain Schematic-only. All solver/detection/model/result routes independently check
+and enabled. These controls appear only in Schematic.
+All solver/detection/model/result routes independently check
 service-owned lifecycle state; stale responses cannot restore disabled UI.
 SPICE and Layout Thermal cancellation remain independent. Their run/restore and panel
 retention rules belong in [Simulation](SIMULATION.md) and [Layout Thermal](THERMAL.md).
 Disabling or uninstalling Layout Parasitics removes its Layout action, closes
-its dock and cancels scoped extraction. [Copper R/L networks](LAYOUT.md#copper-rl-networks)
+its dock and cancels scoped extraction, including pending tag measurements. [Copper R/L networks](LAYOUT.md#copper-rl-networks)
 
 Disabling or uninstalling EMC Analysis closes its dock and cancels its scoped
 queries. It has no project files or solver resources to remove.
 [EMC Analysis](EMC.md) owns measurements, evidence limits and reference licensing.
+
+Disabling or uninstalling Power Integrity closes its dock, discards the session
+result and cancels its Worker and SPICE import. Disabling SPICE Simulation
+cancels the import. [Power Integrity](LAYOUT.md#power-integrity) owns the
+electrical model and bounds.
 
 ### PE Layout Skill
 
@@ -288,7 +284,9 @@ evidence.
 
 ## Provider discovery and management
 
-OpenPE detects externally supplied Codex, Claude Code, DeepSeek Harness and Pi runtimes. **Detect agents** refreshes their status in Agent connections.
+OpenPE detects externally supplied Codex, Claude Code, DeepSeek Harness, Pi and Antigravity CLI runtimes. **Detect agents** refreshes their status in Agent connections.
+
+Antigravity is available in Agents only. OpenPE does not inventory or manage Antigravity plugins.
 
 Provider plugin actions follow discovered CLI support:
 
@@ -296,6 +294,18 @@ Provider plugin actions follow discovered CLI support:
 | ----------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------- |
 | Codex       | `plugin marketplace list --json`, then `plugin list --marketplace NAME --json` | Supported add/remove; narrow app-server enable/disable RPC  |
 | Claude Code | `plugin list --json`                                                           | Supported install/uninstall/enable/disable, user scope only |
+| DeepSeek Harness | Existing `profiles/<name>/package.json` files under `DSH_HOME` or `~/.dsh` | Read-only |
+| Pi | `pi list --no-approve` | Read-only |
+
+DeepSeek Harness reports selected bundles that appear in both
+`dsh.profile.bundles` and the profile's direct `dependencies`. Each profile is
+a separate scope. This excludes selections supplied solely by the Harness
+installation. Discovery reads the profile manifest without booting or
+initializing the profile, applying patches, or resolving dependencies. Pi
+lists user packages through its native CLI with project approval disabled.
+These entries show **Configured** because neither inventory establishes an
+active extension in an OpenPE session. Pi resource paths and remote source URLs
+stay in the host.
 
 Codex source failures retain successful results with a partial-list warning.
 OpenPE does not query online recommendations. UI mutations target installed
@@ -347,10 +357,15 @@ child process if still open. POSIX cleanup spawns the child as a process-group
 leader and signals that group with `kill(-pid)`; `ESRCH` means the process has
 already exited. An exited child cannot start a new PID-based helper.
 
-Display metadata comes only from real-path-contained CLI package roots:
-manifests up to 128 KB and icons up to 32 KB. Paths and executable/MCP
-configuration are not exposed. SVG icons reject active/external content and
-render as images.
+Display metadata comes from real-path-contained CLI package roots. Manifests
+are limited to 128 KB. Codex and Claude Code icons are read in full from
+supported local image files. Claude Code uses the `icon` field in its plugin
+manifest. SVG icons reject active and external content and render as images.
+The response exposes display fields and image data only.
+
+DeepSeek Harness discovery inspects up to 128 entries in the profiles directory
+and reads only contained profile manifests up to 128 KB. Pi and DeepSeek Harness
+inventories are limited to 2,000 displayed entries per provider.
 
 ## Verification
 
@@ -361,7 +376,7 @@ render as images.
 | `tests/pcb-design-plugin.test.ts`                                                                                      | Bundled hashes, trusted instructions, incomplete catalogs and turn cancellation                                                  |
 | `tests/plugins.test.ts`                                                                                                | Installed lists, receipts, provider/scope/policy isolation, bounds and concurrency                                               |
 | `tests/browser-previews.test.ts`, `tests/browser-previews-bridge.test.ts`                                              | Browser authentication, fixed plugin endpoints and desktop-only project grants                                                   |
-| `node scripts/check-thermal-workbench-ui.mjs --parasitics-dock`                                                        | Net-only picking, pad connectivity, native file preservation and dock switching in the Workbench with mocked host services |
+| `node scripts/check-thermal-workbench-ui.mjs --parasitics-dock`                                                        | Net, Terminal and Output tag picking, pad connectivity, native file preservation and dock switching in the Workbench with mocked host services |
 | `node scripts/check-layout-parasitics-panel-ui.mjs`                                                                    | Net and Terminal tabs, pad connectivity, geometry validation, request cancellation, SPICE copy, retryable measurement and import, and IME guards |
 | `tests/chat.test.ts`, `tests/agent-acp.test.ts`, `tests/agent-provider-runtime.test.ts` | Model discovery, native protocol transport, streaming and cancellation |
 | `tests/capabilities.test.ts`, `tests/agent-capabilities.test.ts`                                                       | Schemas, review/revisions, cancellation and synthetic scoped transports                                                          |

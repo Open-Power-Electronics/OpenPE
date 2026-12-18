@@ -1,4 +1,5 @@
 import { symbolRoleColors } from './symbol-role';
+import { openpeGreen } from './openpe-palette';
 import {
   defaultLeftButtonDrag,
   leftButtonDragOptions,
@@ -18,13 +19,13 @@ import {
   type SchematicLayers,
 } from './schematic-layers';
 
-export const textSizeOptions = [
-  { value: 'small', label: 'Small · 13 px' },
-  { value: 'compact', label: 'Compact · 14 px' },
-  { value: 'standard', label: 'Standard · 15 px' },
-  { value: 'large', label: 'Large · 17 px' },
-  { value: 'extra-large', label: 'Extra large · 19 px' },
-] as const;
+export const textSizePresets = {
+  small: 13,
+  compact: 14,
+  standard: 15,
+  large: 17,
+  'extra-large': 19,
+} as const;
 
 export const sourceWhitespaceOptions = [
   { value: 'guides', label: 'Colored lines' },
@@ -33,12 +34,12 @@ export const sourceWhitespaceOptions = [
 
 export const fontOptions = [
   { value: 'system', label: 'System' },
-  { value: 'technical', label: 'Technical · Bahnschrift' },
-  { value: 'sans', label: 'Sans · Arial' },
-  { value: 'serif', label: 'Serif · Georgia' },
+  { value: 'technical', label: 'Bahnschrift' },
+  { value: 'sans', label: 'Arial' },
+  { value: 'serif', label: 'Georgia' },
 ] as const;
 export const codeFontOptions = [
-  { value: 'system', label: 'System monospace' },
+  { value: 'system', label: 'System' },
   { value: 'consolas', label: 'Consolas' },
   { value: 'courier', label: 'Courier New' },
 ] as const;
@@ -84,7 +85,7 @@ export type Appearance = {
   layoutGridSpacing: LayoutGridSpacing;
   modelGridSpacing: GridSpacing;
   theme: 'light' | 'dark' | 'system';
-  textSize: (typeof textSizeOptions)[number]['value'];
+  textSize: keyof typeof textSizePresets;
   motion: 'system' | 'reduced' | 'full';
   sourceWhitespace: (typeof sourceWhitespaceOptions)[number]['value'];
   uiSize: number | null;
@@ -120,9 +121,9 @@ export function validateLayoutPreferences(value: unknown): { placementSuggestion
 export const defaultAppearance: Appearance = {
   leftButtonDrag: defaultLeftButtonDrag,
   schematicLayers: { ...defaultSchematicLayers },
-  gridSpacing: 2,
+  gridSpacing: defaultLayoutGridSpacing,
   layoutGridSpacing: defaultLayoutGridSpacing,
-  modelGridSpacing: 5,
+  modelGridSpacing: defaultLayoutGridSpacing,
   theme: 'light',
   textSize: 'standard',
   motion: 'system',
@@ -168,7 +169,7 @@ export function validateAppearance(value: unknown): Appearance {
     typeof settings.theme !== 'string' ||
     !['light', 'dark', 'system'].includes(settings.theme) ||
     typeof settings.textSize !== 'string' ||
-    !textSizeOptions.some((option) => option.value === settings.textSize) ||
+    !Object.hasOwn(textSizePresets, settings.textSize) ||
     typeof settings.motion !== 'string' ||
     !['system', 'reduced', 'full'].includes(settings.motion)
   )
@@ -263,9 +264,7 @@ export function activeProfile(settings: Appearance, mode: 'light' | 'dark') {
   return settings.profiles[settings.separateModes ? mode : 'shared'];
 }
 export function appearanceSizes(settings: Appearance) {
-  const base = { small: 13, compact: 14, standard: 15, large: 17, 'extra-large': 19 }[
-    settings.textSize
-  ];
+  const base = textSizePresets[settings.textSize];
   return {
     ui: settings.uiSize ?? base,
     content: settings.contentSize ?? base,
@@ -275,9 +274,11 @@ export function appearanceSizes(settings: Appearance) {
 export function profileColors(profile: VisualProfile, mode: 'light' | 'dark') {
   const dark = mode === 'dark';
   const palettes = {
-    openpe: dark ? ['#202020', '#f0f0f0', '#87ea5c'] : ['#ffffff', '#202020', '#007106'],
+    openpe: dark
+      ? ['#202020', '#f0f0f0', openpeGreen.outline]
+      : ['#ffffff', '#202020', openpeGreen.outline],
     graphite: dark ? ['#191c21', '#e4e8ef', '#8aadeb'] : ['#f4f6fa', '#273244', '#3865a0'],
-    paper: dark ? ['#25221e', '#ebe5d8', '#b8c78d'] : ['#faf7ef', '#343328', '#5d742d'],
+    paper: dark ? ['#2d261e', '#eee2ca', '#b1c58a'] : ['#f7f1e3', '#3d3328', '#526a3b'],
   };
   const [background, foreground, accent] = palettes[profile.preset];
   return {
@@ -318,17 +319,19 @@ export function appearanceVariables(
 ): Record<string, string> {
   const profile = activeProfile(settings, mode);
   const size = appearanceSizes(settings);
-  const background = profileColors(profile, mode).background;
+  const { background: bg, foreground: fg, accent } = profileColors(profile, mode);
   const luminance = [1, 3, 5].reduce(
     (sum, offset, index) =>
       sum +
-      (parseInt(background.slice(offset, offset + 2), 16) / 255) * [0.2126, 0.7152, 0.0722][index],
+      (parseInt(bg.slice(offset, offset + 2), 16) / 255) * [0.2126, 0.7152, 0.0722][index],
     0,
   );
+  const lightSurface = luminance >= 0.5;
   const vars: Record<string, string> = {
-    ...schematicTextColors[luminance < 0.5 ? 'dark' : 'light'],
-    ...symbolRoleColors[luminance < 0.5 ? 'dark' : 'light'],
-    '--agent-logo-filter': luminance < 0.5 ? 'invert(1)' : 'none',
+    ...schematicTextColors[lightSurface ? 'light' : 'dark'],
+    ...symbolRoleColors[lightSurface ? 'light' : 'dark'],
+    '--profile-accent': accent,
+    '--agent-logo-filter': lightSurface ? 'none' : 'invert(1)',
     '--font-step': `${size.ui - 15}px`,
     '--content-size': `${size.content}px`,
     '--code-size': `${size.code}px`,
@@ -348,12 +351,10 @@ export function appearanceVariables(
   }
   if (
     profile.preset !== 'openpe' ||
-    profile.accent ||
     profile.background ||
     profile.foreground ||
     settings.contrast !== 60
   ) {
-    const { background: bg, foreground: fg, accent } = profileColors(profile, mode);
     const c = settings.contrast / 100;
     Object.assign(vars, {
       '--surface': bg,
@@ -372,10 +373,6 @@ export function appearanceVariables(
       '--accent': mix(bg, fg, 0.85),
       '--accent-strong': fg,
       '--on-accent': bg,
-      '--brand': accent,
-      '--brand-ink': accent,
-      '--brand-soft': mix(bg, accent, 0.12),
-      '--brand-surface': mix(bg, accent, 0.08),
     });
   }
   return vars;

@@ -1,5 +1,6 @@
 import { api } from './bridge';
 import type { MeshData } from './model-mesh';
+import type { MeshReply } from './model-mesh-transfer';
 import { footprintModels } from './pcb-models';
 import type { SExpr } from './sexpr';
 
@@ -17,6 +18,68 @@ let modelQueue: Promise<void> = Promise.resolve();
 
 function checkCancelled(signal: AbortSignal) {
   if (signal.aborted) throw new Error('Preview cancelled.');
+}
+
+// Small responses are cheaper to parse in place. Larger ones can block an
+// entire input frame. This threshold only selects where to decode the body.
+const workerBytes = 2 * 1024 * 1024;
+function startMeshWorker() {
+  if (typeof Worker !== 'function' || !import.meta.url) return;
+  try {
+    return new Worker(new URL('./model-mesh.worker.ts', import.meta.url), {
+      type: 'module',
+      name: 'OpenPE component mesh',
+    });
+  } catch {
+    return;
+  }
+}
+
+export async function readPreviewMeshes(
+  response: Response,
+  signal: AbortSignal,
+  start = startMeshWorker,
+): Promise<{ meshes: MeshData[] }> {
+  checkCancelled(signal);
+  if (!(Number(response.headers.get('content-length')) >= workerBytes)) return response.json();
+  // Large model responses must work even when Chromium cannot spool a Blob
+  // to the profile volume. Decode UTF-8 and parse JSON only in the worker.
+  const body = await response.arrayBuffer();
+  checkCancelled(signal);
+  const worker = start();
+  if (worker) {
+    const reply = await new Promise<MeshReply | undefined>((resolve) => {
+      let settled = false;
+      const finish = (result?: MeshReply) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', stop);
+        worker.terminate();
+        resolve(result);
+      };
+      const stop = () => finish();
+      signal.addEventListener('abort', stop, { once: true });
+      worker.onerror = (error) => {
+        error.preventDefault();
+        stop();
+      };
+      worker.onmessageerror = stop;
+      worker.onmessage = ({ data }: MessageEvent<MeshReply>) => finish(data);
+      try {
+        // Keep the source attached until startup succeeds. Decoded geometry
+        // comes back by transfer and can outlive both copies of the input.
+        worker.postMessage(body);
+      } catch {
+        stop();
+      }
+    });
+    checkCancelled(signal);
+    if (reply) {
+      if ('error' in reply) throw new Error(reply.error);
+      return reply;
+    }
+  }
+  return JSON.parse(new TextDecoder().decode(body));
 }
 
 export async function previewFootprint(id: string, signal: AbortSignal): Promise<PreviewFootprint> {
@@ -60,9 +123,10 @@ export function previewModel(id: string, index: number, signal: AbortSignal): Pr
     checkCancelled(signal);
     const cached = cachedModel();
     if (cached) return cached;
-    const data: { meshes: MeshData[] } = await (
-      await api(`library-model?id=${encodeURIComponent(id)}&index=${index}`, { signal })
-    ).json();
+    const data = await readPreviewMeshes(
+      await api(`library-model?id=${encodeURIComponent(id)}&index=${index}`, { signal }),
+      signal,
+    );
     checkCancelled(signal);
     const weight = data.meshes.reduce(
       (n, mesh) =>

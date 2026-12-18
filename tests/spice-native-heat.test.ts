@@ -6,6 +6,10 @@ import path from 'node:path';
 import type { SpiceDeck } from '../plugins/spice-simulation/domain/spice';
 import { readNativeSpiceRows } from '../plugins/spice-simulation/host/spice-raw.mjs';
 import {
+  createSpiceMeasurementCache,
+  readSpiceMeasurements,
+} from '../plugins/spice-simulation/host/spice-measurement.mjs';
+import {
   parseWaveforms,
   readNativeSpiceDissipation,
 } from '../plugins/spice-simulation/host/spice-waveforms.mjs';
@@ -42,6 +46,83 @@ function nativeRows(rows: number[][], changeHeader = (header: string) => header)
   });
   return Buffer.concat([Buffer.from(header), data]);
 }
+
+test('point measurement interpolates native rows and rejects a time outside their bracket', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'openpe-native-point-'));
+  const file = path.join(directory, 'waveforms.raw');
+  const measurementDeck = { ...deck, traces: [deck.traces[0]] };
+  const header = Buffer.from(
+    'Title: Point fixture\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: 2\nVariables:\n0 time time\n1 v(out) voltage\nBinary:\n',
+  );
+  const values = Buffer.alloc(32);
+  [0.75, 4, 1, 10].forEach((value, index) => values.writeDoubleLE(value, index * 8));
+  const signal = new AbortController().signal;
+  const sample = async (time: number) =>
+    (
+      await readSpiceMeasurements(file, measurementDeck, [{ time, trace: deck.traces[0] }], signal)
+    )[0];
+  try {
+    await writeFile(file, Buffer.concat([header, values]));
+    assert.deepEqual(await sample(0.875), {
+      time: 0.875,
+      value: 7,
+      vector: 'v(out)',
+      label: 'Voltage',
+      unit: 'V',
+      bracket: [0.75, 1],
+    });
+    assert.deepEqual((await sample(1)).bracket, [1, 1]);
+    await assert.rejects(sample(0.7), /outside/);
+    await writeFile(file, Buffer.concat([header, values.subarray(0, -8)]));
+    await assert.rejects(sample(0.875), /Incomplete/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('batch samples retain input order and cache only a matching completed set', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'openpe-native-batch-'));
+  const file = path.join(directory, 'waveforms.raw');
+  const signal = new AbortController().signal;
+  try {
+    await writeFile(
+      file,
+      nativeRows([
+        [0, 0, 0],
+        [0.5, 2, 4],
+        [1, 4, 8],
+      ]),
+    );
+    const points = [
+      { trace: deck.traces[1], time: 0.75 },
+      { trace: deck.traces[0], time: 0.25 },
+      { trace: deck.traces[0], time: 0.5 },
+    ];
+    const results = await readSpiceMeasurements(file, deck, points, signal);
+    assert.deepEqual(
+      results.map(({ value, bracket }) => [value, bracket]),
+      [
+        [6, [0.5, 1]],
+        [1, [0, 0.5]],
+        [2, [0.5, 0.5]],
+      ],
+    );
+    const cache = createSpiceMeasurementCache();
+    cache.set('grant', 'one', results);
+    const renamed = { ...points[1], trace: { ...points[1].trace, label: 'New caption' } };
+    const reused = cache.get('grant', 'one', [renamed, points[0]])!;
+    assert.deepEqual(reused, [{ ...results[1], label: 'New caption' }, results[0]]);
+    reused[0].bracket[0] = 50;
+    assert.deepEqual(cache.get('grant', 'one', points), results);
+    assert.equal(cache.get('other', 'one', points), null);
+    assert.equal(cache.get('grant', 'another', points), null);
+    assert.equal(cache.get('grant', 'one', [{ ...points[0], time: 0.74 }]), null);
+    cache.clear();
+    assert.equal(cache.get('grant', 'one', points), null);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test('native switching samples retain positive heat when interpolated display V/I creates negative power', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'openpe-native-heat-'));

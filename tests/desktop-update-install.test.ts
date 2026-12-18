@@ -110,7 +110,7 @@ test(
     assert.equal((await stat(image)).mode & 0o777, 0o751);
     assert.equal(launches.length, 2);
     assert.equal(launches[1].execPath, '/usr/bin/env');
-    assert.deepEqual(launches[1].args.slice(-2), [image, '--appimage-extract-and-run']);
+    assert.deepEqual(launches[1].args.slice(-3), [image, '--appimage-extract-and-run', '--updated']);
     assert.deepEqual(
       (await readdir(root)).sort(),
       [path.basename(image), path.basename(update), path.basename(appDir)].sort(),

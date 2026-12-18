@@ -33,7 +33,7 @@ import {
   simplifyWires,
   type SchematicNoteProperties,
 } from '../lib/schematic-edit';
-import { projectFromNativeFiles } from '../lib/kicad-project';
+import { projectComponentTags, projectFromNativeFiles } from '../lib/kicad-project';
 import { displayName } from '../lib/display-name';
 import { preparePartGeometry } from '../lib/part-properties';
 import type { PCB } from '../lib/pcb';
@@ -1074,14 +1074,16 @@ test('Agent paste retains copied old values, deleted objects and native annotati
     normalizedCopy(expected.selection, gui),
   );
   const accepted = agent.getSnapshot().project!;
+  const pasted = accepted.schematic.parts.filter((part) => result.selection.includes(part.id));
+  assert.deepEqual(projectComponentTags(agent.getNativeFiles()), [
+    { id: 'default', name: 'Default', color: '#0aab86', componentIds: pasted.map((p) => p.id) },
+  ]);
   assert.equal(
     accepted.schematic.parts.find((part) => part.id === sheet.parts[0].id)!.value,
     '22k',
   );
   assert.deepEqual(
-    accepted.schematic.parts
-      .filter((part) => result.selection.includes(part.id))
-      .map((part) => [part.ref, part.value]),
+    pasted.map((part) => [part.ref, part.value]),
     [
       ['R2', '10k'],
       ['C2', sheet.parts[1].value],

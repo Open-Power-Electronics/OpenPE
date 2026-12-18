@@ -12,6 +12,8 @@ function recordOwnedProjectNode(value) {
 // lib/project-size-limits.ts
 var MAX_PROJECT_BYTES = 8e6;
 var MAX_NATIVE_PCB_BYTES = 2e7;
+var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
+var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
 
 // lib/sexpr.ts
 function decodeKiCadString(value) {
@@ -23,8 +25,22 @@ function decodeKiCadString(value) {
 }
 var atom = (v) => typeof v === "string" ? v.startsWith('"') ? decodeKiCadString(v) : v : "";
 var quote = (v) => JSON.stringify(v);
-var children = (n, name) => n.filter((x) => Array.isArray(x) && x[0] === name);
-var child = (n, name) => n.find((value) => Array.isArray(value) && value[0] === name);
+function children(n, name) {
+  if (!Array.isArray(n)) throw new TypeError("Expected an S-expression list.");
+  const result = [];
+  for (let i = 0; i < n.length; i++) {
+    const node = n[i];
+    if (Array.isArray(node) && node[0] === name) result.push(node);
+  }
+  return result;
+}
+function child(n, name) {
+  if (!Array.isArray(n)) throw new TypeError("Expected an S-expression list.");
+  for (let i = 0; i < n.length; i++) {
+    const node = n[i];
+    if (Array.isArray(node) && node[0] === name) return node;
+  }
+}
 var val = (n, i = 1) => n ? atom(n[i]) : "";
 var num = (n, i = 1) => Number(val(n, i) || 0);
 function parseSExpr(source, maxLength = MAX_PROJECT_BYTES, maxNodes) {
@@ -77,6 +93,134 @@ function parseSExprValue(source, maxLength, owned, maxNodes) {
 // lib/circuit.ts
 var uid = () => crypto.randomUUID();
 var snap = (v) => Number((Math.round(v / 1.27) * 1.27).toFixed(4));
+
+// lib/common-symbols.ts
+var families = [
+  ["LM358", "Amplifier_Operational"],
+  ["LM324", "Amplifier_Operational"],
+  ["LM393", "Comparator"],
+  ["LM317", "Regulator_Linear"],
+  ["LM2596", "Regulator_Switching"],
+  ["LM7805", "Regulator_Linear"],
+  ["LM339", "Comparator"],
+  ["LM741", "Amplifier_Operational"],
+  ["LM386", "Amplifier_Audio"],
+  ["LM311", "Comparator"],
+  ["LM2576", "Regulator_Switching"],
+  ["LM1117", "Regulator_Linear"],
+  ["LM337", "Regulator_Linear"],
+  ["LM2904", "Amplifier_Operational"],
+  ["LM35", "Sensor_Temperature"],
+  ["LM2903", "Comparator"],
+  ["LM7812", "Regulator_Linear"],
+  ["LM7912", "Regulator_Linear"],
+  ["LM2735", "Regulator_Switching"],
+  ["LM5109", "Driver_FET"],
+  ["NE555", "Timer"],
+  ["TL431", "Reference_Voltage"],
+  ["TL494", "Regulator_Controller"],
+  ["TL072", "Amplifier_Operational"],
+  ["TL074", "Amplifier_Operational"],
+  ["TL081", "Amplifier_Operational"],
+  ["TLC555", "Timer"],
+  ["AMS1117", "Regulator_Linear"],
+  ["NCP1117", "Regulator_Linear"],
+  ["MCP1700", "Regulator_Linear"],
+  ["AP2112", "Regulator_Linear"],
+  ["L7805", "Regulator_Linear"],
+  ["L7812", "Regulator_Linear"],
+  ["L7905", "Regulator_Linear"],
+  ["L7912", "Regulator_Linear"],
+  ["XL4015", "Regulator_Switching"],
+  ["MC34063", "Regulator_Switching"],
+  ["TPS5430", "Regulator_Switching"],
+  ["TPS62160", "Regulator_Switching"],
+  ["TPS61022", "Converter_DCDC"],
+  ["TPS61040", "Regulator_Switching"],
+  ["TPS63000", "Regulator_Switching"],
+  ["TPS54360", "Regulator_Switching"],
+  ["TPS54240", "Converter_DCDC"],
+  ["LT3080", "Regulator_Linear"],
+  ["LT8610", "Regulator_Switching"],
+  ["LTC4365", "Power_Management"],
+  ["LTC4412", "Power_Management"],
+  ["UC3842", "Regulator_Controller"],
+  ["UC3843", "Regulator_Controller"],
+  ["UC3845", "Regulator_Controller"],
+  ["UCC21520", "Driver_FET"],
+  ["UCC27511", "Driver_FET"],
+  ["UCC27714", "Driver_FET"],
+  ["TLP250", "Driver_FET"],
+  ["SG3525", "Regulator_Controller"],
+  ["IR2110", "Driver_FET"],
+  ["IR2104", "Driver_FET"],
+  ["IR2101", "Driver_FET"],
+  ["IR2184", "Driver_FET"],
+  ["IRF540N", "Transistor_FET"],
+  ["IRLZ44N", "Transistor_FET"],
+  ["AO3400A", "Transistor_FET"],
+  ["AO3401A", "Transistor_FET"],
+  ["BSS138", "Transistor_FET"],
+  ["2N7000", "Transistor_FET"],
+  ["2N3904", "Transistor_BJT"],
+  ["2N3906", "Transistor_BJT"],
+  ["PN2222A", "Transistor_BJT"],
+  ["BC547", "Transistor_BJT"],
+  ["BC557", "Transistor_BJT"],
+  ["1N4148", "Diode"],
+  ["1N4007", "Diode"],
+  ["1N5819", "Diode"],
+  ["1N4001", "Diode"],
+  ["1N5817", "Diode"],
+  ["BAT54", "Diode"],
+  ["BAV99", "Diode"],
+  ["SS14", "Diode"],
+  ["PC817", "Isolator"],
+  ["EL817", "Isolator"],
+  ["INA219", "Sensor_Energy"],
+  ["INA226", "Sensor_Energy"],
+  ["INA240", "Amplifier_Current"],
+  ["INA180", "Amplifier_Current"],
+  ["ACS712", "Sensor_Current"],
+  ["ADS1115", "Analog_ADC"],
+  ["AD620", "Amplifier_Instrumentation"],
+  ["AD623", "Amplifier_Instrumentation"],
+  ["MCP6002", "Amplifier_Operational"],
+  ["OPA2134", "Amplifier_Operational"],
+  ["L298", "Driver_Motor"],
+  ["L293D", "Driver_Motor"],
+  ["DRV8308", "Driver_Motor"],
+  ["TP4056", "Battery_Management"],
+  ["MAX232", "Interface_UART"],
+  ["CH340", "Interface_USB"],
+  ["STM32F103C8", "MCU_ST_STM32F1"],
+  ["STM32F407VG", "MCU_ST_STM32F4"],
+  ["STM32F401CC", "MCU_ST_STM32F4"],
+  ["W25Q128", "Memory_Flash"],
+  ["ATmega328P", "MCU_Microchip_ATmega"],
+  ["ESP32", "MCU_Espressif"],
+  ["ESP32", "RF_Module"],
+  ["ESP8266", "MCU_Espressif"],
+  ["74HC595", "74xx"],
+  ["74HC00", "74xx"],
+  ["74HC04", "74xx"],
+  ["74HC14", "74xx"]
+];
+function commonSymbolMatches(query, library = "") {
+  const prefix = query.trim().toLowerCase().replace(/^(\d*[a-z]+)[\s-]+(?=\d)/, "$1");
+  const numeric = /^\d{3,}$/.test(prefix);
+  const names = /* @__PURE__ */ new Set();
+  let exact;
+  if (prefix.length >= 2) {
+    for (const [name, category] of families) {
+      if (library && library !== category) continue;
+      const key = name.toLowerCase();
+      if (key === prefix) exact = name;
+      else if (numeric ? key.includes(prefix) : key.startsWith(prefix)) names.add(name);
+    }
+  }
+  return { prefix, numeric, names: exact ? [exact, ...names] : [...names] };
+}
 
 // lib/simulation-participation.ts
 function defaultSimulationParticipation(library) {
@@ -397,6 +541,12 @@ var models2 = {
     sha256: "0aa8b791804f5d72a2fc7d1bf231dd9959207d83df8ad801176fbc459f575b98",
     size: 78220
   },
+  "emc-flyback-demo/M3_8mm_StandOff_Assembly.step": {
+    file: "models/M3_8mm_StandOff_Assembly.step",
+    sha256: "1c4ec17acea69e30add5f40beea6d1ef4f0e3f3091a25199f3a8592db08be29e",
+    size: 42711,
+    analytical: true
+  },
   "emc-flyback-demo/PinHeader_1x02_P2.54mm_Vertical.step": {
     file: "design/EMC_Demo.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step",
     sha256: "ea4d0799007ebdd3945072bf255d673d2fe87eb05fda85fd8d7993ad9397da41",
@@ -546,6 +696,18 @@ function portableExampleModelSource(source) {
 
 // lib/library.ts
 var librarySources = ["KiCad", "NextPCB", "JLCPCB"];
+var libraryRequirements = [
+  "requireFootprint",
+  "requireModel",
+  "requireDatasheet",
+  "requirePrice",
+  "requireStock"
+];
+function supportsLibraryRequirement(key, kind, library) {
+  if (key === "requirePrice" || key === "requireStock") return isOnlineLibrary(library);
+  if (kind === "symbols") return true;
+  return key === "requireModel" || key !== "requireFootprint" && isOnlineLibrary(library);
+}
 function isOnlineLibrary(source) {
   return source === "NextPCB" || source === "JLCPCB";
 }
@@ -568,13 +730,25 @@ function footprintSearchTerm(id) {
     return "";
   }
 }
-var libraryPriceSources = ["lcsc", "huaqiu"];
-function isLibraryPriceSource(value) {
-  return libraryPriceSources.some((source) => source === value);
+var onlineSearchTarget = 32;
+function matchesSupply(entry, filters) {
+  return (!filters.requirePrice || entry.hasPrice === true) && (!filters.requireStock || entry.inStock === true);
 }
-var libraryDatasheetSources = ["huaqiu", "jlcpcb"];
-function isLibraryDatasheetSource(value) {
-  return libraryDatasheetSources.some((source) => source === value);
+function matchesSymbolRequirements(entry, filters) {
+  return matchesSupply(entry, filters) && (!filters.requireDatasheet || entry.hasDatasheet === true) && (!filters.requireFootprint || entry.footprintPreview === "2d" || entry.footprintPreview === "2d-and-3d") && (!filters.requireModel || entry.footprintPreview === "2d-and-3d");
+}
+var libraryPriceSources = ["jlcpcb", "huaqiu", "lcsc"];
+function catalogPriceSource(id) {
+  const library = onlineFootprintLibrary(id);
+  return library === "NextPCB" ? "huaqiu" : library === "JLCPCB" ? "jlcpcb" : void 0;
+}
+function isLibraryPriceSource(id, value) {
+  const source = catalogPriceSource(id);
+  return !!source && (value === source || source === "jlcpcb" && value === "lcsc");
+}
+var libraryDatasheetSources = ["kicad", "huaqiu", "jlcpcb"];
+function isLibraryDatasheetSource(id, kind, value) {
+  return value === "kicad" ? kind === "symbols" && !onlineFootprintLibrary(id) : libraryDatasheetSources.some((source) => source === value);
 }
 function isLibraryAssetUnavailable(error) {
   return error instanceof Error && "code" in error && error.code === "OPENPE_LIBRARY_ASSET_UNAVAILABLE";
@@ -614,11 +788,13 @@ function matchesNativeFootprintPackage(id, query) {
   const name = id?.split(":").at(-1);
   return name?.match(/(?:^|[_-])(\d{4,6})(?=$|[_-])/)?.[1] === query;
 }
-function searchLibrary(entries, query, library = "") {
+function searchLibrary(entries, query, library = "", kind = "symbols") {
   const phrase = query.trim().toLowerCase().replace(/\s+/g, " ");
   if (!phrase)
     return entries.filter((entry) => !library || entry.library === library).sort((a, b) => a.id.localeCompare(b.id));
   const terms = [...new Set(phrase.split(" ").filter(Boolean))];
+  const common = kind === "symbols" ? commonSymbolMatches(phrase, library) : null;
+  const compact = common?.names.length && common.prefix !== phrase ? common.prefix : "";
   const words = (text) => new Set(text.split(/[^\p{L}\p{N}]+/u).filter(Boolean));
   const matches = [];
   for (const entry of entries) {
@@ -629,9 +805,10 @@ function searchLibrary(entries, query, library = "") {
     const description = entry.description.toLowerCase();
     const libraryName = entry.library.toLowerCase();
     const searchable = `${id} ${name} ${description} ${keywords}`;
-    if (!terms.every((term) => searchable.includes(term))) continue;
+    const modelPrefix = compact && name.startsWith(compact);
+    if (!modelPrefix && !terms.every((term) => searchable.includes(term))) continue;
     const nameWords = words(name), keywordWords = words(keywords), descriptionWords = words(description);
-    const rank = id === phrase || name === phrase ? 0 : name.startsWith(phrase) || phrase.includes(":") && id.startsWith(phrase) ? 1 : terms.every((term) => name.includes(term)) ? 2 : 3;
+    const rank = id === phrase || name === phrase ? 0 : modelPrefix || name.startsWith(phrase) || phrase.includes(":") && id.startsWith(phrase) ? 1 : terms.every((term) => name.includes(term)) ? 2 : 3;
     const score = terms.reduce(
       (sum, term) => sum + (name === term ? 120 : name.startsWith(term) ? 100 : nameWords.has(term) ? 80 : name.includes(term) ? 60 : keywordWords.has(term) ? 40 : keywords.includes(term) ? 30 : libraryName.includes(term) ? 20 : descriptionWords.has(term) ? 10 : 5) + // Corroborating description text breaks keyword ties (e.g. resistor vs heater).
       (description === term ? 4 : description.startsWith(term) ? 3 : descriptionWords.has(term) ? 2 : description.includes(term) ? 1 : 0),
@@ -642,7 +819,25 @@ function searchLibrary(entries, query, library = "") {
   matches.sort(
     (a, b) => a.rank - b.rank || b.score - a.score || (a.rank < 3 ? a.entry.name.length - b.entry.name.length : 0) || a.entry.id.localeCompare(b.entry.id)
   );
-  return matches.map(({ entry }) => entry);
+  if (!common?.names.length) return matches.map(({ entry }) => entry);
+  const first = /* @__PURE__ */ new Set();
+  const candidates = [];
+  const familyRank = common.numeric ? 2 : 1;
+  for (const { entry, rank } of matches) {
+    if (rank > familyRank) break;
+    if (rank < familyRank) first.add(entry);
+    else candidates.push(entry);
+  }
+  for (const family of common.names) {
+    const key = family.toLowerCase();
+    const match = candidates.find((entry) => entry.name.toLowerCase() === key) ?? candidates.find(
+      (entry) => entry.name.toLowerCase().startsWith(key) && !/\d/.test(entry.name.charAt(key.length))
+    );
+    if (match) first.add(match);
+  }
+  const ranked = [...first];
+  for (const { entry } of matches) if (!first.has(entry)) ranked.push(entry);
+  return ranked;
 }
 var propertyValue = (node, name) => val(
   children(node, "property").find((p) => val(p) === name),
@@ -673,10 +868,25 @@ function unitGraphics(library, unit = 1) {
   }
   return graphics;
 }
+function symbolPinCount(symbol, unit) {
+  const graphics = unit === void 0 ? children(symbol, "symbol") : unitGraphics(symbol, unit);
+  return new Set(
+    graphics.flatMap((node) => children(node, "pin").map((pin) => val(child(pin, "number")))).filter(Boolean)
+  ).size;
+}
+function componentPinCount(circuit, part) {
+  const symbol = part && circuit?.libraries[part.libId];
+  return symbol && symbolPinCount(symbol);
+}
+function footprintPadCount(footprint) {
+  return new Set(
+    children(footprint, "pad").filter((pad) => val(pad, 2) !== "np_thru_hole").map((pad) => val(pad)).filter(Boolean)
+  ).size;
+}
 function resolveSymbol(symbols, name, libraryName, chain = []) {
   if (chain.includes(name) || chain.length > 32)
     throw new Error("Circular or excessive symbol inheritance.");
-  const source = symbols.find((s) => val(s) === name);
+  const source = Array.isArray(symbols) ? symbols.find((s) => val(s) === name) : symbols.get(name);
   if (!source) throw new Error(`Missing inherited symbol: ${name}`);
   let result = structuredClone(source);
   const parent = val(child(source, "extends"));
@@ -703,14 +913,14 @@ function resolveSymbol(symbols, name, libraryName, chain = []) {
   }
   return result;
 }
-function createLibraryPart(d, library, x, y, unit = 1) {
+function createLibraryPart(d, library, x, y, unit = 1, reservedReferences = []) {
   const libId = val(library);
   const prefix = propertyValue(library, "Reference") || "U";
   let i = 1;
   const shared = d.parts.find(
     (p) => p.libId === libId && !d.parts.some((q) => q.ref === p.ref && (q.unit || 1) === unit)
   );
-  while (d.parts.some((p) => p.ref === prefix + i)) i++;
+  while (reservedReferences.includes(prefix + i) || d.parts.some((p) => p.ref === prefix + i)) i++;
   return {
     id: uid(),
     libId,
@@ -867,14 +1077,17 @@ function parseLibrary(source) {
   return children(root, "symbol");
 }
 export {
+  catalogPriceSource,
   catalogSource,
   child,
   children,
+  componentPinCount,
   createLibraryPart,
   createProject,
   displayPartValue,
   exampleModelPath,
   extraSymbolAnnotations,
+  footprintPadCount,
   footprintSearchTerm,
   isLibraryAssetUnavailable,
   isLibraryDatasheetSource,
@@ -884,12 +1097,16 @@ export {
   libraryPackageCodeKind,
   libraryPackageQuery,
   libraryPriceSources,
+  libraryRequirements,
   librarySources,
   matchesLibraryPackage,
   matchesNativeFootprintPackage,
+  matchesSupply,
+  matchesSymbolRequirements,
   modelReferenceKey,
   num,
   onlineFootprintLibrary,
+  onlineSearchTarget,
   parseLibrary,
   parseSExpr,
   partFields,
@@ -901,8 +1118,10 @@ export {
   resolveSymbol,
   searchLibrary,
   singleSimulationParameter,
+  supportsLibraryRequirement,
   symbolAnnotation,
   symbolFieldTransform,
+  symbolPinCount,
   symbolUnits,
   unitGraphics,
   val,

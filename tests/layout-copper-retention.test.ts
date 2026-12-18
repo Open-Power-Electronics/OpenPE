@@ -58,14 +58,17 @@ const compiled = await build({
     contents: `import * as React from 'react';import {useMemo} from 'react';
       import useRetainedElements from './components/useRetainedElements';
       import useRetainedElementBatches from './components/useRetainedElementBatches';
+      import {createLayoutCameraTrackTargets} from './components/layoutCameraTargets';
+      const cameraTrackTargets=createLayoutCameraTrackTargets();
       type BoardLayer=string;type ReactNode=unknown;
       const LayoutZoneFillDrawing='zone-fill',LayoutZoneOutlineDrawing='zone-outline',LayoutTrackDrawing='track';
+      const DrawingPlane='drawing-plane';
       export default function draw(input){
-        const {copperLayers,layers,copperZones,copperPaths,fillPreview,fillPreviewZones,boardSurface,pattern,zoneOwners,zoneOutlinePaths,selectionPaint,highlightNets,placed,netNames}=input;
+        const {copperLayers,layers,copperZones,copperPaths,fillPreview,fillPreviewZones,boardSurface,pattern,zoneOutlinePaths,selectionPaint,highlightNets,placed,netNames}=input;
         const motionBoard=placed;
         const nativeZones=placed.zones;
         ${statement('  const selectionZones = useMemo(')}
-        ${statement('  const lockedFootprintZones = useMemo(')}
+        ${section('  const zoneFootprints = useMemo(', '  const committedZonePaths = ')}
         const showFootprintMotion=false;
         const footprintMotionIds=null;
         const visibleLayer=(name)=>Boolean(layers[name]);
@@ -141,7 +144,6 @@ function fixture() {
     fillPreviewZones: new Map<string, PCBFillPreview['zones'][number]>(),
     boardSurface: 'board-outline',
     pattern: 'test-layout',
-    zoneOwners: new Map([['A', 'footprint-owner']]),
     zoneOutlinePaths: new Map<string, { path: string; target?: string }>(
       zones.map((zone) => [zone.id, { path: `outline-${zone.id}` }]),
     ),
@@ -150,7 +152,7 @@ function fixture() {
     placed: {
       zones,
       tracks: [{ id: 'T', layer: 'F.Cu', netId: 'N', start: { x: 0, y: 0 } }],
-      footprints: [],
+      footprints: [{ id: 'footprint-owner', locked: false, zones: [{ id: 'A' }] }],
     },
     netNames: new Map([['N', 'Net']]),
   };
@@ -167,9 +169,17 @@ test('track coordinate previews retain ordered zone preparations and update trac
   const preview = render(next);
   assert.equal(preview.fills, first.fills);
   assert.equal(preview.outlines, first.outlines);
-  assert.equal(preview.copper.get('F.Cu')!.props.children[0], first.fills.get('F.Cu'));
-  assert.equal(preview.copper.get('F.Cu')!.props.children[1], first.outlines.get('F.Cu'));
-  const track = preview.copper.get('F.Cu')!.props.children[2][0].props.children[0];
+  const [fills, outlines, tracks] = preview.copper.get('F.Cu')!.props.children;
+  assert.equal(fills.type, 'drawing-plane');
+  assert.equal(fills.props.name, 'fill-F.Cu');
+  assert.equal(fills.props.children, first.fills.get('F.Cu'));
+  assert.equal(tracks.type, 'drawing-plane');
+  assert.equal(tracks.props.name, 'F.Cu');
+  assert.equal(outlines.type, 'drawing-plane');
+  assert.equal(outlines.props.name, 'outlines-F.Cu');
+  assert.equal(outlines.props.zoomOnly, true);
+  assert.equal(outlines.props.children, first.outlines.get('F.Cu'));
+  const track = tracks.props.children[0][0].props.children[0];
   assert.equal(track.props.track, next.placed.tracks[0]);
   assert.deepEqual(track.props.track.start, { x: 7, y: -3 });
   assert.deepEqual(
@@ -192,11 +202,16 @@ test('fill invalidation, ownership, highlight and outline paths invalidate only 
   assert.equal(cleared.outlines, first.outlines);
   const restored = render({
     ...basis,
-    zoneOwners: new Map([['A', 'new-owner']]),
+    placed: {
+      ...basis.placed,
+      footprints: [{ id: 'new-owner', locked: true, zones: [{ id: 'A' }] }],
+    },
     highlightNets: new Set(['N']),
   });
   assert.equal(restored.fills.get('F.Cu')![0].props.path, 'fill-A');
   assert.equal(restored.fills.get('F.Cu')![0].props.ownerId, 'new-owner');
+  assert.equal(restored.fills.get('F.Cu')![0].props.locked, true);
+  assert.equal(restored.fills.get('F.Cu')![1].props.locked, false);
   assert.equal(restored.fills.get('F.Cu')![0].props.highlightNets.has('N'), true);
   assert.equal(restored.outlines, first.outlines);
   const outline = render({
@@ -209,6 +224,23 @@ test('fill invalidation, ownership, highlight and outline paths invalidate only 
   assert.equal(outline.outlines.get('F.Cu')![0].props.path, 'resized-A');
   assert.equal(outline.outlines.get('F.Cu')![0].props.target, 'full-A');
   assert.equal(outline.outlines.get('F.Cu')![1], first.outlines.get('F.Cu')![1]);
+});
+
+test('moving an unrelated package retains copper until it acquires a local zone', () => {
+  const render = renderer();
+  const basis = fixture();
+  const boardOnly = { ...basis, placed: { ...basis.placed, footprints: [] } };
+  const first = render(boardOnly);
+  const moved = render({
+    ...basis,
+    placed: { ...basis.placed, footprints: [{ id: 'package', locked: true, zones: [] }] },
+  });
+  assert.equal(moved.fills, first.fills);
+  assert.equal(moved.fills.get('F.Cu')![0].props.ownerId, 'A');
+  const local = render(basis);
+  assert.notEqual(local.fills, first.fills);
+  assert.equal(local.fills.get('F.Cu')![0].props.ownerId, 'footprint-owner');
+  assert.equal(local.fills.get('F.Cu')![0].props.locked, false);
 });
 
 test('layer visibility, fill toggles and zone ordering retain the original fill-outline-track slots', () => {
@@ -233,8 +265,11 @@ test('layer visibility, fill toggles and zone ordering retain the original fill-
   );
   const hidden = render({ ...basis, layers: { ...basis.layers, 'B.Cu': false, copper: false } });
   assert.equal(hidden.copper.has('B.Cu'), false);
-  assert.equal(hidden.copper.get('F.Cu')!.props.children[0], undefined);
-  assert.equal(hidden.copper.get('F.Cu')!.props.children[1], hidden.outlines.get('F.Cu'));
+  assert.equal(hidden.copper.get('F.Cu')!.props.children[0].props.children, undefined);
+  assert.equal(
+    hidden.copper.get('F.Cu')!.props.children[1].props.children,
+    hidden.outlines.get('F.Cu'),
+  );
   const selection = {};
   const selected = render({ ...basis, selectionPaint: selection });
   assert.equal(selected.fills.get('F.Cu')![0].props.selection, selection);
@@ -300,12 +335,22 @@ test('worker fill frames and preview masks replace affected zones while retainin
   assert.equal(masked.fills.get('F.Cu')![1], filled.fills.get('F.Cu')![1]);
   assert.equal(masked.fills.get('B.Cu')![0], filled.fills.get('B.Cu')![0]);
   assert.equal(masked.outlines, first.outlines);
-  assert.equal(masked.copper.get('F.Cu')!.props.children[0], masked.fills.get('F.Cu'));
+  const tracks = first.copper.get('F.Cu')!.props.children[2];
+  assert.equal(filled.copper.get('F.Cu')!.props.children[2], tracks);
+  assert.equal(masked.copper.get('F.Cu')!.props.children[2], tracks);
+  assert.equal(
+    masked.copper.get('F.Cu')!.props.children[0].props.children,
+    masked.fills.get('F.Cu'),
+  );
 
   const settled = render(frame);
   assert.equal(settled.fills.get('F.Cu')![0].props.preview, undefined);
   assert.equal(settled.fills.get('F.Cu')![0].props.path, 'worker-fill-A');
   assert.equal(settled.fills.get('F.Cu')![1], masked.fills.get('F.Cu')![1]);
   assert.equal(settled.fills.get('B.Cu')![0], masked.fills.get('B.Cu')![0]);
-  assert.equal(settled.copper.get('F.Cu')!.props.children[0], settled.fills.get('F.Cu'));
+  assert.equal(settled.copper.get('F.Cu')!.props.children[2], tracks);
+  assert.equal(
+    settled.copper.get('F.Cu')!.props.children[0].props.children,
+    settled.fills.get('F.Cu'),
+  );
 });

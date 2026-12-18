@@ -1,3 +1,15 @@
+/** A resting canvas keeps its own 2D transform without moving the viewport.
+ * Ancestor transforms and the independent translate/rotate/scale properties
+ * still require the native camera path. */
+export function isRestingCameraMatrix(value: string) {
+  if (!value.startsWith('matrix(')) return false;
+  try {
+    return new DOMMatrixReadOnly(value).isIdentity;
+  } catch {
+    return false;
+  }
+}
+
 /** Prefer current computed values over layout-resolved transforms.
  * Older or partial Typed OM implementations retain the resolved-style path. */
 export function readLayoutCameraStyle(element: Element) {

@@ -30,6 +30,7 @@ const bundle = await build({
   },
   bundle: true,
   write: false,
+  outdir: 'test-results/layout-route-anchor-bundle',
   platform: 'browser',
   define: { 'process.env.NODE_ENV': '"development"' },
 });
@@ -60,8 +61,12 @@ async function run(name, input, check) {
     window.commits = 0;
   }, input);
   for (const content of styles) await page.addStyleTag({ content });
+  for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
+    await page.addStyleTag({ content: file.text });
   await page.addStyleTag({ content: 'html,body,#root,.layout-editor{height:100%;margin:0}' });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.addScriptTag({
+    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
+  });
   const canvas = page.getByTestId('layout-canvas');
   await canvas.waitFor();
   const button = (label) => page.getByRole('button', { name: label, exact: true });

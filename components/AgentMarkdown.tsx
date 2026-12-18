@@ -10,7 +10,6 @@ import type { PluggableList } from 'unified';
 import { responseText } from '@/lib/chat-stream';
 import { normalizeAgentMath } from '@/lib/agent-math';
 import AgentCodeBlock from './AgentCodeBlock';
-import AgentTable from './AgentTable';
 import AgentMathBlock from './AgentMathBlock';
 import { followAgentFootnote, isAgentFootnote, scopeAgentFootnotes } from './agent-footnotes';
 
@@ -71,7 +70,11 @@ const components: Components = {
   // Agent-authored images must not make unsolicited network requests.
   img: ({ alt }) => <span>{alt || 'Image'}</span>,
   pre: ({ children, node }) => <AgentCodeBlock node={node}>{children}</AgentCodeBlock>,
-  table: ({ children }) => <AgentTable>{children}</AgentTable>,
+  table: ({ children }) => (
+    <table className="message-table" aria-label="Response table">
+      {children}
+    </table>
+  ),
   span: ({ className, children, node: _node, ...props }) => {
     const content = (
       <span className={className} {...props}>

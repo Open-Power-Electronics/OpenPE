@@ -1,14 +1,16 @@
 'use client';
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Box, FolderOpen, FolderSearch, Library, Trash2 } from 'lucide-react';
+import { FolderOpen, FolderSearch, Library, Trash2 } from 'lucide-react';
 import type { Footprint, FootprintModel } from '@/lib/pcb';
 import { api } from '@/lib/bridge';
 import { previewAssignedModel } from '@/lib/pcb-preview-cache';
 import { prepareFootprintModelSelection } from '@/lib/model-resource-preparation';
 import { footprintSearchTerm, onlineFootprintLibrary } from '@/lib/library';
 import type { CapabilityHost } from '@/api/capabilities';
-import { TextField, NumberField, PropertyGrid, PropertyToggle } from './LayoutPropertyFields';
+import { type LayoutCommit, TextField, NumberField, PropertyGrid, PropertyToggle } from './LayoutPropertyFields';
 import Dialog from './Dialog';
+import FooterAction from './FooterAction';
+import { ModelIcon } from './EditorIcons';
 import DeferredDialog from './DeferredDialog';
 import WorkspaceLoading from './WorkspaceLoading';
 import type { FootprintDetail } from './LibraryChooser';
@@ -30,7 +32,7 @@ export default function FootprintModels({
   projectSource?: string;
   getRevision?: () => number;
   capabilityHost?: CapabilityHost;
-  onChange: (models: FootprintModel[]) => boolean;
+  onChange: (models: FootprintModel[]) => LayoutCommit;
 }) {
   const [opened, setOpened] = useState(false);
   const [previewIndex, setPreviewIndex] = useState(0);
@@ -84,12 +86,15 @@ export default function FootprintModels({
   );
   function change(index: number, path: string) {
     if (!active) return false;
-    const accepted = onChange(prepareFootprintModelSelection(footprint, index, path));
-    if (accepted) {
-      setError('');
-      setPreviewIndex(index);
-    }
-    return accepted;
+    const select = (accepted: boolean) => {
+      if (accepted) {
+        setError('');
+        setPreviewIndex(index);
+      }
+      return accepted;
+    };
+    const changed = onChange(prepareFootprintModelSelection(footprint, index, path));
+    return changed instanceof Promise ? changed.then(select) : select(changed);
   }
   async function chooseFile(index: number) {
     const native = window.openpe;
@@ -109,7 +114,8 @@ export default function FootprintModels({
       ) {
         throw new Error('The project changed. Select the STEP file again.');
       }
-      if (!change(index, selected.path)) throw new Error('The model assignment could not be applied.');
+      if (!(await change(index, selected.path)))
+        throw new Error('The model assignment could not be applied.');
     } catch (error) {
       if (token === request.current && latest.current.footprint === basis)
         setError((error as Error).message);
@@ -143,7 +149,7 @@ export default function FootprintModels({
         revision !== getRevision?.()
       )
         throw new Error('The project changed. Confirm the model again.');
-      if (!selected || !change(index, selected.path))
+      if (!selected || !(await change(index, selected.path)))
         throw new Error('The model assignment could not be applied.');
       closeChooser();
     } finally {
@@ -182,7 +188,9 @@ export default function FootprintModels({
         >
           {models.length
             ? models.map((model) => model.path.split(/[\\/]/).at(-1)).join('; ')
-            : footprint.models === undefined ? 'From footprint library' : 'Unassigned'}
+            : footprint.models === undefined
+              ? 'From footprint library'
+              : 'Unassigned'}
         </button>
         <button
           type="button"
@@ -204,13 +212,9 @@ export default function FootprintModels({
           open={choosing === null}
           className="component-model-dialog assignment-dialog"
           title="Component models"
-          icon={<Box size={20} />}
+          icon={<ModelIcon size={20} />}
           onClose={close}
-          footer={
-            <button type="button" className="dialog-button primary" onClick={close}>
-              Done
-            </button>
-          }
+          footer={<FooterAction label="Done" onClick={close} />}
         >
           <div className="component-model-browser assignment-browser">
             <div className="component-model-settings">
@@ -229,7 +233,7 @@ export default function FootprintModels({
                       title={model.path}
                       onClick={() => setPreviewIndex(index)}
                     >
-                      <Box size={15} />
+                      <ModelIcon size={15} />
                       <strong>{model.path.split(/[\\/]/).at(-1)}</strong>
                       {models.length > 1 && <span>{index + 1}</span>}
                     </button>
@@ -262,8 +266,8 @@ export default function FootprintModels({
                         className="icon-button"
                         disabled={!active || busy}
                         aria-label={`Remove model ${index + 1}`}
-                        onClick={() => {
-                          if (onChange(models.filter((_, i) => i !== index))) setPreviewIndex(0);
+                        onClick={async () => {
+                          if (await onChange(models.filter((_, i) => i !== index))) setPreviewIndex(0);
                         }}
                       >
                         <Trash2 size={14} />
@@ -375,7 +379,7 @@ export default function FootprintModels({
                   </Suspense>
                 ) : (
                   <div className="component-model-preview-empty">
-                    <Box size={36} strokeWidth={1} />
+                    <ModelIcon size={36} strokeWidth={1} />
                     <p>Add a model to preview its geometry.</p>
                   </div>
                 )}
@@ -395,7 +399,9 @@ export default function FootprintModels({
             capabilityHost={capabilityHost}
             initialSearch={footprintSearchTerm(footprint.libraryId)}
             initialLibrary={onlineFootprintLibrary(footprint.libraryId) ?? ''}
-            initialFootprintId={onlineFootprintLibrary(footprint.libraryId) ? footprint.libraryId : undefined}
+            initialFootprintId={
+              onlineFootprintLibrary(footprint.libraryId) ? footprint.libraryId : undefined
+            }
             initialModelPath={models[choosing]?.path}
             fileId={fileId}
             projectSource={projectSource}

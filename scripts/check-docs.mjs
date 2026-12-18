@@ -70,10 +70,12 @@ function anchors(tree) {
 export async function checkDocumentation(root, files) {
   root = path.resolve(root);
   if (!files) {
-    const contracts = (await readdir(path.join(root, 'docs'), { withFileTypes: true }))
-      .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
-      .map((entry) => `docs/${entry.name}`);
-    files = [...entryPoints, ...contracts].sort();
+    files = [...entryPoints];
+    for (const directory of ['docs', 'docs/releases']) {
+      for (const entry of await readdir(path.join(root, directory), { withFileTypes: true }))
+        if (entry.isFile() && entry.name.endsWith('.md')) files.push(`${directory}/${entry.name}`);
+    }
+    files.sort();
   }
   const { scripts = {} } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
   const issues = [];
@@ -103,6 +105,15 @@ export async function checkDocumentation(root, files) {
     }
     const references = [];
     visit(tree, (node) => {
+      // Verification tables use bare script names. Commands use repository paths.
+      if (node.type === 'inlineCode') {
+        for (const word of node.value.split(/\s+/)) {
+          if (/^(?:tests|scripts)\/[\w./-]+\.(?:[cm]?js|tsx?|py)$/.test(word))
+            references.push({ url: '/' + word, line: node.position.start.line });
+          else if (/^(?:check|benchmark)-[\w-]+\.(?:mjs|ts|py)$/.test(word))
+            references.push({ url: '/scripts/' + word, line: node.position.start.line });
+        }
+      }
       // Product copy uses one spelling. Code spans/fences can represent current
       // protocol and storage identifiers, or quoted source evidence.
       if (node.type === 'text' || node.type === 'image') {

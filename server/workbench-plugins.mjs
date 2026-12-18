@@ -2,7 +2,7 @@ import path from 'node:path';
 import { open, readFile, writeFile, rename, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 
-import { bundledPlugins as catalog } from '../plugins/catalog.mjs';
+import { bundledPlugins as catalog, bundledPluginSettings } from '../plugins/catalog.mjs';
 const actions = ['install', 'uninstall', 'enable', 'disable'];
 
 export function bundledWorkbenchCatalog() {
@@ -24,14 +24,11 @@ export function bundledWorkbenchCatalog() {
   };
 }
 
-// Bundled, allowlisted application features only. Installing activates packaged
-// resources; no provider command, renderer path or downloaded code is executed.
-export function createWorkbenchPlugins(dataDir, options = {}) {
-  const file = dataDir === null ? null : path.join(dataDir, 'workbench-plugins-v1.json');
-  let tail = Promise.resolve();
+function createPluginSettings(dataDir, { filename, plugins }, write) {
+  const file = dataDir === null ? null : path.join(dataDir, filename);
+  const defaults = () => plugins.map(({ id }) => ({ id, installed: true, enabled: true }));
   let state;
   let reading;
-  const listeners = new Set();
   function read() {
     if (!reading)
       reading = readState().finally(() => {
@@ -41,7 +38,7 @@ export function createWorkbenchPlugins(dataDir, options = {}) {
   }
   async function readState() {
     if (state) return state;
-    if (!file) return (state = catalog.map(({ id }) => ({ id, installed: true, enabled: true })));
+    if (!file) return (state = defaults());
     let handle;
     try {
       handle = await open(file, 'r');
@@ -56,13 +53,13 @@ export function createWorkbenchPlugins(dataDir, options = {}) {
         data.version !== 1 ||
         Object.keys(data).some((key) => !['version', 'plugins'].includes(key)) ||
         !Array.isArray(data.plugins) ||
-        data.plugins.length !== catalog.length ||
+        data.plugins.length !== plugins.length ||
         new Set(data.plugins.map((row) => row?.id)).size !== data.plugins.length ||
         data.plugins.some(
           (row) =>
             !row ||
             Object.keys(row).some((key) => !['id', 'installed', 'enabled'].includes(key)) ||
-            !catalog.some((plugin) => plugin.id === row.id) ||
+            !plugins.some((plugin) => plugin.id === row.id) ||
             typeof row.installed !== 'boolean' ||
             typeof row.enabled !== 'boolean' ||
             (!row.installed && row.enabled),
@@ -73,18 +70,48 @@ export function createWorkbenchPlugins(dataDir, options = {}) {
     } catch (error) {
       if (error.code !== 'ENOENT')
         throw new Error(
-          'OpenPE plugin settings could not be read. The original file was preserved. Repair workbench-plugins-v1.json in application data and restart OpenPE.',
+          `OpenPE plugin settings could not be read. The original file was preserved. Repair ${filename} in application data and restart OpenPE.`,
         );
-      state = catalog.map(({ id }) => ({ id, installed: true, enabled: true }));
+      state = defaults();
     } finally {
       await handle?.close();
     }
     return state;
   }
   return {
+    read,
+    async save(next, signal) {
+      if (file) {
+        const temp = `${file}.${randomUUID()}.tmp`;
+        try {
+          await write(temp, JSON.stringify({ version: 1, plugins: next }), { flag: 'wx' });
+          if (signal?.aborted)
+            throw new Error('Plugin operation cancelled. Refresh to check its state.');
+          await rename(temp, file);
+        } finally {
+          await unlink(temp).catch(() => {});
+        }
+      }
+      state = next;
+    },
+  };
+}
+
+// Bundled, allowlisted application features only. Installing activates packaged
+// resources; no provider command, renderer path or downloaded code is executed.
+export function createWorkbenchPlugins(dataDir, options = {}) {
+  const groups = bundledPluginSettings.map((group) => ({
+    plugins: group.plugins,
+    settings: createPluginSettings(dataDir, group, options.write || writeFile),
+  }));
+  const settingsFor = (id) =>
+    groups.find(({ plugins }) => plugins.some((plugin) => plugin.id === id))?.settings;
+  let tail = Promise.resolve();
+  const listeners = new Set();
+  return {
     async list() {
       await tail;
-      const rows = await read();
+      const rows = (await Promise.all(groups.map(({ settings }) => settings.read()))).flat();
       const result = bundledWorkbenchCatalog();
       result.plugins = result.plugins.map((plugin) => ({
         ...plugin,
@@ -98,7 +125,7 @@ export function createWorkbenchPlugins(dataDir, options = {}) {
       const builtin = catalog.find((row) => row.id === id);
       // A local package failure cannot block an unrelated built-in solver/guidance gate.
       const plugin = builtin
-        ? { ...builtin, ...(await read()).find((row) => row.id === id) }
+        ? { ...builtin, ...(await settingsFor(id).read()).find((row) => row.id === id) }
         : (await options.runtime?.list())?.find((row) => row.id === id);
       if (!plugin?.installed || !plugin.enabled)
         throw new Error(
@@ -114,16 +141,13 @@ export function createWorkbenchPlugins(dataDir, options = {}) {
       };
     },
     async change(action, id, signal) {
-      if (
-        !catalog.some((plugin) => plugin.id === id) &&
-        options.runtime &&
-        actions.includes(action)
-      )
+      const settings = settingsFor(id);
+      if (!settings && options.runtime && actions.includes(action))
         return options.runtime.change(action, id, signal);
-      if (!actions.includes(action) || !catalog.some((plugin) => plugin.id === id))
+      if (!actions.includes(action) || !settings)
         throw new Error('Unknown OpenPE plugin or action. Choose a plugin from Marketplace.');
       const operation = tail.then(async () => {
-        const rows = await read();
+        const rows = await settings.read();
         if (signal?.aborted)
           throw new Error('Plugin operation cancelled. Refresh to check its state.');
         const current = rows.find((row) => row.id === id);
@@ -138,24 +162,7 @@ export function createWorkbenchPlugins(dataDir, options = {}) {
                 enabled: action === 'install' || action === 'enable',
               },
         );
-        if (file) {
-          const temp = `${file}.${randomUUID()}.tmp`;
-          try {
-            await (options.write || writeFile)(
-              temp,
-              JSON.stringify({ version: 1, plugins: next }),
-              {
-                flag: 'wx',
-              },
-            );
-            if (signal?.aborted)
-              throw new Error('Plugin operation cancelled. Refresh to check its state.');
-            await rename(temp, file);
-          } finally {
-            await unlink(temp).catch(() => {});
-          }
-        }
-        state = next;
+        await settings.save(next, signal);
         const changed = next.find((row) => row.id === id);
         for (const listener of listeners) {
           try {

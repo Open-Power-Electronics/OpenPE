@@ -3,8 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCapabilityHost } from '../api/capabilities';
 import { createEmptyPCB } from '../lib/pcb-layout';
-import { createProject, type Project } from '../lib/project';
-import { schematicPolylines } from '../lib/schematic-text';
+import { createProject, findSchematic, type Project } from '../lib/project';
+import { schematicSheetBlocks } from '../lib/schematic-hierarchy';
 import { emptyCircuit, uid } from '../lib/circuit';
 import {
   LAYOUT_PARASITICS_PLUGIN_ID,
@@ -274,13 +274,11 @@ test('workbench plugin UI/Agent operations share refresh, lifecycle confirmation
         assert.equal(result.branchCount, 1);
         assert.equal(result.frequencyHz, frequencyHz);
         assert.equal(result.revision, 6);
-        assert.equal(result.schematicId, basis.project.schematic.id);
-        assert.equal(state.project.schematic.parts.length, 2);
-        assert.equal(
-          schematicPolylines(state.project.schematic.original).find(
-            ({ id }) => id === result.blockId,
-          )?.type,
-          'dash',
+        assert.notEqual(result.schematicId, basis.project.schematic.id);
+        assert.equal(findSchematic(state.project, result.schematicId)?.parts.length, 2);
+        assert.equal(state.project.schematic.parts.length, basis.project.schematic.parts.length);
+        assert.ok(
+          schematicSheetBlocks(state.project.schematic).some(({ id }) => id === result.blockId),
         );
         assert.equal(state.project.pcb, pcb);
         Object.assign(state, basis, { project: { ...basis.project, pcb } });

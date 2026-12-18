@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createPart, emptyCircuit } from '../lib/circuit';
 import { fieldId } from '../lib/schematic-edit';
 import { defaultSchematicLayers } from '../lib/schematic-layers';
+import { parseSExpr } from '../lib/sexpr';
 import { visibleSchematicIds } from '../lib/schematic-view';
 import {
   defaultSchematicSelectionFilters,
@@ -45,14 +46,20 @@ test('default selection filters retain every visible schematic selection target'
 
 test('each filter excludes its objects independently without changing visibility or design data', () => {
   const { doc, part } = fixture();
+  const sheetId = 'a0000000-0000-4000-8000-000000000002';
+  doc.original!.push(parseSExpr(`(sheet (uuid "${sheetId}") (at 55 35) (size 10 5)
+    (property "Sheetname" "Child") (property "Sheetfile" "child.kicad_sch"))`));
   const original = structuredClone(doc);
   const visible = visibleSchematicIds(doc, defaultSchematicLayers);
+  const all = selectableSchematicIds(doc, defaultSchematicLayers);
+  const sheetNameId = fieldId(sheetId, 'Sheetname');
+  assert.ok(all.has(sheetNameId));
   const groups = {
-    symbols: [part.id],
+    symbols: [part.id, 'no-connect'],
     wires: ['wire', 'junction'],
     labels: ['label'],
-    text: [fieldId(part.id, 'Reference'), fieldId(part.id, 'Value'), noteId],
-    noConnects: ['no-connect'],
+    text: [fieldId(part.id, 'Reference'), fieldId(part.id, 'Value'), noteId, sheetNameId],
+    sheets: [sheetId, sheetNameId],
   };
   for (const { id } of schematicSelectionFilterOptions) {
     const selectable = selectableSchematicIds(doc, defaultSchematicLayers, {
@@ -61,7 +68,7 @@ test('each filter excludes its objects independently without changing visibility
     });
     assert.deepEqual(
       selectable,
-      new Set([...visible].filter((target) => !groups[id].includes(target))),
+      new Set([...all].filter((target) => !groups[id].includes(target))),
     );
     assert.deepEqual(visibleSchematicIds(doc, defaultSchematicLayers), visible);
   }
@@ -73,7 +80,7 @@ test('selection filters intersect visibility while fields remain independent of 
   const fields = selectableSchematicIds(
     doc,
     { ...defaultSchematicLayers, references: false, notes: false },
-    { symbols: false, wires: false, labels: false, text: true, noConnects: false },
+    { symbols: false, wires: false, labels: false, text: true, sheets: false },
   );
   assert.deepEqual(fields, new Set([fieldId(part.id, 'Value')]));
   const none = Object.fromEntries(schematicSelectionFilterOptions.map(({ id }) => [id, false]));

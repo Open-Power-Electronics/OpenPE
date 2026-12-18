@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { _electron as electron } from 'playwright';
-import { projectFromNativeFiles } from '../server/project-format.mjs';
+import { projectFromNativeFiles, readAssemblyArchive } from '../server/project-format.mjs';
 import { fileMenuAction } from './file-menu-test-helpers.mjs';
+import { nativeFileState } from './native-file-test-helpers.mjs';
 import {
   exerciseNewProjectDesign,
   assertNewProjectDesign,
@@ -55,7 +56,11 @@ try {
     files: await Promise.all(
       bundle.files.map(async (file) => ({
         name: file.name,
-        source: await readFile(path.join(directory, file.name), 'utf8'),
+        ...(file.encoding && { encoding: file.encoding }),
+        source:
+          file.encoding === 'fcstd'
+            ? readAssemblyArchive(await readFile(path.join(directory, file.name)))
+            : await readFile(path.join(directory, file.name), file.encoding ?? 'utf8'),
       })),
     ),
   });
@@ -64,9 +69,16 @@ try {
       dialog.showSaveDialog = async () =>
         filePath ? { canceled: false, filePath } : { canceled: true };
     }, file);
-  const save = async (action = 'Save') => {
+  const save = async (action = 'Save', nextEntry) => {
     await fileMenuAction(page, action);
-    await page.getByRole('status').filter({ hasText: 'Save project' }).waitFor();
+    if (nextEntry) {
+      await button('Source').click();
+      await page
+        .getByRole('navigation', { name: 'Project files', exact: true })
+        .getByRole('button', { name: nextEntry, exact: true })
+        .waitFor();
+    }
+    await page.locator('.project-navigation .dirty-dot').waitFor({ state: 'hidden' });
     await clean();
   };
   const open = async (file) => {
@@ -98,8 +110,8 @@ try {
   assert.equal(initial.name, 'Untitled project');
   assert.equal(initial.schematic.parts.length, 0);
   assert.ok(initial.pcb);
-  assert.deepEqual(initial.extensions['org.openpe.model-cad'], { version: 1, objects: [] });
-  for (const name of ['Layout', 'Model', 'Source']) {
+  assert.equal(initial.extensions['org.openpe.model-cad'], undefined);
+  for (const name of ['Layout', 'Assembly', 'Source']) {
     await button(name).click();
     await clean();
   }
@@ -139,10 +151,10 @@ try {
   await save();
   const saved = await readNativeFiles(page);
   assert.equal(saved.entry, 'New circuit.kicad_pro');
+  await close();
   assert.deepEqual(await disk(saved, design), saved);
   step('Cancel first Save without losing edits, then save the complete native file set');
 
-  await close();
   await open(destination);
   await clean();
   assert.deepEqual(await source(), saved);
@@ -162,7 +174,8 @@ try {
   await save();
   const resaved = await source();
   assert.equal(projectFromNativeFiles(resaved).schematic.parts[0].value, '10k');
-  assert.deepEqual(await disk(resaved, design), resaved);
+  const designNames = resaved.files.map((file) => file.name);
+  const savedState = await nativeFileState(design, designNames);
   step('Close and reopen exact saved files, deduplicate repeated Open, edit and Save in place');
 
   await selectSourceFile(page, 'New circuit.kicad_sch');
@@ -170,10 +183,11 @@ try {
   await fillSource(page, '(kicad_sch (unfinished');
   await fileMenuAction(page, 'Save');
   await page
-    .getByRole('status')
+    .locator('.workbench-operation-notice')
+    .getByRole('alert')
     .filter({ hasText: 'Fix the source errors before saving' })
     .waitFor();
-  assert.deepEqual(await disk(resaved, design), resaved);
+  assert.deepEqual(await nativeFileState(design, designNames), savedState);
   await changed();
   await fillSource(page, valid);
   await button('Schematic').click();
@@ -181,19 +195,19 @@ try {
   step('Invalid native Source blocks Save and preserves the previously saved files');
 
   await picker(copyDestination);
-  await save('Save as');
+  await save('Save as', 'Copied circuit.kicad_pro');
   const copied = await source();
   assert.equal(copied.entry, 'Copied circuit.kicad_pro');
-  assert.deepEqual(await disk(copied, copy), copied);
   assert.deepEqual(await disk(resaved, design), resaved);
   await close();
+  assert.deepEqual(await disk(copied, copy), copied);
   await open(copyDestination);
   await clean();
   assert.deepEqual(await source(), copied);
   assert.equal(projectFromNativeFiles(copied).schematic.parts[0].value, '10k');
   evidence.design = await captureReopenedDesign(page, dir, copied);
   step(
-    'Reopen every saved design view and retain exact wires, package poses, routed copper, outline and Model parameters',
+    'Reopen every saved design view and retain exact wires, package poses, routed copper, outline and Assembly parameters',
   );
   await page.screenshot({ path: path.join(dir, 'reopened-source.png') });
   await close();

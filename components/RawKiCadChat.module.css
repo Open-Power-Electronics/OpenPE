@@ -78,3 +78,9 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+
+.replyAuthor {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}

@@ -347,7 +347,7 @@ test('invalid settings and coordinates return actionable errors without throwing
   );
 });
 
-test('physical hole and routing geometry limits fail closed during preparation', () => {
+test('via placement checks local holes and retains the routing vertex budget', () => {
   const board = fixture();
   board.vias = Array.from({ length: 15001 }, (_, i) => ({
     id: `hole-${i}`,
@@ -357,12 +357,11 @@ test('physical hole and routing geometry limits fail closed during preparation',
     drill: 0.5,
     netId: 'out',
   }));
-  assert.match(
-    createPCBViaValidator(board, { ...via, clearance: 0.25 }).validate(via),
-    /geometry limit/,
-  );
+  const holes = createPCBViaValidator(board, { ...via, clearance: 0.25 });
+  assert.equal(holes.validate(via), '');
+  assert.match(holes.validate({ x: 10, y: 100 }), /existing via hole/);
   board.vias = [];
-  board.tracks = Array.from({ length: 15001 }, (_, i) => ({
+  board.tracks = Array.from({ length: 60_001 }, (_, i) => ({
     id: `trace-${i}`,
     start: { x: i, y: 100 },
     end: { x: i, y: 101 },

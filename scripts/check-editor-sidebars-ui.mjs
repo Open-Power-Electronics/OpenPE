@@ -10,6 +10,7 @@ import { defaultAgentPreferences } from '../server/workspace-format.mjs';
 import { readNativeFiles, readNativeProject } from './source-editor-test-helpers.mjs';
 import {
   assertEditorViewControls,
+  assertEditorViewLabels,
   assertToolbarSidebarPlacement,
 } from './visualization-test-helpers.mjs';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
@@ -289,6 +290,7 @@ try {
             const icon = element.querySelector('.editor-display-disclosure > svg');
             return {
               label: title.textContent.trim(),
+              top: element.getBoundingClientRect().top,
               height: element.getBoundingClientRect().height,
               columns: [
                 icon.getBoundingClientRect().left - contentLeft,
@@ -322,21 +324,42 @@ try {
     assert.ok(headers.some(({ label }) => label === 'Properties'));
     assert.ok(headers.some(({ label }) => label === 'Visualization'));
     assert.ok(headers.some(({ label }) => label === 'Selection'));
+    const status = await page.locator('.editor .status-bar:visible').boundingBox();
+    const tools = await page.locator('.editor .editor-toolbar:visible').boundingBox();
+    assert.ok(Math.abs(tools.height - status.height) < 1, 'Toolbar matches the status bar.');
+    const modeBar = await page.locator('.editor > .editor-mode-bar:visible').evaluate((node) => ({
+      bottom: node.getBoundingClientRect().bottom,
+      divider: getComputedStyle(node).borderBottom,
+    }));
+    const chatHeader = await page
+      .locator('.chat-header:visible')
+      .evaluateAll((rows) => rows[0]?.getBoundingClientRect());
+    const modeRow = await page.locator('.editor > .editor-mode-bar:visible').boundingBox();
+    assert.ok(modeRow.height >= 44);
+    if (chatHeader) assert.ok(Math.abs(chatHeader.height - modeRow.height) < 1);
     for (const header of headers) {
       assert.notEqual(
         header.paint[0],
         dockSurface,
         `${header.label} has a distinct header surface above its content.`,
       );
-      assert.equal(header.paint[1], '1px', `${header.label} has a visible top separator.`);
-      assert.equal(header.paint[2], 'solid');
+      if (header.label === 'Properties') {
+        assert.match(modeBar.divider, /^1px solid /);
+        assert.ok(Math.abs(header.top - modeBar.bottom) < 1, 'Properties meets the mode divider.');
+        assert.equal(header.paint[1], '0px', 'Properties does not double the mode divider.');
+      } else {
+        assert.equal(header.paint[1], '1px', `${header.label} has a visible top separator.`);
+        assert.equal(header.paint[2], 'solid');
+        assert.equal(header.paint[3], header.paint[6]);
+      }
       assert.equal(header.paint[4], '1px', `${header.label} has a visible bottom separator.`);
       assert.equal(header.paint[5], 'solid');
       assert.ok(
-        Math.abs(header.height - headers[0].height) <= 1,
+        Math.abs(header.height - status.height) < 1,
         `${header.label} shares the dock header height.`,
       );
-      assert.deepEqual(header.paint, headers[0].paint, `${header.label} shares dock header paint.`);
+      assert.equal(header.paint[0], headers[0].paint[0]);
+      assert.equal(header.paint[6], headers[0].paint[6]);
       assert.deepEqual(
         header.typography,
         headers[0].typography,
@@ -546,13 +569,7 @@ try {
       await actions
         .locator('button:visible')
         .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
-      [
-        'Draw component',
-        'List',
-        'Git',
-        'Rules',
-        ...(mode === 'Source' ? [] : ['Toggle right sidebar']),
-      ],
+      ['List', 'Git', 'Rules', ...(mode === 'Source' ? [] : ['Toggle right sidebar'])],
       'Rules occupies the rightmost slot before dock visibility.',
     );
   };
@@ -574,11 +591,15 @@ try {
     const placement = await pluginGroup.evaluate((element) => {
       const style = getComputedStyle(element.firstElementChild);
       return {
-        leftGroup:
+        pluginGroup:
           element.classList.contains('editor-plugin-actions') &&
           !element.classList.contains('editor-tool-group-end'),
-        followsEditing:
-          element.previousElementSibling?.getAttribute('aria-label') === 'Edit and history',
+        followsHistory:
+          element.previousElementSibling?.lastElementChild?.getAttribute('aria-label') ===
+          'History',
+        rightInset:
+          element.parentElement.getBoundingClientRect().right -
+          element.getBoundingClientRect().right,
         drawingToolbar: Boolean(element.closest('.editor-drawing-region .editor-toolbar')),
         separator: parseFloat(
           getComputedStyle(element.firstElementChild, '::before').borderLeftWidth,
@@ -587,9 +608,12 @@ try {
       };
     });
     assert.equal(
-      placement.leftGroup && placement.followsEditing && placement.drawingToolbar,
+      placement.pluginGroup &&
+        placement.followsHistory &&
+        placement.drawingToolbar &&
+        placement.rightInset === 4,
       true,
-      'Plugin actions follow editing tools on the left, separate from window actions.',
+      'Plugins sit at the right edge after the left-side history group.',
     );
     assert.ok(
       placement.separator > 0 && placement.inset >= 8,
@@ -607,7 +631,25 @@ try {
   await assertEditorViewControls(page, 'Schematic');
   const rightToggle = button('Toggle right sidebar');
   assert.equal(await rightToggle.isEnabled(), true);
-  assert.equal(await rightToggle.getAttribute('aria-pressed'), 'true');
+  const checkSidebarToggle = async (side, open) => {
+    const name = side === 'right' ? 'Toggle right sidebar' : 'Toggle sidebar';
+    assert.equal(await button(name).getAttribute('aria-pressed'), String(open));
+    await page.waitForFunction(
+      ({ name, side, open }) => {
+        const toggle = document.querySelector(`button[aria-label="${name}"]`);
+        const frame = toggle?.querySelector('svg rect')?.getBBox();
+        const divider = toggle?.querySelector('svg path')?.getBBox();
+        if (!frame || !divider || getComputedStyle(toggle).borderRadius !== '50%') return false;
+        const inset = side === 'left' ? divider.x - frame.x : frame.x + frame.width - divider.x;
+        return open
+          ? inset > frame.width / 4 && divider.height === frame.height
+          : inset < frame.width / 4 && divider.height > 0 && divider.height < frame.height * 0.6;
+      },
+      { name, side, open },
+    );
+  };
+  await checkSidebarToggle('right', true);
+  await checkSidebarToggle('left', true);
   assert.equal(
     await page
       .locator('.desktop-titlebar')
@@ -659,7 +701,7 @@ try {
   await button('Schematic').click();
   const schematicSidebar = page.getByTestId('schematic-properties-panel');
   await schematicSidebar
-    .getByText('Select a component to view its properties.', { exact: true })
+    .getByText('Select a component or label to inspect its properties.', { exact: true })
     .waitFor();
   const emptyPropertiesStyle = (placeholder) =>
     placeholder.evaluate((element) => {
@@ -698,9 +740,28 @@ try {
     document.documentElement.style.setProperty('--font-step', '4px');
     return previous;
   });
+  const resizeConversation = page.getByRole('separator', {
+    name: 'Resize conversation and schematic',
+  });
   try {
     await displayContentStyle(schematicSidebar);
+    // Hover and keyboard focus keep all four views icon-only at maximum chat width.
+    await page.mouse.move(0, 0);
+    await resizeConversation.press('End');
+    await assertEditorViewLabels(page, 'Schematic', true);
+    await page.locator('.editor > .editor-mode-bar:visible').screenshot({
+      path: 'test-results/editor-sidebars/compact-views.png',
+      animations: 'disabled',
+    });
+    const toggleX = (await rightToggle.boundingBox()).x;
+    await button('Assembly').hover();
+    await assertEditorViewLabels(page, 'Schematic', true);
+    await button('Schematic').press('Tab');
+    assert.ok(await button('Layout').evaluate((tab) => tab === document.activeElement));
+    await assertEditorViewLabels(page, 'Schematic', true);
+    assert.ok(Math.abs((await rightToggle.boundingBox()).x - toggleX) < 1);
   } finally {
+    await resizeConversation.dblclick();
     await page.evaluate((previous) => {
       if (previous) document.documentElement.style.setProperty('--font-step', previous);
       else document.documentElement.style.removeProperty('--font-step');
@@ -739,7 +800,7 @@ try {
     await schematicFilters
       .getByRole('checkbox')
       .evaluateAll((inputs) => inputs.map((input) => input.getAttribute('aria-label'))),
-    ['All', 'Symbols', 'Wires', 'Labels', 'Text', 'No-connects'],
+    ['All', 'Symbols', 'Wires', 'Labels', 'Text', 'Sheets'],
     'The compact Selection retains only Schematic categories and their original order.',
   );
   await schematicFilters.getByText('Symbols', { exact: true }).click({ button: 'right' });
@@ -790,8 +851,23 @@ try {
   assert.ok(Math.abs((await schematicSidebar.boundingBox()).width - initialWidth - 16) < 2);
   await resize.press('Home');
   await rightToggle.focus();
+  for (const options of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
+    assert.equal(
+      await rightToggle.evaluate((toggle, options) => {
+        const key = new KeyboardEvent('keydown', {
+          key: 'Enter',
+          bubbles: true,
+          cancelable: true,
+          ...options,
+        });
+        return !toggle.dispatchEvent(key);
+      }, options),
+      true,
+    );
+  }
   await rightToggle.press('Enter');
   await schematicSidebar.waitFor({ state: 'hidden' });
+  await checkSidebarToggle('right', false);
   assert.equal(
     await rightToggle.evaluate((element) => element.classList.contains('editor-sidebar-toggle')),
     true,
@@ -862,8 +938,6 @@ try {
   await clean();
   await page.getByTestId('part-R1').click();
   await properties.getByRole('textbox', { name: 'Component value', exact: true }).waitFor();
-  if (await button('Dismiss notification').isVisible())
-    await button('Dismiss notification').click();
   const numericInputStyle = (input) =>
     input.evaluate((element) => {
       const style = getComputedStyle(element);
@@ -973,6 +1047,9 @@ try {
   await assertEqualColumns(properties.locator('.property-primary'), 2, 'Schematic identity');
   await assertEqualColumns(properties.locator('.component-geometry'), 3, 'Schematic geometry');
   await page.screenshot({ path: 'test-results/editor-sidebar-schematic.png' });
+  const spiceTab = properties.getByRole('tab', { name: 'SPICE', exact: true });
+  await spiceTab.click();
+  assert.equal(await spiceTab.getAttribute('aria-selected'), 'true');
 
   await button('Layout').click();
   const canvas = page.getByTestId('layout-canvas');
@@ -1053,7 +1130,7 @@ try {
   await expectLayoutWidth(Math.min(480, combinedWidth - 160));
   await assertDocked(canvas, sidebar);
   for (let index = 0; index < 20; index++) await layoutResize.press('ArrowRight');
-  await expectLayoutWidth(224);
+  await expectLayoutWidth(280);
   await layoutResize.dblclick();
   await expectLayoutWidth(300);
   await layoutResize.press('ArrowLeft');
@@ -1099,7 +1176,7 @@ try {
   assert.equal(
     await layoutProperties.getByRole('switch', { name: /^Include .*in SPICE simulation$/ }).count(),
     0,
-    'SPICE participation belongs only to Schematic plugin controls.',
+    'SPICE participation stays in plugin settings.',
   );
   assert.equal(
     await layoutProperties
@@ -1116,11 +1193,7 @@ try {
     0,
   );
   assert.equal(await layoutProperties.getByText('Library', { exact: true }).count(), 0);
-  await assertEqualColumns(
-    layoutProperties.locator('.layout-property-grid[data-columns="3"]'),
-    3,
-    'Layout geometry',
-  );
+  await assertEqualColumns(layoutProperties.locator('.component-geometry'), 3, 'Layout geometry');
   assert.equal(
     await layoutX.evaluate((input) => {
       const field = input.closest('label');
@@ -1153,16 +1226,19 @@ try {
   await layoutX.focus();
   await clean();
   await button('Source').click();
+  assert.equal(await button('Layout').getAttribute('aria-pressed'), 'true');
+  assert.equal(await layoutValue.inputValue(), '4.7k');
+  await layoutValue.dispatchEvent('compositionend');
+  await layoutValue.focus();
+  await layoutValue.press('Escape');
+  assert.equal(await layoutValue.inputValue(), resistorPart.value);
+  await button('Source').click();
   assert.deepEqual(
     await readNativeFiles(page),
     assignmentBaseline,
     'Blurring the shared Layout form during IME composition cannot commit a partial value.',
   );
   await button('Layout').click();
-  await layoutValue.dispatchEvent('compositionend');
-  await layoutValue.focus();
-  await layoutValue.press('Escape');
-  assert.equal(await layoutValue.inputValue(), resistorPart.value);
   const browseFootprints = layoutProperties.getByRole('button', {
     name: 'Browse footprints',
     exact: true,
@@ -1231,11 +1307,11 @@ try {
     originalPackage.side === 'back' && originalPackage.rotation === 90,
     'The replacement fixture exercises retained side and rotation.',
   );
-  assert.ok(beforeAssignment.pcb.zones.some((zone) => zone.filledPolygons?.length));
-  assert.ok(
-    replacedProject.pcb.zones.every((zone) => !zone.filledPolygons?.length),
-    'Package replacement invalidates saved fills.',
-  );
+  const originalZone = beforeAssignment.pcb.zones[0];
+  const refreshedZone = replacedProject.pcb.zones.find((zone) => zone.id === originalZone.id);
+  assert.ok(originalZone.filledPolygons?.length);
+  assert.ok(refreshedZone.filledPolygons?.length, 'Replacement refreshes the filled zone.');
+  assert.notDeepEqual(refreshedZone.filledPolygons, originalZone.filledPolygons);
   await button('Layout').click();
   await button('Undo').click();
   assert.equal(
@@ -1268,8 +1344,6 @@ try {
   await button('Layout').click();
   await clean();
   assert.equal(await button('Undo').isEnabled(), false);
-  if (await button('Dismiss notification').isVisible())
-    await button('Dismiss notification').click();
   await assertEditorViewControls(page, 'Layout');
   await assertDocked(canvas, sidebar);
   await assertSidebarTogglePlacement(page.locator('.layout-toolbar'));
@@ -1359,6 +1433,8 @@ try {
   await tab('Layers').press('ArrowRight');
   assert.equal(await tab('Objects').getAttribute('aria-selected'), 'true');
   await tab('Objects').press('End');
+  assert.equal(await tab('Tags').getAttribute('aria-selected'), 'true');
+  await tab('Tags').press('ArrowLeft');
   assert.equal(await tab('Nets').getAttribute('aria-selected'), 'true');
   await tab('Nets').press('Home');
   assert.equal(await tab('Layers').getAttribute('aria-selected'), 'true');
@@ -1456,9 +1532,10 @@ try {
     { width: 1120, height: 760 },
   ]) {
     await page.setViewportSize(viewport);
-    // The shell preserves conversation/editor minimums; its existing caption
-    // action makes the full drawing area available in a compact desktop window.
-    if (viewport.width === 900) await button('Toggle sidebar').click();
+    if (viewport.width === 900) {
+      await button('Toggle sidebar').click();
+      await checkSidebarToggle('left', false);
+    }
     await assertDocked(canvas, sidebar);
     await canvas.dblclick({ position: { x: 10, y: 10 } });
     const boardProperties = sidebar.getByRole('complementary', {
@@ -1511,8 +1588,6 @@ try {
   await button('Settings').click();
   await page.getByRole('radio', { name: 'Dark', exact: true }).check();
   await button('Done').click();
-  if (await button('Dismiss notification').isVisible())
-    await button('Dismiss notification').click();
   await page.screenshot({ path: 'test-results/editor-sidebar-layout-dark.png' });
   await screenshotEditorCorner(canvas, 'dark');
   await button('Home').click();
@@ -1614,6 +1689,10 @@ try {
         items
           .filter((element) => {
             if (element.matches('svg title, [role="tooltip"], .project-name-reveal')) return true;
+            if (!element.getClientRects().length) return false;
+            if (element.matches('.rule-status') && element.title === 'Rule') return false;
+            if (element.matches('.agent-settings-model') && element.title === element.textContent)
+              return false;
             if (element.matches('.cm-foldGutter [aria-label], .cm-foldPlaceholder')) return false;
             const text = (element.innerText ?? element.textContent ?? '').trim();
             const iconControl =
@@ -1631,8 +1710,9 @@ try {
     [],
     'Hover hints explain icon controls without duplicating visible text or graphic metadata.',
   );
-  for (const name of ['Copy', 'Apply'])
-    assert.equal(await button(name).getAttribute('title'), name, `${name} retains its icon hint.`);
+  assert.equal(await button('Copy').getAttribute('title'), 'Copy');
+  assert.equal(await button('Apply').innerText(), 'Apply');
+  assert.equal(await button('Apply').getAttribute('title'), null);
   assert.deepEqual(
     await page
       .locator('[title]')

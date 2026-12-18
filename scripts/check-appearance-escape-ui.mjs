@@ -3,18 +3,31 @@ import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 
-// Real Settings controls and modal HTML dialog; state stays in this renderer.
+// Real Settings and Solder mask controls with renderer-only state.
 // No Electron, native files, service, provider or solver is started.
 const bundle = await build({
   stdin: {
     contents: `import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
       import SettingsDialog from './components/SettingsDialog';
-      import {defaultAppearance} from './lib/appearance';
+      import {useAppearance} from './components/AppearanceSettings';
+      import SolderMaskColorField from './components/SolderMaskColorField';
+      import LoadingSignal from './components/LoadingSignal';
+      import {appearanceKey,defaultAppearance,layoutPreferencesKey} from './lib/appearance';
+      const savedCanvasPreferences={gridSpacing:2,layoutGridSpacing:1,modelGridSpacing:5,
+        leftButtonDrag:'select',schematicLayers:{...defaultAppearance.schematicLayers,pinNames:false}};
+      window.resetDefaults={...defaultAppearance,...savedCanvasPreferences};
+      localStorage.setItem(appearanceKey,JSON.stringify({...window.resetDefaults,
+        motion:'full',separateModes:true}));
+      localStorage.setItem(layoutPreferencesKey,JSON.stringify({placementSuggestions:true}));
       function Fixture(){
-        const [open,setOpen]=useState(false),[appearance,setAppearance]=useState(defaultAppearance);
+        const [open,setOpen]=useState(false);
+        const appearance=useAppearance();
         return <><button onClick={()=>setOpen(true)}>Open settings</button>
-          {open&&<SettingsDialog appearance={{appearance,update:setAppearance,error:'',ready:true,resolvedTheme:'light',
-            layoutPreferences:{enabled:false,busy:false,error:'',update:()=>{}}}}
+          <SolderMaskColorField value='#202020' defaultValue='#202020' disabled={false} onChange={()=>{}}/>
+          <div className="schematic-agent-status" hidden>
+            <LoadingSignal/>
+          </div>
+          {open&&<SettingsDialog appearance={appearance}
             agents={[]} detecting={false} error='' onDetect={async()=>{}}
             onClose={()=>{window.settingsClosed++;setOpen(false)}}/>}</>;
       }
@@ -38,18 +51,60 @@ try {
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.setContent('<div id="root"></div>');
+  const fixture = 'http://openpe.test/';
+  await page.route(fixture, (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' }),
+  );
+  await page.goto(fixture);
   await page.evaluate(() => {
     window.settingsClosed = 0;
   });
-  for (const file of ['app/globals.css', 'app/workspace.css'])
+  for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
   await page.addScriptTag({
     content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
   });
-  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  const openSettings = page.getByRole('button', { name: 'Open settings', exact: true });
+  await openSettings.click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   const color = dialog.getByRole('textbox', { name: 'Background', exact: true });
+  await page.waitForFunction(() => document.documentElement.dataset.motion === 'full');
+  await color.waitFor();
+  for (const theme of ['dark', 'light']) {
+    const styles = await page.evaluate((theme) => {
+      document.documentElement.dataset.theme = theme;
+      function read(selector, properties) {
+        const style = getComputedStyle(document.querySelector(selector));
+        return properties.map((property) => style[property]);
+      }
+      const swatchProperties = ['border', 'borderRadius', 'backgroundColor'];
+      const fieldProperties = [
+        'height',
+        'border',
+        'borderRadius',
+        'backgroundColor',
+        'color',
+        'fontFamily',
+        'fontSize',
+      ];
+      return {
+        appearanceSwatch: read('[aria-label="Background picker"]', swatchProperties),
+        solderMaskSwatch: read('[aria-label="Solder mask color"]', swatchProperties),
+        appearanceField: read('.appearance-row .color-field-value', fieldProperties),
+        solderMaskField: read('.model-board-mask-color .color-field-value', fieldProperties),
+        actionColor: read('.schematic-agent-status .openpe-logo-signal', [
+          'backgroundColor',
+        ]),
+        previewWire: read(`.appearance-preview-surface.${theme} .appearance-preview-canvas i`, [
+          'borderTopColor',
+        ]),
+      };
+    }, theme);
+    assert.deepEqual(styles.solderMaskSwatch, styles.appearanceSwatch, `${theme} swatch`);
+    assert.deepEqual(styles.solderMaskField, styles.appearanceField, `${theme} color field`);
+    assert.deepEqual(styles.actionColor, ['rgb(71, 147, 60)']);
+    assert.deepEqual(styles.previewWire, ['rgb(71, 147, 60)']);
+  }
   const original = await color.inputValue();
   await color.fill('#nope');
   await color.press('Enter');
@@ -64,13 +119,22 @@ try {
   assert.equal(await color.getAttribute('aria-invalid'), 'false');
   await color.fill('#123456');
   await color.press('Enter');
-  await page.waitForFunction(
-    () => document.querySelector('input[aria-label="Background picker"]').value === '#123456',
+  assert.equal(
+    await dialog.getByLabel('Background picker', { exact: true }).getAttribute('aria-description'),
+    '#123456',
   );
   await color.fill('#abcdef');
   await color.press('Escape');
-  assert.equal(await color.inputValue(), '#123456', 'Escape restores the latest committed color.');
+  assert.equal(await color.inputValue(), '#123456', 'Escape restores the accepted dialog color.');
+  await dialog.getByRole('radio', { name: 'Dark', exact: true }).check();
+  assert.equal(await color.inputValue(), '#202020', 'Dark has its own draft.');
+  await color.fill('#314136');
+  await color.press('Enter');
+  await dialog.getByRole('radio', { name: 'Light', exact: true }).check();
+  assert.equal(await color.inputValue(), '#123456', 'Returning to Light restores that draft.');
   await dialog.getByText('Advanced', { exact: true }).click();
+  for (const label of ['Reduce motion', 'Separate light and dark settings', 'Editing mode'])
+    assert.equal(await dialog.getByText(label, { exact: true }).count(), 0);
   const size = dialog.getByRole('spinbutton', { name: 'Interface text size', exact: true });
   const originalSize = await size.inputValue();
   await size.fill('999');
@@ -82,9 +146,65 @@ try {
   assert.equal(await size.getAttribute('aria-invalid'), 'false');
   await size.fill('18');
   await size.press('Enter');
+  const savedProfiles = await page.evaluate(
+    () => JSON.parse(localStorage.getItem('openpe.appearance.v1')).profiles,
+  );
+  assert.equal(savedProfiles.light.background, null, 'Live text size cannot save a light draft.');
+  assert.equal(savedProfiles.dark.background, null, 'Live text size cannot save a dark draft.');
   await size.fill('17');
   await size.press('Escape');
   assert.equal(await size.inputValue(), '18', 'Escape restores the latest committed numeric size.');
+  const reset = dialog.locator('footer').getByRole('button', { name: 'Reset', exact: true });
+  const apply = dialog.locator('footer').getByRole('button', { name: 'Apply', exact: true });
+  const done = dialog.locator('footer').getByRole('button', { name: 'Done', exact: true });
+  assert.ok((await reset.boundingBox()).x < (await apply.boundingBox()).x);
+  assert.ok((await apply.boundingBox()).x < (await done.boundingBox()).x);
+  for (const section of ['Workspace', 'Agents']) {
+    await dialog.getByRole('tab', { name: section, exact: true }).click();
+    assert.equal(await reset.count(), 0);
+    assert.equal(await apply.isVisible(), true);
+  }
+  await dialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
+  await reset.focus();
+  for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
+    assert.equal(
+      await reset.evaluate(
+        (button, options) =>
+          button.dispatchEvent(
+            new KeyboardEvent('keydown', {
+              bubbles: true,
+              cancelable: true,
+              key: 'Enter',
+              ...options,
+            }),
+          ),
+        composition,
+      ),
+      false,
+      'Reset suppresses activation keys during IME composition.',
+    );
+    assert.equal(await size.inputValue(), '18');
+  }
+  await reset.press('Enter');
+  await page.waitForFunction(() => document.documentElement.dataset.motion === 'system');
+  assert.equal(await dialog.isVisible(), true);
+  assert.equal(await color.inputValue(), original);
+  await dialog.getByText('Advanced', { exact: true }).click();
+  assert.equal(await size.inputValue(), originalSize);
+  assert.deepEqual(
+    await page.evaluate(() => JSON.parse(localStorage.getItem('openpe.appearance.v1'))),
+    await page.evaluate(() => window.resetDefaults),
+  );
+  assert.deepEqual(
+    await page.evaluate(() => JSON.parse(localStorage.getItem('openpe.layout-preferences.v1'))),
+    { placementSuggestions: true },
+  );
+  await color.fill('#nope');
+  await color.press('Enter');
+  assert.equal(await color.getAttribute('aria-invalid'), 'true');
+  await reset.click();
+  assert.equal(await color.inputValue(), original, 'Reset clears a draft over a default value.');
+  assert.equal(await color.getAttribute('aria-invalid'), 'false');
   assert.equal(await page.evaluate(() => window.settingsClosed), 0);
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).focus();
   await page.keyboard.press('Escape');
@@ -94,9 +214,272 @@ try {
     1,
     'Escape outside draft controls still closes Settings.',
   );
+
+  await page.evaluate(() => {
+    window.appearanceWrites = 0;
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'openpe.appearance.v1') window.appearanceWrites++;
+      return setItem.call(this, key, value);
+    };
+  });
+  const readPalette = () =>
+    page.evaluate(() => ({
+      canvas: getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim(),
+      accent: getComputedStyle(document.documentElement)
+        .getPropertyValue('--profile-accent')
+        .trim(),
+      actionColor: getComputedStyle(
+        document.querySelector('.schematic-agent-status .openpe-logo-signal'),
+      ).backgroundColor,
+      profile: JSON.parse(localStorage.getItem('openpe.appearance.v1')).profiles.shared,
+      writes: window.appearanceWrites,
+    }));
+  const applied = await readPalette();
+  const theme = dialog.getByRole('combobox', { name: 'Theme', exact: true });
+  await openSettings.click();
+  await theme.click();
+  await page.getByRole('option', { name: 'Graphite', exact: true }).click();
+  assert.equal(await color.inputValue(), '#f4f6fa', 'The dialog previews the selected preset.');
+
+  const picker = dialog.getByRole('button', { name: 'Accent color picker', exact: true });
+  const accent = dialog.getByRole('textbox', { name: 'Accent color', exact: true });
+  const palette = dialog.getByRole('dialog', { name: 'Accent color picker', exact: true });
+  const themeAccent = await accent.inputValue();
+  await picker.press('Enter');
+  await palette.waitFor();
+  assert.equal(await page.locator('input[type=color]').count(), 0);
+  assert.equal(await palette.getByRole('option').count(), 12);
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowDown');
+  const purple = palette.getByRole('option', { name: 'Purple' });
+  assert.equal(await purple.evaluate((node) => node === document.activeElement), true);
+  for (const key of ['Enter', 'Escape', ' ']) {
+    await purple.dispatchEvent('keydown', { key, keyCode: 229, cancelable: true });
+    assert.equal(await palette.isVisible(), true);
+    assert.equal(await accent.inputValue(), themeAccent);
+  }
+  await page.keyboard.press('Enter');
+  await palette.waitFor({ state: 'hidden' });
+  assert.equal(await accent.inputValue(), '#8054c4');
+  assert.equal(await picker.evaluate((node) => node === document.activeElement), true);
+  await picker.click();
+  assert.equal(await purple.getAttribute('aria-selected'), 'true');
+  await dialog.screenshot({ path: 'test-results/settings-color-palette.png' });
+  await page.keyboard.press('Escape');
+  await palette.waitFor({ state: 'hidden' });
+  assert.equal(await dialog.isVisible(), true, 'Escape closes only the palette.');
+  await picker.click();
+  await palette.getByRole('button', { name: 'Use theme color' }).click();
+  assert.equal(await accent.inputValue(), themeAccent);
+  await picker.click();
+  const plane = palette.getByRole('slider', { name: 'Saturation and brightness' });
+  const hue = palette.getByRole('slider', { name: 'Hue' });
+  await plane.click();
+  await hue.press('Home');
+  assert.equal(await accent.inputValue(), '#804040');
+  await plane.press('Home');
+  assert.equal(await accent.inputValue(), '#808080');
+  await hue.click();
+  assert.equal(await hue.inputValue(), '180');
+  const track = palette.locator('.color-hue');
+  const cyan = await track.screenshot();
+  const root = page.locator('html');
+  const savedAccent = await root.evaluate((node) =>
+    node.style.getPropertyValue('--profile-accent'),
+  );
+  await root.evaluate((node) => node.style.setProperty('--profile-accent', '#ff0099'));
+  assert.deepEqual(await track.screenshot(), cyan, 'The hue marker ignores the profile accent.');
+  await root.evaluate(
+    (node, saved) => node.style.setProperty('--profile-accent', saved),
+    savedAccent,
+  );
+  await hue.fill('120');
+  await plane.press('End');
+  assert.equal(await accent.inputValue(), '#008000', 'A grey color retains the selected hue.');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await palette.waitFor({ state: 'hidden' });
+  assert.equal(await accent.evaluate((node) => node === document.activeElement), true);
+  await accent.fill('#73a540');
+  await accent.press('Enter');
+  await color.fill('#273132');
+  await color.dispatchEvent('keydown', {
+    key: 'Enter',
+    bubbles: true,
+    cancelable: true,
+    keyCode: 229,
+  });
+  assert.equal(
+    await dialog.getByLabel('Background picker', { exact: true }).getAttribute('aria-description'),
+    '#F4F6FA',
+  );
+  await color.press('Enter');
+  assert.deepEqual(
+    await readPalette(),
+    applied,
+    'Picker and HEX edits leave the app palette and storage alone.',
+  );
+
+  const foreground = dialog.getByRole('textbox', { name: 'Foreground', exact: true });
+  await foreground.fill('#nope');
+  await apply.click();
+  assert.equal(await foreground.inputValue(), '#nope');
+  assert.deepEqual(await readPalette(), applied, 'Apply rejects the complete invalid palette.');
+  await done.click();
+  assert.equal(await dialog.isVisible(), true);
+  assert.equal(await foreground.inputValue(), '#nope');
+  assert.deepEqual(await readPalette(), applied, 'Done with invalid HEX does not apply any color.');
+  await foreground.fill('#e8ece8');
+  const workspace = dialog.getByRole('tab', { name: 'Workspace', exact: true });
+  await workspace.click();
+  assert.deepEqual(await readPalette(), applied, 'Leaving Appearance retains the pending palette.');
+  for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
+    assert.equal(
+      await apply.evaluate(
+        (button, options) => button.dispatchEvent(
+          new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter', ...options }),
+        ),
+        composition,
+      ),
+      false,
+    );
+    assert.deepEqual(await readPalette(), applied);
+  }
+  await apply.press('Enter');
+  await page.waitForFunction(() => window.appearanceWrites === 1);
+  assert.equal(await workspace.getAttribute('aria-selected'), 'true');
+  const accepted = await readPalette();
+  assert.equal(accepted.canvas, '#273132');
+  assert.equal(accepted.accent, '#73a540');
+  assert.equal(accepted.actionColor, 'rgb(115, 165, 64)');
+  assert.deepEqual(accepted.profile, {
+    ...applied.profile,
+    preset: 'graphite',
+    accent: '#73a540',
+    background: '#273132',
+    foreground: '#e8ece8',
+  });
+
+  await apply.click();
+  assert.deepEqual(await readPalette(), accepted, 'Repeated Apply leaves saved settings unchanged.');
+  await dialog.getByRole('tab', { name: 'Appearance' }).click();
+  await color.fill('#ffffff');
+  await color.press('Enter');
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.deepEqual(await readPalette(), accepted, 'Closing Settings discards its pending palette.');
+
+  await openSettings.click();
+  await dialog.getByRole('radio', { name: 'Light', exact: true }).check();
+  await theme.click();
+  await page.getByRole('option', { name: 'Paper', exact: true }).click();
+  assert.equal(await color.inputValue(), '#f7f1e3');
+  await done.click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(
+    () =>
+      getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim() === '#f7f1e3',
+  );
+
+  await openSettings.click();
+  for (const [mode, surface, ink, accent] of [
+    ['light', 'rgb(247, 241, 227)', 'rgb(61, 51, 40)', 'rgb(82, 106, 59)'],
+    ['dark', 'rgb(45, 38, 30)', 'rgb(238, 226, 202)', 'rgb(177, 197, 138)'],
+  ]) {
+    const preview = dialog.locator(`.appearance-preview-surface.${mode}`).last();
+    const palette = await preview.evaluate((node) => [
+      getComputedStyle(node).backgroundColor,
+      getComputedStyle(node).color,
+      getComputedStyle(node.querySelector('.appearance-preview-canvas i')).borderTopColor,
+    ]);
+    assert.deepEqual(palette, [surface, ink, accent], `${mode} Paper preview`);
+  }
+  await dialog.getByRole('radio', { name: 'Dark', exact: true }).check();
+  await page.waitForFunction(
+    () =>
+      getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim() === '#2d261e',
+  );
+
+  const render = dialog.getByRole('tab', { name: 'Render', exact: true });
+  const samples = dialog.getByRole('combobox', { name: 'Samples per pixel' });
+  const scale = dialog.getByRole('combobox', { name: 'Resolution scale' });
+  const rotation = dialog.getByRole('combobox', { name: 'Light rotation' });
+  const keyLight = dialog.getByRole('slider', { name: 'Key light intensity' });
+  const floor = dialog.getByRole('textbox', { name: 'Floor color' });
+  const savedRender = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem('openpe.model-render-settings')));
+  await render.click();
+  assert.equal(await samples.innerText(), '64');
+  assert.equal(await scale.innerText(), '2×');
+  assert.equal(await floor.inputValue(), '#454b53');
+  await dialog.screenshot({ path: 'test-results/render-settings.png' });
+  for (const [field, value] of [
+    [samples, '1024'],
+    [scale, '3×'],
+    [rotation, '75°'],
+  ]) {
+    await field.click();
+    await page.getByRole('option', { name: value, exact: true }).click();
+  }
+  await keyLight.press('ArrowRight');
+  await dialog.getByRole('button', { name: 'Key light color picker' }).click();
+  await dialog.getByRole('option', { name: 'Purple' }).click();
+  await floor.fill('#123');
+  await dialog.getByRole('tab', { name: 'Appearance' }).click();
+  await color.fill('#171717');
+  const beforeRender = await readPalette();
+  await apply.click();
+  assert.equal(await render.getAttribute('aria-selected'), 'true');
+  assert.equal(await floor.inputValue(), '#123');
+  assert.equal(await savedRender(), null);
+  assert.deepEqual(
+    await readPalette(),
+    beforeRender,
+    'An invalid Render draft blocks both palettes.',
+  );
+  await floor.fill('123456');
+  await floor.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, cancelable: true });
+  assert.equal(await floor.inputValue(), '123456');
+  await apply.click();
+  assert.equal(await render.getAttribute('aria-selected'), 'true');
+  assert.equal(await floor.inputValue(), '#123456');
+  await page.waitForFunction(
+    () => getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim() === '#171717',
+  );
+  const custom = await savedRender();
+  assert.equal(custom.samples, 1024);
+  assert.equal(custom.scale, 3);
+  assert.equal(custom.rotation, 75);
+  assert.equal(custom.key, 101);
+  assert.equal(custom.keyColor, '#8054c4');
+  assert.equal(custom.floor, '#123456');
+  await done.click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.deepEqual(await savedRender(), custom);
+  await openSettings.click();
+  await render.click();
+  assert.equal(await samples.innerText(), '1024');
+  await reset.click();
+  assert.equal(await samples.innerText(), '64');
+  assert.equal(await scale.innerText(), '2×');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  assert.deepEqual(await savedRender(), custom, 'Closing discards the pending Render reset.');
+  await page.evaluate(() => localStorage.setItem('openpe.model-render-settings', '{"samples":0}'));
+  await openSettings.click();
+  await render.click();
+  assert.equal(await samples.isDisabled(), true);
+  assert.deepEqual(await savedRender(), { samples: 0 });
+  await reset.click();
+  await done.click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal((await savedRender()).samples, 64);
+  assert.equal((await savedRender()).floor, null);
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: color/number Escape discards drafts and errors, retains committed settings and keeps the native modal open; ordinary Escape closes it.',
+    'PASS: Settings colors, Escape, Reset, palette drafts, Render preferences, Apply, Done, previews, persistence and IME.',
   );
 } finally {
   await browser.close();

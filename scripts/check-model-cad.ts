@@ -3,7 +3,10 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { assemblyFeatures,freeCadEdges } from '../lib/freecad-features';
 import { uid } from '../lib/circuit';
+import { machineModelCadSolid } from '../lib/model-cad-machining';
+import { flybackMachiningSteps } from './emc-flyback-model-cad';
 import {
   modelCadFromProject,
   withModelCad,
@@ -163,118 +166,193 @@ for (const wanted of expected) {
 // and drilled feature, rather than replacing its CAD with the fixtures above.
 assert.equal(Object.hasOwn(example.extensions, 'org.openpe.enclosure'), false);
 const emcObjects = modelCadFromProject(example)!.objects;
-assert.equal(emcObjects.length, 4);
+assert.equal(emcObjects.length, 33);
 const emcBefore = JSON.stringify(example.pcb);
 const emcBytes = await createEnclosureStep(example);
 const emcText = emcBytes.toString('ascii');
-const emcBrepSolids = (emcText.match(/MANIFOLD_SOLID_BREP\(/g) || []).length,
-  emcCylindricalSurfaces = (emcText.match(/CYLINDRICAL_SURFACE\(/g) || []).length;
-assert.equal(emcBrepSolids, 4);
-// OCC exports extruded sketch circles as analytical ellipse extrusions with
-// equal radii, rather than the CYLINDRICAL_SURFACE used by cylinder primitives.
-const emcEntities = new Map(
-  [...emcText.matchAll(/#(\d+)\s*=\s*([^;]+);/g)].map((match) => [match[1], match[2].trim()]),
-);
-const emcCircularExtrusions = [
-  ...emcText.matchAll(/SURFACE_OF_LINEAR_EXTRUSION\('',#(\d+),#\d+\)/g),
-];
-assert.equal(emcCircularExtrusions.length, 8);
-for (const [, curve] of emcCircularExtrusions)
-  assert.match(
-    emcEntities.get(curve) ?? '',
-    /^ELLIPSE\('',#\d+,1\.6,1\.6\)$/,
-    'Every EMC cut wall must extrude an analytical circle of radius 1.6 mm.',
-  );
+const emcBrepSolids = (emcText.match(/MANIFOLD_SOLID_BREP\(/g) || []).length;
+assert.equal(emcBrepSolids, 33);
+assert.equal(emcText.match(/CONICAL_SURFACE\(/g)?.length, 18);
+assert.equal(emcText.match(/TOROIDAL_SURFACE\(/g)?.length, 9);
 assert.equal(JSON.stringify(example.pcb), emcBefore);
-const emcImported = occt.ReadStepFile(emcBytes, {
-  linearUnit: 'millimeter',
-  linearDeflectionType: 'absolute_value',
-  linearDeflection: 0.01,
-  angularDeflection: 0.1,
-});
-assert.equal(emcImported.success, true, 'The current native EMC assembly must reimport as STEP.');
-assert.equal(emcImported.meshes.length, 4);
-const emcImportedBounds = emcImported.meshes.map(importedMeshBounds);
-// Independent EMC dimensions: 112 x 94 x 3 mm panels, 30 mm walls,
-// 8 mm floor clearance below the 1.6 mm board. Do not treat Boolean `size`
-// (a conservative envelope) as the actual construction or use production bounds.
-const emcExpectedBounds = [
-  {
-    name: 'Aluminium base',
-    kind: 'boolean',
-    min: { x: 44, y: 41, z: -11.8 },
-    max: { x: 156, y: 135, z: -8.8 },
-    holes: [
-      { x: 53.8, y: 53.8 },
-      { x: 146.2, y: 122.2 },
-      { x: 146.2, y: 53.8 },
-      { x: 53.8, y: 122.2 },
+
+function readMeshes(data: Buffer, format: 'step' | 'brep' = 'step'): ImportedMesh[] {
+  const result = occt[format === 'step' ? 'ReadStepFile' : 'ReadBrepFile'](data, {
+    linearUnit: 'millimeter',
+    linearDeflectionType: 'absolute_value',
+    linearDeflection: 0.01,
+    angularDeflection: 0.1,
+  });
+  assert.equal(result.success, true);
+  return result.meshes;
+}
+// The archived KiCad assembly is referenced to the PCB upper left on the
+// front face. Reflect STEP Y and shift Z to the board mid-plane.
+const reference: ImportedMesh[] = [];
+for (const file of ['Case_UChannel_revD', 'Cover_PMMA_revD']) {
+  const source = await readFile(
+    'resources/example-catalog/sources/emc-flyback/design/EMC_Demo.3dshapes/' + file + '.step',
+  );
+  for (const mesh of readMeshes(source)) {
+    const xyz = mesh.attributes.position.array;
+    for (let i = 0; i < xyz.length; i += 3) {
+      xyz[i] += 50;
+      xyz[i + 1] = 50 - xyz[i + 1];
+      xyz[i + 2] += 0.8;
+    }
+    reference.push(mesh);
+  }
+}
+assert.equal(reference.length, 33);
+const emcExpectedBounds = reference.map(importedMeshBounds);
+const drawing = flybackMachiningSteps({ x: 100, y: 88 }, 1.6, 'rev-e', () => uid()).map(
+  machineModelCadSolid,
+);
+const drawingBytes = await createEnclosureStep(
+  withModelCad(project, { version: 1, objects: drawing }),
+);
+
+function verifyAssembly(meshes: ImportedMesh[], home: boolean) {
+  assert.equal(meshes.length, reference.length);
+  const measured = meshes.map(importedMeshBounds);
+  const ordered = emcExpectedBounds.map((wanted, index) => {
+    const matches = meshes.filter((_, i) => matchingBounds(measured[i], wanted));
+    assert.equal(matches.length, 1, 'Missing or ambiguous source solid ' + index);
+    return matches[0];
+  });
+  assert.equal(new Set(ordered).size, 33);
+  const measurements = ordered.map((mesh, index) => {
+    const volume = importedMeshVolume(mesh),
+      expectedVolume = importedMeshVolume(reference[index]);
+    // Allow differences in OCC curve tessellation and seam placement.
+    const tolerance = Math.max(0.02, expectedVolume * 0.0002);
+    assert.ok(
+      Math.abs(volume - expectedVolume) < tolerance,
+      'Solid ' + index + ': ' + volume + ' vs reference ' + expectedVolume,
+    );
+    return { index, volume, expectedVolume, tolerance };
+  });
+  const floor = importedMeshPoints(ordered[0]);
+  const lid = importedMeshPoints(ordered[32]);
+  function ring(points: ModelCadVector[], x: number, y: number, z: number, r: number) {
+    assert.ok(
+      points.filter(
+        (p) => Math.abs(p.z - z) < 1e-4 && Math.abs(Math.hypot(p.x - x, p.y - y) - r) < 1e-4,
+      ).length >= 16,
+      'Missing circular profile at ' + [x, y, z] + ' R' + r,
+    );
+  }
+  const coverMounts = [
+    [55, 45.5],
+    [145, 45.5],
+    [55, 130.5],
+    [145, 130.5],
+  ];
+  for (const [x, y] of [
+    [53.8, 53.8],
+    [146.2, 53.8],
+    [53.8, 122.2],
+    [146.2, 122.2],
+    [74.5, 103.3],
+    ...coverMounts,
+  ]) {
+    ring(floor, x, y, -11.8, 3.25);
+    ring(floor, x, y, -10.25, 1.7);
+    ring(floor, x, y, -8.8, 1.7);
+  }
+  for (const z of [-11.8, -8.8]) ring(floor, 69.74, 90.68, z, 1.25);
+  for (const z of [21.2, 24.2]) {
+    for (const [x, y] of coverMounts) ring(lid, x, y, z, 1.7);
+    for (const [x1, x2, ys] of [
+      [66.5, 83.5, [52.5, 57.5]],
+      [111.5, 130.5, [66, 71, 76]],
+    ] as const)
+      for (const y of ys) for (const x of [x1, x2]) ring(lid, x, y, z, 1.5);
+  }
+  for (const [faces, ys] of [
+    [
+      [44, 47],
+      [home ? 63.55 : 62.7, 81.75, 105.8],
     ],
-  },
-  {
-    name: 'Aluminium front wall',
-    kind: 'box',
-    min: { x: 44, y: 41, z: -8.8 },
-    max: { x: 156, y: 44, z: 21.2 },
-    holes: [],
-  },
-  {
-    name: 'Aluminium back wall',
-    kind: 'box',
-    min: { x: 44, y: 132, z: -8.8 },
-    max: { x: 156, y: 135, z: 21.2 },
-    holes: [],
-  },
-  {
-    name: 'Transparent cover',
-    kind: 'boolean',
-    min: { x: 44, y: 41, z: 21.2 },
-    max: { x: 156, y: 135, z: 24.2 },
-    holes: [
-      { x: 52, y: 47 },
-      { x: 52, y: 129 },
-      { x: 148, y: 47 },
-      { x: 148, y: 129 },
+    [
+      [153, 156],
+      [home ? 63.55 : 62.6, 79.6],
     ],
-  },
-];
-const emcMeasurements = emcExpectedBounds.map((wanted) => {
-  const saved = emcObjects.filter((object) => object.name === wanted.name);
-  assert.equal(saved.length, 1);
-  assert.equal(saved[0].kind, wanted.kind);
-  assert.deepEqual(saved[0].rotation, { x: 0, y: 0, z: 0 });
-  const matches: ImportedMesh[] = emcImported.meshes.filter((mesh: ImportedMesh) =>
-    matchingBounds(importedMeshBounds(mesh), wanted),
-  );
-  assert.equal(
-    matches.length,
-    1,
-    `${wanted.name}: one imported solid must match the independent world bounds.`,
-  );
-  const points = importedMeshPoints(matches[0]);
-  for (const hole of wanted.holes)
-    for (const z of [wanted.min.z, wanted.max.z])
-      assert.ok(
-        points.filter(
-          (point) =>
-            Math.abs(point.z - z) < 0.0001 &&
-            Math.abs(Math.hypot(point.x - hole.x, point.y - hole.y) - 1.6) < 0.0001,
-        ).length >= 16,
-        `${wanted.name}: the 3.2 mm through cut at ${hole.x},${hole.y} must reach both faces.`,
-      );
-  const depth = wanted.max.z - wanted.min.z;
-  const expectedVolume =
-    (wanted.max.x - wanted.min.x) * (wanted.max.y - wanted.min.y) * depth -
-    wanted.holes.length * Math.PI * 1.6 ** 2 * depth;
-  const volume = importedMeshVolume(matches[0]);
-  // Circle tessellation can add at most perimeter * chord deflection * depth.
-  const tolerance = wanted.holes.length * 2 * Math.PI * 1.6 * 0.01 * depth + 0.001;
-  assert.ok(
-    Math.abs(volume - expectedVolume) < tolerance,
-    `${wanted.name}: imported volume ${volume} must match analytical volume ${expectedVolume}.`,
-  );
-  return { name: wanted.name, volume, expectedVolume, tolerance, throughCuts: wanted.holes.length };
-});
+  ] as const)
+    for (const x of faces)
+      for (const y of ys) {
+        const root = floor.filter(
+          (p) =>
+            Math.abs(p.x - x) < 1e-4 &&
+            p.z <= 6.3001 &&
+            Math.abs(Math.hypot(p.y - y, p.z - 6.3) - 6) < 1e-4,
+        );
+        assert.ok(root.length >= 16, 'Missing R6 socket root ' + [x, y]);
+        for (const edge of [y - 6, y + 6])
+          assert.ok(floor.some((p) => Math.hypot(p.x - x, p.y - edge, p.z - 21.2) < 1e-4));
+      }
+  for (const y of [41, 135])
+    for (const x of [50, 150])
+      for (const radius of [3, 6])
+        assert.ok(
+          floor.filter(
+            (p) =>
+              Math.abs(p.y - y) < 1e-4 && Math.abs(Math.hypot(p.x - x, p.z + 5.8) - radius) < 1e-4,
+          ).length >= 10,
+        );
+  return { measurements, importedBounds: measured };
+}
+const homeCheck = verifyAssembly(readMeshes(emcBytes), true);
+const drawingCheck = verifyAssembly(readMeshes(drawingBytes), false);
+
+// readNativeProject checked the entire stored archive above. Read its actual
+// BReps independently, without rebuilding the solids from the recipe.
+const archive = await readFile(nativePath.replace(/\.kicad_pro$/, '.FCStd'));
+const savedMeshes: ImportedMesh[] = [];
+let offset = 0;
+for (const name of [
+  'Document.xml',
+  ...assemblyFeatures({version:1,objects:emcObjects}).flatMap(feature=>{
+    const edges=freeCadEdges(feature);
+    return [feature.name+'.brp',...(edges?[edges.name]:[])];
+  }),
+  'GuiDocument.xml',
+]) {
+  assert.equal(archive.readUInt32LE(offset), 0x04034b50);
+  assert.equal(archive.readUInt16LE(offset + 8), 0);
+  const size = archive.readUInt32LE(offset + 18);
+  const start = offset + 30 + archive.readUInt16LE(offset + 26);
+  assert.equal(archive.toString('utf8', offset + 30, start), name);
+  offset = start + size;
+  if (/^Solid\d+\.brp$/.test(name)) {
+    const meshes = readMeshes(archive.subarray(start, offset), 'brep');
+    assert.equal(meshes.length, 1, name);
+    savedMeshes.push(meshes[0]);
+  }
+}
+assert.equal(archive.readUInt32LE(offset), 0x02014b50);
+const savedCheck = verifyAssembly(savedMeshes, true);
+// The workshop supplies individual parts in drawing coordinates. Keep the
+// cover's installed height so that the standalone files also fit each other.
+const parts = [];
+const toDrawing = ({ x, y, z }: ModelCadVector) => ({ x: x - 47, y: y - 41, z: z + 8.8 });
+for (const [file, body, index] of [
+  ['emc-flyback-channel-openpe.step', emcObjects[0], 0],
+  ['emc-flyback-channel-rev-e.step', drawing[0], 0],
+  ['emc-flyback-cover.step', drawing[1], 32],
+] as const) {
+  const part = { ...body, position: toDrawing(body.position) };
+  const data = await createEnclosureStep(withModelCad(project, { version: 1, objects: [part] }));
+  const meshes = readMeshes(data);
+  assert.equal(meshes.length, 1, file);
+  const expected = bounds(importedMeshPoints(reference[index]).map(toDrawing));
+  const actual = importedMeshBounds(meshes[0]);
+  assert.ok(matchingBounds(actual, expected), file);
+  const volume = importedMeshVolume(meshes[0]);
+  const { expectedVolume, tolerance } = drawingCheck.measurements[index];
+  assert.ok(Math.abs(volume - expectedVolume) < tolerance, file);
+  parts.push({ file, data, bounds: actual, volume });
+}
 assert.deepEqual(
   await readNativeProject(nativePath),
   nativeFiles,
@@ -287,6 +365,8 @@ await mkdir(evidenceRoot, { recursive: true });
 const directory = await mkdtemp(path.join(evidenceRoot, 'run-'));
 await writeFile(path.join(directory, 'model-cad.step'), bytes);
 await writeFile(path.join(directory, 'emc-flyback-model-cad.step'), emcBytes);
+await writeFile(path.join(directory, 'emc-flyback-rev-e.step'), drawingBytes);
+for (const { file, data } of parts) await writeFile(path.join(directory, file), data);
 const summary = {
   directory,
   source: path.relative(process.cwd(), nativePath),
@@ -301,11 +381,19 @@ const summary = {
     bytes: emcBytes.length,
     sha256: createHash('sha256').update(emcBytes).digest('hex'),
     brepSolids: emcBrepSolids,
-    cylindricalSurfaces: emcCylindricalSurfaces,
-    circularExtrusionSurfaces: emcCircularExtrusions.length,
     expectedBounds: emcExpectedBounds,
-    importedBounds: emcImportedBounds,
-    measurements: emcMeasurements,
+    ...homeCheck,
+    fcstd: {
+      bytes: archive.length,
+      sha256: createHash('sha256').update(archive).digest('hex'),
+      brepSolids: savedMeshes.length,
+      ...savedCheck,
+    },
+    revE: { sha256: createHash('sha256').update(drawingBytes).digest('hex'), ...drawingCheck },
+    parts: parts.map(({ data, ...part }) => ({
+      ...part,
+      sha256: createHash('sha256').update(data).digest('hex'),
+    })),
   },
   engine: 'Pinned Gmsh OpenCASCADE export and independent occt-import-js reimport; no simulation',
 };

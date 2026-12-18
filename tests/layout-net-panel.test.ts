@@ -3,13 +3,18 @@ import { test } from 'node:test';
 import type { ComponentProps, ReactElement } from 'react';
 import { build } from 'esbuild';
 import type LayoutAppearancePanel from '../components/LayoutAppearancePanel';
+import type NetVisibilityPanel from '../components/NetVisibilityPanel';
 import { defaultPCBDisplay } from '../lib/pcb-display';
 import { defaultPCBSelectionFilters } from '../lib/pcb-selection';
 
 // Inspect the actual JSX and invoke its callbacks without launching a browser.
-// Only this component's hooks are synchronous; child components remain elements.
+// Run the panel and its shared net list. Other children remain elements.
 const bundled = await build({
-  entryPoints: ['components/LayoutAppearancePanel.tsx'],
+  stdin: {
+    contents: `export { default as Panel } from './components/LayoutAppearancePanel';
+               export { default as NetList } from './components/NetVisibilityPanel';`,
+    resolveDir: process.cwd(),
+  },
   bundle: true,
   write: false,
   format: 'esm',
@@ -19,7 +24,9 @@ const bundled = await build({
       name: 'panel-hooks',
       setup(plugin) {
         plugin.onResolve({ filter: /^react$/ }, (args) =>
-          args.importer.replaceAll('\\', '/').endsWith('/components/LayoutAppearancePanel.tsx')
+          /\/components\/(LayoutAppearancePanel|NetVisibilityPanel)\.tsx$/.test(
+            args.importer.replaceAll('\\', '/'),
+          )
             ? { path: 'panel-hooks', namespace: 'panel-hooks' }
             : undefined,
         );
@@ -31,17 +38,23 @@ const bundled = await build({
     },
   ],
 });
-const Panel: typeof LayoutAppearancePanel = (
-  await import(
-    `data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`
-  )
-).default;
+const {
+  Panel,
+  NetList,
+}: {
+  Panel: typeof LayoutAppearancePanel;
+  NetList: typeof NetVisibilityPanel;
+} = await import(
+  `data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`
+);
 type Props = ComponentProps<typeof LayoutAppearancePanel>;
 type Node = ReactElement<Record<string, any>>;
 function elements(node: unknown): Node[] {
   if (Array.isArray(node)) return node.flatMap(elements);
   if (!node || typeof node !== 'object' || !('props' in node)) return [];
   const element = node as Node;
+  if (element.type === NetList)
+    return elements(NetList(element.props as ComponentProps<typeof NetVisibilityPanel>));
   return [element, ...elements(element.props.children)];
 }
 function fixture() {
@@ -111,6 +124,22 @@ test('net names replace highlights, toggle off, and leave airwire visibility unc
   panel.control('Highlight GND').onClick();
   assert.equal(panel.highlighted().size, 0);
   assert.equal(panel.hidden(), panel.originalHidden);
+  assert.deepEqual([...panel.hidden()], ['gnd']);
+});
+
+test('filtering nets preserves the active highlight and clearing it preserves the filter', () => {
+  const panel = fixture();
+  panel.control('Highlight OUT').onClick();
+  panel.props.netSearch = ' gNd ';
+  assert.equal(panel.control('Highlight GND')['aria-pressed'], false);
+  assert.equal(
+    panel.render().some((node) => node.props['aria-label'] === 'Highlight OUT'),
+    false,
+  );
+  assert.deepEqual([...panel.highlighted()], ['out']);
+  panel.control('Clear net highlight').onClick({ detail: 1 });
+  assert.equal(panel.highlighted().size, 0);
+  assert.equal(panel.control('Search nets').value, ' gNd ');
   assert.deepEqual([...panel.hidden()], ['gnd']);
 });
 

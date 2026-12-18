@@ -32,13 +32,15 @@ function pdf() {
     'BT /F1 16 Tf 40 160 Td (Second page: feedback) Tj ET\n40 50 80 40 re S',
   ];
   const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Catalog /Pages 2 0 R /Outlines 8 0 R >>',
     '<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 200] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>',
     `<< /Length ${streams[0].length} >>\nstream\n${streams[0]}\nendstream`,
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 200] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>',
     `<< /Length ${streams[1].length} >>\nstream\n${streams[1]}\nendstream`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    '<< /Type /Outlines /First 9 0 R /Last 9 0 R /Count 1 >>',
+    '<< /Title (Feedback loop) /Parent 8 0 R /Dest [5 0 R /Fit] >>',
   ];
   let source = '%PDF-1.4\n';
   const offsets = [0];
@@ -47,10 +49,10 @@ function pdf() {
     source += `${index + 1} 0 obj\n${object}\nendobj\n`;
   });
   const xref = source.length;
-  source += `xref\n0 8\n0000000000 65535 f \n${offsets
+  source += `xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets
     .slice(1)
     .map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`)
-    .join('')}trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    .join('')}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(source);
 }
 const bytes = pdf();
@@ -108,6 +110,12 @@ test('chooser previews switch suppliers by exact part identity and isolate PDF b
       '(kicad_symbol_lib (version 20241209)',
       '(symbol "Fixture" (property "Reference" "U") (property "Value" "Fixture")',
       '(property "MPN" "Exact/Part") (property "Manufacturer" "Fixture Devices"))',
+      '(symbol "Vendor" (property "Reference" "U") (property "Value" "Vendor")',
+      '(property "Datasheet" "http://www.ti.com/lit/ds/symlink/lm2596.pdf?ignored=true#page=1"))',
+      '(symbol "Unsafe" (property "Reference" "U") (property "Value" "Unsafe")',
+      '(property "Datasheet" "https://file.elecfans.com/web1/M00/unknown.pdf"))',
+      '(symbol "Oscillator" (property "Reference" "U") (property "Value" "Oscillator")',
+      '(property "Datasheet" "https://www.minicircuits.com/pdfs/JTOS-25+.pdf"))',
       '(symbol "Multiple" (property "Reference" "U") (property "Value" "Multiple")',
       '(property "MPN" "Ambiguous")))',
     ].join(' '),
@@ -192,6 +200,21 @@ test('chooser previews switch suppliers by exact part identity and isolate PDF b
     assert.equal((await request({ ...nextInput, page: 0 })).status, 400);
     assert.equal((await request({ ...nextInput, source: 'lcsc' })).status, 400);
     assert.equal((await request(withoutSource)).status, 400);
+    const catalog = host.base + '/api/libraries/symbols?';
+    const headers = { 'X-OpenPE-Token': host.token };
+    const listing = await fetch(catalog + 'library=Device&includeAssetStatus=1', { headers });
+    const { entries } = await listing.json();
+    for (const [name, supported] of [
+      ['Vendor', true],
+      ['Oscillator', true],
+      ['Unsafe', false],
+      ['Fixture', false],
+    ]) {
+      const id = 'Device:' + name;
+      assert.equal(entries.find((entry: { id: string }) => entry.id === id)?.hasDatasheet, supported);
+      const detail = await fetch(catalog + new URLSearchParams({ id }), { headers });
+      assert.equal((await detail.json()).hasDatasheet, supported);
+    }
     assert.deepEqual(downloads, []);
     for (const [page, source] of [[1, 'huaqiu'], [1, 'jlcpcb'], [2, 'huaqiu'], [2, 'jlcpcb']]) {
       const response = await request({ id: 'Device:Fixture', kind: 'symbols', source, page });
@@ -205,6 +228,27 @@ test('chooser previews switch suppliers by exact part identity and isolate PDF b
       assert.match(preview.image.data, /^iVBORw0KGgo/);
     }
     assert.deepEqual(downloads, [next, jlc]);
+    const identity = { id: 'Device:Fixture', kind: 'symbols', source: 'huaqiu' };
+    const thumbnail = await request({ ...identity, operation: 'thumbnail', page: 2 });
+    assert.equal(thumbnail.status, 200);
+    assert.equal((await thumbnail.json()).image.width, 144);
+    const outline = await request({ ...identity, operation: 'outline' });
+    assert.deepEqual(await outline.json(), { entries: [{ title: 'Feedback loop', page: 2, depth: 0 }] });
+    const search = await request({ ...identity, operation: 'search', page: 1, query: 'FEEDBACK' });
+    assert.equal(search.status, 200);
+    const { matches, nextPage, truncated } = await search.json();
+    assert.equal(nextPage, null);
+    assert.equal(truncated, false);
+    assert.equal(matches.length, 1);
+    assert.equal(matches[0].page, 2);
+    assert.match(matches[0].text, /feedback/);
+    assert.ok(matches[0].boxes.length > 0);
+    assert.equal((await request({ ...identity, operation: 'search', page: 1, query: ' ' })).status, 400);
+    assert.equal((await request({ ...identity, operation: 'download', path: 'example.pdf' })).status, 400);
+    const original = await request({ ...identity, operation: 'download' });
+    assert.equal(original.headers.get('content-type'), 'application/pdf');
+    assert.deepEqual(Buffer.from(await original.arrayBuffer()), bytes);
+    assert.deepEqual(downloads, [next, jlc]);
     for (const [id, kind, source, url] of [
       [nextInput.id, 'symbols', 'huaqiu', next],
       [nextInput.id, 'symbols', 'jlcpcb', jlc],
@@ -216,8 +260,19 @@ test('chooser previews switch suppliers by exact part identity and isolate PDF b
       assert.equal((await response.json()).pageCount, 2);
       assert.equal(downloads.at(-1), url);
     }
+    const native = { id: 'Device:Vendor', kind: 'symbols', source: 'kicad', page: 1 };
+    const vendor = await request(native);
+    assert.equal(vendor.status, 200);
+    assert.equal((await vendor.json()).pageCount, 2);
+    assert.equal(downloads.at(-1), 'https://www.ti.com/lit/ds/symlink/lm2596.pdf');
     const beforeEmpty = [...downloads];
+    assert.equal((await request({ ...native, kind: 'footprints' })).status, 400);
+    assert.equal((await request({ ...native, id: nextInput.id })).status, 400);
+    assert.equal((await request({ ...native, id: 'JLCPCB:C123' })).status, 400);
+    assert.equal((await request({ ...native, url: next })).status, 400);
     for (const [id, source] of [
+      ['Device:Unsafe', 'kicad'],
+      ['Device:Fixture', 'kicad'],
       ['NextPCB:9728_Blocked', 'huaqiu'],
       ['NextPCB:9728_NoPdf', 'huaqiu'],
       ['Device:Multiple', 'huaqiu'],
@@ -333,6 +388,34 @@ test('service uses verified local originals, preserves altered files and retries
     assert.equal(calls, 2);
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('reviewed datasheet service accepts four overlapping page requests', async () => {
+  const service = createDatasheetService({
+    resolveRecord: () => structuredClone(record),
+    request: async () => new Response(bytes),
+    render: async (_bytes, page, image) => ({ page, text: image ? 'with image' : 'text only' }),
+  });
+  const input = { exampleId: record.example.id, page: 1 };
+  try {
+    const results = await Promise.all([
+      service.page({ ...input, image: false }, signal()),
+      service.page({ ...input, page: 2, image: false }, signal()),
+      service.page({ ...input, image: true }, signal()),
+      service.page({ ...input, page: 2, image: true }, signal()),
+    ]);
+    assert.deepEqual(
+      results.map(({ page, text }) => [page, text]),
+      [
+        [1, 'text only'],
+        [2, 'text only'],
+        [1, 'with image'],
+        [2, 'with image'],
+      ],
+    );
+  } finally {
+    service.close();
   }
 });
 
@@ -471,6 +554,7 @@ test('Agent library references use the same bounded catalog reads as the chooser
   const part = { id: 'JLCPCB:C123', kind: 'symbols' as const };
   const quoteInput = { ...part, source: 'lcsc' as const };
   const pageInput = { ...part, source: 'jlcpcb' as const, page: 1 };
+  const nativeInput = { ...pageInput, id: 'Device:Vendor', source: 'kicad' as const };
   t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
     if (url === '/api/browser-preview/session') return Response.json({ token: 'f'.repeat(64) });
     assert.ok(options.signal);
@@ -479,7 +563,8 @@ test('Agent library references use the same bounded catalog reads as the chooser
       return Response.json(price);
     }
     assert.equal(url, '/api/browser-preview/datasheet');
-    assert.deepEqual(JSON.parse(String(options.body)), pageInput);
+    const request = JSON.parse(String(options.body));
+    assert.deepEqual(request, request.source === 'kicad' ? nativeInput : pageInput);
     return Response.json(page);
   });
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
@@ -502,7 +587,20 @@ test('Agent library references use the same bounded catalog reads as the chooser
     await host.query('library.datasheet.page', pageInput, actor),
     await readLibraryDatasheet(pageInput, signal()),
   );
-  await assert.rejects(host.query('library.price', { ...quoteInput, source: 'jlcpcb' }, actor));
+  await assert.rejects(host.query('library.price', { ...quoteInput, id: 'Device:R' }, actor), /Unsupported price source/);
+  assert.deepEqual(await host.query('library.datasheet.page', nativeInput, actor), page);
+  await assert.rejects(
+    host.query('library.price', { ...quoteInput, source: 'huaqiu' }, actor),
+    /Unsupported price source/,
+  );
+  await assert.rejects(
+    host.query('library.price', { ...quoteInput, id: 'NextPCB:7614_LM358DR' }, actor),
+    /Unsupported price source/,
+  );
+  await assert.rejects(
+    host.query('library.datasheet.page', { ...pageInput, source: 'kicad' }, actor),
+    /Unsupported datasheet source/,
+  );
   await assert.rejects(host.query('library.datasheet.page', { ...pageInput, page: 0 }, actor));
   await assert.rejects(host.query('library.datasheet.page', { ...pageInput, url: 'invalid' }, actor));
   assert.equal(core.getSnapshot(), before);
@@ -542,6 +640,40 @@ test('Codex protocol delivers the rendered PDF page as inputImage', async () => 
     );
   } finally {
     await rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+});
+
+test('Agent PDF attachments extract local page text only through an authenticated bounded request', async () => {
+  const server = await startServer({
+    dataDir: await mkdtemp(path.join(os.tmpdir(), 'openpe-agent-pdf-')),
+    datasheetFetcher: () => assert.fail('Attachments cannot fetch reviewed documents'),
+    agentRunner: async () => assert.fail('Attaching a file cannot start an Agent'),
+  });
+  const post = (body: Buffer, extra = {}, query = '') =>
+    fetch(server.base + '/api/chat/pdf-text' + query, {
+      method: 'POST',
+      headers: { 'X-OpenPE-Token': server.token, 'Content-Type': 'application/pdf', ...extra },
+      body: new Uint8Array(body),
+    });
+  try {
+    assert.equal((await post(bytes, { 'X-OpenPE-Token': '' })).status, 401);
+    assert.equal((await post(bytes, { Origin: 'https://other.invalid' })).status, 403);
+    assert.equal((await post(bytes, {}, '?path=private')).status, 400);
+    assert.equal((await post(bytes, { 'Content-Type': 'application/json' })).status, 400);
+    assert.equal((await post(Buffer.from('not a PDF'))).status, 400);
+    const response = await post(bytes);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const result = await response.json();
+    assert.deepEqual(Object.keys(result), ['text']);
+    assert.match(
+      result.text,
+      /\[Page 1\][\s\S]*Ripple injection circuit[\s\S]*\[Page 2\][\s\S]*feedback/,
+    );
+    server.setRawKiCadMode(true);
+    assert.equal((await post(bytes)).status, 409);
+  } finally {
+    await server.close();
   }
 });
 

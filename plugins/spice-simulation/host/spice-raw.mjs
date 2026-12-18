@@ -72,29 +72,41 @@ async function readExactly(handle, bytes, position, signal) {
   }
 }
 
-/** Read every completed native row covering the final power window before display transforms.
+function sameNativeFile(before, after) {
+  return ['dev', 'ino', 'size', 'mtimeMs', 'ctimeMs', 'nlink'].every(
+    (name) => before[name] === after[name],
+  );
+}
+
+/** Read every completed native row before display transforms.
  * UIC may start after zero; no initial sample is fabricated. Memory is bounded by one chunk.
  * @param {string} file
  * @param {import('../domain/spice').SpiceDeck} deck
  * @param {(values: number[]) => void} receive
  * @param {AbortSignal} [signal]
+ * @param {number|null} [requiredStart] First required time. Null delegates coverage to the caller.
+ * @param {import('node:fs').Stats} [expectedFile] Identity from the completed project record.
  * @param {(completeRows: number) => void} [prepare]
  */
 export async function readNativeSpiceRows(
   file,
   deck,
   receive,
-  signal = undefined,
-  prepare = undefined,
+  signal,
+  requiredStart = deck.stop * 0.8,
+  expectedFile,
+  prepare,
 ) {
   signal?.throwIfAborted();
   const initial = await lstat(file);
   if (!initial.isFile() || initial.isSymbolicLink())
     throw new Error('Invalid native waveform file.');
+  if (expectedFile && (initial.nlink !== 1 || !sameNativeFile(expectedFile, initial)))
+    throw new Error('The saved native waveform file changed before opening.');
   const handle = await open(file, 'r');
   try {
     const info = await handle.stat();
-    if (!info.isFile() || info.dev !== initial.dev || info.ino !== initial.ino)
+    if (!info.isFile() || !sameNativeFile(initial, info))
       throw new Error('The native waveform file changed while opening.');
     const prefix = Buffer.alloc(Math.min(info.size, 65536));
     await readExactly(handle, prefix, 0, signal);
@@ -132,7 +144,7 @@ export async function readNativeSpiceRows(
           time > deck.stop + Math.max(1e-12, deck.stop * 1e-6)
         )
           throw new Error('Invalid or non-monotonic native waveform samples.');
-        if (count === 0 && row === 0 && time > deck.stop * 0.8)
+        if (count === 0 && row === 0 && requiredStart !== null && time > requiredStart)
           throw new Error('Incomplete native waveform averaging coverage.');
         previousTime = time;
         receive(values);
@@ -146,9 +158,8 @@ export async function readNativeSpiceRows(
     if (
       !current.isFile() ||
       current.isSymbolicLink() ||
-      ['dev', 'ino', 'size', 'mtimeMs', 'ctimeMs'].some(
-        (name) => info[name] !== final[name] || info[name] !== current[name],
-      )
+      !sameNativeFile(info, final) ||
+      !sameNativeFile(info, current)
     )
       throw new Error('The native waveform file changed while reading.');
     signal?.throwIfAborted();
@@ -251,8 +262,8 @@ export function createSpiceRawReader(file, deck, receive, inspect) {
         )
           throw new Error('Invalid or non-monotonic native waveform samples.');
         previousTime = time;
-        inspect?.(time);
-        accept(values);
+        inspect?.(time, values);
+        if (receive) accept(values);
       }
       offset += complete * rowBytes;
       remaining -= complete;

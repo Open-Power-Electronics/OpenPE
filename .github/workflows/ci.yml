@@ -32,6 +32,8 @@ jobs:
   test:
     name: Tests on macOS arm64
     runs-on: macos-26
+    env:
+      RUSTUP_TOOLCHAIN: '1.92.0'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -41,6 +43,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: rustup toolchain install 1.92.0 --profile minimal --target wasm32-unknown-unknown
+      - run: cargo test --locked --offline --manifest-path rust/pcb-geometry/Cargo.toml
       - run: npm run libraries:download
       - run: npm run simulation:prepare
       - run: npm run thermal:prepare

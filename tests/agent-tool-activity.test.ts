@@ -30,6 +30,9 @@ test('review descriptions stay visible as plain text while arguments remain coll
       }),
     );
     assert.match(html, /tool-review-description/);
+    assert.match(html, />Reject<\/button>/);
+    assert.ok(html.includes(status === 'review' ? '>Apply</button>' : '>Applying…</button>'));
+    assert.equal((html.match(/aria-disabled="true"/g) ?? []).length, status === 'review' ? 0 : 2);
     assert.match(html, /Edit a component value\. &lt;b&gt;/);
     assert.doesNotMatch(html, /<b>|open=""/);
     assert.ok(html.indexOf('</details>') < html.indexOf('tool-review-description'));
@@ -92,7 +95,7 @@ test('pending reviews and cancelled results cannot appear as completed host edit
   assert.doesNotMatch(html, /Completed|Applied/);
 });
 
-test('tool result markup is literal and delivery failures preserve the execution outcome', () => {
+test('delivery failures preserve the execution outcome while tool details stay deferred', () => {
   const html = renderToStaticMarkup(
     createElement(AgentToolCall, {
       activity: {
@@ -103,8 +106,8 @@ test('tool result markup is literal and delivery failures preserve the execution
     }),
   );
   assert.match(html, /data-tool-status="completed"/);
-  assert.match(html, /Result delivery failed: disconnected/);
+  assert.match(html, /Completed\. Result delivery failed\./);
+  assert.match(html, /Delivery failed/);
   assert.doesNotMatch(html, /1.2s|tool-duration/);
-  assert.doesNotMatch(html, /<img/);
-  assert.match(html, /&lt;img/);
+  assert.doesNotMatch(html, /tool-details|disconnected|example\.com/);
 });

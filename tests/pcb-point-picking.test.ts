@@ -607,7 +607,7 @@ test('footprint priority comes from intersected artwork rather than a distant ch
   );
 });
 
-test('high contrast on a courtyard prefers its footprint over an overlapping board stroke', () => {
+test('an active courtyard retains overlapping board strokes as pick targets', () => {
   const part = owner();
   const at = { x: 0, y: 0 };
   const stroke = {
@@ -623,10 +623,6 @@ test('high contrast on a courtyard prefers its footprint over an overlapping boa
   const candidates = [candidate('graphic', stroke.id), candidate('footprint', part.id)];
   const options = { tolerance: 0.15, priorityLayer: 'F.CrtYd', filters };
   assert.equal(choosePCBPointCandidate(board, layers, candidates, at, options), candidates[0]);
-  assert.equal(
-    choosePCBPointCandidate(board, layers, candidates, at, { ...options, highContrast: true }),
-    candidates[1],
-  );
 });
 
 test('selected inner copper admits shared through pads and Edge.Cuts admits non-plated holes', () => {

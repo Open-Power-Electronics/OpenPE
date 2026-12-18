@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { assertContextMenuGroups } from './canvas-context-menu-test-helpers.mjs';
 
 const bundle = await build({
   stdin: {
@@ -50,6 +51,28 @@ try {
   const second = page.locator('[data-project-id="b"] .project-folder button');
   const menu = page.getByRole('menu', { name: 'Project file actions', exact: true });
   const rings = await page.locator('.project-session').count();
+  const rail = page.locator('.nav-rail');
+  await first.waitFor();
+  await rail.evaluate((node) => (node.style.height = '150px'));
+  const list = rail.locator('.project-navigation');
+  assert.ok(await list.evaluate((node) => node.scrollHeight > node.clientHeight));
+  const railBounds = await rail.boundingBox();
+  for (const item of [first, rail.locator('.project-session-dot').first(), second]) {
+    const box = await item.boundingBox();
+    assert.equal(box.x + box.width / 2, railBounds.x + railBounds.width / 2);
+  }
+  await rail.evaluate((node) => node.style.removeProperty('height'));
+  const popup = page.getByRole('tooltip');
+  await page.locator('[data-session-id="session-a"]').focus();
+  await popup.getByText('Project A', { exact: true }).waitFor();
+  await popup.getByText('Existing conversation', { exact: true }).waitFor();
+  await page.locator('[data-session-id="session-b"]').focus();
+  await popup.getByText('Project B', { exact: true }).waitFor();
+  await popup.getByText('Other project conversation', { exact: true }).waitFor();
+  await first.focus();
+  await popup.getByText('Project A', { exact: true }).waitFor();
+  assert.equal(await popup.locator('.dock-name-project').count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.menuEvents), []);
   await first.click();
   await first.click();
   await second.click();
@@ -83,15 +106,12 @@ try {
     window.menuEvents = [];
   });
   await first.click({ button: 'right' });
-  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), [
-    'New session',
-    'Pin',
-    'Rename',
-    'Save',
-    'Save as',
-    'Show in File Explorer',
-    'Close project',
-    'Restore Archived conversation',
+  await assertContextMenuGroups(menu, [
+    ['New session'],
+    ['Pin', 'Rename'],
+    ['Save', 'Save as', 'Show in File Explorer'],
+    ['Close project'],
+    ['Restore Archived conversation'],
   ]);
   await menu.getByRole('menuitem', { name: 'New session', exact: true }).click();
   assert.deepEqual(await page.evaluate(() => window.menuEvents), [{ kind: 'session', id: 'a' }]);
@@ -131,6 +151,11 @@ try {
   assert.equal(await menu.count(), 0);
   assert.equal(await first.evaluate((element) => element === document.activeElement), true);
   await page.locator('[data-session-id="session-a"]').click({ button: 'right' });
+  const conversationMenu = page.getByRole('menu', { name: 'Conversation actions' });
+  await assertContextMenuGroups(conversationMenu, [
+    ['Rename', 'Unpin'],
+    ['Archive', 'Delete conversation'],
+  ]);
   assert.equal(
     await page
       .getByRole('menu', { name: 'Conversation actions' })
@@ -168,7 +193,10 @@ try {
   await page.evaluate(() => {
     document.documentElement.dataset.theme = 'dark';
   });
-  await page.screenshot({ path: 'test-results/project-session-menu/dark.png' });
+  await page.screenshot({
+    path: 'test-results/project-session-menu/dark.png',
+    animations: 'disabled',
+  });
   assert.deepEqual(errors, []);
   console.log(
     'PASS: Project folders select the latest unarchived session without creating one; New session stays explicit, with keyboard/IME, focus and narrow-layout coverage.',

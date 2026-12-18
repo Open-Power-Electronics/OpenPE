@@ -59,7 +59,7 @@ function installInMain({ app, BrowserWindow, ipcMain }, wanted) {
     failed: 0,
     records: [],
     truncated: false,
-    faultArmed: false,
+    faultArmed: null,
     validationFaultRejected: false,
     faultFileUnchanged: null,
     faultBeforeSha256: null,
@@ -93,12 +93,11 @@ function installInMain({ app, BrowserWindow, ipcMain }, wanted) {
       injected = false;
     try {
       if (
-        state.faultArmed &&
-        args[0] === null &&
+        state.faultArmed === kind &&
         event.sender === contents &&
         event.senderFrame === contents.mainFrame
       ) {
-        state.faultArmed = false;
+        state.faultArmed = null;
         injected = true;
         const before = bytes();
         let rejected = false;
@@ -116,7 +115,9 @@ function installInMain({ app, BrowserWindow, ipcMain }, wanted) {
         check(rejected, 'Encoded null was unexpectedly accepted by native recovery.');
         check(state.faultFileUnchanged, 'Rejected native recovery changed stored bytes.');
         // This is a real validation rejection, deliberately not a disk-I/O fault.
-        throw new Error('Test recovery cleanup failure');
+        throw new Error(
+          kind === 'clear' ? 'Test recovery cleanup failure' : 'Test recovery write failure',
+        );
       }
       const result = await Reflect.apply(original, this, [event, ...args]);
       check(result === undefined, 'Native recovery must complete without a payload.');
@@ -137,12 +138,13 @@ function installInMain({ app, BrowserWindow, ipcMain }, wanted) {
   ipcMain.handle(channel, wrapper);
   const control = {
     snapshot,
-    arm() {
+    arm(kind = 'clear') {
+      check(kind === 'clear' || kind === 'write', 'Unknown recovery operation.');
       check(
         !state.faultArmed && !state.validationFaultRejected,
         'Recovery fault already armed/used.',
       );
-      state.faultArmed = true;
+      state.faultArmed = kind;
       publish();
       return snapshot();
     },
@@ -233,12 +235,12 @@ export async function observeWorkspaceRecovery(application, page, profile) {
     ...observed,
     snapshot,
     waitForState: (predicate, { after = 0 } = {}) => waitForAsync(poll, null, { after, predicate }),
-    armClearValidationFailure: () =>
+    armValidationFailure: () =>
       application.evaluate((_electron, token) => {
         const control = globalThis.__openpeRecoveryTest;
         if (!control || control.snapshot().token !== token)
           throw new Error('Recovery observer ownership changed.');
-        return control.arm();
+        return control.arm('write');
       }, token),
     async evidence() {
       const state = JSON.parse(await readFile(observed.evidenceFile, 'utf8'));
@@ -328,6 +330,19 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '-
   assert.ok(!JSON.stringify(control.snapshot()).includes('NEVER-LOG'));
   assert.equal(control.restore().restored, true);
   assert.equal(handlers.get('openpe:workspace-recovery-write'), original);
+
+  runInNewContext(`(${installInMain.toString()})(Electron, wanted)`, context);
+  const writeControl = context.__openpeRecoveryTest;
+  const writeHandler = handlers.get('openpe:workspace-recovery-write');
+  const savedRecovery = '{"saved":true}';
+  writeControl.arm('write');
+  await assert.rejects(writeHandler(event, savedRecovery), /Test recovery write failure/);
+  assert.equal(writeControl.snapshot().faultFileUnchanged, true);
+  await writeHandler(event, savedRecovery);
+  assert.equal(writeControl.snapshot().completedWrites, 1);
+  assert.equal(files.get('/fixture/openpe-workspace-v2.json').toString(), savedRecovery);
+  assert.equal(writeControl.restore().restored, true);
+
   runInNewContext(`(${installInMain.toString()})(Electron, wanted)`, context);
   const foreign = () => {};
   handlers.set('openpe:workspace-recovery-write', foreign);

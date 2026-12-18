@@ -33,6 +33,7 @@ const bundle = await build({
   },
   bundle: true,
   write: false,
+  outfile: 'test-results/layout-clarification-ui.js',
   platform: 'browser',
   define: { 'process.env.NODE_ENV': '"development"' },
 });
@@ -143,7 +144,7 @@ const styles = await Promise.all(
   ),
 );
 const browser = await chromium.launch({
-  channel: process.platform === 'win32' ? 'msedge' : undefined,
+  channel: process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
   headless: true,
 });
 
@@ -169,8 +170,12 @@ async function run(name, check, fixtureBoard = board) {
     { board: fixtureBoard, schematic: emptyCircuit() },
   );
   for (const content of styles) await page.addStyleTag({ content });
+  for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
+    await page.addStyleTag({ content: file.text });
   await page.addStyleTag({ content: 'html,body,#root,.layout-editor{height:100%;margin:0}' });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.addScriptTag({
+    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
+  });
   const canvas = page.getByTestId('layout-canvas');
   await canvas.waitFor();
   await canvas.focus();
@@ -285,13 +290,11 @@ try {
           await page.mouse.move(start.x, start.y);
           await page.mouse.down();
           await page.mouse.move(end.x, end.y, { steps: 4 });
-          assert.equal(
-            await canvas
-              .locator(`[data-selection-box="${crossing ? 'crossing' : 'window'}"]`)
-              .count(),
-            1,
-            'The interaction gesture remains a selection rectangle.',
-          );
+          const box = canvas.locator(`[data-selection-box="${crossing ? 'crossing' : 'window'}"]`);
+          assert.equal(await box.count(), 1, 'A selection rectangle remains visible.');
+          assert.equal(await box.getAttribute('stroke-width'), '0.8');
+          assert.equal(await box.getAttribute('stroke-dasharray'), '2 1.5');
+          assert.equal(await box.getAttribute('vector-effect'), 'non-scaling-stroke');
           await page.mouse.up();
           for (const key of [...modifiers].reverse()) await page.keyboard.up(key);
           await empty(`${crossing ? 'Crossing' : 'Window'} marquee with ${modifiers.join('+')}`);
@@ -311,7 +314,7 @@ try {
       layer: 'Edge.Cuts',
     });
   await run(
-    'thin board edges and outline previews share a display floor without changing native widths',
+    'board edges retain their display floor and outline previews use short screen-space dashes',
     async ({ page, canvas, button, point, clean }) => {
       assert.equal(
         await canvas.locator('[data-selection-id="edge"] > path').getAttribute('stroke-width'),
@@ -354,11 +357,10 @@ try {
         );
         await point({ x: 10, y: 15 }, true);
         await point({ x: 18, y: 20 });
-        assert.equal(
-          await canvas.locator('[data-shape-preview]').getAttribute('stroke-width'),
-          '0.05',
-          `${shape} previews use the same thin display floor.`,
-        );
+        const preview = canvas.locator(`[data-shape-preview="${shape}"]`);
+        assert.equal(await preview.getAttribute('stroke-width'), '0.8');
+        assert.equal(await preview.getAttribute('stroke-dasharray'), '2 1.5');
+        assert.equal(await preview.getAttribute('vector-effect'), 'non-scaling-stroke');
         await canvas.press('Escape');
         assert.equal(await canvas.locator('[data-shape-preview]').count(), 0);
         await clean();
@@ -600,7 +602,8 @@ try {
       const at = await screen({ x: 55, y: 25 });
       await page.mouse.click(at.x, at.y, { button: 'right' });
       const actions = page.getByRole('menu', { name: 'Canvas actions', exact: true });
-      await actions.getByRole('menuitem', { name: 'Properties', exact: true }).waitFor();
+      await actions.getByRole('menuitem', { name: 'Lock', exact: true }).waitFor();
+      assert.equal(await actions.getByRole('menuitem', { name: 'Properties', exact: true }).count(), 0);
       assert.equal(await menu.count(), 0);
       await page.keyboard.press('Escape');
       await toggleLayoutVisualization(page, 'Selection');

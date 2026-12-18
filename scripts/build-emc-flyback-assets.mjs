@@ -3,7 +3,12 @@ import { lstat, readFile, readdir, realpath, writeFile } from 'node:fs/promises'
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseSExpr, child, children, val, quote, exampleModelPath } from '../server/library-format.mjs';
-import { emcAnalyticalReplacement } from './emc-flyback-analytical-models.mjs';
+import {
+  emcAnalyticalReplacement,
+  mountingFootprints,
+  mountingModel,
+  mountingModelLink,
+} from './emc-flyback-analytical-models.mjs';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const root = path.join(repository, 'resources/example-catalog/sources/emc-flyback');
@@ -193,6 +198,15 @@ for (const [relative, entry] of Object.entries(supplemental.analyticalModels)) {
     size: entry.size,
     analytical: true,
   };
+}
+await verifiedSupplement(mountingModel);
+const mountingKey = 'emc-flyback-demo/' + path.basename(mountingModel.file);
+if (models[mountingKey]) throw new Error('Duplicate EMC mounting model.');
+models[mountingKey] = { ...mountingModel, analytical: true };
+for (const id of mountingFootprints) {
+  const entry = footprints.get(id);
+  if (!entry || entry.models.length) throw new Error('Unexpected EMC mounting footprint ' + id);
+  entry.models.push(mountingModelLink());
 }
 const missing = Object.entries(models).filter(([, entry]) => entry.missing);
 if (missing.length)

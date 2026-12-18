@@ -13,8 +13,7 @@ function createEnclosureExport({ parseProject, createStep, showSaveDialog, atomi
         typeof options !== 'object' ||
         Array.isArray(options) ||
         Object.keys(options).some((key) => key !== 'source') ||
-        typeof options.source !== 'string' ||
-        Buffer.byteLength(options.source) > 8_000_000
+        typeof options.source !== 'string'
       )
         throw new Error('Send the validated project source for model STEP export.');
       const project = parseProject(options.source);

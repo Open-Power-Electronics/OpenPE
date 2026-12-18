@@ -4,6 +4,7 @@ import {
   type AnnotationBounds,
   type AnnotationMarkup,
 } from './agent-annotations';
+import { copyDrawingStyle, unwrapLayoutMotion } from './drawing-export';
 import { createLayoutGridApplicator } from './drawing-grid';
 import { flushLayoutCamera } from './layout-camera-presentation';
 
@@ -143,13 +144,14 @@ export async function captureAnnotationImage(
     'flood-opacity',
   ];
   originals.forEach((node, index) => {
-    const style = getComputedStyle(node);
-    for (const property of properties)
-      copies[index].style.setProperty(property, style.getPropertyValue(property));
+    copyDrawingStyle(node, copies[index], properties);
     copies[index].removeAttribute('tabindex');
     // Computed filters contain document URLs; keep the original fragment reference.
   });
-  copy.querySelectorAll('[data-annotation-overlay]').forEach((node) => node.remove());
+  unwrapLayoutMotion(copy);
+  copy
+    .querySelectorAll('[data-annotation-overlay], [data-vector-target]')
+    .forEach((node) => node.remove());
   const layoutFrames = copy.querySelectorAll('[data-layout-background], [data-layout-grid]');
   if (layoutFrames.length) {
     const viewport = svg

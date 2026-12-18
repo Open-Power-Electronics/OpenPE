@@ -1,224 +1,265 @@
-.panel {
-  position: absolute;
-  top: 8px;
-  left: 12px;
-  z-index: 24;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas: 'title parameters actions';
-  align-items: center;
-  width: max-content;
+.settings {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   min-width: 0;
-  max-width: min(720px, calc(100% - 24px));
-  max-height: calc(100% - 16px);
-  padding-right: 4px;
-  overflow: hidden;
-  background: var(--surface);
+  max-height: 100%;
   color: var(--text);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.settings > header {
+  border-top: 0;
+  position: sticky;
+  z-index: 2;
+  top: 0;
+}
+.planeTool:global(.tool-button) {
+  flex: none;
+  width: auto;
+  gap: 6px;
+  padding-inline: var(--space-2);
+  font-size: var(--font-small);
+  font-weight: 500;
+}
+.settings form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--properties-group-gap);
+  padding: 2px var(--space-3) var(--space-2);
+  min-width: 0;
+}
+.properties {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--properties-row-gap);
+}
+.properties:empty {
+  display: none;
+}
+.settings .fields {
+  min-width: 0;
+}
+.settings .fields > label {
   font-size: var(--font-small);
 }
-.header,
-.panel form {
-  display: contents;
+.settings .fields > span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
-.header h2 {
-  grid-area: title;
-  align-self: stretch;
-  display: flex;
-  align-items: center;
+.inputRow {
+  display: grid;
+  width: 100%;
   min-width: 0;
-  max-width: 10em;
-  min-height: 36px;
-  margin: 0;
-  padding: 6px;
-  font-size: inherit;
-  font-weight: 600;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--properties-row-gap) var(--properties-column-gap);
+}
+.inputRow label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  align-content: start;
+}
+.inputRow label[data-axis] {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+.inputRow label[data-axis] > span {
+  font-weight: 500;
   white-space: nowrap;
 }
-.parameters {
-  grid-area: parameters;
+.inputRow label:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.inputRow :global(.quantity-input) {
+  min-width: 0;
+  width: 100%;
+}
+.settings .footer > :global(.dialog-button) {
+  flex: 1;
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-width: 0;
-  min-height: 0;
-  padding: 6px 4px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
+  justify-content: center;
+  gap: 6px;
+}
+.settings > p[role='alert'] {
+  padding: 0 var(--space-3) var(--space-2);
 }
 .fields {
   display: flex;
-  flex: 0 0 auto;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--properties-row-gap);
+}
+.fields > label,
+.fields > span,
+.fields > :global(.select-trigger) {
+  flex: 0 0 100%;
+  min-width: 0;
+  color: var(--muted);
 }
 .fields > label {
-  display: flex;
-  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: var(--properties-columns);
   align-items: center;
-  gap: 6px;
+  gap: var(--properties-label-gap);
+}
+.fields > label > :is(:global(.select-trigger), :global(.quantity-input)) {
+  width: 100%;
   min-width: 0;
-  white-space: nowrap;
 }
-.fields > label:has(> button) > span:first-child {
-  display: none;
-}
-.parameters > .fields:first-child > label:first-child > span:first-child {
-  display: none;
-}
-.fields label > :global(.quantity-input) {
-  flex: 0 0 auto;
-  width: max(112px, 8.5em);
-}
-.fields label > :global(.select-trigger) {
-  width: max-content;
-  min-width: 88px;
-}
-.fields > span,
-.fields > button {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-.adjustmentParameters {
-  display: grid;
-}
-.adjustmentFields {
-  flex-wrap: wrap;
-  align-items: end;
-}
-.adjustmentFields > label {
-  display: grid;
-  gap: 2px;
-}
-.edgeSelection,
-.operandSelection {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 8px;
-}
-.edgeSelectionHeader {
-  display: contents;
-}
-.edgeSelectionHeader > span {
-  white-space: nowrap;
-}
-.edgeSelection button,
-.operandSelection button {
-  min-height: 30px;
-  padding: 4px 6px;
-  border-radius: var(--radius);
-  background: var(--tint);
-  color: var(--text);
-  font: inherit;
-  white-space: nowrap;
-}
-.edgeHint {
-  margin: 0;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.edgeList {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.edgeList li {
-  flex: 0 0 auto;
-}
-.edgeList button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.operandList {
-  display: flex;
-  flex-direction: row;
-  gap: 8px;
-  margin: 0;
-}
-.operandList > div {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 30px;
-}
-.operandList dt {
-  flex: none;
-  font-weight: 600;
-}
-.operandList dd {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.command {
   min-width: 0;
-  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
-.operandList dd > span {
-  max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.bar {
+  display:flex;
+  align-items:center;
+  gap:2px;
+  padding-inline:2px 4px;
+  font-size:var(--font-small);
 }
-.operandList dd > button {
-  display: grid;
-  place-items: center;
+.command .controls {
+  gap:6px;
+}
+.controls > :global(.select-trigger),
+.controls > label:first-child > :global(.select-trigger) {
+  min-width:0;
+  width: 106px;
+  flex:0 0 auto;
+}
+.controls > label:first-child > span:first-child {
+  display:none;
+}
+.controls > label:first-child {
   flex: none;
-  width: 30px;
+  display:flex;
 }
-.operandActions {
-  display: flex;
-  flex: none;
+.command .controls :global(.layout-field) > :global(.quantity-input) {
+  width:104px;
+}
+.operands, .operand {
+  display:flex;
+  align-items:center;
+  min-width:0;
+  gap:2px;
+}
+.operand > :global(.select-trigger) {
+  flex:1 1 124px;
+  min-width:66px;
+  max-width:142px;
+}
+.command :global(.icon-button) {
+  flex:none;
+  width:26px;
+  height:30px;
+}
+.bar .operands .remove {
+  width:18px;
+}
+.bar .apply:not(:disabled) {
+  color:light-dark(var(--openpe-green-deep), var(--openpe-green));
+  background:var(--profile-accent-soft);
+}
+.bar .apply:not(:disabled):hover {
+  background:color-mix(in srgb,var(--profile-accent) 20%,transparent);
+}
+.command > p[role='alert'] {
+  padding:0 8px 6px;
+  max-width:320px;
+}
+@container (max-width: 350px) {
+  .command .controls :global(.layout-field) > span:first-child {
+    display:none;
+  }
 }
 .footer {
-  grid-area: actions;
   display: flex;
   align-self: stretch;
   align-items: center;
   gap: 4px;
-  padding: 6px 4px;
-  border-left: 1px solid var(--line-soft);
+  justify-content: flex-end;
 }
-.footer button:not(:global(.property-apply-action)) {
+.command > p[role='alert'],
+.settings > p[role='alert'] {
   flex: none;
-  min-height: var(--control-height);
-  padding: 4px 8px;
-  border-radius: var(--radius);
-  background: var(--tint);
-  color: var(--text);
-  white-space: nowrap;
-}
-.footer .close {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  background: transparent;
-  color: var(--muted);
-}
-.footer .close:hover:not(:disabled) {
-  background: var(--surface-hover);
-  color: var(--text-strong);
-}
-.error {
-  flex: 0 0 240px;
   margin: 0;
   color: var(--error-ink);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
-.readout {
-  display: flex;
-  flex: 0 0 auto;
-  gap: 8px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+
+/* Keep the canvas clear below the tool. A narrow drawing uses the same
+   controls in the stacked form above. */
+@container editor-tools (min-width: 620px) {
+  :global([data-sketch-tools]) + div .settings:not([data-cad-strip]):has(> form) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+  :global([data-sketch-tools]) + div .settings:not([data-cad-strip]) form {
+    padding-block: 3px;
+  }
+  :global([data-sketch-tools]) + div .settings:not([data-cad-strip]) .fields,
+  :global([data-sketch-tools]) + div .settings:not([data-cad-strip]) .fields > label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  :global([data-sketch-tools]) + div .settings:not([data-cad-strip]) .fields > label {
+    flex: 1;
+    min-width: 0;
+  }
+}
+@container (min-width: 500px) {
+  .settings[data-cad-strip] .fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--properties-row-gap) var(--properties-column-gap);
+  }
+  .settings[data-cad-strip] .fields > label {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px;
+  }
+  .settings[data-cad-strip] .fields > label:only-child,
+  .settings[data-cad-strip] .fields > .inputRow {
+    grid-column: 1 / -1;
+  }
+  .settings[data-cad-strip='operation'] form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .settings[data-cad-strip='operation'] .fields:has([data-profile-dimension]) {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  }
+  .settings[data-cad-strip] .footer {
+    align-self: start;
+    grid-area: 1 / 2;
+  }
+  .settings[data-cad-strip='operation'] .inputRow {
+    grid-column: 1 / -1;
+  }
+  .settings[data-cad-strip='corners'] .fields {
+    grid-template-columns: 1fr 1.13fr 0.94fr;
+    align-items: end;
+  }
+  .settings[data-cad-strip='corners'] .fields > label,
+  .settings[data-cad-strip='dimensions'] .inputRow label {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+  .settings[data-cad-strip='dimensions'] .inputRow,
+  .settings[data-cad-strip='operation'] .inputRow {
+    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  }
+  .settings[data-cad-strip] .inputRow label:last-child:nth-child(odd) {
+    grid-column: auto;
+  }
 }

@@ -1,8 +1,16 @@
 Agent product marks used to identify third-party integrations in OpenPE.
 Product names and marks belong to their owners and do not imply endorsement.
 Rendered marks use transparent SVG artwork without app-icon backgrounds.
-Monochrome marks adapt to the actual workspace background; Claude and Pi retain
+Monochrome marks adapt to the actual workspace background; Claude, Pi and Antigravity retain
 their supplied colours.
+
+Antigravity
+Google Antigravity colour mark distributed by Lobe Icons, unchanged (2026-12-14).
+https://raw.githubusercontent.com/lobehub/lobe-icons/master/packages/static-svg/icons/antigravity-color.svg
+  antigravity-color.svg SHA-256:
+  652128cf55a28bb958563ee372d0bd00208d9e6fd446f523f77aafd811eef8ca
+Copyright Google. Lobe Icons MIT licence in LICENSE.
+Official product reference: https://antigravity.google/
 
 Codex
 codex.svg is the exact resources/blossom-black.svg supplied by OpenAI's installed

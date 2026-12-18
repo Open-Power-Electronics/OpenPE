@@ -1,4 +1,4 @@
-import { Pencil, Plus, Route, Trash2 } from 'lucide-react';
+import { Plus, Route, Trash2 } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -17,6 +17,7 @@ import {
 import { isCommandModifier } from '@/lib/command-modifier';
 import type { PadPlacementRule, PadPlacementRuleState } from '@/lib/pad-placement-rules';
 import type { StartComponentRuleTargetPick } from './component-rule-target';
+import ComponentTags from './ComponentTags';
 import { EuclideanDistanceIcon } from './EditorIcons';
 import QuantityInput from './QuantityInput';
 import Select, { type SelectOption } from './Select';
@@ -57,7 +58,6 @@ type InlineRule = Omit<ComponentRule, 'targetKind'> & {
 };
 type RuleTarget = ComponentRuleState['targets'][number] | PadPlacementRuleState['targets'][number];
 type RuleState = Omit<ComponentRuleState, 'bounds' | 'rules' | 'targets'> & {
-  bounds?: ComponentRuleState['bounds'];
   rules: InlineRule[];
   targets: RuleTarget[];
 };
@@ -169,7 +169,6 @@ export default function ComponentRules({
   active,
   locked,
   getRevision,
-  onEditProjectClearance,
   onPickTarget,
   onRequestSave,
 }: (
@@ -180,7 +179,6 @@ export default function ComponentRules({
   active: boolean;
   locked: boolean;
   getRevision?: () => number;
-  onEditProjectClearance?: (opener: HTMLButtonElement) => void;
   onPickTarget?: StartComponentRuleTargetPick;
   onRequestSave?: (saveAs: boolean) => void;
 }) {
@@ -526,6 +524,35 @@ export default function ComponentRules({
       <p className="component-rule-message">{padId ? 'Pad' : 'Component'} rules are unavailable.</p>
     );
 
+  const addTarget = (
+    <button
+      type="button"
+      className="component-rule-add icon-button"
+      aria-label="Add target"
+      title="Add target"
+      disabled={!canWrite || !!newRow || !addDirection}
+      onClick={() => {
+        if (!addDirection || submitting.current || composing.current) return;
+        const row: NewRow = {
+          key: newRowKey,
+          targetId: '',
+          direction: addDirection,
+          metric: 'routed',
+          value: null,
+          text: '',
+        };
+        setNewRow(row);
+        focusAfterRender.current = { key: newRowKey, selector: '[role="combobox"]' };
+        startPicking(
+          row,
+          availableFor(addDirection).map(({ id }) => id),
+        );
+      }}
+    >
+      <Plus size={17} aria-hidden />
+    </button>
+  );
+
   return (
     <div
       className="component-rules"
@@ -565,7 +592,9 @@ export default function ComponentRules({
           if (
             event.key === 'Enter' ||
             event.key === 'Escape' ||
-            (event.key === ' ' && event.target instanceof HTMLButtonElement) ||
+            (event.key === ' ' &&
+              (event.target instanceof HTMLButtonElement ||
+                (event.target instanceof HTMLInputElement && event.target.type === 'checkbox'))) ||
             (isCommandModifier(event) && event.key.toLowerCase() === 's')
           )
             event.preventDefault();
@@ -582,26 +611,16 @@ export default function ComponentRules({
         }
       }}
     >
-      {result?.bounds && (
-        <dl className="component-rule-clearance">
-          <dt>Project clearance</dt>
-          <dd>
-            <span>{result.bounds.clearanceMm ?? 0} mm</span>
-            {onEditProjectClearance && (
-              <button
-                type="button"
-                className="icon-button"
-                aria-label="Edit project clearance"
-                title="Edit project clearance"
-                aria-haspopup="dialog"
-                disabled={!active || locked}
-                onClick={(event) => onEditProjectClearance(event.currentTarget)}
-              >
-                <Pencil size={15} aria-hidden="true" />
-              </button>
-            )}
-          </dd>
-        </dl>
+      {partId && (
+        <ComponentTags
+          partId={partId}
+          host={host}
+          active={active}
+          locked={locked || savingKey !== null}
+          revision={revision}
+          getRevision={getRevision}
+          composing={composing}
+        />
       )}
       {!result && !readError && (
         <p className="component-rule-message" role="status">
@@ -635,6 +654,12 @@ export default function ComponentRules({
           className="component-rule-section"
           aria-label={padId ? 'Pad rules' : 'Component rules'}
         >
+          {partId && (
+            <div className="component-tag-heading">
+              <h3>Rules</h3>
+              {addTarget}
+            </div>
+          )}
           {rows.map((row, index) => {
             const target = targetsById.get(row.targetId);
             const targetName = target?.reference || `target ${index + 1}`;
@@ -818,32 +843,7 @@ export default function ComponentRules({
               </div>
             );
           })}
-          <button
-            type="button"
-            className="component-rule-add icon-button"
-            aria-label="Add target"
-            title="Add target"
-            disabled={!canWrite || !!newRow || !addDirection}
-            onClick={() => {
-              if (!addDirection || submitting.current || composing.current) return;
-              const row: NewRow = {
-                key: newRowKey,
-                targetId: '',
-                direction: addDirection,
-                metric: 'routed',
-                value: null,
-                text: '',
-              };
-              setNewRow(row);
-              focusAfterRender.current = { key: newRowKey, selector: '[role="combobox"]' };
-              startPicking(
-                row,
-                availableFor(addDirection).map(({ id }) => id),
-              );
-            }}
-          >
-            <Plus size={17} aria-hidden />
-          </button>
+          {padId && addTarget}
         </section>
       )}
     </div>

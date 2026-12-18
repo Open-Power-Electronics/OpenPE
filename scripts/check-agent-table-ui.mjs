@@ -46,7 +46,7 @@ try {
   await setReply(
     reserved + 'Component summary.\n\n' + firstTable + '\n\nSecond table:\n\n' + secondTable,
   );
-  const tables = page.getByRole('region', { name: 'Response table', exact: true });
+  const tables = page.getByRole('table', { name: 'Response table', exact: true });
   await tables.nth(1).waitFor();
   await tables.first().locator('.katex').waitFor();
   assert.equal(
@@ -104,114 +104,37 @@ try {
     }, theme);
     for (const width of [760, 328]) {
       await page.setViewportSize({ width, height: 900 });
-      await region.evaluate((element) => {
-        element.scrollTop = 150;
-      });
-      const bounds = await region.evaluate((element) => ({
-        height: element.clientHeight,
-        scrollHeight: element.scrollHeight,
-        width: element.clientWidth,
-        scrollWidth: element.scrollWidth,
-        top: element.getBoundingClientRect().top,
-        headerTop: element.querySelector('th').getBoundingClientRect().top,
-        containment: getComputedStyle(element).overscrollBehavior,
-      }));
-      assert.ok(bounds.height <= 360 && bounds.scrollHeight > bounds.height);
-      assert.ok(
-        Math.abs(bounds.headerTop - bounds.top) < 2,
-        'Column headings remain visible while scrolling.',
-      );
-      if (theme === 'light' && width === 760) {
-        const probe = await page.addStyleTag({
-          content: '.message-table tbody td { color: #f0f; }',
-        });
-        const png = await region.screenshot({ scale: 'css' });
-        const leaks = await page.evaluate(async (encoded) => {
-          const bytes = Uint8Array.from(atob(encoded), (byte) => byte.charCodeAt(0));
-          const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-          const strip = new OffscreenCanvas(bitmap.width, 6);
-          const context = strip.getContext('2d');
-          context.drawImage(bitmap, 0, 0);
-          const { data } = context.getImageData(0, 0, strip.width, strip.height);
-          bitmap.close();
-          for (let index = 0; index < data.length; index += 4) {
-            if (data[index] - data[index + 1] > 12 && data[index + 2] - data[index + 1] > 12)
-              return true;
-          }
-          return false;
-        }, png.toString('base64'));
-        await probe.evaluate((style) => style.remove());
-        assert.equal(leaks, false, 'Body text never appears above the sticky table header.');
-      }
-      assert.equal(bounds.containment, 'contain');
-      if (width === 328) {
-        assert.ok(bounds.scrollWidth > bounds.width);
-        const cues = async (index, left, right) =>
-          waitForAsync(
-            page,
-            ({ index, left, right }) => {
-              const block = document.querySelectorAll('.agent-table-block')[index];
-              return (
-                Math.abs(Number(getComputedStyle(block, '::before').opacity) - left) < 0.01 &&
-                Math.abs(Number(getComputedStyle(block, '::after').opacity) - right) < 0.01
-              );
-            },
-            { index, left, right },
+      const bounds = await region.evaluate((element) => {
+        const cells = [...element.querySelectorAll('th, td')];
+        const allTextFits = cells.every((cell) => {
+          const bounds = cell.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          return Array.from(range.getClientRects()).every(
+            (line) => line.left >= bounds.left - 1 && line.right <= bounds.right + 1,
           );
-        await region.evaluate((element) => (element.scrollLeft = 0));
-        await cues(0, 0, 1);
-        await cues(1, 0, 0);
-        await region.focus();
-        await region.evaluate((element) => {
-          window.tableKeyboardScrollEnded = false;
-          const onScrollEnd = () => {
-            if (element.scrollLeft <= 0) return;
-            element.removeEventListener('scrollend', onScrollEnd);
-            window.tableKeyboardScrollEnded = true;
-          };
-          element.addEventListener('scrollend', onScrollEnd);
         });
-        await region.press('ArrowRight');
-        await waitForAsync(page, () => window.tableKeyboardScrollEnded);
-        const horizontal = await region.evaluate((element) => {
-          const firstCell = element.querySelector('tbody td');
-          element.scrollTop = 150;
-          element.scrollLeft = 0;
-          const start = firstCell.getBoundingClientRect().left;
-          element.scrollLeft = 120;
-          return {
-            cellShift: start - firstCell.getBoundingClientRect().left,
-            top: element.scrollTop,
-            left: element.scrollLeft,
-          };
-        });
-        assert.deepEqual([horizontal.top, horizontal.left], [150, 120]);
-        assert.ok(
-          Math.abs(horizontal.cellShift - horizontal.left) < 2,
-          'The first column scrolls with the table.',
-        );
-        await cues(0, 1, 1);
-        await region.evaluate((element) => (element.scrollLeft = element.scrollWidth));
-        await cues(0, 1, 0);
-        await region.evaluate((element) => (element.scrollLeft = 120));
-        await cues(0, 1, 1);
-      }
-      assert.equal(
-        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
-        true,
-      );
+        const style = getComputedStyle(element);
+        return {
+          height: element.clientHeight,
+          width: element.clientWidth,
+          containingWidth: element.parentElement.clientWidth,
+          allTextFits,
+          scrolls: /auto|scroll/.test(style.overflowX) || /auto|scroll/.test(style.overflowY),
+        };
+      });
+      assert.ok(bounds.height > 360, 'The complete table is laid out in the reply.');
+      assert.ok(bounds.width <= bounds.containingWidth + 1, 'The table fits the reply.');
+      assert.equal(bounds.scrolls, false);
+      assert.equal(bounds.allTextFits, true, 'Long text wraps inside the cells.');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
       await page.screenshot({
         path: `test-results/agent-table/${theme}-${width}.png`,
         fullPage: true,
       });
     }
   }
-  const retained = await region.evaluate((element) => {
-    element.scrollTop = 240;
-    element.scrollLeft = 80;
-    window.retainedTable = element;
-    return [element.scrollTop, element.scrollLeft];
-  });
+  await region.evaluate((element) => { window.retainedTable = element; });
   await page.evaluate(() => window.setVisible(false));
   const hiddenArticle = page.locator('article[hidden]');
   await hiddenArticle.waitFor({ state: 'attached' });
@@ -226,10 +149,20 @@ try {
     await page.evaluate(() => window.retainedTable === document.querySelector('.message-table')),
     true,
   );
-  assert.deepEqual(
-    await region.evaluate((element) => [element.scrollTop, element.scrollLeft]),
-    retained,
-  );
+  await setReply([
+    '| 范围 | 说明 |',
+    '| --- | --- |',
+    '| 原理图 | 查看主图和子图，查找并放置符号，修改元件参数，整理连线和标注。 |',
+    '| 数据手册与工程文件 | 查阅器件手册和图表，查询记录，查看版本历史并导出相关工程文件。 |',
+  ].join('\n'));
+  await region.getByRole('columnheader', { name: '说明', exact: true }).waitFor();
+  for (const width of [760, 328]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [label, description] = await region.getByRole('columnheader').evaluateAll((headers) =>
+      headers.map((header) => header.getBoundingClientRect().width),
+    );
+    assert.ok(label < description * 0.75, 'The explanation column receives the majority of the width.');
+  }
   await setReply('| Part | Value |\n| --- | --- |\n| R1 | 1 kΩ |');
   await waitForAsync(page, () => {
     const element = document.querySelector('.message-table');
@@ -237,7 +170,7 @@ try {
   });
   assert.deepEqual(errors, []);
   console.log(
-    'Agent tables passed: formulas/alignment, keyboard scrolling, streaming/hidden identity, sticky headers and bounded responsive scrolling.',
+    'Agent tables passed: formulas and alignment, streaming and hidden identity, and full-width wrapping without nested scrolling.',
   );
 } finally {
   await browser.close();

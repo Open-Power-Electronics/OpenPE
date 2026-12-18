@@ -49,6 +49,9 @@ export async function atomicWrite(file, content, check = async () => {}, options
       throw new Error('A contained write requires a canonical parent.');
     if (typeof options.message !== 'string' || !options.message)
       throw new Error('A contained write requires a message.');
+  } else if (Object.hasOwn(options, 'publish')) {
+    if (Object.keys(options).length !== 1 || typeof options.publish !== 'function')
+      throw new Error('Atomic publication requires a single host callback.');
   } else if (Object.keys(options).length) {
     throw new Error('atomicWrite options are not supported.');
   }
@@ -94,7 +97,10 @@ export async function atomicWrite(file, content, check = async () => {}, options
       const current = await lstat(file);
       if (current.isSymbolicLink() || !current.isFile()) throw new Error(options.message);
     }
-    await rename(temp, file);
+    // The native project owner needs its exclusive handles through the
+    // entire write, except for the synchronous replacement itself.
+    if (Object.hasOwn(options, 'publish')) options.publish(temp);
+    else await rename(temp, file);
   } finally {
     await unlink(temp).catch((error) => {
       if (error.code !== 'ENOENT') throw error;

@@ -28,7 +28,7 @@ const prefix = '${KIPRJMOD}/models/';
 
 test('enclosure sources stay pinned without being exposed as PCB footprint resources', async () => {
   assert.equal(emcManifest.mechanicalSources.length, 2);
-  assert.equal(Object.keys(emcManifest.models).length, 31);
+  assert.equal(Object.keys(emcManifest.models).length, 32);
   for (const name of ['Case_UChannel_revD', 'Cover_PMMA_revD']) {
     const id = `EMC_Demo:${name}`;
     assert.equal(
@@ -46,7 +46,7 @@ test('enclosure sources stay pinned without being exposed as PCB footprint resou
 });
 
 test('EMC assets retain standard footprint identity and original fixed model choices', async () => {
-  assert.equal(await verifyEmcFlybackAssets(), 40 + emcManifest.supplementalLicenses.length);
+  assert.equal(await verifyEmcFlybackAssets(), 41 + emcManifest.supplementalLicenses.length);
   const detail = {
     id: 'Diode_SMD:D_SMA',
     footprint: parseSExpr(`(footprint "D_SMA" (layer "F.Cu")
@@ -105,15 +105,8 @@ test('every EMC board model resolves and its exact bytes travel with a whole-pro
   try {
     const expected = new Map<string, Buffer>();
     const assigned = project.pcb!.footprints.filter((footprint) => footprint.models?.length);
-    assert.equal(assigned.length, 83);
-    assert.deepEqual(
-      project
-        .pcb!.footprints.filter((footprint) => !footprint.models?.length)
-        .map((footprint) => footprint.reference ?? footprint.libraryId)
-        .sort(),
-      ['MH1', 'MH2', 'MH3', 'MH4', 'MountingHole:MountingHole_3.2mm_M3_Pad_Via'],
-      'Mounting holes intentionally have no component model.',
-    );
+    assert.equal(assigned.length, 88);
+    assert.equal(assigned.length, project.pcb!.footprints.length);
     for (const footprint of assigned)
       for (const model of footprint.models!) {
         const relative = resolveExampleModelRelative(Object.keys(emcManifest.models), model.path)!;
@@ -125,9 +118,9 @@ test('every EMC board model resolves and its exact bytes travel with a whole-pro
         assert.equal(createHash('sha256').update(bytes).digest('hex'), entry.sha256);
         assert.equal(bytes.length, entry.size);
       }
-    assert.equal(expected.size, 29);
+    assert.equal(expected.size, 30);
     const assets = await emcProjectAssets(project);
-    assert.equal(assets.length, 29);
+    assert.equal(assets.length, 30);
     assert.ok(assets.every((asset) => /^models\/[^/]+\.step$/.test(asset.file)));
     await prepareExampleFootprints(project, path.join(directory, 'flyback.kicad_pro'));
     await assert.rejects(readFile(path.join(directory, 'NOTICE.txt')), { code: 'ENOENT' });

@@ -4,6 +4,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { mkdir, readFile } from 'node:fs/promises';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
+import { assertTextAction } from './footer-test-helpers.mjs';
 
 const bundle = await build({
   stdin: {
@@ -22,11 +23,11 @@ const bundle = await build({
     function Fixture(){const [questions,setQuestions]=useState(initialQuestions),[running,setRunning]=useState(true),[attention,setAttention]=useState(false),[closed,setClosed]=useState(false),[toolCount,setToolCount]=useState(32),[failed,setFailed]=useState(false),[reviewState,setReviewState]=useState('review');window.setQuestions=setQuestions;
       return <><div className="fixture-controls"><button onClick={()=>setRunning(false)}>Finish run</button><button onClick={()=>setRunning(true)}>Restart run</button><button onClick={()=>{setAttention(true);setReviewState('review')}}>Review needed</button><button onClick={()=>{setAttention(true);setFailed(true)}}>Fail tool</button><button onClick={()=>setClosed(true)}>Cancel question</button><button onClick={()=>setToolCount(count=>count+1)}>Add tool</button></div>
       <article className={'message assistant'+(failed?' error':'')}>
-      <Process running={running} heading="Codex" hasWork={true}><p className="message-text">Checking output</p>
-        <ToolList running={running && attention}>
+      <Process running={running} hasWork={true} renderWork={(live)=><><p className="message-text">Checking output</p>
+        <ToolList live={live}>
         {attention && Array.from({length:toolCount},(_,index)=><Tool key={index} activity={{id:'tool-'+index,messageId:'fixture',tool:'openpe_query',name:'project.inspect.'+index,status:failed&&index===0?'failed':'completed',arguments:{text:'{}',truncated:false},result:{text:'Project inspected',truncated:false},error:failed&&index===0?'Query the current project and try again.':undefined}}/>)}
         </ToolList>
-      </Process>
+      </>}/>
       <p className="message-text">Final answer remains visible</p>
       {attention && <Tool activity={{id:'review',messageId:'fixture',tool:'openpe_execute',name:'part.properties',status:reviewState,arguments:{text:'{"reference":"R1","value":"10k"}',truncated:false}}}
         onApply={()=>{window.reviewApplyCalls++;setReviewState('applying')}} onReject={()=>setAttention(false)}/>}
@@ -72,7 +73,21 @@ try {
     await form.getByRole('button', { name: 'Continue', exact: true }).isDisabled(),
     true,
   );
+  assert.deepEqual(await form.locator('.agent-question-hint').allTextContents(), [
+    'Choose one or write your own answer.',
+    'Select any and add your own answer if needed.',
+  ]);
   const unanswered = form.getByRole('textbox', { name: 'Your answer: Voltage', exact: true });
+  const locateQuestion = form.getByRole('button', {
+    name: 'Go to first unanswered question',
+    exact: true,
+  });
+  assert.equal(await locateQuestion.getAttribute('aria-description'), 'Question 1 of 2');
+  await unanswered.focus();
+  await unanswered.dispatchEvent('compositionstart');
+  await locateQuestion.click();
+  assert.equal(await unanswered.evaluate((element) => element === document.activeElement), true);
+  await unanswered.dispatchEvent('compositionend');
   await unanswered.press('Control+Enter');
   assert.equal(await unanswered.inputValue(), '');
   assert.equal(await page.evaluate(() => window.attempts), 0);
@@ -81,8 +96,19 @@ try {
   assert.equal(await form.getByRole('radio', { name: '24 V' }).isChecked(), true);
   await form.getByRole('radio', { name: '24 V' }).press('ArrowUp');
   assert.equal(await form.getByRole('radio', { name: '12 V' }).isChecked(), true);
+  assert.equal(await locateQuestion.getAttribute('aria-description'), 'Question 2 of 2');
+  await locateQuestion.press('Enter');
+  assert.equal(
+    await form
+      .locator('fieldset')
+      .nth(1)
+      .evaluate((element) => element === document.activeElement),
+    true,
+  );
+  assert.equal(await form.locator('input:checked').count(), 1);
   assert.equal(await page.evaluate(() => window.attempts), 0);
   await form.getByRole('checkbox', { name: 'Filter', exact: true }).check();
+  assert.equal(await locateQuestion.count(), 0);
   await form.getByRole('checkbox', { name: 'Protection', exact: true }).check();
   await mkdir('test-results/agent-interaction', { recursive: true });
   const answerDraft = form.getByRole('textbox', { name: 'Your answer: Voltage', exact: true });
@@ -245,6 +271,7 @@ try {
     'A late IME Space confirmation cannot activate Continue after compositionend.',
   );
   assert.equal(await continueAnswer.getAttribute('aria-keyshortcuts'), 'Control+Enter Meta+Enter');
+  await assertTextAction(continueAnswer, 'Continue');
   await custom.press('Control+Enter');
   await page.getByRole('alert').waitFor();
   assert.equal(await custom.inputValue(), '15 V');
@@ -272,7 +299,7 @@ try {
     );
     element.requestSubmit();
   });
-  await form.getByRole('button', { name: 'Sending…', exact: true }).waitFor();
+  await assertTextAction(form.getByRole('button', { name: 'Sending…', exact: true }), 'Sending…');
   assert.equal(
     await page.evaluate(() => window.attempts),
     2,
@@ -290,7 +317,7 @@ try {
   );
   await receipt.locator('summary').press('Enter');
   await receipt.getByText('15 V', { exact: true }).waitFor();
-  await receipt.getByText('Filter, Protection', { exact: true }).waitFor();
+  assert.deepEqual(await receipt.locator('dd').allTextContents(), ['15 V', 'Filter', 'Protection']);
   await receipt.locator('summary').click();
   assert.deepEqual(await page.evaluate(() => window.answers), [
     { voltage: ['15 V'], features: ['Filter', 'Protection'] },
@@ -319,69 +346,31 @@ try {
   await historySummary.press('Enter');
   await tools.locator('.agent-tool-call').last().waitFor();
   assert.equal(await tools.locator('.agent-tool-call').count(), 32);
-  const checkToolScroll = async () => {
-    const bounds = await tools.evaluate((element) => ({
-      height: element.clientHeight,
-      content: element.scrollHeight,
-      limit: Math.min(
-        5 * parseFloat(getComputedStyle(element).getPropertyValue('--control-height')) + 8,
-        innerHeight * 0.35,
+  const assertFullToolList = async (count) => {
+    assert.equal(await tools.locator('.agent-tool-call').count(), count);
+    assert.ok(
+      await tools.evaluate(
+        (element) =>
+          element.scrollHeight <= element.clientHeight + 1 &&
+          getComputedStyle(element).overflowY === 'visible' &&
+          getComputedStyle(element.closest('.agent-process-body')).overflowY === 'visible',
       ),
-      containment: getComputedStyle(element).overscrollBehaviorY,
-    }));
-    assert.ok(bounds.height <= bounds.limit + 1);
-    assert.ok(bounds.content > bounds.height * 3);
-    assert.equal(bounds.containment, 'contain');
-    assert.equal(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-      true,
     );
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   };
-  await checkToolScroll();
-  const waitForLatest = () =>
-    waitForAsync(page, () => {
-      const element = document.querySelector('.agent-tool-history-body');
-      return element && element.scrollHeight - element.scrollTop - element.clientHeight < 2;
-    });
-  await waitForLatest();
-  const visibleToolCount = () =>
-    tools.evaluate((element) => {
-      const bounds = element.getBoundingClientRect();
-      return [...element.querySelectorAll('.agent-tool-call')].filter((tool) => {
-        const row = tool.getBoundingClientRect();
-        return row.bottom > bounds.top + 1 && row.top < bounds.bottom - 1;
-      }).length;
-    });
-  assert.ok((await visibleToolCount()) <= 5);
-  await page.getByRole('button', { name: 'Add tool', exact: true }).click();
-  assert.equal(await tools.isVisible(), false, 'New calls collapse expanded history.');
-  assert.equal(await toolList.locator('.agent-tool-call:visible').count(), 0);
-  await historySummary.click();
-  assert.equal(await tools.locator('.agent-tool-call').count(), 33);
-  await waitForLatest();
-  await tools.evaluate((element) => {
-    element.scrollTop = 0;
-  });
-  await page.waitForTimeout(50);
-  await page.getByRole('button', { name: 'Add tool', exact: true }).click();
-  assert.equal(await tools.isVisible(), false);
-  await historySummary.click();
-  await waitForLatest();
-  await tools.evaluate((element) => {
-    element.scrollTop = element.scrollHeight;
-  });
-  await page.waitForTimeout(50);
-  await page.getByRole('button', { name: 'Add tool', exact: true }).click();
-  assert.equal(await tools.isVisible(), false);
-  await historySummary.click();
-  await waitForLatest();
-  assert.ok((await visibleToolCount()) <= 5);
+  await assertFullToolList(32);
+  for (const count of [33, 34, 35]) {
+    await page.getByRole('button', { name: 'Add tool', exact: true }).click();
+    assert.equal(await tools.isVisible(), false, 'New calls collapse expanded history.');
+    await historySummary.click();
+    await assertFullToolList(count);
+  }
   await page.setViewportSize({ width: 360, height: 600 });
-  await checkToolScroll();
+  await assertFullToolList(35);
   const firstTool = tools.locator('summary').first();
   await firstTool.click();
   await tools.getByLabel('project.inspect.0 result', { exact: true }).waitFor();
-  await checkToolScroll();
+  await assertFullToolList(35);
   await firstTool.click();
   await firstTool.focus();
   // Keyboard navigation must reveal the pending actions below the settled rows.
@@ -389,7 +378,7 @@ try {
   await page.waitForFunction(
     () => document.activeElement?.getAttribute('aria-label') === 'Reject part.properties',
   );
-  assert.ok(await tools.evaluate((element) => element.scrollTop > 0));
+  assert.equal(await tools.evaluate((element) => element.scrollTop), 0);
   await page.keyboard.press('Tab');
   assert.equal(
     await page
@@ -407,10 +396,18 @@ try {
   );
   await page.screenshot({ path: 'test-results/agent-interaction/review.png', fullPage: true });
   const applyReview = page.getByRole('button', { name: 'Apply part.properties', exact: true });
+  await assertTextAction(
+    page.getByRole('button', { name: 'Reject part.properties', exact: true }),
+    'Reject part.properties',
+    { text: 'Reject', title: '' },
+  );
+  await assertTextAction(applyReview, 'Apply part.properties', { text: 'Apply', title: '' });
   await applyReview.click();
   await page.locator('[data-tool-status="applying"]').waitFor();
   assert.equal(await applyReview.getAttribute('aria-disabled'), 'true');
-  assert.equal(await applyReview.innerText(), 'Applying…');
+  assert.equal(await applyReview.getAttribute('aria-busy'), 'true');
+  await assertTextAction(applyReview, 'Apply part.properties', { text: 'Applying…', title: '' });
+  await page.getByRole('status', { name: 'Applying…', exact: true }).waitFor();
   assert.equal(
     await applyReview.evaluate((element) => document.activeElement === element),
     true,
@@ -438,8 +435,13 @@ try {
   await page.locator('.agent-process > summary').focus();
   await page.keyboard.press('Enter');
   await page.getByText('Checking output', { exact: true }).waitFor();
-  await page.locator('.agent-tool-history > summary').click();
-  await page.getByText('Query the current project and try again.', { exact: true }).waitFor();
+  await historySummary.click();
+  const failedTool = tools.locator('.agent-tool-call[data-tool-status="failed"]');
+  await failedTool.locator(':scope > details > summary').press('Enter');
+  await failedTool
+    .getByRole('region', { name: 'Tool error', exact: true })
+    .getByText('Query the current project and try again.', { exact: true })
+    .waitFor();
   for (const theme of ['light', 'dark']) {
     await page.evaluate((theme) => {
       document.documentElement.dataset.theme = theme;
@@ -465,20 +467,21 @@ try {
   await page.locator('.agent-process > summary').click();
   await page.getByRole('button', { name: 'Restart run', exact: true }).click();
   assert.equal(await page.locator('.agent-process').getAttribute('data-running'), 'true');
-  await page.getByRole('status', { name: 'Running tool calls', exact: true }).waitFor();
-  assert.equal(await page.locator('.agent-tool-call[data-tool-status="completed"]').count(), 0);
-  await page.locator('.agent-tool-history > summary').click();
-  const liveTool = tools.locator('.agent-tool-call > details').first();
+  const liveTools = page.locator('.agent-tool-list[data-live]');
+  await liveTools.waitFor();
+  const liveBatch = liveTools.locator('.agent-tool-history');
+  assert.equal(await liveBatch.evaluate((element) => element.open), false);
+  assert.equal(await liveTools.locator('.agent-tool-call:visible').count(), 0);
+  await liveBatch.locator(':scope > summary').click();
+  assert.equal(await liveTools.locator('.agent-tool-call:visible').count(), 32);
+  const liveTool = liveTools.locator('.agent-tool-call > details').first();
   await liveTool.locator(':scope > summary').click();
   assert.equal(await liveTool.evaluate((element) => element.open), true);
   await page.getByRole('button', { name: 'Finish run', exact: true }).click();
   assert.equal(await page.locator('.agent-process').evaluate((element) => element.open), false);
-  assert.equal(await page.locator('.agent-process-body').count(), 0);
+  await page.locator('.agent-process-body').waitFor({ state: 'detached' });
   assert.equal(await page.getByText('Needs attention', { exact: true }).count(), 0);
-  assert.equal(
-    await page.getByRole('status', { name: 'Running tool calls', exact: true }).count(),
-    0,
-  );
+  assert.equal(await liveTools.count(), 0);
   await page.locator('.agent-process > summary').press('Enter');
   await page.locator('.agent-tool-history > summary').click();
   assert.equal(
@@ -498,12 +501,21 @@ try {
   assert.equal(await page.locator('.agent-process').evaluate((element) => element.open), true);
   await mount();
   const retainedAnswer = 'Retained Ω, µH and literal **answer**.\n'.repeat(80);
-  const closedAnswer = form.getByRole('textbox', { name: 'Your answer: Voltage', exact: true });
-  await closedAnswer.fill(retainedAnswer);
+  await form.getByRole('textbox', { name: 'Your answer: Voltage', exact: true }).fill(retainedAnswer);
   await form.getByRole('checkbox', { name: 'Filter', exact: true }).check();
   await page.getByRole('button', { name: 'Cancel question', exact: true }).click();
-  await form.getByText('Question closed', { exact: true }).waitFor();
-  assert.equal(await form.locator('button[type="submit"]').count(), 0);
+  const archive = page.locator('.agent-question-archive');
+  const archiveSummary = archive.locator('summary');
+  const closedAnswer = archive.getByRole('textbox', { name: 'Your answer: Voltage', exact: true });
+  await archiveSummary.waitFor();
+  assert.equal(await archive.evaluate((element) => element.open), false);
+  assert.equal(await closedAnswer.isVisible(), false);
+  assert.equal(await archive.getByText('Question closed', { exact: true }).count(), 0);
+  assert.equal(await archive.locator('legend, form, button[type="submit"]').count(), 0);
+  await archive.screenshot({ path: 'test-results/agent-interaction/closed-collapsed.png' });
+  await archiveSummary.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
+  assert.equal(await archive.evaluate((element) => element.open), false);
+  await archiveSummary.press('Enter');
   await closedAnswer.focus();
   assert.equal(
     await closedAnswer.evaluate((element) => element === document.activeElement),
@@ -513,15 +525,16 @@ try {
   assert.equal(await closedAnswer.isEditable(), false);
   assert.equal(await closedAnswer.inputValue(), retainedAnswer);
   assert.equal(
-    await form.getByRole('checkbox', { name: 'Filter', exact: true }).isDisabled(),
+    await archive.getByRole('checkbox', { name: 'Filter', exact: true }).isDisabled(),
     true,
   );
-  assert.equal(await form.getByRole('checkbox', { name: 'Filter', exact: true }).isChecked(), true);
+  assert.equal(await archive.getByRole('checkbox', { name: 'Filter', exact: true }).isChecked(), true);
   const closedPageTop = await page.evaluate(() => scrollY);
-  await closedAnswer.press('Home');
-  await closedAnswer.press('End');
+  await closedAnswer.press('Control+Home');
+  await closedAnswer.press('Control+End');
   await waitForAsync(page, () => document.querySelector('.agent-questions textarea').scrollTop > 0);
   assert.equal(await page.evaluate(() => scrollY), closedPageTop);
+  await closedAnswer.click();
   await closedAnswer.press('Control+a');
   assert.deepEqual(
     await closedAnswer.evaluate((element) => [element.selectionStart, element.selectionEnd]),
@@ -529,7 +542,7 @@ try {
   );
   await page.keyboard.type('Cannot replace a retained answer');
   assert.equal(await closedAnswer.inputValue(), retainedAnswer);
-  await form.dispatchEvent('submit');
+  await closedAnswer.press('Control+Enter');
   assert.equal(await page.evaluate(() => window.attempts), 0);
   for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width: 328, height: 900 });
@@ -537,7 +550,7 @@ try {
       document.documentElement.dataset.theme = theme;
       document.documentElement.style.setProperty('--font-step', '4px');
     }, theme);
-    await form.screenshot({ path: `test-results/agent-interaction/closed-${theme}-328.png` });
+    await archive.screenshot({ path: `test-results/agent-interaction/closed-${theme}-328.png` });
   }
   await page.setViewportSize({ width: 760, height: 1000 });
   await page.evaluate(() => {
@@ -602,6 +615,7 @@ try {
     window.attempts = 1;
   });
   const longAnswer = 'Preserve Ω, µH and **literal answer text**.\n'.repeat(100);
+  await form.getByRole('textbox', { name: 'Your answer: Features' }).fill('RC, 10 Ω\n22 µF');
   await form.getByRole('textbox', { name: 'Your answer: Voltage', exact: true }).fill(longAnswer);
   await form.getByRole('checkbox', { name: 'Filter', exact: true }).check();
   await form.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -609,6 +623,11 @@ try {
   await receipt.locator('summary').press('Enter');
   const submittedAnswers = receipt.getByRole('region', { name: 'Submitted answers', exact: true });
   assert.equal(await submittedAnswers.locator('dd').first().textContent(), longAnswer.trim());
+  assert.deepEqual(await submittedAnswers.locator('dd').allTextContents(), [
+    longAnswer.trim(),
+    'Filter',
+    'RC, 10 Ω\n22 µF',
+  ]);
   assert.equal(await submittedAnswers.locator('strong').count(), 0);
   const receiptBounds = await submittedAnswers.evaluate((element) => ({
     height: element.clientHeight,
@@ -666,7 +685,11 @@ try {
     { longHeader, longPrompt },
   );
   await form.getByRole('textbox', { name: 'Your answer: ' + longHeader, exact: true }).waitFor();
-  assert.equal(await form.locator('.agent-question-prompt').first().textContent(), longPrompt);
+  assert.equal(
+    await form.locator('legend.agent-question-prompt > span:last-child').first().textContent(),
+    longPrompt,
+  );
+  assert.equal(await form.getByText(longHeader, { exact: true }).count(), 0);
   assert.equal(
     await form
       .locator('.agent-question-prompt')
@@ -690,7 +713,7 @@ try {
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       true,
-      `Long question titles stay within the ${width}px conversation.`,
+      `Long question prompts stay within the ${width}px conversation.`,
     );
     const titleBounds = await form.evaluate((element) => {
       const title = element.querySelector('legend');
@@ -708,11 +731,11 @@ try {
     });
     assert.ok(
       titleBounds.right <= titleBounds.cardRight && titleBounds.content <= titleBounds.width,
-      `Long question titles remain readable inside the card: ${JSON.stringify(titleBounds)}`,
+      `Long question prompts remain readable inside the card: ${JSON.stringify(titleBounds)}`,
     );
     assert.ok(
       Math.abs(titleBounds.numberTop - titleBounds.textTop) < 5,
-      'Question numbers align with the first title line.',
+      'Question numbers align with the first prompt line.',
     );
     await form.screenshot({
       path: `test-results/agent-interaction/long-question-${theme}-${width}.png`,
@@ -744,7 +767,7 @@ try {
   });
   assert.deepEqual(errors, []);
   console.log(
-    'Agent questions passed: long numbered titles and literal multiline prompts/receipts wrap at narrow widths; bounded drafts/receipts, single pending submission, IME, retry/focus, hidden cards, cancellation, process collapse and keyboard reviews remain intact.',
+    'Agent questions passed: long numbered prompts and literal multiline receipts wrap at narrow widths; bounded drafts/receipts, single pending submission, IME, retry/focus, hidden cards, cancellation, process collapse and keyboard reviews remain intact.',
   );
 } finally {
   await browser.close();

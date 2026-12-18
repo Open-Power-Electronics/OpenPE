@@ -1,6 +1,6 @@
 'use client';
 import { useId } from 'react';
-import { ListChecks } from 'lucide-react';
+import { ListChecks, Locate } from 'lucide-react';
 import useRetiringConversationControl from './useRetiringConversationControl';
 
 export default function AgentAttentionNavigation({
@@ -29,11 +29,9 @@ export default function AgentAttentionNavigation({
         aria-label="Review pending actions"
         aria-describedby={description}
         onClick={onNavigate}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.keyCode === 229) event.preventDefault();
-        }}
       >
         Review
+        <Locate size={14} aria-hidden="true" />
       </button>
     </div>
   );

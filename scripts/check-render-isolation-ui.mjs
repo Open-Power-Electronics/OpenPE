@@ -57,8 +57,8 @@ const bundle = await build({
         function ReferenceFixture(){const[name,setName]=useState('reference.json'),[status,setStatus]=useState(undefined);
           window.setReferenceStatus=setStatus;
           return <WorkspacePresentationContext.Provider value={presentation}><SourceEditor active visible
-            value={name==='reference.json'?'{}':'(kicad_sch)'} files={[{name:'project.kicad_sch',source:'(kicad_sch)'}]}
-            referenceFiles={[{name:'reference.json',label:'Controller reference',source:'{}',readOnly:true}]}
+            value={name==='reference.json'?'{}':'(kicad_sch)'} files={[{name:'project.kicad_sch',source:'(kicad_sch)'},
+              {name:'reference.json',source:'{}',readOnly:true,observation:true}]}
             activeFile={name} onSelectFile={setName} pending error="" status={status}
             onChange={()=>window.referenceChanges++} onApply={()=>{}} onCopy={()=>{}}/></WorkspacePresentationContext.Provider>;
         }root.render(<ReferenceFixture/>);
@@ -283,9 +283,9 @@ try {
     });
   await page
     .getByRole('group', { name: 'Schematic tools', exact: true })
-    .getByRole('combobox', { name: 'Edit schematic', exact: true })
+    .getByRole('combobox', { name: 'Place electrical marker', exact: true })
     .click();
-  await page.getByRole('listbox', { name: 'Edit schematic', exact: true }).waitFor();
+  await page.getByRole('listbox', { name: 'Place electrical marker', exact: true }).waitFor();
   // Change view without an outside pointer event: hiding itself must deactivate
   // an open toolbar menu and remove its keyboard handling.
   await button('Layout').evaluate((element) => element.click());
@@ -598,7 +598,7 @@ try {
     'Editor switching keeps the original mounted Layout canvas.',
   );
   await page
-    .getByRole('listbox', { name: 'Edit schematic', exact: true })
+    .getByRole('listbox', { name: 'Place electrical marker', exact: true })
     .waitFor({ state: 'hidden' });
   const originalThickness = await page.evaluate(
     (id) => {
@@ -842,12 +842,12 @@ try {
     'An explicit Core property command preserves the latest Source library change.',
   );
   await page.evaluate(() => window.showReferenceStatusFixture());
-  await page.getByText('Read-only reference · Native edits pending', { exact: true }).waitFor();
+  await page.getByText('Read-only file · Native edits pending', { exact: true }).waitFor();
   const beforeReferenceStatus = await counts();
   await page.evaluate(() => window.referencePresentation.publishDraftStatus('Saving draft'));
   await page.waitForTimeout(40);
   assert.equal(
-    await page.getByText('Read-only reference · Native edits pending', { exact: true }).count(),
+    await page.getByText('Read-only file · Native edits pending', { exact: true }).count(),
     1,
     'Recovery status cannot replace a read-only Source reference status.',
   );

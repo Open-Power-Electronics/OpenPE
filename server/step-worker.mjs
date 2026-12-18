@@ -2,6 +2,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import occtImport from 'occt-import-js';
 import { LibraryAssetUnavailable } from './library-asset-error.mjs';
 import { restoreStepAssemblyColors } from './step-appearance.mjs';
+import { preparedStepMeshes } from './step-previews.mjs';
 let parser;
 async function convert(bytes) {
   const occt = await (parser ??= occtImport());
@@ -32,7 +33,7 @@ if (workerData) {
   }
 } else {
   let busy = false;
-  parentPort.on('message', async ({ requestId, bytes }) => {
+  parentPort.on('message', async ({ requestId, bytes, usePrepared, responseModel }) => {
     if (busy) {
       parentPort.postMessage({
         requestId,
@@ -42,7 +43,24 @@ if (workerData) {
     }
     busy = true;
     try {
-      parentPort.postMessage({ requestId, ...(await convert(bytes)) });
+      const encode = responseModel !== undefined;
+      const prepared = usePrepared && (await preparedStepMeshes(bytes, undefined, encode));
+      const result = prepared ? { meshes: prepared, heapBytes: 0 } : await convert(bytes);
+      if (encode) {
+        // The prepared payload is already a verified JSON array. Only the
+        // descriptor is request-specific. Unprepared conversions encode here
+        // as well, keeping large mesh copies and stringification off the host.
+        const array = prepared || Buffer.from(JSON.stringify(result.meshes));
+        const prefix = Buffer.from('{"meshes":');
+        const suffix = Buffer.from(',"model":' + JSON.stringify(responseModel) + '}');
+        const body = new Uint8Array(prefix.length + array.length + suffix.length);
+        body.set(prefix);
+        body.set(array, prefix.length);
+        body.set(suffix, prefix.length + array.length);
+        parentPort.postMessage({ requestId, body, heapBytes: result.heapBytes }, [body.buffer]);
+      } else {
+        parentPort.postMessage({ requestId, ...result });
+      }
     } catch (error) {
       parentPort.postMessage({
         requestId,

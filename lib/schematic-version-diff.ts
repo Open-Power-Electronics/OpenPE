@@ -16,9 +16,17 @@ function objects(circuit?: Circuit) {
   for (const node of root) {
     if (!Array.isArray(node)) continue;
     if (
-      !['symbol', 'wire', 'junction', 'label', 'global_label', 'no_connect', 'text'].includes(
-        String(node[0]),
-      )
+      ![
+        'symbol',
+        'wire',
+        'junction',
+        'label',
+        'global_label',
+        'no_connect',
+        'text',
+        'sheet',
+        'hierarchical_label',
+      ].includes(String(node[0]))
     )
       continue;
     const id = val(child(node, 'uuid'));

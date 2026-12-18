@@ -12,7 +12,7 @@ const core=new ProjectCore(parseProject(${JSON.stringify(source)}));const origin
 window.openpe={chooseComponentModel:async()=>({path:'\${KIPRJMOD}/models/'+ 'b'.repeat(64)+'.step'}),inspectSpiceModel:async()=>null};
 window.current=()=>core.getSnapshot().project;window.historyDepth=()=>core.getSnapshot().undoDepth;
 window.nativePCB=()=>projectNativeFiles(core.getSnapshot().project).files.find(f=>f.name.endsWith('.kicad_pcb')).source;
-function Fixture(){const snapshot=useSyncExternalStore(core.subscribe,core.getSnapshot);const [view,setView]=useState('Schematic');const project=snapshot.project;return <><nav>{['Schematic','Layout','Model'].map(v=><button key={v} onClick={()=>setView(v)}>{v}</button>)}<button onClick={()=>core.undo()}>Undo</button></nav><div className={view===\'Layout\'?\'layout-properties layout-inspector layout-part-inspector\':\'layout-properties\'} data-mode={view}><ComponentProperties key={view} footprint={project.pcb.footprints.find(f=>f.id===id)} schematic={project.schematic} active resetKey snap={v=>v} fileId="00000000-0000-4000-8000-000000000001" getRevision={()=>core.getSnapshot().revision} onFootprint={next=>core.replaceBoard({...project.pcb,footprints:project.pcb.footprints.map(f=>f.id===id?next:f)})} onSavePartProperties={()=>true}/></div></>;}createRoot(document.getElementById('root')).render(<Fixture/>);
+function Fixture(){const snapshot=useSyncExternalStore(core.subscribe,core.getSnapshot);const [view,setView]=useState('Schematic');const project=snapshot.project;return <><nav>{['Schematic','Layout','Assembly'].map(v=><button key={v} onClick={()=>setView(v)}>{v}</button>)}<button onClick={()=>core.undo()}>Undo</button></nav><div className={view===\'Layout\'?\'layout-properties layout-inspector layout-part-inspector\':\'layout-properties\'} data-mode={view}><ComponentProperties key={view} footprint={project.pcb.footprints.find(f=>f.id===id)} schematic={project.schematic} active resetKey snap={v=>v} fileId="00000000-0000-4000-8000-000000000001" getRevision={()=>core.getSnapshot().revision} onFootprint={next=>core.replaceBoard({...project.pcb,footprints:project.pcb.footprints.map(f=>f.id===id?next:f)})} onSavePartProperties={()=>true}/></div></>;}createRoot(document.getElementById('root')).render(<Fixture/>);
 `,
     resolveDir: process.cwd(),
     loader: 'tsx',
@@ -42,7 +42,7 @@ try {
   const manage = () => page.getByRole('button', { name: 'Manage assigned models', exact: true });
   await browse().waitFor();
   const before = await page.evaluate(() => window.nativePCB());
-  for (const view of ['Schematic', 'Layout', 'Model']) {
+  for (const view of ['Schematic', 'Layout', 'Assembly']) {
     await page.getByRole('button', { name: view, exact: true }).click();
     await browse().waitFor();
     const model = manage(),
@@ -91,7 +91,7 @@ try {
   assert.equal(await page.evaluate(() => window.historyDepth()), 1);
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
-  for (const view of ['Schematic', 'Layout', 'Model']) {
+  for (const view of ['Schematic', 'Layout', 'Assembly']) {
     await page.getByRole('button', { name: view, exact: true }).click();
     assert.ok(
       (await manage().textContent()).includes('b'.repeat(64)),

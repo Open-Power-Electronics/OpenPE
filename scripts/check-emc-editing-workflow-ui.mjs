@@ -1,4 +1,7 @@
+import { flybackInspector } from './flyback-edit-helpers.mjs';
+import { startSketchProfiles, extrudeProfile } from './model-tool-test-helpers.mjs';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -12,6 +15,7 @@ import { prepareExampleFootprints } from '../server/example-footprints.mjs';
 import { prepareProjectModelFiles } from '../server/project-model-files.mjs';
 import { createSimulationModelStore } from '../server/example-models.mjs';
 import { createEnclosureStep } from '../server/enclosure-step.mjs';
+import { createModelCadPreviewService } from '../server/model-cad-kernel.mjs';
 import { atomicWrite } from '../server/atomic-write.mjs';
 import {
   fillSource,
@@ -25,13 +29,24 @@ import {
 // ports use pinned offline files. The picker is fixed to a fresh test folder;
 // Save, native reopening and STEP use the real host implementations. No Electron,
 // user destinations, provider, solver or network download is involved.
-const source = await readFile('lib/emc-flyback-example.json', 'utf8');
-const { modelCadFromProject, MODEL_CAD_NATIVE_VARIABLE } = await tsImport(
+const { modelCadFromProject } = await tsImport(
   '../lib/model-cad.ts',
   import.meta.url,
 );
+const { modelCadMachining } = await tsImport(
+  '../lib/model-cad-machining.ts',
+  import.meta.url,
+);
 const { padDrillPosition } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
+const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
+  '../lib/appearance.ts',
+  import.meta.url,
+);
 const { parseProject, serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
+const { defaultAgentPreferences, restoreWorkspace } = await tsImport(
+  '../lib/workspace-state.ts',
+  import.meta.url,
+);
 const { projectNetGroups } = await tsImport('../lib/project-net-groups.ts', import.meta.url);
 const electricalTopology = (circuit) =>
   projectNetGroups(circuit)
@@ -52,9 +67,13 @@ const require = createRequire(import.meta.url);
 const { createNativeSave } = require('../electron/native-save.cjs');
 const { FileGrants } = require('../electron/file-grants.cjs');
 const { readNativeProject: readNativeProjectFile } = require('../electron/native-project.cjs');
+const example = await readNativeProjectFile(
+  path.resolve('examples/project/emc-flyback/emc-flyback.kicad_pro'),
+);
+const source = serializeProject(projectFromNativeFiles(example));
 const fileGrants = new FileGrants();
 const projectId = '00000000-0000-4000-8000-000000000024';
-let recovery = {
+let recovery = restoreWorkspace({
   version: 2,
   documents: [
     {
@@ -73,8 +92,8 @@ let recovery = {
   provider: 'codex',
   effort: 'low',
   approvalMode: 'review',
-  models: {},
-};
+  models: defaultAgentPreferences.models,
+});
 const bundle = await build({
   stdin: {
     contents:
@@ -86,14 +105,14 @@ const bundle = await build({
   write: false,
   platform: 'browser',
   outdir: 'test-results/emc-editing-workflow/bundle',
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: { 'process.env.NODE_ENV': '"production"', 'import.meta.url': 'location.href' },
   plugins: [
     {
       name: 'expose-workflow-capability-host',
       setup(plugin) {
         plugin.onLoad({ filter: /[\\/]Workbench\.tsx$/ }, async (args) => {
           const source = await readFile(args.path, 'utf8');
-          const marker = '  const doc = project?.schematic ?? null;';
+          const marker = '  originRef.current = { active, fileId };';
           assert.ok(source.includes(marker));
           return {
             contents: source.replace(
@@ -108,6 +127,25 @@ const bundle = await build({
     },
   ],
 });
+// Exercise the real Layout workers on the way into and out of Assembly.
+const workers = await build({
+  entryPoints: [
+    'components/pcbRuleCheck.worker.ts',
+    'components/pcbTagPaths.worker.ts',
+    'components/pcbDisplay.worker.ts',
+    'components/pcbFill.worker.ts',
+    'components/pcbCommitFill.worker.ts',
+    'components/pcbZoneClip.worker.ts',
+  ],
+  bundle: true,
+  write: false,
+  platform: 'browser',
+  format: 'esm',
+  outdir: 'test-results/emc-editing-workflow/bundle',
+});
+const workerFiles = new Map(
+  workers.outputFiles.map((file) => ['/' + path.basename(file.path, '.js') + '.ts', file]),
+);
 await mkdir('test-results/emc-editing-workflow', { recursive: true });
 const nativeDirectory = await mkdtemp(path.resolve('test-results/emc-editing-workflow/native-'));
 const nativeFile = path.join(nativeDirectory, 'emc-flyback.kicad_pro');
@@ -132,6 +170,7 @@ const nativeSave = createNativeSave({
   },
 });
 const libraries = createLibraryService({ dataDir: '.openpe/emc-editing-workflow' });
+const kernel = createModelCadPreviewService();
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async () => {
   throw new Error('EMC editing must use pinned offline resources.');
@@ -148,15 +187,24 @@ try {
   const errors = [],
     requests = [],
     modelRequests = new Set();
+  const previews = new WeakMap();
+  page.on('requestfailed', (request) => previews.get(request)?.abort());
   let saves = 0,
     ignoreRecoveryWrites = false;
-  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('pageerror', (error) => {
+    errors.push(error.message);
+    console.error(error.message);
+  });
   await page.exposeFunction('workflowNewFile', () => fileGrants.create());
-  await page.exposeFunction('workflowAcceptOpen', () => fileGrants.create(nativeFile));
+  await page.exposeFunction('workflowAcceptOpen', (openId) => {
+    assert.equal(openId, 1);
+    return fileGrants.create(nativeFile);
+  });
   await page.exposeFunction('workflowOpen', async () => ({
     source: serializeProject(projectFromNativeFiles(await readNativeProjectFile(nativeFile))),
     name: path.basename(nativeFile),
     native: true,
+    openId: 1,
   }));
   await page.exposeFunction('workflowSave', async (options) => {
     const result = await nativeSave(options);
@@ -187,8 +235,12 @@ try {
       },
       connection: async () => ({ base: 'http://localhost', token: 'emc-workflow' }),
       newFile: () => window.workflowNewFile(),
+      listExamples: async () => ({ entries: [], warnings: [] }),
+      listRecent: async () => ({ initialized: true, entries: [], warnings: [] }),
+      onRecentChanged: () => () => {},
+      projectDirectory: async () => ({ entries: [], truncated: false }),
       open: () => window.workflowOpen(),
-      acceptOpen: () => window.workflowAcceptOpen(),
+      acceptOpen: (openId) => window.workflowAcceptOpen(openId),
       save: (options) => window.workflowSave(options),
       releaseFile: async () => {},
       setDirty: async () => {},
@@ -202,6 +254,8 @@ try {
   });
   await page.route('http://localhost/**', async (route) => {
     const url = new URL(route.request().url());
+    const worker = workerFiles.get(url.pathname);
+    if (worker) return route.fulfill({ contentType: 'text/javascript', body: worker.text });
     if (url.pathname === '/api/state') {
       if (route.request().method() === 'POST' && !ignoreRecoveryWrites)
         recovery = route.request().postDataJSON();
@@ -209,7 +263,28 @@ try {
     }
     if (url.pathname === '/api/agent-settings')
       return route.fulfill({ json: { followUpMode: 'queue' } });
-    if (url.pathname === '/api/appearance') return route.fulfill({ json: null });
+    if (url.pathname === '/api/appearance') return route.fulfill({ json: defaultAppearance });
+    if (url.pathname === '/api/layout-preferences')
+      return route.fulfill({ json: defaultLayoutPreferences });
+    if (url.pathname === '/api/model-cad/preview') {
+      const request = route.request();
+      const control = new AbortController();
+      previews.set(request, control);
+      try {
+        const json = await kernel.preview(request.postDataJSON().object, control.signal);
+        if (!control.signal.aborted) await route.fulfill({ json });
+      } catch (error) {
+        if (!control.signal.aborted) throw error;
+      } finally {
+        previews.delete(request);
+      }
+      return;
+    }
+    if (url.pathname === '/pcb-geometry-worker.js' || url.pathname === '/pcb-geometry.wasm')
+      return route.fulfill({
+        contentType: url.pathname.endsWith('.js') ? 'text/javascript' : 'application/wasm',
+        body: await readFile('public' + url.pathname),
+      });
     if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
     if (url.pathname === '/api/models')
       return route.fulfill({ json: { models: [], defaultModel: '' } });
@@ -238,7 +313,10 @@ try {
       });
     if (url.pathname.startsWith('/api/'))
       throw new Error(`Unexpected workflow API: ${url.pathname}`);
-    return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
+    return route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><div id="root"></div>',
+    });
   });
   const mount = async () => {
     await page.goto('http://localhost');
@@ -253,6 +331,40 @@ try {
   await mount();
   const button = (name) => page.getByRole('button', { name, exact: true });
   const schematic = page.getByTestId('schematic-canvas');
+  const layout = page.getByTestId('layout-canvas');
+  const canvases = {
+    Schematic: schematic,
+    Layout: layout,
+    Assembly: page.locator('.pcb-model-canvas'),
+  };
+  // Inactive editors stay mounted. Wait for the requested canvas before
+  // measuring it or using a history action shared by all three toolbars.
+  async function openEditor(editor) {
+    await button(editor).click();
+    await canvases[editor].waitFor({ state: 'visible' });
+  }
+  const historyButton = (editor, name) =>
+    page
+      .getByRole('group', { name: `${editor} tools`, exact: true })
+      .getByRole('button', { name, exact: true });
+  async function showAssembly(project) {
+    await openEditor('Assembly');
+    const count = modelCadFromProject(project).objects.length;
+    await page.waitForFunction(
+      (count) => {
+        const view = document.querySelector('.pcb-model-canvas');
+        return (
+          view?.dataset.modelImport === 'ready' &&
+          Number(view.dataset.modelInstances) > 0 &&
+          Number(view.dataset.cadObjects) === count &&
+          view.querySelector('canvas')?.width > 0 &&
+          !document.querySelector('.model-loading-overlay, .pcb-model-status')
+        );
+      },
+      count,
+      { timeout: 90000 },
+    );
+  }
   const native = async () => {
     await button('Source').click();
     return readNativeFiles(page);
@@ -265,6 +377,11 @@ try {
     assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
   await schematic.waitFor();
   const original = await native();
+  const byName = (bundle) => ({
+    ...bundle,
+    files: [...bundle.files].sort((a, b) => a.name.localeCompare(b.name)),
+  });
+  assert.deepEqual(byName(original), byName(example));
   const baseline = await readNativeProject(page);
   assert.equal(baseline.schematic.parts.length, 150);
   assert.equal(baseline.pcb.footprints.length, 88);
@@ -273,7 +390,7 @@ try {
 
   // Find a real resistor through the public list, edit it, visit both other
   // editors, then undo from Layout. All native files must recover exact bytes.
-  await button('Schematic').click();
+  await openEditor('Schematic');
   const resistor = schematic.getByTestId('part-R1');
   const drawingBounds = await schematic.boundingBox();
   assert.ok(drawingBounds);
@@ -305,14 +422,16 @@ try {
   await button('List').click();
   const partsList = page.getByRole('dialog', { name: 'List', exact: true });
   const partsSearch = partsList.getByRole('textbox', { name: 'Search parts', exact: true });
-  assert.equal(await partsList.locator('.parts-panel-row').count(), 88);
+  const listedParts = baseline.schematic.parts.filter((part) => !part.ref.startsWith('#'));
+  assert.equal(listedParts.length, 93);
+  assert.equal(await partsList.locator('.parts-panel-row').count(), listedParts.length);
   assert.equal(await partsSearch.evaluate((node) => document.activeElement === node), true);
   const partsWidth = partsList.getByRole('button', {
     name: 'Resize list left',
     exact: true,
   });
-  for (let i = 0; i < 40 && (await partsList.boundingBox()).width > 340; i++)
-    await partsWidth.press('ArrowRight');
+  const stepsToMinimum = Math.ceil(((await partsList.boundingBox()).width - 340) / 16);
+  for (let i = 0; i < stepsToMinimum; i++) await partsWidth.press('ArrowRight');
   assert.ok(Math.abs((await partsList.boundingBox()).width - 340) < 1);
   const partsHeader = partsList.locator('.parts-panel-navigation');
   const headerBeforeScroll = await partsHeader.boundingBox();
@@ -357,10 +476,10 @@ try {
   await partsList.getByRole('button', { name: 'Clear parts search', exact: true }).click();
   assert.equal(await partsSearch.inputValue(), '');
   assert.equal(await partsSearch.evaluate((node) => document.activeElement === node), true);
-  assert.equal(await partsList.locator('.parts-panel-row').count(), 88);
+  assert.equal(await partsList.locator('.parts-panel-row').count(), listedParts.length);
   await partsSearch.fill('r1');
   const matchingParts = await partsList.locator('.parts-panel-edit strong').allTextContents();
-  assert.ok(matchingParts.length > 1 && matchingParts.length < 88);
+  assert.ok(matchingParts.length > 1 && matchingParts.length < listedParts.length);
   assert.ok(matchingParts.includes('R1'));
   await partsSearch.press('Enter');
   assert.equal(await partsList.isVisible(), true, 'Ambiguous searches never locate the first row.');
@@ -382,7 +501,7 @@ try {
   assert.equal(await visibleResistor(), true, 'Locate reveals the real EMC component.');
   assert.deepEqual(await native(), original, 'Locating EMC content never edits native files.');
   await clean();
-  await button('Schematic').click();
+  await openEditor('Schematic');
   await button('List').click();
   assert.equal(await partsSearch.inputValue(), '', 'Reopening starts with all current components.');
   await partsSearch.fill('R1');
@@ -396,19 +515,11 @@ try {
   let current = await nativeProject();
   assert.equal(current.schematic.parts.find((part) => part.ref === 'R1').value, nextValue);
   assert.deepEqual(current.pcb.tracks, baseline.pcb.tracks);
-  await button('Layout').click();
-  await page.getByTestId('layout-canvas').waitFor();
-  await button('Model').click();
-  await page.waitForFunction(
-    () =>
-      document.querySelector('.pcb-model-canvas canvas') &&
-      !document.querySelector('.pcb-model-status'),
-    null,
-    { timeout: 90000 },
-  );
+  await openEditor('Layout');
+  await showAssembly(current);
   await page.screenshot({ path: 'test-results/emc-editing-workflow/model.png' });
-  await button('Layout').click();
-  await button('Undo').click();
+  await openEditor('Layout');
+  await historyButton('Layout', 'Undo').click();
   assert.deepEqual(
     await native(),
     original,
@@ -416,7 +527,7 @@ try {
   );
   await clean();
   console.log(
-    'EMC workflow: component edit, Layout/Model navigation and cross-view undo retain all native files.',
+    'EMC workflow: component edit, Layout/Assembly navigation and cross-view undo retain all native files.',
   );
 
   // Exercise electrical geometry on the actual dense sheet. Include the short
@@ -426,7 +537,7 @@ try {
     { key: 'ArrowRight', x: 167.64, y: 74.93 },
     { key: 'ArrowDown', x: 165.1, y: 77.47 },
   ]) {
-    await button('Schematic').click();
+    await openEditor('Schematic');
     await button('List').click();
     await partsSearch.fill('R1');
     await partsList.getByRole('button', { name: 'Locate R1', exact: true }).click();
@@ -460,7 +571,7 @@ try {
       );
     assert.ok(previewWires.length > 0);
     assert.equal(
-      await button('Undo').isDisabled(),
+      await historyButton('Schematic', 'Undo').isDisabled(),
       true,
       'The connected drag remains an uncommitted preview.',
     );
@@ -491,11 +602,11 @@ try {
         file,
         'Schematic pose edits retain other native file bytes.',
       );
-    await button('Model').click();
-    await button('Layout').click();
-    await button('Undo').click();
+    await openEditor('Assembly');
+    await openEditor('Layout');
+    await historyButton('Layout', 'Undo').click();
     assert.equal(
-      await button('Undo').isDisabled(),
+      await historyButton('Layout', 'Undo').isDisabled(),
       true,
       'One cross-view undo restores the complete connected drag.',
     );
@@ -508,8 +619,25 @@ try {
 
   // Inspect existing copper beneath the source enclosure footprint; lock-only
   // Properties changes keep tracks/fills and Source intact and undo once.
-  await button('Layout').click();
-  const layout = page.getByTestId('layout-canvas');
+  await openEditor('Layout');
+  const boardPoint = (point) =>
+    layout.evaluate((svg, at) => {
+      const screen = new DOMPoint(at.x, at.y).matrixTransform(svg.getScreenCTM());
+      return {
+        x: screen.x,
+        y: screen.y,
+        onCanvas: svg.contains(document.elementFromPoint(screen.x, screen.y)),
+      };
+    }, point);
+  async function startRouteAt(point) {
+    await layout.focus();
+    const pickup = await boardPoint(point);
+    assert.ok(pickup.onCanvas, 'The track endpoint is outside floating controls.');
+    await page.mouse.move(pickup.x, pickup.y);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    await page.keyboard.press('x');
+    await layout.locator('[data-route-preview]').waitFor({ state: 'attached' });
+  }
   const track = baseline.pcb.tracks.find(
     (item) =>
       !item.locked &&
@@ -517,13 +645,10 @@ try {
       Math.hypot(item.end.x - 61, item.end.y - 57.6625) < 0.00001,
   );
   assert.ok(track, 'The pinned EMC copper fixture remains present.');
-  const location = await layout.evaluate((svg, item) => {
-    const point = new DOMPoint(
-      (item.start.x + item.end.x) / 2,
-      (item.start.y + item.end.y) / 2,
-    ).matrixTransform(svg.getScreenCTM());
-    return { x: point.x, y: point.y };
-  }, track);
+  const location = await boardPoint({
+    x: (track.start.x + track.end.x) / 2,
+    y: (track.start.y + track.end.y) / 2,
+  });
   await page.mouse.click(location.x, location.y);
   const locked = page
     .getByRole('complementary', { name: 'Layout properties', exact: true })
@@ -537,29 +662,26 @@ try {
     'Locking retains saved copper fill geometry.',
   );
   assert.deepEqual(current.schematic, baseline.schematic);
-  await button('Model').click();
-  await button('Undo').click();
+  await openEditor('Assembly');
+  await historyButton('Assembly', 'Undo').click();
   assert.deepEqual(
     await native(),
     original,
-    'Model Undo restores a Layout edit without normalizing native files.',
+    'Assembly Undo restores a Layout edit without normalizing native files.',
   );
   await clean();
   console.log(
     'EMC workflow: exact copper picking, track Properties and cross-view undo retain source fills and schematic.',
   );
 
-  await button('Layout').click();
-  await page.mouse.move(location.x, location.y);
-  await layout.focus();
-  await page.keyboard.press('x');
+  await openEditor('Layout');
+  await startRouteAt(track.start);
   const routePreview = layout.locator('[data-route-preview]');
-  await routePreview.waitFor({ state: 'attached' });
   await page.keyboard.press('v');
   await layout.locator('[data-route-via-preview]').waitFor();
-  await button('Model').click();
+  await openEditor('Assembly');
   await routePreview.waitFor({ state: 'detached' });
-  await button('Layout').click();
+  await openEditor('Layout');
   await layout.focus();
   await page.keyboard.press('Enter');
   assert.equal(await layout.locator('[data-route-preview], [data-route-via-preview]').count(), 0);
@@ -574,7 +696,7 @@ try {
   );
 
   // Commit a real PGND detour between exact existing track endpoints, then undo
-  // from Model. The locked source copper is an anchor and remains unchanged.
+  // from Assembly. The locked source copper is an anchor and remains unchanged.
   {
     const pgndStart = baseline.pcb.tracks.find(
       (item) => item.id === '33cdc88b-d74e-4100-8239-7380156abb0b',
@@ -588,23 +710,9 @@ try {
     assert.equal(pgndStart.locked, true);
     assert.equal(pgndStart.netId, pgndEnd.netId);
     assert.equal(baseline.pcb.nets.find((item) => item.id === pgndStart.netId).name, 'PGND');
-    await button('Layout').click();
-    const pgndScreen = (point) =>
-      layout.evaluate((svg, at) => {
-        const screen = new DOMPoint(at.x, at.y).matrixTransform(svg.getScreenCTM());
-        return {
-          x: screen.x,
-          y: screen.y,
-          onCanvas: svg.contains(document.elementFromPoint(screen.x, screen.y)),
-        };
-      }, point);
-    const pgndPickup = await pgndScreen(pgndStart.start);
-    assert.equal(pgndPickup.onCanvas, true, 'The route pickup is outside floating controls.');
-    await page.mouse.move(pgndPickup.x, pgndPickup.y);
-    await layout.focus();
-    await page.keyboard.press('x');
+    await openEditor('Layout');
+    await startRouteAt(pgndStart.start);
     const pgndPreview = layout.locator('[data-route-preview]');
-    await pgndPreview.waitFor({ state: 'attached' });
     const pgndSettings = page.getByRole('complementary', { name: 'Routing settings', exact: true });
     assert.deepEqual(
       await pgndSettings
@@ -612,12 +720,16 @@ try {
         .evaluateAll((fields) => fields.map((field) => field.getAttribute('aria-label'))),
       ['Track width (mm)', 'Via diameter (mm)', 'Via drill (mm)'],
     );
-    assert.equal(await pgndSettings.getByRole('combobox').count(), 0);
+    assert.deepEqual(await pgndSettings.getByRole('combobox').allTextContents(), [
+      'mm',
+      'mm',
+      'mm',
+    ]);
     assert.equal(
-      await pgndSettings.getByRole('spinbutton', { name: 'Track width (mm)' }).inputValue(),
-      '0.4',
+      Number(await pgndSettings.getByRole('spinbutton', { name: 'Track width (mm)' }).inputValue()),
+      0.4,
     );
-    const pgndDestination = await pgndScreen(pgndEnd.start);
+    const pgndDestination = await boardPoint(pgndEnd.start);
     assert.equal(
       pgndDestination.onCanvas,
       true,
@@ -649,14 +761,20 @@ try {
     assert.equal(await layout.evaluate((svg) => document.activeElement === svg), true);
     await page.keyboard.press('Enter');
     await pgndPreview.waitFor({ state: 'detached' });
+    // The preview retires while Core computes the new copper. Leaving before
+    // acceptance would cancel the worker and keep the original tracks.
+    await page.locator('.project-navigation .dirty-dot').waitFor({ timeout: 90000 });
 
     const pgndNative = await native();
     const pgndProject = await readNativeProject(page);
     const pgndOriginalIds = new Set(baseline.pcb.tracks.map((item) => item.id));
     const pgndAdded = pgndProject.pcb.tracks.filter((item) => !pgndOriginalIds.has(item.id));
-    assert.equal(pgndProject.pcb.tracks.length, 364);
+    assert.equal(pgndProject.pcb.tracks.length, baseline.pcb.tracks.length + 5);
     assert.equal(pgndAdded.length, 5);
-    assert.equal(new Set(pgndProject.pcb.tracks.map((item) => item.id)).size, 364);
+    assert.equal(
+      new Set(pgndProject.pcb.tracks.map((item) => item.id)).size,
+      pgndProject.pcb.tracks.length,
+    );
     assert.deepEqual(
       pgndProject.pcb.tracks.filter((item) => pgndOriginalIds.has(item.id)),
       baseline.pcb.tracks,
@@ -688,9 +806,13 @@ try {
         ),
       );
     assert.ok(baseline.pcb.zones.some((zone) => zone.filledPolygons !== undefined));
-    assert.equal(
-      pgndProject.pcb.zones.some((zone) => zone.filledPolygons !== undefined),
-      false,
+    assert.deepEqual(
+      pgndProject.pcb.zones.map((zone) => zone.filledPolygons !== undefined),
+      baseline.pcb.zones.map((zone) => zone.filledPolygons !== undefined),
+    );
+    assert.deepEqual(
+      pgndProject.pcb.zones.filter((zone) => zone.layer === 'B.Cu'),
+      baseline.pcb.zones.filter((zone) => zone.layer === 'B.Cu'),
     );
     assert.deepEqual(
       pgndNativePrecision({
@@ -699,7 +821,7 @@ try {
         zones: pgndRules(pgndProject.pcb.zones),
       }),
       pgndNativePrecision({ ...baseline.pcb, zones: pgndRules(baseline.pcb.zones) }),
-      'Only appended tracks and invalidated fills change the PCB; zone rules and other objects stay intact.',
+      'Only appended tracks and refreshed fills change the PCB. Zone rules and other objects stay intact.',
     );
     const pgndMetadata = (project) => {
       const metadata = { ...project };
@@ -719,54 +841,57 @@ try {
       ),
     });
     assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 1);
-    await button('Model').click();
-    await button('Undo').click();
+    await openEditor('Assembly');
+    await historyButton('Assembly', 'Undo').click();
     assert.deepEqual(
       await native(),
       original,
-      'One Model Undo restores every pre-route native byte.',
+      'One Assembly Undo restores every pre-route native byte.',
     );
     await clean();
     console.log(
-      'EMC workflow: exact PGND endpoint routing commits its live detour once and Model Undo restores all native files.',
+      'EMC workflow: exact PGND endpoint routing commits its live detour once and Assembly Undo restores all native files.',
     );
   }
 
-  // Edit the existing generic cover through native Source, then build a drilled
-  // plate using the Model UI. Both paths share Core and the STEP adapter.
+  // Modify the saved cover through Assembly. Source inspects the actual
+  // document member but cannot replace its shape recipes.
   const originalAssembly = modelCadFromProject(baseline);
-  assert.equal(originalAssembly.objects.length, 4);
+  assert.equal(originalAssembly.objects.length, 33);
   const originalCover = originalAssembly.objects.find((object) => object.material === 'pmma');
   assert.ok(originalCover, 'The pinned EMC project includes its editable generic CAD cover.');
-  await button('Source').click();
-  await selectSourceFile(page, original.entry);
-  const coverSettings = JSON.parse(await readSource(page));
-  const coverCad = JSON.parse(coverSettings.text_variables[MODEL_CAD_NATIVE_VARIABLE]);
-  coverCad.objects.find((object) => object.id === originalCover.id).size.z += 1;
-  coverSettings.text_variables[MODEL_CAD_NATIVE_VARIABLE] = JSON.stringify(coverCad);
-  await fillSource(page, JSON.stringify(coverSettings, null, 2) + '\n');
-  await page
-    .getByRole('region', { name: 'Project source', exact: true })
-    .getByRole('button', { name: 'Apply', exact: true })
-    .click();
+  await showAssembly(baseline);
+  const coverInspector = await flybackInspector(page);
+  await coverInspector.select(originalCover.name);
+  await coverInspector.commit(coverInspector.dimension('Height'),originalCover.size.z+1);
   current = await nativeProject();
-  assert.equal(
-    modelCadFromProject(current).objects.find((object) => object.id === originalCover.id).size.z,
-    originalCover.size.z + 1,
-  );
+  const thickened = modelCadFromProject(current).objects.find((o) => o.id === originalCover.id);
+  assert.equal(thickened.size.z, originalCover.size.z + 1);
+  assert.equal(modelCadMachining(thickened).stock.shape.size.z, originalCover.size.z + 1);
   assert.deepEqual(current.pcb, baseline.pcb);
-  await button('Model').click();
-  await button('Place box').click();
-  const box = page.getByRole('complementary', { name: 'Box settings', exact: true });
-  await box.getByLabel('Solid name', { exact: true }).fill('EMC end plate');
-  await box.getByLabel('Length (mm)', { exact: true }).fill('24');
-  await box.getByLabel('Width (mm)', { exact: true }).fill('18');
-  await box.getByLabel('Height (mm)', { exact: true }).fill('4');
-  const modelCanvas = page.locator('.pcb-model-canvas');
-  await modelCanvas.focus();
-  await page.keyboard.press('r');
-  await page.keyboard.press('Enter');
-  await box.waitFor({ state: 'hidden' });
+  await openEditor('Assembly');
+  const machining = page.getByRole('complementary', { name: 'Sketch features', exact: true });
+  async function createPart(fields) {
+    await startSketchProfiles(page);
+    await extrudeProfile(page, {
+      profile:fields.Diameter ? 'circle' : 'rectangle',
+      dimensions:fields.Diameter ? {Diameter:fields.Diameter} : {Width:fields.Length, Height:fields.Width},
+      depth:fields.Height,center:0,
+    });
+    await machining.getByRole('tab',{name:'General',exact:true}).click();
+    for(const [name,value] of Object.entries(fields))
+      if(name === 'Solid name' || /^(Origin|Rotation) [XYZ]$/.test(name))
+        await machining.getByLabel(name,{exact:true}).fill(String(value));
+    await machining.getByRole('button', { name: /^Create solid/ }).click();
+    await machining.waitFor({ state: 'hidden' });
+  }
+  await createPart({
+    'Solid name': 'EMC end plate',
+    Length: 24,
+    Width: 18,
+    Height: 4,
+    'Rotation Z': 90,
+  });
   current = await nativeProject();
   const solids = modelCadFromProject(current).objects;
   const plate = solids.find((object) => object.name === 'EMC end plate');
@@ -776,28 +901,30 @@ try {
   assert.equal(plate.rotation.z, 90);
   assert.deepEqual(current.pcb, baseline.pcb);
   const plateFiles = await readNativeFiles(page);
-  await button('Model').click();
+  await openEditor('Assembly');
   const plateProperties = page.getByRole('complementary', {
     name: 'Solid properties settings',
     exact: true,
   });
-  await plateProperties.getByLabel('Length (mm)', { exact: true }).fill('26');
-  assert.equal(
-    await button('Drill through hole').count(),
-    0,
-    'The dedicated drilling tool is absent.',
-  );
-  assert.equal(
-    await page.getByRole('complementary', { name: 'Hole settings', exact: true }).count(),
-    0,
-  );
-  assert.deepEqual(await native(), plateFiles, 'A local plate draft preserve every native file.');
-  await button('Model').click();
-  assert.equal(await plateProperties.getByLabel('Length (mm)', { exact: true }).inputValue(), '26');
-  assert.equal(await button('Drill through hole').count(), 0);
+  const plateLength = plateProperties.getByLabel('Length (mm)', { exact: true });
+  const sketchCut = plateProperties.getByRole('button', { name: 'Sketch cut', exact: true });
+  const plateTab = (name) => plateProperties.getByRole('tab', { name, exact: true });
+  await plateTab('Geometry').click();
+  const machine = plateProperties.getByRole('button', {
+    name: 'Machining parameters',
+    exact: true,
+  });
+  await plateLength.focus();
+  await plateLength.fill('26');
+  assert.ok(await machine.isDisabled());
+  assert.ok(await sketchCut.isHidden());
+  assert.deepEqual(await native(), plateFiles, 'A local plate draft preserves every native file.');
+  await openEditor('Assembly');
+  assert.equal(Number(await plateLength.inputValue()), 26);
+  assert.ok(await machine.isDisabled());
 
-  // Apply a real native CAD change while Model retains a different local draft.
-  // The accepted Source revision must invalidate, rather than replace, that draft.
+  // Apply a native project variable while Assembly retains a plate draft.
+  // Keep the draft and mark it stale when Source advances the revision.
   await button('Source').click();
   assert.match(plateFiles.entry, /\.kicad_pro$/);
   await selectSourceFile(page, plateFiles.entry);
@@ -807,12 +934,7 @@ try {
     plateFiles.files.find((file) => file.name === plateFiles.entry).source,
   );
   const settings = JSON.parse(acceptedPlateSettings);
-  const sourceCad = JSON.parse(settings.text_variables[MODEL_CAD_NATIVE_VARIABLE]);
-  const sourcePlate = sourceCad.objects.find((object) => object.id === plate.id);
-  assert.ok(sourcePlate, 'The selected EMC plate is stored in the actual native project file.');
-  assert.equal(sourcePlate.size.x, 24);
-  sourcePlate.size.x = 25;
-  settings.text_variables[MODEL_CAD_NATIVE_VARIABLE] = JSON.stringify(sourceCad);
+  settings.text_variables = {...settings.text_variables, EMC_REVISION: 'Cross-view draft'};
   const editedPlateSettings = JSON.stringify(settings, null, 2) + '\n';
   await fillSource(page, editedPlateSettings);
   assert.equal(await readSource(page), editedPlateSettings);
@@ -832,126 +954,128 @@ try {
     modelCadFromProject(await readNativeProject(page)).objects.find(
       (object) => object.id === plate.id,
     ).size.x,
-    25,
-    'Source Apply accepts the persisted plate change independently of the local draft.',
+    24,
+    'Source Apply leaves both the stored Assembly and the local draft independent.',
   );
-  await button('Model').click();
-  await plateProperties.getByRole('alert').filter({ hasText: 'project changed' }).waitFor();
-  assert.equal(await plateProperties.getByLabel('Length (mm)', { exact: true }).inputValue(), '26');
+  await openEditor('Assembly');
+  await page.locator('.workbench-operation-notice').getByRole('alert').filter({ hasText: 'project changed' }).waitFor();
+  assert.equal(Number(await plateLength.inputValue()), 26);
   assert.equal(
     await plateProperties.getByLabel('Solid name', { exact: true }).inputValue(),
     plate.name,
   );
   assert.equal(
-    await plateProperties.getByRole('button', { name: 'Apply', exact: true }).isDisabled(),
+    await plateLength.isDisabled(),
     true,
     'A retained EMC Properties draft cannot overwrite the newer Source revision.',
   );
-  assert.equal(await button('Drill through hole').count(), 0);
+  assert.ok(await machine.isDisabled());
+  await plateTab('General').click();
+  assert.ok(await plateLength.isVisible(), 'A stale draft keeps the affected fields in view.');
   await plateProperties
     .getByRole('button', { name: 'Reload solid parameters', exact: true })
     .click();
-  assert.equal(await plateProperties.getByLabel('Length (mm)', { exact: true }).inputValue(), '25');
-  assert.equal(
-    await button('Drill through hole').count(),
-    0,
-    'Reloading the accepted plate does not add a drilling tool.',
-  );
+  assert.equal(Number(await plateLength.inputValue()), 24);
+  assert.ok(await machine.isEnabled(), 'Reloading the accepted plate enables machining.');
 
-  await button('Layout').click();
-  await button('Undo').click();
+  await openEditor('Layout');
+  await historyButton('Layout', 'Undo').click();
   assert.deepEqual(
     await native(),
     plateFiles,
-    'One cross-view Undo restores every native byte before the Source CAD edit.',
+    'One cross-view Undo restores every native byte before the Source variable edit.',
   );
-  await button('Model').click();
-  assert.equal(await plateProperties.getByLabel('Length (mm)', { exact: true }).inputValue(), '24');
+  await openEditor('Assembly');
+  assert.equal(Number(await plateLength.inputValue()), 24);
   assert.equal(
     await plateProperties.getByLabel('Solid name', { exact: true }).inputValue(),
     plate.name,
   );
-  await button('Layout').click();
-  await button('Redo').click();
+  await openEditor('Layout');
+  await historyButton('Layout', 'Redo').click();
   assert.deepEqual(await native(), sourceEditedPlateFiles);
-  await button('Model').click();
-  assert.equal(await plateProperties.getByLabel('Length (mm)', { exact: true }).inputValue(), '25');
-  await button('Layout').click();
-  await button('Undo').click();
+  await openEditor('Assembly');
+  assert.equal(Number(await plateLength.inputValue()), 24);
+  await openEditor('Layout');
+  await historyButton('Layout', 'Undo').click();
   assert.deepEqual(await native(), plateFiles);
-  await button('Model').click();
-  assert.equal(await plateProperties.getByLabel('Length (mm)', { exact: true }).inputValue(), '24');
-  console.log(
-    'EMC workflow: Model readiness after Source history',
-    await page.evaluate(() => {
-      const preview = [...document.querySelectorAll('[aria-label="3D board preview"]')].find(
-        (node) => node.getClientRects().length,
-      );
-      const inspector = preview?.querySelector('[aria-label="Solid properties settings"]');
-      const length = inspector?.querySelector('[aria-label="Length (mm)"]');
-      return {
-        visible: Boolean(preview),
-        status: [...(preview?.querySelectorAll('.pcb-model-status') ?? [])].map(
-          (node) => node.textContent,
-        ),
-        retry: [...(preview?.querySelectorAll('button') ?? [])].some(
-          (node) => node.textContent === 'Retry 3D preview',
-        ),
-        disabled: Object.fromEntries(
-          ['Place box', 'Create sketch'].map((name) => [
-            name,
-            preview?.querySelector(`button[aria-label="${name}"]`)?.disabled ?? null,
-          ]),
-        ),
-        tool: preview?.querySelector('.pcb-model-canvas')?.dataset.cadTool,
-        annotationPressed: preview
-          ?.querySelector('[aria-label="Annotation mode"]')
-          ?.getAttribute('aria-pressed'),
-        unapplied: inspector?.querySelector('header')?.textContent.includes('Unapplied') ?? false,
-        alerts: [...(inspector?.querySelectorAll('[role="alert"]') ?? [])].map(
-          (node) => node.textContent,
-        ),
-        length: length?.value,
-        lengthDisabled: length?.disabled,
-        reloadDisabled: inspector?.querySelector('[aria-label="Reload solid parameters"]')
-          ?.disabled,
-        applyDisabled: inspector?.querySelector('button[type="submit"]')?.disabled,
-      };
-    }),
-  );
-  await page.waitForFunction(() => {
-    const preview = [...document.querySelectorAll('[aria-label="3D board preview"]')].find(
-      (node) => node.getClientRects().length,
+  await showAssembly(projectFromNativeFiles(plateFiles));
+  assert.equal(Number(await plateLength.inputValue()), 24);
+  // Cut the rotated plate in its local workplane. Measuring and navigating
+  // with an open draft must leave the complete accepted project unchanged.
+  await plateTab('General').click();
+  assert.ok(await sketchCut.isEnabled());
+  await sketchCut.click();
+  const workspace = page.getByRole('region', { name: 'Sketch tools' });
+  const sidebar = page.getByRole('complementary', { name: 'Assembly sidebar', exact: true });
+  async function checkPlateTool(name) {
+    const sheet = page.getByRole('region', { name, exact: true });
+    await sheet.waitFor();
+    assert.deepEqual(
+      await sheet.evaluate((node) => [
+        node.offsetParent?.classList.contains('pcb-object-stage'),
+        node.offsetLeft,
+        node.offsetTop,
+      ]),
+      [true, 12, 8],
+      'The active tool stays at the upper left of the Assembly canvas.',
     );
-    const canvas = preview?.querySelector('.pcb-model-canvas canvas');
-    return canvas?.width > 0 && !preview?.querySelector('.pcb-model-status');
+    assert.equal(await sidebar.locator('.editor-tool-sheet').count(), 0);
+    const identity = sidebar.getByLabel('Solid name', { exact: true });
+    assert.ok(await identity.isVisible());
+    assert.equal(await identity.inputValue(), plate.name);
+    assert.ok(await sidebar.getByRole('img', { name: 'Property edits paused' }).isVisible());
+  }
+  const diameter = workspace.getByLabel('Feature Diameter (mm)', { exact: true });
+  const outline = page.getByRole('group', { name: 'Sketch dimensions and references' });
+  await diameter.focus();
+  await diameter.fill('3.4');
+  await checkPlateTool('Sketch tools');
+  assert.equal(await outline.getByText('Ø3.4 mm').count(), 0);
+  assert.equal(await button('Place box').count(), 0);
+  await button('Measure sketch').click();
+  await outline.getByText('Ø3.4 mm', { exact: true }).waitFor();
+  await workspace.getByRole('region', { name: 'Sketch measurement' }).waitFor();
+  assert.deepEqual(await native(), plateFiles);
+  await openEditor('Assembly');
+  await outline.getByText('Ø3.4 mm', { exact: true }).waitFor();
+  await checkPlateTool('Sketch tools');
+  await page.screenshot({
+    path: path.join(nativeDirectory, 'restored-measurement.png'),
+    animations: 'disabled',
   });
-  assert.equal(await button('Drill through hole').count(), 0);
-  // The following standoff commit clears only this undone Source edit's redo;
-  // the cover edit, plate and standoff construction still undo in three steps.
-  await button('Place cylinder').click();
-  const cylinder = page.getByRole('complementary', { name: 'Cylinder settings', exact: true });
+  await button('Done measuring').click();
+  assert.equal(Number(await diameter.inputValue()), 3.4);
+  await button('Finish sketch').click();
+  await workspace.waitFor({ state: 'hidden' });
+  await button('Extrude sketch').click();
+  await checkPlateTool('Feature settings');
+  await button('Apply cut').click();
+  await workspace.waitFor({ state: 'hidden' });
+  const drilled = modelCadFromProject(await nativeProject()).objects;
+  const cut = drilled.find((object) => object.id === plate.id);
+  assert.equal(cut.rotation.z, 90);
+  assert.equal(cut.boolean.operation, 'difference');
+  assert.equal(cut.boolean.operands[1].shape.kind, 'cylinder');
+  assert.deepEqual(cut.boolean.operands[1].shape.size, { x: 3.4, y: 3.4, z: 6 });
+  const drilledFiles = await readNativeFiles(page);
+  await openEditor('Assembly');
+  console.log('EMC workflow: the measured plate sketch survives Source and commits one cut.');
+
   const mountingHole = baseline.pcb.footprints.flatMap((footprint) =>
     footprint.pads
       .filter((pad) => pad.type === 'np_thru_hole' && pad.drill)
       .map((pad) => ({ position: padDrillPosition(footprint, pad), drill: pad.drill })),
   )[0];
   assert.ok(mountingHole, 'The real PCB supplies a non-plated mounting-hole location.');
-  await cylinder.getByLabel('Solid name', { exact: true }).fill('EMC mounting standoff');
-  await cylinder.getByLabel('Diameter (mm)', { exact: true }).fill('6');
-  await cylinder.getByLabel('Height (mm)', { exact: true }).fill('12');
-  await cylinder
-    .getByLabel('Solid X position (mm)', { exact: true })
-    .fill(String(mountingHole.position.x));
-  await cylinder
-    .getByLabel('Solid Y position (mm)', { exact: true })
-    .fill(String(mountingHole.position.y));
-  await cylinder
-    .getByLabel('Solid Z position (mm)', { exact: true })
-    .fill(String(-baseline.pcb.thickness / 2 - 6));
-  await modelCanvas.focus();
-  await page.keyboard.press('Enter');
-  await cylinder.waitFor({ state: 'hidden' });
+  await createPart({
+    'Solid name': 'EMC mounting standoff',
+    Diameter: 6,
+    Height: 12,
+    'Origin X': mountingHole.position.x,
+    'Origin Y': mountingHole.position.y,
+    'Origin Z': -baseline.pcb.thickness / 2 - 6,
+  });
   current = await nativeProject();
   const standoff = modelCadFromProject(current).objects.find(
     (object) => object.name === 'EMC mounting standoff',
@@ -964,11 +1088,11 @@ try {
   });
   assert.deepEqual(current.pcb, baseline.pcb);
   const mechanicalFiles = await readNativeFiles(page);
-  await button('Model').click();
+  await openEditor('Assembly');
   assert.equal(
-    await button('Export model STEP').count(),
+    await button('Export assembly STEP').count(),
     0,
-    'Model has no STEP export toolbar action.',
+    'Assembly has no STEP export toolbar action.',
   );
   assert.equal(
     await page.evaluate(
@@ -984,49 +1108,61 @@ try {
   await page.waitForFunction(() => window.workflowExports.length === 1);
   const exported = parseProject(await page.evaluate(() => window.workflowExports[0].source));
   assert.deepEqual(modelCadFromProject(exported), modelCadFromProject(current));
-  await button('Undo').click();
+  await historyButton('Assembly', 'Undo').click();
   current = await nativeProject();
   assert.equal(
     modelCadFromProject(current).objects.length,
     solids.length,
-    'One undo removes the complete standoff and its drilled feature.',
+    'One undo removes the complete standoff.',
   );
-  assert.deepEqual(modelCadFromProject(current).objects, solids);
-  await button('Layout').click();
-  await button('Undo').click();
+  assert.deepEqual(modelCadFromProject(current).objects, drilled);
+  assert.deepEqual(await readNativeFiles(page), drilledFiles);
+  await openEditor('Layout');
+  await historyButton('Layout', 'Undo').click();
+  assert.deepEqual(await native(), plateFiles, 'One cross-view undo removes only the sketch cut.');
+  await openEditor('Layout');
+  await historyButton('Layout', 'Undo').click();
   current = await nativeProject();
   assert.equal(
     modelCadFromProject(current)?.objects.length ?? 0,
     originalAssembly.objects.length,
     'The next undo removes the plate.',
   );
-  await button('Layout').click();
-  await button('Undo').click();
+  await openEditor('Layout');
+  await historyButton('Layout', 'Undo').click();
   assert.deepEqual(
     await native(),
     original,
-    'Three independent CAD undo transactions recover every original native byte.',
+    'Four independent CAD undo transactions recover every original native byte.',
   );
   await clean();
-  // Redo the three independent construction edits, save through the real native
+  // Redo the four independent construction edits, save through the real native
   // writer/asset preparation and open the disk files in a fresh workspace.
-  await button('Model').click();
-  await button('Redo').click();
-  await button('Redo').click();
-  await button('Redo').click();
+  await openEditor('Assembly');
+  await historyButton('Assembly', 'Redo').click();
+  await historyButton('Assembly', 'Redo').click();
+  await historyButton('Assembly', 'Redo').click();
+  await historyButton('Assembly', 'Redo').click();
   assert.deepEqual(await native(), mechanicalFiles);
-  await button('Model').click();
-  await modelCanvas.focus();
+  await openEditor('Assembly');
+  await page.locator('.pcb-model-canvas').focus();
   await page.keyboard.press('Control+s');
   await page.waitForFunction(() => !document.querySelector('.project-navigation .dirty-dot'));
   assert.equal(saves, 1, 'One Save writes the complete native project.');
   const saved = await native();
-  const byName = (bundle) => ({
-    ...bundle,
-    files: [...bundle.files].sort((a, b) => a.name.localeCompare(b.name)),
-  });
-  assert.deepEqual(byName(await readNativeProjectFile(nativeFile)), byName(saved));
-  const diskProject = projectFromNativeFiles(await readNativeProjectFile(nativeFile));
+  fileGrants.clear();
+  const disk = await readNativeProjectFile(nativeFile);
+  const diskProject = projectFromNativeFiles(disk);
+  assert.deepEqual(byName(disk), byName(saved));
+  // Verify the four portable model files against the pinned byte hashes too.
+  const models = new Map(exported.simulationModels.map(({ file, sha256 }) => [file, sha256]));
+  assert.equal(models.size, 4);
+  assert.deepEqual(diskProject.simulationModels, exported.simulationModels);
+  for (const [file, expected] of models) {
+    assert.ok(disk.files.some((item) => item.name === file));
+    const bytes = await readFile(path.join(nativeDirectory, file));
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), expected, file);
+  }
   assert.deepEqual(modelCadFromProject(diskProject), modelCadFromProject(exported));
   ignoreRecoveryWrites = true;
   recovery = null;
@@ -1035,24 +1171,21 @@ try {
   await schematic.waitFor();
   assert.deepEqual(
     byName(await native()),
-    byName(saved),
+    byName(disk),
     'Reopening from disk retains native data without recovery.',
   );
-  await button('Model').click();
-  await page.waitForFunction(
-    () =>
-      document.querySelector('.pcb-model-canvas canvas') &&
-      !document.querySelector('.pcb-model-status'),
-    null,
-    { timeout: 90000 },
-  );
+  await showAssembly(diskProject);
   await clean();
   console.log(
     'EMC workflow: real native Save, pinned asset preparation, STEP export and fresh disk reopen retain the complete assembly.',
   );
+  await page.screenshot({
+    path: path.join(nativeDirectory, 'reopened-assembly.png'),
+    animations: 'disabled',
+  });
   assert.ok(
     requests.length > 0 && modelRequests.size > 0,
-    'The full EMC Model uses real pinned offline component resources.',
+    'The full EMC Assembly uses real pinned offline component resources.',
   );
   assert.deepEqual(errors, []);
   console.log(
@@ -1079,10 +1212,17 @@ try {
       ],
     }),
   );
+} catch (error) {
+  const page = browser?.contexts()[0]?.pages()[0];
+  if (page && !page.isClosed())
+    await page.screenshot({ path: path.join(nativeDirectory, 'workflow-failure.png') });
+  throw error;
 } finally {
   try {
     await browser?.close();
   } finally {
+    fileGrants.clear();
+    kernel.close();
     libraries.close();
     globalThis.fetch = originalFetch;
   }

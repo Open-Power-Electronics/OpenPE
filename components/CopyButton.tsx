@@ -1,6 +1,6 @@
 'use client';
 import { memo, useEffect, useRef, useState } from 'react';
-import { Check, Copy, LoaderCircle } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 
 export default memo(function CopyButton({
   text,
@@ -46,7 +46,7 @@ export default memo(function CopyButton({
       if (mounted.current) setCopying(false);
     }
   }
-  const Icon = state === 'copied' ? Check : state === 'copying' ? LoaderCircle : Copy;
+  const Icon = state === 'copied' ? Check : Copy;
   return (
     <div className={`copy-action ${className}`} data-state={state}>
       <button
@@ -62,7 +62,7 @@ export default memo(function CopyButton({
           if (event.nativeEvent.isComposing || event.keyCode === 229) event.preventDefault();
         }}
       >
-        <Icon size={14} className={copying ? 'spin' : undefined} aria-hidden="true" />
+        <Icon size={14} aria-hidden="true" />
       </button>
       <span role="status">
         {state === 'copying'

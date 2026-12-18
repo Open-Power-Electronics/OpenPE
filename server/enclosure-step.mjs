@@ -3,9 +3,9 @@ import { appendModelCadPose, appendModelCadShape, runModelCadStep } from './mode
 
 /** Fixed OpenCASCADE operations built only from finite domain-validated solids. */
 export function enclosureStepGeometry(project) {
-  if (!project.pcb) throw new Error('Open a PCB before exporting a model.');
+  if (!project.pcb) throw new Error('Open a PCB before exporting STEP.');
   const bodies = modelCadFromProject(project)?.objects ?? [];
-  if (!bodies.length) throw new Error('Create a CAD object in Model before exporting STEP.');
+  if (!bodies.length) throw new Error('Create a CAD object in Assembly before exporting STEP.');
   const lines = ['SetFactory("OpenCASCADE");'];
   let next = 1;
   for (const body of bodies) {

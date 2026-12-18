@@ -1,7 +1,11 @@
-import { runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
+import { openCanvasContextMenu, runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
+import { observeEditingBackend } from './model-viewport-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {
   chooseModelTool,
+  chooseSolidOperation,
+  startSketchProfiles,
+  extrudeProfile,
   modelToolAvailable,
   setModelSelectionCategories,
 } from './model-tool-test-helpers.mjs';
@@ -19,7 +23,7 @@ import {
   assertToolbarSidebarPlacement,
 } from './visualization-test-helpers.mjs';
 
-// Real Core and WebGL in an isolated browser, with mocked library/native ports.
+// Real Core and Assembly viewport in an isolated browser, with mocked library/native ports.
 // This never opens Electron or touches project destinations, providers or solvers.
 const { createProject } = await tsImport('../lib/project.ts', import.meta.url);
 const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
@@ -27,46 +31,53 @@ const { modelCadGeometryKey, modelCadColor } = await tsImport(
   '../lib/model-cad.ts',
   import.meta.url,
 );
-const project = createProject();
-project.name = 'Model CAD';
-project.pcb = createEmptyPCB();
-project.pcb.graphics = [
-  {
-    id: randomUUID(),
-    kind: 'polygon',
-    layer: 'Edge.Cuts',
-    width: 0.05,
-    start: { x: 0, y: 0 },
-    points: [
-      { x: 100, y: 0 },
-      { x: 100, y: 76 },
-    ],
-    end: { x: 0, y: 76 },
-  },
-];
-project.pcb.footprints = [
-  {
-    id: randomUUID(),
-    symbolId: null,
-    libraryId: 'Fixture:Model',
-    reference: 'J1',
-    value: 'Fixture',
-    x: 12,
-    y: 12,
-    rotation: 0,
-    side: 'front',
-    graphics: [],
-    pads: [],
-    models: [
-      {
-        path: 'Fixture.step',
-        offset: { x: 0, y: 0, z: 0 },
-        rotation: { x: 0, y: 0, z: 0 },
-        scale: { x: 1, y: 1, z: 1 },
-      },
-    ],
-  },
-];
+const inspectFlyback = process.argv.includes('--flyback-edges');
+const flyback =
+  inspectFlyback || process.argv.includes('--flyback')
+    ? await (await import('./flyback-cad-ui.mjs')).flybackFixture(inspectFlyback)
+    : null;
+const project = flyback?.project ?? createProject();
+if (!flyback) {
+  project.name = 'Model CAD';
+  project.pcb = createEmptyPCB();
+  project.pcb.graphics = [
+    {
+      id: randomUUID(),
+      kind: 'polygon',
+      layer: 'Edge.Cuts',
+      width: 0.05,
+      start: { x: 0, y: 0 },
+      points: [
+        { x: 100, y: 0 },
+        { x: 100, y: 76 },
+      ],
+      end: { x: 0, y: 76 },
+    },
+  ];
+  project.pcb.footprints = [
+    {
+      id: randomUUID(),
+      symbolId: null,
+      libraryId: 'Fixture:Model',
+      reference: 'J1',
+      value: 'Fixture',
+      x: 12,
+      y: 12,
+      rotation: 0,
+      side: 'front',
+      graphics: [],
+      pads: [],
+      models: [
+        {
+          path: 'Fixture.step',
+          offset: { x: 0, y: 0, z: 0 },
+          rotation: { x: 0, y: 0, z: 0 },
+          scale: { x: 1, y: 1, z: 1 },
+        },
+      ],
+    },
+  ];
+}
 const geometry = new BoxGeometry(8, 6, 3);
 const model = {
   meshes: [
@@ -86,6 +97,7 @@ const bundle = await build({
     contents: `import React,{useRef,useState,useSyncExternalStore}from'react';
 import{createRoot}from'react-dom/client';import*as THREE from'three';
 import Preview from'./components/PCBModelPreview';
+import {useCanvasModes} from './components/CanvasModeSwitch';
 import SidebarToggle from'./components/SidebarToggle';
 import{ProjectCore}from'./core/project-core';import{registerProjectCapabilities}from'./core/register-project';
 import{createCapabilityHost}from'./api/capabilities';import{registerWorkbenchCapabilities}from'./lib/workbench-capabilities';
@@ -93,24 +105,25 @@ import{modelCadFromProject,newModelCadObject}from'./lib/model-cad';import{serial
 const core=new ProjectCore(${JSON.stringify(project)}),host=createCapabilityHost({revision:()=>String(core.getSnapshot().revision)});
 registerProjectCapabilities(host,core,{prepareModelCad:(objects,signal)=>prepareModelCadObjects(core,objects,signal)});let enabled=true;
 registerWorkbenchCapabilities(host,()=>({revision:()=>String(core.getSnapshot().revision),state:()=>core.query('project.snapshot'),
-enclosureExportAvailable:()=>core.getSnapshot().sourceDraft!==null?'Apply Source edits.':enabled||'Open Model.',
+enclosureExportAvailable:()=>core.getSnapshot().sourceDraft!==null?'Apply Source edits.':enabled||'Open Assembly.',
 enclosureExport:async signal=>{signal.throwIfAborted();return window.openpe.exportEnclosure({source:serializeProject(core.getSnapshot().project)});}}));
 function Harness(){const snapshot=useSyncExternalStore(listener=>core.subscribe(listener),()=>core.getSnapshot());
+const modes=useCanvasModes();
 const[active,setActive]=useState(true),[sidebarVisible,setSidebarVisible]=useState(true),view=useRef(null);
 const[grid,setGrid]=useState(true),[gridSpacing,setGridSpacing]=useState(0.5);
 window.cad={core,host,state:()=>({revision:snapshot.revision,undoDepth:snapshot.undoDepth,redoDepth:snapshot.redoDepth,
 modelCad:modelCadFromProject(snapshot.project),source:snapshot.source,pcb:JSON.stringify(snapshot.project.pcb)}),
 setActive:value=>{enabled=value;setActive(value);},setSidebarVisible,setGrid,setGridSpacing,camera:()=>view.current,
 newObject:kind=>newModelCadObject(core.getSnapshot().project.pcb,kind)};window.THREE=THREE;
-return <div className="editor" style={{position:'relative',display:'flex',flexDirection:'column',height:'100vh'}}>
+return <div className="editor" style={{position:'relative',display:'flex',flexDirection:'column',height:'calc(100vh - var(--workbench-gutter))'}}>
 <div className="editor-mode-bar"><div className="editor-mode-actions" role="group" aria-label="Project actions"><button className="tool-button" aria-label="List">☷</button><button className="tool-button" aria-label="Git">⑂</button><SidebarToggle visible={sidebarVisible} onToggle={()=>setSidebarVisible(value=>!value)} className="editor-sidebar-toggle"/></div></div>
-<div style={{position:'relative',flex:1,minHeight:0}}><Preview board={snapshot.project.pcb} schematic={snapshot.project.schematic}
+<div style={{position:'relative',flex:1,minHeight:0}}><Preview canvasModes={modes} board={snapshot.project.pcb} schematic={snapshot.project.schematic}
 grid={grid} gridSpacing={gridSpacing}
 modelCad={modelCadFromProject(snapshot.project)}
 onModeChange={mode=>window.modelMode=mode}
 revision={String(snapshot.revision)} undoDepth={snapshot.undoDepth} redoDepth={snapshot.redoDepth}
 sourcePending={snapshot.sourceDraft!==null} capabilityHost={host} active={active} viewState={view}
-sidebarVisible={sidebarVisible} onShowSidebar={()=>setSidebarVisible(true)} onToggleSidebar={()=>setSidebarVisible(value=>!value)}/></div></div>};
+sidebarVisible={sidebarVisible} onShowSidebar={()=>setSidebarVisible(true)}/></div></div>};
 createRoot(document.getElementById('root')).render(<Harness/>);`,
     resolveDir: process.cwd(),
     loader: 'tsx',
@@ -148,6 +161,9 @@ createRoot(document.getElementById('root')).render(<Harness/>);`,
             renderMarker,
             renderMarker + '\nwindow.scene=scene;window.camera=camera;window.modelOrbit=orbit;',
           );
+          const displayMarker = '        const view = displayCamera();';
+          assert.ok(source.includes(displayMarker));
+          source = source.replace(displayMarker, displayMarker + '\nwindow.renderedCamera=view;');
           return { contents: source, loader: 'tsx', resolveDir: path.dirname(args.path) };
         });
       },
@@ -160,6 +176,11 @@ const browser = await chromium.launch({
   channel:
     process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
 });
+const edgesOnly = process.argv.includes('--edges');
+const cadKernel =
+  flyback || (edgesOnly && process.env.OPENPE_TEST_MODEL_CAD === '1')
+    ? (await import('../server/model-cad-kernel.mjs')).createModelCadPreviewService()
+    : null;
 const sketchBooleanOnly = process.argv.includes('--sketch-boolean');
 const colorOnly = process.argv.includes('--color');
 const sketchInputOnly = process.argv.includes('--sketch-input');
@@ -168,10 +189,16 @@ const sketchPlaneOnly = process.argv.includes('--sketch-plane') || colorOnly;
 const sketchPlaneComplete = Symbol('sketch-plane-complete');
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  page.setDefaultTimeout(15000);
+  const backend = await observeEditingBackend(page);
+  page.setDefaultTimeout(cadKernel ? 45000 : 15000);
   const errors = [];
+  const previewRequests = new WeakMap();
+  page.on('requestfailed', (request) => previewRequests.get(request)?.abort());
   let requests = 0;
-  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('pageerror', (error) => {
+    errors.push(error.message);
+    console.error(error.message);
+  });
   await page.addInitScript(() => {
     window.exports = [];
     window.openpe = {
@@ -186,6 +213,22 @@ try {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/model-cad/preview') {
       const { object } = route.request().postDataJSON();
+      if (cadKernel) {
+        const control = new AbortController();
+        previewRequests.set(route.request(), control);
+        try {
+          const result = await cadKernel.preview(object, control.signal);
+          if (!control.signal.aborted) await route.fulfill({ json: result });
+        } catch (error) {
+          if (!control.signal.aborted) {
+            console.error('CAD preview:', error.message);
+            await route.fulfill({ status: 400, json: { error: error.message } });
+          }
+        } finally {
+          previewRequests.delete(route.request());
+        }
+        return;
+      }
       // The isolated GUI test substitutes only the fixed geometry service.
       // Native kernel regressions verify the resulting BREP/STEP surfaces.
       const geometry = new BoxGeometry(object.size.x, object.size.y, object.size.z);
@@ -201,6 +244,11 @@ try {
       geometry.dispose();
       return route.fulfill({ json: { shapeKey: modelCadGeometryKey(object), meshes } });
     }
+    if (
+      flyback &&
+      (url.pathname === '/api/libraries/footprints' || url.pathname === '/api/library-model')
+    )
+      return flyback.route(route, url);
     if (url.pathname === '/api/libraries/footprints') {
       requests++;
       return route.fulfill({
@@ -228,16 +276,25 @@ try {
   const preview = page.getByRole('region', { name: '3D board preview' });
   const button = (name) => page.getByRole('button', { name, exact: true });
   const state = () => page.evaluate(() => window.cad.state());
+  const activate = (active) =>
+    page.evaluate((next) => {
+      window.cad.setActive(next);
+      return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, active);
   const solids = () => page.evaluate(() => window.cad.state().modelCad?.objects ?? []);
-  const sidebar = page.getByRole('complementary', { name: 'Model sidebar', exact: true });
+  const sidebar = page.getByRole('complementary', { name: 'Assembly sidebar', exact: true });
+  const solidSection = async (name) => {
+    await sidebar.getByRole('tab', { name, exact: true }).click();
+    await sidebar.getByRole('tabpanel', { name, exact: true }).waitFor();
+  };
   const canvas = page.locator('.pcb-model-canvas');
   async function assertDocked() {
     const [drawing, dock] = await Promise.all([canvas.boundingBox(), sidebar.boundingBox()]);
-    assert.ok(drawing.width >= 160, 'The dock preserves a usable Model drawing area.');
-    assert.ok(dock.width >= 224, 'Model properties remain readable.');
+    assert.ok(drawing.width >= 160, 'The dock preserves a usable Assembly drawing area.');
+    assert.ok(dock.width >= 224, 'Assembly properties remain readable.');
     assert.ok(
       dock.x >= drawing.x + drawing.width - 1,
-      'Model properties do not overlay the drawing.',
+      'Assembly properties do not overlay the drawing.',
     );
     assert.ok(dock.y + dock.height <= page.viewportSize().height + 1);
     assert.equal(
@@ -366,8 +423,1580 @@ try {
     window.originalCamera = window.camera;
     return window.cad.state();
   });
+  const originalBackend = await backend();
+  async function checkViewport() {
+    assert.equal(await backend(), originalBackend);
+    assert.equal(
+      await page.evaluate(
+        () => document.querySelector('.pcb-model-canvas canvas') === window.originalCanvas,
+      ),
+      true,
+    );
+    console.log('Retained Assembly viewport', originalBackend);
+  }
   await sidebar.waitFor();
   await assertDocked();
+  assert.ok(
+    await page.evaluate(() => document.body.scrollHeight <= document.body.clientHeight),
+    'The standalone editor fits its viewport including the Workbench gutter.',
+  );
+  const settleSketchCamera = () =>
+    page.evaluate(async () => {
+      let previous = '',
+        stable = 0;
+      for (let frame = 0; frame < 180 && stable < 3; frame++) {
+        await new Promise(requestAnimationFrame);
+        const current = [
+          ...window.camera.position.toArray(),
+          ...window.camera.quaternion.toArray(),
+          ...window.modelOrbit.target.toArray(),
+          window.camera.zoom,
+        ]
+          .map((value) => value.toFixed(7))
+          .join(':');
+        stable = current === previous ? stable + 1 : 0;
+        previous = current;
+      }
+    });
+  if (edgesOnly) {
+    const waitForShape = (id, preview) =>
+      page.waitForFunction(
+        ({ id, preview }) => {
+          let ready = false;
+          window.scene.traverseVisible((node) => {
+            // A primitive draft is a Mesh. Prepared geometry is a group of STEP faces.
+            if (
+              node.isMesh &&
+              node.parent.userData.modelCadId === id &&
+              node.userData.modelCadPreview === preview
+            )
+              ready = true;
+          });
+          return ready;
+        },
+        { id, preview },
+      );
+    const capture = async (name) => {
+      await page.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+      );
+      await preview.screenshot({
+        path: `test-results/model-edges-${name}.png`,
+        animations: 'disabled',
+      });
+    };
+    const native = () => page.evaluate(() => window.cad.core.getNativeFiles());
+    const menu = page.getByRole('combobox', { name: 'Treat edges', exact: true });
+    const sheet = page.getByRole('complementary', { name: 'Edge treatment settings' });
+    const apply = button('Apply fillet');
+    const radius = sheet.getByLabel('Fillet radius (mm)', { exact: true });
+    const countEdges = () => canvas.getAttribute('data-cad-selected-edges');
+    const option = (name) => page.getByRole('option', { name, exact: true });
+    await button('Place box').click();
+    const placement = page.locator('.pcb-object-stage .model-tool-popup');
+    await placement.getByLabel('Length (mm)', { exact: true }).fill('30');
+    await placement.getByLabel('Width (mm)', { exact: true }).fill('20');
+    await placement.getByLabel('Height (mm)', { exact: true }).fill('14');
+    await clickWorld({ x: 48, y: 44 });
+    await waitObjects(1);
+    const [box] = await solids();
+    const before = await native();
+    const topEdge = () => clickSolid(box.id, { x: 0, y: box.size.y / 2, z: box.size.z / 2 });
+    await canvas.press('Escape');
+    const filters = sidebar.getByRole('group', { name: 'Selection', exact: true });
+    const category = (name) => filters.getByRole('checkbox', { name, exact: true });
+    const only = (name) => category(name).click({ button: 'right' });
+    assert.equal(await filters.getByRole('combobox').count(), 0);
+    assert.deepEqual(await filters.locator('.editor-filter-grid label > span').allTextContents(), [
+      'All items',
+      'Solids',
+      'Faces',
+      'Edges',
+    ]);
+    const panelFor = (type) =>
+      sidebar.getByRole('region', { name: `${type} properties`, exact: true });
+    const selectAll = () => filters.getByRole('checkbox', { name: 'All items' }).check();
+    const topFace = () => clickSolid(box.id, { x: 0, y: 0, z: box.size.z / 2 });
+    await category('Faces').dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+    assert.ok(await filters.getByRole('checkbox', { name: 'All items' }).isChecked());
+    await only('Faces');
+    assert.deepEqual(
+      await filters.getByRole('checkbox').evaluateAll((fields) => fields.map((el) => el.checked)),
+      [false, false, true, false],
+    );
+    const surface = await screenPoint({ ...box.position, z: box.position.z + box.size.z / 2 });
+    await page.mouse.move(surface.x, surface.y);
+    await page.waitForFunction(() => {
+      let hovered = false;
+      window.scene.traverseVisible((node) => {
+        if (node.userData.modelCadFaceId === 'profile:top') hovered = true;
+      });
+      return hovered;
+    });
+    assert.equal(await canvas.getAttribute('data-cad-selection-count'), '0');
+    await topFace();
+    await panelFor('Face').getByText('600.000 mm²', { exact: true }).waitFor();
+    assert.deepEqual(await panelFor('Face').locator('td').allTextContents(), [
+      '0.000',
+      '0.000',
+      '1.000',
+    ]);
+    await capture('face-properties');
+    assert.equal(
+      await panelFor('Face')
+        .getByRole('button', { name: /^(Fillet|Chamfer)$/ })
+        .count(),
+      0,
+    );
+    await menu.click();
+    await option('Chamfer').click();
+    assert.equal(await countEdges(), '4');
+    await sheet.getByLabel('Chamfer distance (mm)', { exact: true }).fill('0.8');
+    await waitForShape(box.id, true);
+    await capture('face-chamfer');
+    await button('Apply chamfer').click();
+    await sheet.waitFor({ state: 'hidden', timeout: 15000 });
+    assert.deepEqual((await solids())[0].edgeTreatment, {
+      kind: 'chamfer',
+      distanceMm: 0.8,
+      edges: [0, 1, 2, 3].map((i) => 'profile:top:' + i),
+    });
+    await button('Undo').click();
+    assert.deepEqual(await native(), before);
+    await only('Edges');
+    await topEdge();
+    await panelFor('Edge').getByText('30.000 mm', { exact: true }).waitFor();
+    assert.deepEqual(
+      await panelFor('Edge').locator('td').allTextContents(),
+      [15, -15].flatMap((x) =>
+        [box.position.x + x, box.position.y + 10, box.position.z + 7].map((n) => n.toFixed(3)),
+      ),
+    );
+    await capture('line-properties');
+    await only('Solids');
+    await topEdge();
+    await sidebar.getByLabel('Solid name', { exact: true }).waitFor();
+    await only('Edges');
+    await topFace();
+    assert.equal(await canvas.getAttribute('data-cad-selection-count'), '0');
+    await topEdge();
+    await panelFor('Edge').getByText('30.000 mm', { exact: true }).waitFor();
+    await capture('edge-properties');
+    await selectAll();
+    await page.keyboard.down('Alt');
+    await topEdge();
+    await panelFor('Edge').waitFor();
+    await topFace();
+    await panelFor('Face').waitFor();
+    await page.keyboard.up('Alt');
+    await canvas.press('Escape');
+    assert.deepEqual(await native(), before);
+    const chrome = async () => ({
+      tools: await preview
+        .locator('.pcb-object-toolbar [aria-label]')
+        .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label'))),
+      tabs: await sidebar.getByRole('tab').allTextContents(),
+      filters: await sidebar.getByRole('checkbox').count(),
+    });
+    const idle = await chrome();
+    await menu.click();
+    await option('Fillet').click();
+    await sheet.waitFor();
+    assert.deepEqual(await chrome(), idle);
+    assert.equal(await sheet.locator('p:not([role="alert"])').count(), 0);
+    await capture('start');
+    assert.ok(await apply.isDisabled());
+    const nearEdge = await screenPoint({
+      x: box.position.x,
+      y: box.position.y + box.size.y / 2 - 0.5,
+      z: box.position.z + box.size.z / 2,
+    });
+    await page.mouse.move(nearEdge.x, nearEdge.y);
+    await page.waitForFunction(
+      () => {
+        let hovered = false;
+        window.scene.traverseVisible((node) => {
+          if (node.isMesh && node.userData.modelCadEdgeId === 'profile:top:2') hovered = true;
+        });
+        return hovered;
+      },
+      undefined,
+      { timeout: 5000 },
+    );
+    assert.equal(await canvas.getAttribute('data-cad-selection-count'), '0');
+    assert.ok(await apply.isDisabled());
+    await capture('hover');
+    await radius.fill('3');
+    await topEdge();
+    assert.equal(await countEdges(), '1');
+    assert.equal(
+      await sheet.locator('header, [aria-label="Add edge"], [aria-label="Selected edges"]').count(),
+      0,
+    );
+    await panelFor('Edge').getByText('30.000 mm', { exact: true }).waitFor();
+    assert.equal(await radius.inputValue(), '3');
+    await radius.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+    await radius.fill('99');
+    assert.ok(await apply.isDisabled());
+    const invalidFinish = preview.locator('.pcb-object-stage .workbench-operation-notice');
+    await invalidFinish
+      .getByRole('alert')
+      .filter({ hasText: /fillet radius below .* mm/ })
+      .waitFor();
+    assert.equal(await sheet.getByRole('alert').count(), 0);
+    await capture('size-error');
+    await invalidFinish.getByRole('button', { name: 'Dismiss message', exact: true }).click();
+    assert.equal(await radius.inputValue(), '99');
+    assert.ok(await apply.isDisabled());
+    assert.deepEqual(await native(), before);
+    await radius.fill('3');
+    await waitForShape(box.id, true);
+    await capture('picked');
+    await apply.click();
+    await sheet.waitFor({ state: 'hidden' });
+    assert.deepEqual((await solids())[0].edgeTreatment, {
+      kind: 'fillet',
+      distanceMm: 3,
+      edges: ['profile:top:2'],
+    });
+    assert.equal((await state()).undoDepth, initial.undoDepth + 2);
+    await waitForShape(box.id, false);
+    await capture('applied');
+    await button('Undo').click();
+    await page.waitForFunction(() => !window.cad.state().modelCad.objects[0].edgeTreatment);
+    assert.deepEqual(await native(), before);
+    await topEdge();
+    const edgePanel = sidebar.getByRole('region', { name: 'Edge properties' });
+    await edgePanel.waitFor();
+    await capture('properties');
+    assert.equal(await edgePanel.getByRole('button', { name: /^(Fillet|Chamfer)$/ }).count(), 0);
+    await menu.click();
+    await option('Fillet').click();
+    await topEdge();
+    assert.ok(await apply.isDisabled());
+    await clickSolid(box.id, { x: box.size.x / 2, y: 0, z: box.size.z / 2 });
+    assert.equal(await countEdges(), '1');
+    assert.ok(await apply.isEnabled());
+    await button('Cancel').click();
+    assert.deepEqual(await native(), before);
+    await runCanvasAction(page, 'Chamfer');
+    await clickSolid(box.id, { x: box.size.x / 2, y: 0, z: box.size.z / 2 });
+    assert.equal(await countEdges(), '2');
+    await capture('multiple');
+    await button('Cancel').click();
+    assert.deepEqual(await native(), before);
+    await canvas.press('Escape');
+    assert.equal(await sidebar.getByRole('region', { name: 'CAD solids' }).count(), 0);
+    await sidebar
+      .getByText('Select the board, a component or a CAD solid to inspect its properties.')
+      .waitFor();
+    await capture('idle');
+    await clickSolid(box.id, { x: 0, y: 0, z: box.size.z / 2 });
+    await sidebar.getByRole('button', { name: 'Move solid', exact: true }).click();
+    const move = page.getByRole('complementary', { name: 'Move solid settings' });
+    const x = move.getByLabel('Solid X position (mm)', { exact: true });
+    await x.fill('-');
+    assert.ok(await button('Apply move').isDisabled());
+    await x.fill('52.25');
+    await x.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+    await x.dispatchEvent('keydown', { key: 'Enter', repeat: true });
+    assert.deepEqual(await native(), before);
+    await capture('move');
+    await x.press('Enter');
+    await move.waitFor({ state: 'hidden' });
+    assert.deepEqual((await solids())[0].position, { ...box.position, x: 52.25 });
+    await button('Undo').click();
+    await page.waitForFunction(
+      (x) => window.cad.state().modelCad.objects[0].position.x === x,
+      box.position.x,
+    );
+    assert.deepEqual(await native(), before);
+    await canvas.press('Escape');
+    await clickSolid(box.id, { x: 0, y: 0, z: box.size.z / 2 });
+    await sidebar.getByRole('button', { name: 'Move solid', exact: true }).click();
+    const pointer = await screenPoint({ x: 60, y: 58 });
+    await page.mouse.move(pointer.x, pointer.y);
+    const y = move.getByLabel('Solid Y position (mm)', { exact: true });
+    const pointerX = Number(await x.inputValue());
+    const pointerY = Number(await y.inputValue());
+    assert.notEqual(pointerX, box.position.x);
+    await x.fill('18.25');
+    await x.press('Escape');
+    assert.equal(Number(await x.inputValue()), pointerX);
+    await x.fill('64.25');
+    await button('Apply move').click();
+    await move.waitFor({ state: 'hidden' });
+    assert.deepEqual((await solids())[0].position, { ...box.position, x: 64.25, y: pointerY });
+    await button('Undo').click();
+    await page.waitForFunction(
+      (x) => window.cad.state().modelCad.objects[0].position.x === x,
+      box.position.x,
+    );
+    assert.deepEqual(await native(), before);
+
+    await button('Place cylinder').click();
+    await placement.getByLabel('Diameter (mm)', { exact: true }).fill('8');
+    await placement.getByLabel('Height (mm)', { exact: true }).fill('30');
+    await clickWorld({ x: 47, y: 45 });
+    await waitObjects(2);
+    const cylinder = (await solids())[1];
+    const pair = await native();
+    await canvas.press('Escape');
+    await only('Edges');
+    await clickSolid(cylinder.id, { x: 0, y: 4, z: 15 });
+    await panelFor('Edge').getByText('4.000 mm', { exact: true }).waitFor();
+    await panelFor('Edge').getByText('25.133 mm', { exact: true }).waitFor();
+    assert.deepEqual(
+      await panelFor('Edge').locator('td').allTextContents(),
+      [cylinder.position.x, cylinder.position.y, cylinder.position.z + 15].map((n) => n.toFixed(3)),
+    );
+    await capture('rim-properties');
+    assert.equal(await canvas.getAttribute('data-cad-selection-count'), '1');
+    await canvas.press('Escape');
+    await selectAll();
+    assert.deepEqual(await native(), pair);
+    await menu.click();
+    await option('Fillet').click();
+    await clickSolid(cylinder.id, { x: 0, y: 4, z: 15 });
+    assert.equal(await countEdges(), '1');
+    await radius.fill('1');
+    await waitForShape(cylinder.id, true);
+    await apply.click();
+    await sheet.waitFor({ state: 'hidden' });
+    assert.deepEqual((await solids())[1].edgeTreatment, {
+      kind: 'fillet',
+      distanceMm: 1,
+      edges: ['profile:top:0'],
+    });
+    await button('Undo').click();
+    await page.waitForFunction(() => !window.cad.state().modelCad.objects[1].edgeTreatment);
+    assert.deepEqual(await native(), pair);
+
+    await canvas.press('Escape');
+    await chooseSolidOperation(page, 'Union');
+    assert.deepEqual(await chrome(), idle);
+    await page.getByRole('combobox', { name: 'Boolean operation', exact: true }).click();
+    await option('Difference').click();
+    await clickSolid(box.id, { x: 10, y: 2, z: 7 });
+    const operands = page.getByRole('region', { name: 'Boolean operands' });
+    const roles = () => operands.locator('.select-value').allTextContents();
+    assert.ok(await button('Combine solids').isDisabled());
+    await operands.getByRole('combobox', { name: 'Boolean tool' }).click();
+    await page.getByRole('option').filter({ hasText: cylinder.name }).click();
+    assert.deepEqual(await roles(), [box.name, cylinder.name]);
+    await button('Swap operands').click();
+    assert.deepEqual(await roles(), [cylinder.name, box.name]);
+    await button('Swap operands').click();
+    assert.deepEqual(await native(), pair);
+    await page.waitForFunction(() => {
+      let ghost = false;
+      window.scene.traverseVisible((node) => {
+        if (node.userData.modelCadOperandGhost) ghost = true;
+      });
+      return ghost;
+    });
+    await capture('cut');
+    await button('Combine solids').click();
+    await waitObjects(1);
+    const [cut] = await solids();
+    assert.equal(cut.boolean.operation, 'difference');
+    assert.deepEqual(
+      cut.boolean.operands.map(({ shape }) => shape.kind),
+      ['box', 'cylinder'],
+    );
+    await waitForShape(cut.id, false);
+    await capture('cut-applied');
+    await button('Undo').click();
+    await waitObjects(2);
+    assert.deepEqual(await native(), pair);
+
+    // Preselection order, not creation or tree order, defines Target and Tool.
+    // These two cuts are intentionally different solids.
+    await only('Solids');
+    for (const reverse of [true, false]) {
+      await canvas.press('Escape');
+      const pickBox = () => clickSolid(box.id, { x: 10, y: 2, z: 7 });
+      const pickCylinder = () => clickSolid(cylinder.id);
+      await (reverse ? pickCylinder() : pickBox());
+      await page.keyboard.down('Shift');
+      try {
+        await (reverse ? pickBox() : pickCylinder());
+      } finally {
+        await page.keyboard.up('Shift');
+      }
+      assert.equal(await canvas.getAttribute('data-cad-selection-count'), '2');
+      await chooseSolidOperation(page, 'Difference');
+      assert.deepEqual(
+        await roles(),
+        reverse ? [cylinder.name, box.name] : [box.name, cylinder.name],
+      );
+      await button('Combine solids').click();
+      await waitObjects(1);
+      const [difference] = await solids();
+      assert.equal(difference.boolean.operation, 'difference');
+      assert.deepEqual(
+        difference.boolean.operands.map(({ shape }) => shape.kind),
+        reverse ? ['cylinder', 'box'] : ['box', 'cylinder'],
+      );
+      await waitForShape(difference.id, false);
+      await capture(reverse ? 'cylinder-minus-box' : 'box-minus-cylinder');
+      await button('Undo').click();
+      await waitObjects(2);
+      assert.deepEqual(await native(), pair);
+    }
+    await selectAll();
+    await canvas.press('Escape');
+    assert.equal(await button('Stock and cuts').count(), 0);
+    await button('Place sphere').click();
+    await placement.getByLabel('Diameter (mm)', { exact: true }).fill('14');
+    assert.equal(await placement.getByRole('textbox').count(), 1);
+    await capture('sphere-placement');
+    await clickWorld({ x: 17, y: 62 });
+    await waitObjects(3);
+    const sphere = (await solids())[2];
+    assert.equal(sphere.kind, 'sphere');
+    assert.deepEqual(sphere.size, { x: 14, y: 14, z: 14 });
+    await solidSection('Geometry');
+    const diameter = sidebar.getByLabel('Diameter (mm)', { exact: true });
+    await diameter.fill('16');
+    await diameter.press('Enter');
+    await page.waitForFunction(() => window.cad.state().modelCad.objects[2].size.z === 16);
+    assert.deepEqual((await solids())[2].size, { x: 16, y: 16, z: 16 });
+    await button('Place cone').click();
+    await placement.getByLabel('Base diameter (mm)', { exact: true }).fill('16');
+    await placement.getByLabel('Height (mm)', { exact: true }).fill('9');
+    await capture('cone-placement');
+    await clickWorld({ x: 28, y: 62 });
+    await waitObjects(4);
+    const cone = (await solids())[3];
+    assert.equal(cone.kind, 'cone');
+    assert.deepEqual(cone.size, { x: 16, y: 16, z: 9 });
+    await only('Faces');
+    await clickSolid(sphere.id, { x: 0, y: 0, z: 8 });
+    await panelFor('Face').getByText('Spherical face').waitFor({ timeout: 4000 });
+    assert.equal(await panelFor('Face').getByRole('button', { name: 'Chamfer' }).count(), 0);
+    await clickSolid(cone.id, { x: 4, y: 0, z: 0 });
+    await panelFor('Face').getByText('Conical face').waitFor({ timeout: 4000 });
+    await capture('conical-face');
+    await only('Edges');
+    await clickSolid(cone.id, { x: 8, y: 0, z: -4.5 });
+    await panelFor('Edge').getByText('Base circular edge').waitFor({ timeout: 4000 });
+    await capture('cone-edge');
+    await only('Solids');
+    await clickSolid(sphere.id, { x: 0, y: 0, z: 8 });
+    await page.keyboard.down('Shift');
+    try {
+      await clickSolid(cone.id, { x: 4, y: 0, z: 0 });
+    } finally {
+      await page.keyboard.up('Shift');
+    }
+    await chooseSolidOperation(page, 'Union');
+    assert.deepEqual(await roles(), [sphere.name, cone.name]);
+    await button('Combine solids').click();
+    await waitObjects(3);
+    const union = (await solids())[2];
+    assert.deepEqual(
+      union.boolean.operands.map((o) => o.shape.kind),
+      ['sphere', 'cone'],
+    );
+    await waitForShape(union.id, false);
+    await capture('sphere-cone-union');
+    for (const size of [4, 3, 3, 2]) {
+      await button('Undo').click();
+      await waitObjects(size);
+    }
+    assert.deepEqual(await native(), pair);
+    await selectAll();
+    await button('Create sketch').click();
+    await button('Start sketch').click();
+    await button('Draw rectangle').click();
+    await settleSketchCamera();
+    await clickWorld({ x: 18, y: 22 });
+    await clickWorld({ x: 36, y: 36 });
+    await button('Finish sketch').click();
+    await button('Extrude sketch').click();
+    await page.getByLabel('Extrusion distance (mm)', { exact: true }).fill('8');
+    await button('Create solid').click();
+    await waitObjects(3);
+    assert.equal((await solids())[2].kind, 'extrusion');
+    const extruded = await native();
+    await menu.click();
+    await option('Fillet').click();
+    const extrusion = (await solids())[2];
+    await clickSolid(extrusion.id, { x: 0, y: -extrusion.size.y / 2, z: extrusion.size.z / 2 });
+    assert.equal(await countEdges(), '1');
+    await radius.fill('2');
+    await waitForShape((await solids())[2].id, true);
+    await radius.press('Enter');
+    await sheet.waitFor({ state: 'hidden' });
+    assert.deepEqual((await solids())[2].edgeTreatment, {
+      kind: 'fillet',
+      distanceMm: 2,
+      edges: ['profile:top:0'],
+    });
+    await button('Undo').click();
+    await page.waitForFunction(() => !window.cad.state().modelCad.objects[2].edgeTreatment);
+    assert.deepEqual(await native(), extruded);
+    await checkViewport();
+    assert.deepEqual(errors, []);
+    console.log(
+      `PASS: Assembly box, rim and extrusion fillets, face chamfer, dimension errors, sphere and cone, precise move, ordered cut and native undo (${cadKernel ? 'bundled CAD kernel' : 'mock geometry'}).`,
+    );
+    throw sketchPlaneComplete;
+  }
+  if (process.argv.includes('--profile')) {
+    const native = () => page.evaluate(() => window.cad.core.getNativeFiles());
+    const before = await native();
+    const popup = page.locator('.pcb-object-stage .model-tool-popup');
+    const tool = page.getByRole('region', { name: /^(Sketch tools|Feature settings)$/ });
+    const toolbar = preview.getByRole('group', { name: 'Assembly tools', exact: true });
+    assert.equal((await toolbar.innerText()).trim(), '', 'The Assembly toolbar uses icons only.');
+    const measure = toolbar.getByRole('button', { name: 'Measure distance' });
+    await measure.click();
+    const readout = preview.locator('.measurement-distance');
+    await readout.getByText('Select a start point').waitFor();
+    await readout.getByRole('button', { name: 'Close measurement' }).click();
+    await readout.waitFor({ state: 'hidden' });
+    assert.deepEqual(await native(), before);
+    const sketchStart = toolbar.getByRole('button', { name: 'Create sketch' });
+    assert.equal(
+      await sketchStart.locator('svg').evaluate((svg) => svg.getBoundingClientRect().width),
+      17,
+    );
+    const theme = await page.evaluate(() => document.documentElement.dataset.theme);
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'dark';
+    });
+    await toolbar.screenshot({
+      path: 'test-results/model-toolbar-dark.png',
+      animations: 'disabled',
+    });
+    assert.equal(
+      await sketchStart.evaluate((node) => getComputedStyle(node).color),
+      await button('Place box').evaluate((node) => getComputedStyle(node).color),
+    );
+    await page.evaluate((theme) => {
+      if (theme) document.documentElement.dataset.theme = theme;
+      else delete document.documentElement.dataset.theme;
+    }, theme);
+    const menu = toolbar.getByRole('combobox', { name: 'Boolean operations', exact: true });
+    await menu.focus();
+    await menu.evaluate((trigger) =>
+      trigger.dispatchEvent(
+        new KeyboardEvent('keydown', { bubbles: true, key: 'Enter', keyCode: 229 }),
+      ),
+    );
+    assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+    await menu.press('ArrowDown');
+    assert.ok(await page.getByRole('option', { name: 'Union', exact: true }).isDisabled());
+    await preview.screenshot({ path: 'test-results/model-boolean-menu.png' });
+    await menu.press('Escape');
+    assert.equal(await page.getByRole('combobox', { name: 'Modify solids' }).count(), 0);
+    assert.equal(await button('Stock and cuts').count(), 0);
+    for (const action of ['Place box', 'Place cylinder', 'Place sphere', 'Place cone']) {
+      await button(action).click();
+      await popup.waitFor();
+      assert.equal(await sidebar.locator('.editor-tool-sheet').count(), 0);
+      assert.equal(
+        await popup.evaluate(
+          (node) =>
+            node.getBoundingClientRect().left - node.parentElement.getBoundingClientRect().left,
+        ),
+        12,
+      );
+      await button('Cancel').click();
+    }
+    await button('Create sketch').click();
+    const preset = tool.getByRole('combobox', { name: 'Sketch profile', exact: true });
+    await preset.press('ArrowDown');
+    await preset.press('End');
+    await preset.press('Enter');
+    await tool.getByLabel('Bore diameter (mm)', { exact: true }).fill('5.5');
+    assert.equal(await button('Use profile').isDisabled(), true);
+    await tool.getByLabel('Bore diameter (mm)', { exact: true }).fill('2.5');
+    await preview.screenshot({ path: 'test-results/model-hexagon-preset.png' });
+    await button('Use profile').click();
+    await button('Extrude sketch').click();
+    await tool.getByLabel('Extrusion distance (mm)', { exact: true }).fill('30');
+    await tool.getByRole('button', { name: 'Create solid', exact: true }).click();
+    await waitObjects(1);
+    const original = (await solids())[0];
+    assert.equal(original.boolean.operands[0].shape.profile.points.length, 6);
+    assert.equal(original.boolean.operands[1].shape.profile.kind, 'circle');
+    const saved = await native();
+    await sidebar.getByRole('button', { name: 'Edit sketch', exact: true }).click();
+    await page.waitForFunction(
+      () =>
+        window.modelCadGui.sketch?.phase === 'sketch' &&
+        window.modelCadGui.sketch.placement?.length,
+    );
+    assert.deepEqual(await native(), saved);
+    assert.equal(await page.evaluate(() => window.modelCadGui.sketch.contours.length), 2);
+    await page.getByRole('group', { name: 'Sketch dimensions and references' }).waitFor();
+    assert.equal(await page.locator('[data-outline="profile"]').count(), 2);
+    assert.equal(await button('Select sketch contour').getAttribute('aria-pressed'), 'true');
+    assert.equal(await button('Draw rectangle').getAttribute('aria-pressed'), 'false');
+    const finishCommand = button('Finish sketch');
+    assert.equal(await finishCommand.innerText(), 'Finish');
+    assert.ok(await finishCommand.locator('svg').isHidden());
+    const exitCommand = button('Exit sketch');
+    assert.equal(await exitCommand.innerText(), 'Exit');
+    await button('Close sketch settings').click();
+    assert.ok(await button('Show sketch settings').isVisible());
+    assert.ok(await finishCommand.isVisible());
+    assert.equal(await page.locator('[data-outline="profile"]').count(), 2);
+    await button('Show sketch settings').click();
+    assert.ok(await popup.isVisible());
+    const hole = await page.locator('[data-outline="profile"]').last().boundingBox();
+    await page.mouse.click(hole.x + hole.width / 2, hole.y + hole.height / 2);
+    const picked = tool.getByLabel('Sketch diameter (mm)', { exact: true });
+    assert.equal(Number(await picked.inputValue()), 2.5);
+    await picked.fill('3.5');
+    await button('Cancel sketch operation').click();
+    assert.equal(await button('Select sketch contour').getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('[data-outline="profile"]').count(), 2);
+    assert.deepEqual(await native(), saved);
+    assert.equal(await canvas.locator('canvas').count(), 1);
+    const viewport = page.viewportSize();
+    try {
+      await page.setViewportSize({ width: 736, height: 600 });
+      const tools = page.getByRole('group', { name: 'Sketch commands' });
+      const refs = button('Visualization');
+      const selection = sidebar.getByRole('group', { name: 'Selection', exact: true });
+      const gridSnap = selection.getByRole('checkbox', { name: 'Grid snap' });
+      await sidebar.getByRole('checkbox', { name: 'PCB layers in sketch' }).waitFor();
+      assert.equal(await refs.getAttribute('aria-expanded'), 'true');
+      assert.ok(await selection.getByRole('checkbox', { name: 'Drill snap' }).isChecked());
+      assert.ok(await gridSnap.isChecked());
+      await gridSnap.uncheck();
+      assert.equal(await gridSnap.isChecked(), false);
+      await gridSnap.check();
+      assert.equal(await sidebar.getByRole('tab', { name: 'Views' }).count(), 0);
+      await page.waitForFunction(() => {
+        const outer = document.querySelector('[data-outline="profile"]');
+        const frame = outer.ownerSVGElement.getBoundingClientRect();
+        const outline = outer.getBoundingClientRect();
+        return (
+          frame.width <= 430 &&
+          outline.left > frame.left &&
+          outline.right < frame.right &&
+          outline.top > frame.top &&
+          outline.bottom < frame.bottom
+        );
+      });
+      await preview.screenshot({ path: 'test-results/model-sketch-compact.png' });
+      assert.ok(await finishCommand.locator('svg').isVisible());
+      assert.ok(await finishCommand.locator('span').isHidden());
+      const layout = await tools.evaluate((el) => {
+        const bounds = el.getBoundingClientRect();
+        const boxes = Array.from(el.querySelectorAll('button'), (b) =>
+          b.getBoundingClientRect(),
+        ).filter((b) => b.width);
+        return {
+          width: bounds.width,
+          boxes: boxes.map((b) => [b.left - bounds.left, b.right - bounds.left]),
+        };
+      });
+      assert.ok(
+        layout.boxes.every(
+          ([left, right], i) =>
+            left >= 0 && right <= layout.width && (!i || layout.boxes[i - 1][1] <= left),
+        ),
+        'The compact sketch toolbar should fit without overlap. ' + JSON.stringify(layout),
+      );
+      const components = sidebar.getByRole('checkbox', { name: 'Components in sketch' });
+      await components.uncheck();
+      await refs.click();
+      assert.ok(await components.isHidden());
+      await refs.click();
+      assert.equal(await components.isChecked(), false);
+      await components.check();
+      assert.ok(await components.isChecked());
+      await page.setViewportSize({ width: 580, height: 600 });
+      const strip = tools.locator('.editor-tool-scroll');
+      const finish = button('Finish sketch');
+      await strip.hover();
+      await page.mouse.wheel(0, 480);
+      await page.waitForFunction(
+        () => document.querySelector('[data-sketch-tools] .editor-tool-scroll').scrollLeft > 0,
+      );
+      const [last, exit, pinned, frame] = await Promise.all([
+        button('Align view to sketch').boundingBox(),
+        exitCommand.boundingBox(),
+        finish.boundingBox(),
+        tools.boundingBox(),
+      ]);
+      assert.ok(
+        last.x + last.width <= exit.x &&
+          exit.x + exit.width <= pinned.x &&
+          pinned.x + pinned.width <= frame.x + frame.width,
+      );
+      await button('Measure sketch').click();
+      await button('Done measuring').click();
+      const fitted = await cameraState();
+      await canvas.hover();
+      await page.mouse.wheel(0, -120);
+      await page.waitForFunction((before) => window.camera.zoom !== before, fitted.zoom);
+      const chosenZoom = (await cameraState()).zoom;
+      await page.setViewportSize({ width: 820, height: 600 });
+      await page.waitForFunction(
+        () => document.querySelector('.pcb-model-canvas').clientWidth > 470,
+      );
+      assert.equal((await cameraState()).zoom, chosenZoom, 'Retain the user’s chosen sketch zoom.');
+    } finally {
+      await page.setViewportSize(viewport);
+    }
+    await button('Align view to sketch').click();
+    await canvas.focus();
+    const workplaneId = () =>
+      page.evaluate(() => {
+        let id;
+        window.scene.traverse((node) => {
+          if (node.userData.modelCadSketchPlane) id = node.uuid;
+        });
+        return id;
+      });
+    const sectionId = await workplaneId();
+    assert.ok(sectionId);
+    await canvas.hover();
+    await page.waitForFunction(() => window.modelCadGui.sketch.cursor != null);
+    await page.mouse.move(350, 240);
+    assert.equal(
+      await workplaneId(),
+      sectionId,
+      'The crosshair keeps the same workplane geometry.',
+    );
+    await canvas.dispatchEvent('keydown', {
+      key: 'm',
+      code: 'KeyM',
+      isComposing: true,
+      keyCode: 229,
+      bubbles: true,
+    });
+    assert.equal(await button('Done measuring').count(), 0);
+    await canvas.press('m');
+    const reading = tool
+      .getByRole('region', { name: 'Sketch measurement' })
+      .getByText('2.5 mm', { exact: true });
+    await reading.waitFor();
+    const measuredView = await cameraState();
+    await activate(false);
+    await activate(true);
+    await reading.waitFor();
+    assert.deepEqual(await cameraState(), measuredView);
+    assert.deepEqual(await native(), saved);
+    const capture = () =>
+      page.evaluate(async () => {
+        let png;
+        window.openpe.exportImage = async (image) => {
+          png = image.dataUrl;
+          return null;
+        };
+        try {
+          await window.cad.host.execute('workbench.exportModelImage', {}, { actor: 'human' });
+          if (!png?.startsWith('data:image/png;base64,')) throw new Error('Empty image');
+          const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(png));
+          return Array.from(new Uint8Array(bytes));
+        } finally {
+          delete window.openpe.exportImage;
+        }
+      });
+    const visible = await capture();
+    const opacity = sidebar.getByRole('slider', { name: 'Sketch reference opacity' });
+    await opacity.press('Home');
+    assert.equal(await opacity.inputValue(), '0');
+    assert.deepEqual(await capture(), visible, 'Draft reference visibility stays out of PNG.');
+    await opacity.fill('52');
+    await canvas.press('m');
+    await button('Finish sketch').waitFor();
+    assert.equal(
+      await page
+        .getByRole('group', { name: 'Sketch dimensions and references' })
+        .locator('text')
+        .count(),
+      0,
+    );
+    assert.deepEqual(await native(), saved);
+    await button('Select sketch contour').click();
+    const bore = tool.getByLabel('Sketch diameter (mm)', { exact: true });
+    assert.equal(Number(await bore.inputValue()), 2.5);
+    await preview.screenshot({ path: 'test-results/model-hexagon-face.png' });
+    await bore.fill('3');
+    await button('Update contour').click();
+    await button('Select sketch contour').click();
+    const entries = sidebar.getByRole('group', { name: 'Draft profiles' }).getByRole('button');
+    assert.equal(await tool.getByRole('combobox', { name: 'Sketch contour' }).count(), 0);
+    await entries.last().press('Home');
+    assert.ok(await entries.first().evaluate((el) => el === document.activeElement));
+    await page.keyboard.press('Enter');
+    const flats = tool.getByLabel('Sketch across flats (mm)', { exact: true });
+    assert.equal(Number(await flats.inputValue()), 5.5);
+    await flats.fill('6');
+    await button('Update contour').click();
+    await button('Finish sketch').click();
+    assert.equal(await entries.count(), 0, 'Finished profiles leave the dock to Properties.');
+    assert.equal(await page.getByRole('region', { name: 'Sketch tools' }).count(), 0);
+    assert.equal(await button('Measure sketch').count(), 0);
+    assert.equal(await button('Update solid').count(), 0);
+    await button('Extrude sketch').click();
+    assert.equal(
+      Number(await tool.getByLabel('Extrusion distance (mm)', { exact: true }).inputValue()),
+      30,
+    );
+    assert.deepEqual(await native(), saved);
+    await tool.getByRole('button', { name: 'Update solid', exact: true }).click();
+    await page.waitForFunction(
+      () => window.cad.state().modelCad.objects[0].boolean.operands[1].shape.size.x === 3,
+    );
+    assert.equal((await solids())[0].size.y, 6);
+    await solidSection('Geometry');
+    const depth = sidebar.getByLabel('Extrusion distance (mm)', { exact: true });
+    assert.equal(Number(await depth.inputValue()), 30);
+    const stockSize = sidebar.getByLabel('Across flats (mm)', { exact: true });
+    const boreSize = sidebar.getByLabel('Bore diameter (mm)', { exact: true });
+    assert.equal(Number(await stockSize.inputValue()), 6);
+    assert.equal(Number(await boreSize.inputValue()), 3);
+    await boreSize.focus();
+    await boreSize.fill('6');
+    await boreSize.press('Enter');
+    await preview
+      .getByRole('alert')
+      .filter({ hasText: /Bore diameter/ })
+      .waitFor();
+    assert.equal((await solids())[0].boolean.operands[1].shape.size.x, 3);
+    await boreSize.press('Escape');
+    await stockSize.focus();
+    await stockSize.fill('7');
+    await stockSize.press('Enter');
+    await page.waitForFunction(() => window.cad.state().modelCad.objects[0].size.y === 7);
+    await boreSize.focus();
+    await boreSize.fill('3.4');
+    await boreSize.press('Enter');
+    await page.waitForFunction(
+      () => window.cad.state().modelCad.objects[0].boolean.operands[1].shape.size.x === 3.4,
+    );
+    await preview.screenshot({ path: 'test-results/model-pillar-geometry.png' });
+    await depth.fill('36');
+    await depth.press('Enter');
+    await page.waitForFunction(() => window.cad.state().modelCad.objects[0].size.z === 36);
+    assert.deepEqual(
+      (await solids())[0].boolean.operands.map((o) => o.shape.size.z),
+      [36, 36],
+    );
+    assert.equal((await solids())[0].id, original.id);
+    for (let i = 0; i < 4; i++) await button('Undo').click();
+    await page.waitForFunction(
+      () => window.cad.state().modelCad.objects[0].boolean.operands[1].shape.size.x === 2.5,
+    );
+    assert.deepEqual(await native(), saved);
+    await button('Undo').click();
+    await waitObjects(0);
+    assert.deepEqual(await native(), before);
+    // An intervening revision must retire the preview and freeze this draft.
+    await startSketchProfiles(page);
+    const width = tool.getByLabel('Feature Width (mm)', { exact: true });
+    await width.focus();
+    await width.fill('22.35');
+    await activate(false);
+    await page.evaluate(async () => {
+      const { core, host, newObject } = window.cad;
+      const { project, revision } = core.getSnapshot();
+      await host.execute(
+        'modelCad.add',
+        { boardId: project.pcb.id, object: newObject('cylinder') },
+        { actor: 'human', expectedRevision: String(revision) },
+      );
+    });
+    await activate(true);
+    await preview.getByRole('alert').filter({ hasText: 'project changed' }).waitFor();
+    assert.equal(Number(await width.inputValue()), 22.35);
+    assert.ok(await width.isDisabled());
+    assert.equal(await button('Finish sketch').count(), 0);
+    assert.equal(
+      await page.getByRole('group', { name: 'Sketch dimensions and references' }).count(),
+      0,
+    );
+    await button('Cancel feature').click();
+    await tool.waitFor({ state: 'hidden' });
+    assert.equal((await solids()).length, 1);
+    await button('Undo').click();
+    await waitObjects(0);
+    assert.deepEqual(await native(), before);
+    assert.deepEqual(errors, []);
+    console.log(
+      'PASS: retained sketch drafts and readings, stale guards, hexagonal section and bore, face/solid edits and byte-exact undo (kernel mocked).',
+    );
+    throw sketchPlaneComplete;
+  }
+  if (inspectFlyback) {
+    const { checkFlybackEdges } = await import('./flyback-edges.mjs');
+    await checkFlybackEdges({
+      page,
+      button,
+      canvas,
+      preview,
+      sidebar,
+      state,
+      screenPoint,
+      clickWorld,
+      settleCamera: settleSketchCamera,
+      dir: flyback.dir,
+    });
+    assert.deepEqual(errors, []);
+    throw sketchPlaneComplete;
+  }
+  if (flyback) {
+    const { drawEnclosure, checkSketchCut, checkAssemblyFrame } =
+      await import('./flyback-cad-ui.mjs');
+    const { machineModelCadSolid, modelCadMachining } = await tsImport(
+      '../lib/model-cad-machining.ts',
+      import.meta.url,
+    );
+    const { steps, dir, links } = flyback;
+    const capture = (name) =>
+      preview.screenshot({ path: path.join(dir, name + '.png'), animations: 'disabled' });
+    const empty = await page.evaluate(() => window.cad.core.getNativeFiles());
+    await checkSketchCut({ page, button, screenPoint, solids, waitObjects });
+    const panel = page.getByRole('complementary', { name: /^(Sketch features|Stock and cuts)$/ });
+    const featurePanel = sidebar.getByRole('region', { name: 'Stock and cuts', exact: true });
+    const featurePicker = featurePanel.getByRole('combobox', { name: 'Solid feature' });
+    const waitForFeatureGuide = (visible) =>
+      page.waitForFunction((wanted) => {
+        let found = false;
+        window.scene.traverse((node) => {
+          if (node.userData.modelCadSketch && node.isLineSegments) found = true;
+        });
+        return found === wanted;
+      }, visible);
+    const property = (name) =>
+      featurePanel.getByLabel('Feature ' + name + ' (mm)', { exact: true });
+    const values = (...names) =>
+      Promise.all(names.map(async (name) => Number(await property(name).inputValue())));
+    const field = (label) => panel.getByLabel(label, { exact: true });
+    const fill = async (label, value) => {
+      await field(label).focus();
+      await field(label).fill(String(value));
+    };
+    const pick = async (label, option) => {
+      const trigger = panel.getByRole('combobox', { name: label, exact: true });
+      // The shared Select dismisses on ancestor scroll. Let the form finish
+      // scrolling to the field before opening its popup.
+      await trigger.scrollIntoViewIfNeeded();
+      await trigger.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+      await trigger.click();
+      await page.getByRole('option', { name: option, exact: true }).click();
+    };
+    const create = panel.getByRole('button', { name: /^Create solid/ });
+    assert.equal(await button('Stock and cuts').count(), 0);
+    await startSketchProfiles(page, steps[0].origin);
+    const width = page.getByLabel('Feature Width (mm)', { exact: true });
+    await width.focus();
+    await width.fill('');
+    assert.ok(await button('Finish sketch').isDisabled());
+    await width.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
+    await width.press('Escape');
+    await button('Exit sketch').click();
+    assert.deepEqual(await solids(), []);
+    assert.equal((await state()).undoDepth, initial.undoDepth);
+    for (const [i, part] of steps.entries()) {
+      await startSketchProfiles(page, part.origin, i === 0 ? 'XZ' : 'XY');
+      if (i < 2) {
+        try {
+          await drawEnclosure({ page, button, part, capture, screenPoint });
+        } catch (error) {
+          await capture('failed');
+          console.error(await page.locator('.model-tool-popup').allInnerTexts());
+          throw error;
+        }
+      } else {
+        const features = [part.stock, ...part.cuts];
+        for (const [index, { shape, center }] of features.entries()) {
+          const hex = shape.kind === 'hexagon';
+          assert.ok(hex || shape.kind === 'cylinder');
+          await extrudeProfile(page, {
+            profile: hex ? 'hexagon' : 'circle',
+            dimensions: {
+              'Center X': center.x,
+              'Center Y': center.y,
+              ...(hex ? { 'Across flats': shape.acrossFlatsMm } : { Diameter: shape.diameterMm }),
+            },
+            center: center.z,
+            depth: shape.heightMm,
+            top: shape.topDiameterMm,
+            radius: shape.edgeTreatment?.distanceMm,
+            next: index < features.length - 1,
+            cut: index > 0,
+          });
+        }
+      }
+      const tab = (name) => panel.getByRole('tab', { name, exact: true }).click();
+      await tab('General');
+      await fill('Solid name', part.name);
+      for (const axis of ['x', 'y', 'z'])
+        assert.equal(
+          Number(await field('Origin ' + axis.toUpperCase()).inputValue()),
+          part.origin[axis],
+        );
+      if (part.footprintId)
+        await pick('Linked footprint', new RegExp('^' + links.get(part.footprintId) + '\\b'));
+      if (i === 0) await capture('00a-new-general');
+      await tab('Appearance');
+      await fill('Opacity', part.opacity * 100);
+      if (part.material !== 'aluminium')
+        await pick('Solid material', part.material === 'pmma' ? 'PMMA' : 'Plastic');
+      if (part.color) await fill('Solid HEX color', part.color);
+      if (i === 1) await capture('04c-new-appearance');
+      await tab('Geometry');
+      if (i === 2) await capture('06e-new-geometry');
+      if (i === 0) {
+        const rows = page.getByRole('group', { name: 'Draft profiles' });
+        const q1 = rows.getByRole('button', { name: /^Circle / });
+        await button('Undo profile edit').click();
+        await q1.waitFor({ state: 'detached' });
+        assert.equal(await rows.getByRole('button').count(), 16);
+        await button('Redo profile edit').click();
+        await q1.waitFor();
+        assert.equal(await rows.getByRole('button').count(), 17);
+        assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth));
+        await page.waitForFunction(() => {
+          let hit = false;
+          window.scene.traverse((n) => {
+            if (n.isMesh && n.userData.modelCadPreview) hit = true;
+          });
+          return hit;
+        });
+        await capture('04-channel-preview');
+        const beforeInspect = await cameraState();
+        const countersinks = rows.getByRole('button', { name: /Countersink/ });
+        assert.equal(await countersinks.count(), 9);
+        await countersinks.first().hover();
+        await page.waitForFunction(() => window.modelCadGui.sketch?.guides?.length > 0);
+        const guides = () => page.evaluate(() => window.modelCadGui.sketch?.guides);
+        const firstHole = await guides();
+        await countersinks.nth(1).hover();
+        assert.notDeepEqual(await guides(), firstHole);
+        await capture('04a-find-countersink');
+        await create.hover();
+        await page.waitForFunction(() => !window.modelCadGui.sketch);
+        assert.deepEqual(await cameraState(), beforeInspect);
+        assert.equal((await state()).undoDepth, initial.undoDepth);
+        assert.equal(await q1.getAttribute('aria-current'), 'true');
+        assert.equal(await q1.locator('strong').innerText(), 'Circle');
+      }
+      await create.click();
+      await waitObjects(i + 1);
+      const actual = (await solids())[i];
+      assert.deepEqual(actual, { ...machineModelCadSolid(part), id: actual.id });
+      console.log('GUI:', part.name, part.cuts.length, 'cuts');
+      if (i === 1) {
+        const beforeBrowse = await cameraState();
+        const beforeEdit = (await state()).undoDepth;
+        const general = sidebar.getByRole('tabpanel', { name: 'General', exact: true });
+        await general.getByRole('button', { name: 'Sketch cut', exact: true }).waitFor();
+        assert.equal(await button('Edit sketch').innerText(), 'Sketch');
+        assert.equal(await button('Sketch cut').innerText(), 'Cut');
+        await canvas.hover();
+        await capture('05a-cover-properties');
+        await solidSection('Geometry');
+        await button('Machining parameters').waitFor();
+        assert.deepEqual(await values('Length', 'Width', 'Height'), [112, 94, 3]);
+        assert.equal(await general.locator('.layout-owner-action svg').count(), 0);
+        assert.equal(await sidebar.locator('[role="tabpanel"] details').count(), 0);
+        await canvas.hover();
+        await capture('05d-cover-geometry');
+        await button('Machining parameters').click();
+        const geometryTab = sidebar.getByRole('tabpanel', { name: 'Geometry', exact: true });
+        await geometryTab.getByRole('complementary', { name: 'Stock and cuts' }).waitFor();
+        assert.equal(await preview.locator('.model-tool-popup:visible').count(), 0);
+        assert.equal(await panel.getByLabel('Solid name').count(), 0);
+        assert.equal(await panel.getByLabel('Solid material').count(), 0);
+        await capture('05f-cover-parameters');
+        await fill('Length', 110);
+        await button('Sketch stock').click();
+        await button('Exit sketch').click();
+        assert.equal(Number(await field('Length').inputValue()), 110);
+        assert.equal(await preview.locator('.model-tool-popup:visible').count(), 0);
+        await button('Cancel machining').click();
+        await featurePicker.waitFor();
+        assert.deepEqual(await values('Length', 'Width', 'Height'), [112, 94, 3]);
+        assert.equal((await state()).undoDepth, beforeEdit);
+        await featurePicker.click();
+        assert.equal(await page.getByRole('option', { name: /^Circle / }).count(), 4);
+        assert.equal(await page.getByRole('option', { name: /^Round-ended slot / }).count(), 5);
+        await page.getByRole('option', { name: /^Round-ended slot 1/ }).click();
+        assert.deepEqual(await values('Length', 'Width', 'Depth'), [20, 3, 5]);
+        assert.deepEqual(await values('Center X', 'Center Y'), [-25, -35.5]);
+        await waitForFeatureGuide(true);
+        assert.equal((await state()).undoDepth, beforeEdit);
+        assert.deepEqual(await cameraState(), beforeBrowse);
+        await canvas.hover();
+        await capture('05e-vent-properties');
+        const ventLength = property('Length');
+        await ventLength.fill('1');
+        await ventLength.press('Enter');
+        assert.ok(await featurePicker.isDisabled());
+        await waitForFeatureGuide(false);
+        assert.equal(Number(await ventLength.inputValue()), 1);
+        // Refocusing restores the raw draft (1) from the formatted value (1.00).
+        await ventLength.focus();
+        await ventLength.press('ControlOrMeta+a');
+        await ventLength.pressSequentially('21');
+        assert.equal(await ventLength.inputValue(), '21');
+        await ventLength.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+        assert.deepEqual((await solids())[1], actual);
+        await ventLength.press('Enter');
+        await page.waitForFunction(
+          (depth) => window.cad.state().undoDepth === depth,
+          beforeEdit + 1,
+        );
+        const adjusted = modelCadMachining((await solids())[1]);
+        const expected = modelCadMachining(actual);
+        expected.cuts[4].shape.size.x += 1;
+        expected.cuts[5].center.x -= 0.5;
+        expected.cuts[6].center.x += 0.5;
+        assert.deepEqual(
+          adjusted,
+          expected,
+          'Editing a slot moves both ends and preserves all other features.',
+        );
+        assert.deepEqual(await values('Length', 'Width', 'Depth'), [21, 3, 5]);
+        await button('Undo').click();
+        assert.deepEqual((await solids())[1], actual);
+        assert.deepEqual(await values('Length', 'Width', 'Depth'), [20, 3, 5]);
+        await waitForFeatureGuide(true);
+        await featurePicker.click();
+        await page.getByRole('option', { name: 'Result', exact: true }).click();
+        await waitForFeatureGuide(false);
+        await sidebar.getByRole('combobox', { name: 'Operation', exact: true }).waitFor();
+        await featurePicker.click();
+        await page.getByRole('option', { name: /^1 · Base · Difference/ }).click();
+        await button('Edit operand sketch').waitFor();
+        await featurePicker.click();
+        await page.getByRole('option', { name: /^Stock ·/ }).click();
+        assert.deepEqual(await values('Length', 'Width', 'Height'), [112, 94, 3]);
+        assert.ok(await button('Machining parameters').isVisible());
+        await solidSection('Appearance');
+        assert.equal(
+          Number(await sidebar.getByLabel('Opacity (%)', { exact: true }).inputValue()),
+          30,
+        );
+        await solidSection('General');
+        assert.deepEqual(await cameraState(), beforeBrowse);
+        assert.equal((await state()).undoDepth, beforeEdit);
+        await button('Edit sketch').click();
+        const overlay = page.getByRole('group', { name: 'Sketch dimensions and references' });
+        await overlay.waitFor();
+        assert.equal(await overlay.locator('[data-outline="cut"]').count(), 9);
+        const rows = page.getByRole('group', { name: 'Draft profiles' });
+        const slots = rows.getByRole('button', { name: /Round-ended slot/ });
+        await sidebar.getByText('Profiles', { exact: true }).waitFor();
+        assert.equal(await slots.count(), 5);
+        assert.equal(
+          await slots.first().getAttribute('aria-label'),
+          'Round-ended slot 1 20 × 3 mm',
+        );
+        assert.equal(await slots.first().locator('span').innerText(), '20 × 3 mm');
+        assert.ok(
+          await rows.evaluate((list) => list.scrollHeight <= list.clientHeight + 1),
+          'Show every lid profile in the available sidebar height.',
+        );
+        assert.equal(
+          await page.getByRole('combobox', { name: /Sketch feature|Profile shape/ }).count(),
+          0,
+        );
+        const highlighted = overlay.locator('[data-outline="inspected"]');
+        await slots.first().hover();
+        await highlighted.waitFor();
+        const topSlot = await highlighted.getAttribute('points');
+        await slots.nth(1).hover();
+        assert.notEqual(await highlighted.getAttribute('points'), topSlot);
+        await capture('05c-find-vent');
+        await button('Finish sketch').hover();
+        await highlighted.waitFor({ state: 'hidden' });
+        assert.match(await rows.locator('[aria-current=true]').innerText(), /Stock/);
+        const slot = await screenPoint({ x: 75, y: 51, z: 22.7 });
+        await page.mouse.click(slot.x, slot.y);
+        const sheet = preview.locator('.model-tool-popup');
+        const length = sheet.getByLabel('Feature Length (mm)', { exact: true });
+        assert.equal(Number(await length.inputValue()), 20);
+        await solidSection('Geometry');
+        assert.deepEqual(await values('Length', 'Width', 'Depth'), [20, 3, 5]);
+        assert.deepEqual(await values('Center X', 'Center Y'), [-25, -35.5]);
+        assert.ok(await property('Length').isDisabled());
+        await slots.nth(2).click();
+        assert.deepEqual(await values('Length', 'Width', 'Depth'), [22, 3, 5]);
+        await featurePicker.click();
+        await page.getByRole('option', { name: /^Circle 1/ }).click();
+        await canvas.hover();
+        assert.ok(await property('Diameter').isVisible());
+        assert.equal(Number(await length.inputValue()), 22);
+        await slots.first().click();
+        assert.deepEqual(await values('Length', 'Width', 'Depth'), [20, 3, 5]);
+        await solidSection('General');
+        await button('Align view to sketch').click();
+        const corner = await screenPoint({ x: 44, y: 41, z: 22.7 });
+        const popup = await sheet.boundingBox();
+        assert.ok(corner.y > popup.y + popup.height + 8, 'The entire cover clears the tool sheet.');
+        await capture('06-edit-vent');
+        await button('Measure sketch').click();
+        const middle = await screenPoint({ x: 121, y: 69.5, z: 22.7 });
+        await page.mouse.click(middle.x, middle.y);
+        const label = overlay.getByText('22 mm', { exact: true });
+        await label.waitFor();
+        assert.ok(
+          await label.evaluate((node) => {
+            const text = node.getBoundingClientRect();
+            const cuts = node.ownerSVGElement.querySelectorAll('[data-outline="cut"]');
+            return Array.from(cuts).every((cut) => {
+              const edge = cut.getBoundingClientRect();
+              return (
+                text.bottom < edge.top ||
+                text.top > edge.bottom ||
+                text.left > edge.right ||
+                text.right < edge.left
+              );
+            });
+          }),
+          'The middle vent length should clear the adjacent slot outlines',
+        );
+        await capture('06b-middle-vent');
+        await button('Done measuring').click();
+        assert.equal(Number(await length.inputValue()), 20);
+        await length.focus();
+        await length.fill('');
+        await page
+          .getByRole('alert')
+          .filter({ hasText: /Length: enter a finite number/ })
+          .waitFor();
+        await button('Measure sketch').click();
+        await button('Toggle right sidebar').click();
+        assert.ok(await page.locator('.pcb-object-stage .model-tool-popup').isVisible());
+        await button('Toggle right sidebar').click();
+        await button('Done measuring').click();
+        assert.equal(await length.inputValue(), '');
+        assert.ok(await button('Finish sketch').isDisabled());
+        await length.focus();
+        await length.fill('20');
+        await length.blur();
+        await length.focus();
+        await length.fill('2');
+        assert.equal(await button('Finish sketch').isDisabled(), true);
+        assert.equal(await overlay.locator('[data-outline="cut"]').count(), 8);
+        assert.equal(await overlay.locator('[data-outline="selected"]').count(), 0);
+        await length.press('Escape');
+        await length.fill('22');
+        await solidSection('Geometry');
+        assert.equal(Number(await property('Length').inputValue()), 20);
+        assert.equal(Number(await length.inputValue()), 22);
+        assert.equal(await slots.first().locator('span').innerText(), '22 × 3 mm');
+        await capture('06c-vent-comparison');
+        await button('Finish sketch').click();
+        await button('Extrude sketch').click();
+        assert.equal(await rows.count(), 0);
+        assert.deepEqual(await values('Length', 'Width', 'Depth'), [20, 3, 5]);
+        await button('Fit extrusion').click();
+        await capture('06d-cut-extrusion');
+        await solidSection('General');
+        const depth = page.getByLabel('Feature Depth (mm)', { exact: true });
+        await depth.focus();
+        await depth.fill('');
+        assert.ok(await button('Update solid').isDisabled());
+        await button('Edit feature sketch').click();
+        assert.equal(Number(await length.inputValue()), 22);
+        assert.equal(await overlay.locator('[data-outline="selected"]').count(), 1);
+        await button('Measure sketch').click();
+        await overlay.getByText('22 mm', { exact: true }).waitFor();
+        await button('Done measuring').click();
+        await button('Finish sketch').click();
+        await button('Extrude sketch').click();
+        assert.equal(await depth.inputValue(), '');
+        await depth.focus();
+        await depth.fill('5');
+        await button('Update solid').click();
+        await button('Update solid').waitFor({ state: 'hidden' });
+        await button('Edit sketch').waitFor();
+        assert.equal((await state()).undoDepth, beforeEdit + 1);
+        assert.notDeepEqual((await solids())[1], actual);
+        await button('Undo').click();
+        assert.equal((await state()).undoDepth, beforeEdit);
+        assert.deepEqual((await solids())[1], actual);
+      }
+      if (i === 0) {
+        await solidSection('Geometry');
+        assert.deepEqual(await values('Length', 'Width', 'Height'), [112, 94, 33]);
+        const stockWidth = property('Width');
+        await stockWidth.focus();
+        await stockWidth.fill('96');
+        await stockWidth.press('Enter');
+        await page.waitForFunction(() => window.cad.state().modelCad.objects[0].size.y === 96);
+        const longer = modelCadMachining((await solids())[0]);
+        const unchanged = modelCadMachining(actual);
+        assert.deepEqual(longer.stock.shape.size, { x: 112, y: 96, z: 33 });
+        assert.deepEqual(longer.cuts, unchanged.cuts);
+        await button('Undo').click();
+        assert.deepEqual((await solids())[0], actual);
+        await featurePicker.click();
+        assert.equal(await page.getByRole('option', { name: /^Countersink / }).count(), 9);
+        assert.equal(await page.getByRole('option', { name: /^Open slot / }).count(), 5);
+        await page.getByRole('option', { name: /^Countersink 1/ }).click();
+        assert.ok(await property('Base Ø').isVisible());
+        assert.ok(await property('Taper depth').isEditable());
+        assert.ok(await property('Taper Z').isEditable());
+        assert.deepEqual((await solids())[0], actual);
+        await button('Machining parameters').click();
+        const currentCut = panel.getByRole('combobox', { name: 'Stock and cuts', exact: true });
+        assert.match(await currentCut.innerText(), /^Cut /);
+        await pick('Stock and cuts', /^Cut 30 ·/);
+        await fill('Center Y', 4);
+        await panel.getByRole('button', { name: /^Apply machining/ }).click();
+        await panel.waitFor({ state: 'hidden' });
+        assert.notDeepEqual((await solids())[0], actual);
+        await button('Undo').click();
+        assert.deepEqual((await solids())[0], actual);
+      }
+    }
+    const ready = async () =>
+      page.waitForFunction(
+        () => {
+          const ids = new Set();
+          window.scene.traverse((n) => {
+            if (n.isMesh && n.userData.modelCadId && !n.userData.modelCadPreview)
+              ids.add(n.userData.modelCadId);
+          });
+          return ids.size === 33;
+        },
+        undefined,
+        { timeout: 60000 },
+      );
+    await ready();
+    const fromGui = await solids();
+    assert.ok(
+      await page.evaluate(() => {
+        let segments = 0;
+        window.scene.traverse((node) => {
+          if (node.userData.modelCadAcrylicRim && node.visible)
+            segments += node.geometry.attributes.position.count / 2;
+        });
+        return segments > 12;
+      }),
+      'The acrylic lid shows cut edges as well as the outer box in the editing view',
+    );
+    const bytes = await page.evaluate(() => window.cad.core.getNativeFiles());
+    assert.equal((await state()).undoDepth, initial.undoDepth + 33);
+    assert.equal((await state()).pcb, initial.pcb);
+    await canvas.press('Space');
+    const lid = fromGui[1];
+    await clickWorld({ ...lid.position, z: lid.position.z + lid.size.z / 2 });
+    await solidSection('General');
+    assert.equal(await sidebar.getByLabel('Solid name', { exact: true }).inputValue(), lid.name);
+    await checkAssemblyFrame(page);
+    await capture('07-assembly');
+    await selectModelView(page, 'Top view');
+    await solidSection('Geometry');
+    await checkAssemblyFrame(page);
+    await capture('07a-lid-plan');
+    await selectModelView(page, 'Isometric view');
+    await canvas.press('Space');
+    const objects = await selectModelVisualizationTab(page, 'Objects');
+    assert.equal(await objects.getByRole('button', { name: 'CAD solids' }).count(), 0);
+    const eye = objects.getByRole('checkbox', { name: 'Show CAD solids', exact: true });
+    await eye.uncheck();
+    await eye.check();
+    await capture('08-assembly-objects');
+    assert.deepEqual(await page.evaluate(() => window.cad.core.getNativeFiles()), bytes);
+    await flyback.verify(bytes, fromGui);
+    for (let i = 33; i > 0; i--) {
+      await button('Undo').click();
+      await waitObjects(i - 1);
+    }
+    assert.deepEqual(await page.evaluate(() => window.cad.core.getNativeFiles()), empty);
+    await page.evaluate(
+      async ({ boardId, parts }) => {
+        for (const part of parts)
+          await window.cad.host.execute(
+            'modelCad.machine',
+            { boardId, mode: 'add', part },
+            { actor: 'agent' },
+          );
+      },
+      { boardId: project.pcb.id, parts: steps.map((part, i) => ({ ...part, id: fromGui[i].id })) },
+    );
+    await waitObjects(33);
+    await ready();
+    assert.deepEqual(await solids(), fromGui);
+    assert.deepEqual(await page.evaluate(() => window.cad.core.getNativeFiles()), bytes);
+    assert.equal((await state()).pcb, initial.pcb);
+    await checkViewport();
+    assert.deepEqual(errors, []);
+    console.log(
+      'PASS: redrew the channel and lid from sketches and assembled all 33 solids on the EMC PCB, edited a buried cut, undid all solids and rebuilt identical native files through generic Agent operations.',
+    );
+    throw sketchPlaneComplete;
+  }
+  if (process.argv.includes('--board-color')) {
+    const properties = sidebar.getByRole('region', { name: 'Board properties', exact: true });
+    const swatch = properties.getByRole('button', { name: 'Solder mask color', exact: true });
+    const palette = page.getByRole('dialog', { name: 'Solder mask color', exact: true });
+    const blue = palette.getByRole('option', { name: 'Blue', exact: true });
+    const hex = properties.getByRole('textbox', { name: 'HEX color', exact: true });
+    const reset = palette.getByRole('button', { name: 'Reset to default', exact: true });
+    const swatchColor = () =>
+      swatch.locator('span').evaluate(
+        (node) =>
+          '#' +
+          node.style.backgroundColor
+            .match(/\d+/g)
+            .map((value) => Number(value).toString(16).padStart(2, '0'))
+            .join(''),
+      );
+    await swatch.waitFor({ state: 'hidden' });
+    await selectModelView(page, 'Top view');
+    await clickWorld({ x: 50, y: 38, z: 0.8 });
+    await swatch.waitFor();
+    const row = properties.getByRole('group', { name: 'Solder mask', exact: true });
+    const colorField = row.locator('.color-field-value');
+    const thicknessField = properties.locator('.quantity-input');
+    async function assertAlignedColorRow() {
+      const { centers, widths, overflow } = await row.evaluate((element) => {
+        const parts = element.querySelectorAll('.model-board-mask-label, input, button');
+        const bounds = [...parts].map((part) => part.getBoundingClientRect());
+        return {
+          centers: bounds.map(({ top, bottom }) => (top + bottom) / 2),
+          widths: [element.clientWidth, ...bounds.map(({ width }) => width)],
+          overflow: element.scrollWidth - element.clientWidth,
+        };
+      });
+      assert.ok(
+        Math.max(...centers) - Math.min(...centers) <= 1,
+        JSON.stringify({ centers, widths }),
+      );
+      assert.ok(overflow <= 1);
+      const colorBounds = await colorField.boundingBox();
+      const thicknessBounds = await thicknessField.boundingBox();
+      for (const dimension of ['x', 'width', 'height']) {
+        assert.ok(
+          Math.abs(colorBounds[dimension] - thicknessBounds[dimension]) <= 0.5,
+          `Expected matching ${dimension}: ${JSON.stringify({ colorBounds, thicknessBounds })}`,
+        );
+      }
+    }
+    await assertAlignedColorRow();
+    const grip = page.getByRole('button', {
+      name: 'Resize assembly properties width',
+      exact: true,
+    });
+    await grip.press('ArrowRight');
+    await grip.press('ArrowRight');
+    assert.ok(Math.abs((await sidebar.boundingBox()).width - 280) <= 1);
+    await assertAlignedColorRow();
+    assert.ok(
+      await properties
+        .locator('.layout-field > span:first-child')
+        .evaluate(
+          (label) =>
+            label.getBoundingClientRect().height <=
+            parseFloat(getComputedStyle(label).lineHeight) + 1,
+        ),
+      'Board thickness stays on one line at the minimum sidebar width.',
+    );
+    // Let the sidebar resize and its queued OrbitControls update finish before sampling the view.
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    const before = await state();
+    const beforeCamera = await cameraState();
+    const existing = await swatchColor();
+    const maskMeshes = () =>
+      page.evaluate(() =>
+        window.scene.getObjectByName('mask').children.map(({ geometry, material }) => ({
+          geometry: geometry.uuid,
+          material: material.uuid,
+          color: `#${material.color.getHexString()}`,
+        })),
+      );
+    const original = await maskMeshes();
+    assert.equal(original.length, 2);
+    assert.ok(original.every(({ color }) => color === existing));
+    assert.equal(await properties.getByRole('button', { name: /reset/i }).count(), 0);
+    await swatch.press('Enter');
+    await palette.waitFor();
+    assert.equal(await reset.isDisabled(), true);
+    const nextColor = '#1d4ed8';
+    await blue.click();
+    assert.equal(await hex.inputValue(), '#1D4ED8');
+    await palette.waitFor({ state: 'hidden' });
+    assert.equal(await swatch.evaluate((node) => node === document.activeElement), true);
+    assert.deepEqual(
+      await maskMeshes(),
+      original.map((mesh) => ({ ...mesh, color: nextColor })),
+    );
+    assert.deepEqual(await state(), before);
+    assert.deepEqual(await cameraState(), beforeCamera);
+    const display = await selectModelVisualizationTab(page, 'Objects');
+    const maskSwatch = display
+      .locator('.editor-visibility-row')
+      .filter({ has: page.getByRole('checkbox', { name: 'Show solder mask', exact: true }) })
+      .locator('.editor-visibility-swatch');
+    assert.equal(
+      await maskSwatch.evaluate((node) => node.style.backgroundColor),
+      'rgb(29, 78, 216)',
+    );
+    await hex.fill('A1B2C3');
+    await hex.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
+    assert.equal(await swatchColor(), nextColor, 'IME Enter leaves the accepted color intact.');
+    await hex.press('Enter');
+    assert.equal(await swatchColor(), '#a1b2c3');
+    assert.equal(await hex.inputValue(), '#A1B2C3');
+    const hexColor = '#ff1e10';
+    await hex.fill(hexColor);
+    await hex.press('Tab');
+    assert.equal(await swatchColor(), hexColor);
+    assert.equal(await hex.inputValue(), '#FF1E10');
+    assert.deepEqual(
+      await maskMeshes(),
+      original.map((mesh) => ({ ...mesh, color: hexColor })),
+    );
+    await hex.fill('#broken');
+    await hex.press('Enter');
+    assert.equal(await hex.getAttribute('aria-invalid'), 'true');
+    assert.equal(await swatchColor(), hexColor);
+    await hex.press('Escape');
+    assert.equal(await hex.inputValue(), '#FF1E10');
+    assert.equal(await hex.getAttribute('aria-invalid'), 'false');
+    assert.deepEqual(await cameraState(), beforeCamera);
+    await page.evaluate(() => window.cad.setSidebarVisible(false));
+    await sidebar.waitFor({ state: 'hidden' });
+    await page.evaluate(() => window.cad.setSidebarVisible(true));
+    await swatch.waitFor();
+    assert.equal(await swatchColor(), hexColor);
+    await swatch.click();
+    await palette.waitFor();
+    await palette.screenshot({ path: 'test-results/assembly-solder-mask-palette.png' });
+    await reset.click();
+    await palette.waitFor({ state: 'hidden' });
+    assert.equal(await swatchColor(), existing);
+    assert.equal(await hex.inputValue(), existing.toUpperCase());
+    assert.deepEqual(await maskMeshes(), original);
+    assert.deepEqual(await state(), before);
+    await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+    await assertAlignedColorRow();
+    await swatch.locator('svg').click();
+    await palette.waitFor();
+    await sidebar.screenshot({ path: 'test-results/assembly-color-menu-dark.png' });
+    await page.keyboard.press('Escape');
+    await palette.waitFor({ state: 'hidden' });
+    await properties.locator('.model-properties-body').screenshot({
+      path: 'test-results/assembly-solder-mask-hex.png',
+    });
+    await checkViewport();
+    assert.deepEqual(errors, []);
+    console.log(
+      'PASS: aligned board fields, HEX and picker edits, validation, IME, reset, and retained Assembly camera and native data.',
+    );
+    throw sketchPlaneComplete;
+  }
   if (process.argv.includes('--ground')) {
     const ruler = page.getByRole('img', { name: /^3D scale:/ });
     await ruler.waitFor();
@@ -422,6 +2051,36 @@ try {
       -JSON.parse(before.pcb).thickness / 2 - 0.05,
       'The ground sits directly below the PCB underside.',
     );
+    const orbitPosition = await page.evaluate(() => {
+      const { camera, modelOrbit, THREE } = window;
+      const position = camera.position.toArray();
+      camera.position.copy(modelOrbit.target).add(new THREE.Vector3(12, -12, 12));
+      modelOrbit.update();
+      return position;
+    });
+    await page.waitForFunction(() => {
+      const { camera, renderedCamera, modelOrbit, scene, THREE } = window;
+      if (!renderedCamera || renderedCamera === camera) return false;
+      if (camera.position.distanceTo(modelOrbit.target) > 21) return false;
+      const floor = scene.getObjectByName('model-ground').children[0];
+      camera.updateMatrixWorld(true);
+      return [-0.5, 0.5].every((x) =>
+        [-0.5, 0.5].every((y) => {
+          const corner = floor.localToWorld(new THREE.Vector3(x, y, 0));
+          const orbit = corner.clone().project(camera);
+          const rendered = corner.project(renderedCamera);
+          return (
+            rendered.z > -1 &&
+            rendered.z < 1 &&
+            Math.hypot(rendered.x - orbit.x, rendered.y - orbit.y) < 1e-8
+          );
+        }),
+      );
+    });
+    await page.evaluate((position) => {
+      window.camera.position.fromArray(position);
+      window.modelOrbit.update();
+    }, orbitPosition);
     assert.equal(
       await ruler.locator('.model-scale-axis line').count(),
       3,
@@ -488,7 +2147,7 @@ try {
       window.cad.setGrid(true);
     });
     await page.waitForFunction(() => window.scene.getObjectByName('model-ground').visible);
-    await selectModelVisualizationTab(page, 'Display');
+    await selectModelVisualizationTab(page, 'Objects');
     const planeVisibility = page.getByRole('checkbox', {
       name: 'Show reference plane',
       exact: true,
@@ -561,10 +2220,7 @@ try {
       });
       return grid && !window.scene.getObjectByName('model-ground').visible;
     });
-    await page
-      .getByRole('complementary', { name: 'Sketch settings', exact: true })
-      .getByRole('button', { name: 'Cancel', exact: true })
-      .click();
+    await button('Exit sketch').click();
     await page.waitForFunction(() => window.scene.getObjectByName('model-ground').visible);
     assert.equal(
       await planeVisibility.isChecked(),
@@ -576,9 +2232,10 @@ try {
       before,
       'Ground and ruler display actions preserve the document and undo.',
     );
+    await checkViewport();
     assert.deepEqual(errors, []);
     console.log(
-      'PASS: Model ground, Off/density, theme, camera-following 3D ruler and unchanged Core/native state.',
+      'PASS: Assembly ground, Off/density, theme, camera-following 3D ruler and unchanged Core/native state.',
     );
     throw sketchPlaneComplete;
   }
@@ -591,15 +2248,15 @@ try {
         !!element.closest('.editor-mode-actions'),
     ),
     true,
-    'The Model toggle occupies the shared upper project-action group.',
+    'The Assembly toggle occupies the shared upper project-action group.',
   );
   await assertToolbarSidebarPlacement(
-    preview.getByRole('group', { name: 'Model tools', exact: true }),
+    preview.getByRole('group', { name: 'Assembly tools', exact: true }),
     ['List', 'Git', 'Toggle right sidebar'],
   );
   const originalDockWidth = (await sidebar.boundingBox()).width;
   const resize = sidebar.locator('..').getByRole('button', {
-    name: 'Resize model properties width',
+    name: 'Resize assembly properties width',
     exact: true,
   });
   await resize.press('ArrowLeft');
@@ -657,6 +2314,7 @@ try {
   });
   await componentProperties.waitFor();
   await componentProperties.getByLabel('Reference', { exact: true }).waitFor();
+  assert.equal(await componentProperties.getByRole('tab', { name: 'SPICE' }).count(), 0);
   await page.waitForFunction(() =>
     window.originalComponentMaterials.every(({ mesh, material }) => mesh.material !== material),
   );
@@ -665,7 +2323,56 @@ try {
     'J1',
   );
   assert.deepEqual(await state(), beforeSidebar, 'Inspecting a component is presentation state.');
+  if (!deleteActionsOnly && !process.argv.includes('--sketch-boolean')) {
+    await button('Create sketch').click();
+    const settings = page.locator('.pcb-object-stage .model-tool-popup');
+    await settings.getByRole('button', { name: 'Start sketch' }).click();
+    await button('Finish sketch').waitFor();
+    assert.equal(await sidebar.locator('.model-tool-popup').count(), 0);
+    const retained = sidebar.locator('[aria-label="Component properties"]');
+    const paused = sidebar.getByRole('img', { name: 'Property edits paused' });
+    assert.ok(await retained.isVisible());
+    const reference = retained.getByLabel('Reference', { exact: true });
+    assert.equal(await reference.inputValue(), 'J1');
+    assert.ok(await reference.isDisabled());
+    assert.ok(await paused.isVisible());
+    assert.equal(await reference.evaluate((field) => getComputedStyle(field).opacity), '1');
+    const assigned = retained.getByRole('button', { name: 'Manage assigned models' });
+    assert.ok(await assigned.isDisabled());
+    assert.equal(await assigned.evaluate((field) => getComputedStyle(field).opacity), '1');
+    await retained.getByRole('tab', { name: 'General' }).click();
+    await preview.screenshot({ path: 'test-results/model-sketch-with-properties.png' });
+    await canvas.click();
+    await canvas.press('Escape');
+    assert.ok(await button('Finish sketch').isDisabled());
+    assert.ok(await retained.isVisible(), 'Cancelling a stroke keeps the component inspected.');
+    await button('Close sketch settings').click();
+    assert.ok(await settings.getByRole('complementary').isHidden());
+    assert.ok(await reference.isDisabled());
+    await button('Exit sketch').click();
+    await settings.waitFor({ state: 'hidden' });
+    await componentProperties.waitFor();
+    assert.ok(await reference.isEnabled());
+    assert.equal(await paused.count(), 0);
+    assert.deepEqual(await state(), beforeSidebar);
+  }
   if (deleteActionsOnly) {
+    await checkViewport();
+    const boardReady = async (count) => {
+      await page.waitForFunction((n) => {
+        const host = document.querySelector('.pcb-model-canvas');
+        return host?.dataset.modelImport === 'ready' && Number(host.dataset.modelInstances) === n;
+      }, count);
+      assert.equal(await backend(), originalBackend);
+    };
+    const componentMenu = await openCanvasContextMenu(page);
+    await componentMenu.getByRole('menuitem', { name: 'Delete component', exact: true }).waitFor();
+    assert.equal(
+      await componentMenu.getByRole('menuitem', { name: 'Properties', exact: true }).count(),
+      0,
+    );
+    await page.keyboard.press('Escape');
+    await componentMenu.waitFor({ state: 'hidden' });
     const native = await page.evaluate(() => window.cad.core.getNativeFiles());
     const id = project.pcb.footprints[0].id;
     const removeComponent = componentProperties.getByRole('button', {
@@ -695,12 +2402,14 @@ try {
     await page.waitForFunction(
       () => window.cad.core.getSnapshot().project.pcb.footprints.length === 0,
     );
+    await boardReady(0);
     const manual = await page.evaluate(() => window.cad.core.getNativeFiles());
     assert.equal((await state()).undoDepth, beforeSidebar.undoDepth + 1);
     await button('Undo').click();
     await page.waitForFunction(
       () => window.cad.core.getSnapshot().project.pcb.footprints.length === 1,
     );
+    await boardReady(1);
     assert.deepEqual(await page.evaluate(() => window.cad.core.getNativeFiles()), native);
     await page.evaluate(async (id) => {
       await window.cad.host.execute(
@@ -712,12 +2421,18 @@ try {
         { actor: 'agent', expectedRevision: String(window.cad.core.getSnapshot().revision) },
       );
     }, id);
+    await boardReady(0);
     assert.deepEqual(
       await page.evaluate(() => window.cad.core.getNativeFiles()),
       manual,
-      'Model component Delete and Agent layout.delete produce the same native files.',
+      'Assembly component Delete and Agent layout.delete produce the same native files.',
     );
     await button('Undo').click();
+    await boardReady(1);
+    // Footprint edits replace the board. CAD-only edits must retain this new viewport.
+    await page.evaluate(() => {
+      window.originalCanvas = document.querySelector('.pcb-model-canvas canvas');
+    });
     await button('Place box').click();
     await canvas.press('Enter');
     await waitObjects(1);
@@ -727,15 +2442,23 @@ try {
     });
     const removeSolid = solidPanel.getByRole('button', { name: 'Delete object', exact: true });
     await removeSolid.waitFor();
+    const solidMenu = await openCanvasContextMenu(page);
+    await solidMenu.getByRole('menuitem', { name: 'Delete solid', exact: true }).waitFor();
+    assert.equal(
+      await solidMenu.getByRole('menuitem', { name: 'Properties', exact: true }).count(),
+      0,
+    );
+    await page.keyboard.press('Escape');
+    await solidMenu.waitFor({ state: 'hidden' });
     const solidActions = solidPanel.locator('.property-tabs-row');
-    const applySolid = solidActions.getByRole('button', { name: 'Apply', exact: true });
+    assert.equal(await solidActions.getByRole('button', { name: 'Apply', exact: true }).count(), 0);
+    await solidActions.getByRole('tab', { name: 'General', selected: true }).waitFor();
     assert.equal(await solidActions.getByRole('button', { name: 'Delete object' }).count(), 1);
     assert.equal(await solidPanel.locator('footer').count(), 0);
     const nativeSolid = await page.evaluate(() => window.cad.core.getNativeFiles());
     const name = solidPanel.getByLabel('Solid name', { exact: true });
     await name.fill('unapplied name');
     assert.equal(await removeSolid.isDisabled(), true);
-    assert.equal(await applySolid.isEnabled(), true);
     await name.press('Escape');
     await removeSolid.focus();
     await removeSolid.press('Enter');
@@ -743,9 +2466,10 @@ try {
     await button('Undo').click();
     await waitObjects(1);
     assert.deepEqual(await page.evaluate(() => window.cad.core.getNativeFiles()), nativeSolid);
+    await checkViewport();
     assert.deepEqual(errors, []);
     console.log(
-      'PASS: Upper Model Properties actions, component/CAD deletion, IME/Source/draft gates, Agent parity and native undo.',
+      'PASS: Upper Assembly Properties actions, component/CAD deletion, IME/Source/draft gates, Agent parity and native undo.',
     );
     throw sketchPlaneComplete;
   }
@@ -784,6 +2508,7 @@ try {
       await page.waitForFunction(() => window.modelCadGui.sketch?.closed);
     };
     await draw([-14, -10], [14, 10]);
+    assert.equal(await page.getByRole('group', { name: 'Draft profiles' }).count(), 0);
     const drawing = page.getByRole('complementary', { name: 'Sketch settings', exact: true });
     await drawing.getByRole('combobox', { name: 'Sketch Boolean operation', exact: true }).click();
     await page.getByRole('option', { name: 'Difference', exact: true }).click();
@@ -791,12 +2516,27 @@ try {
     await page.waitForFunction(() => window.modelCadGui.sketch?.shape === 'circle');
     await draw([2, -1], [5, -1]);
     assert.equal(await page.evaluate(() => window.modelCadGui.sketch.contours.length), 2);
+    const profiles = page.getByRole('group', { name: 'Draft profiles' });
+    const firstProfile = profiles.getByRole('button', { name: /^Rectangle / });
+    assert.equal(await firstProfile.locator('strong').innerText(), 'Rectangle');
+    await firstProfile.focus();
+    const inspection = preview.locator('[data-outline="inspected"]');
+    await inspection.waitFor();
+    assert.ok(await firstProfile.evaluate((el) => document.activeElement === el));
+    assert.equal((await inspection.getAttribute('points')).split(' ').length, 4);
+    await firstProfile.dispatchEvent('keydown', { key: 'ArrowDown', keyCode: 229 });
+    assert.ok(await firstProfile.evaluate((el) => document.activeElement === el));
+    await page.keyboard.press('ArrowDown');
+    assert.ok((await inspection.getAttribute('points')).split(' ').length > 4);
+    await canvas.focus();
+    await inspection.waitFor({ state: 'hidden' });
+    assert.deepEqual(await state(), before);
     assert.equal(
       await page.evaluate(() => window.modelCadGui.sketch.contours[1].operation),
       'difference',
     );
     const selectContour = button('Select sketch contour');
-    const applyContour = button('Apply sketch operation');
+    const applyContour = button('Update contour');
     const centerX = drawing.getByRole('textbox', { name: 'Sketch center x (mm)', exact: true });
     const diameter = drawing.getByRole('textbox', { name: 'Sketch diameter (mm)', exact: true });
     const width = drawing.getByRole('textbox', { name: 'Sketch width (mm)', exact: true });
@@ -804,17 +2544,90 @@ try {
       const screen = await point(x, y);
       await page.mouse.click(screen.x, screen.y);
     };
+    const operation = drawing.getByRole('combobox', { name: 'Contour Boolean operation' });
+    const currentContours = () => page.evaluate(() => window.modelCadGui.sketch.contours);
+    const originalContours = await currentContours();
+    assert.equal(await button('Sketch Boolean operations').count(), 0);
     await selectContour.click();
-    assert.equal(await selectContour.getAttribute('aria-pressed'), 'true');
+    await operation.click();
+    await page.getByRole('option', { name: 'Intersection', exact: true }).click();
+    await firstProfile.click();
+    assert.equal(await diameter.inputValue(), '6', 'A staged operation retains its selection.');
+    await diameter.fill('7');
+    const activeOutline = preview.locator('[data-outline="selected"]');
+    const reference = preview.locator('[data-outline="reference"]');
+    assert.ok((await activeOutline.getAttribute('points')).split(' ').length > 4);
+    assert.equal((await reference.getAttribute('points')).split(' ').length, 4);
+    await diameter.hover();
+    await inspection.waitFor({ state: 'hidden' });
+    await preview.screenshot({ path: 'test-results/model-sketch-operation.png' });
+    await applyContour.click();
+    assert.equal((await currentContours())[1].operation, 'intersection');
+    assert.equal((await currentContours())[1].size.x, 7);
+    await button('Undo sketch edit').click();
+    assert.deepEqual(
+      await currentContours(),
+      originalContours,
+      'One step restores size and operation.',
+    );
+    const corners = page.getByRole('combobox', { name: 'Edit sketch corners', exact: true });
+    const treatment = drawing.getByRole('combobox', {
+      name: 'Sketch corner treatment',
+      exact: true,
+    });
+    assert.equal(await page.getByRole('combobox', { name: /sketch corners$/i }).count(), 1);
+    for (const [label, kind] of [
+      ['Sketch fillet radius (mm)', 'fillet'],
+      ['Sketch chamfer distance (mm)', 'chamfer'],
+    ]) {
+      await corners.click();
+      await page.getByRole('option', { name: 'Fillet', exact: true }).click();
+      if (kind === 'chamfer') {
+        await drawing.getByLabel('Sketch fillet radius (mm)', { exact: true }).fill('1.5');
+        await treatment.click();
+        await page.getByRole('option', { name: 'Chamfer', exact: true }).click();
+        assert.equal(await drawing.getByLabel(label, { exact: true }).inputValue(), '1.5');
+      }
+      const field = drawing.getByLabel(label, { exact: true });
+      assert.equal(await button('Remove sketch corner treatment').count(), 0);
+      assert.equal(await button('Finish sketch').count(), 0);
+      await field.fill('12');
+      assert.ok(await applyContour.isDisabled());
+      await field.fill('2');
+      assert.equal((await reference.getAttribute('points')).split(' ').length > 4, true);
+      assert.ok(await activeOutline.isVisible());
+      await field.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+      assert.equal((await currentContours())[0].cornerTreatment.kind, kind);
+      await preview.screenshot({ path: 'test-results/model-sketch-' + kind + '.png' });
+      await field.press('Enter');
+      await corners.click();
+      await page
+        .getByRole('option', { name: kind === 'fillet' ? 'Fillet' : 'Chamfer', selected: true })
+        .click();
+      assert.equal(await drawing.getByLabel(label, { exact: true }).inputValue(), '2');
+      await button('Remove sketch corner treatment').click();
+      assert.deepEqual(await currentContours(), originalContours);
+      await button('Undo sketch edit').click();
+      assert.equal((await currentContours())[0].cornerTreatment.distanceMm, 2);
+      await button('Undo sketch edit').click();
+      assert.deepEqual(await currentContours(), originalContours);
+    }
+    assert.deepEqual(await state(), before);
+    await selectContour.click();
+    await applyContour.waitFor();
+    assert.equal(await selectContour.count(), 0);
+    assert.equal(await button('Clear sketch').count(), 0);
+    assert.equal(await drawing.getByRole('button', { name: /Cancel/ }).count(), 1);
     await clickPoint(-14, 0);
     await width.waitFor();
+    assert.equal(await operation.count(), 0, 'The first contour always uses Union.');
     assert.equal(await width.inputValue(), '28', 'Canvas picking selects the rectangle.');
     await clickPoint(2, -1);
     await diameter.waitFor();
     assert.equal(await diameter.inputValue(), '6', 'Canvas picking selects the cutout.');
     await diameter.fill('0');
     assert.equal(await applyContour.isDisabled(), true);
-    assert.equal(await button('Finish sketch').isDisabled(), true);
+    assert.equal(await button('Finish sketch').count(), 0);
     await diameter.press('Escape');
     assert.equal(await diameter.inputValue(), '6');
     await diameter.fill('8');
@@ -825,9 +2638,9 @@ try {
       'Picking another contour retains the pending draft.',
     );
     await diameter.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
-    assert.equal(await selectContour.getAttribute('aria-pressed'), 'true');
+    assert.ok(await applyContour.isVisible());
     await canvas.press('Escape');
-    assert.equal(await selectContour.getAttribute('aria-pressed'), 'false');
+    assert.ok(await selectContour.isEnabled());
     await selectContour.click();
     assert.equal(await diameter.inputValue(), '6', 'Canvas Escape discards the local adjustment.');
     const dragStart = await point(2, -1);
@@ -852,11 +2665,11 @@ try {
     assert.equal(await diameter.inputValue(), '6');
     await centerX.fill('4');
     await diameter.fill('8');
-    await applyContour.click();
+    await diameter.press('Enter');
     await page.waitForFunction(() => {
       const sketch = window.modelCadGui.sketch;
       const contour = sketch.contours[1];
-      return !sketch.adjusting && contour.position.x === 4 && contour.size.x === 8;
+      return !sketch.editing && contour.position.x === 4 && contour.size.x === 8;
     });
     await drawing.getByRole('combobox', { name: 'Sketch Boolean operation', exact: true }).click();
     await page.getByRole('option', { name: 'Intersection', exact: true }).click();
@@ -902,7 +2715,7 @@ try {
     await distance.fill('6');
     await distance.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
     assert.deepEqual(await state(), before, 'Composing Enter cannot commit extrusion.');
-    await extrude.getByRole('button', { name: 'Apply', exact: true }).click();
+    await extrude.getByRole('button', { name: 'Create solid', exact: true }).click();
     await waitObjects(1);
     const object = (await solids())[0];
     assert.equal(object.kind, 'boolean');
@@ -924,8 +2737,8 @@ try {
     await waitObjects(1);
     assert.deepEqual(await page.evaluate(() => window.cad.core.getNativeFiles()), native);
     await button('Create sketch').click();
-    const planeSelector = plane.getByRole('combobox', { name: 'Sketch plane', exact: true });
-    for (const key of ['ArrowDown', 'Home', 'ArrowDown', 'Enter']) await planeSelector.press(key);
+    await button('XZ plane').click();
+    assert.equal(await button('XZ plane').getAttribute('aria-pressed'), 'true');
     await plane.getByRole('button', { name: 'Start sketch', exact: true }).click();
     await page.waitForFunction(() => window.modelCadGui.sketch?.phase === 'sketch');
     await draw([-10, -8], [10, 8]);
@@ -933,27 +2746,62 @@ try {
     await drawing.getByRole('textbox', { name: 'Sketch center z (mm)', exact: true }).fill('2');
     await applyContour.click();
     await page.waitForFunction(() => window.modelCadGui.sketch?.contours[0]?.position.y === 2);
+    await button('Finish sketch').click();
+    await button('Extrude sketch').click();
+    await distance.fill('3');
+    await button('Create solid').click();
+    await waitObjects(2);
+    const stock = (await solids())[1];
+    assert.equal(stock.kind, 'extrusion');
+    assert.equal(stock.profile.kind, 'rectangle');
+    const savedStock = await page.evaluate(() => window.cad.core.getNativeFiles());
+    await button('Sketch cut').click();
+    const cutInput = (name) => page.getByLabel('Feature ' + name + ' (mm)', { exact: true });
+    await cutInput('Diameter').focus();
+    await cutInput('Diameter').fill('3.4');
+    await button('Finish sketch').click();
+    await button('Extrude sketch').click();
+    assert.equal(Number(await cutInput('Depth').inputValue()), 5);
+    assert.deepEqual(await page.evaluate(() => window.cad.core.getNativeFiles()), savedStock);
+    await button('Apply cut').click();
+    await page.waitForFunction(() => window.cad.state().modelCad?.objects[1]?.kind === 'boolean');
+    const machined = (await solids())[1];
+    assert.equal(machined.id, stock.id);
+    assert.deepEqual(machined.rotation, stock.rotation);
+    assert.equal(machined.boolean.operands[0].shape.profile.kind, 'rectangle');
+    assert.equal(machined.boolean.operands[1].shape.size.x, 3.4);
+    await button('Undo').click();
+    assert.deepEqual(await page.evaluate(() => window.cad.core.getNativeFiles()), savedStock);
+    await checkViewport();
     assert.deepEqual(errors, []);
     console.log(
       'PASS: sketch picking, snapped drag, dimension edits, cancellation, local undo, and prepared Boolean extrusion with native undo/redo (kernel mocked).',
     );
     throw sketchPlaneComplete;
   }
-  for (const name of ['Place box', 'Place cylinder', 'Create sketch', 'Undo', 'Redo'])
+  for (const name of [
+    'Place box',
+    'Place cylinder',
+    'Place sphere',
+    'Place cone',
+    'Create sketch',
+    'Undo',
+    'Redo',
+  ])
     assert.equal(
       await button(name).count(),
       1,
-      `A visible Model toolbar action is available: ${name}`,
+      `A visible Assembly toolbar action is available: ${name}`,
     );
-  const toolbar = page.getByRole('group', { name: 'Model tools', exact: true });
+  const toolbar = page.getByRole('group', { name: 'Assembly tools', exact: true });
   assert.deepEqual(
     await toolbar
       .getByRole('button')
       .evaluateAll((buttons) =>
-        buttons.slice(0, 3).map((button) => button.getAttribute('aria-label')),
+        buttons.slice(0, 1).map((button) => button.getAttribute('aria-label')),
       ),
-    ['Interaction mode', 'Annotation mode', 'Create sketch'],
-    'Create sketch follows Annotation mode.',
+    ['Create sketch'],
+    'Create sketch starts the Assembly toolbar.',
   );
   const primitives = toolbar.getByRole('group', { name: '3D primitives', exact: true });
   const drawingTools = toolbar.getByRole('group', { name: '2D drawing', exact: true });
@@ -962,34 +2810,42 @@ try {
     await primitives
       .getByRole('button')
       .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
-    ['Place box', 'Place cylinder'],
+    ['Place box', 'Place cylinder', 'Place sphere', 'Place cone'],
   );
   assert.equal(
     await drawingTools.getByRole('button', { name: 'Create sketch', exact: true }).count(),
     1,
   );
   assert.equal(
-    await conversionTools.getByRole('button', { name: 'Extrude sketch', exact: true }).isDisabled(),
-    true,
+    await toolbar.getByRole('button', { name: 'Extrude sketch', exact: true }).count(),
+    0,
+    'Extrusion is available only after finishing a sketch.',
   );
   const modifications = toolbar.getByRole('group', { name: 'Solid modifications', exact: true });
   assert.equal(
     await modifications.getByRole('button', { name: 'Drill through hole', exact: true }).count(),
     0,
   );
-  assert.equal(
-    await modifications.getByRole('combobox', { name: 'Modify solids', exact: true }).count(),
-    1,
-  );
+  const edgesMenu = modifications.getByRole('combobox', { name: 'Treat edges', exact: true });
+  assert.equal(await edgesMenu.count(), 1);
   assert.deepEqual(
     await drawingTools.evaluate((drawing) => {
-      const cad = drawing.parentElement;
+      const cad = drawing.parentElement.nextElementSibling;
+      // The toolbar groups use display: contents. Each divider is attached
+      // to the first control, including the first nested CAD control.
+      const divider = (control) => {
+        if (!control) return null;
+        const style = getComputedStyle(control, '::before');
+        if (style.content === 'none') return null;
+        return [style.borderLeftWidth, style.borderLeftStyle, style.height, style.left, style.top];
+      };
       return {
-        precedingGroup: cad.previousElementSibling?.getAttribute('aria-label'),
+        sketchSize: drawing.querySelector('svg').getBoundingClientRect().width,
         followingGroup: cad.nextElementSibling?.getAttribute('aria-label'),
-        outerDividers: [cad, cad.nextElementSibling].map((group) =>
-          group ? getComputedStyle(group).borderLeftWidth : null,
+        outerDividers: [drawing.firstElementChild, cad.nextElementSibling?.firstElementChild].map(
+          divider,
         ),
+        innerDividers: [...cad.children].map((group) => divider(group.firstElementChild)),
         subgroups: [...cad.children].map((group) => [
           group.getAttribute('aria-label'),
           getComputedStyle(group).borderLeftWidth,
@@ -997,25 +2853,24 @@ try {
       };
     }),
     {
-      precedingGroup: 'Canvas modes',
+      sketchSize: 17,
       followingGroup: 'Measurement',
-      outerDividers: ['1px', '1px'],
+      outerDividers: [null, ['1px', 'solid', '18px', '-9px', '6px']],
+      innerDividers: [['1px', 'solid', '18px', '-9px', '6px'], null],
       subgroups: [
-        ['2D drawing', '0px'],
         ['3D primitives', '0px'],
-        ['2D to 3D', '0px'],
         ['Solid modifications', '0px'],
       ],
     },
-    'Model uses one compact CAD group with dividers at Canvas modes and Measurement.',
+    'Sketch stands alone before the 3D tools, with the same divider as Measurement.',
   );
   await toolbar.screenshot({ path: 'test-results/model-toolbar-categories.png' });
-  for (const name of ['Modify solids', 'Edit model'])
-    assert.equal(
-      await toolbar.getByRole('combobox', { name, exact: true }).count(),
-      1,
-      `Model groups related commands in ${name}.`,
-    );
+  const booleanMenu = modifications.getByRole('combobox', { name: 'Boolean operations' });
+  assert.equal(await booleanMenu.count(), 1);
+  assert.equal(
+    await toolbar.getByRole('combobox', { name: 'Edit assembly', exact: true }).count(),
+    0,
+  );
   assert.equal(
     await page
       .getByRole('combobox', { name: 'Selection type', exact: true, includeHidden: true })
@@ -1029,13 +2884,13 @@ try {
     await initialSelection
       .getByRole('checkbox')
       .evaluateAll((inputs) => inputs.map((input) => input.getAttribute('aria-label'))),
-    ['All items', 'Solids', 'Faces', 'Edges', 'Lines'],
+    ['All items', 'Solids', 'Faces', 'Edges'],
   );
   assert.equal(await modelToolAvailable(page, 'Pan 3D view'), true);
   assert.equal(
-    await button('Export model STEP').count(),
+    await button('Export assembly STEP').count(),
     0,
-    'Model has no STEP export toolbar action.',
+    'Assembly has no STEP export toolbar action.',
   );
 
   await button('Place box').click();
@@ -1049,6 +2904,7 @@ try {
           .map((animation) => animation.finished.catch(() => {})),
       );
     });
+    assert.equal(await panel.evaluate((element) => !!element.closest('.pcb-object-stage')), true);
     const geometry = await panel.evaluate((element) => {
       const body = element.querySelector('form > div');
       const inputs = [...body.querySelectorAll('input')].filter(
@@ -1158,12 +3014,14 @@ try {
     exact: true,
   });
   await selectedSolidProperties.waitFor();
+  await solidSection('Appearance');
   assert.equal(
     await selectedSolidProperties
       .getByRole('combobox', { name: 'Solid material', exact: true })
       .count(),
     1,
   );
+  await solidSection('General');
   assert.equal(
     await selectedSolidProperties.getByLabel('Solid X position (mm)', { exact: true }).count(),
     1,
@@ -1174,18 +3032,34 @@ try {
     'A successful placement selects the new solid and restores the old component materials.',
   );
   const afterFirstPlacement = await state();
-  await selectModelVisualizationTab(page, 'Display');
+  for (const command of ['Create sketch', 'Place cylinder']) {
+    await button(command).click();
+    const sheet = preview.locator('.model-tool-popup');
+    await sheet.waitFor();
+    const name = selectedSolidProperties.getByLabel('Solid name', { exact: true });
+    assert.ok(await name.isDisabled());
+    await canvas.press('Escape');
+    await sheet.waitFor({ state: 'hidden' });
+    assert.equal(await name.inputValue(), first.name);
+    assert.ok(await name.isEnabled());
+    assert.deepEqual(await state(), afterFirstPlacement);
+  }
+  await selectModelVisualizationTab(page, 'Objects');
   await page.getByRole('checkbox', { name: 'Show CAD solids', exact: true }).uncheck();
   await page.keyboard.press('Escape');
-  await sidebar.getByRole('region', { name: 'Model properties', exact: true }).waitFor();
+  await sidebar.getByRole('region', { name: 'Assembly properties', exact: true }).waitFor();
   assert.equal(await componentProperties.isVisible(), false);
-  await sidebar.getByText('Select an element to view its properties.', { exact: true }).waitFor();
+  await sidebar
+    .getByText('Select the board, a component or a CAD solid to inspect its properties.', {
+      exact: true,
+    })
+    .waitFor();
   assert.deepEqual(
     await state(),
     afterFirstPlacement,
     'Hiding the selected CAD solid does not revive an earlier component inspection or edit content.',
   );
-  await selectModelVisualizationTab(page, 'Display');
+  await selectModelVisualizationTab(page, 'Objects');
   await page.getByRole('checkbox', { name: 'Show CAD solids', exact: true }).check();
   await page.keyboard.press('Escape');
 
@@ -1226,7 +3100,7 @@ try {
     0,
     'The ordinary Properties row offers Delete without a redundant Reload action.',
   );
-  const inspectorBody = inspector.locator('form > div').last();
+  const inspectorBody = inspector.getByRole('tabpanel', { name: 'General' });
   const originalInspectorViewport = page.viewportSize();
   const originalInspectorTheme = await page.evaluate(() =>
     document.documentElement.getAttribute('data-theme'),
@@ -1238,13 +3112,13 @@ try {
         const { left, right, top, bottom, width, height } = node.getBoundingClientRect();
         return { left, right, top, bottom, width, height };
       };
-      const body = element.querySelector('form > div:last-child');
+      const body = element.querySelector('[role="tabpanel"]');
       const actions = element.querySelector('.property-tabs-row');
       return {
         panel: rect(element),
         input: rect(element.querySelector('input[aria-label="Solid name"]').closest('label')),
         delete: rect(actions.querySelector('button[aria-label="Delete object"]')),
-        apply: rect(actions.querySelector('button[type="submit"]')),
+        general: rect(actions.querySelector('[role="tab"]')),
         actions: rect(actions),
         body: rect(body),
         bodyOverflow: body.scrollWidth - body.clientWidth,
@@ -1261,7 +3135,7 @@ try {
       await inspectorBody.evaluate((element) => {
         element.scrollTop = 0;
       });
-      await inspector.getByRole('button', { name: 'Apply', exact: true }).waitFor();
+      assert.equal(await inspector.getByRole('button', { name: 'Apply', exact: true }).count(), 0);
       const geometry = await inspectorGeometry();
       const detail = `${viewport.width} × ${viewport.height}: ${JSON.stringify(geometry)}`;
       assert.ok(
@@ -1269,23 +3143,14 @@ try {
         `Delete uses the shared 12 px right inset (${detail}).`,
       );
       assert.ok(
-        geometry.apply.right + 8 <= geometry.delete.left + 1,
-        `Apply precedes the rightmost Delete action (${detail}).`,
+        Math.abs(geometry.general.left - geometry.input.left) <= 1 &&
+          geometry.general.right < geometry.delete.left,
+        `General aligns to the fields beside Delete (${detail}).`,
       );
       assert.ok(
-        Math.abs(
-          geometry.delete.top +
-            geometry.delete.height / 2 -
-            geometry.apply.top -
-            geometry.apply.height / 2,
-        ) <= 1,
-        `Properties actions share a vertical center (${detail}).`,
+        geometry.delete.width >= 30 && geometry.delete.height >= 30,
+        `Delete retains a minimum 30 px target (${detail}).`,
       );
-      for (const name of ['delete', 'apply'])
-        assert.ok(
-          geometry[name].width >= 30 && geometry[name].height >= 30,
-          `${name} retains a minimum 30 px target (${detail}).`,
-        );
       assert.ok(
         geometry.bodyOverflow <= 1 && geometry.actionOverflow <= 1,
         `The inspector fields and actions fit horizontally (${detail}).`,
@@ -1305,7 +3170,7 @@ try {
         'Scrolling Properties keeps the top action row visible.',
       );
       assert.equal(
-        await inspector.getByRole('button', { name: 'Apply', exact: true }).isVisible(),
+        await deleteSolid.isVisible(),
         true,
         'Solid actions remain accessible in compact windows.',
       );
@@ -1334,20 +3199,41 @@ try {
       element.scrollTop = scrollTop;
     }, originalInspectorScroll);
   }
-  await inspector.getByLabel('Solid name', { exact: true }).fill('Aluminium bracket');
-  await inspector.getByLabel('Length (mm)', { exact: true }).fill('26');
-  await inspector
-    .locator('summary')
-    .filter({ hasText: /^Placement$/ })
-    .click();
-  await inspector.getByLabel('Solid X rotation (degrees)', { exact: true }).fill('15');
-  await inspector.getByLabel('Solid Y rotation (degrees)', { exact: true }).fill('20');
-  await inspector.getByLabel('Solid Z rotation (degrees)', { exact: true }).fill('30');
-  await inspector.getByLabel('Opacity (%)', { exact: true }).fill('85');
+  const beforeProperties = await state();
+  const solidName = inspector.getByLabel('Solid name', { exact: true });
+  await solidName.fill('Aluminium bracket');
+  await solidName.press('Enter');
+  await solidName.blur();
+  assert.equal((await solids())[0].name, 'Aluminium bracket');
+  assert.equal((await state()).undoDepth, beforeProperties.undoDepth + 1);
+  await button('Undo').click();
+  assert.equal((await state()).source, beforeProperties.source);
+  await button('Redo').click();
+  await inspector.waitFor();
+  assert.equal(await inspector.locator('details').count(), 0);
+  for (const [label, value] of [
+    ['Length (mm)', '26'],
+    ['Solid X rotation (degrees)', '15'],
+    ['Solid Y rotation (degrees)', '20'],
+    ['Solid Z rotation (degrees)', '30'],
+  ]) {
+    await solidSection(label === 'Length (mm)' ? 'Geometry' : 'General');
+    const field = inspector.getByLabel(label, { exact: true });
+    await field.fill(value);
+    await field.blur();
+    await inspector.getByRole('status', { name: 'Unapplied changes' }).waitFor({ state: 'hidden' });
+  }
+  await solidSection('Appearance');
+  const opacityField = inspector.getByLabel('Opacity (%)', { exact: true });
+  await opacityField.fill('85');
   const beforeDraftToggle = await state();
+  assert.equal(beforeDraftToggle.modelCad.objects[0].size.x, 26);
+  assert.deepEqual(beforeDraftToggle.modelCad.objects[0].rotation, { x: 15, y: 20, z: 30 });
+  assert.equal(beforeDraftToggle.undoDepth, beforeProperties.undoDepth + 5);
+  assert.equal(beforeDraftToggle.modelCad.objects[0].opacity, first.opacity);
   await openDisplayDrawer(page, 'Selection');
   const guardedFilters = page.getByRole('group', { name: 'Selection', exact: true });
-  for (const name of ['All items', 'Solids', 'Faces', 'Edges', 'Lines'])
+  for (const name of ['All items', 'Solids', 'Faces', 'Edges'])
     assert.equal(
       await guardedFilters.getByRole('checkbox', { name, exact: true }).isDisabled(),
       true,
@@ -1397,7 +3283,7 @@ try {
       inputs.map((input) => ({ label: input.getAttribute('aria-label'), value: input.value })),
     );
   for (const enabled of [true, false]) {
-    await chooseModelTool(page, 'Pan 3D view');
+    await chooseModelTool(page, enabled ? 'Pan 3D view' : 'Exit pan mode');
     assert.equal(
       await button('Interaction mode').getAttribute('aria-pressed'),
       String(!enabled),
@@ -1440,39 +3326,29 @@ try {
       `An unapplied inspector draft blocks ${name}.`,
     );
   assert.equal(await deleteSolid.isDisabled(), true, 'Delete retains unapplied solid drafts.');
-  const lengthField = inspector.getByLabel('Length (mm)', { exact: true });
-  await lengthField.focus();
-  await lengthField.fill('-');
-  assert.equal(await lengthField.inputValue(), '-');
+  await opacityField.focus();
+  await opacityField.fill('-');
+  assert.equal(await opacityField.inputValue(), '-');
   assert.equal(await sceneMeshState({ modelCadId: first.id, modelCadPreview: true }), null);
-  await lengthField.fill('26');
-  await lengthField.blur();
-  assert.deepEqual(
-    await inspector
-      .locator('input')
-      .evaluateAll((inputs) =>
-        inputs.map((input) => ({ label: input.getAttribute('aria-label'), value: input.value })),
-      ),
-    stagedFields,
-    'Correcting an invalid length restores every Properties draft field.',
-  );
+  await opacityField.fill('85');
   assert.deepEqual(
     await sceneMeshState({ modelCadId: first.id, modelCadPreview: true }),
     stagedPreview,
+    'Correcting invalid opacity restores the entire preview.',
   );
-  const beforeApply = await state();
-  await inspector.getByRole('button', { name: 'Apply', exact: true }).click();
-  await page.waitForFunction(
-    () => window.cad.state().modelCad.objects[0].name === 'Aluminium bracket',
-  );
+  await opacityField.blur();
+  await page.waitForFunction(() => window.cad.state().modelCad.objects[0].opacity === 0.85);
   assert.equal(
     (await state()).revision,
-    beforeApply.revision + 1,
-    'All property fields apply as one edit.',
+    beforeDraftToggle.revision + 1,
+    'Leaving a corrected field commits the valid preview once.',
   );
+  assert.equal((await solids())[0].size.x, 26);
   assert.deepEqual((await solids())[0].rotation, { x: 15, y: 20, z: 30 });
   assert.equal((await solids())[0].opacity, 0.85);
 
+  await solidSection('Geometry');
+  const lengthField = inspector.getByLabel('Length (mm)', { exact: true });
   await lengthField.focus();
   await lengthField.fill('28');
   await page.evaluate(() => {
@@ -1484,16 +3360,13 @@ try {
       { actor: 'agent', expectedRevision: String(snapshot.revision) },
     );
   });
-  await inspector.getByRole('alert').filter({ hasText: 'project changed' }).waitFor();
+  await preview.getByRole('alert').filter({ hasText: 'project changed' }).waitFor();
   assert.equal(
     await deleteSolid.isDisabled(),
     true,
     'A stale Properties draft cannot delete a subsequently changed solid.',
   );
-  assert.equal(
-    await inspector.getByRole('button', { name: 'Apply', exact: true }).isDisabled(),
-    true,
-  );
+  assert.equal(await lengthField.isDisabled(), true);
   assert.equal(Number(await lengthField.inputValue()), 28);
   await inspector.getByRole('button', { name: 'Reload solid parameters' }).click();
   assert.equal(await inspector.getByLabel('Length (mm)', { exact: true }).inputValue(), '26.00');
@@ -1503,6 +3376,7 @@ try {
     0,
     'Reload is available only for resolving the stale Properties state.',
   );
+  await solidSection('General');
   await rightToggle.click();
 
   const moveTargetPoint = await clickSolid(first.id, { x: 5, y: 0, z: null });
@@ -1557,6 +3431,12 @@ try {
   await chooseModelTool(page, 'Move solid');
   const movePanel = page.getByRole('complementary', { name: 'Move solid settings' });
   await movePanel.waitFor();
+  assert.equal(await sidebar.locator('.model-tool-popup').count(), 0);
+  const originalName = inspector.getByLabel('Solid name', { exact: true });
+  assert.equal(await originalName.inputValue(), moveSelection.expectedName);
+  assert.ok(await originalName.isDisabled());
+  await solidSection('Geometry');
+  await solidSection('General');
   const beforeMove = await state();
   await clickWorld({ x: 50, y: 55 });
   await page.waitForFunction(
@@ -1567,6 +3447,8 @@ try {
     { id: first.id, old: beforeMove.modelCad.objects[0].position },
   );
   assert.equal((await state()).revision, beforeMove.revision + 1);
+  await movePanel.waitFor({ state: 'hidden' });
+  assert.ok(await originalName.isEnabled());
   await rightToggle.click();
   await sidebar.waitFor({ state: 'hidden' });
   const beforeDuplicate = await state();
@@ -1588,15 +3470,9 @@ try {
     duplicated.position.x.toFixed(2),
   );
   assert.equal(
-    await page
-      .getByRole('combobox', { name: 'Edit model', exact: true })
-      .evaluate(
-        (element) =>
-          document.activeElement === element ||
-          document.activeElement === document.querySelector('.pcb-model-canvas'),
-      ),
+    await canvas.evaluate((element) => document.activeElement === element),
     true,
-    'Revealing duplicate Properties retains keyboard focus on the action or canvas.',
+    'Revealing duplicate Properties returns keyboard focus to the canvas.',
   );
   assert.equal((await state()).revision, beforeDuplicate.revision + 1);
   assert.equal(
@@ -1648,11 +3524,11 @@ try {
   );
   assert.equal(await button('Interaction mode').getAttribute('aria-pressed'), 'true');
   assert.equal((await state()).revision, beforePan.revision, 'Pan is presentation state.');
-  await setModelSelectionCategories(page, ['Solids', 'Faces', 'Edges', 'Lines']);
+  await setModelSelectionCategories(page, ['Solids', 'Faces', 'Edges']);
 
   if (await inspector.isVisible()) await rightToggle.click();
   const beforeVisibility = await state();
-  await selectModelVisualizationTab(page, 'Display');
+  await selectModelVisualizationTab(page, 'Objects');
   await page.getByRole('checkbox', { name: 'Show CAD solids', exact: true }).uncheck();
   await page.keyboard.press('Escape');
   await openDisplayDrawer(page, 'Selection');
@@ -1680,11 +3556,12 @@ try {
       false,
       `Selection eligibility does not block creating geometry through ${name}.`,
     );
-  assert.equal(
-    !(await modelToolAvailable(page, 'Boolean solids')),
-    true,
+  await booleanMenu.click();
+  assert.ok(
+    await page.getByRole('option', { name: 'Union', exact: true }).isDisabled(),
     'Boolean operands require eligible whole solids.',
   );
+  await page.keyboard.press('Escape');
   await rightToggle.click();
   await button('Place cylinder').click();
   const cylinderPanel = page.getByRole('complementary', { name: 'Cylinder settings' });
@@ -1739,7 +3616,7 @@ try {
   assert.equal((await state()).undoDepth, beforeKeyboardPlacement.undoDepth + 1);
   assert.equal((await state()).pcb, beforeKeyboardPlacement.pcb);
   assert.equal((await state()).revision, beforeVisibility.revision + 1);
-  await selectModelVisualizationTab(page, 'Display');
+  await selectModelVisualizationTab(page, 'Objects');
   assert.equal(
     await page.getByRole('checkbox', { name: 'Show CAD solids', exact: true }).isChecked(),
     true,
@@ -1748,7 +3625,7 @@ try {
   await openDisplayDrawer(page, 'Selection');
   assert.equal(await page.getByRole('checkbox', { name: 'Solids', exact: true }).isChecked(), true);
   await page.keyboard.press('Escape');
-  await setModelSelectionCategories(page, ['Solids', 'Faces', 'Edges', 'Lines']);
+  await setModelSelectionCategories(page, ['Solids', 'Faces', 'Edges']);
 
   for (const name of ['Create U-channel enclosure', 'Toggle enclosure cover', 'Enclosure CAD'])
     assert.equal(await button(name).count(), 0, 'Dedicated enclosure editing actions are absent.');
@@ -1836,7 +3713,7 @@ try {
   await page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   );
-  assert.equal(await meshCount(), visibleMeshes, 'Hidden Model defers CAD mesh rebuilds.');
+  assert.equal(await meshCount(), visibleMeshes, 'Hidden Assembly defers CAD mesh rebuilds.');
   assert.equal(requests, frozenRequests, 'Hidden CAD updates start no library requests.');
   await page.evaluate(() => window.cad.setActive(true));
   await page.waitForFunction((id) => {
@@ -1878,7 +3755,7 @@ try {
     return found;
   }, first.id);
   const fitLabels = ['Show CAD solids', 'Show components'];
-  await selectModelVisualizationTab(page, 'Display');
+  await selectModelVisualizationTab(page, 'Objects');
   const displayBeforeFit = await Promise.all(
     fitLabels.map((name) => page.getByRole('checkbox', { name, exact: true }).isChecked()),
   );
@@ -1904,7 +3781,7 @@ try {
     };
   };
   const setFitDisplay = async (name, visible) => {
-    await selectModelVisualizationTab(page, 'Display');
+    await selectModelVisualizationTab(page, 'Objects');
     await page.getByRole('checkbox', { name, exact: true }).setChecked(visible);
     await page.keyboard.press('Escape');
   };
@@ -1947,7 +3824,7 @@ try {
   );
   assert.equal((await state()).undoDepth, beforeFitFixture.undoDepth);
   assert.equal((await state()).pcb, beforeFitFixture.pcb);
-  await selectModelVisualizationTab(page, 'Display');
+  await selectModelVisualizationTab(page, 'Objects');
   for (const [index, name] of fitLabels.entries())
     await page.getByRole('checkbox', { name, exact: true }).setChecked(displayBeforeFit[index]);
   await page.keyboard.press('Escape');
@@ -2000,24 +3877,6 @@ try {
       zoom: window.camera.zoom,
       orthographic: window.camera.isOrthographicCamera === true,
     }));
-  const settleSketchCamera = () =>
-    page.evaluate(async () => {
-      let previous = '',
-        stable = 0;
-      for (let frame = 0; frame < 180 && stable < 3; frame++) {
-        await new Promise(requestAnimationFrame);
-        const current = [
-          ...window.camera.position.toArray(),
-          ...window.camera.quaternion.toArray(),
-          ...window.modelOrbit.target.toArray(),
-          window.camera.zoom,
-        ]
-          .map((value) => value.toFixed(7))
-          .join(':');
-        stable = current === previous ? stable + 1 : 0;
-        previous = current;
-      }
-    });
   const assertSketchCameraRestored = async (expected, message) => {
     await page.waitForFunction((expected) => {
       const camera = window.camera;
@@ -2156,16 +4015,14 @@ try {
     name: 'Sketch plane settings',
     exact: true,
   });
+  const commands = page.getByRole('group', { name: 'Sketch commands' });
   const sketchPanel = page.getByRole('complementary', { name: 'Sketch settings', exact: true });
   const profilePanel = page.getByRole('complementary', { name: 'Sketch profile', exact: true });
   const extrude = page.getByRole('complementary', { name: 'Extrude settings', exact: true });
   const chooseSketchPlane = async (plane) => {
-    const selector = planePanel.getByRole('combobox', { name: 'Sketch plane', exact: true });
-    await selector.press('ArrowDown');
-    await selector.press('Home');
-    for (let index = 0; index < ['XY', 'XZ', 'YZ'].indexOf(plane); index++)
-      await selector.press('ArrowDown');
-    await selector.press('Enter');
+    const selector = button(plane + ' plane');
+    await selector.click();
+    assert.equal(await selector.getAttribute('aria-pressed'), 'true');
   };
   await waitSketchGrid(false);
   for (const [plane, axis, offset, normal] of [
@@ -2176,6 +4033,7 @@ try {
     const beforePlaneCamera = await sketchCameraState();
     await button('Create sketch').click();
     await planePanel.waitFor();
+    assert.equal(await planePanel.getByRole('button', { name: 'Collapse tool settings' }).count(), 0);
     await waitSketchPhase('plane');
     await waitSketchGrid(false);
     await chooseSketchPlane(plane);
@@ -2285,21 +4143,32 @@ try {
       [axis === 'y' ? -offset : offset],
       `${plane} grid lines lie on the chosen absolute workplane offset.`,
     );
-    for (const name of ['Draw rectangle', 'Draw circle', 'Draw polyline', 'Finish sketch'])
-      assert.equal(await drawingTools.getByRole('button', { name, exact: true }).count(), 1);
+    for (const name of ['Draw rectangle', 'Draw circle', 'Draw polyline'])
+      assert.equal(await commands.getByRole('button', { name, exact: true }).count(), 1);
+    assert.equal(await conversionTools.count(), 0);
     assert.equal(
-      await conversionTools
-        .getByRole('button', { name: 'Extrude sketch', exact: true })
-        .isDisabled(),
-      true,
+      await page
+        .locator('.pcb-object-stage')
+        .getByRole('complementary', { name: 'Sketch settings', exact: true })
+        .count(),
+      1,
     );
     assert.equal(
-      await toolbar.getByRole('button', { name: 'Place box', exact: true }).count(),
-      0,
-      'The drawing phase exposes sketch tools instead of solid creation tools.',
+      await sidebar.getByRole('group', { name: 'Visualization', exact: true }).count(),
+      1,
+    );
+    assert.equal(await sidebar.getByRole('group', { name: 'Selection', exact: true }).count(), 1);
+    assert.equal(
+      await commands.getByRole('button', { name: 'Measure sketch', exact: true }).count(),
+      1,
+    );
+    assert.equal(
+      await toolbar.getByRole('button', { name: 'Place box', exact: true }).isDisabled(),
+      true,
+      'The original toolbar stays visible with conflicting commands disabled.',
     );
     assert.equal(await button('Finish sketch').isDisabled(), true);
-    await sketchPanel.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await button('Exit sketch').click();
     await sketchPanel.waitFor({ state: 'hidden' });
     await waitSketchGrid(false);
     await assertSketchCameraRestored(
@@ -2350,7 +4219,7 @@ try {
     const point = new window.THREE.Vector3(origin.x, -origin.y, origin.z).project(window.camera);
     return Math.abs(point.x) < 1e-5 && Math.abs(point.y) < 1e-5 && point.z > -1 && point.z < 1;
   });
-  await sketchPanel.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await button('Exit sketch').click();
   await assertSketchCameraRestored(
     beforeRemoteCamera,
     'Cancelling a distant sketch restores the camera',
@@ -2358,6 +4227,10 @@ try {
   assert.deepEqual(await state(), beforeSketch);
 
   const sketchPlaneOffset = sketchInputOnly ? 0 : 4.5;
+  if (sketchInputOnly) {
+    await selectModelView(page, 'Top view');
+    await settleSketchCamera();
+  }
   const beforeSketchCamera = await sketchCameraState();
   await button('Create sketch').click();
   const sketchOffsetInput = planePanel.getByLabel('Sketch plane offset (mm)', { exact: true });
@@ -2377,7 +4250,7 @@ try {
   assert.equal(
     await canvas.locator('canvas').count(),
     1,
-    'Sketching uses the existing PCB WebGL canvas.',
+    'Sketching uses the existing PCB Assembly canvas.',
   );
   assert.equal(await button('Finish sketch').isDisabled(), true);
   await page.evaluate(
@@ -2396,12 +4269,45 @@ try {
     true,
     'Sketch drawing targets the same PCB rendering surface.',
   );
+  if (sketchInputOnly) {
+    await button('Draw polyline').click();
+    const opacity = page.getByRole('slider', { name: 'Sketch reference opacity' });
+    const overlay = page.getByRole('group', { name: 'Sketch dimensions and references' });
+    const live = overlay.locator('[data-sketch-segment="live"]');
+    await opacity.fill('10');
+    await page.mouse.click(startSketch.x, startSketch.y);
+    await page.mouse.move(endSketch.x, endSketch.y, { steps: 4 });
+    await live.waitFor();
+    const line = await live.boundingBox();
+    assert.ok(
+      Math.abs(line.width - (endSketch.x - startSketch.x)) < 3 &&
+        Math.abs(line.height - (endSketch.y - startSketch.y)) < 3,
+      'The first segment follows the drawing cursor at low reference opacity',
+    );
+    await preview.screenshot({ path: 'test-results/model-sketch-light-reference.png' });
+    await page.mouse.click(endSketch.x, startSketch.y);
+    await page.mouse.click(endSketch.x, endSketch.y);
+    await page.keyboard.down('Alt');
+    await page.mouse.move(startSketch.x + 6, startSketch.y);
+    assert.equal(await overlay.getByText('Close profile').count(), 0);
+    await page.keyboard.up('Alt');
+    await page.mouse.move(startSketch.x + 5, startSketch.y);
+    await overlay.getByText('Close profile', { exact: true }).waitFor();
+    await page.mouse.click(startSketch.x + 5, startSketch.y);
+    await page.waitForFunction(() => window.modelCadGui.sketch.closed);
+    assert.equal(await live.count(), 0);
+    assert.equal(await page.evaluate(() => window.modelCadGui.sketch.points.length), 3);
+    assert.equal(await button('Finish sketch').isEnabled(), true);
+    await button('Clear sketch').click();
+    await opacity.fill('52');
+    assert.deepEqual(await state(), beforeSketch);
+  }
   for (const shape of ['rectangle', 'circle']) {
     await button(shape === 'rectangle' ? 'Draw rectangle' : 'Draw circle').click();
     await button('Clear sketch').click();
     await page.mouse.click(startSketch.x, startSketch.y);
     assert.equal(
-      await sketchPanel.getByRole('alert').count(),
+      await preview.getByRole('alert').count(),
       0,
       `${shape}: the first point is an incomplete gesture, not an invalid solid.`,
     );
@@ -2409,7 +4315,7 @@ try {
     const anchor = await page.evaluate(() => window.modelCadGui.sketch.points[0]);
     if (shape === 'rectangle') {
       await page.mouse.move(endSketch.x, startSketch.y);
-      assert.equal(await sketchPanel.getByRole('alert').count(), 0);
+      assert.equal(await preview.getByRole('alert').count(), 0);
       assert.equal(await button('Finish sketch').isDisabled(), true);
     }
     await page.mouse.move(endSketch.x, endSketch.y, { steps: 4 });
@@ -2425,8 +4331,47 @@ try {
     await page.mouse.click(endSketch.x, endSketch.y);
     assert.equal(await page.evaluate(() => window.modelCadGui.sketch.closed), true);
     assert.equal(await button('Finish sketch').isEnabled(), true);
-    assert.equal(await sketchPanel.getByRole('alert').count(), 0);
+    assert.equal(await preview.getByRole('alert').count(), 0);
     assert.deepEqual(await state(), beforeSketch, 'Click drawing never commits a partial solid.');
+    const section = () => page.evaluate(() => window.modelCadGui.sketch.contours);
+    const closedSection = await section();
+    assert.equal(closedSection.length, 1);
+    await canvas.press('Control+z');
+    assert.deepEqual(await section(), []);
+    await button('Redo sketch edit').click();
+    assert.deepEqual(await section(), closedSection);
+    await button('Clear sketch').click();
+    await canvas.press('Control+z');
+    assert.deepEqual(await section(), closedSection);
+    await canvas.press('Control+Shift+z');
+    assert.deepEqual(await section(), []);
+    await button('Undo sketch edit').click();
+    assert.deepEqual(await section(), closedSection);
+    await canvas.press('Control+y');
+    assert.deepEqual(await section(), []);
+    await page.mouse.click(startSketch.x, startSketch.y);
+    await page.mouse.click(endSketch.x, endSketch.y);
+    assert.deepEqual(await section(), closedSection);
+    await button('Clear sketch').click();
+    assert.equal(await button('Redo sketch edit').isDisabled(), true);
+    await canvas.dispatchEvent('keydown', {
+      key: 'z',
+      ctrlKey: true,
+      isComposing: true,
+      keyCode: 229,
+    });
+    assert.deepEqual(await section(), []);
+    await canvas.press('Control+z');
+    assert.deepEqual(await section(), closedSection, 'Undo Clear restores a just-closed stroke.');
+    await canvas.press('Control+z');
+    assert.deepEqual(await section(), []);
+    await canvas.press('Control+Shift+z');
+    assert.deepEqual(await section(), closedSection);
+    await button('Measure sketch').click();
+    await canvas.press('Control+z');
+    assert.deepEqual(await section(), closedSection);
+    await button('Done measuring').click();
+    assert.deepEqual(await state(), beforeSketch, 'Sketch history is local to the active draft.');
     await button('Clear sketch').click();
     await page.mouse.click(startSketch.x, startSketch.y);
     await canvas.dispatchEvent('keydown', { key: 'Escape', keyCode: 229, isComposing: true });
@@ -2521,27 +4466,30 @@ try {
   assert.deepEqual(await physicalSceneIdentity(), beforeGridScene);
   await setSketchGrid(true);
   assert.equal(requests, beforeGridRequests, 'Sketch grid changes never reload model resources.');
-  const sketchGridTheme = await page.evaluate(() =>
-    document.documentElement.getAttribute('data-theme'),
-  );
-  try {
-    for (const theme of ['light', 'dark']) {
-      await page.evaluate(
-        (theme) => document.documentElement.setAttribute('data-theme', theme),
-        theme,
-      );
-      await page.waitForFunction(
-        (theme) => document.querySelector('.pcb-model-preview').dataset.modelTheme === theme,
-        theme,
-      );
-      await preview.screenshot({ path: `test-results/model-sketch-grid-${theme}.png` });
+  async function captureSketchThemes(stage) {
+    const savedTheme = await page.evaluate(() =>
+      document.documentElement.getAttribute('data-theme'),
+    );
+    try {
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate(
+          (theme) => document.documentElement.setAttribute('data-theme', theme),
+          theme,
+        );
+        await page.waitForFunction(
+          (theme) => document.querySelector('.pcb-model-preview').dataset.modelTheme === theme,
+          theme,
+        );
+        await preview.screenshot({ path: `test-results/model-sketch-${stage}-${theme}.png` });
+      }
+    } finally {
+      await page.evaluate((theme) => {
+        if (theme === null) document.documentElement.removeAttribute('data-theme');
+        else document.documentElement.setAttribute('data-theme', theme);
+      }, savedTheme);
     }
-  } finally {
-    await page.evaluate((theme) => {
-      if (theme === null) document.documentElement.removeAttribute('data-theme');
-      else document.documentElement.setAttribute('data-theme', theme);
-    }, sketchGridTheme);
   }
+  await captureSketchThemes('grid');
   assert.equal(
     await sketchPanel.getByRole('button', { name: 'Change plane', exact: true }).count(),
     0,
@@ -2552,6 +4500,10 @@ try {
   await waitSketchPhase('profile');
   await waitSketchGrid(false);
   await profilePanel.waitFor();
+  assert.equal(await page.getByRole('region', { name: 'Sketch tools' }).count(), 0);
+  assert.equal(await page.getByRole('region', { name: 'Feature settings' }).count(), 1);
+  assert.equal(await sidebar.getByRole('group', { name: 'Visualization', exact: true }).count(), 1);
+  assert.equal(await toolbar.getAttribute('data-sketch-tools'), null);
   await assertSketchCameraRestored(
     beforeSketchCamera,
     'Finish sketch returns to the previous 3D camera',
@@ -2570,16 +4522,15 @@ try {
     0,
   );
   assert.equal(
-    await conversionTools.getByRole('button', { name: 'Extrude sketch', exact: true }).isEnabled(),
+    await profilePanel.getByRole('button', { name: 'Extrude sketch', exact: true }).isEnabled(),
     true,
   );
   await preview.screenshot({ path: 'test-results/model-sketch-flow-profile.png' });
   if (sketchPlaneOnly) {
-    await conversionTools
-      .getByRole('button', { name: 'Extrude sketch', exact: true })
-      .press('Enter');
+    await profilePanel.getByRole('button', { name: 'Extrude sketch', exact: true }).press('Enter');
     await waitSketchPhase('extrude');
-    assert.equal(await button('Extrude sketch').getAttribute('aria-pressed'), 'true');
+    assert.equal(await button('Extrude sketch').count(), 0);
+    assert.equal(await button('Edit sketch').isEnabled(), true);
     await extrude.getByRole('button', { name: 'Cancel', exact: true }).click();
     await waitSketchPhase('profile');
     await profilePanel.getByRole('button', { name: 'Discard sketch', exact: true }).click();
@@ -2591,39 +4542,45 @@ try {
     if (colorOnly) {
       await clickSolid(first.id, { x: 5, y: 0, z: null });
       await inspector.waitFor();
+      await solidSection('Appearance');
       const beforeColor = await state();
       const target = (await solids()).find((body) => body.id === first.id);
-      const picker = inspector.getByLabel('Solid color', { exact: true });
-      const resetColor = inspector.getByRole('button', { name: 'Use material color', exact: true });
+      const picker = inspector.getByRole('textbox', { name: 'Solid HEX color', exact: true });
+      const trigger = inspector.getByRole('button', { name: 'Solid color', exact: true });
+      const palette = page.getByRole('dialog', { name: 'Solid color', exact: true });
+      const resetColor = palette.getByRole('button', { name: 'Use material color', exact: true });
       const defaultColor = `#${modelCadColor(target).toString(16).padStart(6, '0')}`;
       assert.equal(await picker.inputValue(), defaultColor);
+      await trigger.click();
       assert.equal(await resetColor.isDisabled(), true);
-      await picker.fill('#e06445');
-      await page.waitForFunction(() => {
-        let colored = false;
-        window.scene.traverseVisible((node) => {
-          if (
-            node.isMesh &&
-            node.userData.modelCadPreview &&
-            node.material.color.getHexString() === 'e06445'
-          )
-            colored = true;
-        });
-        return colored;
-      });
-      assert.deepEqual(await state(), beforeColor, 'Color preview creates no native edit.');
-      await picker.dispatchEvent('compositionstart');
-      await resetColor.press('Enter');
-      assert.equal(await picker.inputValue(), '#e06445', 'IME cannot reset the color draft.');
-      await picker.dispatchEvent('compositionend');
-      await rightToggle.click();
-      await rightToggle.click();
-      assert.equal(await picker.inputValue(), '#e06445', 'Color drafts survive hidden Properties.');
-      await inspector.getByRole('button', { name: 'Apply', exact: true }).click();
+      const hue = palette.getByRole('slider', { name: 'Hue' });
+      await hue.press('ArrowRight');
+      await hue.press('ArrowRight');
+      assert.deepEqual(await state(), beforeColor, 'Continuous palette adjustments stay local.');
+      await palette.getByRole('option', { name: 'Orange' }).click();
       await page.waitForFunction(
         (id) =>
-          window.cad.state().modelCad.objects.find((body) => body.id === id)?.color === '#e06445',
+          window.cad.state().modelCad.objects.find((body) => body.id === id)?.color === '#ed822f',
         first.id,
+      );
+      assert.equal((await state()).undoDepth, beforeColor.undoDepth + 1);
+      await trigger.click();
+      await trigger.dispatchEvent('compositionstart');
+      await resetColor.press('Enter');
+      assert.equal(await picker.inputValue(), '#ed822f', 'IME cannot reset the color draft.');
+      await trigger.dispatchEvent('compositionend');
+      await resetColor.press('Escape');
+      await picker.fill('#bad');
+      await picker.press('Enter');
+      assert.equal(await deleteSolid.isDisabled(), true);
+      await picker.press('Escape');
+      assert.equal(await picker.inputValue(), '#ed822f');
+      await rightToggle.click();
+      await rightToggle.click();
+      assert.equal(
+        await picker.inputValue(),
+        '#ed822f',
+        'Accepted color survives hidden Properties.',
       );
       assert.equal((await state()).undoDepth, beforeColor.undoDepth + 1);
       assert.equal((await state()).pcb, beforeColor.pcb);
@@ -2654,18 +4611,14 @@ try {
       await button('Redo').click();
       await page.waitForFunction(
         (id) =>
-          window.cad.state().modelCad.objects.find((body) => body.id === id)?.color === '#e06445',
+          window.cad.state().modelCad.objects.find((body) => body.id === id)?.color === '#ed822f',
         first.id,
       );
       await clickSolid(first.id, { x: 5, y: 0, z: null });
+      await solidSection('Appearance');
+      await trigger.click();
       await resetColor.click();
       assert.equal(await picker.inputValue(), defaultColor);
-      assert.equal(
-        (await solids()).find((body) => body.id === first.id).color,
-        '#e06445',
-        'Reset remains a draft until Apply.',
-      );
-      await inspector.getByRole('button', { name: 'Apply', exact: true }).click();
       await page.waitForFunction(
         (id) =>
           window.cad.state().modelCad.objects.find((body) => body.id === id)?.color === undefined,
@@ -2676,10 +4629,38 @@ try {
         beforeColor.source,
         'Reset restores the original native design.',
       );
+      await solidSection('General');
+      const link = inspector.getByRole('combobox', { name: 'Linked footprint', exact: true });
+      for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+        await link.dispatchEvent('keydown', { key: 'Enter', ...flags });
+        assert.equal(await link.getAttribute('aria-expanded'), 'false');
+      }
+      const chooseLink = async (option) => {
+        await link.click();
+        await page.getByRole('option', { name: option }).click();
+      };
+      const waitModels = (count) =>
+        page.waitForFunction((n) => {
+          const host = document.querySelector('.pcb-model-canvas');
+          return host?.dataset.modelImport === 'ready' && Number(host.dataset.modelInstances) === n;
+        }, count);
+      const unlinked = await state();
+      await chooseLink(/^J1/);
+      await waitModels(0);
+      assert.equal(
+        (await solids()).find((body) => body.id === first.id).footprintId,
+        project.pcb.footprints[0].id,
+      );
+      assert.equal((await state()).pcb, unlinked.pcb);
+      assert.equal((await state()).undoDepth, unlinked.undoDepth + 1);
+      await chooseLink(/^None$/);
+      await waitModels(1);
+      assert.equal((await state()).source, unlinked.source);
       console.log(
-        'PASS: editable per-solid color, live preview, retained drafts/IME guards, Apply/undo/redo, material-color reset and unchanged PCB (isolated browser).',
+        'PASS: editable per-solid color, live preview, retained drafts/IME guards, inline commits/undo/redo, material-color reset and unchanged PCB (isolated browser).',
       );
     }
+    await checkViewport();
     assert.deepEqual(errors, []);
     console.log(
       'PASS: grouped 3D primitives/2D drawing/conversion/modifications, conversion availability and keyboard activation, live workplanes, distant-plane alignment/clipping, draft/IME guards, grid isolation and retained camera/native state (isolated browser).',
@@ -2707,14 +4688,82 @@ try {
   await waitSketchPhase('extrude');
   await waitSketchGrid(false);
   await extrude.waitFor();
+  const depthArrow = page.getByRole('slider', { name: 'Extrusion depth', exact: true });
+  if (sketchInputOnly) {
+    const field = extrude.getByLabel('Extrusion distance (mm)', { exact: true });
+    const depth = async () => Number(await field.inputValue());
+    await settleSketchCamera();
+    assert.equal(await depthArrow.count(), 0, 'An end-on view has no misleading drag direction.');
+    await button('Isometric preview').click();
+    await depthArrow.waitFor({ timeout: 5000 });
+    const isoCamera = await sketchCameraState();
+    await button('Fit extrusion').click();
+    await settleSketchCamera();
+    const focused = await sketchCameraState();
+    assert.ok(focused.zoom > isoCamera.zoom, 'Fit the small draft independently of the board.');
+    await canvas.press('Space');
+    await assertSketchCameraRestored(focused, 'Space uses the same feature framing as Fit');
+    const delta = focused.position.map((x, i) => Math.abs(x - focused.target[i]));
+    assert.ok(Math.max(...delta) - Math.min(...delta) < 1e-5);
+    const initialDepth = await depth();
+    for (const composition of [{ isComposing: true }, { keyCode: 229 }])
+      await depthArrow.dispatchEvent('keydown', { key: 'ArrowUp', ...composition });
+    assert.equal(await depth(), initialDepth);
+    await depthArrow.press('Alt+ArrowUp');
+    assert.equal(await depth(), initialDepth + 0.1);
+    await depthArrow.press('Alt+ArrowDown');
+    assert.equal(await depth(), initialDepth);
+    const beforeDrag = await cameraState();
+    for (const cancel of [true, false]) {
+      const { x, y, dx, dy } = await depthArrow.evaluate((node) => {
+        const { left, top, width, height } = node.getBoundingClientRect();
+        const { a, b } = new DOMMatrix(getComputedStyle(node).transform);
+        return { x: left + width / 2, y: top + height / 2, dx: 21 * a, dy: 21 * b };
+      });
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y + dy, { steps: 4 });
+      const dragged = await depth();
+      assert.ok(dragged > initialDepth && Number.isInteger(dragged * 2));
+      assert.ok(await button('Create solid').isDisabled());
+      assert.equal(await previewMeshCount(), 0);
+      if (cancel) await page.keyboard.press('Escape');
+      await page.mouse.up();
+      assert.equal(await depth(), cancel ? initialDepth : dragged);
+      assert.deepEqual(await cameraState(), beforeDrag);
+      assert.deepEqual(await state(), beforeSketch);
+      if (!cancel) {
+        await depthArrow.press('Control+z');
+        assert.equal(await depth(), initialDepth);
+        await depthArrow.press('Control+Shift+z');
+        assert.equal(await depth(), dragged);
+        const direction = extrude.getByRole('combobox', { name: 'Extrusion direction' });
+        await direction.click();
+        await page.getByRole('option', { name: 'Negative', exact: true }).click();
+        await page.waitForFunction(() => window.modelCadGui.sketch?.extrusion?.factor === -1);
+        await button('Undo extrusion edit').click();
+        await page.waitForFunction(() => window.modelCadGui.sketch?.extrusion?.factor === 1);
+        assert.equal(await depth(), dragged);
+        await field.focus();
+        await field.fill('1');
+        await field.fill('11');
+        await button('Undo extrusion edit').click();
+        assert.equal(await depth(), dragged);
+        assert.deepEqual(await state(), beforeSketch);
+      }
+    }
+  }
   await extrude.getByLabel('Extrusion distance (mm)', { exact: true }).fill('-');
+  await depthArrow.waitFor({ state: 'hidden' });
+  assert.equal(await button('Fit extrusion').count(), 0);
   assert.equal(
-    await extrude.getByRole('button', { name: 'Apply', exact: true }).isDisabled(),
+    await extrude.getByRole('button', { name: 'Create solid', exact: true }).isDisabled(),
     true,
   );
   const beforeEditSketchCamera = await sketchCameraState();
-  await extrude.getByRole('button', { name: 'Edit sketch', exact: true }).click();
+  await button('Edit sketch').click();
   await waitSketchPhase('sketch');
+  assert.equal(await button('Select sketch contour').getAttribute('aria-pressed'), 'true');
   assert.equal(
     await button('Finish sketch').isEnabled(),
     true,
@@ -2748,7 +4797,7 @@ try {
   });
   assert.equal(await previewMeshCount(), 0);
   assert.deepEqual(await state(), beforeSketch, 'Extrusion cancellation creates no design edit.');
-  await profilePanel.getByRole('button', { name: 'Edit sketch', exact: true }).click();
+  await button('Edit sketch').click();
   await waitSketchPhase('sketch');
   assert.deepEqual(await contourGeometry(), finishedContour);
   await button('Finish sketch').click();
@@ -2756,8 +4805,13 @@ try {
   await button('Extrude sketch').click();
   await waitSketchPhase('extrude');
   await extrude.getByLabel('Extrusion distance (mm)', { exact: true }).fill('6');
+  await page.waitForFunction(() => window.modelCadGui.sketch?.extrusion?.depth === 6);
+  const guideGeometry = await contourGeometry();
+  assert.ok(guideGeometry[0].length > finishedContour[0].length);
   const extrusionCamera = await sketchCameraState();
-  await canvas.hover();
+  // The fitted extrusion's depth handle can occupy the center of the canvas.
+  const view = await canvas.boundingBox();
+  await canvas.hover({ position: { x: view.width * 0.75, y: view.height * 0.6 } });
   await page.mouse.wheel(0, 120);
   await page.waitForFunction(
     (previous) =>
@@ -2770,8 +4824,8 @@ try {
   await settleSketchCamera();
   assert.deepEqual(
     await contourGeometry(),
-    finishedContour,
-    '3D extrusion navigation does not edit the contour.',
+    guideGeometry,
+    '3D extrusion navigation preserves both end sections.',
   );
   for (const composition of [{ isComposing: true }, { keyCode: 229 }])
     await extrude
@@ -2786,7 +4840,8 @@ try {
     return ready;
   });
   await preview.screenshot({ path: 'test-results/model-sketch-flow-extrude.png' });
-  await extrude.getByRole('button', { name: 'Apply', exact: true }).click();
+  if (sketchInputOnly) await captureSketchThemes('depth');
+  await extrude.getByRole('button', { name: 'Create solid', exact: true }).click();
   await waitObjects(beforeSketchCount + 1);
   const extrusion = (await solids()).find((body) => body.kind === 'extrusion');
   assert.deepEqual(extrusion.profile, { kind: 'rectangle' });
@@ -2805,16 +4860,17 @@ try {
       'Undo restores exact native files.',
     );
     assert.equal((await state()).pcb, beforeSketch.pcb);
+    await checkViewport();
     assert.deepEqual(errors, []);
     console.log(
-      'PASS: zero-offset rectangle/circle click and drag drawing, live anchors, incomplete profiles, Escape/IME guards, extrusion Apply and exact native undo (isolated browser).',
+      'PASS: click and drag sketching, live anchors, incomplete profiles, constrained depth drags, Escape/IME guards, extrusion Apply and exact native undo (isolated browser).',
     );
     throw sketchPlaneComplete;
   }
   await inspector.waitFor();
   await selectModelView(page, 'Top view');
   const beforeTopologyFilters = await state();
-  const topologyNames = ['Solids', 'Faces', 'Edges', 'Lines'];
+  const topologyNames = ['Solids', 'Faces', 'Edges'];
   await openDisplayDrawer(page, 'Selection');
   const topologyFilters = page.getByRole('group', { name: 'Selection', exact: true });
   assert.deepEqual(
@@ -2838,40 +4894,18 @@ try {
         .getByRole('checkbox', { name: 'All items', exact: true })
         .evaluate((input) => input.indeterminate),
       true,
-      'The master checkbox is mixed across the four topology categories.',
+      'The master checkbox is mixed across the three topology categories.',
     );
     await page.keyboard.press('Escape');
   };
-  await setModelSelectionCategories(page, ['Solids', 'Lines']);
-  await clickSolid(cylinder.id);
-  await inspector.waitFor();
-  for (const name of ['Fillet edges', 'Chamfer edges'])
-    assert.equal(
-      !(await modelToolAvailable(page, name)),
-      true,
-      'A whole cylinder has no eligible straight edge when only Lines are available.',
-    );
-  assert.deepEqual(
-    await state(),
-    beforeTopologyFilters,
-    'Inspecting a cylinder with circular rims excluded does not change native data or undo.',
-  );
+  assert.deepEqual(await state(), beforeTopologyFilters);
   for (const [name, kind, label, local] of [
     ['Faces', 'Face', 'Top face', { x: 0, y: 0, z: extrusion.size.z / 2 }],
     ['Solids', null, null, { x: 0, y: 0, z: extrusion.size.z / 2 }],
     ['Edges', 'Edge', 'Top edge 1', { x: 0, y: -extrusion.size.y / 2, z: extrusion.size.z / 2 }],
-    ['Lines', 'Line', 'Top edge 1', { x: 0, y: -extrusion.size.y / 2, z: extrusion.size.z / 2 }],
   ]) {
     await button('Interaction mode').click();
     await onlyTopology(name);
-    if (name === 'Lines') {
-      await clickSolid(cylinder.id, { x: cylinder.size.x / 2, y: 0, z: cylinder.size.z / 2 });
-      assert.equal(
-        await canvas.getAttribute('data-cad-selection-count'),
-        '0',
-        'Lines-only automatic picking ignores circular rims.',
-      );
-    }
     await clickSolid(extrusion.id, local);
     if (kind)
       await page
@@ -2926,12 +4960,13 @@ try {
   for (const [category, kind, label, local] of [
     ['Faces', 'Face', 'Top face', { x: 0, y: 0, z: extrusion.size.z / 2 }],
     ['Edges', 'Edge', 'Top edge 1', { x: 0, y: -extrusion.size.y / 2, z: extrusion.size.z / 2 }],
-    ['Lines', 'Line', 'Top edge 1', { x: 0, y: -extrusion.size.y / 2, z: extrusion.size.z / 2 }],
   ]) {
     await setModelSelectionCategories(page, [category]);
     await clickSolid(extrusion.id, local);
     const properties = page.getByRole('region', { name: `${kind} properties`, exact: true });
     await properties.getByText(label, { exact: true }).waitFor();
+    const entity = properties.getByRole('combobox', { name: kind, exact: true });
+    assert.equal(await entity.count(), 0, 'Picked geometry is displayed as a read-only value.');
     assert.equal(await inspector.isVisible(), false, `${kind} has its own Properties.`);
     for (const action of ['Move solid', 'Rotate solid 90°', 'Duplicate solid', 'Delete solid'])
       assert.equal(
@@ -2940,19 +4975,20 @@ try {
         `${kind} selection does not select its owning solid implicitly.`,
       );
     await setModelSelectionCategories(page, ['Solids', category]);
-    await chooseModelTool(page, 'Boolean solids');
+    await chooseSolidOperation(page, 'Union');
     const blockedBoolean = page.getByRole('complementary', {
       name: 'Boolean settings',
       exact: true,
     });
-    await blockedBoolean
-      .getByText(
-        'Solid Boolean operations require two solids. Faces, edges and lines are not solid operands.',
-        { exact: true },
-      )
+    await page
+      .locator('.pcb-object-stage .workbench-operation-notice')
+      .getByText('Choose two solids or use the selected geometry’s owners.', { exact: true })
       .waitFor();
+    assert.equal(await blockedBoolean.getByRole('alert').count(), 0);
     assert.equal(
-      await blockedBoolean.getByRole('button', { name: 'Apply', exact: true }).isDisabled(),
+      await blockedBoolean
+        .getByRole('button', { name: 'Combine solids', exact: true })
+        .isDisabled(),
       true,
     );
     assert.equal(
@@ -2979,7 +5015,9 @@ try {
         0,
       );
       assert.equal(
-        await blockedBoolean.getByRole('button', { name: 'Apply', exact: true }).isDisabled(),
+        await blockedBoolean
+          .getByRole('button', { name: 'Combine solids', exact: true })
+          .isDisabled(),
         true,
         'Explicitly using one face owner still requires a second solid.',
       );
@@ -2991,16 +5029,15 @@ try {
     );
     await blockedBoolean.getByRole('button', { name: 'Cancel', exact: true }).click();
   }
-  await setModelSelectionCategories(page, ['Lines']);
+  await setModelSelectionCategories(page, ['Edges']);
   await clickSolid(cylinder.id, { x: cylinder.size.x / 2, y: 0, z: cylinder.size.z / 2 });
-  assert.equal(
-    await canvas.getAttribute('data-cad-selection-count'),
-    '0',
-    'Line selection excludes a circular cylinder rim.',
-  );
+  await page
+    .getByRole('region', { name: 'Edge properties', exact: true })
+    .getByText('Radius', { exact: true })
+    .waitFor();
   await clickSolid(extrusion.id, { x: 0, y: -extrusion.size.y / 2, z: extrusion.size.z / 2 });
   await page
-    .getByRole('region', { name: 'Line properties', exact: true })
+    .getByRole('region', { name: 'Edge properties', exact: true })
     .getByText('Top edge 1', { exact: true })
     .waitFor();
   assert.deepEqual(await state(), beforeTypedSelection);
@@ -3068,19 +5105,28 @@ try {
   );
   await clickSolid(extrusion.id, { x: 0, y: -extrusion.size.y / 2, z: extrusion.size.z / 2 });
   await edgeProperties.getByText('Top edge 1', { exact: true }).waitFor();
-  await chooseModelTool(page, 'Fillet edges');
+  await edgesMenu.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+  assert.equal(await edgesMenu.getAttribute('aria-expanded'), 'false');
+  await edgesMenu.press('ArrowDown');
+  await edgesMenu.press('Escape');
+  assert.equal(await edgesMenu.getAttribute('aria-expanded'), 'false');
+  await edgesMenu.click();
+  const edgeOptions = page.getByRole('listbox', { name: 'Treat edges', exact: true });
+  assert.deepEqual(await edgeOptions.getByRole('option').allTextContents(), ['Fillet', 'Chamfer']);
+  await page.screenshot({ path: 'test-results/model-edge-menu.png', animations: 'disabled' });
+  await edgeOptions.getByRole('option', { name: 'Fillet' }).click();
   const preselectedFillet = page.getByRole('complementary', {
-    name: 'Fillet settings',
+    name: 'Edge treatment settings',
     exact: true,
   });
-  await preselectedFillet.getByRole('button', { name: 'Remove Top edge 1', exact: true }).waitFor();
+  assert.equal(await canvas.getAttribute('data-cad-selected-edges'), '1');
   assert.equal(
-    await preselectedFillet.getByRole('button', { name: 'Apply', exact: true }).isDisabled(),
+    await preselectedFillet.getByRole('button', { name: 'Apply fillet', exact: true }).isDisabled(),
     false,
     'Fillet carries the edge selected before starting the command.',
   );
   await preselectedFillet.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await inspector.waitFor();
+  await edgeProperties.waitFor();
   assert.deepEqual(
     await state(),
     beforeEdgeSelection,
@@ -3108,24 +5154,38 @@ try {
     'Enabled edges and solids remain selectable together after cancelling a treatment.',
   );
   const beforeChamfer = await state();
-  await chooseModelTool(page, 'Chamfer edges');
-  const chamfer = page.getByRole('complementary', { name: 'Chamfer settings', exact: true });
+  await edgesMenu.click();
+  await edgeOptions.getByRole('option', { name: 'Chamfer' }).click();
+  const chamfer = page.getByRole('complementary', { name: 'Edge treatment settings', exact: true });
+  const treatment = chamfer.getByRole('combobox', { name: 'Edge treatment', exact: true });
   assert.deepEqual(
     await chamfer
       .getByRole('combobox')
       .evaluateAll((controls) => controls.map((control) => control.getAttribute('aria-label'))),
-    ['Chamfer distance (mm) unit'],
-    'Only the quantity unit uses a menu; edges are picked on the solid.',
+    ['Edge treatment', 'Chamfer distance (mm) unit'],
+    'Only the tool and dimension are shown. Pick edges in the canvas.',
   );
   assert.equal(
-    await chamfer.getByRole('button', { name: 'Apply', exact: true }).isDisabled(),
+    await chamfer.getByRole('button', { name: 'Apply chamfer', exact: true }).isDisabled(),
     true,
   );
-  await chamfer.getByText('Select edges on the solid.', { exact: true }).waitFor();
+  assert.equal(await chamfer.getByRole('list').count(), 0);
   await chamfer.getByLabel('Chamfer distance (mm)', { exact: true }).fill('0.75');
   await clickSolid(extrusion.id, { x: 0, y: -extrusion.size.y / 2, z: extrusion.size.z / 2 });
-  await chamfer.getByRole('button', { name: 'Remove Top edge 1', exact: true }).waitFor();
-  await chamfer.getByRole('button', { name: 'Apply', exact: true }).click();
+  assert.equal(await canvas.getAttribute('data-cad-selected-edges'), '1');
+  await activate(false);
+  await activate(true);
+  assert.equal(await canvas.getAttribute('data-cad-selected-edges'), '1');
+  assert.equal(
+    await chamfer.getByLabel('Chamfer distance (mm)', { exact: true }).inputValue(),
+    '0.75',
+  );
+  assert.equal(await sidebar.locator('.model-tool-popup').count(), 0);
+  await inspector.waitFor();
+  await solidSection('Geometry');
+  await solidSection('General');
+  assert.deepEqual(await state(), beforeChamfer);
+  await chamfer.getByRole('button', { name: 'Apply chamfer', exact: true }).click();
   await page.waitForFunction(
     (id) =>
       window.cad.state().modelCad.objects.find((body) => body.id === id)?.edgeTreatment?.kind ===
@@ -3153,14 +5213,30 @@ try {
     afterChamfer,
     'Enabled edges and solids remain selectable together after applying a treatment.',
   );
-  await chooseModelTool(page, 'Fillet edges');
-  const fillet = page.getByRole('complementary', { name: 'Fillet settings', exact: true });
-  await fillet.getByRole('button', { name: 'Clear selection', exact: true }).click();
-  assert.equal(await fillet.getByRole('button', { name: 'Apply', exact: true }).isDisabled(), true);
+  await edgesMenu.click();
+  await edgeOptions.getByRole('option', { name: 'Chamfer', selected: true }).click();
+  const fillet = page.getByRole('complementary', { name: 'Edge treatment settings', exact: true });
+  assert.equal(
+    await fillet.getByLabel('Chamfer distance (mm)', { exact: true }).inputValue(),
+    '0.75',
+  );
+  await treatment.click();
+  await page.getByRole('option', { name: 'Fillet', exact: true }).click();
+  assert.equal(await fillet.getByLabel('Fillet radius (mm)', { exact: true }).inputValue(), '0.75');
+  assert.equal(await canvas.getAttribute('data-cad-selected-edges'), '1');
+  assert.equal(
+    await fillet.getByRole('button', { name: 'Clear selection', exact: true }).count(),
+    0,
+  );
   await clickSolid(extrusion.id, { x: 0, y: -extrusion.size.y / 2, z: extrusion.size.z / 2 });
-  await fillet.getByRole('button', { name: 'Remove Top edge 1', exact: true }).waitFor();
+  assert.equal(
+    await fillet.getByRole('button', { name: 'Apply fillet', exact: true }).isDisabled(),
+    true,
+  );
+  await clickSolid(extrusion.id, { x: 0, y: -extrusion.size.y / 2, z: extrusion.size.z / 2 });
+  assert.equal(await canvas.getAttribute('data-cad-selected-edges'), '1');
   await fillet.getByLabel('Fillet radius (mm)', { exact: true }).fill('0.5');
-  await fillet.getByRole('button', { name: 'Apply', exact: true }).click();
+  await fillet.getByRole('button', { name: 'Apply fillet', exact: true }).click();
   await page.waitForFunction(
     (id) =>
       window.cad.state().modelCad.objects.find((body) => body.id === id)?.edgeTreatment?.kind ===
@@ -3187,19 +5263,26 @@ try {
     false,
     'Two solids do not expose one-solid Properties.',
   );
-  await chooseModelTool(page, 'Boolean solids');
+  await chooseSolidOperation(page, 'Union');
   const boolean = page.getByRole('complementary', { name: 'Boolean settings', exact: true });
   assert.equal(
     await boolean.getByRole('combobox').count(),
-    1,
-    'Only the operation uses a menu; operands are selected on the canvas.',
+    3,
+    'Operation, Target and Tool selectors stay in the Boolean sheet.',
   );
   await boolean.getByRole('button', { name: 'Remove Boolean target', exact: true }).waitFor();
   await boolean.getByRole('button', { name: 'Remove Boolean tool', exact: true }).waitFor();
+  await activate(false);
+  await activate(true);
+  await boolean.getByRole('button', { name: 'Clear selection', exact: true }).waitFor();
   await boolean.getByRole('button', { name: 'Remove Boolean tool', exact: true }).click();
+  assert.equal(
+    await boolean.getByRole('button', { name: 'Clear selection', exact: true }).count(),
+    0,
+  );
   await boolean.getByRole('button', { name: 'Remove Boolean target', exact: true }).click();
   assert.equal(
-    await boolean.getByRole('button', { name: 'Apply', exact: true }).isDisabled(),
+    await boolean.getByRole('button', { name: 'Combine solids', exact: true }).isDisabled(),
     true,
   );
   await clickSolid(extrusion.id, { x: -6, y: -5, z: extrusion.size.z / 2 });
@@ -3209,7 +5292,7 @@ try {
     0,
   );
   assert.equal(
-    await boolean.getByRole('button', { name: 'Apply', exact: true }).isDisabled(),
+    await boolean.getByRole('button', { name: 'Combine solids', exact: true }).isDisabled(),
     true,
   );
   await clickSolid(tool.id, { x: 6, y: 5, z: tool.size.z / 2 });
@@ -3227,10 +5310,11 @@ try {
       return visible;
     }, id);
   await waitOperandGhost(tool.id);
+  await checkViewport();
   await clickSolid(tool.id, { x: 6, y: 5, z: tool.size.z / 2 });
   assert.equal(await canvas.getAttribute('data-cad-selection-count'), '1');
   assert.equal(
-    await boolean.getByRole('button', { name: 'Apply', exact: true }).isDisabled(),
+    await boolean.getByRole('button', { name: 'Combine solids', exact: true }).isDisabled(),
     true,
     'Clicking an operand ghost deselects its actual source solid.',
   );
@@ -3241,7 +5325,7 @@ try {
   assert.deepEqual(
     await boolean
       .getByRole('region', { name: 'Boolean operands', exact: true })
-      .locator('dd > span')
+      .locator('.select-value')
       .allTextContents(),
     [extrusion.name, cylinder.name],
     'A third canvas solid replaces Tool while retaining the first Target.',
@@ -3258,7 +5342,7 @@ try {
     beforeBoolean,
     'Canvas operand selection and swapping do not mutate the design.',
   );
-  await boolean.getByRole('button', { name: 'Apply', exact: true }).click();
+  await boolean.getByRole('button', { name: 'Combine solids', exact: true }).click();
   await waitObjects(beforeSketchCount + 1);
   const result = (await solids()).find((body) => body.kind === 'boolean');
   assert.equal(result.boolean.operation, 'union');
@@ -3269,6 +5353,7 @@ try {
     'Boolean replaces both operands in one undo edit.',
   );
   await inspector.waitFor();
+  await solidSection('Geometry');
   assert.equal(
     await inspector.getByLabel('Length (mm)', { exact: true }).count(),
     0,
@@ -3279,19 +5364,15 @@ try {
   await button('Redo').click();
   await waitObjects(beforeSketchCount + 1);
   assert.equal((await state()).pcb, initial.pcb);
-  assert.equal(
-    await page.evaluate(
-      () => document.querySelector('.pcb-model-canvas canvas') === window.originalCanvas,
-    ),
-    true,
-  );
   await preview.screenshot({ path: 'test-results/model-cad-shared-sketch-ui.png' });
+  await checkViewport();
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: shared PCB-canvas draw/extrude/chamfer/fillet/Boolean controls, one-edit Core/undo semantics, docked properties/drafts, primitive edits and sketch cutouts, Source/IME guards, visible-only Fit, STEP and retained WebGL/caches (geometry service mocked).',
+    `PASS: shared Assembly sketch, extrusion, fillet, chamfer, Boolean, primitive edits, undo, Source, IME, Fit, STEP and retained viewport (${cadKernel ? 'bundled CAD kernel' : 'mock geometry'}).`,
   );
 } catch (cause) {
   if (cause !== sketchPlaneComplete) throw cause;
 } finally {
+  cadKernel?.close();
   await browser.close();
 }

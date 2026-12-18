@@ -1,6 +1,6 @@
 'use client';
 
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   ChevronDown,
   CircuitBoard,
@@ -15,8 +15,9 @@ import {
 import Select from './Select';
 import Dialog from './Dialog';
 import WorkspaceLoading from './WorkspaceLoading';
-import { GitIcon, ModelIcon, SchematicIcon } from './EditorIcons';
+import { AssemblyIcon, GitIcon, SchematicIcon } from './EditorIcons';
 import ProjectFileComparison from './ProjectFileComparison';
+import { guardButtonActivation } from './button-activation';
 import {
   compareProjectFiles,
   sameHistoryFile,
@@ -33,7 +34,7 @@ const ModelComparison = lazy(() => import('./ModelComparison'));
 const previewModes = [
   { id: 'schematic', label: 'Schematic', icon: SchematicIcon },
   { id: 'layout', label: 'Layout', icon: CircuitBoard },
-  { id: 'model', label: 'Model', icon: ModelIcon },
+  { id: 'model', label: 'Assembly', icon: AssemblyIcon },
   { id: 'source', label: 'Source', icon: Code2 },
 ] as const;
 type Display = (typeof previewModes)[number]['id'];
@@ -119,6 +120,11 @@ export default function ProjectHistoryView({
   }, [entries]);
   const beforeLabel = base ? (labels.get(base.id) ?? base.id.slice(0, 8)) : 'Worktree';
   const afterLabel = selected ? (labels.get(selected.id) ?? selected.id.slice(0, 8)) : 'Worktree';
+  const restoreLabel = selected ? afterLabel : beforeLabel;
+
+  function guardAction(event: KeyboardEvent<HTMLElement>) {
+    if (event.target instanceof HTMLButtonElement) guardButtonActivation(event, composing.current);
+  }
 
   async function perform(action: () => Promise<void>) {
     if (pending.current) return;
@@ -136,7 +142,7 @@ export default function ProjectHistoryView({
     }
   }
   function createVersion() {
-    if (busy || sourcePending || !name.trim() || !historyAvailable) return;
+    if (composing.current || busy || sourcePending || !name.trim() || !historyAvailable) return;
     void perform(async () => {
       await capabilityHost.execute('versions.create', { message: name });
       if (!mounted.current) return;
@@ -146,7 +152,7 @@ export default function ProjectHistoryView({
     });
   }
   function restore(name?: string) {
-    if (busy || sourcePending || !restoreTarget) return;
+    if (composing.current || busy || sourcePending || !restoreTarget) return;
     if (name ? !restorable.has(name) : restoreTarget.source === source) return;
     void perform(async () => {
       await capabilityHost.execute(
@@ -246,7 +252,17 @@ export default function ProjectHistoryView({
         if (!composing.current) onClose();
       }}
     >
-      <section className="project-history-view" aria-label="Git" aria-busy={busy}>
+      <section
+        className="project-history-view"
+        aria-label="Git"
+        aria-busy={busy}
+        onKeyDownCapture={guardAction}
+        onKeyUpCapture={guardAction}
+        onPointerDownCapture={(event) => {
+          if (composing.current && (event.target as Element).closest('button'))
+            event.preventDefault();
+        }}
+      >
         {sourcePending && (
           <p className="history-notice">
             Apply or fix Source edits before creating or restoring a version.
@@ -258,12 +274,12 @@ export default function ProjectHistoryView({
           </p>
         )}
         {needsSave ? (
-          <div className="history-empty">
-            <span>Save to start version history.</span>
+          <div className="history-empty-state">
+            <GitIcon size={32} />
+            <strong>Save to start version history.</strong>
+            <p>Local versions are kept separately from your project files.</p>
             <button
-              className="tool-button"
-              aria-label="Save project"
-              title="Save project"
+              className="history-commit"
               disabled={busy}
               onClick={() =>
                 void perform(async () => {
@@ -273,7 +289,8 @@ export default function ProjectHistoryView({
                 })
               }
             >
-              <Save size={17} />
+              <Save size={17} aria-hidden="true" />
+              Save project
             </button>
           </div>
         ) : (
@@ -286,8 +303,8 @@ export default function ProjectHistoryView({
                 <div className="history-create">
                   <input
                     aria-label="Commit message"
-                    placeholder="Message"
-                    aria-description="Ctrl+Enter creates a local version."
+                    placeholder="Describe the changes"
+                    aria-keyshortcuts="Control+Enter Meta+Enter"
                     maxLength={240}
                     value={name}
                     disabled={busy}
@@ -315,14 +332,13 @@ export default function ProjectHistoryView({
                       }
                       if (isCommandModifier(event) && event.key === 'Enter') {
                         event.preventDefault();
-                        createVersion();
+                        if (!event.repeat) createVersion();
                       }
                     }}
                   />
                   <button
                     className="history-commit"
-                    aria-label="Commit"
-                    title="Create version"
+                    aria-description="Create a local version without updating the project files"
                     disabled={busy || sourcePending || !name.trim() || !historyAvailable}
                     onClick={createVersion}
                   >
@@ -333,7 +349,12 @@ export default function ProjectHistoryView({
                 <nav className="history-file-list" aria-label="Changed files">
                   <header>
                     <span>Changed files</span>
-                    <span className="history-count" aria-label={changes.length + ' changed files'}>
+                    <span
+                      className="history-count"
+                      aria-label={
+                        changes.length === 1 ? '1 changed file' : changes.length + ' changed files'
+                      }
+                    >
                       {changes.length}
                     </span>
                   </header>
@@ -368,7 +389,8 @@ export default function ProjectHistoryView({
                         <button
                           className="tool-button history-file-restore"
                           aria-label={`Restore ${change.name}`}
-                          title={`Restore ${change.name} from ${selected ? afterLabel : beforeLabel}`}
+                          aria-description={`Restore from ${restoreLabel}. Save to write the file to disk.`}
+                          title="Restore file"
                           disabled={busy || sourcePending}
                           onClick={() => restore(change.name)}
                         >
@@ -423,11 +445,11 @@ export default function ProjectHistoryView({
                   <button
                     className="tool-button history-older"
                     aria-label="Load older versions"
-                    title="Older versions"
                     disabled={busy}
                     onClick={() => void perform(() => load(true))}
                   >
-                    <ChevronDown size={17} />
+                    <ChevronDown size={16} aria-hidden="true" />
+                    Load older versions
                   </button>
                 )}
                 {!entries.length && !busy && !error && <p>No versions yet.</p>}
@@ -476,7 +498,8 @@ export default function ProjectHistoryView({
                   <button
                     className="tool-button"
                     aria-label="Restore version"
-                    title={`Restore version ${selected ? afterLabel : beforeLabel}`}
+                    aria-description={`Restore ${restoreLabel} in one undoable edit. Save to write the project to disk.`}
+                    title="Restore version"
                     disabled={busy || sourcePending || restoreTarget.source === source}
                     onClick={() => restore()}
                   >

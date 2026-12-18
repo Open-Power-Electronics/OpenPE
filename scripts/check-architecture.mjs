@@ -22,7 +22,6 @@ const areaOf = (file) => {
 };
 const scriptFile = /\.(?:[cm]?[jt]sx?)$/i;
 const declarationFile = /\.d\.[cm]?ts$/i;
-const nodeOnly = new Set(['lib/default-examples.ts']);
 // Generated declarations describe the bounded runtime facades; they execute no
 // domain source. Keep these forwards explicit instead of allowing all host types.
 const hostDeclarationSources = new Map([
@@ -237,7 +236,7 @@ export async function checkArchitecture(
         );
         continue;
       }
-      if (platform(specifier) && !hostAreas.has(area) && !nodeOnly.has(module.file))
+      if (platform(specifier) && !hostAreas.has(area))
         report(
           module,
           dependency,
@@ -323,18 +322,6 @@ export async function checkArchitecture(
           'layer',
           `${area} cannot depend on ${targetArea} source ("${specifier}").`,
         );
-      if (
-        !dependency.typeOnly &&
-        nodeOnly.has(dependency.target) &&
-        !nodeOnly.has(module.file) &&
-        !hostAreas.has(area)
-      )
-        report(
-          module,
-          dependency,
-          'node-only',
-          `${dependency.target} is Node-only and cannot enter browser/Core dependencies.`,
-        );
     }
   }
 
@@ -356,9 +343,8 @@ export async function checkArchitecture(
         const adapter = dependency.target && presentationAdapters.has(dependency.target);
         const forbidden =
           (targetArea && !permittedAreas[area].has(targetArea)) ||
-          nodeOnly.has(dependency.target) ||
           (['core', 'api'].includes(area) && adapter) ||
-          (module.file !== 'lib/default-examples.ts' && platform(dependency.specifier)) ||
+          platform(dependency.specifier) ||
           (['core', 'api'].includes(area) && framework(dependency.specifier));
         if (forbidden) {
           report(

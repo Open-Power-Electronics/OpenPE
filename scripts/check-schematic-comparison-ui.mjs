@@ -9,10 +9,12 @@ import { waitForAsync } from './async-browser-test-helpers.mjs';
 
 // Isolated renderer using actual native files; no Electron, Git, solvers or providers.
 const sources = [];
-for (const stem of ['lm5001-soic8-boost', 'tps61046-bga6-boost']) {
-  const native = await nativeProject.readNativeProject(
-    path.resolve('examples', stem, `${stem}.kicad_pro`),
-  );
+for (const file of [
+  'examples/lm5001-soic8-boost/lm5001-soic8-boost.kicad_pro',
+  'examples/tps61046-bga6-boost/tps61046-bga6-boost.kicad_pro',
+  'tests/fixtures/schematic-hierarchy/hierarchy.kicad_pro',
+]) {
+  const native = await nativeProject.readNativeProject(path.resolve(file));
   sources.push(serializeProject(projectFromNativeFiles(native)));
 }
 const bundle = await build({
@@ -126,9 +128,44 @@ try {
     await checkFitted();
     await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
   }
+  await page.evaluate((source) => window.renderComparison({ source, open: true }), sources[2]);
+  await checkFitted();
+  for (const drawing of await drawings.all()) {
+    const previews = drawing.locator('[data-schematic-sheet-preview]');
+    assert.equal(await previews.count(), 2, 'The root shows its two direct child thumbnails.');
+    const blocks = await drawing.locator('[data-schematic-sheet-block]').evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const frame = node.querySelector(':scope > .schematic-sheet-frame').getBoundingClientRect();
+        const id = node.dataset.schematicSheetBlock;
+        const title = node.ownerSVGElement
+          .querySelector(`[data-schematic-sheet-caption-owner="${id}"] > .schematic-sheet-heading`)
+          .getBoundingClientRect();
+        return title.height > 0 && title.bottom < frame.top;
+      }),
+    );
+    assert.deepEqual(blocks, [true, true, true], 'Wide, compact and nested sheet titles sit above their frames.');
+    assert.equal(
+      await previews.locator('.schematic-sheet-heading').getByText('Sense Divider', { exact: true }).count(),
+      1,
+    );
+    assert.equal(await previews.locator('[data-schematic-sheet-preview]').count(), 0);
+    assert.ok(await previews.locator('use').count() > 0, 'The thumbnails show child symbols.');
+  }
+  await page.screenshot({ path: 'test-results/schematic-comparison-sheet-thumbnails.png' });
+  const previews = comparison.locator('[data-schematic-sheet-preview]');
+  const frames = comparison.locator('.schematic-sheet-frame');
+  const zoomOut = comparison.getByRole('button', { name: 'Zoom out comparison', exact: true });
+  for (let step = 0; step < 12 && (await previews.count()); step++) await zoomOut.click();
+  assert.equal(await previews.count(), 0, 'Zooming out hides both panes’ child thumbnails.');
+  assert.equal(await frames.count(), 4, 'Both panes retain the root sheet frames.');
+  await comparison.getByRole('button', { name: 'Fit comparison', exact: true }).click();
+  await checkFitted();
+  await waitForAsync(page, () => document.querySelectorAll(
+    '.schematic-compare-pane [data-schematic-sheet-preview]',
+  ).length === 4);
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: native LM5001/TPS61046 unchanged comparisons fit after dialog reveal, remain visible in both themes, preserve cameras on reopen and fit hidden project changes.',
+    'PASS: native comparisons fit after dialog reveal, preserve cameras on reopen, and hide and restore child thumbnails with zoom.',
   );
 } catch (error) {
   if (page) {

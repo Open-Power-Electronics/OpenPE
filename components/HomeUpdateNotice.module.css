@@ -1,0 +1,102 @@
+.notice {
+  position: absolute;
+  z-index: 1;
+  inset-inline-end: var(--space-4);
+  inset-block-end: var(--space-4);
+  width: min(358px, calc(100% - 2 * var(--space-4)));
+  max-height: calc(100% - 2 * var(--space-4));
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text-strong);
+  box-shadow: var(--shadow-floating);
+}
+
+.header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-2) var(--space-4);
+}
+
+.header h2 {
+  margin: 0;
+  font-size: var(--font-control);
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--profile-accent-soft);
+  color: var(--profile-accent);
+}
+
+.dismiss,
+.releaseNotes {
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.dismiss {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--muted);
+}
+
+.dismiss:hover,
+.releaseNotes:hover {
+  background: var(--surface-hover);
+}
+
+.highlights {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-1) var(--space-4) var(--space-3) calc(var(--space-4) + 1em);
+  list-style: disc;
+  font-size: var(--font-small);
+  line-height: 1.4;
+}
+
+.highlights li::marker {
+  color: var(--profile-accent);
+}
+
+.highlights p {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
+
+.footer {
+  border-top: 1px solid var(--line-soft);
+  padding: var(--space-1) var(--space-3);
+}
+
+.releaseNotes {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 30px;
+  padding: 0 var(--space-1);
+  color: var(--text-strong);
+  font-size: var(--font-small);
+  font-weight: 600;
+}
+
+.footer p {
+  margin: var(--space-1) var(--space-1) var(--space-2);
+  color: var(--error-ink);
+  font-size: var(--font-small);
+}

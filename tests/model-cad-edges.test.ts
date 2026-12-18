@@ -6,6 +6,7 @@ import {
   disposeModelCadEdgeHighlight,
   modelCadEdgePaths,
   pickModelCadEdge,
+  sizeModelCadEdgeHighlights,
 } from '../components/model-cad-edges';
 import { type ModelCadObject } from '../lib/model-cad';
 
@@ -104,6 +105,34 @@ test('edge highlights pose exact local edges, never raycast and dispose owned re
   assert.equal(materials, 1, 'Shared line material is released once.');
   assert.equal(geometries, 2);
   assert.equal(group.children.length, 0);
+});
+
+test('edge highlights keep a fine screen width across zoom and never become pick surfaces', () => {
+  const cylinder = { ...body(), kind: 'cylinder' as const, size: { x: 20, y: 20, z: 8 } };
+  for (const object of [body(), cylinder]) {
+    const overlay = createModelCadEdgeHighlight(object, ['profile:top:0'], 0x3399ff, 0.25);
+    const mesh = overlay.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+    assert.ok(mesh.isMesh);
+    assert.equal(mesh.geometry.type, object.kind === 'box' ? 'TubeGeometry' : 'TorusGeometry');
+    const ring = mesh.geometry.attributes.position;
+    for(const scale of [0.2,0.01,0.1,0.02]) {
+      sizeModelCadEdgeHighlights(overlay,scale);
+      const first=new THREE.Vector3().fromBufferAttribute(ring,0);
+      const opposite=new THREE.Vector3().fromBufferAttribute(ring, object.kind==='box'?4:4*ring.count/9);
+      assert.ok(Math.abs(first.distanceTo(opposite)/scale-1.6)<0.001);
+    }
+    assert.equal(mesh.material.depthTest, true);
+    assert.equal(mesh.material.depthWrite, false);
+    const y = object.kind === 'box' ? 8 : 10;
+    const ray = new THREE.Raycaster(new THREE.Vector3(0, y, 100), new THREE.Vector3(0, 0, -1));
+    assert.deepEqual(ray.intersectObject(overlay, true), []);
+    let disposed = 0;
+    mesh.geometry.addEventListener('dispose', () => disposed++);
+    mesh.material.addEventListener('dispose', () => disposed++);
+    disposeModelCadEdgeHighlight(overlay);
+    disposeModelCadEdgeHighlight(overlay);
+    assert.equal(disposed, 2);
+  }
 });
 
 test('edge picking uses screen pixels and chooses visible front edges instead of coincident back edges', () => {

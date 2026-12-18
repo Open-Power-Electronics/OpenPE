@@ -11,6 +11,7 @@ import { createPart, emptyCircuit, pinPositions, uid, type Circuit } from '../li
 import { createLibraryPart, partFields, propertyValue } from '../lib/library';
 import { child, children, parseSExpr, quote, val } from '../lib/sexpr';
 import { createProject, projectFromNativeFiles } from '../lib/project';
+import { projectComponentTags } from '../lib/kicad-project';
 import { projectNetGroups } from '../lib/project-net-groups';
 import { onWire, samePoint } from '../lib/wiring';
 import {
@@ -323,6 +324,11 @@ test('library catalog queries share authenticated host search and preserve bound
           category: '1805',
           query: 'LM/358 & β',
           offset: 100,
+          requireFootprint: true,
+          requireModel: true,
+          requireDatasheet: true,
+          requirePrice: true,
+          requireStock: true,
         },
         { actor: 'agent' },
       ),
@@ -333,6 +339,11 @@ test('library catalog queries share authenticated host search and preserve bound
       library: 'NextPCB',
       category: '1805',
       offset: '100',
+      requireFootprint: '1',
+      requireModel: '1',
+      requireDatasheet: '1',
+      requirePrice: '1',
+      requireStock: '1',
     });
     await assert.rejects(
       host.query('library.categories', {
@@ -362,6 +373,106 @@ test('library catalog queries share authenticated host search and preserve bound
   }
 });
 
+test('Agent library searches sort checked symbol pages without changing their cursors', async () => {
+  const core = new ProjectCore(createProject(emptyCircuit()));
+  const host = createCapabilityHost();
+  const unregister = registerLibraryCapabilities(host, core);
+  const previousWindow = globalThis.window;
+  const previousFetch = globalThis.fetch;
+  const page = {
+    entries: [
+      { id: 'U' },
+      { id: 'A', footprintPreview: 'unavailable', hasDatasheet: true, inStock: false },
+      { id: 'B', footprintPreview: '2d', hasDatasheet: false, inStock: true },
+      { id: 'C', footprintPreview: '2d-and-3d', hasDatasheet: true, inStock: null },
+      { id: 'D', footprintPreview: '2d', hasDatasheet: null, inStock: true },
+    ],
+    total: 145,
+    libraries: ['NextPCB'],
+    nextOffset: 32,
+  };
+  Object.assign(globalThis, {
+    window: { openpe: { connection: async () => ({ base: 'http://127.0.0.1:1', token: 'fixture' }) } },
+  });
+  let requests = 0;
+  const status = { completed: 5, total: 5 };
+  const preview = {
+    type: 'entry',
+    entry: { id: 'NextPCB:1_AMP', name: 'AMP', library: 'NextPCB', description: '', keywords: '' },
+  };
+  globalThis.fetch = async (url, options) => {
+    requests++;
+    const request = new URL(String(url));
+    assert.equal(request.pathname, '/api/libraries/symbols');
+    assert.deepEqual(Object.fromEntries(request.searchParams), {
+      q: 'amp',
+      library: 'NextPCB',
+      offset: '16',
+      includeAssetStatus: '1',
+      terminalCount: '8',
+    });
+    if (new Headers(options?.headers).get('accept') !== 'application/x-ndjson')
+      return Response.json(page);
+    const frames = [preview, { type: 'progress', ...status }, { type: 'result', result: page }];
+    return new Response(frames.map((frame) => JSON.stringify(frame) + '\n').join(''), {
+      headers: { 'Content-Type': 'application/x-ndjson' },
+    });
+  };
+  try {
+    const agent = { actor: 'agent' } as const;
+    const [search] = (await host.query('capabilities.list', { ids: ['library.search'] }, agent)) as
+      { inputSchema: { properties: Record<string, { enum: string[] }> } }[];
+    const { sortBy, sortDirection } = search.inputSchema.properties;
+    assert.deepEqual(sortBy.enum, ['footprint', 'model', 'datasheet', 'inStock']);
+    assert.deepEqual(sortDirection.enum, ['descending', 'ascending']);
+    const input = { kind: 'symbols', library: 'NextPCB', query: 'amp', offset: 16, terminalCount: 8 };
+    for (const [column, descending, ascending] of [
+      ['footprint', 'BCDAU', 'ABCDU'],
+      ['model', 'CABDU', 'ABDCU'],
+      ['datasheet', 'ACBUD', 'BACUD'],
+      ['inStock', 'BDAUC', 'ABDUC'],
+    ]) {
+      for (const direction of [undefined, 'descending', 'ascending']) {
+        const args = { ...input, sortBy: column, ...(direction && { sortDirection: direction }) };
+        const result = await host.query('library.search', args, agent);
+        const expected = direction === 'ascending' ? ascending : descending;
+        assert.deepEqual(result, {
+          ...page,
+          entries: [...expected].map((id) => page.entries.find((entry) => entry.id === id)),
+        });
+        const progress: unknown[] = [];
+        const streamed = await host.query('library.search', args, {
+          onProgress: (value) => progress.push(value),
+        });
+        assert.deepEqual(streamed, result);
+        assert.deepEqual(progress, [preview, status]);
+      }
+    }
+    assert.deepEqual(
+      await host.query('library.search', { ...input, includeAssetStatus: true }, agent),
+      page,
+    );
+    const beforeInvalid = requests;
+    for (const invalid of [
+      { sortBy: 'price' },
+      { sortBy: 'model', sortDirection: 'sideways' },
+      { sortDirection: 'ascending' },
+      { kind: 'footprints', sortBy: 'model' },
+      { sortBy: 'inStock', includeAssetStatus: false },
+    ])
+      await assert.rejects(
+        host.query('library.search', { ...input, ...invalid }, agent),
+        /Invalid input for library.search|Specify sortBy|Asset sorting requires/,
+      );
+    assert.equal(requests, beforeInvalid, 'Invalid sorts never issue a request.');
+    assert.equal(core.getSnapshot().undoDepth, 0);
+  } finally {
+    unregister();
+    globalThis.fetch = previousFetch;
+    Object.assign(globalThis, { window: previousWindow });
+  }
+});
+
 test('official library placement shares grid/reference rules and rejects a document changed while loading', async () => {
   const schematic = emptyCircuit();
   const existing = createPart(schematic, 'R', 0, 0);
@@ -373,10 +484,12 @@ test('official library placement shares grid/reference rules and rejects a docum
   let waiting: Promise<void> | undefined;
   let release: (() => void) | undefined;
   let loaded: (() => void) | undefined;
+  let requests = 0;
   (globalThis as any).window = {
     openpe: { connection: async () => ({ base: 'http://127.0.0.1:1', token: 'fixture' }) },
   };
   globalThis.fetch = async (url, options) => {
+    requests++;
     assert.match(String(url), /^http:\/\/127\.0\.0\.1:1\/api\/libraries\/symbols\?id=/);
     assert.equal((options!.headers as Record<string, string>)['X-OpenPE-Token'], 'fixture');
     loaded?.();
@@ -388,6 +501,16 @@ test('official library placement shares grid/reference rules and rejects a docum
   const unregister = registerLibraryCapabilities(host, core);
   try {
     const input = { schematicId: schematic.id, libraryId: existing.libId, x: 3, y: 6 };
+    await assert.rejects(
+      host.execute('schematic.place', { ...input, schematicId: uid() }, { actor: 'agent' }),
+      /Choose a schematic in this project/,
+    );
+    assert.equal(requests, 0, 'An unknown sheet must not request library detail.');
+    await assert.rejects(
+      host.execute('schematic.place', { ...input, unit: 2 }, { actor: 'agent' }),
+      /only unit 1.*Requested unit 2/,
+    );
+    assert.equal(core.getSnapshot().undoDepth, 0);
     await host.execute('schematic.place', input, { actor: 'agent', expectedRevision: '0' });
     const placed = core.getSnapshot().project!.schematic.parts[1];
     assert.equal(placed.ref, 'R2');
@@ -491,6 +614,9 @@ test('host library placement retains native section intent and classifies unassi
             assert.equal(preserved.excludeFromSimulation, true);
             const native = core.getNativeFiles();
             const reopened = projectFromNativeFiles(native);
+            assert.deepEqual(projectComponentTags(reopened.nativeFiles), [
+              { id: 'default', name: 'Default', color: '#0aab86', componentIds: [placed.id] },
+            ]);
             const instance = reopened.schematic.parts.find((part) => part.id === result.id)!;
             assert.equal(
               val(child(instance.raw!, 'on_board')),

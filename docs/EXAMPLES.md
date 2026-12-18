@@ -1,13 +1,14 @@
 # OpenPE examples
 
-Add a native KiCad project directory under `examples/` or `examples/project/`,
-then return to Home or focus the window. Discovery exposes `.kicad_pro` entries
+In the desktop app, add a native KiCad project directory under `examples/` or
+`examples/project/`, then return to Home or focus the window. Discovery exposes `.kicad_pro` entries
 first, then standalone schematics if there is no project file, then standalone
 boards if there is no schematic. Each opens through the same native reader as
-File Open, using its independent-sheet and primary-board rules.
+File Open, using the native hierarchy and primary-board admission rules.
 The [home manifest](../resources/example-catalog/home-manifest.json) supplies
 bundled display metadata and stable identities for the nine curated projects and
-the default pinned EMC Flyback Recent entry. Desktop Recent keeps this shortcut
+the default pinned EMC Flyback Recent entry. In `npm run dev:web`, the browser
+Home uses that bundled catalog. Desktop Recent keeps the EMC Flyback shortcut
 alongside actual opening/save history until it is unpinned, as defined in [Design](../DESIGN.md#home-projects-and-recovery).
 Other discovered projects appear under Example regardless of their source root.
 
@@ -37,6 +38,9 @@ identities through discovery again on open and recovery.
 See [Datasheets](DATASHEETS.md) for the reviewed controller records and optional
 local PDFs. [EMC Flyback](EMC-FLYBACK.md) owns that example's native conversion,
 testbench and enclosure verification.
+
+Discovered Example cards show a read-only thumbnail of the native root sheet.
+The host resolves the listed example ID when the card becomes visible.
 
 ## Reference circuit conversion
 
@@ -85,6 +89,12 @@ electrical/geometry features fail conversion. The runtime native adapter validat
 
 ## Editing and Agent access
 
+The nine curated examples ship without preassigned tags. EMC Flyback ships
+only the editable [Primary loop and Gate charge tags](EMC-FLYBACK.md).
+The converters omit **Default**. Opening an example preserves its saved
+memberships and deletions. [Core](CORE.md#component-tags) assigns new components
+and copies in the same way as in other projects.
+
 Examples use ordinary [Core](CORE.md) validation, Source/revision gates
 and undo. Human/Agent commands have the same model and geometry boundaries;
 presentation, conversations and simulation results stay outside native designs.
@@ -108,7 +118,9 @@ group from `examples-native/`.
 Their matching schematics, PCB, rules, libraries and supporting files retain
 their actual filenames. Source displays that same directory, including empty
 folders, editable ordinary text and existing PDFs. Packaging excludes private
-files, generated solver results, vendor PDFs, TI libraries and `.kicad_prl`.
+files, generated solver results, vendor PDFs, TI libraries, FreeCAD `.FCBak`
+backups, KiCad autosaves, `.kicad_prl` settings and temporary
+[KiCad lock markers](FORMAT.md#editing-in-one-application-at-a-time).
 
 Opening and clean recovery read current disk bytes. Save writes to that
 destination and Save as creates a separate personal project. The [opening
@@ -165,11 +177,12 @@ npm run simulation:download-examples
 ```
 
 `npm run examples:prepare` generates the two OpenPE analytical STEP bodies
-for EMC Flyback L2 and T1, downloads the WE-CMB manufacturer model and shared
+for EMC Flyback L2 and T1, verifies the [mounting assembly](EMC-FLYBACK.md#enclosure-cad),
+downloads the WE-CMB manufacturer model and shared
 simulation libraries, generates service formats, prepares simulation and
 portable model sidecars, and verifies the original native file sets, pinned
 footprint/STEP assets and notices.
-`scripts/prepare-emc-analytical-models.ts` reads the `analyticalModels` entries
+`scripts/prepare-emc-analytical-models.ts` reads `analyticalModels` and `mountingModel`
 in [the EMC manifest](../resources/example-catalog/footprints/emc-flyback/manifest.json).
 L2 (`L_8040_Shielded.step`) is an 8.0 × 8.0 × 4.0 mm shielded body with two
 terminals on the existing pads. T1 (`T_EFD25_SMD.step`) is the Würth 750311591
@@ -179,6 +192,14 @@ STEP path. A missing file is generated and must match the pinned SHA-256 and
 size. An existing different file is preserved and preparation fails. No
 third-party license applies to these two files. The published placement is Z-up,
 with model +Y opposite footprint +Y.
+
+All five mounting footprints use the same [M3 assembly](../resources/example-catalog/footprints/emc-flyback/MOUNTING-HARDWARE.md).
+The repository includes its pinned STEP file because native OpenCASCADE
+exports can differ between hosts. Preparation checks its size, SHA-256 and
+vertical placement on every platform. If the file is missing, generation
+must reproduce the exact pin. Restore the tracked file if the local writer
+produces different bytes.
+
 `scripts/download-manufacturer-models.mjs` fetches only Würth WE-CMB, the
 pinned rigid alignment of the official KiCad-library source produced by
 `scripts/prepare-emc-cmb-model.mjs`. That download allows only the recorded
@@ -188,6 +209,9 @@ and size. An existing different file is preserved and preparation fails.
 records the substitution and the WE-CMB terms. The Würth KiCad-library terms
 allow sharing the marked WE-CMB derivative with attribution. End users do not
 download manufacturer models.
+The [prepared display meshes](LIBRARIES.md#assembly-lifetime-and-caches) are
+losslessly encoded OCCT tessellations for viewing only. Component STEP sources,
+placements and notices remain authoritative.
 Project copies, including `examples/project/emc-flyback/models/D_SMA.step`, are
 written from those pinned bytes and are not downloaded again.
 `scripts/download-example-models.ts` writes shared Home libraries such as
@@ -206,35 +230,24 @@ the complete sweep.
 
 ## Verification and simulation scope
 
-`npm test -- tests/native-example-portability.test.ts` reads all ten actual native
-projects through the ordinary file reader, copies them to a new directory and
-filename, and reopens them without Home identity or snapshot factories. It checks
-native byte preservation, project-local SPICE model bytes, renderer/service deck
-agreement, Source apply/undo, Model CAD retention and thermal geometry with an
-explicit 1 W test input. The nine reference controllers also retain their reviewed
-model bindings after reference changes or copying the symbol into a project-local
-library; altered model identities and electrical pins remain rejected. These
-checks do not run solvers or establish support for arbitrary upstream files.
-Custom-library preservation and renaming in `tests/example-native-libraries.test.ts`
-also use the actual native projects, independently of generated regression snapshots.
-
-The EMC electrical and thermal real-solver checks read
-`examples/project/emc-flyback/emc-flyback.kicad_pro` through the ordinary native reader.
-Electrical execution reads its colocated model files. Neither check substitutes
-the generated regression snapshot or a model download for those inputs.
+`npm test -- tests/native-example-portability.test.ts tests/example-native-libraries.test.ts`
+opens the originals, saves copies under new names and reopens them. It checks
+project-local models, custom libraries, Source, CAD, and schematic and analysis
+inputs.
 
 Use the focused checks below with the
 [engineering verification requirements](../AGENTS.md#verification-and-delivery).
 
-| Command                                                            | Scope                                                                                                                                                                             |
-| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `node scripts/check-reference-ui.mjs`                              | All nine reference schematic/Layout views in an isolated headless renderer with mocked services                                                                                   |
-| `npm run examples:check-models -- --render`                        | Offline parsing of 46 reference and 31 EMC STEP files and rendering of all ten Home Model views. All 83 EMC component model instances must load, with five mounting-hole notices. |
-| `python scripts/check-reference-kicad.py --cli /path/to/kicad-cli` | Actual KiCad 10 connectivity, native geometry and SVG checks; run under KiCad's Python with `pcbnew`                                                                              |
-| `npm run simulation:check-examples -- reference`                   | Offline real bundled-ngspice sweep of actual canonical Home files, canonical/renderer/service deck parity, completion and output checks                                           |
+| Command                                                            | Scope                                                                                                |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `node scripts/check-reference-ui.mjs`                              | All nine reference schematic/Layout views in an isolated headless renderer with mocked services      |
+| `npm run examples:check-models -- --render`                        | Offline STEP parsing and rendering of the Home Assembly views                                        |
+| `npm run examples:check-models -- --render --studio`               | Verify Home views at the configured sample count, WebGPU presentation and unchanged native data     |
+| `python scripts/check-reference-kicad.py --cli /path/to/kicad-cli` | Actual KiCad 10 connectivity, native geometry and SVG checks; run under KiCad's Python with `pcbnew` |
 
-[SPICE verification](SIMULATION.md#verification-commands) covers offline sweep
-preparation and failure handling. The pinned
+[SPICE verification](SIMULATION.md#verification-commands) covers the offline Home
+sweep. [EMC Flyback](EMC-FLYBACK.md#electrical-comparison) covers the electrical
+and thermal checks against that project's native bench. The pinned
 [verification.json](../resources/example-catalog/verification.json) records
 structural and connectivity checks for the generated files under KiCad 10.0.1.
 
@@ -260,9 +273,5 @@ Embedded KiCad data retains its upstream terms. See
 [footprints/LICENSE.md](../resources/example-catalog/footprints/LICENSE.md) and About OpenPE > Third-party
 licenses. Preserve original model notices and all pinned source bytes/hashes.
 
-The native projects under `examples/` and its `project/` group are the sole
-maintained example collection. Tests use derived snapshots of these same Home
-projects and small programmatic fixtures; they do not maintain additional
-circuit catalogs. Recovery accepts only current catalog identities; retired
-example records are unsupported. Personal projects and their private histories
-are preserved.
+The [regression fixture index](../tests/fixtures/README.md) records which test
+inputs are derived from Home projects and which are synthetic.

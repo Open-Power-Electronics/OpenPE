@@ -98,6 +98,16 @@ export function readPCBDesignRuleSources(project: Pick<Project, 'pcb' | 'nativeF
   return readPCBDesignRuleSourceTexts(project.pcb, projectSource, rulesSource);
 }
 
+/** DRC distinguishes a board without a project from a project whose net
+ * settings are empty. Only the latter declares KiCad's implicit Default
+ * class. Keep that distinction without sending unrelated project metadata. */
+export function pcbDRCRuleContext(project: Pick<Project, 'nativeFiles'>): PCBFillRuleContext {
+  const { projectSource, rulesSource } = nativeRuleTexts(project.nativeFiles);
+  if (projectSource === undefined) return { rulesSource };
+  const { net_settings } = JSON.parse(projectSource);
+  return { projectSource: JSON.stringify({ net_settings }), rulesSource };
+}
+
 export function readPCBDesignRuleSourceTexts(
   pcb: Project['pcb'],
   projectSource?: string,
@@ -242,7 +252,7 @@ export function readPCBDesignRuleSourceTexts(
 
 export type PCBDesignRuleSources = ReturnType<typeof readPCBDesignRuleSources>;
 
-/** Pure, serializable rule texts for a pour/worker, without unrelated native files. */
+/** Pure, serializable rule texts without unrelated native files. */
 export type PCBFillRuleContext = { projectSource?: string; rulesSource?: string };
 
 export function pcbFillRuleContext(project: Pick<Project, 'nativeFiles'>): PCBFillRuleContext {

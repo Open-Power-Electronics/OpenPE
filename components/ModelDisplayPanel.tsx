@@ -1,19 +1,15 @@
 'use client';
 
-import {
-  Box,
-  Aperture,
-  Eye,
-  EyeOff,
-  Grid3X3,
-  PanelBottom,
-  PanelLeft,
-  PanelRight,
-  PanelTop,
-  Square,
-  SquareDashed,
-} from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
+import { Aperture, Eye, EyeOff, Grid3X3, Layers } from 'lucide-react';
+import { TagVisualization, VisualizationTabs } from './TagVisualization';
+import type { PCB } from '@/lib/pcb';
+import type { AssemblyRoutes } from './useAssemblyRoutes';
+import ModelRenderControls from './ModelRenderControls';
+import ModelViewRuler from './ModelViewRuler';
+import ModelNetList from './ModelNetList';
+import { createPCBPresentationAnalysis } from './pcbPresentationAnalysis';
+import { guardButtonActivation } from './button-activation';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ModelCadSelectionFilters } from '@/lib/model-cad-selection';
 import {
   componentModelEstimateColor,
@@ -22,28 +18,26 @@ import {
 } from '@/lib/model-board-display';
 import EditorDisplayDrawer from './EditorDisplayDrawer';
 import type { ModelExplodedView } from '@/lib/model-exploded-view';
-import { NumberField, PropertySelect } from './LayoutPropertyFields';
+import { ModelViewPresets, ModelProjectionToggle, type ModelView } from './ModelViewControls';
+import { NumberField } from './LayoutPropertyFields';
 
 const filterCategories = [
-  ['bodies', 'Solids'],
-  ['faces', 'Faces'],
-  ['edges', 'Edges'],
-  ['lines', 'Lines'],
+  ['bodies', 'Solids', 'Whole solids, components and board'],
+  ['faces', 'Faces', 'Surface of an untreated CAD solid'],
+  ['edges', 'Edges', 'Straight edges, arcs and circular rims'],
 ] as const;
-const visualizationTabs = ['Views', 'Display', 'Explosion'] as const;
-const modelViews = [
-  { view: 'top', label: 'Top view', Icon: PanelTop },
-  { view: 'bottom', label: 'Bottom view', Icon: PanelBottom },
-  { view: 'front', label: 'Front view', Icon: Square },
-  { view: 'back', label: 'Back view', Icon: SquareDashed },
-  { view: 'left', label: 'Left view', Icon: PanelLeft },
-  { view: 'right', label: 'Right view', Icon: PanelRight },
-  { view: 'isometric', label: 'Isometric view', Icon: Box },
+const visualizationTabs = [
+  ['Views', 'Views'],
+  ['Objects', 'Objects'],
+  ['Nets', 'Nets'],
+  ['Tags', 'Tags'],
 ] as const;
-export type ModelView = (typeof modelViews)[number]['view'];
 
 export default function ModelDisplayPanel({
   ready,
+  modeling,
+  board,
+  routes,
   orthographic,
   onOrthographicChange,
   renderEnabled,
@@ -54,6 +48,7 @@ export default function ModelDisplayPanel({
   cadColors,
   modelsVisible,
   boardDisplay,
+  maskColor,
   onCadVisibleChange,
   onModelsVisibleChange,
   onBoardDisplayChange,
@@ -63,11 +58,14 @@ export default function ModelDisplayPanel({
   filters,
   onFiltersChange,
   onView,
-  exploded,
-  onExplodedChange,
+  initialExplosion,
+  onExplodedChange: applyExplosion,
   explodedDisabled,
 }: {
   ready: boolean;
+  modeling: boolean;
+  board: PCB;
+  routes: AssemblyRoutes;
   orthographic: boolean;
   onOrthographicChange: (value: boolean) => void;
   renderEnabled: boolean;
@@ -78,6 +76,7 @@ export default function ModelDisplayPanel({
   cadColors: readonly number[];
   modelsVisible: boolean;
   boardDisplay: ModelBoardDisplay;
+  maskColor: string;
   onCadVisibleChange: (visible: boolean) => void;
   onModelsVisibleChange: (visible: boolean) => void;
   onBoardDisplayChange: (display: ModelBoardDisplay) => void;
@@ -87,12 +86,43 @@ export default function ModelDisplayPanel({
   filters: ModelCadSelectionFilters;
   onFiltersChange: (filters: ModelCadSelectionFilters) => void;
   onView: (view: ModelView) => void;
-  exploded: ModelExplodedView;
+  initialExplosion: ModelExplodedView;
   onExplodedChange: (settings: ModelExplodedView) => void;
   explodedDisabled: boolean;
 }) {
-  const id = useId();
-  const [tab, setTab] = useState<(typeof visualizationTabs)[number]>('Views');
+  type Tab = (typeof visualizationTabs)[number][0];
+  const [assemblyTab, setAssemblyTab] = useState<Tab>('Views');
+  const [modelTab, setModelTab] = useState<Tab>('Views');
+  const tab = modeling ? modelTab : assemblyTab;
+  const setTab = modeling ? setModelTab : setAssemblyTab;
+  const [search, setSearch] = useState('');
+  const [analysis] = useState(createPCBPresentationAnalysis);
+  const renderSettingsId = useId();
+  const explosionSettingsId = useId();
+  // Keep the accepted distance while collapsed, including an explicit zero.
+  const [explosionOpen, setExplosionOpen] = useState(initialExplosion.distance > 0);
+  const [exploded, setExploded] = useState({ distance: initialExplosion.distance || 2 });
+  function onExplodedChange(next: ModelExplodedView) {
+    setExploded(next);
+    applyExplosion(next);
+  }
+  const viewButtons = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const panel = viewButtons.current?.parentElement;
+    if (!panel || modeling || (!renderEnabled && !explosionOpen)) return;
+    // Reveal the expanded rows inside Views without scrolling the workbench.
+    panel.scrollTop = panel.scrollHeight;
+    return () => {
+      panel.scrollTop = 0;
+    };
+  }, [tab, modeling, renderEnabled, explosionOpen]);
+  const canExplode = tab === 'Views' && ready && !explodedDisabled;
+  const { distance } = exploded;
+  const spread = Math.log1p(distance) / Math.log1p(1000);
+  function toggleExplosion() {
+    setExplosionOpen(!explosionOpen);
+    applyExplosion(explosionOpen ? { distance: 0 } : exploded);
+  }
   const allItemsChecked = filterCategories.every(([key]) => filters[key]);
   const someItemsChecked = filterCategories.some(([key]) => filters[key]);
   const cadSwatches = cadColors.map((color) => `#${color.toString(16).padStart(6, '0')}`);
@@ -127,7 +157,7 @@ export default function ModelDisplayPanel({
       ariaLabel: `Show ${label.toLowerCase()}`,
       checked: boardDisplay[key],
       onChange: (visible: boolean) => onBoardDisplayChange({ ...boardDisplay, [key]: visible }),
-      color: `#${color.toString(16).padStart(6, '0')}`,
+      color: key === 'mask' ? maskColor : `#${color.toString(16).padStart(6, '0')}`,
     })),
     {
       label: 'Reference plane',
@@ -146,177 +176,171 @@ export default function ModelDisplayPanel({
         className="editor-visualization-drawer"
         defaultOpen
       >
-        <>
-          <div
-            className="editor-dock-tabs editor-visualization-tabs model-visualization-tabs"
-            role="tablist"
-            aria-label="Model visualization"
-          >
-            {visualizationTabs.map((name, index) => (
-              <button
-                key={name}
-                type="button"
-                className="editor-dock-tab"
-                role="tab"
-                id={`${id}-${name}-tab`}
-                aria-selected={tab === name}
-                aria-controls={`${id}-panel`}
-                tabIndex={tab === name ? 0 : -1}
-                onClick={() => setTab(name)}
-                onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-                  let next = index;
-                  if (event.key === 'ArrowRight') next = (index + 1) % visualizationTabs.length;
-                  else if (event.key === 'ArrowLeft')
-                    next = (index + visualizationTabs.length - 1) % visualizationTabs.length;
-                  else if (event.key === 'Home') next = 0;
-                  else if (event.key === 'End') next = visualizationTabs.length - 1;
-                  else return;
-                  event.preventDefault();
-                  setTab(visualizationTabs[next]);
-                  event.currentTarget.parentElement
-                    ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
-                    [next]?.focus();
-                }}
+        <VisualizationTabs
+          label="Assembly visualization"
+          tabs={modeling ? visualizationTabs.slice(0, 2) : visualizationTabs}
+          active={tab}
+          onChange={setTab}
+          className="model-visualization-tabs"
+          contentClass="model-visualization-content"
+        >
+          {tab === 'Nets' && (
+            <ModelNetList
+              board={board}
+              analysis={analysis}
+              routes={routes}
+              search={search}
+              onSearch={setSearch}
+              rendering={renderEnabled}
+            />
+          )}
+          {tab === 'Tags' && <TagVisualization rendering={renderEnabled} paths={routes.paths} />}
+          {tab === 'Views' && (
+            <>
+              <ModelViewPresets ready={ready} onView={onView} />
+              <div
+                ref={viewButtons}
+                className="model-projection-controls"
+                role="group"
+                aria-label="View settings"
+                data-edit-action
               >
-                {name}
-              </button>
-            ))}
-          </div>
-          <div
-            className="model-visualization-content"
-            role="tabpanel"
-            id={`${id}-panel`}
-            aria-labelledby={`${id}-${tab}-tab`}
-          >
-            {tab === 'Views' && (
-              <>
-                <div className="model-view-controls">
-                  {modelViews.map(({ view, label, Icon }) => (
+                <ModelProjectionToggle
+                  ready={ready}
+                  orthographic={orthographic}
+                  onOrthographicChange={onOrthographicChange}
+                />
+                {!modeling && (
+                  <>
                     <button
-                      key={view}
                       type="button"
                       className="editor-visibility-name"
-                      data-model-view={view}
-                      disabled={!ready}
-                      onClick={() => onView(view)}
+                      title="Render"
+                      aria-pressed={renderEnabled}
+                      aria-expanded={renderEnabled}
+                      aria-controls={renderSettingsId}
+                      onKeyDown={guardButtonActivation}
+                      aria-busy={renderLoading}
+                      aria-description="Progressive path tracing with physical materials and studio lighting. Export image waits for the completed render."
+                      disabled={!renderEnabled && (!ready || renderDisabled)}
+                      onClick={() => onRenderChange(!renderEnabled)}
                     >
-                      <Icon size={14} aria-hidden />
-                      <span>{label}</span>
+                      <Aperture size={16} aria-hidden />
+                      <span>Render</span>
                     </button>
-                  ))}
-                </div>
-                <div className="model-projection-controls" role="group" aria-label="View settings">
-                  <button
-                    type="button"
-                    className="editor-visibility-name"
-                    aria-label="Orthographic projection"
-                    aria-pressed={orthographic}
-                    disabled={!ready}
-                    onClick={() => onOrthographicChange(!orthographic)}
-                  >
-                    <Box size={14} aria-hidden />
-                    <span>Orthographic projection</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="editor-visibility-name"
-                    aria-pressed={renderEnabled}
-                    aria-busy={renderLoading}
-                    aria-description="Progressive path tracing with physical materials and studio lighting. Export image waits for the completed render."
-                    disabled={!renderEnabled && (!ready || renderDisabled)}
-                    onClick={() => onRenderChange(!renderEnabled)}
-                    onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
-                        event.preventDefault();
-                        event.stopPropagation();
-                      }
-                    }}
-                  >
-                    <Aperture size={14} aria-hidden />
-                    <span>Render</span>
-                  </button>
-                </div>
-              </>
-            )}
-            {tab === 'Explosion' && (
-              <div className="model-exploded-controls" role="group" aria-label="Explosion settings">
-                <div className="model-exploded-fields">
-                  <NumberField
-                    label="Distance (mm)"
-                    value={exploded.distance}
-                    min={0}
-                    max={1000}
-                    active={ready && !explodedDisabled}
-                    onCommit={(distance) => onExplodedChange({ ...exploded, distance })}
-                  />
-                  <PropertySelect
-                    label="Explosion direction"
-                    displayLabel="Direction"
-                    value={exploded.direction}
-                    disabled={!ready || explodedDisabled}
-                    options={[
-                      { value: 'vertical', label: 'Vertical' },
-                      { value: 'radial', label: 'Radial' },
-                    ]}
-                    onChange={(direction) =>
-                      onExplodedChange({
-                        ...exploded,
-                        direction: direction as ModelExplodedView['direction'],
-                      })
-                    }
-                  />
-                </div>
-              </div>
-            )}
-            {tab === 'Display' && (
-              <div className="model-visibility-list">
-                {visibilityRows.map(
-                  ({ label, ariaLabel, checked, color, icon, disabled, onChange }) => (
-                    <label className="editor-visibility-row" key={ariaLabel}>
-                      <span className="editor-visibility-name">
-                        {icon ?? (
-                          <span
-                            className="editor-visibility-swatch"
-                            style={{ background: color }}
-                            aria-hidden
-                          />
-                        )}
-                        <span>{label}</span>
-                      </span>
-                      <span
-                        className="editor-visibility-toggle"
-                        aria-description={`${checked ? 'Hide' : 'Show'} ${label.toLowerCase()}`}
-                      >
-                        {checked ? <Eye size={15} aria-hidden /> : <EyeOff size={15} aria-hidden />}
-                        <input
-                          type="checkbox"
-                          aria-label={ariaLabel}
-                          checked={checked}
-                          disabled={disabled}
-                          onChange={(event) => onChange(event.target.checked)}
-                          onKeyDown={(event) => {
-                            if (event.nativeEvent.isComposing || event.keyCode === 229) {
-                              event.preventDefault();
-                              event.stopPropagation();
-                            }
-                          }}
-                        />
-                      </span>
-                    </label>
-                  ),
+                    <button
+                      type="button"
+                      className="editor-visibility-name"
+                      title="Explosion"
+                      aria-pressed={explosionOpen}
+                      aria-expanded={explosionOpen}
+                      aria-controls={explosionSettingsId}
+                      disabled={!canExplode}
+                      onKeyDown={guardButtonActivation}
+                      onClick={toggleExplosion}
+                    >
+                      <Layers size={16} aria-hidden />
+                      <span>Explosion</span>
+                    </button>
+                  </>
                 )}
               </div>
-            )}
+            </>
+          )}
+          <div
+            id={renderSettingsId}
+            hidden={modeling || tab !== 'Views' || !renderEnabled}
+            className="model-render-controls"
+            role="group"
+            aria-label="Render settings"
+            data-edit-action
+          >
+            {!modeling && tab === 'Views' && renderEnabled && <ModelRenderControls />}
           </div>
-        </>
+          <div
+            id={explosionSettingsId}
+            hidden={modeling || tab !== 'Views' || !explosionOpen}
+            className="model-exploded-controls"
+            role="group"
+            aria-label="Explosion settings"
+            data-edit-action
+          >
+            <ModelViewRuler
+              label="Distance"
+              divisions={23}
+              majorEvery={6}
+              max={600}
+              value={Math.round(600 * spread)}
+              disabled={!canExplode || !explosionOpen}
+              aria-label="Explosion distance"
+              aria-valuetext={distance + ' mm'}
+              onKeyDown={guardButtonActivation}
+              onChange={(e) =>
+                onExplodedChange({
+                  // Give small distances more travel across the full 1 m range.
+                  distance: Number(
+                    Math.expm1((e.target.valueAsNumber / 600) * Math.log1p(1000)).toFixed(2),
+                  ),
+                })
+              }
+              readout={
+                <NumberField
+                  label="Distance (mm)"
+                  decimalPlaces="auto"
+                  value={distance}
+                  min={0}
+                  max={1000}
+                  active={canExplode && explosionOpen}
+                  onCommit={(distance) => onExplodedChange({ distance })}
+                />
+              }
+            />
+          </div>
+          {tab === 'Objects' && (
+            <div className="model-visibility-list">
+              {visibilityRows.map(
+                ({ label, ariaLabel, checked, color, icon, disabled, onChange }) => (
+                  <label className="editor-visibility-row" key={ariaLabel}>
+                    <span className="editor-visibility-name">
+                      {icon ?? (
+                        <span
+                          className="editor-visibility-swatch"
+                          style={{ background: color }}
+                          aria-hidden
+                        />
+                      )}
+                      <span>{label}</span>
+                    </span>
+                    <span
+                      className="editor-visibility-toggle"
+                      aria-description={`${checked ? 'Hide' : 'Show'} ${label.toLowerCase()}`}
+                    >
+                      {checked ? <Eye size={15} aria-hidden /> : <EyeOff size={15} aria-hidden />}
+                      <input
+                        type="checkbox"
+                        aria-label={ariaLabel}
+                        checked={checked}
+                        disabled={disabled}
+                        onChange={(event) => onChange(event.target.checked)}
+                        onKeyDown={guardButtonActivation}
+                        onKeyUp={guardButtonActivation}
+                      />
+                    </span>
+                  </label>
+                ),
+              )}
+            </div>
+          )}
+        </VisualizationTabs>
       </EditorDisplayDrawer>
       <EditorDisplayDrawer label="Selection" className="editor-filters-drawer" defaultOpen>
-        <div className="editor-filter-grid">
+        <div className="editor-filter-grid" data-edit-action="">
           <label>
             <input
               type="checkbox"
               aria-label="All items"
+              onKeyDown={guardButtonActivation}
+              onKeyUp={guardButtonActivation}
               disabled={selectionDisabled}
               checked={allItemsChecked}
               ref={(input) => {
@@ -328,17 +352,30 @@ export default function ModelDisplayPanel({
                   bodies: checked,
                   faces: checked,
                   edges: checked,
-                  lines: checked,
                 });
               }}
             />
             <span>All items</span>
           </label>
-          {filterCategories.map(([key, label]) => (
-            <label key={key}>
+          {filterCategories.map(([key, label, description]) => (
+            <label
+              key={key}
+              aria-description={`${description}. Right-click to select only ${label.toLowerCase()}.`}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                if (selectionDisabled) return;
+                onFiltersChange({
+                  bodies: key === 'bodies',
+                  faces: key === 'faces',
+                  edges: key === 'edges',
+                });
+              }}
+            >
               <input
                 type="checkbox"
                 aria-label={label}
+                onKeyDown={guardButtonActivation}
+                onKeyUp={guardButtonActivation}
                 disabled={selectionDisabled}
                 checked={filters[key]}
                 onChange={(event) => onFiltersChange({ ...filters, [key]: event.target.checked })}

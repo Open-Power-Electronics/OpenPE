@@ -44,20 +44,18 @@ const store = async (id: string, signal: AbortSignal) => {
   return verified;
 };
 
-if (process.argv.length > 2) throw new Error('Usage: node --import tsx scripts/download-example-models.ts');
-const files = referenceExamples.map((entry) => `tests/fixtures/reference/${entry.file}.json`);
-for (const file of files) {
+if (process.argv.length > 2)
+  throw new Error('Usage: node --import tsx scripts/download-example-models.ts');
+for (const entry of referenceExamples) {
+  const file = `tests/fixtures/reference/${entry.file}.json`;
   const project = parseProject(await readFile(file, 'utf8'));
-  const homeEntry = referenceExamples.find(
-    (entry) => file === `tests/fixtures/reference/${entry.file}.json`,
-  );
   const deck = buildSpiceDeck(project.schematic, defaultTransient(project.schematic));
   const ids = new Set([...(deck.modelIds ?? []), ...(deck.modelId ? [deck.modelId] : [])]);
   if (ids.size)
     project.simulationModels = simulationModelDefinitions
       .filter((model) => ids.has(model.id))
       .map((model) => ({ ...model }));
-  const nativeFile = path.resolve(homeEntry ? homeExampleNativePath(homeEntry.id) : file);
+  const nativeFile = path.resolve(homeExampleNativePath(entry.id));
   const signal = new AbortController().signal;
   for (const id of ids) await store(id, signal);
   await prepareProjectModelFiles(project, nativeFile, nativeFile, store, signal);

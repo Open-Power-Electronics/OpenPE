@@ -1,12 +1,15 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { AlertCircle, AlertTriangle, ClipboardCheck, ListChecks, RotateCcw } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ClipboardCheck, ListChecks } from 'lucide-react';
 import { isComponentDistance, type ComponentRuleBounds } from '@/lib/component-rules';
 import {
+  assemblyRuleDefinitions,
+  assemblyRuleIds,
   defaultPCBRuleSeverity,
   pcbDesignRuleLimitChecks,
   pcbDesignRuleLimits,
   schematicRuleDefinitions,
   workbenchPCBDesignRules,
+  type AssemblyRuleSeverities,
   type DesignRuleSeverity,
   type PCBDesignRuleConfig,
   type PCBDesignRuleId,
@@ -14,7 +17,8 @@ import {
   type SchematicRuleId,
   type SchematicRuleSeverities,
 } from '@/lib/design-rule-checks';
-import Dialog from './Dialog';
+import Dialog, { DialogSummary } from './Dialog';
+import FooterAction from './FooterAction';
 import { NumericalLimitsIcon } from './EditorIcons';
 import {
   parseRuleLimitDrafts,
@@ -30,8 +34,9 @@ import styles from './RuleCheckPanel.module.css';
 const tabs = [
   ['schematic', 'Schematic'],
   ['layout', 'Layout'],
+  ['assembly', 'Assembly'],
 ] as const;
-type RuleTab = (typeof tabs)[number][0];
+export type RuleTab = (typeof tabs)[number][0];
 
 const schematicCheckGroups = {
   'Pin & net checks': [
@@ -167,8 +172,21 @@ function RuleSettingGroup({ heading, children }: { heading: string; children: Re
   );
 }
 
+function EmptyRuleLimits({ headingId }: { headingId: string }) {
+  return (
+    <section className={styles.settingsColumn} aria-labelledby={headingId}>
+      <h2 className={styles.settingsColumnHeading} id={headingId}>
+        <NumericalLimitsIcon size={17} aria-hidden="true" />
+        Numerical limits
+      </h2>
+      <p className={styles.settingsNote}>No settings available.</p>
+    </section>
+  );
+}
+
 export type RuleSettingsDraft = {
   erc: SchematicRuleSeverities;
+  arc: AssemblyRuleSeverities;
   limits: RuleLimitDrafts;
   severities: PCBDesignRuleConfig['severities'];
   componentClearance?: string;
@@ -178,6 +196,7 @@ export type RuleSettingsDraft = {
 type RuleSettingsProps = {
   erc: SchematicRuleSeverities;
   drc: PCBDesignRuleConfig;
+  arc: AssemblyRuleSeverities;
   componentBounds: ComponentRuleBounds;
   retainedDraft: RefObject<RuleSettingsDraft | null>;
   initialTab?: RuleTab;
@@ -186,6 +205,7 @@ type RuleSettingsProps = {
     erc: SchematicRuleSeverities,
     drc: PCBDesignRuleConfig,
     componentBounds: ComponentRuleBounds,
+    arc: AssemblyRuleSeverities,
   ) => boolean;
   onClose: () => void;
 };
@@ -193,6 +213,7 @@ type RuleSettingsProps = {
 export default function RuleSettings({
   erc,
   drc,
+  arc,
   componentBounds,
   retainedDraft,
   initialTab = 'schematic',
@@ -209,6 +230,7 @@ export default function RuleSettings({
     () =>
       retainedDraft.current ?? {
         erc,
+        arc,
         limits: ruleLimitDrafts(drc),
         severities: drc.severities,
       },
@@ -220,8 +242,7 @@ export default function RuleSettings({
   const clearance = Number(clearanceText);
   const validClearance = isComponentDistance(clearance);
   const nextBounds: ComponentRuleBounds = clearance > 0 ? { clearanceMm: clearance } : {};
-  const error =
-    !limits || !validClearance ? 'Enter each limit from 0 to 1000 mm.' : '';
+  const error = !limits || !validClearance ? 'Enter each limit from 0 to 1000 mm.' : '';
   const nextDRC: PCBDesignRuleConfig | null = limits
     ? {
         ...baseDRC,
@@ -231,6 +252,7 @@ export default function RuleSettings({
     : null;
   const changed =
     JSON.stringify(erc) !== JSON.stringify(draft.erc) ||
+    JSON.stringify(arc) !== JSON.stringify(draft.arc) ||
     (nextDRC !== null && JSON.stringify(drc) !== JSON.stringify(nextDRC)) ||
     appliedClearance !== clearance;
 
@@ -241,7 +263,7 @@ export default function RuleSettings({
       layoutTab.current?.focus();
       return;
     }
-    if (changed && (blockedReason || !onApply(draft.erc, nextDRC, nextBounds))) return;
+    if (changed && (blockedReason || !onApply(draft.erc, nextDRC, nextBounds, draft.arc))) return;
     retainedDraft.current = null;
     onClose();
   }
@@ -287,7 +309,8 @@ export default function RuleSettings({
     guardKey(event);
     if (event.defaultPrevented) return;
     let next: number;
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') next = 1 - index;
+    if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
+    else if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
     else if (event.key === 'Home') next = 0;
     else if (event.key === 'End') next = tabs.length - 1;
     else return;
@@ -305,11 +328,9 @@ export default function RuleSettings({
       onClose={onClose}
       footer={
         <div className="dialog-footer-toolbar">
-          <button
-            type="button"
-            className="icon-button dialog-footer-icon"
-            aria-label="Reset to default"
-            title="Reset to default"
+          <FooterAction
+            label="Reset to default"
+            variant="secondary"
             disabled={!!blockedReason}
             onPointerDown={(event) => {
               if (composing.current) event.preventDefault();
@@ -319,21 +340,16 @@ export default function RuleSettings({
             onClick={() => {
               if (!composing.current && !blockedReason) setConfirmReset(true);
             }}
-          >
-            <RotateCcw size={18} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="dialog-button primary"
+          />
+          <FooterAction
+            label="Done"
             onPointerDown={(event) => {
               if (composing.current) event.preventDefault();
             }}
             onKeyDown={guardKey}
             onKeyUp={guardKey}
             onClick={done}
-          >
-            Done
-          </button>
+          />
         </div>
       }
     >
@@ -426,13 +442,7 @@ export default function RuleSettings({
                 ))}
               </div>
             </section>
-            <section className={styles.settingsColumn} aria-labelledby={`${id}-schematic-limits`}>
-              <h2 className={styles.settingsColumnHeading} id={`${id}-schematic-limits`}>
-                <NumericalLimitsIcon size={17} aria-hidden="true" />
-                Numerical limits
-              </h2>
-              <p className={styles.settingsNote}>No settings available.</p>
-            </section>
+            <EmptyRuleLimits headingId={`${id}-schematic-limits`} />
           </div>
         </div>
         <div
@@ -476,7 +486,10 @@ export default function RuleSettings({
                     value={clearanceText}
                     enabled={boardSeverity('pcb.component-clearance') !== 'ignore'}
                     valid={validClearance}
-                    action={boardSeverityControl(['pcb.component-clearance'], 'Component clearance')}
+                    action={boardSeverityControl(
+                      ['pcb.component-clearance'],
+                      'Component clearance',
+                    )}
                     onChange={(componentClearance) => update({ ...draft, componentClearance })}
                   />
                 </RuleSettingGroup>
@@ -509,6 +522,46 @@ export default function RuleSettings({
             </section>
           </div>
         </div>
+        <div
+          role="tabpanel"
+          id={`${id}-assembly-panel`}
+          aria-labelledby={`${id}-assembly-tab`}
+          hidden={active !== 'assembly'}
+        >
+          <div className={styles.settingsColumns}>
+            <section className={styles.settingsColumn} aria-labelledby={`${id}-assembly-checks`}>
+              <h2 className={styles.settingsColumnHeading} id={`${id}-assembly-checks`}>
+                <ListChecks size={17} aria-hidden="true" />
+                Severity levels
+              </h2>
+              <div className={styles.settingsGroups}>
+                <RuleSettingGroup heading="3D models">
+                  {assemblyRuleIds.map((rule) => {
+                    const [name, baseline] = assemblyRuleDefinitions[rule];
+                    return (
+                      <div className={styles.limitField} key={rule}>
+                        <span>{name}</span>
+                        <RuleSeveritySelect
+                          label={name}
+                          value={draft.arc[rule]}
+                          baseline={baseline}
+                          disabled={!!blockedReason}
+                          onChange={(severity) => {
+                            const arc = { ...draft.arc };
+                            if (severity) arc[rule] = severity;
+                            else delete arc[rule];
+                            update({ ...draft, arc });
+                          }}
+                        />
+                      </div>
+                    );
+                  })}
+                </RuleSettingGroup>
+              </div>
+            </section>
+            <EmptyRuleLimits headingId={`${id}-assembly-limits`} />
+          </div>
+        </div>
         {(blockedReason || error) && (
           <p className={styles.ruleSettingsError} role="alert">
             {blockedReason || error}
@@ -517,27 +570,24 @@ export default function RuleSettings({
         {confirmReset && (
           <Dialog
             compact
-            maximizable={false}
             title="Reset rule settings?"
             onClose={() => setConfirmReset(false)}
             footer={
               <>
-                <button
-                  type="button"
-                  className="dialog-button secondary"
+                <FooterAction
+                  label="Cancel"
+                  variant="secondary"
                   data-autofocus
                   onClick={() => setConfirmReset(false)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="dialog-button primary"
+                />
+                <FooterAction
+                  label="Reset"
                   disabled={!!blockedReason}
                   onClick={() => {
                     if (
                       update({
                         erc: {},
+                        arc: {},
                         limits: ruleLimitDrafts(workbenchPCBDesignRules),
                         severities: workbenchPCBDesignRules.severities,
                         componentClearance: '0',
@@ -546,12 +596,12 @@ export default function RuleSettings({
                     )
                       setConfirmReset(false);
                   }}
-                >
-                  Reset
-                </button>
+                />
               </>
             }
-          />
+          >
+            <DialogSummary>Restore default rule settings.</DialogSummary>
+          </Dialog>
         )}
       </div>
     </Dialog>

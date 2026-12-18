@@ -8,17 +8,28 @@ import type { ComponentRule, ComponentRuleState } from '../lib/component-rules';
 import type { PadPlacementRule, PadPlacementRuleState } from '../lib/pad-placement-rules';
 import { createProject } from '../lib/project';
 import { projectFromNativeFiles } from '../lib/kicad-project';
+import {
+  pcbDRCRuleContext,
+  pcbFillRuleContext,
+  readPCBDesignRuleSources,
+} from '../lib/pcb-clearance-sources';
 import { createEmptyPCB } from '../lib/pcb-layout';
-import type {
-  PCBDesignRuleConfig,
-  RuleCheckResult,
-  RuleSeveritySettings,
+import { checkPCBGeometry } from '../lib/pcb-rule-check';
+import {
+  defaultPCBDesignRules,
+  type PCBDesignRuleConfig,
+  type RuleCheckResult,
+  type RuleSeveritySettings,
 } from '../lib/design-rule-checks';
 import {
   registerModelCheckCapabilities,
   registerWorkbenchRuleCapabilities,
 } from '../lib/workbench-rule-capabilities';
-import { modelCheckObservation, type ModelCheckReport } from '../components/model-checks';
+import {
+  applyAssemblyRuleSeverities,
+  modelCheckObservation,
+  type ModelCheckReport,
+} from '../components/model-checks';
 
 function fixture() {
   const circuit = emptyCircuit();
@@ -42,7 +53,7 @@ test('mounted Rule settings are shared by human and Agent checks without changin
   const before = core.getSnapshot();
   const native = core.getNativeFiles();
   const host = createCapabilityHost({ revision: () => String(core.getSnapshot().revision) });
-  let severities: RuleSeveritySettings = { erc: {}, drc: {} };
+  let severities: RuleSeveritySettings = { erc: {}, drc: {}, arc: {} };
   let retainedDraft = false;
   const disposeCore = registerProjectCapabilities(host, core, { ruleSeverities: () => severities });
   const disposeSettings = registerWorkbenchRuleCapabilities(host, {
@@ -62,6 +73,7 @@ test('mounted Rule settings are shared by human and Agent checks without changin
     const configured = {
       erc: { 'erc.wire-dangling': 'error' },
       drc: { 'pcb.track-width': 'ignore' },
+      arc: { 'model-unassigned': 'error' },
     };
     assert.deepEqual(
       await host.execute('workbench.rules.configure', configured, { actor: 'agent' }),
@@ -93,13 +105,17 @@ test('mounted Rule settings are shared by human and Agent checks without changin
     );
     await host.execute('workbench.rules.configure', { erc: {} });
     await pending;
-    assert.deepEqual(await host.query('workbench.rules.get'), { erc: {}, drc: configured.drc });
+    assert.deepEqual(await host.query('workbench.rules.get'), { ...configured, erc: {} });
     assert.equal(core.getSnapshot(), before);
     assert.deepEqual(core.getNativeFiles(), native);
 
     await assert.rejects(host.execute('workbench.rules.configure', {}), /Invalid input/);
     await assert.rejects(
       host.execute('workbench.rules.configure', { drc: { 'erc.wire-dangling': 'ignore' } }),
+      /Invalid input/,
+    );
+    await assert.rejects(
+      host.execute('workbench.rules.configure', { arc: { 'model-load': 'ignore' } }),
       /Invalid input/,
     );
     retainedDraft = true;
@@ -130,8 +146,9 @@ test('Model checks expose bounded codes and current footprint targets without pr
       severity: 'error',
     })),
     state: 'ready',
-    message: 'Private preview status',
+    complete: true,
     canLocate: true,
+    canRecheck: true,
   };
   const host = createCapabilityHost();
   let current: ModelCheckReport | null = null;
@@ -158,6 +175,7 @@ test('Model checks expose bounded codes and current footprint targets without pr
     assert.deepEqual(await query(), {
       boardId,
       state: 'unopened',
+      complete: false,
       errorCount: null,
       warningCount: null,
       truncated: false,
@@ -179,6 +197,26 @@ test('Model checks expose bounded codes and current footprint targets without pr
       host.query('workbench.rules.model', { boardId: uid() }),
       /no longer current/,
     );
+    const mixed: ModelCheckReport = {
+      ...report,
+      issues: [
+        { code: 'model-unassigned', message: 'MH1: No model', severity: 'warning' },
+        report.issues[0],
+      ],
+    };
+    current = applyAssemblyRuleSeverities(mixed, { 'model-unassigned': 'error' });
+    const promoted = (await query()) as ReturnType<typeof modelCheckObservation>;
+    assert.equal(promoted.errorCount, 2);
+    current = applyAssemblyRuleSeverities(mixed, { 'model-unassigned': 'ignore' });
+    const ignored = (await query()) as ReturnType<typeof modelCheckObservation>;
+    assert.equal(ignored.errorCount, 1);
+    assert.equal(ignored.warningCount, 0);
+    assert.equal(ignored.complete, false);
+    assert.deepEqual(
+      ignored.issues.map(({ code }) => code),
+      ['model-load'],
+    );
+    assert.equal(mixed.issues[0].severity, 'warning');
   } finally {
     unregister();
     host.dispose();
@@ -908,7 +946,10 @@ test('pad placement rules preserve exact native pad and footprint targets for GU
       /distances for a pad placement pair conflict/,
     );
     assert.deepEqual(agent.getNativeFiles(), saved);
-    assert.throws(() => gui.execute('pad.rules', savedInput, { expectedRevision }), /project changed/);
+    assert.throws(
+      () => gui.execute('pad.rules', savedInput, { expectedRevision }),
+      /project changed/,
+    );
 
     agent.setNativeEntryName('Renamed.kicad_pro');
     const reopened = new ProjectCore(projectFromNativeFiles(agent.getNativeFiles()));
@@ -964,4 +1005,81 @@ test('async engine loading rejects superseded revisions and cancellation without
   controller.abort();
   await assert.rejects(cancelled, { name: 'AbortError' });
   assert.equal(core.getSnapshot(), before);
+});
+
+test('DRC workers keep the implicit Default class without changing fill invalidation', () => {
+  const { pcb } = fixture().getSnapshot().project!;
+  const standalone = { pcb, nativeFiles: undefined };
+  const settings = { name: 'Board.kicad_pro', source: '{"meta":{"filename":"Board.kicad_pro"}}' };
+  const project = { pcb, nativeFiles: { entry: settings.name, files: [settings] } };
+  assert.deepEqual(pcbFillRuleContext(project), pcbFillRuleContext(standalone));
+  assert.equal(pcbDRCRuleContext(project).projectSource, '{}');
+  assert.equal(pcbDRCRuleContext(standalone).projectSource, undefined);
+  for (const source of [standalone, project]) {
+    const result = checkPCBGeometry(
+      structuredClone({
+        board: pcb!,
+        settings: defaultPCBDesignRules,
+        schematic: { parts: [] },
+        clearance: pcbDRCRuleContext(source),
+      }),
+    );
+    assert.deepEqual(result.clearanceSources?.netClasses, [
+      ...readPCBDesignRuleSources(source).classes.values(),
+    ]);
+  }
+});
+
+test('isolated DRC receives plain rule inputs and rejects stale or cancelled replies', async () => {
+  const direct = fixture();
+  const project = direct.getSnapshot().project!;
+  const args = { boardId: project.pcb!.id };
+  let release!: () => void;
+  let observed!: AbortSignal;
+  let calls = 0;
+  let delay = false;
+  const core = new ProjectCore(project, {
+    checkPCB: async (input, signal) => {
+      observed = signal;
+      calls++;
+      const copy = structuredClone(input);
+      assert.deepEqual(Object.keys(copy.schematic), ['parts']);
+      assert.ok(!('nativeFiles' in copy));
+      if (delay)
+        await new Promise<void>((ready) => {
+          release = ready;
+        });
+      return checkPCBGeometry(copy);
+    },
+  });
+  const snapshot = core.getSnapshot();
+  assert.equal(calls, 0);
+  assert.deepEqual(await core.query('layout.drc', args), await direct.query('layout.drc', args));
+  assert.equal(calls, 1);
+  assert.equal(core.getSnapshot(), snapshot);
+
+  delay = true;
+  for (const reason of ['source', 'close', 'cancel']) {
+    const controller = new AbortController();
+    const pending = core.query('layout.drc', args, {
+      signal: controller.signal,
+    }) as Promise<unknown>;
+    assert.ok(!observed.aborted);
+    if (reason === 'source') {
+      core.updateSource('{draft');
+      core.discardSource();
+    } else if (reason === 'close') {
+      core.setEditingBlocked('Closing');
+      core.setEditingBlocked(null);
+    } else controller.abort();
+    assert.ok(observed.aborted);
+    const before = core.getSnapshot();
+    release();
+    await assert.rejects(pending, /changed during rule checks|abort/i);
+    assert.equal(core.getSnapshot(), before);
+  }
+  delay = false;
+  const final = (await core.query('layout.drc', args)) as RuleCheckResult & { revision: string };
+  assert.equal(final.revision, String(core.getSnapshot().revision));
+  assert.equal(core.getSnapshot().undoDepth, 0);
 });

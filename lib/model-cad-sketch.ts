@@ -1,8 +1,7 @@
+import { modelCadObjectSchema, modelCadProfileSchema } from './model-cad-schema';
 import Clipper from 'clipper-lib';
 import { compileCapabilitySchema } from '../api/capability-schema';
 import {
-  modelCadObjectSchema,
-  modelCadProfileSchema,
   newModelCadBooleanObject,
   validateModelCadObject,
   validateModelCadProfile,
@@ -217,6 +216,20 @@ export function prepareModelCadSketchCorners(
   else delete next.cornerTreatment;
   cornerGeometry(next);
   return next;
+}
+
+/** Measurement targets retain analytical vertices, tangent points and arc centers. */
+export function modelCadSketchTargets(contour: ModelCadSketchContour) {
+  const { position } = contour;
+  const placed = (p: ModelCadPoint) => ({ x: p.x + position.x, y: p.y + position.y });
+  const centers = [{ ...position }];
+  const vertices: ModelCadPoint[] = [];
+  for (const { start, end, center } of cornerGeometry(contour)) {
+    vertices.push(placed(start));
+    if (end !== start) vertices.push(placed(end));
+    if (center) centers.push(placed(center));
+  }
+  return { centers, vertices };
 }
 
 /** Tessellation is for sketch display only; arc samples never replace accepted circle/fillet geometry. */

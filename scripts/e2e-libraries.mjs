@@ -44,9 +44,8 @@ try {
     .locator('.library-results button')
     .filter({ has: page.getByText('R_0805_2012Metric', { exact: true }) })
     .click();
-  await page.getByRole('button', { name: '3D model', exact: true }).click();
-  await page.locator('.model-preview [role="status"]').waitFor({ state: 'hidden', timeout: 60000 });
-  await page.locator('.model-preview canvas').waitFor({ timeout: 60000 });
+  await page.getByRole('img', { name: 'Footprint preview', exact: true }).waitFor();
+  assert.equal(await page.locator('.library-chooser .preview-tabs').count(), 0);
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
   assert.equal(
     await page.getByLabel('Footprint', { exact: true }).inputValue(),

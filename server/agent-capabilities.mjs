@@ -3,9 +3,9 @@ import { Agent, request as httpRequest } from 'node:http';
 
 const namePattern = /^[a-zA-Z][a-zA-Z0-9_.:-]{0,127}$/;
 export const agentDiscoveryGuidance =
-  'Discover available IDs via capabilities.list with includeSchema:false and optional prefix/kind. Fetch full schemas in one request for the needed IDs before use. Reuse definitions within the turn. Refresh only for new IDs, capability or plugin changes, or a host error about availability. The host rechecks availability on every call.';
+  'Discover available IDs via capabilities.list with includeSchema:false and optional prefix/kind. Build ids arrays only from exact IDs returned by discovery. Reuse exact definitions supplied with the request. Fetch full schemas in one request for needed IDs without a supplied definition. For an unregistered capability, discover its domain with prefix and choose a returned ID. Reuse definitions within the turn. Refresh only for new IDs, capability or plugin changes, or a host error about availability. The host rechecks availability on every call.';
 export const agentSimulationGuidance =
-  'Await simulation.run and reuse its result. Use simulation.status for needed progress, errors, probes or measurements. Avoid duplicate runs, tight polling and discovery as a progress check.';
+  'Use simulation.measure for one voltage or current, and simulation.measureBatch for several probe/time pairs in one transient. Use simulation.settle for explicitly bounded periodic settling. On the ideal Buck, use simulation.checkpoint and simulation.resume for later reads in the same transient. Use simulation.run when full waveforms are needed. Await the command and reuse its result. Use simulation.status for available probes, checkpoint metadata and needed progress, errors or waveform details. Avoid duplicate runs, tight polling and discovery as a progress check.';
 export const agentExecutionGuidance =
   'Commands and review Apply use current project state. Omit expectedRevision. Query current targets as needed and await each project-changing command before preparing the next. In Review, reads and review:none commands run directly. Treat review-required as pending. Apply pending Source with a separate source.apply before navigation that requires it.';
 export const agentCapabilityLimits = Object.freeze({
@@ -19,10 +19,52 @@ export const agentCapabilityLimits = Object.freeze({
 // each. The JSON budget includes escaped characters and the response envelope.
 export const agentQuestionResultBytes = 4 * 1024 * 1024;
 
+export const agentQuestionTool = {
+  name: 'openpe_ask_user',
+  label: 'Ask user',
+  description:
+    'Ask the user for missing information. Waits for their explicit answer. The answer grants no host permission.',
+  parameters: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['questions'],
+    properties: {
+      questions: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 4,
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['id', 'question'],
+          properties: {
+            id: { type: 'string' },
+            question: { type: 'string' },
+            header: { type: 'string' },
+            detail: { type: 'string' },
+            multiSelect: { type: 'boolean' },
+            options: {
+              type: 'array',
+              maxItems: 8,
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['label'],
+                properties: { label: { type: 'string' }, description: { type: 'string' } },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
 export const agentCapabilityTools = [
   {
     name: 'openpe_query',
-    description: 'Read a current OpenPE query. Use capabilities.list to discover IDs and schemas.',
+    description:
+      'Read a current OpenPE query. Discover with capabilities.list and use exact IDs from its results.',
     inputSchema: {
       type: 'object',
       properties: { name: { type: 'string' }, input: {} },
@@ -33,7 +75,7 @@ export const agentCapabilityTools = [
   {
     name: 'openpe_execute',
     description:
-      'Invoke an advertised OpenPE command through the workbench. The result can require review.',
+      'Invoke a command using its exact ID and schema returned by capabilities.list. The result can require review.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -291,6 +333,26 @@ export async function requestAgentLoopback(
     text: async () => text,
     json: async () => JSON.parse(text),
   };
+}
+
+export async function requestAgentQuestion(connection, input, signal) {
+  const response = await requestAgentLoopback(
+    connection.url,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-OpenPE-Agent-Token': connection.token,
+      },
+      body: JSON.stringify(input),
+      signal,
+      redirect: 'error',
+    },
+    agentQuestionResultBytes,
+  );
+  const result = await response.json();
+  if (!response.ok || result.error) throw new Error(result.error || 'OpenPE question failed.');
+  return { text: JSON.stringify({ answers: result.answers }) };
 }
 
 /** Share the same bounded request and result projection across external tool adapters.

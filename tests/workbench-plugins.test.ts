@@ -4,8 +4,12 @@ import { mkdtemp, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { bundledWorkbenchCatalog, createWorkbenchPlugins } from '../server/workbench-plugins.mjs';
-import { SPICE_PLUGIN_ID as spicePluginId } from '../plugins/catalog.mjs';
+import { createWorkbenchPlugins } from '../server/workbench-plugins.mjs';
+import {
+  bundledPluginSettings,
+  POWER_INTEGRITY_PLUGIN_ID,
+  SPICE_PLUGIN_ID as spicePluginId,
+} from '../plugins/catalog.mjs';
 import { createProjectSpiceStore } from '../server/project-spice-files.mjs';
 import { startServer } from '../server/index.mjs';
 import { switchingStageFixture } from './fixtures/switching-stage';
@@ -49,7 +53,7 @@ test('invalid plugin settings and failed writes preserve bytes and never enable 
   const dir = await mkdtemp(path.join(os.tmpdir(), 'openpe-workbench-plugin-errors-'));
   const file = path.join(dir, 'workbench-plugins-v1.json');
   try {
-    const rows = bundledWorkbenchCatalog().plugins.map(({ id }: { id: string }) => ({
+    const rows = bundledPluginSettings[0].plugins.map(({ id }: { id: string }) => ({
       id,
       installed: true,
       enabled: true,
@@ -76,7 +80,7 @@ test('invalid plugin settings and failed writes preserve bytes and never enable 
     }
     const disabled = JSON.stringify({
       version: 1,
-      plugins: bundledWorkbenchCatalog().plugins.map(({ id }: { id: string }) => ({
+      plugins: bundledPluginSettings[0].plugins.map(({ id }: { id: string }) => ({
         id,
         installed: true,
         enabled: id !== spicePluginId,
@@ -92,6 +96,52 @@ test('invalid plugin settings and failed writes preserve bytes and never enable 
     await assert.rejects(plugins.require('spice-simulation@openpe'), /Marketplace/);
     assert.equal(await readFile(file, 'utf8'), disabled);
     assert.deepEqual(await readdir(dir), ['workbench-plugins-v1.json']);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('Power Integrity has independent preferences and preserves the explicit workbench settings', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'openpe-power-integrity-prefs-'));
+  const workbenchFile = path.join(dir, 'workbench-plugins-v1.json');
+  const powerFile = path.join(dir, 'workbench-power-integrity-v1.json');
+  try {
+    const baseline = JSON.stringify({
+      version: 1,
+      plugins: [
+        { id: 'spice-simulation@openpe', installed: true, enabled: false },
+        { id: 'pcb-thermal@openpe', installed: false, enabled: false },
+        { id: 'ai-pcb-layout@openpe', installed: true, enabled: true },
+        { id: 'layout-parasitics@openpe', installed: true, enabled: true },
+        { id: 'emc-analysis@openpe', installed: true, enabled: true },
+      ],
+    });
+    await writeFile(workbenchFile, baseline);
+    const service = createWorkbenchPlugins(dir);
+    await service.require(POWER_INTEGRITY_PLUGIN_ID);
+    assert.equal(
+      (await service.list()).plugins.find(({ id }) => id === spicePluginId)?.enabled,
+      false,
+    );
+    assert.deepEqual(await readdir(dir), ['workbench-plugins-v1.json']);
+    await service.change('disable', POWER_INTEGRITY_PLUGIN_ID);
+    assert.equal(await readFile(workbenchFile, 'utf8'), baseline);
+    assert.deepEqual(JSON.parse(await readFile(powerFile, 'utf8')), {
+      version: 1,
+      plugins: [{ id: POWER_INTEGRITY_PLUGIN_ID, installed: true, enabled: false }],
+    });
+    const restarted = createWorkbenchPlugins(dir);
+    await assert.rejects(restarted.require(POWER_INTEGRITY_PLUGIN_ID), /Marketplace/);
+    await restarted.require('layout-parasitics@openpe');
+    const malformed = '{"version":1,"plugins":[]}';
+    await writeFile(powerFile, malformed);
+    const invalid = createWorkbenchPlugins(dir);
+    await assert.rejects(
+      invalid.require(POWER_INTEGRITY_PLUGIN_ID),
+      /workbench-power-integrity-v1/,
+    );
+    await invalid.require('layout-parasitics@openpe');
+    assert.equal(await readFile(powerFile, 'utf8'), malformed);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

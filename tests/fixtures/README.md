@@ -1,37 +1,38 @@
 # Regression fixtures
 
-The native projects under [examples/](../../examples/) are OpenPE's sole maintained
-example collection. Tests use those projects, their generated snapshots and small
-programmatic fixtures. Test inputs do not establish general import/model support,
-complete KiCad ERC/DRC parity or production qualification.
+Paths below are relative to this directory. See the [verification index](../../docs/ARCHITECTURE.md#verification)
+to choose a check and [development commands](../../docs/DEVELOPMENT.md#checks-and-generation)
+to run it.
 
-| Location | Purpose and source | Generation and checks |
-| --- | --- | --- |
-| `reference/` | Derived private snapshots of the nine native Home reference projects | `npm run examples`; reference fidelity, assets, native portability and simulation checks |
-| `lib/project-example.ts` | Small programmatic RC project for document/PCB format tests; no separate native example files | Imported by unit tests; `scripts/format-test-project.mjs` exposes serialized fixtures to isolated browser checks |
-| `switching-stage.ts` | Programmatic ideal high-side Buck for bounded compiler, timing and heat tests | SPICE unit checks and explicitly opted-in native solver checks |
-| `model-parameters.ts` | Parameterized copies of the current LM2598 Home project for field editing and presentation tests | Unit tests and isolated browser checks; no independent example catalog |
-| `annotation.ts` | Test-only Agent annotation builder | Annotation and capability checks |
-| `pcb-point-queries.ts` | Exhaustive PCB point-selection oracle and interleaved EMC Flyback point shards | PCB point-index tests; reads the generated EMC snapshot without changing it |
-| `agent-cli.mjs`, `plugin-cli.mjs`, `plugin-toggle.mjs` | Mock CLI processes for provider, plugin and cancellation tests | Isolated synthetic processes, not real provider verification |
-| `agent-capability-cli.mjs`, `agent-capability-claude-cli.mjs` | Codex dynamic-tool and Claude scoped-MCP protocol mocks | Scoped query/execute/observe transport tests |
-| `agent-pi-cli.mjs`, `agent-acp-cli.mjs` | Synthetic Pi RPC and DeepSeek ACP processes | Scoped tools, model metadata and cancellation tests |
+## Projects and geometry
 
-Private snapshots are test/build artifacts, not public design files. Canonical
-Home designs remain native KiCad file sets under `examples/`. Their pinned
-source evidence, models, notices and licenses remain with the owning catalog
-resources. Regenerate snapshots with `npm run examples` rather than editing them.
+Home opens [native projects](../../docs/EXAMPLES.md#original-project-directories-and-portable-assets)
+on desktop. Tests that need writable examples use isolated directories.
+[Example regeneration](../../docs/EXAMPLES.md#regeneration-and-resource-preparation)
+owns the generated snapshots and pinned inputs.
 
-Fixtures use ordinary [Core](../../docs/CORE.md) validation, whole-project undo,
-Source gates and current document schemas. Runtime revisions, grants and reviews
-stay outside fixture data. [Format](../../docs/FORMAT.md) owns native preservation.
+<!-- prettier-ignore -->
+| Input | Coverage |
+| --- | --- |
+| [Reference snapshots](reference/) | Nine curated Home designs for conversion, portability and analysis checks |
+| [Schematic hierarchy](schematic-hierarchy/README.md) | Native nested sheets for discovery, pin editing, netlist export and drawing |
+| [Track drag cases](emc-track-drag-kicad10.json) and [source board](emc-track-drag-kicad10-source.kicad_pcb) | KiCad 10.0.1 reference geometry for track movement and point picking |
+| [PCB point queries](pcb-point-queries.ts) | Exhaustive selection oracle and interleaved points from the EMC Flyback snapshot |
+| [RC circuit](../../lib/project-example.ts) | Small in-memory project for document and PCB tests, also serialized by [browser fixtures](../../scripts/format-test-project.mjs) |
+| [Switching stage](switching-stage.ts) | Ideal high-side Buck for compiler, timing, heat and opt-in solver checks |
+| [Model parameters](model-parameters.ts) | LM2598 copies for field editing and presentation checks |
 
-## Verification
+## Agent and plugin fixtures
 
-Use `npm test -- <test paths>` for focused checks; full tests cover Core,
-capabilities, native files, recovery, providers and the ten Home projects.
-Prepare portable Home models with `npm run simulation:download-examples`
-before the explicitly requested offline `npm run simulation:check-examples` sweep.
-Preparation may download pinned resources; the sweep itself never fetches them.
-Real providers, native solvers and desktop checks have separate opt-in evidence.
-See [AGENTS.md](../../AGENTS.md#verification-and-delivery) for required checks.
+These fixtures exercise local protocols with synthetic processes or mocked services.
+Real provider and solver checks require separate opt-in.
+
+<!-- prettier-ignore -->
+| Input | Coverage |
+| --- | --- |
+| [Annotation builder](annotation.ts), [question CLI](agent-question-cli.mjs), [datasheet CLI](agent-datasheet-cli.mjs) | Attachments, question delivery and reviewed PDF pages |
+| [Agent CLI](agent-cli.mjs), [plugin CLI](plugin-cli.mjs), [plugin toggle](plugin-toggle.mjs) | Provider discovery, plugin changes and cancellation |
+| [Codex tools](agent-capability-cli.mjs), [Claude tools](agent-capability-claude-cli.mjs) | Scoped query, execute and observe calls |
+| [Codex sessions](agent-codex-native-cli.mjs), [Claude sessions](agent-claude-native-cli.mjs) | Native conversation continuation |
+| [DeepSeek ACP](agent-acp-cli.mjs), [Pi RPC](agent-pi-cli.mjs), [Antigravity ACP](antigravity-acp.mjs) | Provider-specific model discovery, tool restrictions and cancellation |
+| [Workbench plugins](workbench-plugins.ts) | Bundled plugin catalog for renderer capability tests |

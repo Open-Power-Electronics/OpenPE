@@ -8,7 +8,7 @@ import { createLibraryService } from '../server/libraries.mjs';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 
-// Actual Workbench and Model in an isolated browser. Native/network adapters are
+// Actual Workbench and Assembly in an isolated browser. Native/network adapters are
 // fixtures; no Electron, providers, solvers, profile access or project writes.
 const [{ createBlankProject }, { serializeProject }, { defaultAgentPreferences }] =
   await Promise.all([
@@ -95,7 +95,9 @@ const bundle = await build({
         plugin.onLoad({ filter: /[\\/]PCBModelPreview\.tsx$/ }, async ({ path: file }) => {
           const source = await readFile(file, 'utf8');
           const marker = '          updateScale.current();';
+          const ready = 'completedCheckBasis.current = { board, schematic: schematicRef.current };';
           assert.ok(source.includes(marker));
+          assert.ok(source.includes(ready));
           return {
             contents: source
               .replace(
@@ -103,6 +105,18 @@ const bundle = await build({
                 'window.modelCreated++;host.current.appendChild(renderer.domElement);',
               )
               .replace(marker, 'window.modelCamera={camera,orbit};\n' + marker)
+              .replace(
+                ready,
+                ready +
+                  `
+                window.modelSurface = () => {
+                  if (control.signal.aborted || !renderer?.domElement.isConnected ||
+                      board !== window.syncCore.getSnapshot().project.pcb) return null;
+                  const box = new THREE.Box3().setFromObject(boardGroups.substrate);
+                  return { bounds: box.isEmpty() ? null :
+                    [box.min.x, -box.max.y, box.max.x, -box.min.y].map(v => v || 0) };
+                };`,
+              )
               .replace('renderer.dispose();', 'window.modelDisposed++;renderer.dispose();'),
             loader: 'tsx',
             resolveDir: path.dirname(file),
@@ -165,6 +179,10 @@ try {
     if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
     if (url.pathname === '/api/workbench-plugins')
       return route.fulfill({ json: bundledWorkbenchCatalog() });
+    if (url.pathname === '/api/libraries/footprints') {
+      assert.equal(url.searchParams.get('id'), packageId);
+      return route.fulfill({ json: { ...footprint, models: [] } });
+    }
     if (url.pathname === '/api/library-package') {
       assert.equal(route.request().method(), 'POST');
       assert.deepEqual(route.request().postDataJSON(), { id: packageId });
@@ -184,6 +202,8 @@ try {
   await page.goto('http://localhost');
   for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
+  for (const file of bundle.outputFiles.filter(file => file.path.endsWith('.css')))
+    await page.addStyleTag({content:file.text});
   await page.evaluate((fixture) => {
     window.fixtureSymbol = fixture;
   }, symbol.symbol);
@@ -198,7 +218,7 @@ try {
       console.error(errors, await page.locator('body').innerText());
       throw error;
     });
-  await button('Model').click();
+  await button('Assembly').click();
   await page.waitForFunction(() => window.modelCamera && window.modelCreated === 1);
   await page.evaluate(() => {
     window.retainedCanvas = document.querySelector('.pcb-object-stage canvas');
@@ -210,9 +230,9 @@ try {
   assert.equal(requests, 1);
   assert.equal(await page.evaluate(() => window.syncCore.getSnapshot().undoDepth), 1);
   await button('Schematic').click();
-  await button('Model').click();
+  await button('Assembly').click();
   await banner.filter({ hasText: 'Loading assigned footprints' }).waitFor();
-  assert.equal(requests, 2, 'Model-only entry retries without visiting Layout.');
+  assert.equal(requests, 2, 'Assembly-only entry retries without visiting Layout.');
   assert.equal(
     await page.evaluate(() => window.syncCore.getSnapshot().project.pcb.footprints.length),
     0,
@@ -271,11 +291,97 @@ try {
     await page.evaluate(() => window.modelCamera.camera.position.toArray()),
     await page.evaluate(() => window.cameraBefore),
   );
-  await page.evaluate(() => window.syncCore.undo());
+  // Read the actual laminate mesh in PCB coordinates after each scene settles.
+  const popup = page.locator('.pcb-object-stage > .workbench-operation-notice');
+  const previewError = popup.getByRole('alert');
+  const retryPreview = button('Retry 3D preview');
+  const drawing = page.locator('.model-drawing-region');
+  const surface = async () => {
+    const { bounds } = await waitForAsync(page, () => window.modelSurface?.());
+    assert.ok(bounds, 'Assembly has a substrate mesh.');
+    await drawing.locator('[data-rule-errors="0"]').waitFor();
+    assert.equal(await previewError.count(), 0);
+    assert.equal(await retryPreview.count(), 0);
+    return bounds;
+  };
+  const native = () => page.evaluate(() => window.syncCore.getNativeFiles());
+  const replaceOutline = (graphics) =>
+    page.evaluate((graphics) => {
+      const core = window.syncCore;
+      core.replaceBoard({ ...core.getSnapshot().project.pcb, graphics });
+      return core.getNativeFiles();
+    }, graphics);
+  const withoutOutline = async () => {
+    const before = await replaceOutline([]);
+    const bounds = await surface();
+    assert.deepEqual(
+      await page.evaluate(() => window.syncCore.getSnapshot().project.pcb.graphics),
+      [],
+    );
+    assert.deepEqual(await native(), before, 'The preview leaves the native files unchanged.');
+    return bounds;
+  };
+  const undo = () => page.evaluate(() => window.syncCore.undo());
+  const closed = await native();
+  assert.deepEqual(await surface(), [0, 0, 30, 20]);
+  const resistorBounds = await withoutOutline();
+  const [left, top, right, bottom] = resistorBounds;
+  const target = await page.evaluate(() => window.modelCamera.orbit.target.toArray());
+  assert.ok(
+    target[0] >= left && target[0] <= right && -target[1] >= top && -target[1] <= bottom,
+    'The camera finds the automatic board after a distant placement.',
+  );
+  const { x, y } = await page.evaluate(
+    () => window.syncCore.getSnapshot().project.pcb.footprints[0],
+  );
+  assert.ok(
+    left < x - 1 &&
+      right > x + 1 &&
+      top < y - 0.5 &&
+      bottom > y + 0.5 &&
+      right - left < 10 &&
+      bottom - top < 10,
+    'The temporary board closely surrounds the 0805 resistor.',
+  );
+  await drawing.screenshot({ path: 'test-results/assembly-automatic-board.png' });
+  await replaceOutline(project.pcb.graphics.slice(0, 1));
+  await previewError.waitFor();
+  assert.equal(await retryPreview.count(), 0);
+  const footer = page.locator('.model-editor-status');
+  const frame = await drawing.locator('.pcb-object-stage').boundingBox();
+  const notice = await popup.boundingBox();
+  await drawing.screenshot({path:'test-results/assembly-error-popup.png'});
+  const rightGap = frame.x + frame.width - notice.x - notice.width;
+  const bottomGap = frame.y + frame.height - notice.y - notice.height;
+  assert.ok(rightGap >= 0 && rightGap <= 14 && bottomGap >= 0 && bottomGap <= 14, JSON.stringify({frame,notice}));
+  assert.equal(await footer.getByRole('alert').count(), 0);
+  assert.deepEqual(await popup.getByRole('button').evaluateAll(nodes=>nodes.map(el=>el.ariaLabel)),['Dismiss message']);
+  assert.match(await previewError.innerText(), /board outline is open or ambiguous/i);
+  const dismiss = popup.getByRole('button',{name:'Dismiss message', exact:true});
+  await dismiss.focus();
+  await dismiss.dispatchEvent('keydown',{key:'Enter',keyCode:229,isComposing:true});
+  assert.ok(await previewError.isVisible());
+  await dismiss.click();
+  await previewError.waitFor({state:'hidden'});
+  await undo();
+  assert.deepEqual(await surface(), resistorBounds);
+  await undo();
+  assert.deepEqual(await surface(), [0, 0, 30, 20]);
+  assert.deepEqual(await native(), closed);
+
+  await undo();
   await waitForAsync(page, () => window.syncCore.getSnapshot().project.pcb.footprints.length === 0);
+  const empty = await native();
+  assert.deepEqual(await withoutOutline(), [-5, -5, 5, 5]);
+  await drawing.locator('.pcb-model-canvas').press('Space');
+  await drawing.screenshot({ path: 'test-results/assembly-empty-board.png' });
+  await undo();
+  assert.deepEqual(await surface(), [0, 0, 30, 20]);
+  assert.deepEqual(await native(), empty);
+  assert.equal(requests, 4, 'Preview changes never refetch the package.');
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: Model-only retry, pending/error status, keyboard/IME and Source/close gates, retained canvas/camera and one undo (isolated browser).',
+    'PASS: Assembly sync, retry and edit gates, retained camera, undo, temporary substrates and open outline recovery (isolated browser).',
   );
 } finally {
   await browser.close();

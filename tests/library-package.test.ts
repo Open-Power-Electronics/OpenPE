@@ -21,7 +21,7 @@ import { atomicWrite } from '../server/atomic-write.mjs';
 const require = createRequire(import.meta.url);
 const { createNativeSave } = require('../electron/native-save.cjs');
 const { FileGrants } = require('../electron/file-grants.cjs');
-const { readNativeProject } = require('../electron/native-project.cjs');
+const { acceptNativeProject, readNativeProject } = require('../electron/native-project.cjs');
 
 const prepared = {
   id: 'NextPCB:123_fixture',
@@ -305,6 +305,7 @@ test('adopted package files and STEP survive native Save, Source reopening and o
   );
   const packageName = 'footprints/NextPCB.pretty/123_fixture.kicad_mod';
   const fileGrants = new FileGrants();
+  t.after(() => fileGrants.clear());
   const fileId = fileGrants.create();
   const target = path.join(root, 'project', 'design.kicad_pro');
   await mkdir(path.dirname(target));
@@ -317,7 +318,11 @@ test('adopted package files and STEP survive native Save, Source reopening and o
     atomicWrite,
   });
   await save({ source: core.getSnapshot().source, fileId });
-  const reopened = projectFromNativeFiles(await readNativeProject(target));
+  fileGrants.release(fileId);
+  const files = await readNativeProject(target);
+  const reopened = projectFromNativeFiles(files);
+  const reopenedId = fileGrants.create(target);
+  acceptNativeProject(fileGrants, reopenedId, files);
   const reopenedCore = new ProjectCore(reopened);
   assert.equal(reopened.pcb!.footprints[0].models![0].path, localPath);
   assert.deepEqual(reopened.pcb!.footprints[0].models![0].offset, { x: 1, y: 2, z: 3 });
@@ -345,7 +350,8 @@ test('adopted package files and STEP survive native Save, Source reopening and o
     prepareProjectFiles: freshStore.prepare,
     atomicWrite,
   });
-  await saveCopy({ source: serializeProject(reopened), fileId, saveAs: true });
+  await saveCopy({ source: serializeProject(reopened), fileId: reopenedId, saveAs: true });
+  fileGrants.release(reopenedId);
   assert.deepEqual(await freshStore.read(localPath, copy), bytes);
   assert.equal(await readFile(path.join(path.dirname(copy), packageName), 'utf8'), packageText);
   assert.equal(await readFile(path.join(path.dirname(copy), 'fp-lib-table'), 'utf8'), table);

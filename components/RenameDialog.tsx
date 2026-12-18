@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { Pencil } from 'lucide-react';
 import { displayName, MAX_DISPLAY_NAME_LENGTH } from '@/lib/display-name';
 import Dialog from './Dialog';
+import FooterAction from './FooterAction';
 
 export default function RenameDialog({
   kind,
@@ -33,12 +34,8 @@ export default function RenameDialog({
       onClose={onClose}
       footer={
         <>
-          <button className="dialog-button secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="dialog-button primary" disabled={!name.trim()} onClick={submit}>
-            Rename
-          </button>
+          <FooterAction label="Cancel" variant="secondary" onClick={onClose} />
+          <FooterAction label="Rename" disabled={!name.trim()} onClick={submit} />
         </>
       }
     >

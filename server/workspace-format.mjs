@@ -226,6 +226,77 @@ function displayName(value) {
   return name;
 }
 
+// lib/agent-files.ts
+var maxAgentFiles = 4;
+var maxAgentTextBytes = 128 * 1024;
+var maxAgentPdfBytes = 12 * 1024 * 1024;
+var maxAgentImageBytes = 12 * 1024 * 1024;
+var imageExtensions = ["png", "jpg", "jpeg", "webp"];
+var textExtensions = [
+  "txt",
+  "md",
+  "csv",
+  "tsv",
+  "log",
+  "json",
+  "yaml",
+  "yml",
+  "toml",
+  "xml",
+  "ini",
+  "c",
+  "h",
+  "cpp",
+  "hpp",
+  "py",
+  "js",
+  "ts",
+  "m",
+  "v",
+  "vhd",
+  "sv",
+  "ino",
+  "cir",
+  "sp",
+  "spi",
+  "spice",
+  "net",
+  "asc",
+  "sub",
+  "kicad_pro",
+  "kicad_sch",
+  "kicad_pcb",
+  "kicad_mod",
+  "kicad_sym"
+];
+function agentFileKind(name) {
+  if (typeof name !== "string" || name.length > 200 || name.trim() !== name || /[/\\:\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(name) || name.startsWith(".") || !name.includes("."))
+    throw new Error("Choose a file with a valid display name and extension.");
+  const ext = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
+  if (ext === "pdf") return "pdf-text";
+  if (imageExtensions.includes(ext)) return "image";
+  if (textExtensions.includes(ext)) return "text";
+  throw new Error("Unsupported file. Choose a PNG, JPEG, WebP, PDF or UTF-8 text file.");
+}
+function validateAgentFiles(value) {
+  if (value === void 0) return;
+  if (!Array.isArray(value) || value.length > maxAgentFiles)
+    throw new Error("Attach up to four files per message.");
+  let bytes = 0;
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item) || !Object.hasOwn(item, "name") || !Object.hasOwn(item, "kind") || Object.keys(item).length !== 3 || item.kind !== agentFileKind(item.name) || !Object.hasOwn(item, item.kind === "image" ? "image" : "text"))
+      throw new Error("Invalid file attachment.");
+    if (item.kind === "image") {
+      validateAnnotationImage(item.image);
+    } else {
+      if (typeof item.text !== "string" || !item.text.length || item.text.length > maxAgentTextBytes || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]/u.test(item.text))
+        throw new Error("Choose nonempty UTF-8 text files up to 128 KiB without binary data.");
+      bytes += new TextEncoder().encode(item.text).length;
+      if (bytes > maxAgentTextBytes) throw new Error("Text attachments exceed 128 KiB in total.");
+    }
+  }
+}
+
 // lib/chat-sessions.ts
 function restoreSessions(state) {
   const sessions = state.sessions;
@@ -241,7 +312,13 @@ function restoreSessions(state) {
     if (session.name !== void 0 && (typeof session.name !== "string" || displayName(session.name) !== session.name))
       throw new Error("Invalid saved conversation name. The recovery file was preserved.");
     validateAnnotations(session.annotations);
-    for (const message of session.messages) validateAnnotations(message.annotations);
+    validateAgentFiles(session.files);
+    for (const message of session.messages) {
+      validateAnnotations(message.annotations);
+      if (message.role !== "user" && message.files !== void 0)
+        throw new Error("Only user messages can have file attachments.");
+      validateAgentFiles(message.files);
+    }
   }
   if (typeof state.activeSessionId !== "string" || !ids.has(state.activeSessionId))
     throw new Error("The active conversation is missing from the saved sessions.");
@@ -376,6 +453,38 @@ function validExampleKey(value) {
   return typeof value === "string" && (exampleKeys.has(value) || /^example:local-[a-f0-9]{64}$/.test(value));
 }
 
+// lib/project-size-limits.ts
+var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
+var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
+
+// lib/utf8-byte-limit.ts
+var encoding;
+function exceedsUtf8ByteLimit(source, limit) {
+  if (!Number.isSafeInteger(limit) || limit < 0)
+    throw new RangeError("UTF-8 byte limit must be a nonnegative safe integer.");
+  if (source.length > limit) return true;
+  if (source.length * 3 <= limit || !/[^\x00-\x7f]/.test(source)) return false;
+  const { encoder, scratch } = encoding ??= {
+    encoder: new TextEncoder(),
+    scratch: new Uint8Array(65536)
+  };
+  let read = 0;
+  let bytes = 0;
+  while (read < source.length) {
+    const next = encoder.encodeInto(source.slice(read), scratch);
+    read += next.read;
+    bytes += next.written;
+    if (bytes > limit) return true;
+  }
+  return false;
+}
+
+// lib/native-source-draft.ts
+function assertSourceDraft(draft) {
+  if (draft !== null && (typeof draft !== "string" || exceedsUtf8ByteLimit(draft, MAX_NATIVE_PCB_SNAPSHOT_BYTES)))
+    throw new Error("Source drafts must be text no larger than 48 MB.");
+}
+
 // lib/agent-providers.ts
 var agentProviders = [
   {
@@ -397,9 +506,16 @@ var agentProviders = [
     id: "pi",
     name: "Pi",
     settingsName: "Pi"
+  },
+  {
+    id: "antigravity",
+    name: "Antigravity",
+    settingsName: "Antigravity CLI"
   }
 ];
 var agentProviderIds = agentProviders.map(({ id }) => id);
+var pluginProviders = agentProviders.filter((provider) => provider.id !== "antigravity");
+var pluginProviderIds = pluginProviders.map(({ id }) => id);
 var reasoningEfforts = [
   "none",
   "off",
@@ -418,7 +534,8 @@ var providerReasoningEfforts = {
   codex: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
   claude: ["low", "medium", "high", "xhigh", "max"],
   deepseek: [],
-  pi: ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+  pi: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+  antigravity: ["none", "low", "medium", "high", "xhigh", "max"]
 };
 function isReasoningEffort(value) {
   return typeof value === "string" && reasoningEfforts.some((effort) => effort === value);
@@ -433,7 +550,7 @@ function validModelId(value) {
   return typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._:/@\[\]-]{0,199}$/.test(value);
 }
 function validAgentModelId(provider, value) {
-  if (provider === "deepseek")
+  if (provider === "deepseek" || provider === "antigravity")
     return typeof value === "string" && value.length <= 512 && Boolean(value.trim()) && !/[\u0000-\u001f\u007f-\u009f]/.test(value);
   return validModelId(value);
 }
@@ -443,6 +560,7 @@ function validDeepSeekReasoningEffort(value) {
 
 // lib/workspace-state.ts
 var maxOpenProjects = 12;
+var maxWorkspaceRecoveryBytes = 96 * 1024 * 1024;
 var defaultAgentPreferences = {
   provider: "codex",
   effort: defaultReasoningEffort("codex"),
@@ -464,6 +582,15 @@ function selectAgentProvider(preferences, provider) {
     ...Object.keys(remembered).length > 0 && { agentEfforts: remembered }
   };
 }
+function encodeWorkspaceRecovery(state, maxBytes = maxWorkspaceRecoveryBytes) {
+  const content = JSON.stringify(state);
+  if (!state.documents.some(({ saveBaseline }) => saveBaseline !== void 0) || !exceedsUtf8ByteLimit(content, maxBytes))
+    return content;
+  return JSON.stringify({
+    ...state,
+    documents: state.documents.map(({ saveBaseline: _baseline, ...document }) => document)
+  });
+}
 var workspaceFields = /* @__PURE__ */ new Set([
   "version",
   "documents",
@@ -480,6 +607,7 @@ var documentFields = /* @__PURE__ */ new Set([
   "pinned",
   "source",
   "sourceDraft",
+  "saveBaseline",
   "dirty",
   "filename",
   "sessions",
@@ -537,10 +665,15 @@ function restoreWorkspace(value) {
     if (doc.localExample !== void 0 && (typeof doc.localExample !== "boolean" || doc.localExample && !exampleKey))
       throw new Error("Invalid local example state.");
     if (typeof doc.dirty !== "boolean") throw new Error("Invalid project modification state.");
+    const saveBaseline = doc.saveBaseline;
+    if (saveBaseline !== void 0) {
+      if (!doc.dirty || typeof saveBaseline !== "string" || !saveBaseline.trimStart().startsWith("{"))
+        throw new Error("Invalid project save baseline.");
+      validateRecoveryProject(saveBaseline);
+    }
     if (typeof doc.filename !== "string" || !doc.filename)
       throw new Error("Invalid project filename.");
-    if (doc.sourceDraft !== null && (typeof doc.sourceDraft !== "string" || new TextEncoder().encode(doc.sourceDraft).length > 8e6))
-      throw new Error("Source drafts must be text no larger than 8 MB.");
+    assertSourceDraft(doc.sourceDraft);
     const restored = restoreSessions(doc);
     for (const session of restored.sessions) {
       if (sessionIds.has(session.id)) throw new Error("Duplicate conversation ID across projects.");
@@ -553,6 +686,7 @@ function restoreWorkspace(value) {
       ...doc.localExample !== void 0 ? { localExample: doc.localExample } : {},
       source: doc.source,
       sourceDraft: doc.sourceDraft,
+      ...saveBaseline !== void 0 ? { saveBaseline } : {},
       dirty: doc.dirty,
       filename: projectFilename(doc.filename),
       ...restored
@@ -581,11 +715,14 @@ function restoreWorkspace(value) {
   if (state.approvalMode !== "review" && state.approvalMode !== "auto")
     throw new Error("Invalid saved Agent approval mode.");
   const models = object(state.models);
-  if (Object.keys(models).length !== agentProviderIds.length)
+  const modelKeys = Object.keys(models);
+  if (modelKeys.some((key) => !isAgentProvider(key)))
     throw new Error("Invalid saved Agent model list.");
-  for (const id of agentProviderIds)
+  for (const id of agentProviderIds) {
+    if (id === "antigravity" && !Object.hasOwn(models, id)) continue;
     if (typeof models[id] !== "string" || models[id] !== "" && !validAgentModelId(id, models[id]))
       throw new Error("Invalid saved Agent model.");
+  }
   return {
     version: 2,
     documents,
@@ -595,12 +732,14 @@ function restoreWorkspace(value) {
     ...agentEfforts && { agentEfforts },
     ...deepseekReasoning && { deepseekReasoning },
     approvalMode: state.approvalMode,
-    models: Object.fromEntries(agentProviderIds.map((id) => [id, models[id]]))
+    models: Object.fromEntries(modelKeys.map((id) => [id, models[id]]))
   };
 }
 export {
   defaultAgentPreferences,
+  encodeWorkspaceRecovery,
   maxOpenProjects,
+  maxWorkspaceRecoveryBytes,
   restoreWorkspace,
   selectAgentProvider
 };

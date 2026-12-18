@@ -54,6 +54,170 @@ function fixture(withBoard = false) {
   return { project, partId: part.id, schematicId: schematic.id };
 }
 
+test('sliced schematic moves publish one exact native snapshot, isolated from caller changes', () => {
+  const { project } = fixture(true);
+  const original = new ProjectCore(project);
+  const imported = projectFromNativeFiles(original.getNativeFiles());
+  const core = new ProjectCore(imported);
+  core.recordSaveBaseline();
+  const baseline = core.getRecoverySaveBaselineSource();
+  const direct = new ProjectCore(imported);
+  const before = core.getSnapshot();
+  const pose = structuredClone(before.project!.schematic);
+  pose.parts[0].x += 1.27;
+  const advance = core.prepareSchematicMotion(pose);
+  direct.replaceSchematic(pose);
+  pose.parts[0].x += 50;
+  let phases = 0;
+  while (!advance()) {
+    assert.equal(core.getSnapshot(), before);
+    assert.equal(core.getRecoverySaveBaselineSource(), baseline);
+    assert.ok(++phases <= 10);
+  }
+  assert.ok(phases >= 3);
+  assert.throws(advance, /already finished/);
+  assert.equal(core.getSnapshot().revision, before.revision + 1);
+  assert.equal(core.getSnapshot().undoDepth, 1);
+  assert.equal(core.getSnapshot().source, direct.getSnapshot().source);
+  assert.deepEqual(core.getNativeFiles(), direct.getNativeFiles());
+  assert.equal(core.getRecoverySaveBaselineSource(), baseline);
+  assert.ok(core.undo());
+  assert.equal(core.getSnapshot().source, before.source);
+  assert.ok(core.redo());
+  assert.equal(core.getSnapshot().source, direct.getSnapshot().source);
+});
+
+test('sliced motion cannot publish after Source, close, replacement or a failed check', () => {
+  const { project } = fixture();
+  for (const reason of ['source', 'close', 'edit', 'invalid']) {
+    const core = new ProjectCore(project);
+    const pose = structuredClone(core.getSnapshot().project!.schematic);
+    pose.parts[0].x += 1.27;
+    if (reason === 'invalid') pose.parts[0].id = 'bad';
+    const advance = core.prepareSchematicMotion(pose);
+    if (reason !== 'invalid') assert.equal(advance(), false);
+    if (reason === 'source') {
+      core.updateSource('{draft');
+      core.discardSource();
+    }
+    if (reason === 'close') {
+      core.setEditingBlocked('Closing');
+      core.setEditingBlocked(null);
+    }
+    if (reason === 'edit') core.execute('project.rename', { name: 'Another document change' });
+    const retained = core.getSnapshot();
+    assert.throws(advance, reason === 'invalid' ? /invalid|uuid/i : /changed/);
+    assert.throws(advance, /already finished/);
+    assert.equal(core.getSnapshot(), retained);
+  }
+});
+
+test('reverting to the latest save restores accepted bytes and clears invalid Source in one undo edit', () => {
+  const { project } = fixture(true);
+  const core = new ProjectCore(project);
+  core.recordSaveBaseline();
+  core.execute('project.rename', { name: 'Saved name' });
+  core.recordSaveBaseline();
+  const saved = core.getSnapshot();
+  const savedFiles = core.getNativeFiles();
+  core.execute('project.rename', { name: 'Edited name' });
+  const edited = core.getSnapshot();
+  core.updateNativeSource(savedFiles.entry, '{');
+  assert.equal(core.applySource(), null);
+  const events: string[] = [];
+  core.subscribe((event) => events.push(event.type));
+
+  core.revertToSaveBaseline();
+  assert.equal(core.getSnapshot().project, saved.project);
+  assert.equal(core.getSnapshot().sourceDraft, null);
+  assert.equal(core.getSnapshot().sourceError, '');
+  assert.equal(core.getSnapshot().undoDepth, edited.undoDepth + 1);
+  assert.deepEqual(core.getNativeFiles(), savedFiles);
+  assert.deepEqual(events, ['history.changed']);
+  core.undo();
+  assert.equal(core.getSnapshot().source, edited.source);
+  assert.equal(core.getSnapshot().sourceDraft, null);
+  core.redo();
+  assert.equal(core.getSnapshot().source, saved.source);
+});
+
+test('revert respects the close barrier and drops obsolete save baselines on load', () => {
+  const { project } = fixture();
+  const core = new ProjectCore(project);
+  assert.throws(() => core.revertToSaveBaseline(), /no available save baseline/);
+  core.recordSaveBaseline();
+  const entry = core.getNativeFiles().entry;
+  core.updateNativeSource(entry, '{');
+  core.setEditingBlocked('Closing');
+  const blocked = core.getSnapshot();
+  assert.throws(() => core.revertToSaveBaseline(), /Closing/);
+  assert.equal(core.getSnapshot(), blocked);
+  core.setEditingBlocked(null);
+  core.revertToSaveBaseline();
+  assert.equal(core.getSnapshot().sourceDraft, null);
+  assert.equal(core.getSnapshot().undoDepth, 0);
+  core.load(project);
+  assert.throws(() => core.revertToSaveBaseline(), /no available save baseline/);
+});
+
+test('a recovered save baseline restores the exact files and keeps the recovered design undoable', () => {
+  const { project } = fixture(true);
+  const original = new ProjectCore(project);
+  const savedFiles = original.getNativeFiles();
+  original.recordSaveBaseline();
+  const savedSource = original.getRecoverySaveBaselineSource()!;
+  original.execute('project.rename', { name: 'Recovered edits' });
+  const dirtySource = original.getSnapshot().source;
+  const recovered = new ProjectCore(parseProject(dirtySource), { draft: '{unfinished' });
+  const recoveredSnapshot = recovered.getSnapshot();
+  recovered.recordSaveBaseline(parseProject(savedSource));
+  assert.equal(recovered.getSnapshot(), recoveredSnapshot);
+  assert.equal(recovered.getSaveBaselineSource(), savedSource);
+
+  recovered.revertToSaveBaseline();
+  assert.deepEqual(recovered.getNativeFiles(), savedFiles);
+  assert.equal(recovered.getSnapshot().sourceDraft, null);
+  assert.equal(recovered.getSnapshot().undoDepth, 1);
+  assert.ok(recovered.undo());
+  assert.equal(recovered.getSnapshot().source, dirtySource);
+});
+
+test('recovery reuses exact native bytes and follows Save as, new baselines and reversion', () => {
+  const generated = new ProjectCore(fixture(true).project);
+  const original = generated.getNativeFiles();
+  generated.recordSaveBaseline();
+  assert.deepEqual(parseProject(generated.getRecoverySaveBaselineSource()!).nativeFiles, original);
+
+  const core = new ProjectCore(projectFromNativeFiles(original));
+  core.recordSaveBaseline();
+  const before = core.getSnapshot();
+  const native = core.getNativeFiles();
+  assert.equal(core.getRecoverySaveBaselineSource(), before.source);
+  const renamed = 'Another-destination.kicad_pro';
+  core.setNativeEntryName(renamed);
+  const destination = core.getNativeFiles();
+  const alternate = core.getRecoverySaveBaselineSource()!;
+  assert.notEqual(alternate, before.source);
+  assert.deepEqual(parseProject(alternate).nativeFiles, destination);
+  assert.equal(core.getSnapshot(), before);
+  core.setNativeEntryName(native.entry);
+  assert.equal(core.getRecoverySaveBaselineSource(), before.source);
+
+  core.execute('project.rename', { name: 'Updated baseline' });
+  assert.equal(core.getRecoverySaveBaselineSource(), before.source);
+  core.recordSaveBaseline();
+  const updated = core.getNativeFiles();
+  const source = core.getRecoverySaveBaselineSource()!;
+  assert.notEqual(source, before.source);
+  assert.deepEqual(parseProject(source).nativeFiles, updated);
+  core.undo();
+  assert.equal(core.getRecoverySaveBaselineSource(), source);
+  core.revertToSaveBaseline();
+  assert.deepEqual(core.getNativeFiles(), updated);
+  core.clearSaveBaseline();
+  assert.equal(core.getRecoverySaveBaselineSource(), null);
+});
+
 test('copper-only replacement retains exact assignments while validating and undoing the whole board', () => {
   const { project } = fixture(true);
   const core = new ProjectCore(project);

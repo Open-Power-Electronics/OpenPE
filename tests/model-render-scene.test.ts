@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { PathTracingSceneGenerator } from 'three-gpu-pathtracer';
+import { describeModelGeometry, packStudioGeometry } from '../components/model-render-geometry';
 import { createModelRenderScene } from '../components/model-render-scene';
+import { modelLighting } from '../components/model-gpu-scene';
+import { modelRenderFloorName } from '../components/model-render-floor';
+import { studioFrame } from '../components/model-render-uploads';
+import { defaultRenderSettings } from '../lib/model-render-settings';
 import { modelMeshGroup } from '../lib/model-mesh';
 import {
+  applyModelSolderMaskColor,
   createModelBoardDisplayGroups,
   createModelSolderMaskSurface,
   defaultModelBoardDisplay,
@@ -17,6 +22,90 @@ const copyOf = (scene: THREE.Scene, source: THREE.Object3D) =>
   assembly(scene).children.find(
     (mesh) => mesh.userData.modelRenderSource === source.uuid,
   ) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>;
+
+test('custom paint and rotated light powers agree in the live and traced studio', () => {
+  const settings = {
+    ...defaultRenderSettings,
+    rotation: 90,
+    key: 50,
+    fill: 0,
+    rim: 150,
+    environment: 75,
+    keyColor: '#ff0000',
+    rimColor: '#00ff00',
+    background: '#123456',
+    floor: '#778899',
+  };
+  const render = createModelRenderScene(new THREE.Group(), undefined, settings);
+  const { scene } = render;
+  for (const dark of [false, true]) {
+    render.sync(bounds, dark);
+    const lights = scene.children.filter(
+      (m): m is THREE.RectAreaLight => m instanceof THREE.RectAreaLight,
+    );
+    const floor = scene.getObjectByName(modelRenderFloorName) as THREE.Mesh;
+    assert.equal((scene.background as THREE.Color).getHexString(), '123456');
+    assert.equal((floor.material as THREE.MeshPhysicalMaterial).color.getHexString(), '778899');
+    const center = bounds.getCenter(new THREE.Vector3());
+    assert.ok(lights[0].position.x > center.x && lights[0].position.y < center.y);
+    const live = modelLighting(scene, new THREE.PerspectiveCamera(), 800, 600, 1, bounds);
+    const trace = studioFrame(scene, floor, lights);
+    assert.deepEqual(live.slice(68, 72), trace.slice(40, 44));
+    assert.equal(live[71], 0.75);
+    assert.deepEqual(live.slice(64, 67), trace.slice(48, 51));
+    const energy = [
+      [6.5, 0, 0],
+      [0, 0, 0],
+      [0, 7.2, 0],
+    ];
+    for (const [i, rgb] of energy.entries()) {
+      assert.deepEqual(live.slice(84 + 4 * i, 87 + 4 * i), new Float32Array(rgb));
+      assert.deepEqual(trace.slice(64 + 16 * i, 67 + 16 * i), new Float32Array(rgb));
+    }
+  }
+  render.dispose();
+});
+
+test('only a complete current material partition can replace the visible assembly', () => {
+  const source = new THREE.Group();
+  const geometry = new THREE.BoxGeometry(12, 8, 2);
+  const paints = geometry.groups.map(() => new THREE.MeshStandardMaterial());
+  const mesh = new THREE.Mesh(geometry, paints);
+  source.add(mesh);
+  const render = createModelRenderScene(source);
+  assert.equal(render.sync(bounds, false), true);
+  const accepted = copyOf(render.scene, mesh);
+  const count = assembly(render.scene).children.length;
+  assert.equal(count, paints.length);
+  mesh.position.x = 2;
+  // An expired slice still advances one step. The first captures the pose,
+  // the next partitions the first group, neither changes visible geometry.
+  assert.equal(render.sync(bounds, false, 0), undefined);
+  assert.equal(render.sync(bounds, false, 0), undefined);
+  assert.equal(copyOf(render.scene, mesh), accepted);
+  render.cancelSync();
+  mesh.position.x = 3;
+  assert.equal(render.sync(bounds, false, 0), undefined);
+  const resized = bounds.clone().expandByScalar(2);
+  assert.equal(render.sync(resized, true, 0), undefined);
+  for (let i = 0; i < count; ++i) {
+    assert.equal(render.sync(resized, true, 0), undefined);
+    assert.equal(copyOf(render.scene, mesh), accepted);
+  }
+  assert.equal(render.sync(resized, true, 0), true);
+  assert.equal(render.sync(resized, true, 0), false);
+  const visible = assembly(render.scene).children;
+  assert.equal(visible.length, count);
+  assert.ok(visible.every((child) => child.matrix.elements[12] === 3));
+  assert.notEqual(copyOf(render.scene, mesh), accepted);
+  mesh.position.x = 4;
+  assert.equal(render.sync(resized, true, 0), undefined);
+  assert.equal(render.sync(resized, true, 0), undefined);
+  render.dispose();
+  assert.throws(() => render.sync(resized, true), /disposed/);
+  geometry.dispose();
+  paints.forEach((paint) => paint.dispose());
+});
 
 test('path-tracing scene owns independent physical geometry/paint and retains world poses, native opacity and maps', () => {
   const source = new THREE.Group();
@@ -173,14 +262,11 @@ test('STEP face colours and subsequent scalar paint survive the actual tracer ma
   );
   for (let index = 0; index < nativeCopies.length; index++)
     assert.equal(nativeCopies[index].geometry, siblingCopies[index].geometry);
-  // Make the scalar surface follow every multi-material STEP surface in the
-  // generator's UUID sort, exposing the library's flattened-material offset bug.
-  copies.forEach((copy, index) => (copy.uuid = `render-${index.toString().padStart(3, '0')}`));
-  const generator = new PathTracingSceneGenerator(assembly(render.scene));
-  generator.generateBVH = false;
-  const traced = generator.generate();
-  const positions = traced.geometry.getAttribute('position');
-  const materialIndices = traced.geometry.getAttribute('materialIndex');
+  render.scene.updateMatrixWorld(true);
+  const { instances, materials } = describeModelGeometry(assembly(render.scene));
+  const traced = packStudioGeometry(instances);
+  const positions = new THREE.BufferAttribute(traced.positions, 3);
+  const indices = new Uint32Array(traced.vertices.buffer);
   const pointKey = (points: number[][]) =>
     points
       .map((point) => point.join(','))
@@ -209,15 +295,15 @@ test('STEP face colours and subsequent scalar paint survive the actual tracer ma
     ]),
     tail.material.color.toArray(),
   );
-  assert.equal(traced.geometry.index!.count / 3, expected.size);
-  for (let offset = 0; offset < traced.geometry.index!.count; offset += 3) {
-    const vertices = [0, 1, 2].map((corner) => traced.geometry.index!.getX(offset + corner));
-    const materialIndex = materialIndices.getX(vertices[0]);
-    assert.ok(vertices.every((vertex) => materialIndices.getX(vertex) === materialIndex));
+  assert.equal(traced.index.length / 3, expected.size);
+  for (let offset = 0; offset < traced.index.length; offset += 3) {
+    const vertices = [0, 1, 2].map((corner) => traced.index[offset + corner]);
+    const materialIndex = indices[vertices[0] * 12 + 3];
+    assert.ok(vertices.every((vertex) => indices[vertex * 12 + 3] === materialIndex));
     const points = vertices.map((vertex) =>
       new THREE.Vector3().fromBufferAttribute(positions, vertex).toArray(),
     );
-    const material = traced.materials[materialIndex] as THREE.MeshPhysicalMaterial;
+    const material = materials[materialIndex] as THREE.MeshPhysicalMaterial;
     assert.deepEqual(material.color.toArray(), expected.get(pointKey(points)));
   }
   assert.deepEqual(
@@ -225,7 +311,6 @@ test('STEP face colours and subsequent scalar paint survive the actual tracer ma
     before,
     'Tracing never rewrites native indices, groups or colours.',
   );
-  traced.geometry.dispose();
   render.dispose();
   native.geometry.dispose();
   tail.geometry.dispose();
@@ -396,6 +481,17 @@ test('visible physical surfaces alone enter tracing, with lacquer, copper and al
   assert.notEqual(ink.map, texture);
   assert.equal(ink.map!.image, texture.image);
   assert.equal(ink.alphaTest, 0.02);
+  const maskPaint = mask.material;
+  applyModelSolderMaskColor(groups.mask, '#1d4ed8');
+  assert.equal(render.sync(bounds, false), true, 'A changed mask color invalidates Render paint.');
+  assert.deepEqual(
+    copyOf(render.scene, mask).material.color.toArray(),
+    new THREE.Color('#1d4ed8').multiplyScalar(0.48).toArray(),
+  );
+  assert.equal(render.sync(bounds, false), false);
+  assert.equal(mask.material, maskPaint);
+  assert.equal(mask.geometry, geometry);
+  assert.equal(copper.material, fillPaint);
   render.dispose();
   geometry.dispose();
   paint.dispose();
@@ -503,6 +599,12 @@ test('unchanged render inputs retain clones; pose, material, texture and visibil
   assert.equal(render.sync(bounds, false), true);
   const original = copyOf(render.scene, mesh);
   assert.equal(render.sync(bounds.clone(), false), false);
+  paint.needsUpdate = true;
+  assert.equal(
+    render.sync(bounds, false),
+    false,
+    'A program version alone cannot invalidate physical geometry.',
+  );
   assert.equal(copyOf(render.scene, mesh), original);
   let disposed = 0;
   original.geometry.addEventListener('dispose', () => disposed++);

@@ -1,32 +1,101 @@
 import * as THREE from 'three';
-import {
-  modelCadSelectableEdges,
-  type ModelCadObject,
-  type ModelCadSelectableEdge,
-} from '../lib/model-cad';
+import { modelCadSelectableEdges, type ModelCadObject } from '../lib/model-cad';
+import type { ModelCadDisplayEdge } from './model-cad-boundaries';
 import { setModelCadPose } from './model-cad-mesh';
 
-type ModelCadEdgePath = { edge: ModelCadSelectableEdge; points: THREE.Vector3[] };
+type ModelCadEdgePath = { edge: ModelCadDisplayEdge; points: THREE.Vector3[] };
 type Viewport = { width: number; height: number };
 type ScreenPoint = { x: number; y: number };
 const circleSegments = 64;
 
-/** Exact base-edge identities with bounded display paths in reflected scene-local axes. */
-export function modelCadEdgePaths(object: ModelCadObject): ModelCadEdgePath[] {
-  return modelCadSelectableEdges(object).map((edge) => ({
-    edge,
-    points:
-      edge.kind === 'line'
-        ? [edge.start, edge.end].map((point) => new THREE.Vector3(point.x, -point.y, point.z))
-        : Array.from({ length: circleSegments + 1 }, (_, index) => {
-            const angle = (index / circleSegments) * Math.PI * 2;
-            return new THREE.Vector3(
-              edge.center.x + edge.radiusMm * Math.cos(angle),
-              -edge.center.y - edge.radiusMm * Math.sin(angle),
-              edge.center.z,
-            );
-          }),
-  }));
+/** Reflect after sampling so a positive sweep keeps its native orientation. */
+export function modelCadEdgePaths(
+  object: ModelCadObject,
+  edges: readonly ModelCadDisplayEdge[] = modelCadSelectableEdges(object),
+): ModelCadEdgePath[] {
+  return edges.map((edge) => {
+    if (edge.kind === 'line' || edge.kind === 'curve')
+      return {
+        edge,
+        points: (edge.kind === 'line' ? [edge.start, edge.end] : edge.points).map(
+          (p) => new THREE.Vector3(p.x, -p.y, p.z),
+        ),
+      };
+    const center = new THREE.Vector3().copy(edge.center);
+    const start =
+      edge.kind === 'arc'
+        ? new THREE.Vector3().copy(edge.start).sub(center)
+        : new THREE.Vector3(edge.radiusMm, 0, 0);
+    const axis =
+      edge.kind === 'arc'
+        ? new THREE.Vector3().copy(edge.axis).normalize()
+        : new THREE.Vector3(0, 0, 1);
+    const sweep = edge.kind === 'arc' ? edge.sweep : Math.PI * 2;
+    const steps = Math.max(4, Math.ceil((circleSegments * sweep) / (2 * Math.PI)));
+    const points = Array.from({ length: steps + 1 }, (_, i) => {
+      const p = start
+        .clone()
+        .applyAxisAngle(axis, (sweep * i) / steps)
+        .add(center);
+      p.y = -p.y;
+      return p;
+    });
+    return { edge, points };
+  });
+}
+
+function edgeTube({ edge, points }: ModelCadEdgePath, radius: number) {
+  if (edge.kind === 'line')
+    return new THREE.TubeGeometry(new THREE.LineCurve3(points[0], points[1]), 1, radius, 8);
+  if (edge.kind === 'circle')
+    return new THREE.TorusGeometry(edge.radiusMm, radius, 8, circleSegments).translate(
+      edge.center.x,
+      -edge.center.y,
+      edge.center.z,
+    );
+  const closed =
+    edge.kind === 'arc' ? edge.sweep === 2 * Math.PI : points[0].equals(points[points.length - 1]);
+  const path = new THREE.CatmullRomCurve3(closed ? points.slice(0, -1) : points, closed);
+  return new THREE.TubeGeometry(path, points.length - 1, radius, 8, closed);
+}
+
+// Width is measured in CSS pixels. A fixed world-space tube gets wider
+// each time the user zooms after picking an edge. Keep its centreline
+// immutable and update only the radial offset, never the pick tolerance.
+const strokes = new WeakMap<
+  THREE.BufferGeometry,
+  {
+    centers: Float32Array;
+    limit: number;
+    radius: number;
+  }
+>();
+function strokeGeometry(path: ModelCadEdgePath, limit: number) {
+  const radius = Math.min(limit, 0.01);
+  const geometry = edgeTube(path, radius);
+  const { position, normal } = geometry.attributes;
+  const centers = Float32Array.from(position.array, (v, i) => v - radius * normal.array[i]);
+  if (position instanceof THREE.BufferAttribute) position.setUsage(THREE.DynamicDrawUsage);
+  strokes.set(geometry, { centers, limit, radius });
+  return geometry;
+}
+
+export function sizeModelCadEdgeHighlights(group: THREE.Group, unitsPerPixel: number) {
+  if (!(unitsPerPixel > 0) || !Number.isFinite(unitsPerPixel)) return;
+  group.traverseVisible((node) => {
+    if (!(node instanceof THREE.Mesh) || !node.userData.modelCadEdgeId) return;
+    const geometry: THREE.BufferGeometry = node.geometry;
+    const stroke = strokes.get(geometry);
+    if (!stroke) return;
+    const radius = Math.min(stroke.limit, unitsPerPixel * 0.8);
+    if (stroke.radius === radius) return;
+    stroke.radius = radius;
+    const { position, normal } = geometry.attributes;
+    for (let i = 0; i < stroke.centers.length; i++)
+      position.array[i] = stroke.centers[i] + radius * normal.array[i];
+    position.needsUpdate = true;
+    geometry.boundingBox = geometry.boundingSphere = null;
+  });
 }
 
 /** Presentation-only edge paint; it never becomes a surface, pick target or document field. */
@@ -34,16 +103,27 @@ export function createModelCadEdgeHighlight(
   object: ModelCadObject,
   ids: readonly string[],
   color: THREE.ColorRepresentation = 0x66b3ff,
+  radius = 0,
+  edges: readonly ModelCadDisplayEdge[] = modelCadSelectableEdges(object),
 ): THREE.Group {
   const group = new THREE.Group();
   group.userData.modelCadEdgeOverlay = true;
+  if (radius) group.renderOrder = 20;
   const selected = new Set(ids);
-  const paths = modelCadEdgePaths(object).filter(({ edge }) => selected.has(edge.id));
+  const paths = modelCadEdgePaths(
+    object,
+    edges.filter((edge) => selected.has(edge.id)),
+  );
   if (paths.length) {
-    const material = new THREE.LineBasicMaterial({ color, depthTest: true, depthWrite: false });
+    // Depth testing keeps hidden edges behind the solid.
+    const material = radius
+      ? new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false })
+      : new THREE.LineBasicMaterial({ color, depthWrite: false });
     for (const { edge, points } of paths) {
-      const geometry = new THREE.BufferGeometry().setFromPoints(points);
-      const line = new THREE.Line(geometry, material);
+      const line =
+        material instanceof THREE.LineBasicMaterial
+          ? new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), material)
+          : new THREE.Mesh(strokeGeometry({ edge, points }, radius), material);
       line.name = edge.label;
       line.userData.modelCadEdgeId = edge.id;
       line.raycast = () => {};
@@ -59,7 +139,7 @@ export function disposeModelCadEdgeHighlight(group: THREE.Group): void {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
   group.traverse((node) => {
-    if (!(node instanceof THREE.Line)) return;
+    if (!(node instanceof THREE.Line || node instanceof THREE.Mesh)) return;
     geometries.add(node.geometry);
     for (const material of Array.isArray(node.material) ? node.material : [node.material])
       materials.add(material);
@@ -122,7 +202,7 @@ function visibleObstacle(hit: THREE.Intersection, objectId: string, target?: THR
   return true;
 }
 
-/** Pick a visible base edge within CSS pixels, independently of zoom or replacement preview. */
+/** Pick a visible edge within CSS pixels, independently of zoom or replacement preview. */
 export function pickModelCadEdge({
   object,
   camera,
@@ -130,8 +210,11 @@ export function pickModelCadEdge({
   point,
   scene,
   target,
+  frame,
   tolerancePx = 8,
-  allowedKinds,
+  resultEdges,
+  replacing = false,
+  onHit,
 }: {
   object: ModelCadObject;
   camera: THREE.Camera;
@@ -140,8 +223,13 @@ export function pickModelCadEdge({
   scene: THREE.Object3D;
   /** The current treated mesh is excluded; visibility uses its original base shape. */
   target?: THREE.Object3D;
+  /** Optional transform from CAD rendering coordinates to the mounting frame. */
+  frame?: THREE.Matrix4;
   tolerancePx?: number;
-  allowedKinds?: readonly ('line' | 'circle')[];
+  /** An installed result uses its own faces for visibility. Never substitute its bounding box. */
+  resultEdges?: readonly ModelCadDisplayEdge[];
+  replacing?: boolean;
+  onHit?: (pixels: number, depth: number) => void;
 }): string | null {
   if (
     ![viewport.width, viewport.height, point.x, point.y, tolerancePx].every(Number.isFinite) ||
@@ -151,12 +239,17 @@ export function pickModelCadEdge({
     tolerancePx > 32
   )
     return null;
-  const paths = modelCadEdgePaths(object).filter(
-    ({ edge }) => !allowedKinds || allowedKinds.includes(edge.kind),
-  );
+  const catalog = resultEdges ?? modelCadSelectableEdges(object);
+  const paths = modelCadEdgePaths(object, catalog);
   if (!paths.length) return null;
-  const proxy = basePickProxy(object);
-  if (!proxy) return null;
+  const proxy = resultEdges ? undefined : basePickProxy(object);
+  const surface = resultEdges ? target : proxy;
+  if (!surface || (!surface.visible && !replacing) || surface.userData.modelCadPending) return null;
+  if (frame && proxy) {
+    proxy.matrixAutoUpdate = false;
+    proxy.matrix.premultiply(frame);
+    proxy.updateMatrixWorld(true);
+  }
   camera.updateMatrixWorld(true);
   scene.updateMatrixWorld(true);
   const candidates: { id: string; distance: number; world: THREE.Vector3 }[] = [];
@@ -164,8 +257,8 @@ export function pickModelCadEdge({
     for (const { edge, points } of paths) {
       let closest: (typeof candidates)[number] | undefined;
       for (let index = 0; index < points.length - 1; index++) {
-        const a = points[index].clone().applyMatrix4(proxy.matrixWorld);
-        const b = points[index + 1].clone().applyMatrix4(proxy.matrixWorld);
+        const a = points[index].clone().applyMatrix4(surface.matrixWorld);
+        const b = points[index + 1].clone().applyMatrix4(surface.matrixWorld);
         const projectedA = a.clone().project(camera);
         const projectedB = b.clone().project(camera);
         if (
@@ -200,7 +293,7 @@ export function pickModelCadEdge({
         a.world.distanceToSquared(cameraPosition) - b.world.distanceToSquared(cameraPosition),
     );
     const epsilon = Math.max(
-      0.0001,
+      resultEdges ? 0.01 : 0.0001,
       Math.max(object.size.x, object.size.y, object.size.z) * 0.000002,
     );
     for (const candidate of candidates) {
@@ -208,7 +301,7 @@ export function pickModelCadEdge({
       raycaster.setFromCamera(new THREE.Vector2(projected.x, projected.y), camera);
       const distance = raycaster.ray.origin.distanceTo(candidate.world);
       const hiddenByBase = raycaster
-        .intersectObject(proxy, false)
+        .intersectObject(surface, !!resultEdges)
         .some((hit) => hit.distance < distance - epsilon);
       if (hiddenByBase) continue;
       const hiddenByScene = raycaster
@@ -216,11 +309,16 @@ export function pickModelCadEdge({
         .some(
           (hit) => hit.distance < distance - epsilon && visibleObstacle(hit, object.id, target),
         );
-      if (!hiddenByScene) return candidate.id;
+      if (!hiddenByScene) {
+        onHit?.(candidate.distance, distance);
+        return candidate.id;
+      }
     }
     return null;
   } finally {
-    proxy.geometry.dispose();
-    (proxy.material as THREE.Material).dispose();
+    if (proxy) {
+      proxy.geometry.dispose();
+      (proxy.material as THREE.Material).dispose();
+    }
   }
 }

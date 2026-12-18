@@ -25,7 +25,10 @@ import { parseSExpr, child, children, val, quote, writeSExpr } from '../lib/sexp
 import { createProject, serializeProject, parseProject, exportKiCad } from '../lib/project';
 import { commitWireRoute, wireRoute, samePoint } from '../lib/wiring';
 import { createLibraryService } from '../server/libraries.mjs';
+import { readLibrarySearch } from '../lib/library-search';
+import { commonSymbolMatches } from '../lib/common-symbols';
 import { readNextpcbSupplyPrices } from '../server/nextpcb-prices.mjs';
+import { hqProduct, hqUrl, hqList, hqSearch, hqTree, shopCategories, shopPage, shopRow } from './hq-product-fixture';
 import { startServer } from '../server/index.mjs';
 import { applyProposal } from '../lib/proposals';
 
@@ -87,6 +90,76 @@ test('library search supports short names, whole keywords and terms across field
     searchLibrary(catalog, 'device   passive resistor').map((e) => e.id),
     ['Device:R', 'Device:R_Small'],
   );
+});
+
+test('KiCad suggestions follow the typed model prefix and selected category', () => {
+  assert.deepEqual(commonSymbolMatches(' lM ').names.slice(0, 6), [
+    'LM358',
+    'LM324',
+    'LM393',
+    'LM317',
+    'LM2596',
+    'LM7805',
+  ]);
+  assert.deepEqual(commonSymbolMatches('lm3', 'Comparator').names, ['LM393', 'LM339', 'LM311']);
+  assert.deepEqual(commonSymbolMatches('lm-35', 'Amplifier_Operational').names, ['LM358']);
+  assert.deepEqual(commonSymbolMatches('lm 35', 'Sensor_Temperature').names, ['LM35']);
+  assert.deepEqual(commonSymbolMatches('esp32').names, ['ESP32']);
+  assert.deepEqual(commonSymbolMatches('1N-4148').names, ['1N4148']);
+  assert.deepEqual(commonSymbolMatches('74hc 59').names, ['74HC595']);
+  assert.deepEqual(commonSymbolMatches('TPS61', 'Converter_DCDC').names, ['TPS61022']);
+  assert.deepEqual(commonSymbolMatches('555').names, ['NE555', 'TLC555']);
+  for (const word of ['', 'l', 'lm358 missing', 'package:0603', 'LM358X'])
+    assert.deepEqual(commonSymbolMatches(word).names, []);
+  assert.deepEqual(commonSymbolMatches('lm', 'Device').names, []);
+});
+
+test('a complete family name precedes longer part numbers that share its prefix', () => {
+  const entries = [
+    catalogEntry('Amplifier_Operational:LM358'),
+    catalogEntry('Sensor_Temperature:LM35-D'),
+  ];
+  for (const query of ['LM35', 'lm-35', 'lm 35']) {
+    assert.deepEqual(commonSymbolMatches(query).names, ['LM35', 'LM358']);
+    assert.deepEqual(searchLibrary(entries, query), [entries[1], entries[0]]);
+  }
+  assert.deepEqual(searchLibrary(entries, 'lm3'), entries);
+  assert.deepEqual(searchLibrary(entries, 'lm358'), [entries[0]]);
+});
+
+test('common symbol searches highlight one actual entry per family without losing variants', () => {
+  const entries = [
+    catalogEntry('Device:Other', 'LM358 replacement'),
+    catalogEntry('Amplifier_Operational:LM358_DFN'),
+    catalogEntry('Amplifier_Operational:LM324A'),
+    catalogEntry('Regulator_Linear:LM317_TO-220'),
+    catalogEntry('Other:LM1', 'LM'),
+    catalogEntry('Comparator:LM393'),
+    catalogEntry('Amplifier_Operational:LM324'),
+    catalogEntry('Amplifier_Operational:LM358'),
+    catalogEntry('Other:LM'),
+  ];
+  const before = structuredClone(entries);
+  const ranked = searchLibrary(entries, 'lm');
+  assert.deepEqual(
+    ranked.slice(0, 5).map((entry) => entry.name),
+    ['LM', 'LM358', 'LM324', 'LM393', 'LM317_TO-220'],
+  );
+  assert.equal(ranked.at(-1), entries[0]);
+  assert.equal(ranked.length, entries.length);
+  assert.ok(entries.every((entry) => ranked.includes(entry)));
+  assert.deepEqual(entries, before);
+  assert.deepEqual(searchLibrary(entries.toReversed(), 'LM'), ranked);
+  assert.deepEqual(
+    searchLibrary(entries, 'lm-358').map((entry) => entry.name),
+    ['LM358', 'LM358_DFN'],
+  );
+  assert.equal(searchLibrary(entries, 'lm 358')[0].name, 'LM358');
+  assert.equal(searchLibrary(entries, '358')[0].name, 'LM358');
+  assert.equal(searchLibrary(entries, 'lm-358', '', 'footprints').length, 0);
+  assert.equal(searchLibrary(entries, 'lm', '', 'footprints')[1].name, 'LM1');
+  assert.deepEqual(searchLibrary(entries, 'lm', 'Comparator'), [entries[5]]);
+  assert.deepEqual(searchLibrary(entries, 'lm-358', 'Comparator'), []);
 });
 
 test('library worker ranks saved symbol and footprint catalogs before bounded pagination', async () => {
@@ -192,6 +265,130 @@ test('library worker ranks saved symbol and footprint catalogs before bounded pa
   }
 });
 
+test('KiCad count filters reach matches beyond the first unfiltered pages', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'openpe-library-counts-'));
+  const footprint = catalogEntry('Fixture:Matching');
+  const withoutModel = Array.from({ length: 16 }, (_, index) =>
+    catalogEntry(`Fixture:Blank${index}`),
+  );
+  const parent = structuredClone(base);
+  children(parent, 'property').find((field) => val(field) === 'Datasheet')![2] =
+    quote('https://www.ti.com/lit/ds/test.pdf');
+  const secondUnit = children(parent, 'symbol').at(-1)!;
+  child(children(secondUnit, 'pin')[0], 'number')![1] = quote('3');
+  const twoPinBase = structuredClone(base);
+  twoPinBase[1] = quote('TwoPin');
+  const before = Array.from({ length: 105 }, (_, index) =>
+    catalogEntry(`Fixture:Before${String(index).padStart(3, '0')}`),
+  );
+  const symbol = catalogEntry('Fixture:Inherited');
+  symbol.footprint = footprint.id;
+  const mismatchedSymbol = catalogEntry('Fixture:Mismatched');
+  // The index claims this has the modeled package, but the resolved symbol
+  // assigns Blank0. Checked results and detail must agree before selection.
+  mismatchedSymbol.footprint = footprint.id;
+  await writeFile(
+    path.join(root, 'fixture.kicad_sym'),
+    writeSExpr([
+      'kicad_symbol_lib',
+      ['version', '20251024'],
+      parent,
+      twoPinBase,
+      ...before.map(({ name }) => ['symbol', quote(name), ['extends', quote('TwoPin')]]),
+      parseSExpr('(symbol "Inherited" (extends "Base") (property "Footprint" "Fixture:Matching"))'),
+      parseSExpr('(symbol "Mismatched" (extends "Base") (property "Footprint" "Fixture:Blank0"))'),
+    ]),
+  );
+  await writeFile(
+    path.join(root, 'matching.kicad_mod'),
+    `(footprint "Matching" (version 20260206)
+      (pad "1" smd rect) (pad "2" smd rect) (pad "3" smd rect)
+      (pad "3" smd rect) (pad "4" np_thru_hole circle) (pad "" smd rect)
+      (model "${'${KICAD10_3DMODEL_DIR}'}/Fixture.3dshapes/Matching.step"))`,
+  );
+  await writeFile(path.join(root, 'blank.kicad_mod'), '(footprint "Blank" (version 20260206))');
+  await writeFile(
+    path.join(root, 'library-index.json'),
+    JSON.stringify({
+      version: 1,
+      catalogs: { symbols: [...before, symbol, mismatchedSymbol], footprints: [...withoutModel, footprint] },
+      files: [
+        [`symbols:${symbol.id}`, 'fixture.kicad_sym'],
+        [`symbols:${mismatchedSymbol.id}`, 'fixture.kicad_sym'],
+        ...before.map(({ id }) => [`symbols:${id}`, 'fixture.kicad_sym']),
+        [`footprints:${footprint.id}`, 'matching.kicad_mod'],
+        ...withoutModel.map(({ id }) => [`footprints:${id}`, 'blank.kicad_mod']),
+      ],
+    }),
+  );
+  const service = createLibraryService({ root });
+  try {
+    const request = { action: 'search', library: 'Fixture' };
+    const cancelled = new AbortController();
+    await assert.rejects(
+      service.request({
+        ...request,
+        kind: 'symbols',
+        terminalCount: 3,
+        signal: cancelled.signal,
+        onProgress: () => cancelled.abort(new Error('Count search cancelled.')),
+      }),
+      /Count search cancelled/,
+    );
+    const matching = await service.request({
+      ...request,
+      kind: 'symbols',
+      terminalCount: 3,
+      matchFootprintPads: true,
+    });
+    assert.deepEqual(matching.entries, [symbol]);
+    const samePinCount = await service.request({ ...request, kind: 'symbols', terminalCount: 3 });
+    assert.deepEqual(samePinCount.entries, [symbol, mismatchedSymbol]);
+    assert.equal(samePinCount.total, 2);
+    assert.equal(samePinCount.nextOffset, null);
+    const checked = await service.request({
+      ...request,
+      kind: 'symbols',
+      terminalCount: 3,
+      includeAssetStatus: true,
+    });
+    assert.deepEqual(
+      checked.entries.map((entry: LibraryEntry) => entry.footprintPreview),
+      ['2d-and-3d', '2d'],
+    );
+    const detail = await service.request({ action: 'detail', kind: 'symbols', id: mismatchedSymbol.id });
+    assert.equal(detail.footprint, withoutModel[0].id);
+    assert.equal(checked.entries[1].footprint, detail.footprint);
+    const twoPinSearch = { ...request, kind: 'symbols', terminalCount: 2 };
+    assert.ok(checked.entries.every((entry: LibraryEntry) => entry.hasDatasheet && entry.inStock === null));
+    const assets = { ...request, kind: 'symbols', requireFootprint: true, requireDatasheet: true };
+    const linked = await service.request(assets);
+    assert.deepEqual(linked.entries.map((entry: LibraryEntry) => entry.id), [symbol.id, mismatchedSymbol.id]);
+    const models = await service.request({ ...assets, requireModel: true });
+    assert.deepEqual(models.entries.map((entry: LibraryEntry) => entry.id), [symbol.id]);
+    assert.equal(models.entries[0].footprintPreview, '2d-and-3d');
+    assert.equal((await service.request({ ...assets, terminalCount: 2 })).total, 0);
+    await assert.rejects(service.request({ ...request, kind: 'footprints', requirePrice: true }), /Invalid library search filter/);
+    const first = await service.request(twoPinSearch);
+    assert.deepEqual(first.entries, before.slice(0, 16));
+    assert.equal(first.total, before.length);
+    assert.equal(first.nextOffset, 16);
+    const second = await service.request({ ...twoPinSearch, offset: first.nextOffset });
+    assert.deepEqual(second.entries, before.slice(16, 32));
+    const wrongCount = await service.request({ ...request, kind: 'symbols', terminalCount: 99 });
+    assert.deepEqual(wrongCount.entries, []);
+    assert.equal(wrongCount.nextOffset, null);
+    const scan = { ...request, kind: 'footprints', terminalCount: 3, requireModel: true };
+    const packages = await service.request(scan);
+    assert.deepEqual(packages.entries, [footprint]);
+    assert.equal(packages.total, 1);
+    assert.equal(packages.nextOffset, null);
+  } finally {
+    service.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('NextPCB service routing needs no bundled resources and ordinary searches stay local', async () => {
   const temporary = await mkdtemp(path.join(os.tmpdir(), 'openpe-nextpcb-routing-'));
   const root = path.join(temporary, 'not-prepared');
@@ -208,6 +405,7 @@ test('NextPCB service routing needs no bundled resources and ordinary searches s
     assert.equal(options?.redirect, 'error');
     assert.equal(options?.credentials, 'omit');
     assert.ok(options?.signal instanceof AbortSignal);
+    if (url === hqSearch) return shopPage([{ ...shopRow('LM358', 'Fixture Components'), spotNumber: null, price: [] }]);
     if (url === 'https://library.nextpcb.com/api/chiplet/products/kicad/queryPage') {
       assert.equal(options?.method, 'POST');
       assert.equal(JSON.parse(String(options?.body)).desc, 'LM358');
@@ -278,7 +476,9 @@ test('NextPCB service routing needs no bundled resources and ordinary searches s
     ]);
     assert.equal(verified.entries[0].footprintPreview, '2d');
     assert.equal(verified.nextOffset, null);
-    assert.equal(requests.length, 4);
+    assert.equal(requests.length, 5);
+    assert.equal(verified.entries[0].inStock, null);
+    assert.equal(verified.entries[0].hasPrice, false);
     const detail = await service.request({ action: 'detail', kind: 'symbols', id });
     assert.equal(detail.error, undefined);
     assert.equal(detail.warning, undefined);
@@ -287,7 +487,17 @@ test('NextPCB service routing needs no bundled resources and ordinary searches s
     const footprint = await service.request({ action: 'detail', kind: 'footprints', id });
     assert.deepEqual(footprint.pads, ['1', '2']);
     assert.deepEqual(footprint.models, []);
-    assert.equal(requests.length, 4);
+    assert.equal(requests.length, 5);
+    for (const [kind, filter, matches] of [
+      ['symbols', { terminalCount: 2, matchFootprintPads: true }, [id]],
+      ['symbols', { terminalCount: 3 }, []],
+      ['footprints', { terminalCount: 2 }, [id]],
+      ['footprints', { requireModel: true }, []],
+    ] as const) {
+      const page = await service.request({ action: 'search', kind, library: 'NextPCB', query: 'LM358', ...filter });
+      assert.deepEqual(page.entries.map(({ id }: LibraryEntry) => id), matches);
+    }
+    assert.equal(requests.length, 5, 'Filtering reuses accepted native detail.');
     assert.deepEqual(
       await readdir(temporary),
       [],
@@ -310,46 +520,84 @@ test('NextPCB service routing needs no bundled resources and ordinary searches s
       ['Fixture:Local'],
     );
     assert.deepEqual(local.libraries, ['Fixture']);
-    assert.equal(requests.length, 4, 'All-library searches never contact NextPCB implicitly.');
+    assert.equal(requests.length, 5, 'All-library searches never contact NextPCB implicitly.');
     service.close();
     await assert.rejects(service.request({ action: 'detail', kind: 'symbols', id }), /closed/);
-    assert.equal(requests.length, 4);
+    assert.equal(requests.length, 5);
   } finally {
     service.close();
     await rm(temporary, { recursive: true, force: true });
   }
 });
 
+test('Streamed catalog cursors require fixed membership, order and independent drawing checks', async (t) => {
+  const previous = globalThis.window;
+  Object.assign(globalThis, {
+    window: { openpe: { connection: async () => ({ base: 'http://localhost', token: 'test' }) } },
+  });
+  const entry = {
+    library: 'NextPCB', id: 'NextPCB:1_A', name: 'A', description: '', keywords: '',
+    footprintPreview: '2d',
+  };
+  const page = { type: 'catalog', ids: [entry.id], nextOffset: 3 };
+  const end = { type: 'result', result: { entries: [entry], nextOffset: 3 } };
+  let body: string;
+  t.mock.method(globalThis, 'fetch', async () => new Response(body, {
+    headers: { 'Content-Type': 'application/x-ndjson' },
+  }));
+  function read(frames: unknown[], requireFootprint = false) {
+    body = [{ type: 'entry', entry }, ...frames].map((frame) => JSON.stringify(frame) + '\n').join('');
+    return readLibrarySearch(
+      { kind: 'symbols', library: 'NextPCB', offset: 1, includeAssetStatus: true, requireFootprint },
+      new AbortController().signal, () => {},
+    );
+  }
+  try {
+    assert.deepEqual(await read([page, end]), end.result);
+    for (const invalid of [
+      { ids: ['NextPCB:1_B'] }, { ids: [entry.id, entry.id] }, { nextOffset: 1 }, { nextOffset: 1_000_000 },
+    ]) {
+      await assert.rejects(read([{ ...page, ...invalid }, end]), /Invalid library catalog/);
+    }
+    await assert.rejects(read([page, end], true), /Invalid library catalog/);
+    await assert.rejects(read([page, page, end]), /Invalid library catalog/);
+    await assert.rejects(read([page, { ...end, result: { entries: [], nextOffset: 3 } }]), /page changed/);
+    await assert.rejects(read([page, { type: 'entry', entry: { ...entry, id: 'NextPCB:1_B' } }, end]), /preview entry/);
+  } finally {
+    if (previous === undefined) Reflect.deleteProperty(globalThis, 'window');
+    else Object.assign(globalThis, { window: previous });
+  }
+});
+
 test('authenticated NextPCB HTTP reads browse suggestions and accept cross-category keyword searches', async () => {
   const temporary = await mkdtemp(path.join(os.tmpdir(), 'openpe-nextpcb-http-'));
   const requests: string[] = [];
+  const footprintUrl = 'https://file.eda.cn/web1/M00/vendor.kicad_mod';
+  let allowFootprint = false;
   const nextpcbFetcher: typeof fetch = async (input, options) => {
     requests.push(String(input));
-    if (String(input).endsWith('/productDetail')) return new Response(null, { status: 403 });
-    if (String(input).endsWith('/cateTree'))
+    if (String(input) === hqSearch || String(input) === hqList) return shopPage([shopRow('LM358', 'Fixture Components')]);
+    if (String(input).endsWith('/productDetail')) {
+      if (!allowFootprint) return new Response(null, { status: 403 });
       return Response.json({
         code: 200000,
-        result: [
-          {
-            cateId: 1737,
-            cateDisplayName: 'Operational Amplifier and Comparators',
-            parentId: 0,
-            level: 1,
-          },
-        ],
+        result: {
+          mfgId: 9728,
+          mpn: 'LM358',
+          cadUrlList: [{ type: 'footprint', fileUrl: footprintUrl }],
+        },
       });
+    }
+    if (String(input) === footprintUrl)
+      return new Response('(footprint "Fixture" (version 20260206) (fp_line (start 0 0) (end 1 1) (stroke (width 0.1) (type solid)) (layer "F.SilkS")))');
+    if (String(input) === hqTree) return shopCategories();
     assert.equal(String(input), 'https://library.nextpcb.com/api/chiplet/products/kicad/queryPage');
     assert.equal(options?.redirect, 'error');
     assert.equal(options?.credentials, 'omit');
     assert.ok(options?.signal instanceof AbortSignal);
     assert.deepEqual(JSON.parse(String(options?.body)), {
-      pageNum: 1,
-      pageSize: 50,
-      haveEdaModel: 1,
-      have3dModel: 0,
-      haveSimModel: 0,
-      haveSupplierModel: 0,
-      ...(requests.length === 2 ? { cateId: 1737 } : { desc: 'LM358' }),
+      pageNum: 1, pageSize: 50, haveEdaModel: 1, have3dModel: 0,
+      haveSimModel: 0, haveSupplierModel: 0, desc: 'LM358',
     });
     return Response.json({
       code: 200000,
@@ -359,7 +607,7 @@ test('authenticated NextPCB HTTP reads browse suggestions and accept cross-categ
           manufacturer_id: '9728',
           mpn: 'LM358',
           manufacturer: 'Fixture Components',
-          footprintFileUrl: 'https://file.eda.cn/web1/M00/vendor.kicad_mod',
+          footprintFileUrl: footprintUrl,
         },
       ],
     });
@@ -374,7 +622,7 @@ test('authenticated NextPCB HTTP reads browse suggestions and accept cross-categ
     const empty = await fetch(server.base + '/api/libraries/symbols?library=NextPCB', { headers });
     assert.equal(empty.status, 200);
     assert.equal((await empty.json()).entries[0].id, 'NextPCB:9728_LM358');
-    assert.equal(requests.length, 2);
+    assert.equal(requests.length, 3);
     const response = await fetch(server.base + '/api/libraries/symbols?library=NextPCB&q=LM358', {
       headers,
     });
@@ -383,7 +631,7 @@ test('authenticated NextPCB HTTP reads browse suggestions and accept cross-categ
     assert.equal(page.total, 1);
     assert.equal(page.nextOffset, null);
     assert.equal(page.entries[0].id, 'NextPCB:9728_LM358');
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, 4);
     const streamed = await fetch(
       server.base + '/api/libraries/symbols?library=NextPCB&q=LM358&includeAssetStatus=1',
       { headers: { ...headers, Accept: 'application/x-ndjson' } },
@@ -395,9 +643,33 @@ test('authenticated NextPCB HTTP reads browse suggestions and accept cross-categ
       .split('\n')
       .map((line) => JSON.parse(line));
     assert.deepEqual(frames, [
+      { type: 'entry', entry: page.entries[0] },
       { type: 'progress', completed: 0, total: 1 },
       { type: 'result', result: page },
     ]);
+    allowFootprint = true;
+    const filtered = await fetch(
+      server.base + '/api/libraries/footprints?library=NextPCB&q=LM358&terminalCount=3',
+      { headers: { ...headers, Accept: 'application/x-ndjson' } },
+    );
+    assert.equal(filtered.status, 200);
+    assert.deepEqual(
+      (await filtered.text()).trim().split('\n').map((line) => JSON.parse(line)),
+      [
+        { type: 'progress', completed: 0, total: 1 },
+        { type: 'progress', completed: 1, total: 1 },
+        { type: 'result', result: { ...page, entries: [] } },
+      ],
+    );
+    for (const query of [
+      'terminalCount=-1', 'terminalCount=1.5', 'terminalCount=9007199254740992',
+      'terminalCount=2&id=Item', 'matchFootprintPads=1', 'requireStock=1', 'requirePrice=1',
+      'requireFootprint=1', 'requireDatasheet=1', 'requireModel=0', 'requireModel=1&id=Item',
+      'library=NextPCB&requirePrice=1&requirePrice=1',
+    ]) {
+      const response = await fetch(server.base + '/api/libraries/footprints?' + query, { headers });
+      assert.equal(response.status, 400, query);
+    }
   } finally {
     server.close();
     await rm(temporary, { recursive: true, force: true });
@@ -408,47 +680,36 @@ test('authenticated NextPCB pricing uses the selected CAD identity and refreshes
   const temporary = await mkdtemp(path.join(os.tmpdir(), 'openpe-nextpcb-price-'));
   const staticDir = path.join(temporary, 'renderer');
   const renderer = '<!DOCTYPE html><title>OpenPE</title>';
-  const priceUrl = 'https://library.nextpcb.com/api/chiplet/kicad/searchSupplyChain';
   let lookups = 0;
   const nextpcbFetcher: typeof fetch = async (input, options) => {
     const url = String(input);
     if (url.endsWith('/queryPage'))
       return Response.json({
-        code: 200000,
-        total: 1,
-        result: [{ manufacturer_id: '9728', mpn: 'LM358' }],
+        code: 200000, total: 1,
+        result: [{ manufacturer_id: '9728', mpn: 'LM358', manufacturer: 'Texas Instruments (TI)' }],
       });
-    if (url.endsWith('/productDetail'))
-      return Response.json({
-        code: 200000,
-        result: { mfgId: 9728, mpn: 'LM358', mfg: 'Texas Instruments (TI)' },
-      });
-    assert.equal(url, priceUrl);
+    assert.equal(url, hqSearch);
     assert.equal(options?.method, 'POST');
     assert.equal(options?.credentials, 'omit');
     assert.equal(options?.redirect, 'error');
     assert.equal(options?.cache, 'no-store');
-    assert.deepEqual(JSON.parse(String(options?.body)), ['9728-LM358']);
+    const offer = shopRow('LM358', 'TI', 2500013854);
+    const { keyword } = JSON.parse(String(options.body));
+    if (keyword === 'LM358') return shopPage([offer]);
+    assert.equal(keyword, offer.goodsNo);
     lookups++;
-    if (lookups === 5)
-      return new Response('<!DOCTYPE html><title>Huaqiu</title>', {
-        headers: { 'Content-Type': 'text/html' },
-      });
-    const offer = supplyOffer({
-      price: [
-        { breakMin: 10, usd: lookups === 4 ? -1 : 0.08 },
-        { breakMin: 1, usd: 0.1 + lookups },
-      ],
-    });
-    return Response.json({
-      code: 200000,
-      result: [
-        { ...offer, mfgId: 4, sku: 'OTHER-MANUFACTURER' },
-        { ...offer, mpn: 'LM358D', sku: 'OTHER-PART' },
-        { ...offer, vendor: 'other', sku: 'OTHER-VENDOR' },
-        ...(lookups === 3 ? [] : [offer]),
-      ],
-    });
+    if (lookups === 5) return new Response('<html>Unavailable</html>');
+    return shopPage([
+      shopRow('LM358', 'Other maker', 55),
+      shopRow('LM358D', 'TI', 56),
+      ...(lookups === 3 ? [] : [{
+        ...offer, spotNumber: 20,
+        price: [
+          { goodsId: '2500013854', purchases: 10, unitPrice: lookups === 4 ? -1 : 0.08 },
+          { goodsId: '2500013854', purchases: 1, unitPrice: 0.1 + lookups },
+        ],
+      }]),
+    ]);
   };
   await mkdir(staticDir);
   await writeFile(path.join(staticDir, 'index.html'), renderer);
@@ -472,6 +733,7 @@ test('authenticated NextPCB pricing uses the selected CAD identity and refreshes
     );
     assert.equal((await fetch(price + '&url=elsewhere', { headers })).status, 400);
     assert.equal((await fetch(price + '&source=lcsc', { headers })).status, 400);
+    assert.equal((await fetch(price.replace('source=huaqiu', 'source=lcsc'), { headers })).status, 400);
     assert.equal(
       (await fetch(price.replace('source=huaqiu', 'source=unsupported'), { headers })).status,
       400,
@@ -492,7 +754,7 @@ test('authenticated NextPCB pricing uses the selected CAD identity and refreshes
       assert.deepEqual(quote.offers, [
         {
           sku: '2500013854',
-          manufacturer: null,
+          manufacturer: 'TI',
           stock: 20,
           tiers: [
             { quantity: 1, unitPrice },
@@ -506,7 +768,7 @@ test('authenticated NextPCB pricing uses the selected CAD identity and refreshes
     const upstreamHtml = await fetch(price, { headers });
     assert.equal(upstreamHtml.status, 422);
     assert.deepEqual(await upstreamHtml.json(), {
-      error: 'Huaqiu returned an invalid supply-chain pricing response.',
+      error: 'HQ Online returned an invalid search page.',
     });
     const recovered = await fetch(price, { headers });
     assert.equal(recovered.status, 200);
@@ -524,6 +786,7 @@ function supplyOffer(overrides: Record<string, unknown> = {}) {
     mpn: 'LM358',
     vendor: 'hqself',
     sku: '2500013854',
+    distributorUrl: hqUrl('2500013854'),
     stock: 20,
     price: [{ breakMin: 5, usd: 0.08 }],
     ...overrides,
@@ -538,26 +801,28 @@ test('Huaqiu batch results preserve identities and distinguish omitted, unpriced
     { manufacturer_id: '5', mpn: 'LM358' },
     { manufacturer_id: '9728', mpn: 'LM358/NS-NOPB' },
     { manufacturer_id: '6', mpn: 'LM358' },
-  ];
-  let requested = 0;
+  ].map((part) => ({ ...part, manufacturer: 'Fixture ' + part.manufacturer_id }));
+  const requested: string[][] = [];
   const fetcher: typeof fetch = async (_url, init) => {
-    requested++;
-    assert.deepEqual(JSON.parse(String(init?.body)), [
-      '9728-LM358',
-      '4-LM358',
-      '9728-LM358D',
-      '5-LM358',
-      '9728-LM358/NS-NOPB',
-      '6-LM358',
-    ]);
+    const url = String(_url);
+    if (url === hqUrl('2500013854')) return hqProduct(url, 'LM358', 'Fixture 9728');
+    if (url === hqUrl('4')) return hqProduct(url, 'LM358', 'Fixture 4');
+    if (url === hqUrl('6')) return hqProduct(url, 'LM358', 'Fixture 6');
+    if (url === hqUrl('7')) return hqProduct(url, 'LM358D', 'Fixture 9728');
+    requested.push(JSON.parse(String(init?.body)));
     return Response.json({
       code: 200000,
       result: [
-        supplyOffer({ mfgId: '4', sku: 'OTHER', stock: 0 }),
+        supplyOffer({ mfgId: '4', sku: '4', distributorUrl: hqUrl('4'), stock: 0 }),
         supplyOffer({ mfgId: 5, price: [{ breakMin: 0, usd: 1 }] }),
-        supplyOffer({ mpn: 'LM358D', price: [{ breakMin: 1, usd: null, rmb: 1 }] }),
+        supplyOffer({
+          mpn: 'LM358D',
+          sku: '7',
+          distributorUrl: hqUrl('7'),
+          price: [{ breakMin: 1, usd: null, rmb: 1 }],
+        }),
         supplyOffer({ mpn: 'LM358/NS', sku: 'SUBSTRING' }),
-        supplyOffer({ mfgId: 6, price: null, stock: 0 }),
+        supplyOffer({ mfgId: 6, sku: '6', distributorUrl: hqUrl('6'), price: null, stock: 0 }),
         supplyOffer(),
         supplyOffer(),
       ],
@@ -572,8 +837,18 @@ test('Huaqiu batch results preserve identities and distinguish omitted, unpriced
     readNextpcbSupplyPrices(fetcher, [parts[0], parts[0]], signal),
     /duplicate.*identity/i,
   );
-  assert.equal(requested, 0);
+  assert.equal(requested.length, 0);
   const results = await readNextpcbSupplyPrices(fetcher, parts, signal);
+  assert.deepEqual(requested, [
+    ['9728-LM358', '9728-LM358D', '9728-LM358/NS-NOPB'],
+    ['4-LM358'],
+    ['5-LM358'],
+    ['6-LM358'],
+  ]);
+  assert.deepEqual(
+    results.map(({ inStock }) => inStock),
+    [true, false, true, null, null, false],
+  );
   assert.equal(results.length, parts.length);
   assert.deepEqual(
     results[0].quote.offers.map((offer) => offer.sku),
@@ -581,8 +856,8 @@ test('Huaqiu batch results preserve identities and distinguish omitted, unpriced
   );
   assert.deepEqual(results[1].quote.offers, [
     {
-      sku: 'OTHER',
-      manufacturer: null,
+      sku: '4',
+      manufacturer: 'Fixture 4',
       stock: 0,
       tiers: [{ quantity: 5, unitPrice: 0.08 }],
     },
@@ -815,17 +1090,10 @@ test('library category discovery separates local namespaces and the authenticate
   const remoteBodies: unknown[] = [];
   const nextpcbFetcher: typeof fetch = async (input, options) => {
     const url = String(input);
-    remoteBodies.push(JSON.parse(String(options?.body)));
+    remoteBodies.push(options?.body ? JSON.parse(String(options.body)) : url);
     assert.equal(options?.redirect, 'error');
-    if (url.endsWith('/cateTree'))
-      return Response.json({
-        code: 200000,
-        result: [
-          { cateId: 1737, cateDisplayName: 'Amplifiers', parentId: 0, level: 1 },
-          { cateId: 1805, cateDisplayName: 'Zero Drift Amplifiers', parentId: 1737, level: 2 },
-        ],
-      });
-    if (url.endsWith('/queryPage')) return Response.json({ code: 200000, total: 0, result: [] });
+    if (url === hqTree) return shopCategories();
+    if (url === hqList) return shopPage([]);
     throw new Error('Unexpected category fixture request.');
   };
   await writeFile(
@@ -901,17 +1169,8 @@ test('library category discovery separates local namespaces and the authenticate
       200,
     );
     assert.deepEqual(remoteBodies, [
-      {},
-      {
-        pageNum: 1,
-        pageSize: 50,
-        haveEdaModel: 1,
-        have3dModel: 0,
-        haveSimModel: 0,
-        haveSupplierModel: 0,
-        desc: 'LM358',
-        cateId: 1805,
-      },
+      hqTree,
+      { catId: 1805, attr: [], current: 1, size: 50 },
     ]);
     for (const query of [
       'categories=foreign',

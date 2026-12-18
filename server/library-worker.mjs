@@ -1,11 +1,15 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { exampleFootprintSearchCatalog } from './example-footprints.mjs';
+import { exampleFootprintDetail, exampleFootprintSearchCatalog } from './example-footprints.mjs';
+import { appendEmcFootprintModels } from './emc-flyback-assets.mjs';
+import { LibraryAssetUnavailable } from './library-asset-error.mjs';
+import { catalogPdfUrl } from './catalog-pdf-url.mjs';
 import {
   parseLibrary,
   propertyValue,
   resolveSymbol,
+  symbolPinCount,
   symbolUnits,
   parseSExpr,
   children,
@@ -17,40 +21,258 @@ import {
   createLibraryPart,
   libraryPackageQuery,
   matchesNativeFootprintPackage,
+  footprintPadCount,
   searchLibrary,
 } from './library-format.mjs';
+
+function hasDatasheet(symbol) {
+  const value = propertyValue(symbol, 'Datasheet').trim();
+  return Boolean(catalogPdfUrl({ value }, 'kicad'));
+}
 
 const root = workerData.root;
 const catalogs = { symbols: [], footprints: [] };
 const files = new Map();
+const resolvedFiles = new Map();
+// A single Assembly lookup can be the first catalog operation. Retain the
+// validated relative names and resolve only the requested entries.
+function catalogFile(key) {
+  const file = files.get(key);
+  if (file === undefined) return;
+  // Many symbol IDs share one file or directory.
+  if (!resolvedFiles.has(file)) resolvedFiles.set(file, path.join(root, file));
+  return resolvedFiles.get(file);
+}
 const cache = new Map();
 // Catalogs are immutable after indexing. Keep only the last ranked result per
 // kind so scrolling pages does not rescan and sort the whole catalog.
 const searches = new Map();
 const libraryNames = new Map();
+const symbolFacts = new Map();
+const footprintFacts = new Map();
+const activeScans = new Map();
+let scanQueue = Promise.resolve();
+const nativeReadBatch = 32;
+let resolvedRoot;
 async function readSafe(file, limit = 64_000_000) {
   const resolved = await realpath(file);
-  const relative = path.relative(await realpath(root), resolved);
+  resolvedRoot ??= await realpath(root);
+  const relative = path.relative(resolvedRoot, resolved);
   if (relative.startsWith('..') || path.isAbsolute(relative))
     throw new Error('Library path escapes the bundled resource directory.');
   if ((await stat(resolved)).size > limit) throw new Error('Library file exceeds its size limit.');
   return readFile(resolved, 'utf8');
 }
-async function symbols(file) {
+async function symbols(file, signal) {
   if (cache.has(file)) return cache.get(file);
-  const result = (await stat(file)).isDirectory()
-    ? (
-        await Promise.all(
-          (await readdir(file))
-            .filter((n) => n.endsWith('.kicad_sym'))
-            .map(async (n) => parseLibrary(await readSafe(path.join(file, n)))),
-        )
-      ).flat()
-    : parseLibrary(await readSafe(file));
+  let result;
+  if ((await stat(file)).isDirectory()) {
+    result = [];
+    const names = (await readdir(file)).filter((name) => name.endsWith('.kicad_sym'));
+    for (let offset = 0; offset < names.length; offset += nativeReadBatch) {
+      signal?.throwIfAborted();
+      const batch = await Promise.all(
+        names
+          .slice(offset, offset + nativeReadBatch)
+          .map(async (name) => parseLibrary(await readSafe(path.join(file, name)))),
+      );
+      for (const definitions of batch) result.push(...definitions);
+    }
+  } else result = parseLibrary(await readSafe(file));
+  signal?.throwIfAborted();
   if (cache.size >= 2) cache.delete(cache.keys().next().value);
   cache.set(file, result);
   return result;
 }
+
+async function nativeFootprint(file) {
+  const footprint = parseSExpr(await readSafe(file, 8_000_000));
+  if (footprint[0] !== 'footprint' || num(child(footprint, 'version')) > 20260206)
+    throw new LibraryAssetUnavailable('Unsupported footprint version.');
+  return footprint;
+}
+
+async function readFootprintFacts(id) {
+  if (footprintFacts.has(id)) return footprintFacts.get(id);
+  const file = catalogFile(`footprints:${id}`);
+  let detail = await exampleFootprintDetail(id);
+  if (!detail && file) {
+    try {
+      const footprint = await nativeFootprint(file);
+      detail = {
+        footprint,
+        models: children(footprint, 'model').map((model) => ({ path: val(model) })),
+      };
+    } catch (error) {
+      if (!(error instanceof LibraryAssetUnavailable)) throw error;
+    }
+  }
+  const found = detail && appendEmcFootprintModels(id, detail);
+  const facts = found && {
+    count: footprintPadCount(found.footprint),
+    hasModel: found.models.length > 0,
+  };
+  // Only catalog-backed entries are cached, including fixed bundled examples.
+  if (file || found) footprintFacts.set(id, facts);
+  return facts;
+}
+
+async function loadSymbolFacts(entries, signal, onProgress) {
+  const groups = new Map();
+  for (const entry of entries) {
+    if (symbolFacts.has(entry.id)) continue;
+    const file = catalogFile(`symbols:${entry.id}`);
+    if (!file) continue;
+    const group = groups.get(file);
+    if (group) group.push(entry);
+    else groups.set(file, [entry]);
+  }
+  let completed = 0;
+  for (const [file, group] of groups) {
+    signal.throwIfAborted();
+    const byName = new Map((await symbols(file, signal)).map((symbol) => [val(symbol), symbol]));
+    signal.throwIfAborted();
+    for (const { id, name, library } of group) {
+      let facts = null;
+      try {
+        const symbol = resolveSymbol(byName, name, library);
+        facts = {
+          count: symbolPinCount(symbol),
+          footprint: propertyValue(symbol, 'Footprint').trim(),
+          hasDatasheet: hasDatasheet(symbol),
+        };
+      } catch {
+        // A definition that cannot be resolved has no verified count.
+      }
+      symbolFacts.set(id, facts);
+    }
+    completed += group.length;
+    onProgress(completed);
+  }
+}
+
+async function checkedFootprint(id) {
+  try {
+    const facts = await readFootprintFacts(id);
+    if (facts) return facts.hasModel ? '2d-and-3d' : '2d';
+    if (files.has(`footprints:${id}`)) return 'unavailable';
+  } catch {
+    // An unreadable file stays unknown and can be retried on the next search.
+  }
+}
+
+// Only small facts cross the worker boundary, even for large shared packages.
+async function checkedSymbols(page, signal, report) {
+  let completed = 0;
+  const progress = () => report?.({ completed, total: page.length });
+  if (page.length) progress();
+  await loadSymbolFacts(page, signal, () => {});
+  const packages = new Map();
+  return Promise.all(
+    page.map(async (entry) => {
+      signal.throwIfAborted();
+      const facts = symbolFacts.get(entry.id);
+      const footprint = facts?.footprint ?? entry.footprint?.trim();
+      if (footprint && !packages.has(footprint)) packages.set(footprint, checkedFootprint(footprint));
+      const footprintPreview = footprint ? await packages.get(footprint) : 'unavailable';
+      signal.throwIfAborted();
+      if (footprintPreview) {
+        completed++;
+        progress();
+      }
+      return {
+        ...entry,
+        footprint,
+        ...(footprintPreview && { footprintPreview }),
+        hasDatasheet: facts?.hasDatasheet ?? null,
+        inStock: null,
+      };
+    }),
+  );
+}
+
+async function filterLocalSearch(search, kind, filter, signal, report) {
+  const { terminalCount, matchFootprintPads, requireFootprint, requireModel, requireDatasheet } =
+    filter;
+  const previous = search.filtered;
+  if (
+    previous &&
+    previous.terminalCount === terminalCount &&
+    previous.matchFootprintPads === matchFootprintPads &&
+    previous.requireFootprint === requireFootprint &&
+    previous.requireDatasheet === requireDatasheet &&
+    previous.requireModel === requireModel
+  )
+    return previous.matches;
+
+  const ranked = search.matches;
+  const total = ranked.length;
+  let lastProgress = -1;
+  const progress = (completed) => {
+    if (!total || completed === lastProgress) return;
+    lastProgress = completed;
+    report({ completed, total });
+  };
+  signal.throwIfAborted();
+  const matchedCount = (count) => terminalCount === undefined || count === terminalCount;
+  let matches;
+  progress(0);
+  if (kind === 'symbols') {
+    const checkPackage = matchFootprintPads || requireFootprint || requireModel;
+    await loadSymbolFacts(
+      ranked,
+      signal,
+      checkPackage ? (completed) => progress(Math.floor(completed / 2)) : progress,
+    );
+    matches = ranked.filter(({ id }) => {
+      const facts = symbolFacts.get(id);
+      return facts && matchedCount(facts.count) && (!requireDatasheet || facts.hasDatasheet);
+    });
+    if (checkPackage) {
+      const linkedMatches = [];
+      for (let offset = 0; offset < matches.length; offset += nativeReadBatch) {
+        signal.throwIfAborted();
+        const batch = matches.slice(offset, offset + nativeReadBatch);
+        const packages = new Map();
+        const accepted = await Promise.all(
+          batch.map(async ({ id }) => {
+            const { footprint, count } = symbolFacts.get(id);
+            if (!footprint) return false;
+            if (!packages.has(footprint)) packages.set(footprint, readFootprintFacts(footprint));
+            const linked = await packages.get(footprint);
+            return (
+              linked &&
+              (!matchFootprintPads || linked.count === count) &&
+              (!requireModel || linked.hasModel)
+            );
+          }),
+        );
+        linkedMatches.push(...batch.filter((_, index) => accepted[index]));
+        progress(total - Math.ceil((matches.length - offset - batch.length) / 2));
+      }
+      matches = linkedMatches;
+    }
+  } else {
+    matches = [];
+    for (let offset = 0; offset < ranked.length; offset += nativeReadBatch) {
+      signal.throwIfAborted();
+      const batch = ranked.slice(offset, offset + nativeReadBatch);
+      const accepted = await Promise.all(
+        batch.map(async ({ id }) => {
+          const facts = await readFootprintFacts(id);
+          return facts && matchedCount(facts.count) && (!requireModel || facts.hasModel);
+        }),
+      );
+      matches.push(...batch.filter((_, index) => accepted[index]));
+      progress(offset + batch.length);
+    }
+  }
+  signal.throwIfAborted();
+  progress(total);
+  search.filtered = { ...filter, matches };
+  return matches;
+}
+
 let indexed, footprintSearchCatalog;
 async function index() {
   try {
@@ -79,7 +301,7 @@ async function index() {
         file.split(/[\\/]/).includes('..')
       )
         throw new Error('Invalid index path.');
-      files.set(id, path.join(root, file));
+      files.set(id, file);
     }
     return;
   } catch (e) {
@@ -92,7 +314,8 @@ async function index() {
     )
       continue;
     const library = entry.name.replace(/\.kicad_sym(?:dir)?$/, '');
-    const file = path.join(root, 'symbols', entry.name);
+    const relative = path.join('symbols', entry.name);
+    const file = path.join(root, relative);
     const all = await symbols(file);
     const byName = new Map(all.map((s) => [val(s), s]));
     const field = (s, key, seen = new Set()) => {
@@ -105,7 +328,7 @@ async function index() {
     for (const s of all) {
       const name = val(s),
         id = `${library}:${name}`;
-      files.set(`symbols:${id}`, file);
+      files.set(`symbols:${id}`, relative);
       catalogs.symbols.push({
         id,
         name,
@@ -125,8 +348,9 @@ async function index() {
       if (!f.isFile() || !f.name.endsWith('.kicad_mod')) continue;
       const name = f.name.slice(0, -10),
         id = `${library}:${name}`;
-      const file = path.join(root, 'footprints', entry.name, f.name);
-      files.set(`footprints:${id}`, file);
+      const relative = path.join('footprints', entry.name, f.name);
+      const file = path.join(root, relative);
+      files.set(`footprints:${id}`, relative);
       const source = await readSafe(file, 8_000_000);
       const field = (key) => {
         const match = source.match(new RegExp(`\\(${key}\\s+("(?:\\\\.|[^"\\\\])*")`));
@@ -145,7 +369,34 @@ async function index() {
 }
 parentPort.on(
   'message',
-  async ({ requestId, action, kind, query = '', library = '', id, offset = 0 }) => {
+  async ({
+    requestId,
+    action,
+    kind,
+    query = '',
+    library = '',
+    id,
+    offset = 0,
+    includeAssetStatus = false,
+    terminalCount,
+    matchFootprintPads = false,
+    requireFootprint = false,
+    requireDatasheet = false,
+    requireModel = false,
+  }) => {
+    if (action === 'cancel') {
+      activeScans.get(requestId)?.abort();
+      return;
+    }
+    const filtered =
+      action === 'search' &&
+      (terminalCount !== undefined ||
+        matchFootprintPads ||
+        requireFootprint ||
+        requireModel ||
+        requireDatasheet);
+    const control = filtered || includeAssetStatus ? new AbortController() : undefined;
+    if (control) activeScans.set(requestId, control);
     try {
       indexed ??= index();
       await indexed;
@@ -154,7 +405,7 @@ parentPort.on(
         result = {
           version: 1,
           catalogs,
-          files: [...files].map(([id, file]) => [id, path.relative(root, file)]),
+          files: [...files.keys()].map((id) => [id, path.relative(root, catalogFile(id))]),
         };
       else if (action === 'status')
         result = {
@@ -173,7 +424,7 @@ parentPort.on(
           const packageQuery = libraryPackageQuery(query);
           const matches =
             packageQuery === undefined
-              ? searchLibrary(entries, query, library)
+              ? searchLibrary(entries, query, library, kind)
               : searchLibrary(
                   entries.filter((entry) =>
                     matchesNativeFootprintPackage(
@@ -183,27 +434,58 @@ parentPort.on(
                   ),
                   '',
                   library,
+                  kind,
                 );
           search = { query, library, matches };
           searches.set(kind, search);
         }
-        const { matches } = search;
+        let { matches } = search;
+        if (filtered) {
+          const scan = scanQueue.then(() =>
+            filterLocalSearch(
+              search,
+              kind,
+              { terminalCount, matchFootprintPads, requireFootprint, requireModel, requireDatasheet },
+              control.signal,
+              (progress) => parentPort.postMessage({ requestId, progress }),
+            ),
+          );
+          scanQueue = scan.catch(() => {});
+          matches = await scan;
+        }
         if (!libraryNames.has(kind)) {
           const names = [...new Set(entries.map((entry) => entry.library))];
           libraryNames.set(kind, names.sort((a, b) => a.localeCompare(b)));
         }
+        const page = matches.slice(offset, offset + (includeAssetStatus ? 16 : 100));
         result = {
-          entries: matches.slice(offset, offset + 100),
+          entries: includeAssetStatus
+            ? await checkedSymbols(
+                page,
+                control.signal,
+                filtered ? undefined : (progress) => parentPort.postMessage({ requestId, progress }),
+              )
+            : page,
           total: matches.length,
           libraries: libraryNames.get(kind),
         };
       } else if (action === 'detail') {
-        const file = files.get(`${kind}:${id}`);
-        if (!file) throw new Error('Unknown library entry.');
+        const file = catalogFile(`${kind}:${id}`);
+        if (!file)
+          throw Object.assign(
+            new Error(`Unknown library entry ${JSON.stringify(id)} in ${kind}. Search the same kind and use an exact ID from the results.`),
+            { code: 'OPENPE_UNKNOWN_LIBRARY_ENTRY' },
+          );
         const entry = catalogs[kind].find((e) => e.id === id);
         if (kind === 'symbols') {
           const symbol = resolveSymbol(await symbols(file), entry.name, entry.library);
-          result = { ...entry, symbol, units: symbolUnits(symbol) };
+          result = {
+            ...entry,
+            symbol,
+            units: symbolUnits(symbol),
+            footprint: propertyValue(symbol, 'Footprint').trim(),
+            hasDatasheet: hasDatasheet(symbol),
+          };
           try {
             const project = createProject();
             project.schematic.libraries = { [id]: symbol };
@@ -213,9 +495,7 @@ parentPort.on(
             result.error = e.message;
           }
         } else {
-          const footprint = parseSExpr(await readSafe(file, 8_000_000));
-          if (footprint[0] !== 'footprint' || num(child(footprint, 'version')) > 20260206)
-            throw new Error('Unsupported footprint version.');
+          const footprint = await nativeFootprint(file);
           result = {
             ...entry,
             description: val(child(footprint, 'descr')),
@@ -240,11 +520,14 @@ parentPort.on(
     } catch (e) {
       parentPort.postMessage({
         requestId,
+        code: e instanceof LibraryAssetUnavailable ? LibraryAssetUnavailable.code : e.code,
         error:
           e.code === 'ENOENT'
             ? 'Bundled KiCad libraries are missing. Run npm run libraries:download before building OpenPE.'
             : e.message,
       });
+    } finally {
+      activeScans.delete(requestId);
     }
   },
 );

@@ -56,6 +56,29 @@ try {
     throw new Error(`${error.message}\n${errors.join('\n')}`);
   });
   const original = await page.evaluate(() => structuredClone(window.entries[0]));
+  assert.equal(await preview.getAttribute('aria-description'), `1 attachment. ${original.text}`);
+  const panel = page.locator('main.chat-panel');
+  await panel.evaluate((element) => (element.style.width = '328px'));
+  assert.equal(
+    await preview.evaluate((button) => {
+      const label = button.querySelector('span');
+      const count = button.querySelector('small');
+      return (
+        label.scrollWidth > label.clientWidth &&
+        getComputedStyle(label).textOverflow === 'ellipsis' &&
+        count.textContent === '1' &&
+        count.getBoundingClientRect().left >= label.getBoundingClientRect().right &&
+        count.getBoundingClientRect().right <= button.getBoundingClientRect().right &&
+        button.parentElement.scrollWidth <= button.parentElement.clientWidth
+      );
+    }),
+    true,
+  );
+  await mkdir('test-results/agent-queue-preview', { recursive: true });
+  await panel.locator('.agent-message-queue').screenshot({
+    path: 'test-results/agent-queue-preview/queue-328.png',
+  });
+  await panel.evaluate((element) => element.style.removeProperty('width'));
   await input.evaluate((element) => {
     element.focus({ preventScroll: true });
     element.setSelectionRange(3, 8);
@@ -70,6 +93,8 @@ try {
   await preview.press('Enter');
   await dialog.waitFor();
   assert.equal(await body.textContent(), original.text);
+  const steeringHint = dialog.getByText('Steer is unavailable for messages with attachments.');
+  assert.equal(await steeringHint.isVisible(), true);
   assert.equal(await body.locator('script,strong').count(), 0);
   assert.equal(await body.evaluate((element) => element === document.activeElement), true);
   await body.press('End');
@@ -107,6 +132,7 @@ try {
   await preview.click();
   await page.evaluate(() => window.consumeQueue());
   await dialog.getByText('No longer queued', { exact: true }).waitFor();
+  assert.equal(await steeringHint.count(), 0);
   assert.equal(await body.textContent(), original.text);
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   assert.equal(await input.evaluate((element) => element === document.activeElement), true);
@@ -124,7 +150,6 @@ try {
   assert.equal(await dialog.count(), 0);
   assert.equal(await editor.evaluate((element) => element === document.activeElement), true);
   await preview.click();
-  await mkdir('test-results/agent-queue-preview', { recursive: true });
   for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width: 328, height: 900 });
     await page.evaluate((theme) => {

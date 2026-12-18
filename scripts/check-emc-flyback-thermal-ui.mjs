@@ -25,7 +25,7 @@ const staticDir = path.join(runtime, 'static');
 await Promise.all(
   [nativeDirectory, dataDir, staticDir].map((folder) => mkdir(folder, { recursive: true })),
 );
-const { parseProject, projectNativeFiles } = await tsImport('../lib/project.ts', import.meta.url);
+const { parseProject, projectNativeFiles, readAssemblyArchive } = await tsImport('../lib/project.ts', import.meta.url);
 const { buildSpiceDeck, defaultTransient } = await tsImport(
   '../plugins/spice-simulation/domain/spice.ts',
   import.meta.url,
@@ -69,7 +69,10 @@ for (const file of native.files) {
       !path.isAbsolute(relative),
     'Native integration files stay within the isolated project.',
   );
-  const bytes = Buffer.from(file.source, file.encoding ?? 'utf8');
+  const bytes = file.encoding === 'fcstd'
+    ? await readFile(path.join('examples/project/emc-flyback', file.name))
+    : Buffer.from(file.source, file.encoding ?? 'utf8');
+  if (file.encoding === 'fcstd') assert.equal(readAssemblyArchive(bytes), file.source);
   await mkdir(path.dirname(destination), { recursive: true });
   await writeFile(destination, bytes);
   nativeHashes[file.name] = hash(bytes);
@@ -395,10 +398,8 @@ try {
     'Successful solver diagnostics are details, not visible error messages.',
   );
   const completedStatus = panel.getByRole('status');
-  for (const diagnostic of result.diagnostics) {
+  for (const diagnostic of result.diagnostics)
     assert.ok((await completedStatus.getAttribute('aria-description')).includes(diagnostic));
-    assert.ok((await completedStatus.getAttribute('aria-description')).includes(diagnostic));
-  }
   console.log(
     `Actual Thermal UI completed: ${result.statistics.nodeCount} nodes, ${result.statistics.minC.toFixed(2)}–${result.statistics.maxC.toFixed(2)} °C.`,
   );

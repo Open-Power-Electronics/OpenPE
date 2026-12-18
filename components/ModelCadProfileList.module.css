@@ -1,0 +1,79 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  font-size: var(--font-small);
+}
+.title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.title strong {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-control);
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.panel strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.list {
+  padding: 5px var(--space-3);
+  position: relative;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.list button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: var(--radius);
+  background: transparent;
+  font: inherit;
+  color: var(--muted);
+  text-align: left;
+}
+.list button > svg {
+  flex: none;
+}
+.list button > span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-caption);
+}
+.list button strong {
+  margin-right: auto;
+  flex: none;
+  max-width: 68%;
+  font-size: var(--font-small);
+  font-weight: 500;
+  color: var(--text-strong);
+}
+.list button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.list button:enabled:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+}
+.list button[aria-current='true'] {
+  background: var(--profile-accent-soft);
+}
+.list button[aria-current='true'] svg,
+.list button[aria-current='true'] strong {
+  color: var(--profile-accent);
+}

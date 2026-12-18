@@ -121,6 +121,13 @@ test('native Agent continuation follows the same conversation and preserves per-
     await rejected(await post({ ...request, continuation: third }));
     assert.equal(calls.length, 3);
     assert.equal(closed, 2);
+    available = true;
+    const fourth = await completed(await post({ ...request, history }));
+    await service.configureAgentCli('pi', null, () => {});
+    assert.equal(closed, 2, 'Changing Pi must leave the idle Codex session intact.');
+    await service.configureAgentCli('codex', null, () => {});
+    await rejected(await post({ ...request, continuation: fourth }));
+    assert.equal(closed, 3);
   } finally {
     await service.close();
     await rm(dataDir, { recursive: true, force: true });

@@ -2,18 +2,37 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import type { LucideIcon } from 'lucide-react';
+import { ChevronRight, type LucideIcon } from 'lucide-react';
 import { createCanvasContextGesture } from '@/lib/canvas-context-gesture';
 import { hasOpenOverlay } from './Dialog';
+import ContextMenuGroups, { moveMenuFocus } from './ContextMenuGroups';
+import CanvasPromptMenu from './CanvasPromptMenu';
+import { guardButtonActivation } from './button-activation';
 
 export type CanvasMenuAction = {
   id: string;
   label: string;
   icon: LucideIcon;
-  run: () => void | Promise<void>;
+  group:
+    | 'candidate'
+    | 'navigate'
+    | 'hierarchy'
+    | 'transform'
+    | 'geometry'
+    | 'nets'
+    | 'copper'
+    | 'protection'
+    | 'view'
+    | 'orientation'
+    | 'export'
+    | 'selection'
+    | 'tool'
+    | 'organize'
+    | 'agent'
+    | 'remove';
+  run: (prompt?: string) => void | Promise<void>;
   disabled?: boolean;
   description?: string;
-  separated?: boolean;
   destructive?: boolean;
 };
 
@@ -23,9 +42,11 @@ export default function CanvasContextMenu({
   active,
   identity,
   actions,
+  promptSubmenu,
   onOpen,
   onError,
   label = 'Canvas actions',
+  trigger,
   initialPosition,
   onDismiss,
 }: {
@@ -33,17 +54,30 @@ export default function CanvasContextMenu({
   active: boolean;
   identity: unknown;
   actions: CanvasMenuAction[];
+  promptSubmenu?: {
+    group: CanvasMenuAction['group'];
+    label: string;
+    icon: LucideIcon;
+    maxLength: number;
+  };
   onOpen?: (target: EventTarget | null, position?: { x: number; y: number }) => void;
   onError: (message: string) => void;
   label?: string;
+  trigger?: { label: string; description: string; className: string; icon: LucideIcon };
   /** An explicit one-shot popup instead of the ordinary right-click gesture. */
   initialPosition?: { x: number; y: number };
   onDismiss?: () => void;
 }) {
-  const [position, setPosition] = useState<{ x: number; y: number; identity: unknown } | null>(
-    () => (initialPosition ? { ...initialPosition, identity } : null),
-  );
+  const [position, setPosition] = useState<{
+    x: number;
+    y: number;
+    identity: unknown;
+    viaButton?: boolean;
+  } | null>(() => (initialPosition ? { ...initialPosition, identity } : null));
   const popup = useRef<HTMLDivElement>(null);
+  const submenuTrigger = useRef<HTMLButtonElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
   const current = useRef({ active, identity, actions, onOpen, onError, onDismiss });
   useLayoutEffect(() => {
     current.current = { active, identity, actions, onOpen, onError, onDismiss };
@@ -105,7 +139,7 @@ export default function CanvasContextMenu({
       open(
         bounds.left + Math.min(32, bounds.width / 2),
         bounds.top + Math.min(32, bounds.height / 2),
-        element,
+        e.target,
       );
     };
     const events = [
@@ -124,6 +158,7 @@ export default function CanvasContextMenu({
   }, [target, active, initialPosition]);
 
   useLayoutEffect(() => {
+    setExpanded(false);
     if (!visible || !popup.current || !position) return;
     const bounds = popup.current.getBoundingClientRect();
     popup.current.style.left = `${Math.max(8, Math.min(position.x, window.innerWidth - bounds.width - 8))}px`;
@@ -140,7 +175,8 @@ export default function CanvasContextMenu({
       current.current.onDismiss?.();
     };
     const outside = (event: PointerEvent) => {
-      if (!popup.current?.contains(event.target as Node)) hide();
+      const node = event.target as Node;
+      if (!popup.current?.contains(node) && !button.current?.contains(node)) hide();
     };
     const scroll = (event: Event) => {
       const scroller = event.target;
@@ -168,10 +204,70 @@ export default function CanvasContextMenu({
       setPosition(null);
       current.current.onDismiss?.();
     });
-    (target.current as HTMLElement | SVGElement | null)?.focus({ preventScroll: true });
+    const opener = position?.viaButton ? button.current : target.current;
+    (opener as HTMLElement | SVGElement | null)?.focus({ preventScroll: true });
   }
-  if (!visible || !position) return null;
-  return createPortal(
+  const control = trigger && active && actions.some((action) => !action.disabled) && (
+    <button
+      type="button"
+      ref={button}
+      className={trigger.className}
+      aria-label={trigger.label}
+      aria-description={trigger.description}
+      title={trigger.label}
+      aria-haspopup="menu"
+      aria-expanded={visible}
+      onKeyDown={guardButtonActivation}
+      onKeyUp={guardButtonActivation}
+      onClick={(event) => {
+        if (visible) {
+          dismiss();
+          return;
+        }
+        if (hasOpenOverlay()) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        setPosition({ x: bounds.left, y: bounds.bottom + 4, identity, viaButton: true });
+      }}
+    >
+      <trigger.icon size={16} aria-hidden="true" />
+    </button>
+  );
+  if (!visible || !position) return control || null;
+  const subitems = promptSubmenu
+    ? actions.filter((item) => item.group === promptSubmenu.group)
+    : [];
+  const mainItems = subitems.length
+    ? actions.filter((item) => item.group !== promptSubmenu?.group)
+    : actions;
+  const openSubmenu = () => {
+    flushSync(() => setExpanded(true));
+    popup.current
+      ?.querySelector<HTMLButtonElement>(':scope > [role="menu"] > button:not(:disabled)')
+      ?.focus();
+  };
+  const closeSubmenu = () => {
+    setExpanded(false);
+    submenuTrigger.current?.focus();
+  };
+  const runAction = (id: string, instructions?: string) => {
+    const action = current.current.actions.find((item) => item.id === id);
+    if (
+      !current.current.active ||
+      position.identity !== current.current.identity ||
+      !action ||
+      action.disabled
+    )
+      return;
+    dismiss();
+    try {
+      void Promise.resolve(action.run(instructions)).catch((error: unknown) =>
+        current.current.onError(error instanceof Error ? error.message : String(error)),
+      );
+    } catch (error) {
+      current.current.onError(error instanceof Error ? error.message : String(error));
+    }
+  };
+  const menu = createPortal(
     <div
       ref={popup}
       role="menu"
@@ -179,16 +275,20 @@ export default function CanvasContextMenu({
       className="select-popup canvas-context-menu"
       style={{ left: position.x, top: position.y }}
       onContextMenu={(e) => e.preventDefault()}
-      onKeyUp={(e) => {
-        if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-      }}
+      onScroll={() => setExpanded(false)}
+      onKeyUp={guardButtonActivation}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+        guardButtonActivation(e);
+        if (e.defaultPrevented) return;
+        if (e.key === 'ArrowRight' && e.target === submenuTrigger.current) {
           e.preventDefault();
+          openSubmenu();
+          return;
+        }
+        if (expanded && (e.key === 'Escape' || e.key === 'ArrowLeft')) {
+          e.preventDefault();
+          closeSubmenu();
           return;
         }
         if (e.key === 'Escape' || e.key === 'Tab') {
@@ -196,56 +296,72 @@ export default function CanvasContextMenu({
           dismiss();
           return;
         }
-        const buttons = Array.from(
-          popup.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [],
-        );
-        if (!buttons.length || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
-        e.preventDefault();
-        const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-        buttons[
-          e.key === 'Home'
-            ? 0
-            : e.key === 'End'
-              ? buttons.length - 1
-              : (index + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length
-        ]?.focus();
+        moveMenuFocus(e);
       }}
     >
-      {actions.map(({ id, label, icon: Icon, disabled, description, separated, destructive }) => (
-        <button
-          key={id}
-          type="button"
-          role="menuitem"
-          className="select-option"
-          disabled={disabled}
-          title={description || label}
-          aria-description={description}
-          data-separated={separated || undefined}
-          data-destructive={destructive || undefined}
-          onClick={() => {
-            const action = current.current.actions.find((item) => item.id === id);
-            if (
-              !current.current.active ||
-              position.identity !== current.current.identity ||
-              !action ||
-              action.disabled
-            )
-              return;
-            dismiss();
-            try {
-              void Promise.resolve(action.run()).catch((error: unknown) =>
-                current.current.onError(error instanceof Error ? error.message : String(error)),
-              );
-            } catch (error) {
-              current.current.onError(error instanceof Error ? error.message : String(error));
-            }
-          }}
-        >
-          <Icon size={16} aria-hidden="true" />
-          <span>{label}</span>
-        </button>
-      ))}
+      {promptSubmenu && subitems.length > 0 && (
+        <>
+          <button
+            ref={submenuTrigger}
+            type="button"
+            className={expanded ? 'select-option highlighted' : 'select-option'}
+            role="menuitem"
+            aria-haspopup="menu"
+            aria-expanded={expanded}
+            disabled={subitems.every((item) => item.disabled)}
+            onPointerMove={(event) => {
+              if (!event.currentTarget.disabled && event.pointerType === 'mouse') setExpanded(true);
+            }}
+            onClick={openSubmenu}
+          >
+            <promptSubmenu.icon size={16} aria-hidden="true" />
+            <span>{promptSubmenu.label}</span>
+            <ChevronRight size={14} aria-hidden="true" />
+          </button>
+          {expanded && (
+            <CanvasPromptMenu
+              anchor={submenuTrigger}
+              label={promptSubmenu.label}
+              maxLength={promptSubmenu.maxLength}
+              items={subitems}
+              onRun={runAction}
+              onDismiss={dismiss}
+              onBack={closeSubmenu}
+            />
+          )}
+          {mainItems.length > 0 && <hr className="context-menu-separator" />}
+        </>
+      )}
+      <ContextMenuGroups
+        items={mainItems}
+        renderItem={({ id, label, icon: Icon, disabled, description, destructive }) => (
+          <button
+            key={id}
+            type="button"
+            role="menuitem"
+            className="select-option"
+            disabled={disabled}
+            title={description || label}
+            aria-description={description}
+            data-destructive={destructive || undefined}
+            onFocus={() => setExpanded(false)}
+            onPointerEnter={() => {
+              if (expanded && !popup.current?.querySelector('input')) setExpanded(false);
+            }}
+            onClick={() => runAction(id)}
+          >
+            <Icon size={16} aria-hidden="true" />
+            <span>{label}</span>
+          </button>
+        )}
+      />
     </div>,
     document.body,
+  );
+  return (
+    <>
+      {control}
+      {menu}
+    </>
   );
 }

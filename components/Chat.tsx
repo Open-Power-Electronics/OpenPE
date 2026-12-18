@@ -1,13 +1,14 @@
 'use client';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowUpRight,
-  CircuitBoard,
-  Check,
-  CheckCheck,
-  Search,
-} from 'lucide-react';
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
+import { ArrowDown, CircuitBoard, Check, CheckCheck, Ellipsis, Search } from 'lucide-react';
 import { circuitFingerprint, type Circuit } from '@/lib/circuit';
 import type { PCB } from '@/lib/pcb';
 import { layoutAnnotationContext } from '@/lib/pcb-annotations';
@@ -18,9 +19,9 @@ import { suggestedSessionTitle, withoutSessionTitle } from '@/lib/session-title'
 import { agentName } from '@/lib/agent-providers';
 import { api } from '@/lib/bridge';
 import { extractProposal, type Operation } from '@/lib/proposals';
-import SidebarToggle from './SidebarToggle';
 import AgentLogo from './AgentLogo';
 import AgentComposer from './AgentComposer';
+import AgentSuggestions from './AgentSuggestions';
 import { useAgentSettings } from './AgentSettings';
 import AgentMessageQueue from './AgentMessageQueue';
 import AgentMessageActions from './AgentMessageActions';
@@ -38,11 +39,14 @@ import AgentQuestions from './AgentQuestions';
 import { updateAgentProcess, type AgentProcessEntry } from '@/lib/agent-process';
 import {
   appendToolActivity,
+  reviewHistoryEvictions,
   toolPreview,
   toolResultStatus,
   type AgentToolActivity,
 } from '@/lib/agent-tool-activity';
 import AnnotationAttachments from './AnnotationAttachments';
+import { validateAgentFiles, type AgentFile } from '@/lib/agent-files';
+import { readAgentFiles } from './readAgentFiles';
 import { validateAnnotations, type AgentAnnotation } from '@/lib/agent-annotations';
 import {
   readChatEvents,
@@ -65,6 +69,7 @@ export type Agent = {
   version?: string;
   error?: string;
   path?: string;
+  custom?: boolean;
   supportsEffort?: boolean;
   supportsCapabilities?: boolean;
 };
@@ -73,6 +78,7 @@ type QueuedMessage = {
   id: string;
   text: string;
   annotations: AgentAnnotation[];
+  files: AgentFile[];
   provider: string;
   model: string;
   effort: ReasoningEffort | undefined;
@@ -98,20 +104,35 @@ function releaseNativeContinuation(record: NativeContinuation | undefined) {
 
 const readingScrollAreas = [
   '.agent-process-body',
-  '.agent-tool-history-body',
   '.agent-process-text',
   '.agent-code-block > pre',
-  '.message-table',
   '.agent-math-scroll',
-  '.tool-preview > pre',
+  '.tool-preview-reader',
   '.agent-questions textarea',
   '.agent-question-dock',
   '.agent-questions[data-docked] .agent-question-body',
+  '.agent-question-archive-body',
   '.agent-question-answers',
   '.agent-diagnostic-text',
 ].join(', ');
 
+const attentionActions = [
+  '.agent-attention-navigation button',
+  '.chat-jump-latest',
+  '.proposal-apply',
+  '.agent-question-locate',
+  '.suggestion',
+].join(', ');
+
 const maxDraftLength = 16000;
+const latestRevealDistance = 160;
+const transcriptEndTolerance = 2;
+const generationStoppedText = 'Generation stopped';
+const generationStoppedMessage = `${generationStoppedText}.`;
+
+function distanceFromTranscriptEnd(element: HTMLElement) {
+  return element.scrollHeight - element.scrollTop - element.clientHeight;
+}
 
 type LatestPlacement = number | 'occluded';
 
@@ -155,6 +176,7 @@ export default function Chat({
   doc,
   pcb,
   pcbSchematic,
+  hasDesign = Boolean(doc.parts.length || pcb?.footprints.length),
   getDesign,
   agents,
   provider,
@@ -177,12 +199,13 @@ export default function Chat({
   requestTitle = false,
   onSuggestedTitle,
   sidebarVisible,
-  onToggleSidebar,
   input,
   setInput,
   onRunningChange,
   annotations,
   setAnnotations,
+  files = [],
+  setFiles,
   getWorkspaceContext,
   capabilities,
   onFind,
@@ -190,6 +213,7 @@ export default function Chat({
   doc: Circuit;
   pcb?: PCB | null;
   pcbSchematic?: Circuit;
+  hasDesign?: boolean;
   getDesign?: () => ChatDesign;
   agents: Agent[];
   provider: string;
@@ -212,10 +236,11 @@ export default function Chat({
   requestTitle?: boolean;
   onSuggestedTitle?: (title: string, messageId: string) => void;
   sidebarVisible?: boolean;
-  onToggleSidebar?: () => void;
   input: string;
   setInput: (value: string) => void;
   onRunningChange: (id: string, running: boolean) => void;
+  files?: AgentFile[];
+  setFiles?: (files: AgentFile[]) => void;
   annotations: AgentAnnotation[];
   setAnnotations: (annotations: AgentAnnotation[]) => void;
   getWorkspaceContext?: (
@@ -223,12 +248,12 @@ export default function Chat({
     bridged: boolean,
   ) => AgentWorkspaceContext | Promise<AgentWorkspaceContext>;
   capabilities?: AgentCapabilities;
-  onFind?: () => void;
+  onFind?: (trigger: HTMLButtonElement) => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState('');
   const [activeId, setActiveId] = useState<string | null>(null);
   const [streamedText, setStreamedText] = useState('');
+  const [turnStatus, setTurnStatus] = useState<string>();
   const [liveModel, setLiveModel] = useState('');
   const [startedAt, setStartedAt] = useState(0);
   const [sendError, setSendError] = useState('');
@@ -297,6 +322,11 @@ export default function Chat({
   >([]);
   const activeQuestions = questions.filter((item) => item.messageId === activeId && !item.closed);
   const pendingQuestions = activeQuestions.filter((item) => item.delivery === 'pending');
+  const questionState = pendingQuestions.length
+    ? 'waiting'
+    : activeQuestions.some((item) => item.delivery === 'sending')
+      ? 'sending'
+      : undefined;
   const questionRequests = useRef(new Map<string, AgentQuestionRequest>());
   const [questionDock, setQuestionDock] = useState<HTMLDivElement | null>(null);
   const answering = useRef(new Set<string>());
@@ -329,26 +359,43 @@ export default function Chat({
     [pcb, layoutSchematic, annotations.length],
   );
   const follow = useRef(true);
-  const reading = useRef(false);
+  const reading = useRef<'interaction' | 'scroll' | null>(null);
   const selectingReply = useRef(false);
-  const pauseFollowing = useCallback((manual = false) => {
-    if (manual) reading.current = true;
-    follow.current = false;
-    setShowLatest(true);
-  }, []);
-  const controller = useRef<AbortController | null>(null);
-  const applyLatest = useRef(onApply);
-  applyLatest.current = onApply;
   const scroll = useRef<HTMLDivElement>(null);
   const attentionClearance = useRef<HTMLDivElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
+  const updateLatestVisibility = useCallback((element: HTMLElement) => {
+    const minimum =
+      reading.current === 'interaction' ? transcriptEndTolerance : latestRevealDistance;
+    const last = transcript.current?.lastElementChild;
+    if (!last || distanceFromTranscriptEnd(element) < minimum) {
+      setShowLatest(false);
+      return;
+    }
+    // Measure the last entry separately from the space reserved around the transcript.
+    const viewportBottom =
+      element.getBoundingClientRect().top + element.clientTop + element.clientHeight;
+    setShowLatest(last.getBoundingClientRect().bottom - viewportBottom >= minimum);
+  }, []);
+  const pauseFollowing = useCallback(
+    (reason: 'interaction' | 'scroll' | 'selection') => {
+      if (reason === 'interaction' || (reason === 'scroll' && !reading.current))
+        reading.current = reason;
+      follow.current = false;
+      if (reason === 'interaction' && scroll.current) updateLatestVisibility(scroll.current);
+    },
+    [updateLatestVisibility],
+  );
+  const controller = useRef<AbortController | null>(null);
+  const applyLatest = useRef(onApply);
+  applyLatest.current = onApply;
   const allowFollowing = useCallback(() => {
-    reading.current = false;
+    reading.current = null;
     const element = scroll.current;
     if (
       element &&
       !selectingReply.current &&
-      element.scrollHeight - element.scrollTop - element.clientHeight < 2
+      distanceFromTranscriptEnd(element) < transcriptEndTolerance
     ) {
       follow.current = true;
       setShowLatest(false);
@@ -360,33 +407,62 @@ export default function Chat({
     retiredReviewFocus.current = messageId;
   }, []);
   const restoreDraftFocus = useRef<'draft' | 'focused-draft' | 'focused-draft-start' | null>(null);
-  const recalledDraft = useRef<{ id: string; text: string; annotations: AgentAnnotation[] } | null>(
-    null,
-  );
+  const recalledDraft = useRef<{
+    id: string;
+    text: string;
+    annotations: AgentAnnotation[];
+    files: AgentFile[];
+  } | null>(null);
   const draftComposing = useRef(false);
   const compositionTarget = useRef<EventTarget | null>(null);
   const agent = agents.find((a) => a.id === provider);
   const presentationActive = active && sidebarVisible !== false;
+  const [readingFiles, setReadingFiles] = useState(false);
+  const fileReadPending = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => fileReadPending.current?.abort(), []);
+  const hasAttachments = !!(annotations.length || files.length);
+  async function attachFiles(selection: File[]) {
+    if (
+      !setFiles ||
+      !selection.length ||
+      !presentationActive ||
+      workbenchSuspended ||
+      fileReadPending.current ||
+      draftComposing.current
+    )
+      return;
+    const control = new AbortController();
+    fileReadPending.current = control;
+    setReadingFiles(true);
+    setSendError('');
+    try {
+      const next = await readAgentFiles(files, selection, control.signal);
+      if (mounted.current) setFiles(next);
+    } catch (error) {
+      if (mounted.current) setSendError((error as Error).message);
+    } finally {
+      fileReadPending.current = null;
+      if (mounted.current) setReadingFiles(false);
+    }
+  }
+  const agentWorking = busy && questionState !== 'waiting';
   const [latestPlacement, setLatestPlacement] = useState<LatestPlacement>(0);
-  const placeLatestControl = useCallback(
-    (element: HTMLElement, selection: Selection | null) => {
-      const range =
-        selection && !selection.isCollapsed && selection.rangeCount > 0
-          ? selection.getRangeAt(0)
-          : undefined;
-      const rects = range?.intersectsNode(element) ? Array.from(range.getClientRects()) : [];
-      setLatestPlacement(latestPlacementFor(rects, element));
-    },
-    [],
-  );
+  const placeLatestControl = useCallback((element: HTMLElement, selection: Selection | null) => {
+    const range =
+      selection && !selection.isCollapsed && selection.rangeCount > 0
+        ? selection.getRangeAt(0)
+        : undefined;
+    const rects = range?.intersectsNode(element) ? Array.from(range.getClientRects()) : [];
+    setLatestPlacement(latestPlacementFor(rects, element));
+  }, []);
   useLayoutEffect(() => {
     if (presentationActive && showLatest && scroll.current)
       placeLatestControl(scroll.current, window.getSelection());
-  }, [presentationActive, showLatest, placeLatestControl]);
+  }, [presentationActive, showLatest, agentWorking, placeLatestControl]);
   useEffect(() => {
     const container = scroll.current;
     if (!presentationActive || !container) return;
-    const pause = () => pauseFollowing(true);
+    const pause = () => pauseFollowing('interaction');
     container.addEventListener(panelFindRevealEvent, pause);
     return () => container.removeEventListener(panelFindRevealEvent, pause);
   }, [presentationActive, pauseFollowing]);
@@ -394,7 +470,7 @@ export default function Chat({
     composerInput.current?.focus({ preventScroll: true });
   });
   function revealAttention(container: HTMLElement, card: HTMLElement, target: HTMLElement) {
-    pauseFollowing(true);
+    pauseFollowing('interaction');
     target.focus({ preventScroll: true });
     const bounds = container.getBoundingClientRect();
     const clearance =
@@ -412,6 +488,20 @@ export default function Chat({
       draftComposing.current ||
       Boolean(compositionTarget.current && compositionTarget.current === document.activeElement)
     );
+  }
+  function guardAttentionKey(event: KeyboardEvent<HTMLElement>) {
+    // Review moves focus to Apply. Holding Enter must never approve the command.
+    if (
+      (event.nativeEvent.isComposing ||
+        event.keyCode === 229 ||
+        attentionComposing() ||
+        (event.repeat && (event.key === 'Enter' || event.key === ' '))) &&
+      event.target instanceof Element &&
+      event.target.closest(attentionActions)
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
   }
   function navigateReview() {
     const container = scroll.current;
@@ -444,6 +534,7 @@ export default function Chat({
       !steeringPending.current &&
       !steeringRequest.current &&
       !draftComposing.current &&
+      !fileReadPending.current &&
       !restoreDraftFocus.current,
     [presentationActive],
   );
@@ -451,20 +542,27 @@ export default function Chat({
     (message: Message | undefined, historyStep?: 'older' | 'newer' | 'first') => {
       const text = message?.text ?? '';
       const restoredAnnotations = structuredClone(message?.annotations ?? []);
+      const restoredFiles = structuredClone(message?.files ?? []);
       recalledDraft.current =
-        historyStep && message ? { id: message.id, text, annotations: restoredAnnotations } : null;
+        historyStep && message
+          ? { id: message.id, text, annotations: restoredAnnotations, files: restoredFiles }
+          : null;
       composerInput.current?.focus({ preventScroll: true });
       restoreDraftFocus.current = historyStep === 'older' ? 'focused-draft-start' : 'focused-draft';
       setInput(text);
       setAnnotations(restoredAnnotations);
+      setFiles?.(restoredFiles);
       setSendError('');
     },
-    [setInput, setAnnotations],
+    [setInput, setAnnotations, setFiles],
   );
   const emptyDraft = useCallback(
     () =>
-      !inputLatest.current.length && !composerInput.current?.value.length && !annotations.length,
-    [annotations.length],
+      !inputLatest.current.length &&
+      !composerInput.current?.value.length &&
+      !hasAttachments &&
+      !fileReadPending.current,
+    [hasAttachments],
   );
   const editMessage = useCallback(
     (messageId: string) => {
@@ -476,15 +574,21 @@ export default function Chat({
   const canEditMessage =
     presentationActive &&
     !input.length &&
-    !annotations.length &&
+    !hasAttachments &&
+    !readingFiles &&
     !steering &&
     !steeringRequest.current;
   const recalled = recalledDraft.current;
-  const browsingHistory = recalled?.text === input && recalled.annotations === annotations;
+  const browsingHistory =
+    recalled?.text === input &&
+    recalled.annotations === annotations &&
+    (!setFiles || recalled.files === files);
   function stepDraftHistory(direction: -1 | 1) {
     if (!canRestoreDraft()) return false;
     const history = messages.filter(
-      (message) => message.role === 'user' && (message.text || message.annotations?.length),
+      (message) =>
+        message.role === 'user' &&
+        (message.text || message.annotations?.length || message.files?.length),
     );
     const current =
       browsingHistory && recalledDraft.current === recalled
@@ -526,7 +630,7 @@ export default function Chat({
       field.setSelectionRange(0, 0);
       field.scrollTop = 0;
     } else focusDraftEnd();
-  }, [focusDraftEnd, input, annotations, queued, presentationActive]);
+  }, [focusDraftEnd, input, annotations, files, queued, presentationActive]);
   useLayoutEffect(() => {
     // Follow within the conversation only; never scroll the editor's ancestors.
     if (presentationActive && follow.current && scroll.current)
@@ -553,7 +657,7 @@ export default function Chat({
         selection.getRangeAt(0).intersectsNode(element),
       );
       if (selectingReply.current) {
-        pauseFollowing();
+        pauseFollowing('selection');
       }
     };
     document.addEventListener('selectionchange', update);
@@ -562,11 +666,12 @@ export default function Chat({
     window.addEventListener('resize', schedulePlacement);
     const observer = new ResizeObserver(() => {
       if (follow.current) element.scrollTop = element.scrollHeight;
+      updateLatestVisibility(element);
       schedulePlacement();
     });
     observer.observe(element);
-    // Deferred Markdown and disclosures can change content height without a stream update.
-    if (transcript.current) observer.observe(transcript.current);
+    // Follow the full transcript height, including space added around rendered content.
+    if (transcript.current) observer.observe(transcript.current, { box: 'border-box' });
     update();
     return () => {
       document.removeEventListener('selectionchange', update);
@@ -578,7 +683,7 @@ export default function Chat({
       selectingReply.current = false;
       setLatestPlacement(0);
     };
-  }, [presentationActive, pauseFollowing, placeLatestControl]);
+  }, [presentationActive, pauseFollowing, placeLatestControl, updateLatestVisibility]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -611,7 +716,6 @@ export default function Chat({
     pauseQueue(true);
     const control = controller.current;
     if (!control || control.signal.aborted) return;
-    setStatus('Stopping…');
     control.abort();
   }
   const sendLatest = useRef(send);
@@ -642,7 +746,7 @@ export default function Chat({
     if (!inputTarget || !control || control.signal.aborted || steeringPending.current) return;
     if (queuedId) {
       const item = queue.current.find((entry) => entry.id === queuedId);
-      if (!item || item.annotations.length || !sameAgent(item)) return;
+      if (!item || item.annotations.length || item.files.length || !sameAgent(item)) return;
     }
     const previous = steeringRequest.current;
     const request =
@@ -694,33 +798,38 @@ export default function Chat({
     }
   }
 
+  function canSteerDraft() {
+    return (
+      followUpMode === 'steer' &&
+      busy &&
+      Boolean(inputTarget) &&
+      !controller.current?.signal.aborted &&
+      !hasAttachments &&
+      !readingFiles
+    );
+  }
+
   async function submit(
     resolvedEffort: ReasoningEffort | undefined,
     resolvedModel = '',
     deepseekReasoningEffort?: string,
   ) {
-    if (steeringPending.current) return;
+    if (steeringPending.current || fileReadPending.current) return;
     if (!controller.current && !busy && !queue.current.length) {
       pauseQueue(false);
       return send(resolvedEffort, undefined, resolvedModel, deepseekReasoningEffort);
     }
-    if (!input.trim() && !annotations.length) return;
+    if (!input.trim() && !hasAttachments) return;
     if (input.length > maxDraftLength)
       return setSendError('Messages are limited to 16,000 characters.');
     try {
       validateAnnotations(annotations);
+      validateAgentFiles(files);
     } catch (error) {
       setSendError((error as Error).message);
       return;
     }
-    if (
-      followUpMode === 'steer' &&
-      busy &&
-      inputTarget &&
-      !controller.current?.signal.aborted &&
-      !annotations.length
-    )
-      return steerMessage(input.trim());
+    if (canSteerDraft()) return steerMessage(input.trim());
     if (queue.current.length >= 16)
       return setSendError(
         'The message queue is full. Remove a queued message before adding another.',
@@ -731,6 +840,7 @@ export default function Chat({
         id: crypto.randomUUID(),
         text: input.trim(),
         annotations: structuredClone(annotations),
+        files: structuredClone(files),
         provider,
         model: resolvedModel,
         effort: resolvedEffort,
@@ -740,6 +850,7 @@ export default function Chat({
     ]);
     setInput('');
     setAnnotations([]);
+    setFiles?.([]);
     setSendError('');
   }
 
@@ -751,11 +862,17 @@ export default function Chat({
   ) {
     if (workbenchSuspended) return;
     const submittedText = pending?.text ?? input.trim();
+    const sentFiles = pending?.files ?? files;
     const sentAnnotations = pending?.annotations ?? annotations;
     const turnProvider = pending?.provider ?? provider;
     const turnModel = pending?.model ?? resolvedModel;
     const turnApproval = pending?.approvalMode ?? approvalMode;
-    if ((!submittedText && !sentAnnotations.length) || busy || controller.current) return;
+    if (
+      (!submittedText && !sentAnnotations.length && !sentFiles.length) ||
+      busy ||
+      controller.current
+    )
+      return;
     if (!agents.find((item) => item.id === turnProvider)?.available) {
       if (pending) {
         pauseQueue(true);
@@ -781,6 +898,7 @@ export default function Chat({
     let workspace: AgentWorkspaceContext | undefined;
     try {
       validateAnnotations(sentAnnotations);
+      validateAgentFiles(sentFiles);
       if (submittedText.length > maxDraftLength)
         throw new Error('Messages are limited to 16,000 characters.');
     } catch (e) {
@@ -789,14 +907,18 @@ export default function Chat({
       return;
     }
     setSendError('');
-    const prompt = submittedText || 'Review the attached design annotations.';
+    const prompt =
+      submittedText ||
+      (sentFiles.length
+        ? 'Review the attached files and any design annotations.'
+        : 'Review the attached design annotations.');
     if (pending) updateQueue(queue.current.filter((item) => item.id !== pending.id));
     else {
       setInput('');
       setAnnotations([]);
+      setFiles?.([]);
     }
     setBusy(true);
-    setStatus('Connecting…');
     const id = crypto.randomUUID();
     const basis = circuitFingerprint(submittedDoc);
     setMessages((m) => [
@@ -805,6 +927,7 @@ export default function Chat({
         id: crypto.randomUUID(),
         role: 'user',
         text: submittedText,
+        ...(sentFiles.length ? { files: sentFiles } : {}),
         ...(sentAnnotations.length ? { annotations: sentAnnotations } : {}),
       },
       { id, role: 'assistant', text: '', basis, provider: turnProvider },
@@ -818,10 +941,11 @@ export default function Chat({
     setStartedAt(started);
     setActiveId(id);
     setStreamedText('');
+    setTurnStatus('Preparing context…');
     questionRequests.current.clear();
     setLiveModel('');
     selectingReply.current = false;
-    reading.current = false;
+    reading.current = null;
     follow.current = true;
     setShowLatest(false);
     let text = '',
@@ -918,18 +1042,19 @@ export default function Chat({
           },
           approvalLatest.current,
           (command, description) => {
-            if (++reviewCount > 32)
-              throw new Error('Review the pending commands before requesting more changes.');
+            if (reviewCount >= 32) throw new Error('This turn has already created 32 reviews.');
             const bytes = new TextEncoder().encode(JSON.stringify(command)).byteLength;
-            const retained = [...reviewSizes.current.values()].reduce(
-              (total, value) => total + value,
-              0,
+            const evictions = reviewHistoryEvictions(
+              reviewSizes.current,
+              bytes,
+              (id) => reviewClaims.current.has(id) && !reviewControls.current.has(id),
             );
-            if (reviewSizes.current.size >= 64 || retained + bytes > 32 * 1024 * 1024)
-              throw new Error(
-                'The review queue is full. Clear the conversation before requesting more reviewed commands.',
-              );
+            for (const id of evictions) {
+              reviewSizes.current.delete(id);
+              reviewClaims.current.delete(id);
+            }
             reviewSizes.current.set(command.id, bytes);
+            reviewCount++;
             updateTool({
               arguments: toolPreview({
                 name: command.name,
@@ -937,7 +1062,7 @@ export default function Chat({
               }),
             });
             setCommandReviews((items) => [
-              ...items,
+              ...items.filter((item) => !evictions.has(item.command.id)),
               { messageId: id, command, description, host: runtime, status: 'pending' },
             ]);
           },
@@ -988,8 +1113,11 @@ export default function Chat({
         provider: turnProvider,
         prompt,
         annotations: sentAnnotations,
+        ...(sentFiles.length ? { files: sentFiles } : {}),
         effort: resolvedEffort,
-        deepseekReasoningEffort: pending ? pending.deepseekReasoningEffort : deepseekReasoningEffort,
+        deepseekReasoningEffort: pending
+          ? pending.deepseekReasoningEffort
+          : deepseekReasoningEffort,
         model: turnModel || undefined,
         context: {
           title: submittedDoc.title,
@@ -1016,6 +1144,7 @@ export default function Chat({
           }),
           signal: control.signal,
         });
+      setTurnStatus('Connecting to local service…');
       const res = await submit(priorContinuation?.continuation).catch((error) => {
         if (!priorContinuation || error?.code !== 'OPENPE_AGENT_CONTINUATION_UNAVAILABLE')
           throw error;
@@ -1025,7 +1154,7 @@ export default function Chat({
       priorContinuation = undefined;
       timings.connectionMs = Math.round(performance.now() - started);
       if (!res.body) throw new Error('The local service returned no response stream.');
-      setStatus('Waiting for the model…');
+      setTurnStatus('Waiting for the model…');
       await readChatEvents(
         res.body,
         (e) => {
@@ -1049,6 +1178,7 @@ export default function Chat({
             }
           }
           if (e.type === 'process') {
+            setTurnStatus('Thinking…');
             anchorActivity('process', e.id);
             setProcessEntries((items) => updateAgentProcess(items, id, e));
           }
@@ -1079,8 +1209,11 @@ export default function Chat({
               ].slice(-64),
             );
           }
-          if (e.type === 'capability-request') void capabilityRequest(e);
-          if (e.type === 'status') setStatus(e.text);
+          if (e.type === 'status' && e.stage !== 'receiving') setTurnStatus(e.text);
+          if (e.type === 'capability-request') {
+            setTurnStatus('Thinking…');
+            void capabilityRequest(e);
+          }
           if (e.type === 'agent-info') {
             responseModel = [e.model, e.reasoningEffort].filter(Boolean).join(' · ');
             setLiveModel(responseModel);
@@ -1095,7 +1228,6 @@ export default function Chat({
             if (text && timings.clientFirstTextMs === undefined) {
               timings.clientFirstTextMs = Math.round(performance.now() - started);
             }
-            setStatus('Receiving response…');
             // Keep token updates local and batch paints; persist only the finished response.
             flushTimer ??= setTimeout(flush, 40);
           }
@@ -1122,10 +1254,10 @@ export default function Chat({
         outcome = 'failed';
       }
       if (outcome === 'failed' && !failure) failure = 'The agent could not finish this response.';
-      if (outcome === 'cancelled' && !failure) failure = 'Generation stopped.';
+      if (outcome === 'cancelled' && !failure) failure = generationStoppedMessage;
     } catch (e) {
       outcome = control.signal.aborted ? 'cancelled' : 'failed';
-      failure = outcome === 'cancelled' ? 'Generation stopped.' : (e as Error).message;
+      failure = outcome === 'cancelled' ? generationStoppedMessage : (e as Error).message;
     } finally {
       questionRequests.current.clear();
       clearTimeout(flushTimer);
@@ -1135,7 +1267,7 @@ export default function Chat({
         await Promise.allSettled([...pendingLifecycleActions]);
       if (control.signal.aborted) {
         outcome = 'cancelled';
-        failure = 'Generation stopped.';
+        failure = generationStoppedMessage;
       }
       releaseNativeContinuation(priorContinuation);
       if (receivedContinuation) {
@@ -1176,8 +1308,8 @@ export default function Chat({
       setBusy(false);
       setInputTarget(null);
       if (outcome !== 'completed') pauseQueue(true);
-      setStatus('');
       setActiveId(null);
+      setTurnStatus(undefined);
       setToolCalls((items) =>
         items.map((item) =>
           item.messageId === id && item.status === 'running'
@@ -1196,7 +1328,7 @@ export default function Chat({
   }
 
   async function applyCommandReview(reviewId: string) {
-    if (reviewClaims.current.has(reviewId)) return;
+    if (!reviewSizes.current.has(reviewId) || reviewClaims.current.has(reviewId)) return;
     const item = commandReviews.find((entry) => entry.command.id === reviewId);
     if (!item || item.status !== 'pending') return;
     reviewClaims.current.add(reviewId);
@@ -1324,31 +1456,35 @@ export default function Chat({
         if (
           attentionComposing() &&
           event.target instanceof Element &&
-          event.target.closest('.agent-attention-navigation button')
+          event.target.closest(attentionActions)
         )
           event.preventDefault();
         if (
           draftComposing.current &&
           event.target instanceof Element &&
           event.target.closest(
-            '.agent-message-edit, .annotation-attachments-pending button, .agent-message-queue button, .agent-attention-navigation button, .chat-jump-latest, .chat-conversation-search-trigger, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
+            '.agent-message-edit, .annotation-attachments-pending button, .agent-message-queue button, .chat-conversation-search-trigger, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
           )
         )
           event.preventDefault();
       }}
       onClickCapture={(event) => {
         if (
-          draftComposing.current &&
           event.target instanceof Element &&
-          event.target.closest(
-            '.annotation-attachments-pending button, .agent-message-queue button, .agent-attention-navigation button, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
-          )
+          ((attentionComposing() && event.target.closest(attentionActions)) ||
+            (draftComposing.current &&
+              event.target.closest(
+                '.annotation-attachments-pending button, .agent-message-queue button, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
+              )))
         ) {
           event.preventDefault();
           event.stopPropagation();
         }
       }}
+      onKeyUpCapture={guardAttentionKey}
       onKeyDownCapture={(event) => {
+        guardAttentionKey(event);
+        if (event.defaultPrevented) return;
         if (
           presentationActive &&
           event.target instanceof Element &&
@@ -1358,7 +1494,7 @@ export default function Chat({
           if (draftComposing.current || event.nativeEvent.isComposing || event.keyCode === 229) {
             event.preventDefault();
             event.stopPropagation();
-          } else if (!event.repeat) pauseFollowing(true);
+          } else if (!event.repeat) pauseFollowing('interaction');
           return;
         }
         if (
@@ -1383,16 +1519,13 @@ export default function Chat({
             className="icon-button chat-conversation-search-trigger"
             aria-label="Find in conversation"
             aria-keyshortcuts="Control+F Meta+F"
-            title="Find in conversation (Ctrl+F / ⌘F)"
-            onClick={() => {
-              if (!draftComposing.current) onFind?.();
+            title="Find in conversation"
+            onClick={(event) => {
+              if (!draftComposing.current) onFind?.(event.currentTarget);
             }}
           >
             <Search size={17} aria-hidden="true" />
           </button>
-        )}
-        {onToggleSidebar && (
-          <SidebarToggle side="left" visible={Boolean(sidebarVisible)} onToggle={onToggleSidebar} />
         )}
       </div>
       <div className="chat-body">
@@ -1400,7 +1533,7 @@ export default function Chat({
           ref={scroll}
           className="chat-scroll"
           onFocusCapture={(event) => {
-            if (event.target.matches('.agent-questions textarea')) pauseFollowing(true);
+            if (event.target.matches('.agent-questions textarea')) pauseFollowing('interaction');
           }}
           onClickCapture={(event) => {
             const target = event.target;
@@ -1411,7 +1544,7 @@ export default function Chat({
                 `summary, a[data-openpe-footnote], .agent-user-toggle, .agent-code-actions > button, .agent-code-disclosure, .agent-live-work-toggle, ${readingScrollAreas}`,
               )
             )
-              pauseFollowing(true);
+              pauseFollowing('interaction');
           }}
           onKeyDownCapture={(event) => {
             if (
@@ -1438,13 +1571,13 @@ export default function Chat({
               ].includes(event.key) &&
               event.target instanceof Element
             ) {
-              if (readingScrollArea(event.target)) pauseFollowing(true);
+              if (readingScrollArea(event.target)) pauseFollowing('scroll');
               else if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') allowFollowing();
             }
           }}
           onWheelCapture={(event) => {
             if ((event.deltaX || event.deltaY) && event.target instanceof Element) {
-              if (readingScrollArea(event.target)) pauseFollowing(true);
+              if (readingScrollArea(event.target)) pauseFollowing('scroll');
               else if (event.deltaY) allowFollowing();
             }
           }}
@@ -1456,46 +1589,36 @@ export default function Chat({
                 event.target instanceof Element &&
                 !readingScrollArea(event.target))
             )
-              reading.current = false;
+              reading.current = null;
           }}
           onScroll={(event) => {
-            const el = event.currentTarget;
+            const element = event.currentTarget;
             follow.current =
               !reading.current &&
               !selectingReply.current &&
-              el.scrollHeight - el.scrollTop - el.clientHeight < 2;
-            setShowLatest(!follow.current);
+              distanceFromTranscriptEnd(element) < transcriptEndTolerance;
+            updateLatestVisibility(element);
           }}
         >
           <div ref={transcript} className="chat-transcript">
             {!messages.length ? (
-              <div className="chat-welcome">
-                {[
-                  'Design a 12 V to 5 V, 1 A buck converter',
-                  'Build a bridge rectifier with a smoothing capacitor',
-                  'Design an RC filter to smooth a 20 kHz PWM signal',
-                ].map((s) => (
-                  <button
-                    key={s}
-                    className="suggestion"
-                    onClick={() => {
-                      if (input === s) {
-                        focusDraftEnd();
-                        return;
-                      }
-                      restoreDraftFocus.current = 'draft';
-                      setInput(s);
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing || event.keyCode === 229)
-                        event.preventDefault();
-                    }}
-                  >
-                    <span>{s}</span>
-                    <ArrowUpRight size={14} />
-                  </button>
-                ))}
-              </div>
+              <AgentSuggestions
+                hasDesign={hasDesign}
+                hasAttachments={hasAttachments}
+                draft={input}
+                maxLength={maxDraftLength}
+                onChoose={(next) => {
+                  if (
+                    !canRestoreDraft() ||
+                    attentionComposing() ||
+                    composerInput.current?.value !== input
+                  )
+                    return;
+                  if (next === input) return focusDraftEnd();
+                  restoreDraftFocus.current = 'draft';
+                  setInput(next);
+                }}
+              />
             ) : (
               messages.map((m) => (
                 <article
@@ -1507,15 +1630,11 @@ export default function Chat({
                   {m.role === 'assistant' && (
                     <AgentTurn
                       visible={presentationActive}
-                      heading={
-                        <>
-                          <span className="tiny-agent">
-                            <AgentLogo provider={m.provider || provider} size={14} />
-                          </span>
-                          <span className="message-agent-name">
-                            {agentName(m.provider || provider)}
-                          </span>
-                        </>
+                      name={agentName(m.provider || provider)}
+                      mark={
+                        <span className="tiny-agent">
+                          <AgentLogo provider={m.provider || provider} size={14} />
+                        </span>
                       }
                       startedAt={m.id === activeId ? startedAt : undefined}
                       text={
@@ -1528,12 +1647,13 @@ export default function Chat({
                       progress={processEntries.filter((item) => item.messageId === m.id)}
                       tools={toolCalls.filter((item) => item.messageId === m.id)}
                       running={m.id === activeId}
+                      status={m.id === activeId && !questionState ? turnStatus : undefined}
                       timings={m.id !== activeId ? m.timings : undefined}
                       outcome={m.outcome}
                       renderText={(text) => (
                         <AgentResponse text={text} active={presentationActive} />
                       )}
-                      renderTool={(item) => {
+                      renderTool={(item, animateEntry) => {
                         const review = commandReviews.find(
                           (entry) => entry.messageId === m.id && entry.command.id === item.id,
                         );
@@ -1541,6 +1661,7 @@ export default function Chat({
                           <AgentToolCall
                             key={item.id}
                             activity={item}
+                            animateEntry={animateEntry}
                             reviewCommand={review?.command}
                             reviewDescription={review?.description}
                             onRetireFocus={
@@ -1556,6 +1677,11 @@ export default function Chat({
                             onReject={
                               review?.status === 'pending'
                                 ? () => {
+                                    if (
+                                      !reviewSizes.current.has(item.id) ||
+                                      reviewClaims.current.has(item.id)
+                                    )
+                                      return;
                                     reviewClaims.current.add(item.id);
                                     setCommandReviews((items) =>
                                       items.map((entry) =>
@@ -1577,91 +1703,95 @@ export default function Chat({
                           />
                         );
                       }}
+                      hasQuestionHistory={questions.some(
+                        (question) =>
+                          question.messageId === m.id &&
+                          (m.id !== activeId ||
+                            question.closed === true ||
+                            question.delivery === 'sent'),
+                      )}
+                      renderQuestions={(historyTarget) =>
+                        questions
+                          .filter((question) => question.messageId === m.id)
+                          .map((question) => (
+                            <AgentQuestions
+                              key={question.requestId}
+                              requestId={question.requestId}
+                              questions={question.questions}
+                              disabled={m.id !== activeId || question.closed === true}
+                              historyTarget={historyTarget}
+                              dock={questionDock}
+                              composerInput={composerInput}
+                              onAnswer={async (answers) => {
+                                const request = questionRequests.current.get(question.requestId);
+                                if (
+                                  !request ||
+                                  controller.current?.signal.aborted ||
+                                  answering.current.has(request.requestId)
+                                )
+                                  throw new Error('This Agent question is no longer active.');
+                                answering.current.add(request.requestId);
+                                const showDelivery = (delivery: 'pending' | 'sending' | 'sent') =>
+                                  setQuestions((items) =>
+                                    items.map((item) =>
+                                      item.requestId === request.requestId
+                                        ? { ...item, delivery }
+                                        : item,
+                                    ),
+                                  );
+                                showDelivery('sending');
+                                try {
+                                  await api('chat/answer', {
+                                    method: 'POST',
+                                    body: JSON.stringify({
+                                      runId: request.runId,
+                                      sessionId: request.sessionId,
+                                      requestId: request.requestId,
+                                      token: request.token,
+                                      answers,
+                                    }),
+                                    signal: controller.current?.signal,
+                                  });
+                                  questionRequests.current.delete(request.requestId);
+                                  showDelivery('sent');
+                                } catch (error) {
+                                  showDelivery('pending');
+                                  throw error;
+                                } finally {
+                                  answering.current.delete(request.requestId);
+                                }
+                              }}
+                            />
+                          ))
+                      }
                     />
                   )}
-                  {questions
-                    .filter((question) => question.messageId === m.id)
-                    .map((question) => (
-                      <AgentQuestions
-                        key={question.requestId}
-                        requestId={question.requestId}
-                        questions={question.questions}
-                        disabled={m.id !== activeId || question.closed === true}
-                        dock={questionDock}
-                        composerInput={composerInput}
-                        onAnswer={async (answers) => {
-                          const request = questionRequests.current.get(question.requestId);
-                          if (
-                            !request ||
-                            controller.current?.signal.aborted ||
-                            answering.current.has(request.requestId)
-                          )
-                            throw new Error('This Agent question is no longer active.');
-                          answering.current.add(request.requestId);
-                          const showDelivery = (delivery: 'pending' | 'sending' | 'sent') =>
-                            setQuestions((items) =>
-                              items.map((item) =>
-                                item.requestId === request.requestId ? { ...item, delivery } : item,
-                              ),
-                            );
-                          showDelivery('sending');
-                          try {
-                            await api('chat/answer', {
-                              method: 'POST',
-                              body: JSON.stringify({
-                                runId: request.runId,
-                                sessionId: request.sessionId,
-                                requestId: request.requestId,
-                                token: request.token,
-                                answers,
-                              }),
-                              signal: controller.current?.signal,
-                            });
-                            questionRequests.current.delete(request.requestId);
-                            showDelivery('sent');
-                          } catch (error) {
-                            showDelivery('pending');
-                            throw error;
-                          } finally {
-                            answering.current.delete(request.requestId);
-                          }
-                        }}
-                      />
-                    ))}
                   {m.role === 'user' && m.text && (
                     <AgentUserMessage text={m.text} active={presentationActive} />
                   )}
-                  {!!m.annotations?.length && <AnnotationAttachments annotations={m.annotations} />}
-                  {m.errorText && (
+                  {Boolean(m.annotations?.length || m.files?.length) && (
+                    <AnnotationAttachments annotations={m.annotations ?? []} files={m.files} />
+                  )}
+                  {m.outcome === 'cancelled' ? (
+                    <p className="message-error agent-stop-notice" role="status">
+                      {generationStoppedText}
+                    </p>
+                  ) : m.errorText ? (
                     <AgentDiagnostic label="Response diagnostic" text={m.errorText} compact />
-                  )}
+                  ) : null}
                   {m.role === 'assistant' && !m.error && m.id !== activeId && proposal(m)}
-                  {m.role === 'user' && Boolean(m.text || m.annotations?.length) && (
-                    <AgentMessageActions
-                      messageId={m.id}
-                      onEdit={editMessage}
-                      disabled={!canEditMessage}
-                    />
-                  )}
+                  {m.role === 'user' &&
+                    Boolean(m.text || m.annotations?.length || m.files?.length) && (
+                      <AgentMessageActions
+                        messageId={m.id}
+                        onEdit={editMessage}
+                        disabled={!canEditMessage}
+                      />
+                    )}
                 </article>
               ))
             )}
-            {activeId && (
-              <ChatProgress
-                questionState={
-                  pendingQuestions.length
-                    ? 'waiting'
-                    : activeQuestions.some((item) => item.delivery === 'sending')
-                      ? 'sending'
-                      : undefined
-                }
-                status={
-                  toolCalls.some((item) => item.messageId === activeId && item.status === 'running')
-                    ? 'Using OpenPE tools…'
-                    : status || 'Connecting…'
-                }
-              />
-            )}
+            {activeId && questionState && <ChatProgress questionState={questionState} />}
           </div>
           {pendingReviews.length > 0 && (
             <div ref={attentionClearance} className="chat-attention-clearance" aria-hidden="true" />
@@ -1669,7 +1799,12 @@ export default function Chat({
           <div className="chat-scroll-controls">
             {showLatest && (
               <button
+                type="button"
                 className="chat-jump-latest"
+                aria-label="Latest messages"
+                aria-description={agentWorking ? 'Agent is working.' : undefined}
+                title="Latest messages"
+                data-running={agentWorking || undefined}
                 data-selection-occluded={latestPlacement === 'occluded' || undefined}
                 style={
                   typeof latestPlacement === 'number' && latestPlacement
@@ -1681,18 +1816,14 @@ export default function Chat({
                   if (!presentationActive || draftComposing.current) return;
                   composerInput.current?.focus({ preventScroll: true });
                   selectingReply.current = false;
-                  reading.current = false;
+                  reading.current = null;
                   follow.current = true;
                   setShowLatest(false);
                   if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
                 }}
-                onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing || event.keyCode === 229)
-                    event.preventDefault();
-                }}
               >
-                <ArrowDown size={14} aria-hidden="true" />
-                Latest messages
+                {agentWorking && <Ellipsis size={16} strokeWidth={3} aria-hidden="true" />}
+                <ArrowDown size={16} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -1726,11 +1857,12 @@ export default function Chat({
                 busy={busy}
                 canSteer={Boolean(inputTarget) && !controller.current?.signal.aborted}
                 submitting={steering}
-                canEdit={!input.length && !annotations.length}
+                canEdit={!input.length && !hasAttachments && !readingFiles}
                 onResume={() => pauseQueue(false)}
                 onSteer={(id) => {
                   const item = queue.current.find((entry) => entry.id === id);
-                  if (item && !item.annotations.length) void steerMessage(item.text, item.id);
+                  if (item && !item.annotations.length && !item.files.length)
+                    void steerMessage(item.text, item.id);
                 }}
                 onRemove={(id) => updateQueue(queue.current.filter((item) => item.id !== id))}
                 onFocusInput={() => {
@@ -1743,15 +1875,26 @@ export default function Chat({
                 }}
                 onEdit={(id) => {
                   const item = queue.current.find((entry) => entry.id === id);
-                  if (!presentationActive || !item || input.length || annotations.length) return;
+                  if (
+                    !presentationActive ||
+                    !item ||
+                    input.length ||
+                    hasAttachments ||
+                    fileReadPending.current
+                  )
+                    return;
                   restoreDraftFocus.current = 'draft';
                   setInput(item.text);
                   setAnnotations(item.annotations);
+                  setFiles?.(item.files);
                   updateQueue(queue.current.filter((entry) => entry.id !== id));
                 }}
               />
-              {annotations.length > 0 ? (
+              {hasAttachments ? (
                 <AnnotationAttachments
+                  files={files}
+                  onFilesChange={setFiles}
+                  readingFiles={readingFiles}
                   annotations={annotations}
                   layoutBasis={layoutContext?.basis}
                   onChange={setAnnotations}
@@ -1763,7 +1906,7 @@ export default function Chat({
               ) : undefined}
             </>
           }
-          hasAttachments={annotations.length > 0}
+          hasAttachments={hasAttachments}
           provider={provider}
           available={Boolean(agent?.available)}
           effort={effort}
@@ -1790,17 +1933,18 @@ export default function Chat({
               ''
             ).split(' · ')[0]
           }
-          followUpMode={followUpMode}
-          allowFollowUp
-          canSteer={Boolean(inputTarget) && !controller.current?.signal.aborted}
-          submitting={steering || !agentSettings.ready}
+          followUpAction={canSteerDraft() ? 'steer' : busy || queued.length ? 'queue' : undefined}
+          submitting={steering || readingFiles || !agentSettings.ready}
+          readingFiles={readingFiles}
+          onFiles={setFiles ? attachFiles : undefined}
           maxLength={maxDraftLength}
           onRecall={
             browsingHistory ||
             (canEditMessage &&
               messages.some(
                 (message) =>
-                  message.role === 'user' && (message.text || message.annotations?.length),
+                  message.role === 'user' &&
+                  (message.text || message.annotations?.length || message.files?.length),
               ))
               ? stepDraftHistory
               : undefined

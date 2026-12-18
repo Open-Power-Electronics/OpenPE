@@ -1,20 +1,20 @@
 'use client';
-import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  Check,
   ChevronRight,
   CircleAlert,
   CircleCheck,
   CircleSlash,
   Eye,
-  LoaderCircle,
   Search,
-  Terminal,
-  X,
+  TriangleAlert,
+  Wrench,
 } from 'lucide-react';
-import type { AgentToolActivity, ToolPreview, ToolStatus } from '@/lib/agent-tool-activity';
+import type { AgentToolActivity, ToolStatus } from '@/lib/agent-tool-activity';
 import type { AgentCommandReview } from '@/lib/chat-stream';
 import AgentDiagnostic from './AgentDiagnostic';
+import AgentToolPreview from './AgentToolPreview';
+import AgentToolStatusIcon from './AgentToolStatusIcon';
 
 const labels: Record<ToolStatus, string> = {
   running: 'Running…',
@@ -23,34 +23,26 @@ const labels: Record<ToolStatus, string> = {
   applying: 'Applying…',
   applied: 'Applied',
   rejected: 'Rejected',
-  failed: 'Failed',
+  failed: 'Call failed',
   cancelled: 'Cancelled',
 };
 
-function Preview({
-  label,
-  heading,
-  preview,
-}: {
-  label: string;
-  heading: string;
-  preview: ToolPreview;
-}) {
+function AgentToolIcon({ tool, running }: { tool: AgentToolActivity['tool']; running: boolean }) {
+  const Icon = tool === 'openpe_query' ? Search : tool === 'openpe_observe' ? Eye : Wrench;
   return (
-    <section className="tool-preview" role="group" aria-label={`${label} details`}>
-      <div className="tool-preview-title">
-        <span>{heading}</span>
-        {preview.truncated && <span>Preview truncated</span>}
-      </div>
-      <pre tabIndex={0} aria-label={label}>
-        {preview.text}
-      </pre>
-    </section>
+    <Icon
+      size={15}
+      className="tool-kind-icon"
+      data-tool={tool}
+      data-running={running || undefined}
+      aria-hidden="true"
+    />
   );
 }
 
 export default memo(function AgentToolCall({
   activity,
+  animateEntry = false,
   reviewCommand,
   reviewDescription,
   onApply,
@@ -58,6 +50,7 @@ export default memo(function AgentToolCall({
   onRetireFocus,
 }: {
   activity: AgentToolActivity;
+  animateEntry?: boolean;
   reviewCommand?: AgentCommandReview;
   reviewDescription?: string;
   onApply?: () => void;
@@ -65,7 +58,14 @@ export default memo(function AgentToolCall({
   onRetireFocus?: (messageId: string) => void;
 }) {
   const { tool, name, status } = activity;
-  const [fullArguments, setFullArguments] = useState(false);
+  const [visited, setVisited] = useState(false);
+  const argumentsPreview = useMemo(() => {
+    if (!visited || !reviewCommand || !activity.arguments.truncated) return activity.arguments;
+    return {
+      text: JSON.stringify({ name: reviewCommand.name, input: reviewCommand.input }, null, 2),
+      truncated: false,
+    };
+  }, [visited, reviewCommand, activity.arguments]);
   const card = useRef<HTMLDivElement>(null);
   useLayoutEffect(
     () => () => {
@@ -73,17 +73,21 @@ export default memo(function AgentToolCall({
     },
     [onRetireFocus, activity.messageId],
   );
-  const Icon = tool === 'openpe_query' ? Search : tool === 'openpe_observe' ? Eye : Terminal;
-  const StateIcon =
-    status === 'running' || status === 'applying'
-      ? LoaderCircle
-      : status === 'failed'
-        ? CircleAlert
-        : status === 'cancelled' || status === 'rejected'
-          ? CircleSlash
-          : status === 'review'
-            ? CircleAlert
-            : CircleCheck;
+  const succeeded = status === 'completed' || status === 'applied';
+  const deliveryFailed = succeeded && !!activity.deliveryError;
+  const summaryLabel = activity.deliveryError
+    ? `${labels[status]}. Result delivery failed.`
+    : labels[status];
+  const pending = status === 'running' || status === 'applying';
+  const StateIcon = pending
+    ? null
+    : status === 'failed' || deliveryFailed
+      ? TriangleAlert
+      : status === 'cancelled' || status === 'rejected'
+        ? CircleSlash
+        : status === 'review'
+          ? CircleAlert
+          : CircleCheck;
   return (
     <div
       ref={card}
@@ -96,59 +100,55 @@ export default memo(function AgentToolCall({
           event.preventDefault();
       }}
     >
-      <details>
-        <summary aria-label={`${tool} ${name}: ${labels[status]}`}>
-          <Icon size={15} aria-hidden="true" />
-          <span className="tool-identity">
-            <strong>{name}</strong>
+      <details
+        onToggle={(event) => {
+          if (event.target === event.currentTarget && event.currentTarget.open) setVisited(true);
+        }}
+      >
+        <summary
+          className="agent-disclosure-row"
+          aria-label={`${tool} ${name}: ${summaryLabel}`}
+          onClick={(event) => {
+            if (!event.defaultPrevented) setVisited(true);
+          }}
+        >
+          <AgentToolIcon tool={tool} running={status === 'running'} />
+          <span className="tool-identity" title={name}>
+            {name}
           </span>
-          <span className="tool-state" role="status" aria-label={labels[status]}>
-            <StateIcon
-              size={13}
-              className={status === 'running' || status === 'applying' ? 'spin' : ''}
-              aria-hidden="true"
-            />
-            {status !== 'completed' && status !== 'applied' && labels[status]}
+          <span
+            className="tool-state"
+            data-success={(succeeded && !deliveryFailed) || undefined}
+            role="status"
+            aria-label={summaryLabel}
+          >
+            <AgentToolStatusIcon pending={pending} animateEntry={animateEntry}>
+              {StateIcon && <StateIcon size={13} />}
+            </AgentToolStatusIcon>
+            {deliveryFailed ? 'Delivery failed' : !succeeded && labels[status]}
           </span>
           <ChevronRight size={14} className="tool-chevron" aria-hidden="true" />
         </summary>
-        <div className="tool-details">
-          <Preview label={`${name} arguments`} heading="Arguments" preview={activity.arguments} />
-          {reviewCommand && activity.arguments.truncated && (
-            <details
-              className="tool-full-arguments"
-              onToggle={(event) => setFullArguments(event.currentTarget.open)}
-            >
-              <summary
-                onClick={(event) => {
-                  if (!event.defaultPrevented) setFullArguments(true);
-                }}
-              >
-                Full command
-              </summary>
-              {fullArguments && (
-                <Preview
-                  label={`${name} full command`}
-                  heading="Captured command"
-                  preview={{
-                    text: JSON.stringify(
-                      {
-                        name: reviewCommand.name,
-                        input: reviewCommand.input,
-                      },
-                      null,
-                      2,
-                    ),
-                    truncated: false,
-                  }}
-                />
-              )}
-            </details>
-          )}
-          {activity.result && (
-            <Preview label={`${name} result`} heading="Result" preview={activity.result} />
-          )}
-        </div>
+        {visited && (
+          <div className="tool-details">
+            {activity.error && <AgentDiagnostic label="Tool error" text={activity.error} />}
+            {activity.deliveryError && (
+              <AgentDiagnostic label="Result delivery error" text={activity.deliveryError} />
+            )}
+            <AgentToolPreview
+              label={`${name} arguments`}
+              heading="Arguments"
+              preview={argumentsPreview}
+            />
+            {activity.result && (
+              <AgentToolPreview
+                label={`${name} result`}
+                heading="Results"
+                preview={activity.result}
+              />
+            )}
+          </div>
+        )}
       </details>
       {(status === 'review' || status === 'applying') && reviewDescription && (
         <p className="tool-review-description">{reviewDescription}</p>
@@ -156,32 +156,27 @@ export default memo(function AgentToolCall({
       {(status === 'applying' || (status === 'review' && onApply && onReject)) && (
         <div className="tool-actions">
           <button
-            className="proposal-apply tool-reject"
+            className="proposal-apply dialog-footer-text tool-reject"
             aria-disabled={status === 'applying' || undefined}
             onClick={() => {
               if (status === 'review') onReject?.();
             }}
             aria-label={`Reject ${name}`}
           >
-            <X size={14} aria-hidden="true" />
             Reject
           </button>
           <button
-            className="proposal-apply"
+            className="proposal-apply dialog-footer-text"
             aria-disabled={status === 'applying' || undefined}
             onClick={() => {
               if (status === 'review') onApply?.();
             }}
             aria-label={`Apply ${name}`}
+            aria-busy={status === 'applying'}
           >
-            <Check size={14} aria-hidden="true" />
             {status === 'applying' ? 'Applying…' : 'Apply'}
           </button>
         </div>
-      )}
-      {activity.error && <AgentDiagnostic label="Tool error" text={activity.error} />}
-      {activity.deliveryError && (
-        <AgentDiagnostic label="Result delivery error" text={activity.deliveryError} />
       )}
     </div>
   );

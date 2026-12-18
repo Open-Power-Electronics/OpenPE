@@ -1,0 +1,72 @@
+.legend {
+  position: absolute;
+  z-index: 3;
+  inset: 12px auto auto 12px;
+  display: grid;
+  gap: var(--properties-row-gap);
+  width: min(250px, calc(100% - 24px));
+  padding: 10px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-panel);
+  font-size: var(--font-control);
+  pointer-events: none;
+}
+
+.field,
+.scale,
+.empty {
+  pointer-events: auto;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--properties-column-gap);
+}
+
+.scale {
+  display: grid;
+  gap: 5px;
+  margin-block-start: 2px;
+}
+
+.ramp {
+  height: 7px;
+  border-radius: 3px;
+}
+
+.range {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.empty {
+  margin: 0;
+  color: var(--muted);
+}
+
+.probe {
+  display: grid;
+  gap: var(--properties-row-gap);
+  padding-top: var(--properties-row-gap);
+  border-top: 1px solid var(--line-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.probe > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--properties-row-gap) var(--properties-column-gap);
+}
+
+.probe strong {
+  font-weight: 600;
+}

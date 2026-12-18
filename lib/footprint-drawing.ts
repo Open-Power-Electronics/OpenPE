@@ -1,5 +1,5 @@
 import { uid, type Point } from './circuit';
-import type { BoardLine, Footprint, Pad, PCB } from './pcb';
+import type { BoardLine, Footprint, FootprintModel, Pad, PCB } from './pcb';
 import { assertPCBLockedEdits } from './pcb-lock';
 import { padCopperLayers } from './pcb-connectivity';
 import { padApertureLayers, padHasElectricalPin } from './pcb-pad-role';
@@ -12,8 +12,10 @@ import {
 import { padPolygon } from './pcb-polygons';
 import { validateCustomPad } from './pcb-custom-pad';
 import { runPCBDesignRules } from './pcb-drc';
-import { padDrillLine } from './pcb-layout';
-import { validatePCBPadTrapezoid } from './pcb-geometry';
+import { flipPCBFootprint, footprintPoint, padDrillLine, readLibraryFootprint } from './pcb-layout';
+import { validateComponentStepBodies, type ComponentStepBody } from './component-step';
+import { padDrillClearance } from './pcb-drill';
+import { pcbArc, pcbArcBoundsPoints, validatePCBPadTrapezoid } from './pcb-geometry';
 import { pcbViaCopperLayers } from './pcb-native-via';
 
 export type FootprintDrawing = {
@@ -27,6 +29,7 @@ export type FootprintDrawing = {
     | 'teardrops'
     | 'nativeCustomPad'
     | 'nativeConnect'
+    | 'nativeRoundDrillY'
     | 'fabricationProperty'
     | 'keepEndLayers'
     | 'zoneLayerConnections'
@@ -97,6 +100,8 @@ export function readFootprintDrawing(footprint: Footprint): FootprintDrawing {
         teardrops: _teardrops,
         nativeCustomPad: _nativeCustomPad,
         nativeConnect: _nativeConnect,
+        nativeRoundDrillY: _roundDrillY,
+        drillOffset,
         fabricationProperty: _property,
         keepEndLayers: _keepEndLayers,
         zoneLayerConnections: _zoneLayerConnections,
@@ -104,7 +109,7 @@ export function readFootprintDrawing(footprint: Footprint): FootprintDrawing {
         dieLength: _dieLength,
         dieDelay: _dieDelay,
         ...pad
-      }) => pad,
+      }) => (pad.type !== 'smd' && drillOffset ? { ...pad, drillOffset } : pad),
     ),
     graphics: footprint.graphics.map(
       ({
@@ -118,6 +123,69 @@ export function readFootprintDrawing(footprint: Footprint): FootprintDrawing {
   });
 }
 
+/** Prepare editable package geometry for a fresh front-side placement. */
+export function copyFootprintDrawing(footprint: Footprint): FootprintDrawing {
+  if (
+    footprint.zones?.length ||
+    footprint.pads.some(
+      (pad) =>
+        pad.nativeCustomPad ||
+        pad.nativeConnect ||
+        pad.postMachining ||
+        (footprint.side === 'back' && pad.padstack),
+    ) ||
+    footprint.graphics.some(
+      (graphic) =>
+        graphic.textBox || graphic.roundedRectRadius || graphic.polygonArcs?.length ||
+        graphic.kind === 'dimension',
+    )
+  )
+    fail('This package uses native geometry that the drawing editor cannot copy.');
+  const drawing = readFootprintDrawing(
+    footprint.side === 'back' ? flipPCBFootprint({ ...footprint, locked: undefined }) : footprint,
+  );
+  return {
+    pads: drawing.pads.map(({ id: _id, ...pad }) => pad),
+    graphics: drawing.graphics.map(({ id: _id, ...graphic }) => graphic),
+  };
+}
+
+export function readLibraryFootprintDrawing(detail: Parameters<typeof readLibraryFootprint>[0]) {
+  const { referencePoints, ...geometry } = readLibraryFootprint(detail);
+  return {
+    drawing: copyFootprintDrawing({
+      ...geometry,
+      id: detail.id,
+      libraryId: detail.id,
+      symbolId: null,
+      x: 0,
+      y: 0,
+      rotation: 0,
+      side: 'front',
+    }),
+    referencePoints: referencePoints?.map(({ id: _id, ...point }) => point),
+  };
+}
+
+/** Editable contact estimates in the untransformed STEP frame, never a package specification. */
+export function estimateFootprintContacts(footprint: Footprint): ComponentStepBody[] {
+  const front = footprint.side === 'front';
+  const bodies = footprint.pads
+    .filter((p) => p.number && p.type !== 'np_thru_hole')
+    .map((p): ComponentStepBody => {
+      const through = p.type === 'thru_hole';
+      const at = through && p.drillOffset ? footprintPoint(p, p.drillOffset) : p;
+      const diameter = through ? Number((p.drill! * 0.8).toFixed(6)) : 0;
+      return {
+        kind: through ? 'cylinder' : 'box',
+        position: { x: at.x, y: (front ? -at.y : at.y) || 0, z: through ? -0.5 : 0.1 },
+        size: through ? { x: diameter, y: diameter, z: 3 } : { x: p.size.x, y: p.size.y, z: 0.2 },
+        rotation: through ? 0 : (front ? p.rotation : -p.rotation) % 360 || 0,
+      };
+    });
+  return bodies.length ? validateComponentStepBodies(bodies) : [];
+}
+
 export type FootprintDrawingInput = {
   footprintId?: string;
   partId?: string;
@@ -126,6 +194,8 @@ export type FootprintDrawingInput = {
   position?: Point;
   reference?: string;
   value?: string;
+  models?: FootprintModel[];
+  referencePoints?: Omit<NonNullable<Footprint['referencePoints']>[number], 'id'>[];
   drawing: FootprintDrawing;
 };
 
@@ -155,7 +225,14 @@ const finiteCoordinate = (value: number) =>
   Math.abs(value) <= 100000 &&
   Math.abs(value * 1e6 - Math.round(value * 1e6)) < 0.0001;
 
-function validatePad(pad: Pad) {
+export function validFootprintArc(arc: Pick<BoardLine, 'start' | 'mid' | 'end'>) {
+  return (
+    !!pcbArc(arc) &&
+    pcbArcBoundsPoints(arc).every(({ x, y }) => Math.abs(x) <= 100000 && Math.abs(y) <= 100000)
+  );
+}
+
+function validatePad(pad: Pad, previous?: Pad) {
   if (![pad.x, pad.y, pad.rotation].every(finiteCoordinate))
     fail('Pad positions and rotation must be finite at 0.000001 precision.');
   const minimumSize = pad.customAnchor === 'circle' ? 0.000001 : 0.0001;
@@ -177,6 +254,14 @@ function validatePad(pad: Pad) {
     fail('Through-hole pads require a positive drill.');
   if (pad.type === 'thru_hole' && !pad.outline && pad.drill! >= Math.min(pad.size.x, pad.size.y))
     fail('A plated drill must be smaller than its pad.');
+  if (
+    pad.type === 'thru_hole' &&
+    !pad.nativeCustomPad &&
+    (pad.drillOffset || pad.drillSlot) &&
+    (!previous || !equal(padCopperInput(previous), padCopperInput(pad))) &&
+    padDrillClearance(pad) <= 1e-12
+  )
+    fail('A plated hole or slot must stay inside its copper pad.');
   if (
     pad.shape === 'roundrect' &&
     (pad.roundrectRatio === undefined || pad.roundrectRatio < 0 || pad.roundrectRatio > 0.5)
@@ -231,6 +316,10 @@ export function prepareFootprintDrawing(
     ? board.footprints.find((footprint) => footprint.id === input.footprintId)
     : undefined;
   if (input.footprintId && !original) fail('The package no longer exists.');
+  if (original && input.models !== undefined)
+    fail('Change models on an existing footprint through its model assignments.');
+  if (original && input.referencePoints !== undefined)
+    fail('Change reference points on an existing footprint through native Source.');
   if (!Array.isArray(input.drawing?.pads) || !Array.isArray(input.drawing.graphics))
     fail('Supply complete pads and graphics arrays.');
   if (input.drawing.pads.length > 2000 || input.drawing.graphics.length > 10000)
@@ -293,10 +382,10 @@ export function prepareFootprintDrawing(
     if (next.type === 'smd') {
       if (drawing.drill === undefined) delete next.drill;
       if (previous?.type !== 'smd' && drawing.drillOffset === undefined) delete next.drillOffset;
-      if (drawing.drillSlot === undefined) delete next.drillSlot;
     }
-    if (previous?.type === 'smd' && next.type !== 'smd' && drawing.drillOffset === undefined)
-      delete next.drillOffset;
+    // Footprint drawings replace the complete local hole shape, including a return to round.
+    if (drawing.drillSlot === undefined) delete next.drillSlot;
+    if (next.type !== 'smd' && drawing.drillOffset === undefined) delete next.drillOffset;
     if (next.drill !== previous?.drill || next.drillSlot) delete next.nativeRoundDrillY;
     if (next.shape !== 'roundrect') {
       if (
@@ -309,7 +398,7 @@ export function prepareFootprintDrawing(
       delete next.chamferRatio;
       delete next.chamfer;
     }
-    validatePad(next);
+    validatePad(next, previous);
     return previous && equal(previous, next) ? previous : next;
   });
   const pads =
@@ -343,6 +432,15 @@ export function prepareFootprintDrawing(
     if (drawing.id && !previous)
       fail('A graphic ID is not part of this package; omit IDs for new graphics.');
     const next = { ...previous, ...structuredClone(drawing), id: previous?.id ?? uid() };
+    if (
+      next.kind === 'arc' &&
+      (previous?.kind !== 'arc' ||
+        !equal(previous.start, next.start) ||
+        !equal(previous.mid, next.mid) ||
+        !equal(previous.end, next.end)) &&
+      !validFootprintArc(next)
+    )
+      fail('An arc requires three distinct non-collinear points and a bounded sweep.');
     if (next.kind === 'dimension')
       fail('Footprint dimensions are unsupported; use board dimensions.');
     if (previous && previous.kind !== next.kind) {
@@ -376,6 +474,10 @@ export function prepareFootprintDrawing(
         side: 'front',
         pads,
         graphics,
+        ...(input.models?.length ? { models: structuredClone(input.models) } : {}),
+        ...(input.referencePoints?.length
+          ? { referencePoints: input.referencePoints.map((point) => ({ ...point, id: uid() })) }
+          : {}),
         ...(input.partId ? {} : { reference, value: input.value ?? input.name }),
       };
   if (original) {

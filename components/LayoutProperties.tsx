@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import {
   CircuitBoard,
   ClipboardCheck,
@@ -6,7 +6,7 @@ import {
   SlidersHorizontal,
   SquareDashed,
 } from 'lucide-react';
-import PropertiesEmptyState from './PropertiesEmptyState';
+import PropertiesEmptyState, { propertyHints } from './PropertiesEmptyState';
 import type { ReactNode } from 'react';
 import type { Circuit } from '@/lib/circuit';
 import { isOwnedProjectNode } from '@/lib/immutable-project';
@@ -41,6 +41,7 @@ import FootprintIdentity from './FootprintIdentity';
 import { PropertySelect as Select } from './LayoutPropertyFields';
 import LayoutGraphicProperties from './LayoutGraphicProperties';
 import {
+  type LayoutCommit,
   NumberField,
   OptionalNumberField,
   PropertyRow,
@@ -50,12 +51,13 @@ import {
 } from './LayoutPropertyFields';
 import { PropertyTab, PropertyTabs } from './PropertyTabs';
 
+// Layout supplies a stable edit callback only for internally owned inputs.
+const FootprintProperties = memo(ComponentProperties);
+
 type Props = {
-  spiceAvailable?: boolean;
   fileId?: string;
   projectSource?: string;
   getRevision?: () => number;
-  onEditProjectClearance?: (opener: HTMLButtonElement) => void;
   onPickRuleTarget?: StartComponentRuleTargetPick;
   board: PCB;
   schematic: Circuit;
@@ -77,8 +79,8 @@ type Props = {
   showEmptyState?: boolean;
   actions?: ReactNode;
   snap: (value: number) => number;
-  onCommit: (board: PCB) => boolean;
-  onFootprint: (footprint: Footprint) => boolean;
+  onCommit: (board: PCB) => LayoutCommit;
+  onFootprint: (footprint: Footprint) => LayoutCommit;
   onEditFootprintText?: (board: PCB, schematic: Circuit, id: string, value: string) => boolean;
   capabilityHost?: CapabilityHost;
   onRequestSave?: (saveAs: boolean) => void;
@@ -95,9 +97,9 @@ type Props = {
     layer?: PCB['layers'][number];
     width?: number;
     locked?: boolean;
-  }) => boolean;
-  onZone: (zone: PCB['zones'][number]) => boolean;
-  onRectangle: (bounds: PCBBounds) => boolean;
+  }) => LayoutCommit;
+  onZone: (zone: PCB['zones'][number]) => LayoutCommit;
+  onRectangle: (bounds: PCBBounds) => LayoutCommit;
   onError: (message: string) => void;
   onInspectFootprint: (id: string) => void;
 };
@@ -135,14 +137,12 @@ export default function LayoutProperties({
   onRectangle,
   onError,
   onInspectFootprint,
-  spiceAvailable,
   fileId,
   projectSource,
   getRevision,
-  onEditProjectClearance,
   onPickRuleTarget,
 }: Props) {
-  const field = { active, resetKey };
+  const field = { active, resetKey, onRequestSave };
   const locked =
     lockTargets.some((target) => pcbLockObject(board, target)?.locked) ||
     Boolean(pad && padOwner?.locked);
@@ -562,7 +562,7 @@ export default function LayoutProperties({
               </PropertyTabs>
             )}
             {footprint && (
-              <ComponentProperties
+              <FootprintProperties
                 showIdentity={false}
                 tabAction={actions}
                 footprint={footprint}
@@ -578,9 +578,7 @@ export default function LayoutProperties({
                 fileId={fileId}
                 projectSource={projectSource}
                 getRevision={getRevision}
-                onEditProjectClearance={onEditProjectClearance}
                 onPickRuleTarget={onPickRuleTarget}
-                spiceAvailable={spiceAvailable}
               />
             )}
             {track && (
@@ -928,6 +926,7 @@ export default function LayoutProperties({
                 actions={actions}
                 graphic={graphic}
                 active={active}
+                onRequestSave={onRequestSave}
                 locked={locked}
                 resetKey={resetKey}
                 snap={snap}
@@ -981,7 +980,7 @@ export default function LayoutProperties({
               !graphic &&
               !zone && (
                 <PropertiesEmptyState icon={CircuitBoard}>
-                  Select an object to view its properties.
+                  {propertyHints.layout}
                 </PropertiesEmptyState>
               )}
           </>

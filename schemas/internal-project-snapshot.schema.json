@@ -113,7 +113,10 @@
                 "maxLength": 20000000
               },
               "encoding": {
-                "const": "latin1"
+                "enum": [
+                  "latin1",
+                  "fcstd"
+                ]
               }
             },
             "required": [
@@ -169,7 +172,10 @@
                 "maxLength": 20000000
               },
               "encoding": {
-                "const": "latin1"
+                "enum": [
+                  "latin1",
+                  "fcstd"
+                ]
               }
             },
             "required": [
@@ -1910,8 +1916,7 @@
               },
               "order": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 10000
+                "minimum": 0
               }
             },
             "required": [
@@ -1924,7 +1929,6 @@
             ],
             "additionalProperties": false
           },
-          "maxItems": 10000,
           "minItems": 1
         },
         "arcTracks": {
@@ -2061,8 +2065,7 @@
               },
               "order": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 10000
+                "minimum": 0
               }
             },
             "required": [
@@ -2076,7 +2079,6 @@
             ],
             "additionalProperties": false
           },
-          "maxItems": 10000,
           "minItems": 1
         },
         "tuningPatterns": {
@@ -4684,6 +4686,10 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 10000
+        },
+        "symbolId": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
         }
       },
       "required": [
@@ -5814,7 +5820,22 @@
         "footprints": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/footprint"
+            "allOf": [
+              {
+                "$ref": "#/$defs/footprint"
+              },
+              {
+                "not": {
+                  "type": "object",
+                  "properties": {
+                    "symbolId": {}
+                  },
+                  "required": [
+                    "symbolId"
+                  ]
+                }
+              }
+            ]
           },
           "maxItems": 2000
         }
@@ -5948,8 +5969,7 @@
               },
               "order": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 10000
+                "minimum": 0
               }
             },
             "required": [
@@ -5961,8 +5981,7 @@
               "order"
             ],
             "additionalProperties": false
-          },
-          "maxItems": 10000
+          }
         },
         "arcTracks": {
           "type": "array",
@@ -6098,8 +6117,7 @@
               },
               "order": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 10000
+                "minimum": 0
               }
             },
             "required": [
@@ -6112,8 +6130,7 @@
               "order"
             ],
             "additionalProperties": false
-          },
-          "maxItems": 10000
+          }
         },
         "vias": {
           "type": "array",

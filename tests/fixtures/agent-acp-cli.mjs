@@ -5,14 +5,13 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
 
-const [provider, mode] = process.argv.slice(2);
+const [mode, ...args] = process.argv.slice(2);
 const record = (entry) =>
   appendFileSync(process.env.OPENPE_ACP_FIXTURE_LOG, JSON.stringify(entry) + '\n');
 const send = (message) =>
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
 const reply = (request, result) => send({ id: request.id, result });
-const sessionId = `fixture-${provider}`;
-const args = process.argv.slice(4);
+const sessionId = 'fixture-deepseek';
 const projectTools = new Map();
 const live = mode.startsWith('live');
 const native = mode.startsWith('native-session');
@@ -27,7 +26,6 @@ const fixtureAttachment = {
   height: 1,
 };
 {
-  assert.equal(provider, 'deepseek');
   assert.equal(args[args.indexOf('--profile') + 1], 'acp');
   const patch = JSON.parse(readFileSync(args[args.indexOf('--patch') + 1], 'utf8'));
   assert.deepEqual(patch.find((entry) => entry.id === 'acp').inject, [
@@ -149,7 +147,7 @@ const fixtureAttachment = {
   }
   assert.equal(process.env.DSH_TELEMETRY_DISABLED, '1');
 }
-record({ type: 'launch', provider, mode, args, cwd: process.cwd(), pid: process.pid });
+record({ type: 'launch', mode, args, cwd: process.cwd(), pid: process.pid });
 let initialized = false;
 let sessionReady = false;
 let resumed = false;
@@ -417,7 +415,7 @@ input.on('line', async (line) => {
   }
   if (request.method === 'session/prompt') {
     assert.equal(sessionReady, true);
-    if (mode === 'model' || mode === 'images') assert.equal(modelSet, true);
+    if (mode === 'images') assert.equal(modelSet, true);
     assert.equal(request.params.sessionId, sessionId);
     assert.equal(request.params.prompt[0].type, 'text');
     assert.match(request.params.prompt[0].text, /Fixture question/);

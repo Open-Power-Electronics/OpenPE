@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { ProjectCore } from '../core/project-core';
 import { parseProject, serializeProject, projectNativeFiles } from '../lib/project';
 import { startServer } from '../server/index.mjs';
+import { atomicWrite } from '../server/atomic-write.mjs';
 const root = await mkdtemp(path.join(tmpdir(), 'openpe-step-component-real-'));
 const launch = startServer as unknown as (
   options: Record<string, unknown>,
@@ -78,10 +79,8 @@ try {
     copy,
     path.resolve('examples/project/emc-flyback/emc-flyback.kicad_pro'),
   );
-  for (const f of projectNativeFiles(core.getSnapshot().project!, 'copy.kicad_pro').files) {
-    await mkdir(path.dirname(path.join(path.dirname(copy), f.name)), { recursive: true });
-    await writeFile(path.join(path.dirname(copy), f.name), f.source, f.encoding ?? 'utf8');
-  }
+  const { readNativeProject, writeNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
+  await writeNativeProject(copy, projectNativeFiles(core.getSnapshot().project!, 'copy.kicad_pro'), atomicWrite);
   assert.deepEqual(
     await readFile(path.join(path.dirname(copy), imported.path.slice('${KIPRJMOD}/'.length))),
     source,
@@ -89,7 +88,6 @@ try {
   server.close();
   file = copy;
   server = await launch({ ...options, dataDir: path.join(root, 'fresh-profile') });
-  const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
   const { projectFromNativeFiles } = await import('../lib/project');
   const reopened = projectFromNativeFiles(await readNativeProject(copy));
   const after = await post({ ...body, source: serializeProject(reopened) });

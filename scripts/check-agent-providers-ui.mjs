@@ -63,6 +63,9 @@ const bundle = await build({
 const workbench = bundledWorkbenchCatalog();
 const modelRequests = [];
 let detections = 0;
+const cliActions = [];
+let choice = 'cancel';
+let selectedPath;
 const initialDetection = Promise.withResolvers();
 let chats = 0;
 const waitUntil = async (condition, message) => {
@@ -82,6 +85,14 @@ try {
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  await page.exposeFunction('configureAgentCli', (...args) => {
+    cliActions.push(args);
+    if (choice === 'cancel') return false;
+    if (choice === 'error') throw new Error('Rejected CLI fixture');
+    selectedPath =
+      args[1] === 'automatic' ? undefined : '/Tools/' + 'long path/'.repeat(10) + 'codex';
+    return true;
+  });
   await page.exposeFunction('persistWorkspaceRecovery', (content) => {
     state = content === null ? null : JSON.parse(content);
   });
@@ -89,6 +100,7 @@ try {
     window.openpe = {
       titleBarOverlay: false,
       connection: async () => ({ base: 'http://localhost', token: 'fixture' }),
+      configureAgentCli: window.configureAgentCli,
       writeWorkspaceRecovery: (content) => window.persistWorkspaceRecovery(content),
       newFile: async () => crypto.randomUUID(),
       listExamples: async () => ({ entries: [], warnings: [] }),
@@ -114,26 +126,36 @@ try {
       detections++;
       if (detections === 1) await initialDetection.promise;
       return route.fulfill({
-        json: agentProviderIds.map((id) =>
-          id === 'codex'
-            ? {
-                id,
-                installed: true,
-                available: true,
-                version: 'codex-cli 1.2.3',
-                path: 'fixture/codex',
-                auth: 'unknown',
-                supportsEffort: true,
-                supportsCapabilities: true,
-              }
-            : {
-                id,
-                installed: false,
-                available: false,
-                error: `${id} CLI was not detected.`,
-                auth: 'unknown',
-              },
-        ),
+        json: agentProviderIds.map((id) => {
+          if (id === 'codex' || id === 'claude')
+            return {
+              id,
+              installed: true,
+              available: true,
+              version: id === 'codex' ? 'codex-cli 1.2.3' : '2.1.332 (Claude Code)',
+              path: (id === 'codex' && selectedPath) || `fixture/${id}`,
+              custom: id === 'codex' && !!selectedPath,
+              auth: 'unknown',
+              supportsEffort: true,
+              supportsCapabilities: true,
+            };
+          if (id === 'antigravity')
+            return {
+              id,
+              installed: true,
+              available: false,
+              version: '1.5.30-rc.5',
+              error: 'Missing required ACP support.',
+              auth: 'unknown',
+            };
+          return {
+            id,
+            installed: false,
+            available: false,
+            error: `${id} CLI was not detected.`,
+            auth: 'unknown',
+          };
+        }),
       });
     }
     if (url.pathname === '/api/models') {
@@ -228,42 +250,115 @@ try {
     assert.ok(await button('Send message').isDisabled());
   }
   assert.equal(detections, 1, 'Changing conversations and projects cannot start detection.');
-  initialDetection.resolve();
-
   await button('Settings').click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Agents', exact: true }).click();
   assert.equal(await settings.locator('.connection-item').count(), agentProviderIds.length);
+  assert.equal(
+    await settings.getByRole('img', { name: 'Detecting…', exact: true }).count(),
+    agentProviderIds.length,
+  );
+  assert.equal(await settings.getByText('Detecting…', { exact: true }).count(), 0);
+  initialDetection.resolve();
+  await settings.getByText('1.2.3', { exact: true }).waitFor();
+  const versions = { codex: '1.2.3', claude: '2.1.332', antigravity: '1.5.30-rc.5' };
   for (const provider of agentProviders) {
     const row = settings
       .locator('.connection-item')
       .filter({ has: page.getByText(provider.settingsName, { exact: true }) });
     assert.equal(await row.locator('.agent-brand').evaluate((logo) => logo.tagName), 'IMG');
     assert.equal(await row.locator('small').count(), 0, 'Settings omits installation hint lines.');
-    if (provider.id === 'codex') {
-      assert.match(await row.innerText(), /codex-cli 1\.2\.3/);
+    const version = versions[provider.id];
+    assert.equal(
+      await row.innerText(),
+      [
+        provider.settingsName,
+        version,
+        ['codex', 'claude'].includes(provider.id) && `fixture/${provider.id}`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    );
+    const status =
+      provider.id === 'antigravity'
+        ? 'CLI detected · unavailable'
+        : version
+          ? 'CLI detected · Sign-in not verified'
+          : 'Not detected';
+    const indicator = row.getByRole('img', { name: status, exact: true });
+    assert.equal(
+      await row.getByRole('button', { name: 'Choose CLI for ' + provider.settingsName }).count(),
+      1,
+    );
+    await indicator.hover();
+    assert.equal(await indicator.getAttribute('title'), status);
+    if (provider.id === 'antigravity')
       assert.equal(
-        await row
-          .getByRole('img', { name: 'CLI detected; sign-in not verified', exact: true })
-          .count(),
-        1,
+        await indicator.getAttribute('aria-description'),
+        'Missing required ACP support.',
       );
-    } else {
-      await row.getByText('Not detected', { exact: true }).waitFor();
-    }
   }
   const beforeDetect = detections;
   assert.equal(beforeDetect, 1);
-  await settings.getByRole('button', { name: 'Detect agents', exact: true }).click();
+  const detectButton = settings.getByRole('button', { name: 'Detect agents', exact: true });
+  assert.equal(await detectButton.innerText(), '');
+  assert.equal(await detectButton.locator('svg').count(), 1);
+  assert.equal(await detectButton.getAttribute('title'), 'Detect agents');
+  await detectButton.click();
   await waitUntil(() => detections > beforeDetect, 'Detect agents did not refresh local status.');
   assert.equal(detections, 2);
-  await settings.getByRole('button', { name: 'Detect agents', exact: true }).waitFor();
+  await detectButton.waitFor();
   assert.equal(await settings.locator('.connection-item').count(), agentProviderIds.length);
   await page.waitForFunction(() =>
     [...document.images].every((image) => image.complete && image.naturalWidth > 0),
   );
   await mkdir('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/openpe-agent-providers-settings.png' });
+  const choose = settings.getByRole('button', { name: 'Choose CLI for Codex CLI', exact: true });
+  const automatic = settings.getByRole('button', {
+    name: 'Use automatic detection for Codex CLI',
+    exact: true,
+  });
+  await choose.evaluate((element) => {
+    element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    element.click();
+    element.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+    const ime = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      key: 'Enter',
+      keyCode: 229,
+    });
+    if (element.dispatchEvent(ime)) throw new Error('IME activation was not prevented.');
+  });
+  assert.deepEqual(cliActions, []);
+  await choose.click();
+  await waitUntil(() => cliActions.length === 1, 'Native picker did not open.');
+  assert.equal(detections, 2);
+  choice = 'error';
+  await choose.click();
+  await settings.getByText('Rejected CLI fixture', { exact: false }).waitFor();
+  assert.equal(detections, 2);
+  choice = 'accept';
+  await choose.press('Enter');
+  await automatic.waitFor();
+  assert.equal(detections, 3);
+  assert.equal(
+    await settings.locator('.connection-path').first().getAttribute('title'),
+    selectedPath,
+  );
+  assert.equal(await settings.getByRole('alert').count(), 0);
+  assert.ok(!JSON.stringify(state).includes(selectedPath));
+  await automatic.click();
+  await automatic.waitFor({ state: 'detached' });
+  assert.deepEqual(cliActions, [
+    ['codex', 'choose'],
+    ['codex', 'choose'],
+    ['codex', 'choose'],
+    ['codex', 'automatic'],
+  ]);
+  assert.equal(detections, 4);
+  assert.equal(await settings.locator('.connection-path').first().innerText(), 'fixture/codex');
   await settings.getByRole('button', { name: 'Done', exact: true }).click();
 
   await picker.click();
@@ -280,7 +375,7 @@ try {
   await page.keyboard.press('Escape');
 
   for (const provider of agentProviders.filter((provider) =>
-    ['deepseek', 'pi'].includes(provider.id),
+    ['deepseek', 'pi', 'antigravity'].includes(provider.id),
   )) {
     await selectProvider(provider);
     assert.equal(await modelLabel.innerText(), 'Choose model');
@@ -330,7 +425,7 @@ try {
   const setTheme = async (theme) => {
     await button('Settings').click();
     await settings
-      .getByRole('radiogroup', { name: 'Theme', exact: true })
+      .getByRole('radiogroup', { name: 'Mode', exact: true })
       .getByRole('radio', { name: theme, exact: true })
       .check();
     await settings.getByRole('button', { name: 'Done', exact: true }).click();

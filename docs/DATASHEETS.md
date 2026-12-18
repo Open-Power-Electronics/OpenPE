@@ -71,10 +71,9 @@ can supply a URL or filesystem path. Local editable project PDFs cannot replace
 this reviewed source. The service retains at most two verified PDF buffers in
 memory and writes no PDFs or reference JSON into projects or recovery.
 
-Parsing and rasterization use a cancellable PDF.js worker, with at most two
-reads concurrently and a 45-second request deadline. Page text is bounded to
-256,000 characters; PNGs to 8 MiB and 2,400 pixels on their longest side, at up to
-144 dpi. Every page remains addressable; no parameter-section filter is applied.
+Each page request uses a cancellable PDF.js worker and has a 45-second deadline.
+Page text is bounded to 256,000 characters. PNGs are bounded to 8 MiB and 2,400
+pixels on their longest side, at up to 144 dpi. Every page remains addressable.
 An image-free read avoids rasterization. There is no OCR or claim that extracted
 text preserves circuit connectivity or equation layout: inspect the page image.
 Cancellation, close or changed project revision rejects late results. These

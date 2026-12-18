@@ -1,3 +1,4 @@
+import { observeGraphicsContexts, verifyGraphicsContexts } from './webgpu-test-helpers.mjs';
 import { modelReferenceKey } from '../server/library-format.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -77,18 +78,35 @@ try {
       }
     }
   }
-  assert.equal(assembly.instances, 83);
+  // This fixture supplies the standalone PCB without its editable CAD scene.
+  assert.equal(assembly.instances, 88);
   assert.ok(
     assembly.after < assembly.before / 3,
     'Actual EMC placements consolidate redundant face draws.',
+  );
+  const localSurfaces = process.argv.includes('--local-surfaces');
+  const workerBundle = await build({
+    entryPoints: ['components/model-board-geometry.worker.ts', 'lib/model-mesh.worker.ts'],
+    outdir: 'test-results/model-render-performance/workers',
+    bundle: true,
+    write: false,
+    platform: 'browser',
+    format: 'esm',
+  });
+  const workers = new Map(
+    workerBundle.outputFiles.map((file) => [
+      '/' + path.basename(file.path, '.js') + '.ts',
+      file.text,
+    ]),
   );
   const bundle = await build({
     stdin: {
       contents: `import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
       import PCBModelPreview from './components/PCBModelPreview';
+      import {createCapabilityHost} from './api/capabilities';
       function Fixture(){const [active,setActive]=useState(true),[visible,setVisible]=useState(true),[mounted,setMounted]=useState(true),
         [project,setProject]=useState(window.fixture),[presentationTick,setPresentationTick]=useState(0),[revision,setRevision]=useState(0);
-        const[host]=useState(()=>({catalog:()=>[],execute:async()=>{window.modelWork.commits++;throw new Error('This rendering fixture cannot commit design changes.')}}));
+        const[host]=useState(()=>({...createCapabilityHost(),execute:async()=>{window.modelWork.commits++;throw new Error('This rendering fixture cannot commit design changes.')}}));
         window.setModelActive=value=>{setVisible(value);setActive(value)};window.setModelSuspended=value=>setActive(!value);window.setModelMounted=setMounted;
         window.updateModelSchematic=(id,changes)=>setProject(previous=>({...previous,schematic:{...previous.schematic,parts:previous.schematic.parts.map(part=>part.id===id?{...part,...changes}:part)}}));
         window.refreshModelChrome=()=>setPresentationTick(previous=>previous+1);
@@ -105,7 +123,10 @@ try {
     platform: 'browser',
     jsx: 'automatic',
     jsxDev: renderMode === 'development',
-    define: { 'process.env.NODE_ENV': JSON.stringify(renderMode) },
+    define: {
+      'process.env.NODE_ENV': JSON.stringify(renderMode),
+      'import.meta.url': localSurfaces ? 'undefined' : 'location.href',
+    },
     plugins: [
       {
         name: 'measure-model-work',
@@ -114,8 +135,8 @@ try {
             let contents = await readFile(file, 'utf8');
             for (const [marker, replacement] of [
               [
-                '  // Layout may emit many edits while Model is hidden.',
-                '  window.modelWork.reactRenders++;\n  // Layout may emit many edits while Model is hidden.',
+                '  const sceneImplementation = modelViewImplementation(viewState);',
+                '  window.modelWork.reactRenders++;\n  const sceneImplementation = modelViewImplementation(viewState);',
               ],
               [
                 '  activeRef.current = active;',
@@ -137,16 +158,16 @@ try {
                 '      if (activeRef.current || control.signal.aborted) return;window.modelLifecycle.waiting.push(board.id);',
               ],
               [
-                '      const boundary = boardPolygons(board);',
-                '      window.modelWork.start=performance.now();window.modelWork.startBeat=window.modelWork.beats;\n      const boundary = boardPolygons(board);',
+                '      const [viewport, surfaces] = await Promise.all([',
+                '      window.modelWork.start=performance.now();window.modelWork.startBeat=window.modelWork.beats;window.modelLifecycle.created.push(board.id);\n      const [viewport, surfaces] = await Promise.all([',
               ],
               [
-                '      renderer = new THREE.WebGLRenderer({',
-                '      window.modelWork.geometryMs=performance.now()-window.modelWork.start;window.modelWork.geometryBeats=window.modelWork.beats-window.modelWork.startBeat;window.modelLifecycle.created.push(board.id);\n      renderer = new THREE.WebGLRenderer({',
+                '      renderer = viewport;',
+                '      window.modelWork.geometryMs=performance.now()-window.modelWork.start;window.modelWork.geometryBeats=window.modelWork.beats-window.modelWork.startBeat;\n      renderer = viewport;',
               ],
               [
                 '      redraw.current = render;',
-                '      redraw.current = render;window.inspectModel=()=>({scene,group,components,previewGroup,renderer,camera,orbit,boardId:board.id});',
+                '      redraw.current = render;window.inspectModel=()=>({scene,group,components,previewGroup,renderer,camera,orbit,render,boardId:board.id});',
               ],
               [
                 '    updateCadPreview.current = () => {',
@@ -157,6 +178,10 @@ try {
                 '      pickAnnotation.current = pick;window.pickModelPoint=pick;',
               ],
               [
+                '        return pickModelRay(group, raycaster, options);',
+                '        window.modelWork.rays++;return pickModelRay(group, raycaster, options);',
+              ],
+              [
                 '      const raycaster = new THREE.Raycaster();',
                 '      const raycaster = new THREE.Raycaster();const originalIntersect=raycaster.intersectObject.bind(raycaster);raycaster.intersectObject=(...args)=>{window.modelWork.rays++;return originalIntersect(...args)};',
               ],
@@ -165,8 +190,8 @@ try {
                 '      window.modelLifecycle.ready.push(board.id);setReady(true);',
               ],
               [
-                '          renderer?.render(scene, camera);',
-                '          const renderStart=performance.now();renderer?.render(scene, camera);window.modelWork.frames.push({at:performance.now(),ms:performance.now()-renderStart,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles});',
+                '          drawEditor(view, selected);',
+                '          const renderStart=performance.now();drawEditor(view, selected);window.modelWork.frames.push({at:performance.now(),ms:performance.now()-renderStart,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles});',
               ],
             ]) {
               assert.ok(contents.includes(marker), `Model instrumentation finds ${marker.trim()}.`);
@@ -185,21 +210,45 @@ try {
       process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
   });
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+  await page.addInitScript(observeGraphicsContexts);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route('http://localhost/**', async (route) => {
     const url = new URL(route.request().url());
+    if (workers.has(url.pathname))
+      return route.fulfill({ contentType: 'text/javascript', body: workers.get(url.pathname) });
     if (url.pathname === '/api/libraries/footprints')
       return route.fulfill({ json: details.get(url.searchParams.get('id')) });
     if (url.pathname === '/api/library-model') {
       const id = `${url.searchParams.get('id')}:${url.searchParams.get('index')}`;
       assert.ok(models.has(id));
-      return route.fulfill({ json: models.get(id) });
+      const body = JSON.stringify(models.get(id));
+      return route.fulfill({
+        contentType: 'application/json',
+        headers: { 'Content-Length': String(Buffer.byteLength(body)) },
+        body,
+      });
     }
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
   await page.goto('http://localhost/');
   await page.evaluate((fixture) => {
+    window.boardResults = 0;
+    window.meshResults = 0;
+    window.Worker = class extends Worker {
+      constructor(url, options) {
+        super(url, options);
+        if (options?.name === 'OpenPE component mesh')
+          this.addEventListener('message', ({ data }) => {
+            if (data.meshes?.[0]?.attributes.position.array instanceof Float64Array)
+              window.meshResults++;
+          });
+        if (options?.name === 'OpenPE Assembly board')
+          this.addEventListener('message', ({ data }) => {
+            if (data.type === 'complete') window.boardResults++;
+          });
+      }
+    };
     window.fixture = fixture;
     window.openpe = { connection: async () => ({ base: 'http://localhost', token: 'test' }) };
     window.modelWork = {
@@ -234,6 +283,26 @@ try {
     );
   const gate = async (boardId) => {
     await page.waitForFunction((id) => window.modelGate?.boardId === id, boardId);
+    const host = page.locator('.pcb-model-canvas');
+    assert.equal(await host.locator('canvas').count(), 0);
+    assert.equal(await host.getAttribute('data-model-import'), 'components');
+    assert.deepEqual(
+      await host.evaluate((node) =>
+        [
+          'modelInstances',
+          'modelsVisible',
+          'boardDisplay',
+          'renderMode',
+          'renderBackend',
+          'presentationBackend',
+          'viewportBackend',
+          'renderPreviewBackend',
+          'renderSamples',
+        ].filter((name) => name in node.dataset),
+      ),
+      [],
+      'A paused build cannot retain frame readiness or presentation state from an earlier board.',
+    );
   };
   const hidePausedBuild = async (boardId) => {
     await page.evaluate(() => window.setModelActive(false));
@@ -249,7 +318,7 @@ try {
     await page.waitForFunction(
       (id) =>
         document.querySelector('.pcb-model-canvas canvas') &&
-        !document.querySelector('.pcb-model-status') &&
+        document.querySelector('.pcb-model-canvas')?.dataset.modelImport === 'ready' &&
         window.inspectModel?.().boardId === id,
       boardId,
       { timeout: 60000 },
@@ -274,10 +343,31 @@ try {
     const geometryTasks = work.longTasks.filter(
       (task) => task.start >= work.start && task.start < work.start + work.geometryMs,
     );
+    // Count source triangles independently of WebGPU's submission counters.
+    let sceneTriangles = 0;
+    window.inspectModel().scene.traverseVisible((object) => {
+      if (!object.isMesh) return;
+      const { geometry, material } = object;
+      const count = geometry.index?.count ?? geometry.attributes.position.count;
+      if (geometry.drawRange.start || geometry.drawRange.count < count || count % 3)
+        throw Error('Expected complete triangle meshes in the fit fixture.');
+      sceneTriangles += count / 3;
+      const check = (paint) => {
+        if (!paint.visible || paint.wireframe) throw Error('Expected solid visible faces.');
+      };
+      if (Array.isArray(material)) {
+        for (const group of geometry.groups) check(material[group.materialIndex]);
+      } else check(material);
+    });
     return {
+      sceneTriangles,
       geometryMs: work.geometryMs,
+      surfaceWorkerResults: window.boardResults,
+      meshWorkerResults: window.meshResults,
       geometryHeartbeats: work.geometryBeats,
       longestGeometryTaskMs: Math.max(0, ...geometryTasks.map((task) => task.duration)),
+      viewportBackend: document.querySelector('.pcb-model-canvas')?.dataset.viewportBackend,
+      presentationBackend: document.querySelector('.pcb-model-canvas')?.dataset.presentationBackend,
       calls: work.frames.at(-1).calls,
       triangles: work.frames.at(-1).triangles,
       renderMs: work.frames.at(-1).ms,
@@ -285,11 +375,16 @@ try {
       source: window.fixture,
     };
   });
+  assert.equal(report.triangles, report.sceneTriangles, 'Fit must draw every visible triangle.');
   assert.ok(
     report.geometryHeartbeats >= 8,
     'Input tasks run between actual board geometry phases.',
   );
   assert.equal(report.loaded, assembly.instances);
+  assert.equal(report.surfaceWorkerResults, localSurfaces ? 0 : 1);
+  assert.equal(report.meshWorkerResults, localSurfaces ? 0 : 1);
+  assert.equal(report.viewportBackend, 'webgpu');
+  assert.equal(report.presentationBackend, 'webgpu');
   assert.equal(
     serializeProject(report.source),
     original,
@@ -557,6 +652,68 @@ try {
     'latest-after-unmount',
   ]);
   assert.equal(await page.locator('.pcb-model-canvas canvas').count(), 1);
+  {
+    await page.evaluate(() => {
+      const { renderer, camera, orbit, scene, group, render } = window.inspectModel();
+      if (renderer.kind !== 'webgpu') throw new Error('Missing native view');
+      let first;
+      group.traverseVisible((node) => {
+        if (!first && node.isMesh)
+          first = Array.isArray(node.material) ? node.material[0] : node.material;
+      });
+      if (!first) throw new Error('Missing fixture material');
+      first.onBeforeCompile = () => {};
+      window.beforeUnsupported = {
+        camera,
+        orbit,
+        scene,
+        renderer,
+        pose: camera.matrixWorld.toArray(),
+        zoom: camera.zoom,
+        target: orbit.target.toArray(),
+      };
+      render();
+    });
+    const unsupported = page
+      .getByRole('alert')
+      .filter({ hasText: 'Unsupported Assembly viewport material' });
+    await unsupported.waitFor();
+    const restored = await page.evaluate(() => {
+      const current = window.inspectModel(),
+        before = window.beforeUnsupported;
+      return {
+        sameScene: current.scene === before.scene,
+        sameControls: current.orbit === before.orbit,
+        sameCamera: current.camera === before.camera,
+        // OrbitControls.update() round-trips the eye through spherical coordinates.
+        samePose:
+          current.camera.zoom === before.zoom &&
+          current.camera.matrixWorld.elements.every((x, i) => Math.abs(x - before.pose[i]) < 1e-11),
+        sameTarget:
+          JSON.stringify(current.orbit.target.toArray()) === JSON.stringify(before.target),
+        attached:
+          current.renderer.domElement === current.orbit.domElement &&
+          current.renderer.domElement.isConnected,
+        noInvalidFrame: !document.querySelector('.pcb-model-canvas')?.dataset.presentationBackend,
+        noCommit: window.modelWork.commits === 0,
+      };
+    });
+    assert.ok(Object.values(restored).every(Boolean), JSON.stringify(restored));
+    assert.equal(await page.locator('.pcb-model-canvas canvas').count(), 1);
+    report.unsupportedMaterial = restored;
+    await page.evaluate(() => window.setModelActive(false));
+    await page.waitForFunction(() => !window.modelLifecycle.active);
+    await page.evaluate(() => window.setModelActive(true));
+    await unsupported.waitFor({ state: 'hidden' });
+    await ready('latest-after-unmount');
+    assert.equal(await page.locator('.pcb-model-canvas canvas').count(), 1);
+    assert.equal(
+      await page.locator('.pcb-model-canvas').getAttribute('data-presentation-backend'),
+      'webgpu',
+    );
+    assert.equal(serializeProject(await page.evaluate(() => window.fixture)), original);
+  }
+  report.graphics = await verifyGraphicsContexts(page);
   assert.deepEqual(errors, []);
   console.log(
     JSON.stringify({

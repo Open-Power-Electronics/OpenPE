@@ -6,7 +6,6 @@ import {
   polygonEdges,
   segmentDistance,
   squaredDistance,
-  trackTouchesPolygon,
 } from './pcb-collision';
 import {
   closestTrackPoints,
@@ -14,7 +13,11 @@ import {
   routePoints,
   type PCBSelection,
 } from './pcb-layout';
-import { preparePCBTrackAnchors, type CenteredPCBTrackAnchor as Anchor } from './pcb-track-anchors';
+import {
+  preparePCBDragAnchors,
+  trackTouchesAnchor,
+  type PCBDragAnchor as Anchor,
+} from './pcb-track-anchors';
 import { createPCBRouter } from './pcb-routing';
 import { preparePCBArtworkObstacles } from './pcb-routing-artwork';
 import { createPCBTrackShove } from './pcb-track-shove';
@@ -34,6 +37,10 @@ type Link = {
 type Stretch = { track: Track; start: boolean; end: boolean };
 type Endpoint = 'start' | 'end';
 type Slide = { stretch: Stretch; endpoint: Endpoint; attachedEndpoint: Endpoint };
+export type PCBTrackDragEngine = {
+  preview: (delta: Point, posture?: boolean) => PCBTrackDragPreview;
+  prepareObstacles?: () => void;
+};
 export type PCBTrackDragPreview = {
   board: PCB;
   error: string;
@@ -244,7 +251,7 @@ export function createPCBTrackDrag(
     pickup?: Point;
     preservePickup?: boolean;
   },
-): { preview: (delta: Point, posture?: boolean) => PCBTrackDragPreview } {
+): PCBTrackDragEngine {
   if (options.rerouteSelected && selections.length > 1) {
     const chain = createPCBTrackChainDrag(board, selections, options.clearance, options.pickup);
     if (chain?.leaderId)
@@ -332,15 +339,15 @@ export function createPCBTrackDrag(
     if (selected.some((track) => track.start.x === track.end.x && track.start.y === track.end.y))
       throw new Error('A zero-length track cannot define a drag direction.');
     let work = 0;
-    const spend = () => {
-      if (++work > 2_000_000) throw new Error(limitMessage);
+    const spend = (units = 1) => {
+      work += units;
+      if (work > 2_000_000) throw new Error(limitMessage);
     };
     // Only the selected tracks' nets/layers can supply attached terminals.
     // Filter before constructing pad/via polygons on the common single-net
     // gesture; foreign geometry remains in every collision router below.
-    const anchors = preparePCBTrackAnchors(board, {
+    const anchors = preparePCBDragAnchors(board, {
       limitMessage,
-      centers: true,
       netId: selected.every((track) => track.netId === selected[0].netId)
         ? selected[0].netId
         : undefined,
@@ -353,7 +360,7 @@ export function createPCBTrackDrag(
         (anchor) =>
           anchor.netId === track.netId &&
           anchor.layers.includes(track.layer) &&
-          trackTouchesPolygon(track, anchor.polygon, spend),
+          trackTouchesAnchor(track, anchor, spend),
       );
     const unselected = board.tracks.filter((track) => !selectedIds.has(track.id));
     const stretchable = new Map<string, boolean>();
@@ -403,7 +410,7 @@ export function createPCBTrackDrag(
         const terminals: Anchor[] = [];
         for (const anchor of attachedAnchors(track)) {
           terminals.push(anchor);
-          if (trackTouchesPolygon(fixed, anchor.polygon, spend)) continue;
+          if (trackTouchesAnchor(fixed, anchor, spend)) continue;
           if (!same(fixed.start, anchor.center)) {
             allowed = false;
             break;
@@ -501,7 +508,7 @@ export function createPCBTrackDrag(
             // the terminal trims the moved span. Drilled-centre leads are
             // checked against their actual annular copper after sliding below.
             if (
-              trackTouchesPolygon(cap(stretch.track, fixed), link.terminal.polygon, spend) ||
+              trackTouchesAnchor(cap(stretch.track, fixed), link.terminal, spend) ||
               stretchAnchors
                 .get(stretch.track.id)
                 ?.some((anchor) => anchor.id === link.terminal!.id)
@@ -752,7 +759,7 @@ export function createPCBTrackDrag(
                   if (
                     !link.terminal ||
                     !same(link.point, track[endpoint]) ||
-                    trackTouchesPolygon(next, link.terminal.polygon, spend)
+                    trackTouchesAnchor(next, link.terminal, spend)
                   )
                     continue;
                   const joint = terminalJoint(track, translatedTrack, endpoint, link.anchor);
@@ -866,7 +873,7 @@ export function createPCBTrackDrag(
               link.terminal &&
               replacements
                 .get(link.track.id)!
-                .some((span) => trackTouchesPolygon(span, link.terminal!.polygon, spend))
+                .some((span) => trackTouchesAnchor(span, link.terminal!, spend))
             )
               continue;
             const endpoint = same(link.point, link.track.start)
@@ -913,7 +920,7 @@ export function createPCBTrackDrag(
                 ),
               );
             for (const terminal of terminals)
-              if (!retained.some((track) => trackTouchesPolygon(track, terminal.polygon, spend)))
+              if (!retained.some((track) => trackTouchesAnchor(track, terminal, spend)))
                 throw new Error(
                   'Connected drag would lose a fixed terminal contact. Move less or choose another direction.',
                 );

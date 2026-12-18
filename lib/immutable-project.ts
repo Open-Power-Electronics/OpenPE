@@ -1,13 +1,17 @@
 import type { Project } from './project';
-import type { Circuit } from './circuit';
+import type { Circuit, Point } from './circuit';
 import type { PCB } from './pcb';
 import { isOwnedProjectNode, recordOwnedProjectNode } from './immutable-project-ownership.mjs';
-import { MAX_NATIVE_PCB_NODES, MAX_PROJECT_NODES } from './project-size-limits';
+import {
+  MAX_NATIVE_PCB_NODES,
+  MAX_PROJECT_NODES,
+  MAX_SAVED_PCB_FILL_VERTICES,
+} from './project-size-limits';
 export { isOwnedProjectNode } from './immutable-project-ownership.mjs';
 
-// Detached trees and fresh arrays constructed by the private text parser qualify
-// for identity-based caches. Object.isFrozen on caller input never establishes
-// ownership or protects its nested objects. Semantic acceptance is separate.
+// Only detached trees and freshly constructed parser or contour data qualify
+// for identity-based caches. Freezing caller input never establishes ownership.
+// Semantic acceptance is separate.
 
 export function isOwnedProject(project: Project): boolean {
   return isOwnedProjectNode(project);
@@ -22,6 +26,40 @@ export function isOwnedCircuit(circuit: Circuit): boolean {
 /** Board bytes can be reused only for a detached, internally owned tree. */
 export function isOwnedPCB(board: PCB): boolean {
   return isOwnedProjectNode(board);
+}
+
+const ownedPointLists = new WeakSet<Point[]>();
+
+/** Decode a fresh, dense contour directly into its immutable storage. No
+ * caller object or backing buffer is retained. The complete board still
+ * undergoes schema, precision, topology and aggregate size checks. */
+export function readOwnedContour(data: Float64Array, start: number, count: number) {
+  if (
+    !Number.isSafeInteger(start) ||
+    start < 0 ||
+    !Number.isSafeInteger(count) ||
+    count < 3 ||
+    count > MAX_SAVED_PCB_FILL_VERTICES ||
+    start + count * 2 > data.length
+  )
+    return;
+  const points: Point[] = [];
+  for (let i = 0; i < count; i++) {
+    const x = data[start++];
+    const y = data[start++];
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const point = Object.freeze({ x, y });
+    recordOwnedProjectNode(point);
+    points.push(point);
+  }
+  Object.freeze(points);
+  recordOwnedProjectNode(points);
+  ownedPointLists.add(points);
+  return points;
+}
+
+export function isOwnedPointList(value: object): value is Point[] {
+  return ownedPointLists.has(value as Point[]);
 }
 
 /** Detach caller data, retaining unchanged, already owned subtrees. Comparing

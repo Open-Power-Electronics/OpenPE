@@ -523,6 +523,16 @@ export function schematicPacedActionSummary(
   );
 }
 
+// Each drag round starts with a real selection click. It is a single mouse
+// invocation that delivers three events before the independent drag gesture.
+export function schematicInputCounts(name, observeKeyUp = false) {
+  if (name === 'schematic-edit' || name === 'schematic-edit-paced')
+    return { expectedActionCount: 15, expectedCount: observeKeyUp ? 45 : 30 };
+  if (name === 'schematic-drag' || name === 'schematic-drag-paced')
+    return { expectedActionCount: name.endsWith('-paced') ? 45 : 18, expectedCount: observeKeyUp ? 60 : 54 };
+  return { expectedActionCount: 0, expectedCount: 0 };
+}
+
 function schematicTimingSummary(
   sampleId,
   actions,
@@ -535,8 +545,7 @@ function schematicTimingSummary(
 ) {
   const edit = sampleId === (paced ? 'schematic-edit-paced' : 'schematic-edit');
   const drag = sampleId === (paced ? 'schematic-drag-paced' : 'schematic-drag');
-  const expectedActionCount = drag && paced ? 42 : 15;
-  const expectedCount = edit ? (observeKeyUp ? 45 : 30) : drag ? (observeKeyUp ? 51 : 45) : 0;
+  const { expectedActionCount, expectedCount } = schematicInputCounts(sampleId, observeKeyUp);
   const coordinateTolerancePx = 1e-3;
   const reasons = [];
   if ((!edit && !drag) || typeof observeKeyUp !== 'boolean')
@@ -561,31 +570,25 @@ function schematicTimingSummary(
           : action.nodeInvokedAtMs < actions[index - 1].nodeInvokedAtMs))
     )
       reasons.push(`Original API action ${index} has invalid identity/order/timestamp.`);
-    const cycle = index % (edit ? 3 : paced ? 14 : 5);
+    const cycle = index % (edit ? 3 : paced ? 15 : 6);
     const expectedMethod = edit
       ? ['click', 'press', 'press'][cycle]
       : paced
-        ? cycle === 1
-          ? 'down'
-          : cycle === 12
-            ? 'up'
-            : cycle === 13
-              ? 'press'
-              : 'move'
-        : ['move', 'down', 'move', 'up', 'press'][cycle];
+        ? ['click', 'move', 'down', ...Array(10).fill('move'), 'up', 'press'][cycle]
+        : ['click', 'move', 'down', 'move', 'up', 'press'][cycle];
     if (
       action.method !== expectedMethod ||
       (action.method === 'press' &&
         action.key !== (edit && cycle === 1 ? 'ArrowRight' : 'Control+z')) ||
-      (action.method === 'move' && action.steps !== (!paced && cycle === 2 ? 10 : 1)) ||
+      (action.method === 'move' && action.steps !== (!paced && cycle === 3 ? 10 : 1)) ||
       (['down', 'up'].includes(action.method) && action.button !== 'left') ||
       (action.method === 'click' && action.targetTestId !== 'symbol-hit-R1')
     )
       reasons.push(`Original API action ${index} differs from the fixed schematic sequence.`);
     let geometryPoint = null;
     if (paced && drag) {
-      const round = Math.floor(index / 14);
-      const geometry = actions[round * 14]?.gesture;
+      const round = Math.floor(index / 15);
+      const geometry = actions[round * 15]?.gesture;
       const bounds = geometry?.bounds;
       const ctmA = geometry?.ctmA;
       const distance = Math.max(5.08 * ctmA, 8);
@@ -616,16 +619,16 @@ function schematicTimingSummary(
         JSON.stringify(action.gesture) !== JSON.stringify(geometry)
       )
         reasons.push(`Paced drag action ${index} has inconsistent original gesture geometry.`);
-      if (cycle <= 1) geometryPoint = begin;
-      else if (cycle <= 11) {
+      if (cycle <= 2) geometryPoint = begin;
+      else if (cycle <= 12) {
         // Exactly the old Playwright steps:10 formula and operation order,
         // based on the original geometry, never on the sent/event coordinates.
-        const fraction = (cycle - 1) / 10;
+        const fraction = (cycle - 2) / 10;
         geometryPoint = {
           x: begin.x + (end.x - begin.x) * fraction,
           y: begin.y + (end.y - begin.y) * fraction,
         };
-      } else if (cycle === 12) geometryPoint = end;
+      } else if (cycle === 13) geometryPoint = end;
       if (
         action.method === 'move' &&
         (action.x !== geometryPoint?.x || action.y !== geometryPoint?.y)
@@ -650,13 +653,15 @@ function schematicTimingSummary(
       // to 0.01 CSS px. The caller establishes a fully visible, single-quad R1.
       if (![x, y].every((value) => Number.isFinite(value) && value >= 0 && value * 100 < 2 ** 31))
         reasons.push(`Locator click ${index} is outside the supported positive viewport domain.`);
-      const model = 'playwright-locator-click-truncate-0.01px';
+      if (drag && paced && (x !== geometryPoint?.x || y !== geometryPoint?.y))
+        reasons.push(`Drag selection click ${index} must be at the original R1 centre.`);
+      const model = drag ? 'raw-pointer' : 'playwright-locator-click-truncate-0.01px';
       expected.push(
         pointer('pointermove', x, y, -1, 0, model),
         pointer('pointerdown', x, y, 0, 1, model),
         pointer('pointerup', x, y, 0, 0, model),
       );
-      position = { x: Math.trunc(x * 100) / 100, y: Math.trunc(y * 100) / 100 };
+      position = drag ? {x, y} : { x: Math.trunc(x * 100) / 100, y: Math.trunc(y * 100) / 100 };
       buttons = 0;
     } else if (action.method === 'move') {
       if (![1, 10].includes(action.steps))
@@ -1267,6 +1272,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '-
             begin: { x, y },
             end: { x: x + 8, y },
           };
+        add({ method: 'click', targetTestId: 'symbol-hit-R1', point: {x,y} }, [
+          pointer('pointermove', x, y, 0),
+          pointer('pointerdown', x, y, 1, 0),
+          pointer('pointerup', x, y, 0, 0),
+        ]);
         add({ method: 'move', x, y, steps: 1 }, [pointer('pointermove', x, y, 0)]);
         add({ method: 'down', button: 'left' }, [pointer('pointerdown', x, y, 1, 0)]);
         if (paced)
@@ -1315,7 +1325,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '-
             assert.equal(measured.withinTarget, true);
             assert.equal(
               measured.originalActionCount,
-              operation === 'schematic-drag-paced' ? 42 : 15,
+              operation === 'schematic-drag-paced' ? 45 : operation === 'schematic-drag' ? 18 : 15,
             );
             assert.equal(
               measured.samples.length,
@@ -1324,8 +1334,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '-
                   ? 45
                   : 30
                 : observeKeyUp
-                  ? 51
-                  : 45,
+                  ? 60
+                  : 54,
             );
             assert.deepEqual(
               value,
@@ -1339,7 +1349,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '-
     () => {
       const value = schematicFixture('schematic-drag');
       const measured = schematicMeasure(value);
-      const steps = measured.samples.filter((sample) => sample.invocation.actionIndex === 2);
+      const steps = measured.samples.filter((sample) => sample.invocation.actionIndex === 3);
       assert.equal(steps.length, 10);
       assert.deepEqual(
         steps.map((sample) => sample.invocation.x),
@@ -1347,7 +1357,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '-
       );
       assert.ok(
         steps.every(
-          (sample) => sample.invocation.nodeInvokedAtMs === value.actions[2].nodeInvokedAtMs,
+          (sample) => sample.invocation.nodeInvokedAtMs === value.actions[3].nodeInvokedAtMs,
         ),
       );
       assert.equal(steps[0].actionInvokeToPresentation.estimateMs, 60);
@@ -1416,8 +1426,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '-
       );
     });
   for (const [name, mutate] of [
-    ['wrong intermediate head', (value) => (value.events[4].clientX += 1)],
-    ['wrong step count', (value) => (value.actions[2].steps = 9)],
+    ['wrong intermediate head', (value) => (value.events[7].clientX += 1)],
+    ['wrong step count', (value) => (value.actions[3].steps = 9)],
     [
       'reordered original invocation',
       (value) => (value.actions[2].nodeInvokedAtMs = value.actions[1].nodeInvokedAtMs - 1),
@@ -1456,8 +1466,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '-
       const measured = schematicMeasure(value);
       assert.equal(measured.valid, true);
       assert.equal(measured.protocol, 'paced-single-api-inputs');
-      assert.equal(measured.expectedActionCount, 42);
-      const heads = measured.samples.slice(2, 12);
+      assert.equal(measured.expectedActionCount, 45);
+      const heads = measured.samples.slice(5, 15);
       assert.equal(new Set(heads.map((sample) => sample.invocation.nodeInvokedAtMs)).size, 10);
       assert.deepEqual(
         heads.map((sample) => sample.invocation.x),
@@ -1474,12 +1484,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '-
     },
   );
   const pacedMutations = [
+    ['unrecorded selection click', value => value.actions.shift()],
+    ['wrong selection centre', value => value.actions[0].point.x += 1],
     [
       'sent and observed shortened heads cannot become their own oracle',
       (value) => {
-        for (let index = 2; index <= 11; index++) {
+        for (let index = 3; index <= 12; index++) {
           value.actions[index].x = 50 + (value.actions[index].x - 50) * 0.8;
-          value.events[index].clientX = value.actions[index].x;
+          value.events[index+2].clientX = value.actions[index].x;
         }
       },
     ],
@@ -1487,9 +1499,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '-
       'swapped sent and observed intermediate heads',
       (value) => {
         [value.actions[5].x, value.actions[6].x] = [value.actions[6].x, value.actions[5].x];
-        [value.events[5].clientX, value.events[6].clientX] = [
-          value.events[6].clientX,
-          value.events[5].clientX,
+        [value.events[7].clientX, value.events[8].clientX] = [
+          value.events[8].clientX,
+          value.events[7].clientX,
         ];
       },
     ],
@@ -1497,7 +1509,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '-
       'repeated final head',
       (value) => {
         value.actions[6].x = 58;
-        value.events[6].clientX = 58;
+        value.events[8].clientX = 58;
       },
     ],
     ['false recorded end', (value) => (value.actions[0].gesture.end.x += 1)],
@@ -1507,7 +1519,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '-
       (value) => (value.actions[5].gesture = { ...value.actions[5].gesture, round: 1 }),
     ],
     ['missing original geometry', (value) => delete value.actions[0].gesture],
-    ['legacy multi-step API in the paced sequence', (value) => (value.actions[2].steps = 10)],
+    ['legacy multi-step API in the paced sequence', (value) => (value.actions[3].steps = 10)],
     [
       'head assigned its preceding API timestamp',
       (value) => (value.actions[3].nodeInvokedAtMs = value.actions[2].nodeInvokedAtMs),

@@ -14,12 +14,7 @@ export async function readSource(page) {
       .getByRole('region', { name: 'Project source', exact: true })
       .getByRole('button', { name: 'Copy', exact: true })
       .click();
-    const text = await page.evaluate(() => window.sourceTestCopy.text);
-    // Copy's notification can cover lower file rows in a compact desktop.
-    // Dismiss it through the public control before selecting the next file.
-    const dismiss = page.getByRole('button', { name: 'Dismiss notification', exact: true });
-    if (await dismiss.isVisible()) await dismiss.click();
-    return text;
+    return await page.evaluate(() => window.sourceTestCopy.text);
   } finally {
     await page.evaluate(() => {
       navigator.clipboard.writeText = window.sourceTestCopy.original;
@@ -56,12 +51,19 @@ export async function fillSource(page, text) {
     );
   }, text);
 }
+async function sourceFileTree(page) {
+  const navigation = page.getByRole('navigation', { name: 'Project files', exact: true });
+  await navigation.waitFor({ state: 'visible' });
+  const clear = navigation.getByRole('button', { name: 'Clear file filter', exact: true });
+  if (await clear.isVisible()) await clear.click();
+  return navigation;
+}
+
 // Read the real selected native files through Source's public file list and Copy.
 // The returned Project is an explicit test-side native parser result, never a
 // hidden renderer snapshot or an alternate meaning of readSource.
 export async function selectSourceFile(page, name) {
-  const navigation = page.getByRole('navigation', { name: 'Project files', exact: true });
-  await navigation.waitFor({ state: 'visible' });
+  const navigation = await sourceFileTree(page);
   const parts = name.split('/');
   for (let depth = 1; depth < parts.length; depth++) {
     const path = parts.slice(0, depth).join('/');
@@ -78,13 +80,12 @@ export async function selectSourceFile(page, name) {
 }
 
 export async function readNativeFiles(page) {
-  const navigation = page.getByRole('navigation', { name: 'Project files', exact: true });
-  await navigation.waitFor({ state: 'visible' });
+  const navigation = await sourceFileTree(page);
   // Collapsed folders retain mounted file rows, so collect the complete native
   // set independently of visibility and expand ancestors only when selecting.
   // Directory observations (including text STEP files) are outside Core/native
   // design. Source marks them private independently of whether they are editable.
-  const buttons = navigation.locator('button[data-source-file]:not([data-agent-private])');
+  const buttons = navigation.locator('button[data-source-file]:not([data-agent-private]), button[data-source-member="Document.xml"]');
   await buttons.first().waitFor({ state: 'attached' });
   const names = await buttons.evaluateAll((items) => items.map((item) => item.dataset.sourceFile));
   if (!names.length) throw new Error('Open Source before reading its native project files.');
@@ -101,7 +102,7 @@ export async function readNativeFiles(page) {
       files.push({
         name,
         source: await readSource(page),
-        ...(encoding ? { encoding: 'latin1' } : {}),
+        ...(/\.fcstd$/i.test(name) ? { encoding: 'fcstd' } : encoding ? { encoding: 'latin1' } : {}),
       });
     }
   } finally {
@@ -131,6 +132,7 @@ export async function fillNativeFiles(page, bundle) {
   try {
     for (const file of bundle.files) {
       if (current.files.find((item) => item.name === file.name)?.source === file.source) continue;
+      if (file.encoding === 'fcstd') throw new Error('Edit the FreeCAD document in Assembly.');
       await selectSourceFile(page, file.name);
       await fillSource(page, file.source);
     }

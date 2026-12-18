@@ -36,10 +36,17 @@ for (const file of values.cad) {
       encodeURIComponent(mpn) !== encoded
     )
       throw new Error(`Invalid CAD part number at ${source}:${index + 1}.`);
+    if (
+      typeof row.manufacturer !== 'string' ||
+      !row.manufacturer.trim() ||
+      row.manufacturer.length > 200
+    )
+      throw new Error(`Missing or invalid catalog manufacturer at ${source}:${index + 1}.`);
     if (!candidates.has(row.id)) {
       candidates.set(row.id, {
         id: row.id,
         manufacturer_id,
+        manufacturer: row.manufacturer,
         mpn,
         symbolUnits: row.symbol.units,
         footprintPads: row.footprint.pads,
@@ -84,9 +91,11 @@ async function requestBatch(batch) {
       const startsAt = Math.max(Date.now(), lastStart + 500);
       lastStart = startsAt;
       await delay(Math.max(0, startsAt - Date.now()), undefined, { signal: stop.signal });
-      requests++;
       return await readNextpcbSupplyPrices(
-        fetch,
+        (url, options) => {
+          requests++;
+          return fetch(url, options);
+        },
         batch,
         AbortSignal.any([stop.signal, AbortSignal.timeout(30_000)]),
       );
@@ -125,6 +134,7 @@ async function reuseCompleted() {
       if (
         !candidate ||
         candidate.manufacturer_id !== row.manufacturer_id ||
+        candidate.manufacturer !== row.manufacturer ||
         candidate.mpn !== row.mpn ||
         completed.has(row.id) ||
         !Number.isSafeInteger(checkedAt) ||

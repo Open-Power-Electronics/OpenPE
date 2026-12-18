@@ -1,4 +1,5 @@
-import { memo } from 'react';
+import { memo, useCallback } from 'react';
+import type { LayoutCameraTrackTargets } from './layoutCameraTargets';
 import { pcbTrackMaskOpeningWidth, type PCB, type BoardLayer, type BoardLine } from '@/lib/pcb';
 import type { Point } from '@/lib/circuit';
 import { boardOutlineMinWidth, pcbLayerColor, copperFillOpacity } from '@/lib/pcb-display';
@@ -6,25 +7,36 @@ import { pcbGraphicPath } from '@/lib/pcb-geometry';
 import { pcbViaDiameter } from '@/lib/pcb-padstack';
 import { pcbViaOpeningDiameter } from '@/lib/pcb-native-via';
 import PCBGraphic from './PCBGraphic';
-import PCBSelectionPaint from './PCBSelectionPaint';
-import { useLayoutSelection, type LayoutSelection } from './LayoutSelection';
+import { acceleratedGraphic } from './drawing/artwork';
+import { acceleratedArc } from './drawing/layout';
+import PCBSelectionPaint, { netOpacity } from './PCBSelectionPaint';
+import { useLayoutInk, useLayoutSelection, type LayoutSelection } from './LayoutSelection';
 
 type Paint = { selection: LayoutSelection; highlightNets: ReadonlySet<string> };
-const netOpacity = (netId: string | null, highlightNets: ReadonlySet<string>, selected = false) =>
-  !selected && highlightNets.size && (!netId || !highlightNets.has(netId)) ? 0.2 : 1;
 
 export const LayoutTrackDrawing = memo(function LayoutTrackDrawing({
   track,
+  targets,
   netName,
   selection,
   highlightNets,
+  preview = false,
 }: Paint & {
   track: PCB['tracks'][number];
+  targets?: LayoutCameraTrackTargets;
   netName: string | undefined;
+  preview?: boolean;
 }) {
-  const selected = useLayoutSelection(selection, track.id);
+  const { selected: marked, vector } = useLayoutInk(selection, track.id);
+  const selected = preview || marked;
+  const attach = useCallback(
+    (node: SVGLineElement | null) => (node ? targets?.attach(node, track.width) : undefined),
+    [targets, track.width],
+  );
   return (
     <g
+      ref={selection.attach}
+      data-vector-ink={!vector || undefined}
       data-selection-id={track.id}
       aria-label={`${netName ?? ''} · ${track.layer} · ${track.width} mm`}
       data-net-id={track.netId}
@@ -32,6 +44,7 @@ export const LayoutTrackDrawing = memo(function LayoutTrackDrawing({
       data-export-opacity={netOpacity(track.netId, highlightNets)}
     >
       <line
+        ref={attach}
         x1={track.start.x}
         y1={track.start.y}
         x2={track.end.x}
@@ -73,6 +86,7 @@ export const LayoutArcTrackDrawing = memo(function LayoutArcTrackDrawing({
   const opacity = netOpacity(track.netId, highlightNets);
   return (
     <path
+      data-vector-ink={acceleratedArc(track) || undefined}
       data-layout-arc-track={track.id}
       aria-label={`Arc track · ${netName ?? ''} · ${track.layer}`}
       data-net-id={track.netId}
@@ -90,14 +104,17 @@ export const LayoutArcTrackDrawing = memo(function LayoutArcTrackDrawing({
 
 export const LayoutTrackMaskDrawing = memo(function LayoutTrackMaskDrawing({
   track,
+  selection,
 }: {
   track: PCB['tracks'][number] & { mid?: Point };
+  selection?: LayoutSelection;
 }) {
   const layer = track.maskLayer;
   const width = pcbTrackMaskOpeningWidth(track);
   if (!layer || width <= 0) return null;
   return (
     <path
+      ref={selection?.attach}
       data-layout-track-mask={track.id}
       aria-label={`Track mask opening · ${layer}`}
       d={pcbGraphicPath({ ...track, kind: track.mid ? 'arc' : undefined })}
@@ -132,6 +149,7 @@ export const LayoutViaDrawing = memo(function LayoutViaDrawing({
   const hitRadius = Math.max(diameter, pcbViaOpeningDiameter(via)) / 2;
   return (
     <g
+      data-vector-ink={deferDrills || undefined}
       data-selection-id={via.id}
       aria-label={`${title} · ${netName ?? 'Unassigned'} · ${via.span ? copperLayers?.join(', ') : 'All copper layers'}`}
       data-via-type={kind}
@@ -258,6 +276,7 @@ export const LayoutZoneFillDrawing = memo(function LayoutZoneFillDrawing({
   const selected = useLayoutSelection(selection, zoneId, ownerId);
   return (
     <g
+      data-vector-ink
       data-copper-fill={zoneId}
       data-selection-id={ownerId}
       opacity={copperFillOpacity * netOpacity(netId, highlightNets, selected)}
@@ -368,6 +387,7 @@ export const LayoutGraphicDrawing = memo(function LayoutGraphicDrawing({
           <PCBGraphic
             graphic={graphic}
             color={color}
+            vectorInk={acceleratedGraphic(graphic)}
             nativeRenderCache
             width={
               graphic.layer === 'Edge.Cuts'

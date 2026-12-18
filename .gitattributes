@@ -2,14 +2,14 @@
 *.png binary
 *.webp binary
 *.ico binary
-# Keep diffs bounded for generated solver records.
-examples/**/spice/** -diff
-examples/**/thermal/** -diff
+*.FCStd binary
 # Pinned upstream assets must retain their original bytes for SHA-256 verification.
 resources/example-catalog/sources/** -text
 resources/third-party-source/newstroke-10.0.0/** -text
 examples/project/emc-flyback/models/EMC_flyback_control.lib -text
 resources/example-catalog/footprints/emc-flyback/** -text
+# Keep the exact CAD export, including the writer's whitespace and line endings.
+resources/example-catalog/footprints/emc-flyback/models/M3_8mm_StandOff_Assembly.step binary
 resources/example-catalog/footprints/models/** -text
 plugins/pe-layout-skill/resources/SKILL.md -text
 plugins/pe-layout-skill/resources/references/** -text

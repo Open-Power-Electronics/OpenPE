@@ -1,6 +1,7 @@
 'use client';
 import { useState, type RefObject } from 'react';
 import Dialog from './Dialog';
+import FooterAction from './FooterAction';
 import { validateAnnotations, type AgentAnnotation } from '@/lib/agent-annotations';
 
 export function AnnotationPreview({ annotation }: { annotation: AgentAnnotation }) {
@@ -70,11 +71,9 @@ export default function AgentAnnotationDialog({
       onClose={onClose}
       footer={
         <>
-          <button className="dialog-button secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            className="dialog-button primary"
+          <FooterAction label="Cancel" variant="secondary" onClick={onClose} />
+          <FooterAction
+            label={editing ? 'Update' : 'Add'}
             disabled={!comment.trim()}
             onClick={() => {
               try {
@@ -85,9 +84,7 @@ export default function AgentAnnotationDialog({
                 setError((e as Error).message);
               }
             }}
-          >
-            {editing ? 'Update' : 'Add'}
-          </button>
+          />
         </>
       }
     >

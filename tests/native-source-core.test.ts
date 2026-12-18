@@ -73,6 +73,24 @@ test('registered native Source commands stage multiple files and apply one whole
   assert.deepEqual(fileMap(sourceFiles(core)), fileMap(appliedFiles));
 });
 
+test('Source stages small edits beside a native PCB larger than the old draft envelope', () => {
+  const project = createProject();
+  project.pcb = createEmptyPCB();
+  const bundle = projectNativeFiles(project, 'Large.kicad_pro');
+  const board = bundle.files.find(({ name }) => name.endsWith('.kicad_pcb'))!;
+  board.source += ' '.repeat(8_100_000);
+  const core = new ProjectCore(projectFromNativeFiles(bundle));
+  const source = sourceFile(core, bundle.entry) + '\n';
+  core.updateNativeSource(bundle.entry, source);
+  const { sourceDraft, source: accepted } = core.getSnapshot();
+  assert.deepEqual(JSON.parse(sourceDraft!), { edits: [{ name: bundle.entry, source }] });
+  const restored = new ProjectCore(importDocument(accepted), { draft: sourceDraft });
+  assert.equal(sourceFile(restored, bundle.entry), source);
+  assert.ok(restored.applySource());
+  assert.equal(sourceFile(restored, board.name), board.source);
+  assert.equal(restored.getSnapshot().undoDepth, 1);
+});
+
 test('invalid project settings block every staged edit atomically and survives recovery as exact draft text', () => {
   const core = fixture();
   const baseline = core.getSnapshot();

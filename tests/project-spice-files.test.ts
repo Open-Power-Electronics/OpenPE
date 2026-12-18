@@ -20,6 +20,7 @@ import path from 'node:path';
 import { createProjectSpiceStore } from '../server/project-spice-files.mjs';
 import { startServer } from '../server/index.mjs';
 import { createProject, serializeProject } from '../lib/project';
+import { createEmptyPCB } from '../lib/pcb-layout';
 import {
   buildSpiceDeck,
   defaultTransient,
@@ -29,6 +30,10 @@ import {
 import { switchingStageFixture } from './fixtures/switching-stage';
 import { liveSpiceNetlist } from '../plugins/spice-simulation/host/spice-raw.mjs';
 import { withAnalysisFiles } from '../server/flat-analysis-files.mjs';
+import type {
+  SpiceImportCatalog,
+  SpiceImportSelection,
+} from '../plugins/power-integrity/domain/spice-import';
 
 const { FileGrants } = createRequire(import.meta.url)('../electron/file-grants.cjs');
 const signal = () => new AbortController().signal;
@@ -743,6 +748,193 @@ test('simulation API binds result storage to opaque grants and rejects missing g
   } finally {
     server.close();
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Power Integrity imports only selected averages from the current granted SPICE run', async (context) => {
+  const { root, source } = await fixture();
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const grants = new FileGrants();
+  const fileId = grants.create(path.join(root, 'buck.kicad_pro'));
+  const schematic = switchingStageFixture();
+  const config = defaultTransient(schematic);
+  const currentDeck = buildSpiceDeck(schematic, config);
+  const project = { ...createProject(schematic), pcb: createEmptyPCB() };
+  const identity = { identityVersion: 2, solverSha256: 'f'.repeat(64) };
+  const verified = { ...identity, solverVersion: result.version };
+  const retained = {
+    ...result,
+    time: [0, currentDeck.stop],
+    traces: currentDeck.traces.map((trace) => ({ ...trace, values: [0, 1] })),
+  };
+  const rows = 101;
+  const columns = currentDeck.traces.length + 1;
+  const header = [
+    'Title: Power Integrity test fixture',
+    'Plotname: Transient Analysis',
+    'Flags: real',
+    `No. Variables: ${columns}`,
+    `No. Points: ${rows}`,
+    'Variables:',
+    '\t0\ttime\ttime',
+    ...currentDeck.traces.map(
+      ({ vector, unit }, index) =>
+        `\t${index + 1}\t${vector}\t${unit === 'V' ? 'voltage' : 'current'}`,
+    ),
+    'Binary:',
+    '',
+  ].join('\n');
+  const samples = Buffer.alloc(rows * columns * 8);
+  for (let row = 0; row < rows; row++) {
+    samples.writeDoubleLE((row / (rows - 1)) * currentDeck.stop, row * columns * 8);
+    currentDeck.traces.forEach(({ unit }, index) =>
+      samples.writeDoubleLE(unit === 'V' ? 5.4 : -0.02, (row * columns + index + 1) * 8),
+    );
+  }
+  const raw = Buffer.concat([Buffer.from(header), samples]);
+  const store = createProjectSpiceStore(() => grants.get(fileId));
+  await writeFile(path.join(source, 'waveforms.raw'), raw);
+  await store.write(key, source, retained, signal(), currentDeck, config, identity);
+  let lookups = 0;
+  let runs = 0;
+  let downloads = 0;
+  let currentKey = key;
+  let verifiedIdentity = verified;
+  const server = await startServer({
+    dataDir: root,
+    simulationResultFiles: {
+      forProject: (id) => (grants.get(id) ? createProjectSpiceStore(() => grants.get(id)) : null),
+    },
+    simulationResultLoader: async (deck, signal, _models, _root, files) => {
+      lookups++;
+      return files.read(currentKey, deck, signal, verifiedIdentity);
+    },
+    simulationRunner: async () => {
+      runs++;
+      throw new Error('Unexpected transient run.');
+    },
+    simulationModelFetcher: async () => {
+      downloads++;
+      throw new Error('Unexpected model download.');
+    },
+  });
+  const headers = { 'X-OpenPE-Token': server.token, 'Content-Type': 'application/json' };
+  const request = (extra = {}, requestHeaders: Record<string, string> = headers) =>
+    fetch(server.base + '/api/power-integrity/spice-inputs', {
+      method: 'POST',
+      headers: requestHeaders,
+      body: JSON.stringify({ source: serializeProject(project), fileId, ...extra }),
+    });
+  const toggle = async (id: string, action: 'disable' | 'enable') =>
+    assert.equal(
+      (
+        await fetch(server.base + '/api/workbench-plugins', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ action, id }),
+        })
+      ).status,
+      200,
+    );
+  try {
+    assert.equal((await request({}, { ...headers, 'X-OpenPE-Token': '' })).status, 401);
+    assert.equal((await request({}, { ...headers, Origin: 'https://example.test' })).status, 403);
+    assert.equal((await request({ fileId: undefined })).status, 400);
+    assert.equal((await request({ fileId: '00000000-0000-0000-0000-000000000000' })).status, 400);
+    assert.equal(
+      (await request({ source: serializeProject(createProject(schematic)) })).status,
+      400,
+    );
+    assert.equal((await request({ path: flat(root, 'waveforms.raw') })).status, 400);
+    assert.equal(lookups, 0);
+
+    const preview = await request();
+    assert.equal(preview.status, 200);
+    assert.equal(preview.headers.get('Cache-Control'), 'no-store');
+    const catalog: SpiceImportCatalog = await preview.json();
+    assert.deepEqual(Object.keys(catalog).sort(), [
+      'currents',
+      'endS',
+      'resultId',
+      'startS',
+      'voltages',
+    ]);
+    assert.match(catalog.resultId, /^[a-f0-9]{64}$/);
+    assert.equal(catalog.startS, currentDeck.stop * 0.8);
+    assert.equal(catalog.endS, currentDeck.stop);
+    assert.deepEqual(
+      catalog.voltages,
+      currentDeck.traces
+        .filter(({ unit }) => unit === 'V')
+        .map(({ vector, label }) => ({ vector, label })),
+    );
+    const selection: SpiceImportSelection = {
+      resultId: catalog.resultId,
+      startS: catalog.startS,
+      endS: catalog.endS,
+      positive: catalog.voltages[0].vector,
+      negative: null,
+      loads: [{ index: 2, vector: catalog.currents[0].vector, reverse: true }],
+    };
+    const imported = await request({ selection });
+    assert.equal(imported.status, 200);
+    const inputs = await imported.json();
+    assert.deepEqual(Object.keys(inputs).sort(), ['loads', 'sourceVoltageV']);
+    assert.ok(Math.abs(inputs.sourceVoltageV - 5.4) < 1e-10);
+    assert.equal(inputs.loads.length, 1);
+    assert.equal(inputs.loads[0].index, 2);
+    assert.ok(Math.abs(inputs.loads[0].currentA - 0.02) < 1e-10);
+
+    assert.equal((await request({ selection: { ...selection, rawPath: root } })).status, 400);
+    assert.equal(
+      (
+        await request({
+          selection: {
+            ...selection,
+            loads: [...selection.loads, { ...selection.loads[0], index: 1 }],
+          },
+        })
+      ).status,
+      400,
+    );
+    assert.equal((await request({ selection: { ...selection, positive: 'missing' } })).status, 422);
+    verifiedIdentity = { ...verified, solverSha256: 'e'.repeat(64) };
+    assert.equal((await request()).status, 422);
+    verifiedIdentity = verified;
+    currentKey = 'b'.repeat(64);
+    assert.equal((await request()).status, 422);
+    currentKey = key;
+
+    const savedRaw = flat(root, 'waveforms.raw');
+    const corruptRaw = Buffer.concat([raw, Buffer.from('broken')]);
+    await writeFile(savedRaw, corruptRaw);
+    assert.equal((await request({ selection })).status, 409);
+    const replaced = await (await request()).json();
+    const damaged = await request({ selection: { ...selection, resultId: replaced.resultId } });
+    assert.equal(damaged.status, 422);
+    assert.doesNotMatch(JSON.stringify(await damaged.json()), /waveforms\.raw|buck\.kicad_pro/);
+    assert.deepEqual(await readFile(savedRaw), corruptRaw);
+    assert.deepEqual(await store.read(key, currentDeck, signal(), verified), retained);
+
+    for (const id of ['power-integrity@openpe', 'spice-simulation@openpe']) {
+      const before: number = lookups;
+      await toggle(id, 'disable');
+      assert.equal((await request()).status, 403);
+      assert.equal(lookups, before);
+      await toggle(id, 'enable');
+    }
+    await assert.rejects(
+      store.readWithWaveform(key, currentDeck, signal(), verified, () => {
+        grants.release(fileId);
+        return null;
+      }),
+      /no file access grant/,
+    );
+    assert.equal((await request()).status, 400);
+    assert.equal(runs, 0);
+    assert.equal(downloads, 0);
+  } finally {
+    server.close();
   }
 });
 

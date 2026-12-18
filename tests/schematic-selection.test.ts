@@ -6,6 +6,10 @@ import { parseSExpr } from '../lib/sexpr';
 import { defaultSchematicLayers } from '../lib/schematic-layers';
 import { visibleSchematicIds } from '../lib/schematic-view';
 import {
+  defaultSchematicSelectionFilters,
+  selectableSchematicIds,
+} from '../lib/schematic-selection-filters';
+import {
   applySelection,
   schematicIdsInRectangle,
   selectionMode,
@@ -42,7 +46,7 @@ const select = (
     visibleSchematicIds(doc, defaultSchematicLayers),
     start,
     end,
-    measured,
+    { text: measured },
   );
 
 test('click and rectangle modifiers use the same add, toggle and subtract semantics on both platforms', () => {
@@ -52,6 +56,46 @@ test('click and rectangle modifiers use the same add, toggle and subtract semant
     assert.equal(selectionMode(control), 'toggle');
     assert.equal(selectionMode({ ...control, shiftKey: true }), 'subtract');
   }
+});
+
+test('sheet frames follow their own filter and the same directional rectangle rules as components', () => {
+  const doc = emptyCircuit();
+  const id = 'a0000000-0000-4000-8000-000000000001';
+  doc.original = parseSExpr(`(kicad_sch (sheet (uuid "${id}") (at 20 30) (size 10 5)
+    (property "Sheetname" "Child") (property "Sheetfile" "child.kicad_sch")))`);
+  const ids = selectableSchematicIds(doc, defaultSchematicLayers);
+  assert.deepEqual(schematicIdsInRectangle(doc, ids, { x: 19, y: 29 }, { x: 31, y: 36 }), [id]);
+  assert.deepEqual(schematicIdsInRectangle(doc, ids, { x: 19, y: 29 }, { x: 22, y: 32 }), []);
+  assert.deepEqual(schematicIdsInRectangle(doc, ids, { x: 22, y: 29 }, { x: 19, y: 32 }), [id]);
+  const measurements = {
+    sheetCaptions: new Map([[id, [
+      { x: 24, y: 26, width: 18, height: 2 },
+      { x: 21, y: 26, width: 2, height: 2 },
+    ]]]),
+  };
+  assert.deepEqual(
+    schematicIdsInRectangle(doc, ids, { x: 24, y: 25 }, { x: 43, y: 29 }, measurements),
+    [id],
+  );
+  assert.deepEqual(
+    schematicIdsInRectangle(doc, ids, { x: 25, y: 25 }, { x: 43, y: 29 }, measurements),
+    [],
+  );
+  assert.deepEqual(
+    schematicIdsInRectangle(doc, ids, { x: 27, y: 25 }, { x: 25, y: 29 }, measurements),
+    [id],
+  );
+  assert.deepEqual(
+    schematicIdsInRectangle(doc, ids, { x: 19, y: 29 }, { x: 31, y: 36 }, measurements),
+    [id],
+  );
+  assert.deepEqual(selectableSchematicIds(doc, defaultSchematicLayers, {
+    ...defaultSchematicSelectionFilters, text: false, symbols: false,
+  }), new Set([id]));
+  for (const [layers, filters] of [
+    [{ ...defaultSchematicLayers, symbols: false }, defaultSchematicSelectionFilters],
+    [defaultSchematicLayers, { ...defaultSchematicSelectionFilters, sheets: false }],
+  ] as const) assert.equal(selectableSchematicIds(doc, layers, filters).has(id), false);
 });
 
 test('selection merging deduplicates stably without changing either input', () => {
@@ -223,11 +267,11 @@ test('hidden layers and redundant junctions never contribute to marquee candidat
       values: false,
     });
   assert.deepEqual(
-    schematicIdsInRectangle(doc, visible, { x: -1, y: -1 }, { x: 40, y: 40 }, bounds),
+    schematicIdsInRectangle(doc, visible, { x: -1, y: -1 }, { x: 40, y: 40 }, { text: bounds }),
     [reference, 'a', 'b', 'isolated'],
   );
   assert.deepEqual(
-    schematicIdsInRectangle(doc, new Set(), { x: -1, y: -1 }, { x: 40, y: 40 }, bounds),
+    schematicIdsInRectangle(doc, new Set(), { x: -1, y: -1 }, { x: 40, y: 40 }, { text: bounds }),
     [],
   );
 });
@@ -254,11 +298,11 @@ test('nonfinite gestures and missing, invalid or empty glyph measurements produc
     ]),
     visible = new Set(['missing', ...bounds.keys()]);
   assert.deepEqual(
-    schematicIdsInRectangle(doc, visible, { x: -1, y: -1 }, { x: 1, y: 1 }, bounds),
+    schematicIdsInRectangle(doc, visible, { x: -1, y: -1 }, { x: 1, y: 1 }, { text: bounds }),
     [],
   );
   assert.deepEqual(
-    schematicIdsInRectangle(doc, visible, { x: NaN, y: -1 }, { x: 1, y: 1 }, bounds),
+    schematicIdsInRectangle(doc, visible, { x: NaN, y: -1 }, { x: 1, y: 1 }, { text: bounds }),
     [],
   );
 });

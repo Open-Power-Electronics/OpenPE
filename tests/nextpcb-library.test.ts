@@ -3,9 +3,11 @@ import test from 'node:test';
 import { LibraryAssetUnavailable } from '../server/library-asset-error.mjs';
 import { createNextPcbLibrary } from '../server/nextpcb-library.mjs';
 import { createLibraryService } from '../server/libraries.mjs';
+import { prepareLibraryPackage } from '../server/component-models.mjs';
 import { child, children, propertyValue, val, type LibraryEntry } from '../lib/library';
 import { footprintModels } from '../lib/pcb-models';
 import { quote } from '../lib/sexpr';
+import { hqList, hqSearch, hqTree, shopCategories, shopPage, shopRow } from './hq-product-fixture';
 
 const origin = 'https://library.nextpcb.com';
 const symbolUrl = 'https://file.eda.cn/web1/M00/03/F2/vendor.kicad_sym';
@@ -47,24 +49,6 @@ const product = {
     { type: 'footprint', fileUrl: footprintUrl },
   ],
 };
-const categoryRows = [
-  { cateId: 1737, cateDisplayName: 'Amplifiers', cateName: '放大器', parentId: 0, level: 1 },
-  {
-    cateId: 1805,
-    cateDisplayName: 'Zero Drift Amplifiers',
-    cateName: '零漂移放大器',
-    parentId: 1737,
-    level: 2,
-  },
-  {
-    cateId: 1910,
-    cateDisplayName: 'Precision Amplifiers',
-    cateName: '精密放大器',
-    parentId: 1805,
-    level: 3,
-  },
-  { cateId: 855, cateDisplayName: 'Capacitors', cateName: '电容', parentId: 0, level: 1 },
-];
 const json = (result: unknown, extra = {}) =>
   new Response(JSON.stringify({ code: 200000, result, ...extra }), {
     headers: { 'Content-Type': 'application/json' },
@@ -79,8 +63,9 @@ function fixture(
     calls.push({ url, options });
     const custom = respond?.(url, options);
     if (custom) return custom;
+    if (url === hqSearch || url === hqList) return shopPage([shopRow()]);
     if (url === `${origin}/api/chiplet/products/kicad/queryPage`) return json([row], { total: 1 });
-    if (url === `${origin}/api/chiplet/products/cateTree`) return json(categoryRows);
+    if (url === hqTree) return shopCategories();
     if (url === `${origin}/api/chiplet/kicad/productDetail`) return json(product);
     if (url === symbolUrl) return new Response(symbol);
     if (url === footprintUrl) return new Response(footprint);
@@ -89,395 +74,639 @@ function fixture(
   return { service: createNextPcbLibrary({ fetcher }), calls, fetcher };
 }
 
-test('NextPCB public search uses fixed JSON POST, stable manufacturer identities and bounded pages', async () => {
+test('HQ Online starts search and validates complete order numbers before joining NextPCB CAD', async () => {
+  const part = 'AD8368ACPZ-REEL7';
   const { service, calls } = fixture((url, options) => {
-    if (!url.endsWith('/queryPage')) return;
     const body = JSON.parse(String(options.body));
-    assert.deepEqual(body, {
-      pageNum: 3,
-      pageSize: 50,
-      haveEdaModel: 1,
-      have3dModel: 0,
-      haveSimModel: 0,
-      haveSupplierModel: 0,
-      desc: 'LM/358&x=1',
-    });
+    if (url === hqSearch) {
+      assert.deepEqual(body, { keyword: part, current: 3, size: 50 });
+      return shopPage(
+        [
+          { ...shopRow(part, 'ADI', 55), encap: 'LFCSP-24-EP(4x4)' },
+          shopRow(part, 'Unrelated', 56),
+          shopRow(part + 'A', 'ADI', 57),
+        ],
+        103,
+        3,
+      );
+    }
+    assert.ok(url.endsWith('/queryPage'));
+    assert.equal(body.pageSize, 50);
+    assert.equal(body.haveEdaModel, 1);
     return json(
       [
-        { ...row, mpn: 'LM/358&x=1' },
-        { ...row, manufacturer_id: '9769' },
+        { ...row, manufacturer_id: '444', manufacturer: 'Analog Devices', mpn: part },
+        { ...row, manufacturer_id: '445', manufacturer: 'Analog Devices', mpn: part + '-WP' },
       ],
-      { total: 102 },
+      { total: 2 },
     );
   });
+  const input = { action: 'search', kind: 'symbols', library: 'NextPCB', query: part, offset: 100 };
   try {
-    const query = {
-      action: 'search',
-      kind: 'symbols',
-      library: 'NextPCB',
-      query: ' LM/358&x=1 ',
-      offset: 100,
-    };
-    const result = await service.request(query);
-    assert.equal(result.total, 102);
-    assert.deepEqual(result.libraries, ['NextPCB']);
-    assert.equal(result.entries[0].id, 'NextPCB:9728_LM%2F358%26x%3D1');
-    assert.equal(result.entries[1].id, 'NextPCB:9769_LM358');
-    assert.equal(result.entries[0].footprint, result.entries[0].id);
-    assert.equal(result.entries[0].manufacturer, 'MSKSEMI');
-    assert.equal(result.entries[0].package, 'SOP8');
-    assert.equal(calls.length, 1);
-    result.entries[0].name = 'mutated';
-    assert.equal((await service.request(query)).entries[0].name, 'LM/358&x=1');
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].options.redirect, 'error');
-    assert.equal(calls[0].options.credentials, 'omit');
-    assert.equal(calls[0].options.method, 'POST');
-  } finally {
-    service.close();
-  }
-});
-
-test('NextPCB matches declared packages across category pages while preserving raw offsets', async () => {
-  const { fetcher, calls } = fixture((url, options) => {
-    if (!url.endsWith('/queryPage')) return;
-    const body = JSON.parse(String(options.body));
-    if (!body.cateId) {
-      assert.equal(body.desc, 'SOP8');
-      return json([row, { ...row, mpn: 'SOP8-Comparison', package: 'DIP8' }], { total: 2 });
+    const page = await service.request(input);
+    assert.equal(calls[0].url, hqSearch);
+    assert.equal(page.total, 103);
+    assert.equal(page.nextOffset, null);
+    assert.deepEqual(
+      page.entries.map((e: LibraryEntry) => e.id),
+      ['NextPCB:444_' + part],
+    );
+    assert.equal(page.entries[0].package, 'LFCSP-24-EP(4x4)');
+    assert.equal(page.entries[0].hasPrice, true);
+    assert.equal(page.entries[0].inStock, true);
+    assert.doesNotMatch(JSON.stringify(page), /https:|unitPrice|IC55/);
+    const count = calls.length;
+    page.entries[0].name = 'mutated';
+    assert.equal((await service.request({ ...input, kind: 'footprints' })).entries[0].name, part);
+    assert.equal(calls.length, count);
+    for (const { options } of calls) {
+      assert.equal(options.method, 'POST');
+      assert.equal(options.redirect, 'error');
+      assert.equal(options.credentials, 'omit');
     }
-    assert.equal(body.cateId, 1737);
-    assert.equal(body.desc, undefined, 'Category scanning matches package-only rows.');
-    const other = Array.from({ length: 49 }, (_, index) => ({
-      ...row,
-      mpn: 'Other-' + index,
-      package: index % 2 ? 'DIP8' : '',
-    }));
-    return body.pageNum === 1
-      ? json([...other, row], { total: 51 })
-      : json([{ ...row, mpn: 'Other-50', package: 'DIP8' }], { total: 51 });
-  });
-  const service = createLibraryService({ nextpcbFetcher: fetcher });
-  const search = { action: 'search', kind: 'symbols', library: 'NextPCB', includeAssetStatus: true };
-  try {
-    const first = await service.request({ ...search, query: ' package:sop-8 ', category: '1737' });
-    assert.deepEqual(first.entries.map(({ id }: LibraryEntry) => id), [id]);
-    assert.equal(first.entries[0].footprintPreview, '2d');
-    assert.equal(first.nextOffset, 50);
-    const next = await service.request({
-      ...search,
-      query: 'package:sop-8',
-      category: '1737',
-      offset: first.nextOffset,
-    });
-    assert.deepEqual(next.entries, []);
-    assert.equal(next.nextOffset, null);
-    const all = await service.request({ ...search, query: 'package:SOP8' });
-    assert.deepEqual(all.entries.map(({ id }: LibraryEntry) => id), [id]);
-    assert.deepEqual(await service.request({ ...search, query: 'SOP8' }), all);
-    assert.equal(calls.filter(({ url }) => url.endsWith('/queryPage')).length, 3);
-    assert.equal(calls.filter(({ url }) => url.endsWith('/productDetail')).length, 1);
   } finally {
     service.close();
   }
 });
 
-test('NextPCB finds bare 0603 in All categories by matching catalog package fields', async () => {
-  const resistor = { ...row, mpn: 'Chip-R', package: '0603' };
-  const capacitor = { ...row, mpn: 'Chip-C', package: 'C0603 (1608 Metric)' };
-  const { service, calls } = fixture((url, options) => {
-    if (url.endsWith('/cateTree'))
-      return json([
-        ...categoryRows,
-        { cateId: 865, cateDisplayName: 'Resistors', parentId: 0, level: 1 },
-        { cateId: 1009, cateDisplayName: 'Chip Resistors', parentId: 865, level: 2 },
-        { cateId: 398, cateDisplayName: 'Chip Capacitor (MLCC)', parentId: 855, level: 2 },
+test('HQ rejects ambiguous same-maker CAD and mismatched SKU evidence, deduplicates repeated goods', async () => {
+  const { service } = fixture((url) => {
+    if (url === hqSearch)
+      return shopPage([
+        { ...shopRow('Missing maker'), brandName: null },
+        shopRow(),
+        shopRow('LM358', 'MSKSEMI', 49),
+        shopRow('Other', 'MSKSEMI', 47),
+        { ...shopRow('Not-linked'), url: 'https://other.invalid/product-detail/test-42' },
       ]);
-    assert.ok(url.endsWith('/queryPage'), 'Search reads metadata only.');
-    const body = JSON.parse(String(options.body));
-    assert.equal(body.desc, undefined, 'Bare package codes use category pages.');
-    assert.equal(body.pageNum, 1);
-    if (body.cateId === 1009)
+    if (url.endsWith('/queryPage'))
       return json(
         [
-          { ...row, mpn: 'Chip-0201', package: '0201 (0603 Metric)' },
-          { ...row, mpn: 'Looks-like-0603', package: '0805' },
-          resistor,
+          row,
+          { ...row, mpn: 'Other' },
+          { ...row, mpn: 'Other', manufacturer_id: '444' },
+          { ...row, mpn: 'Not-linked' },
         ],
-        { total: 500 },
+        { total: 4 },
       );
-    assert.equal(body.cateId, 398);
-    return json([resistor, capacitor], { total: 500 });
-  });
-  const search = { action: 'search', kind: 'symbols', library: 'NextPCB', query: ' 0603 ' };
-  try {
-    const first = await service.request({ ...search, scanLimit: 1 });
-    assert.deepEqual(first.entries.map(({ name }: LibraryEntry) => name), ['Chip-R']);
-    assert.equal(first.total, 2);
-    assert.equal(first.nextOffset, 1);
-    const second = await service.request({ ...search, offset: first.nextOffset, scanLimit: 1 });
-    assert.deepEqual(second.entries.map(({ name }: LibraryEntry) => name), ['Chip-C']);
-    assert.equal(second.nextOffset, null);
-    assert.deepEqual(await service.request({ ...search, query: 'package:0603', scanLimit: 1 }), first);
-    assert.equal(calls.length, 3, 'Pagination and equivalent queries reuse catalog pages.');
-    const selected = await service.request({ ...search, category: '1009' });
-    assert.deepEqual(selected.entries.map(({ name }: LibraryEntry) => name), ['Chip-R']);
-    assert.equal(selected.nextOffset, 50);
-  } finally {
-    service.close();
-  }
-});
-
-test('NextPCB uses the verified suggestion category for blank All searches', async () => {
-  const { service, calls } = fixture((url, options) => {
-    if (!url.endsWith('/queryPage')) return;
-    const { cateId, desc } = JSON.parse(String(options.body));
-    if (!desc && !cateId) return Response.json({ code: 50000, message: '参数不能为空' });
   });
   try {
-    const all = await service.request({ action: 'search', kind: 'symbols', query: '   ' });
-    assert.equal(all.entries[0].id, id);
-    assert.equal(calls.length, 2);
-    assert.ok(calls[0].url.endsWith('/cateTree'));
-    assert.ok(calls[1].url.endsWith('/queryPage'));
-    const suggestions = JSON.parse(String(calls[1].options.body));
-    assert.equal(suggestions.cateId, 1737);
-    assert.equal(Object.hasOwn(suggestions, 'desc'), false);
-    const result = await service.request({
-      action: 'search',
-      kind: 'symbols',
-      query: '',
-      category: '1737',
-    });
-    assert.equal(result.entries[0].id, id);
-    assert.equal(calls.length, 2, 'Suggestions and the same explicit category share a page.');
-    await service.request({ action: 'search', kind: 'symbols', query: 'LM358' });
-    const keyword = JSON.parse(String(calls[2].options.body));
-    assert.equal(keyword.desc, 'LM358');
-    assert.equal(Object.hasOwn(keyword, 'cateId'), false);
-  } finally {
-    service.close();
-  }
-});
-
-test('NextPCB leaves a missing suggestion category retryable and still permits keyword search', async () => {
-  const { service, calls } = fixture((url) => {
-    if (url.endsWith('/cateTree')) return json([categoryRows.at(-1)]);
-  });
-  try {
-    const browse = { action: 'search', kind: 'symbols' };
-    await assert.rejects(service.request(browse), /NextPCB suggestions are unavailable/);
-    assert.ok(calls.every(({ url }) => url.endsWith('/cateTree')));
-    assert.equal((await service.request({ ...browse, query: 'LM358' })).entries[0].id, id);
-  } finally {
-    service.close();
-  }
-});
-
-test('NextPCB keeps symbol candidates without a footprint and shares raw paging with the footprint chooser', async () => {
-  const { service, calls } = fixture((url, options) => {
-    if (!url.endsWith('/queryPage')) return;
-    const { pageNum } = JSON.parse(String(options.body));
-    if (pageNum === 2) return json([{ ...row, mpn: 'Other model' }], { total: 51 });
-    return json(
-      [
-        { ...row, mpn: 'No CAD', footprintFileUrl: null },
-        { ...row, mpn: 'Foreign CAD', footprintFileUrl: 'https://example.org/foreign.kicad_mod' },
-        row,
-      ],
-      { total: 51 },
-    );
-  });
-  try {
-    const search = { action: 'search', kind: 'symbols', query: 'LM358' };
-    const first = await service.request(search);
+    const page = await service.request({ action: 'search', kind: 'symbols', query: 'LM358' });
     assert.deepEqual(
-      first.entries.map((entry: { id: string }) => entry.id),
-      ['NextPCB:9728_No%20CAD', 'NextPCB:9728_Foreign%20CAD', id],
+      page.entries.map((e: LibraryEntry) => e.id),
+      [id],
     );
-    assert.equal(first.entries[0].footprint, undefined);
-    assert.equal(first.entries[1].footprint, undefined);
-    assert.equal(first.nextOffset, 50);
-    assert.deepEqual(await service.request({ ...search, kind: 'footprints' }), {
-      ...first,
-      entries: [first.entries[2]],
-    });
-    assert.equal(calls.length, 1, 'Both kinds share the catalog without downloading native files.');
-    const second = await service.request({ ...search, offset: first.nextOffset });
-    assert.equal(second.entries[0].name, 'Other model');
-    assert.equal(second.nextOffset, null);
   } finally {
     service.close();
   }
 });
 
-test('NextPCB checked batches span native pages without shifting the raw cursor', async () => {
-  const {
-    calls,
-    fetcher,
-    service: adapter,
-  } = fixture((url, options) => {
-    if (url.endsWith('/queryPage')) {
-      const { pageNum, pageSize } = JSON.parse(String(options.body));
-      const start = (pageNum - 1) * pageSize;
-      const rows = Array.from({ length: Math.min(pageSize, 70 - start) }, (_, index) => {
-        const cursor = start + index;
-        return {
-          ...row,
-          mpn: `Part_${cursor}`,
-          footprintFileUrl: cursor === 64 ? null : footprintUrl,
-        };
-      });
-      return json(rows, { total: 70 });
-    }
-    if (url.endsWith('/productDetail')) {
-      const { mpn } = JSON.parse(String(options.body));
+test('HQ applies price, stock and package before resolving CAD, then checks the linked symbol and model', async () => {
+  const { fetcher, calls } = fixture((url) => {
+    if (url === hqSearch)
+      return shopPage([
+        { ...shopRow('No-stock'), spotNumber: 0 },
+        { ...shopRow('No-price'), price: [] },
+        { ...shopRow('Wrong-package'), encap: 'SOT-23' },
+        { ...shopRow('Bad-tier'), price: [{ purchases: 1, goodsId: '5', unitPrice: 1 }] },
+        shopRow(),
+      ]);
+    if (url === footprintUrl)
+      return new Response(
+        footprint.slice(0, -1) +
+          ' (model "${KICAD10_3DMODEL_DIR}/Package_SO.3dshapes/SOIC-8.step"))',
+      );
+    if (url.endsWith('/productDetail'))
       return json({
         ...product,
-        mpn,
-        ...(mpn === 'Part_64' ? { cadUrlList: [{ type: 'symbol', fileUrl: symbolUrl }] } : {}),
+        datasheet: '//file.elecfans.com/web2/M00/a.pdf',
       });
+  });
+  const service = createLibraryService({ nextpcbFetcher: fetcher });
+  const input = {
+    action: 'search',
+    library: 'NextPCB',
+    query: 'package:SOP8',
+    requirePrice: true,
+    requireStock: true,
+    requireModel: true,
+    requireDatasheet: true,
+  };
+  try {
+    const page = await service.request({ ...input, kind: 'symbols', requireFootprint: true });
+    assert.equal(page.entries.length, 1);
+    assert.equal(page.entries[0].footprintPreview, '2d-and-3d');
+    assert.equal(page.entries[0].hasDatasheet, true);
+    assert.equal(
+      (await service.request({ ...input, kind: 'footprints', terminalCount: 2 })).entries[0].id,
+      id,
+    );
+    assert.equal(
+      (await service.request({ ...input, kind: 'footprints', terminalCount: 3 })).entries.length,
+      0,
+    );
+    assert.deepEqual(
+      calls
+        .filter(({ url }) => url.endsWith('/queryPage'))
+        .map(({ options }) => JSON.parse(String(options.body)).desc),
+      ['LM358'],
+    );
+    assert.equal(calls.filter(({ url }) => url === hqSearch).length, 1);
+    assert.equal(calls.filter(({ url }) => url === symbolUrl).length, 1);
+  } finally {
+    service.close();
+  }
+});
+
+test('HQ reuses a verified SKU match across search scopes but rechecks new product identities', async () => {
+  const { service, calls } = fixture((url) => {
+    if (url === hqSearch) return shopPage([shopRow(), shopRow('LM359', 'MSKSEMI', 43)]);
+    if (url === hqList) return shopPage([
+      { ...shopRow(), spotNumber: 0 },
+      shopRow('LM359', 'Other maker', 43),
+    ]);
+    if (url.endsWith('/queryPage')) return json([row, { ...row, mpn: 'LM359' }], { total: 2 });
+  });
+  const input = { action: 'search', kind: 'symbols', query: 'LM' };
+  try {
+    const keyword = await service.request(input);
+    assert.equal(keyword.entries.length, 2);
+    keyword.entries[0].name = 'edited';
+    const category = await service.request({ ...input, category: '1805' });
+    assert.equal(category.entries.length, 1);
+    assert.equal(category.entries[0].name, 'LM358');
+    assert.equal(category.entries[0].inStock, false);
+    assert.deepEqual(calls.filter(({ url }) => url.endsWith('/queryPage'))
+      .map(({ options }) => JSON.parse(String(options.body)).desc), ['LM', 'LM359']);
+  } finally {
+    service.close();
+  }
+});
+
+test('HQ uses an exact CAD lookup for missing keyword matches and a verified detail for absent footprint links', async () => {
+  const { service, calls } = fixture((url, options) => {
+    if (url === hqSearch) return shopPage([shopRow(), shopRow('LM/358&x=1', 'MSKSEMI', 43)]);
+    const { desc, mpn } = JSON.parse(String(options.body));
+    if (url.endsWith('/queryPage'))
+      return desc === 'LM'
+        ? json([row], { total: 1 })
+        : json([{ ...row, mpn: desc, footprintFileUrl: null }], { total: 1 });
+    if (url.endsWith('/productDetail')) return json({ ...product, mpn });
+  });
+  try {
+    const page = await service.request({ action: 'search', kind: 'footprints', query: 'LM' });
+    assert.deepEqual(
+      page.entries.map((e: LibraryEntry) => e.id),
+      [id, 'NextPCB:9728_LM%2F358%26x%3D1'],
+    );
+    assert.equal(calls.filter((c) => c.url.endsWith('/productDetail')).length, 1);
+  } finally {
+    service.close();
+  }
+});
+
+test('HQ category requests use storefront IDs, local keywords and raw page offsets even when no CAD matches', async () => {
+  const { service, calls } = fixture((url, options) => {
+    if (url === hqList) {
+      const body = JSON.parse(String(options.body));
+      assert.equal(body.catId, 1805);
+      assert.equal(body.size, 50);
+      return body.current === 1 ? shopPage([shopRow('Other')], 51) : shopPage([shopRow()], 51, 2);
     }
   });
-  const libraries = createLibraryService({ nextpcbFetcher: fetcher });
+  const input = { action: 'search', kind: 'symbols', query: 'LM358', category: '1805' };
   try {
-    const search = {
+    const first = await service.request(input);
+    assert.deepEqual(first.entries, []);
+    assert.equal(first.nextOffset, 50);
+    assert.equal(calls.length, 2);
+    const second = await service.request({ ...input, offset: first.nextOffset });
+    assert.equal(second.entries[0].id, id);
+    assert.equal(second.nextOffset, null);
+    await assert.rejects(service.request({ ...input, category: '234' }), /category/);
+  } finally {
+    service.close();
+  }
+});
+
+test('HQ exact refresh updates an existing page and cannot be overwritten by older searches', async () => {
+  const { service, calls } = fixture((url, options) => {
+    if (url === hqSearch && JSON.parse(String(options.body)).keyword === 'IC42')
+      return shopPage([{ ...shopRow(), spotNumber: 0 }]);
+  });
+  try {
+    const query = { action: 'search', kind: 'symbols', query: 'LM358' };
+    assert.equal((await service.request(query)).entries[0].inStock, true);
+    const quote = await service.price(id, new AbortController().signal);
+    assert.equal(quote.inStock, false);
+    assert.equal(quote.offers[0].stock, 0);
+    assert.equal((await service.request(query)).entries[0].inStock, false);
+    assert.equal((await service.request({ ...query, requireStock: true })).entries.length, 0);
+    assert.equal(calls.length, 3);
+  } finally {
+    service.close();
+  }
+});
+
+test('HQ refuses a changed manufacturer, order suffix or SKU on the selected storefront product', async () => {
+  const responses = [
+    { ...shopRow(), brandName: 'Another brand' },
+    { ...shopRow(), goodsName: 'LM358P' },
+    { ...shopRow('LM358', 'MSKSEMI', 55), goodsNo: 'IC42' },
+    { ...shopRow(), url: hqSearch },
+  ];
+  const { service } = fixture((url, options) => {
+    if (url === hqSearch && JSON.parse(String(options.body)).keyword === 'IC42')
+      return shopPage([responses.shift()]);
+  });
+  try {
+    await service.request({ action: 'search', kind: 'symbols', query: 'LM358' });
+    for (let i = 0; i < 4; i++)
+      await assert.rejects(service.price(id, new AbortController().signal), /HQ Online/);
+    assert.equal(responses.length, 0);
+  } finally {
+    service.close();
+  }
+});
+
+test('NextPCB streams catalog rows before CAD and shares preview reads with independent cancellation', async () => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<Response>();
+  const { calls, fetcher } = fixture((url) => {
+    if (url === symbolUrl) {
+      started.resolve();
+      return release.promise;
+    }
+  });
+  const library = createLibraryService({ nextpcbFetcher: fetcher });
+  const entries: LibraryEntry[] = [];
+  const control = new AbortController();
+  try {
+    const pending = library.request({
       action: 'search',
       kind: 'symbols',
       library: 'NextPCB',
-      query: 'Part',
+      query: 'LM358',
       includeAssetStatus: true,
-    };
-    const first = await libraries.request({ ...search, offset: 47 });
-    assert.equal(first.nextOffset, 63);
-    assert.deepEqual(
-      first.entries.map((entry: LibraryEntry) => entry.name),
-      Array.from({ length: 16 }, (_, index) => `Part_${47 + index}`),
-    );
-    assert.ok(first.entries.every((entry: LibraryEntry) => entry.footprintPreview === '2d'));
-    const last = await libraries.request({ ...search, offset: first.nextOffset });
-    assert.equal(last.nextOffset, null);
-    assert.deepEqual(
-      last.entries.map((entry: LibraryEntry) => entry.name),
-      ['Part_63', 'Part_64', 'Part_65', 'Part_66', 'Part_67', 'Part_68', 'Part_69'],
-    );
-    assert.equal(last.entries[1].footprintPreview, 'unavailable');
-    assert.equal(last.entries[1].footprint, undefined);
-    assert.equal(calls.filter(({ url }) => url.endsWith('/queryPage')).length, 2);
-    assert.equal(calls.filter(({ url }) => url.endsWith('/productDetail')).length, 23);
+      signal: control.signal,
+      onEntry: (entry: LibraryEntry) => entries.push(entry),
+    });
+    await started.promise;
+    assert.equal(entries[0].id, id);
+    assert.equal(entries[0].footprintPreview, undefined);
+    const beforeCancellation = entries.length;
+    const preview = library.request({ action: 'detail', kind: 'symbols', id });
+    control.abort(new Error('Stop background checks'));
+    await assert.rejects(pending, /Stop background checks/);
+    assert.equal(calls.find((item) => item.url === symbolUrl)?.options.signal?.aborted, false);
+    release.resolve(new Response(symbol));
+    assert.equal((await preview).footprintPreview, '2d');
+    assert.equal(calls.filter((item) => item.url === symbolUrl).length, 1);
+    assert.equal(entries.length, beforeCancellation, 'No late updates after cancellation');
   } finally {
-    libraries.close();
-    adapter.close();
+    library.close();
   }
 });
 
-test('NextPCB categories retain native English hierarchy and category-filtered pages stay independent', async () => {
-  const { service, calls } = fixture();
+test('HQ storefront and NextPCB matching have independent deadlines and cancel stalled siblings', async (t) => {
+  const deadlines: AbortController[] = [];
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    assert.equal(ms, 20_000);
+    const control = new AbortController();
+    deadlines.push(control);
+    return control.signal;
+  });
+  const cad = Promise.withResolvers<Response>();
+  const { service, calls } = fixture((url) => {
+    if (url.endsWith('/queryPage')) return cad.promise;
+    if (url === hqTree || url === hqList) return new Promise<Response>(() => {});
+  });
   try {
-    const catalog = await service.request({ action: 'categories', kind: 'symbols' });
-    assert.deepEqual(catalog, {
-      categories: [
-        {
-          id: '1737',
-          name: 'Amplifiers',
-          children: [
-            {
-              id: '1805',
-              name: 'Zero Drift Amplifiers',
-              children: [{ id: '1910', name: 'Precision Amplifiers', children: [] }],
-            },
-          ],
-        },
-        { id: '855', name: 'Capacitors', children: [] },
-      ],
-    });
-    assert.deepEqual(JSON.parse(String(calls[0].options.body)), {});
-    catalog.categories[0].children[0].name = 'caller mutation';
-    assert.equal(
-      (await service.request({ action: 'categories', kind: 'footprints' })).categories[0]
-        .children[0].name,
-      'Zero Drift Amplifiers',
-    );
-    assert.equal(calls.length, 1, 'The two chooser kinds share one public category tree.');
-    const query = { action: 'search', kind: 'symbols', library: 'NextPCB', query: 'LM358' };
-    for (const category of ['1737', '1805', '1910', ''])
-      await service.request({ ...query, category });
-    const searchBodies = calls
-      .filter((call) => call.url.endsWith('/queryPage'))
-      .map((call) => JSON.parse(String(call.options.body)));
-    assert.deepEqual(
-      searchBodies.map((body) => body.cateId),
-      [1737, 1805, 1910, undefined],
-    );
-    await service.request({ ...query, category: '1910' });
-    assert.equal(calls.length, 5);
-    await assert.rejects(
-      service.request({ ...query, category: '9999' }),
-      /available NextPCB category/,
-    );
-    await assert.rejects(
-      service.request({ ...query, category: '01805' }),
-      /Invalid NextPCB search/,
-    );
-    await assert.rejects(
-      service.request({ ...query, category: 'https://foreign.example' }),
-      /Invalid NextPCB search/,
-    );
-    assert.equal(calls.length, 5, 'Unknown IDs never reach the product search endpoint.');
+    const pending = service.request({ action: 'search', kind: 'symbols', query: 'LM358' });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(deadlines.length, 2);
+    deadlines[0].abort();
+    cad.resolve(json([row], { total: 1 }));
+    assert.equal((await pending).entries[0].id, id);
+
+    const browsing = service.request({ action: 'search', kind: 'symbols' });
+    deadlines.at(-1)!.abort();
+    await assert.rejects(browsing, /HQ Online request timed out/);
+    const reads = calls.filter(({ url }) => url === hqTree || url === hqList);
+    assert.equal(reads.length, 2);
+    assert.ok(reads.every(({ options }) => options.signal!.aborted));
   } finally {
     service.close();
   }
 });
 
-test('NextPCB category catalogs reject malformed hierarchies, remain retryable and never invent orphan parents', async () => {
-  const badTrees = [
-    [...categoryRows, categoryRows[0]],
-    [
-      { cateId: 1, cateDisplayName: 'A', parentId: 2, level: 1 },
-      { cateId: 2, cateDisplayName: 'B', parentId: 1, level: 2 },
-    ],
-    [{ ...categoryRows[0], cateDisplayName: '' }],
-    [{ ...categoryRows[0], cateId: '1737' }],
-    [{ ...categoryRows[0], level: 9 }],
-    [categoryRows[0], { ...categoryRows[1], level: 3 }],
-    Array.from({ length: 2001 }, (_, index) => ({ ...categoryRows[0], cateId: index + 1 })),
-  ];
-  for (const bad of badTrees) {
-    let first = true;
-    const { service, calls } = fixture((url) => {
-      if (!url.endsWith('/cateTree')) return;
-      const result = first ? bad : categoryRows;
-      first = false;
-      return json(result);
+test('HQ starts first, overlaps only a submitted part index and withholds native reads until the maker matches', async () => {
+  const shop = Promise.withResolvers<Response>();
+  const { calls, fetcher } = fixture((url) => {
+    if (url === hqSearch) return shop.promise;
+  });
+  const service = createLibraryService({ nextpcbFetcher: fetcher });
+  const streamed: string[] = [];
+  const input = {
+    action: 'search', kind: 'symbols', library: 'NextPCB', query: 'LM358',
+    includeAssetStatus: true, onEntry: (entry: LibraryEntry) => streamed.push(entry.id),
+  };
+  try {
+    const pending = service.request(input);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls.map((item) => item.url), [
+      hqSearch, origin + '/api/chiplet/products/kicad/queryPage',
+    ]);
+    assert.deepEqual(streamed, []);
+    shop.resolve(shopPage([shopRow()]));
+    const result = await pending;
+    assert.equal(result.entries[0].footprintPreview, '2d');
+    assert.equal(calls.filter(({ url }) => url.endsWith('/queryPage')).length, 1);
+    const count = calls.length;
+    assert.deepEqual(await service.request(input), result);
+    assert.equal(calls.length, count);
+  } finally {
+    shop.resolve(shopPage([]));
+    service.close();
+  }
+});
+
+test('HQ cancels unused index lookups and never speculates on supply filters, packages or free text', async () => {
+  for (const [filters, shouldOverlap] of [
+    [{ query: 'LM358' }, true],
+    [{ query: 'LM358', requireStock: true }, false],
+    [{ query: 'LM358', requirePrice: true }, false],
+    [{ query: 'dual amplifier' }, false],
+    [{ query: 'package:SOP8' }, false],
+    [{ query: 'LM358', category: '1805' }, false],
+    [{ query: 'LM358', offset: 50 }, false],
+  ] as const) {
+    const { service, calls } = fixture((url, options) => {
+      if (url === hqList || url === hqSearch)
+        return shopPage([], 0, JSON.parse(String(options.body)).current);
+      if (url.endsWith('/queryPage')) return new Promise<Response>((_, reject) =>
+        options.signal!.addEventListener('abort', () => reject(options.signal!.reason), { once: true }),
+      );
     });
     try {
-      await assert.rejects(service.request({ action: 'categories', kind: 'symbols' }), /categor/);
-      assert.equal(
-        (await service.request({ action: 'categories', kind: 'symbols' })).categories.length,
-        2,
-      );
-      assert.equal(calls.length, 2, 'Invalid catalogs never poison a retry.');
+      const result = await service.request({
+        action: 'search', kind: 'symbols', includeAssetStatus: true, ...filters,
+      });
+      assert.deepEqual(result.entries, []);
+      const reads = calls.filter(({ url }) => url.endsWith('/queryPage'));
+      assert.equal(reads.length, Number(shouldOverlap));
+      if (shouldOverlap) assert.equal(reads[0].options.signal!.aborted, true);
     } finally {
       service.close();
     }
   }
-  const { service } = fixture((url) =>
-    url.endsWith('/cateTree')
-      ? json([
-          ...categoryRows,
-          { cateId: 2000, cateDisplayName: 'Orphan', parentId: 9999, level: 3 },
-          { cateId: 2001, cateDisplayName: 'Orphan Child', parentId: 2000, level: 4 },
-        ])
-      : undefined,
-  );
+});
+
+test('HQ overlaps the fixed suggestion with its tree and validates before any CAD lookup', async () => {
+  const tree = Promise.withResolvers<Response>();
+  const { service, calls } = fixture((url) => {
+    if (url === hqTree) return tree.promise;
+  });
+  const request = { action: 'search', kind: 'symbols' };
   try {
-    assert.equal(
-      (await service.request({ action: 'categories', kind: 'symbols' })).categories.length,
-      2,
+    const pending = service.request(request);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls.map(({ url }) => url).sort(), [hqTree, hqList].sort());
+    tree.resolve(Response.json({
+      retCode: 200,
+      result: [{ firstIndexItemList: [{ catId: 1, itemName: 'Other', secondIndexItemList: [] }] }],
+    }));
+    await assert.rejects(pending, /category/);
+    await assert.rejects(service.request(request), /category/);
+    assert.equal(calls.length, 2, 'Cached products cannot bypass tree validation.');
+  } finally {
+    tree.resolve(shopCategories());
+    service.close();
+  }
+});
+
+test('HQ streams checked matches past cold setup and resumes at a stalled raw position without gaps', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const lookups: string[] = [];
+  let stalled: AbortSignal | undefined;
+  const { fetcher } = fixture((url, options) => {
+    if (url === hqList) return shopPage([
+      shopRow(),
+      { ...shopRow('Sold out'), spotNumber: 0 },
+      shopRow('Slow', 'MSKSEMI', 43),
+      shopRow('Ready', 'MSKSEMI', 44),
+    ]);
+    if (url.endsWith('/queryPage')) {
+      const { desc } = JSON.parse(String(options.body));
+      lookups.push(desc);
+      if (desc === 'Slow' && !stalled) {
+        stalled = options.signal!;
+        return new Promise<Response>((_, reject) =>
+          options.signal!.addEventListener('abort', () => reject(options.signal!.reason), { once: true }),
+        );
+      }
+      return json([{ ...row, mpn: desc }], { total: 1 });
+    }
+    if (url.endsWith('/productDetail'))
+      return json({ ...product, mpn: JSON.parse(String(options.body)).mpn });
+  });
+  const service = createLibraryService({ nextpcbFetcher: fetcher });
+  const input = {
+    action: 'search', library: 'NextPCB', kind: 'symbols',
+    requirePrice: true, requireStock: true, requireFootprint: true,
+  };
+  const streamed: string[] = [];
+  try {
+    const pending = service.request({
+      ...input,
+      onEntry: (entry: LibraryEntry) => streamed.push(entry.name),
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(streamed, ['LM358'], 'Native verification overlaps outstanding matches.');
+    assert.equal(stalled?.aborted, false);
+    t.mock.timers.tick(3100);
+    const first = await pending;
+    assert.equal(stalled?.aborted, true);
+    assert.equal(first.nextOffset, 2);
+    assert.deepEqual(first.entries.map((entry: LibraryEntry) => entry.name), ['LM358']);
+    const second = await service.request({ ...input, offset: first.nextOffset });
+    assert.deepEqual(second.entries.map((entry: LibraryEntry) => entry.name), ['Slow', 'Ready']);
+    assert.equal(second.nextOffset, null);
+    assert.deepEqual(lookups, ['LM358', 'Slow', 'Ready', 'Slow']);
+  } finally {
+    service.close();
+  }
+});
+
+test('NextPCB retries a required drawing at the same cursor after a failed native transfer', async () => {
+  for (const failed of [symbolUrl, footprintUrl]) {
+    let offline = true;
+    const { fetcher, calls } = fixture((url) => {
+      if (offline && url === failed)
+        return new Response(null, { status: 503, headers: { 'Retry-After': '1' } });
+    });
+    const service = createLibraryService({ nextpcbFetcher: fetcher });
+    const input = {
+      action: 'search', kind: 'symbols', library: 'NextPCB', query: 'LM358', includeAssetStatus: true,
+    };
+    try {
+      const browse = await service.request(input);
+      assert.equal(browse.entries[0].id, id);
+      assert.equal(browse.entries[0].footprintPreview, undefined);
+      const required = { ...input, requireFootprint: true };
+      await assert.rejects(service.request(required), /NextPCB:9728_LM358.*(503|verify the footprint)/);
+      offline = false;
+      const retry = await service.request(required);
+      assert.equal(retry.entries[0].footprintPreview, '2d');
+      assert.equal(calls.filter(({ url }) => url === hqSearch).length, 1);
+    } finally {
+      service.close();
+    }
+  }
+});
+
+test('NextPCB gives slow optional drawings time to finish without starting another wave after ten seconds', async (t) => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const release = Promise.withResolvers<void>();
+  const parts = Array.from({ length: 5 }, (_, i) => 'LM' + i);
+  let reads = 0;
+  const { fetcher } = fixture((url, options) => {
+    if (url === hqSearch) return shopPage(parts.map((part, i) => shopRow(part, 'MSKSEMI', i + 1)));
+    if (url.endsWith('/queryPage')) return json(parts.map((mpn) => ({ ...row, mpn })), { total: 5 });
+    if (url.endsWith('/productDetail')) {
+      reads++;
+      return release.promise.then(() => json({ ...product, mpn: JSON.parse(String(options.body)).mpn }));
+    }
+  });
+  const service = createLibraryService({ nextpcbFetcher: fetcher });
+  const input = {
+    action: 'search', kind: 'symbols', library: 'NextPCB', query: 'LM', includeAssetStatus: true,
+  };
+  try {
+    const pending = service.request(input);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(reads, 4);
+    now = 12_000;
+    t.mock.timers.tick(now);
+    release.resolve();
+    const page = await pending;
+    assert.deepEqual(page.entries.map((entry: LibraryEntry) => entry.footprintPreview),
+      ['2d', '2d', '2d', '2d', undefined]);
+    assert.equal(reads, 4);
+    const again = await service.request(input);
+    assert.ok(again.entries.every((entry: LibraryEntry) => entry.footprintPreview === '2d'));
+    assert.equal(reads, 5);
+  } finally {
+    release.resolve();
+    service.close();
+  }
+});
+
+test('Two HQ pages share four native slots without blocking the next search or a selected preview', async () => {
+  const release = Promise.withResolvers<void>();
+  let started = 0;
+  const { fetcher } = fixture((url, options) => {
+    if (url === hqSearch)
+      return shopPage(Array.from({ length: 32 }, (_, i) => shopRow('LM' + i, 'MSKSEMI', i + 1)));
+    if (url.endsWith('/queryPage'))
+      return json(Array.from({ length: 32 }, (_, i) => ({ ...row, mpn: 'LM' + i })), { total: 32 });
+    if (url.endsWith('/productDetail')) {
+      const { mpn } = JSON.parse(String(options.body));
+      if (mpn === 'LM358') return json(product);
+      started++;
+      return release.promise.then(() => json({ ...product, mpn }));
+    }
+  });
+  const service = createLibraryService({ nextpcbFetcher: fetcher });
+  const input = { action: 'search', kind: 'symbols', library: 'NextPCB', query: 'LM', includeAssetStatus: true };
+  const page = Promise.withResolvers<number>();
+  const controller = new AbortController();
+  try {
+    const first = service.request({
+      ...input, signal: controller.signal, onEntry: () => {},
+      onCatalog: ({ nextOffset }) => page.resolve(nextOffset),
+    });
+    const offset = await page.promise;
+    assert.equal(offset, 16);
+    const second = service.request({ ...input, offset });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(started, 4);
+    assert.equal((await service.request({ action: 'detail', kind: 'symbols', id })).id, id);
+    controller.abort(new Error('Scroll past previous page'));
+    await assert.rejects(first, /Scroll past previous page/);
+    release.resolve();
+    const result = await second;
+    assert.equal(result.entries.length, 16);
+    assert.ok(result.entries.every((entry: LibraryEntry) => entry.footprintPreview === '2d'));
+    assert.equal(started, 20);
+  } finally {
+    release.resolve();
+    service.close();
+  }
+});
+
+test('HQ checked searches span pages without skipping candidates at the boundary', async () => {
+  const { fetcher } = fixture((url, options) => {
+    if (url === hqSearch) {
+      const current = JSON.parse(String(options.body)).current;
+      const start = (current - 1) * 50;
+      return shopPage(
+        Array.from({ length: Math.min(50, 64 - start) }, (_, index) =>
+          shopRow('LM' + (start + index), 'MSKSEMI', start + index + 1),
+        ),
+        64,
+        current,
+      );
+    }
+    if (url.endsWith('/queryPage')) {
+      const { desc } = JSON.parse(String(options.body));
+      return json([{ ...row, mpn: desc }], { total: 1 });
+    }
+    if (url.endsWith('/productDetail'))
+      return json({ ...product, mpn: JSON.parse(String(options.body)).mpn });
+  });
+  const service = createLibraryService({ nextpcbFetcher: fetcher });
+  try {
+    const page = await service.request({
+      action: 'search',
+      kind: 'symbols',
+      library: 'NextPCB',
+      query: 'LM',
+      offset: 48,
+      includeAssetStatus: true,
+    });
+    assert.equal(page.nextOffset, null);
+    assert.deepEqual(
+      page.entries.map((entry: LibraryEntry) => entry.name),
+      Array.from({ length: 16 }, (_, i) => 'LM' + (48 + i)),
     );
-    await assert.rejects(
-      service.request({ action: 'search', kind: 'symbols', category: '2001' }),
-      /available NextPCB category/,
+  } finally {
+    service.close();
+  }
+});
+
+test('HQ category discovery rejects conflicting IDs and retries the original fixed route', async () => {
+  let first = true;
+  const { service, calls } = fixture((url) => {
+    if (url === hqTree && first) {
+      first = false;
+      const row = { catId: 1, itemName: 'First', secondIndexItemList: [] };
+      return Response.json({
+        retCode: 200,
+        result: [{ firstIndexItemList: [row, { ...row, itemName: 'Other' }] }],
+      });
+    }
+  });
+  const request = { action: 'categories', kind: 'symbols' };
+  try {
+    await assert.rejects(service.request(request), /invalid/);
+    const tree = await service.request(request);
+    assert.equal(tree.categories[0].children.length, 1);
+    assert.deepEqual(
+      calls.map((call) => call.url),
+      [hqTree, hqTree],
     );
   } finally {
     service.close();
@@ -569,7 +798,7 @@ test('NextPCB resolves scheme-relative native links and preserves filenames on t
     assert.equal(result.footprintPreview, '2d');
     assert.equal(result.warning, undefined);
     assert.deepEqual(
-      calls.slice(2).map(({ url }) => url),
+      calls.slice(3).map(({ url }) => url),
       [canonicalSymbol, canonicalFootprint],
     );
   } finally {
@@ -622,6 +851,11 @@ test('NextPCB starts both native reads together and a failed footprint retains i
     });
     const { service } = fixture((url) => {
       if (![symbolUrl, footprintUrl].includes(url)) return;
+      if (releases.has(url)) {
+        assert.equal(footprintStatus, 503);
+        assert.equal(url, footprintUrl);
+        return new Response(null, { status: 503 });
+      }
       return new Promise<Response>((resolve) => {
         releases.set(url, resolve);
         if (releases.size === 2) bothStarted();
@@ -716,10 +950,9 @@ test('NextPCB display metadata stays optional and is never inferred from keyword
   try {
     const search = await service.request({ action: 'search', kind: 'symbols', query: 'LM358' });
     const detail = await service.request({ action: 'detail', kind: 'symbols', id });
-    for (const entry of [search.entries[0], detail]) {
-      assert.equal(Object.hasOwn(entry, 'manufacturer'), false);
-      assert.equal(Object.hasOwn(entry, 'package'), false);
-    }
+    assert.deepEqual(search.entries, [], 'A missing CAD maker cannot be inferred from metadata.');
+    assert.equal(Object.hasOwn(detail, 'manufacturer'), false);
+    assert.equal(Object.hasOwn(detail, 'package'), false);
   } finally {
     service.close();
   }
@@ -729,11 +962,12 @@ test('NextPCB accepts multiline descriptions without losing other catalog result
   const description = 'Digital microphone\r\nSupply voltage:\t1.8 V';
   let mpn = row.mpn;
   const { service } = fixture((url) => {
+    if (url === hqSearch && mpn !== row.mpn) return shopPage([shopRow('LM')]);
     if (url.endsWith('/queryPage'))
       return json(
         [
           { ...row, mpn, Description: description },
-          { ...row, manufacturer_id: '9769' },
+          { ...row, manufacturer_id: '9769', manufacturer: 'Other Devices' },
         ],
         { total: 2 },
       );
@@ -744,7 +978,7 @@ test('NextPCB accepts multiline descriptions without losing other catalog result
     const { entries } = await service.request(request);
     assert.deepEqual(
       entries.map(({ id }: LibraryEntry) => id),
-      [id, 'NextPCB:9769_LM358'],
+      [id],
     );
     const detail = await service.request({ action: 'detail', kind: 'symbols', id });
     for (const entry of [entries[0], detail])
@@ -1039,6 +1273,7 @@ test('NextPCB STEP adoption returns exact bytes only for one provider asset and 
   const modelUrl = 'https://file.eda.cn/web1/M00/05/6B/provider.step';
   const bytes = Buffer.from('ISO-10303-21;\nDATA;\n', 'utf8');
   const binary = Buffer.concat([bytes, Buffer.from([255, 0, 128])]);
+  let modelStatus = 200;
   const { service, calls } = fixture((url) => {
     if (url.endsWith('/productDetail'))
       return json({
@@ -1049,7 +1284,8 @@ test('NextPCB STEP adoption returns exact bytes only for one provider asset and 
       return new Response(
         footprint.replace(/\)$/, ' (model "${KICAD6_3DMODEL_DIR}/Diode_THT.3dshapes/D_DO35.wrl"))'),
       );
-    if (url === modelUrl) return new Response(binary);
+    if (url === modelUrl)
+      return new Response(modelStatus === 200 ? binary : null, { status: modelStatus });
   });
   try {
     assert.equal(
@@ -1064,6 +1300,21 @@ test('NextPCB STEP adoption returns exact bytes only for one provider asset and 
     assert.equal(calls.filter((c) => c.url === modelUrl).length, 1);
     assert.equal(calls.find((c) => c.url === modelUrl)?.options.credentials, 'omit');
     assert.equal(calls.find((c) => c.url === modelUrl)?.options.redirect, 'error');
+    const preparePackage = () =>
+      prepareLibraryPackage(
+        { request: service.request, componentModelBytes: service.modelBytes },
+        { importBytes: async () => assert.fail('A missing model cannot be imported.') },
+        id,
+        new AbortController().signal,
+      );
+    modelStatus = 404;
+    const packageOnly = await preparePackage();
+    assert.equal(packageOnly.projectAssets, true);
+    assert.equal(children(packageOnly.footprint, 'pad').length, 2);
+    assert.deepEqual(children(packageOnly.footprint, 'model'), []);
+    assert.deepEqual(packageOnly.models, []);
+    modelStatus = 503;
+    await assert.rejects(preparePackage(), /503/);
   } finally {
     service.close();
   }

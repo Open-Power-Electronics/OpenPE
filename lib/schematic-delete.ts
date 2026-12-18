@@ -1,18 +1,39 @@
 import { pinPositions, uid, type Circuit, type Point, type Wire } from './circuit';
-import { child, quote } from './sexpr';
+import { child, quote, val } from './sexpr';
 import { onWire, samePoint } from './wiring';
+import { schematicSheetBlocks, schematicSheetPorts } from './schematic-hierarchy';
 
-/** Remove a component's complete wire leads, stopping at surviving pins and
+/** Remove complete wire leads, stopping at surviving pins and
  * shared branches. Pure crossings are not vertices; labels do not join nets here. */
-export function removePartConnections(source: Circuit, selected: ReadonlySet<string>): Circuit {
+export function removePartConnections(
+  source: Circuit,
+  selected: ReadonlySet<string>,
+  removedPortIds?: ReadonlySet<string>,
+): Circuit {
   const d = structuredClone(source);
   const removedParts = source.parts.filter((p) => selected.has(p.id));
-  if (!removedParts.length) return d;
+  const blocks = schematicSheetBlocks(source);
+  const ports = schematicSheetPorts(source);
+  const removedSheetPins = blocks.flatMap(({ id, pins }) =>
+    selected.has(id) ? pins : pins.filter((pin) => selected.has(pin.id)),
+  );
+  const removedPorts = ports.filter(({ id }) => removedPortIds?.has(id));
+  if (!removedParts.length && !removedSheetPins.length && !removedPorts.length) return d;
   const key = (p: Point) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
-  const removedPins = removedParts.flatMap((p) => pinPositions(p, source.libraries[p.libId]));
+  const removedPins = [
+    ...removedParts.flatMap((p) => pinPositions(p, source.libraries[p.libId])),
+    ...removedSheetPins,
+    ...removedPorts,
+  ];
   const remainingPins = source.parts
     .filter((p) => !selected.has(p.id))
     .flatMap((p) => pinPositions(p, source.libraries[p.libId]));
+  remainingPins.push(
+    ...blocks
+      .filter(({ id }) => !selected.has(id))
+      .flatMap(({ pins }) => pins.filter(({ id }) => !selected.has(id))),
+    ...ports.filter(({ id }) => !removedPortIds?.has(id)),
+  );
   const protectedPins = new Set(remainingPins.map(key));
   const points: Point[] = [];
   const nodes = new Map<string, number>();
@@ -25,11 +46,13 @@ export function removePartConnections(source: Circuit, selected: ReadonlySet<str
         'The schematic connections exceed 30,000 anchors. Remove unnecessary wires or junctions before deleting components.',
       );
     nodes.set(k, points.length);
-    points.push(p);
+    points.push({ x: p.x, y: p.y });
     return points.length - 1;
   };
   const splits = source.wires.map((w) => [add(w.a), add(w.b)]);
   for (const junction of source.junctions) add(junction);
+  for (const block of blocks) for (const pin of block.pins) add(pin);
+  for (const port of ports) add(port);
 
   // Index candidate wires before testing endpoint-on-segment T connections.
   // Bound both long-wire indexing and geometry work for large imported drawings.
@@ -173,4 +196,17 @@ export function removePartConnections(source: Circuit, selected: ReadonlySet<str
   d.junctions = d.junctions.filter((p) => !detached(p));
   if (d.noConnects) d.noConnects = d.noConnects.filter((p) => !detached(p));
   return d;
+}
+
+export function removePairedSheetPorts(source: Circuit, names: ReadonlySet<string>): Circuit {
+  const portIds = new Set(
+    schematicSheetPorts(source).filter(({ name }) => names.has(name)).map(({ id }) => id),
+  );
+  if (!portIds.size) return source;
+  const next = removePartConnections(source, new Set(), portIds);
+  next.original = next.original?.filter(
+    (node) => !Array.isArray(node) || node[0] !== 'hierarchical_label' ||
+      !portIds.has(val(child(node, 'uuid'))),
+  );
+  return next;
 }

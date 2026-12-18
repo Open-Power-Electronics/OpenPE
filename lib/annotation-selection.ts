@@ -36,7 +36,7 @@ export function captureAnnotationSelection(
         'Rotation (deg)': String(part.rotation),
         Mirror: part.mirror || 'none',
       };
-      if (field) {
+      if (field && field.field !== 'Sheetname') {
         properties.Field = field.field;
         properties.Position = JSON.stringify(
           symbolAnnotation(part, doc.libraries[part.libId], field.field),

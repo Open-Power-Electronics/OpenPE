@@ -1,40 +1,49 @@
 'use client';
+import ModelCadTreatment, { edgeTreatments, type Treatment } from './ModelCadTreatment';
+import Select from './Select';
+import ModelCadAction from './ModelCadAction';
+import { guardButtonActivation } from './button-activation';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   Box,
   Check,
-  Circle,
   Combine,
   Copy,
   Cylinder,
   Hand,
-  MousePointer2,
+  Focus,
+  LogOut,
   Move3d,
-  PencilRuler,
-  Pentagon,
-  Square,
-  Radius,
-  CornerDownRight,
   Redo2,
   Ruler,
   RotateCw,
-  SlidersHorizontal,
   Trash2,
   Undo2,
   X,
 } from 'lucide-react';
 import type { CapabilityHost } from '@/api/capabilities';
+import { isCommandModifier } from '@/lib/command-modifier';
 import {
   modelCadSelectableEdges,
   newModelCadObject,
   validateModelCadObject,
   type ModelCAD,
+  type ModelCadBooleanOperation,
   type ModelCadObject,
 } from '@/lib/model-cad';
 import type { PCB } from '@/lib/pcb';
 import {
   modelCadSelectedBodyIds,
+  modelCadUsesResultTopology,
   DEFAULT_MODEL_CAD_SELECTION_FILTERS,
   filterModelCadSelection,
   modelCadSelectionEligible,
@@ -44,55 +53,101 @@ import {
   type ModelCadSelection,
   type ModelCadSelectionFilters,
 } from '@/lib/model-cad-selection';
-import { modelCadSelectableFaces } from './model-cad-faces';
+import { booleanOperations, solidSketch, type SolidSketch } from './model-cad-parameters';
+import type { ModelCadDisplayEdge, ModelCadSurface } from './model-cad-boundaries';
+import { modelCadFaceEdgeIds, modelCadSelectableFaces } from './model-cad-faces';
+import ModelCadEntityDetails from './ModelCadEntityDetails';
 import type { CanvasMenuAction } from './CanvasContextMenu';
-import Select from './Select';
-import { ExtrudeIcon } from './EditorIcons';
-import ModelCadPanel from './ModelCadPanel';
+import {
+  booleanIcons,
+  CornersIcon,
+  MachineSolidIcon,
+  SphereIcon,
+  ConeIcon,
+  profileIcons,
+  SketchIcon,
+  SketchMeasureIcon,
+  SketchSelectIcon,
+} from './ModelSketchIcons';
+import { bindToolbarWheel } from './toolbar-scroll';
+import ModelCadPanel, { AssemblyProperties } from './ModelCadPanel';
+import { PropertyRow } from './LayoutPropertyFields';
+import type { Circuit } from '@/lib/circuit';
+import ModelCadMachiningPanel from './ModelCadMachiningPanel';
+import { CadError } from './OperationNotice';
+import useSketchRuler from './useSketchRuler';
+import { modelCadMachining } from '@/lib/model-cad-machining';
 import ModelCadFeaturePanel, {
   type ModelCadFeatureAction,
   type ModelCadFeatureMode,
 } from './ModelCadFeaturePanel';
+import type { DepthChange } from './ModelExtrusionHandle';
 import ModelCadSketchPanel, {
   type ModelCadSketch,
   type ModelCadSketchInput,
-  type ModelCadSketchPlane,
+  type SketchView,
   type ModelCadSketchPhase,
 } from './ModelCadSketchPanel';
 import styles from './ModelCadTools.module.css';
 
 export type CadHit = { id: string; local: { x: number; y: number; z: number } };
-type Tool = 'box' | 'cylinder' | 'move' | ModelCadFeatureMode | null;
+type Primitive = 'box' | 'cylinder' | 'sphere' | 'cone';
+type Tool = Primitive | 'move' | 'machine' | ModelCadFeatureMode | null;
 const featureTool = (tool: Tool): tool is ModelCadFeatureMode =>
-  tool === 'sketch' || tool === 'chamfer' || tool === 'fillet' || tool === 'boolean';
+  tool === 'sketch' || tool === 'edges' || tool === 'boolean';
 const snap = (n: number) => Math.round(n * 2) / 2;
+
+/** A component drawing owns its own history and local coordinate frame.
+ * Only Assembly can issue project CAD commands. */
+type ComponentTools = {
+  selected: string | null;
+  full: boolean;
+  primitives: (disabled: boolean) => ReactNode;
+  seed: (kind: 'box' | 'cylinder' | 'extrusion') => ModelCadObject;
+  accept: (body: ModelCadObject, replacedIds: readonly string[]) => Promise<void>;
+  remove: () => void;
+};
 
 export function useModelCadTools({
   board,
+  component,
+  schematic,
   modelCad,
+  solidsVisible = true,
   selectionFilters = DEFAULT_MODEL_CAD_SELECTION_FILTERS,
+  inspectionEdges = modelCadSelectableEdges,
+  inspectionFaces = () => [],
   host,
   revision,
   active,
   disabled,
-  annotating,
+  annotating: annotationRequested,
   undoDepth,
   redoDepth,
+  revertAction,
   onInteraction,
   onCameraInteraction,
   sidebarVisible = true,
   onShowSidebar,
-  onToggleSidebar,
+  onLocateSolid,
+  onRequestSave,
   onReturnCanvasFocus,
   onAlignSketchView,
   onLeaveSketchView,
+  onIsometricPreview,
+  onFitFeature,
   measuring = false,
   onMeasure,
   viewOnly = false,
 }: {
-  board: PCB;
+  board: PCB | null;
+  component?: ComponentTools;
+  schematic?: Circuit;
   modelCad: ModelCAD | null;
+  solidsVisible?: boolean;
   selectionFilters?: Readonly<ModelCadSelectionFilters>;
+  inspectionEdges?: (body: ModelCadObject) => readonly ModelCadDisplayEdge[];
+  inspectionFaces?: (body: ModelCadObject) => readonly ModelCadSurface[];
   host?: CapabilityHost;
   revision: string;
   active: boolean;
@@ -100,22 +155,38 @@ export function useModelCadTools({
   annotating: boolean;
   undoDepth: number;
   redoDepth: number;
+  revertAction?: ReactNode;
   onInteraction: (selectedId?: string) => void;
   onCameraInteraction: () => void;
   sidebarVisible?: boolean;
   onShowSidebar?: () => void;
-  onToggleSidebar?: () => void;
+  onLocateSolid: (id: string) => void;
+  onRequestSave?: (saveAs: boolean) => void;
   onReturnCanvasFocus?: () => void;
-  onAlignSketchView: (plane: ModelCadSketchPlane, origin: ModelCadSketch['origin']) => void;
+  onAlignSketchView: (view: SketchView) => void;
   onLeaveSketchView: () => void;
+  onIsometricPreview: () => void;
+  onFitFeature: () => void;
   measuring?: boolean;
   onMeasure?: () => void;
   viewOnly?: boolean;
 }) {
   const [sketch, setSketch] = useState<ModelCadSketch | null>(null);
+  const [featureGuide, setFeatureGuide] = useState<ModelCadSketch | null>(null);
+  const [sourceSketch, setSourceSketch] = useState<SolidSketch | null>(null);
+  const [machiningSession, setMachiningSession] = useState<{
+    entry: 'stock' | 'cut' | null;
+    plane?: SketchView['plane'];
+    editing: boolean;
+    row: number;
+  }>({ entry: null, editing: false, row: 0 });
+  const [parameterDock, setParameterDock] = useState<HTMLDivElement | null>(null);
+  const [featureToolbar, setFeatureToolbar] = useState<HTMLDivElement | null>(null);
+  const draftHistory = useRef<((redo: boolean) => void) | null>(null);
+  const depthInput = useRef<DepthChange | null>(null);
+  const [profileDock, setProfileDock] = useState<HTMLDivElement | null>(null);
   const [sketchPhase, setSketchPhase] = useState<ModelCadSketchPhase>('plane');
-  const [sketchShape, setSketchShape] = useState<ModelCadSketch['shape']>('rectangle');
-  const [sketchReady, setSketchReady] = useState(false);
+  const [sheetClosed, setSheetClosed] = useState(false);
   const sketchInput = useRef<ModelCadSketchInput | null>(null);
   const registerSketchInput = useCallback((input: ModelCadSketchInput | null) => {
     sketchInput.current = input;
@@ -126,20 +197,25 @@ export function useModelCadTools({
   const selected = selection.at(-1)?.objectId ?? null;
   const currentSelection = useRef(selected);
   currentSelection.current = selected;
+  const [booleanKind, setBooleanKind] = useState<ModelCadBooleanOperation>('union');
+  const [edgeKind, setEdgeKind] = useState<Treatment>('fillet');
   const [tool, setTool] = useState<Tool>(null);
   const [seed, setSeed] = useState<ModelCadObject | null>(null);
+  const [context, setContext] = useState<{
+    inspectedId: string | null;
+    selection: readonly ModelCadSelection[];
+    objects: readonly ModelCadObject[];
+  } | null>(null);
+  function retainContext() {
+    setContext({
+      inspectedId: component ? component.selected : selected,
+      selection,
+      objects: modelCad?.objects ?? [],
+    });
+  }
   const [draft, setDraft] = useState<ModelCadObject | null>(null);
   const [featureReplacedIds, setFeatureReplacedIds] = useState<readonly string[]>([]);
   const edgeBase = useRef<ModelCadObject | null>(null);
-  const selectedEdges = useMemo(
-    () =>
-      selection.flatMap((item) =>
-        item.objectId === selected && (item.kind === 'edge' || item.kind === 'line')
-          ? [item.edgeId]
-          : [],
-      ),
-    [selection, selected],
-  );
   const selectedBodyIds = useMemo(() => modelCadSelectedBodyIds(selection), [selection]);
   const solidOperandsOnly = selection.every((item) => item.kind === 'body');
   const booleanOperands = useMemo(
@@ -153,9 +229,7 @@ export function useModelCadTools({
   const singleBody = selection.length === 1 && selection[0].kind === 'body';
   const singleEdgeObject =
     selection.length > 0 &&
-    selection.every(
-      (item) => (item.kind === 'edge' || item.kind === 'line') && item.objectId === selected,
-    );
+    selection.every((item) => item.kind === 'edge' && item.objectId === selected);
   function setSelected(id: string | null) {
     setSelection(id && selectionFiltersRef.current.bodies ? [{ kind: 'body', objectId: id }] : []);
   }
@@ -165,24 +239,13 @@ export function useModelCadTools({
         const objectId = edgeBase.current?.id ?? previous.at(-1)?.objectId;
         if (!objectId) return [];
         const previousIds = previous.flatMap((item) =>
-          item.objectId === objectId && (item.kind === 'edge' || item.kind === 'line')
-            ? [item.edgeId]
-            : [],
+          item.objectId === objectId && item.kind === 'edge' ? [item.edgeId] : [],
         );
         const ids = typeof action === 'function' ? action(previousIds) : action;
-        const lineIds =
-          !selectionFilters.edges && edgeBase.current
-            ? new Set(
-                modelCadSelectableEdges(edgeBase.current)
-                  .filter((edge) => edge.kind === 'line')
-                  .map((edge) => edge.id),
-              )
-            : null;
-        const eligibleIds = selectionFilters.edges ? ids : ids.filter((id) => lineIds?.has(id));
         return filterModelCadSelection(
-          eligibleIds.length
-            ? eligibleIds.map((edgeId) => ({
-                kind: selectionFilters.edges ? ('edge' as const) : ('line' as const),
+          ids.length
+            ? ids.map((edgeId) => ({
+                kind: 'edge' as const,
                 objectId,
                 edgeId,
               }))
@@ -208,7 +271,11 @@ export function useModelCadTools({
   }, []);
   const updateFeatureDraft = useCallback(
     (next: ModelCadObject | null, replacedIds: readonly string[] = []) => {
-      const preview = next ?? edgeBase.current;
+      const preview =
+        next ??
+        (edgeBase.current && !modelCadUsesResultTopology(edgeBase.current)
+          ? edgeBase.current
+          : null);
       updateDraft(preview);
       setFeatureReplacedIds(preview && edgeBase.current ? [preview.id] : replacedIds);
     },
@@ -225,28 +292,98 @@ export function useModelCadTools({
     [error, setError] = useState('');
   const [pan, setPan] = useState(false);
   const baseRevision = useRef(revision);
+  const profileWorkspace = tool === 'sketch' || tool === 'machine';
+  const modifying = tool === 'edges' || tool === 'boolean';
+  const featureActive = profileWorkspace || modifying;
+  const staleFeature = featureActive && baseRevision.current !== revision;
+  const ruler = useSketchRuler(staleFeature ? null : sketch, onReturnCanvasFocus);
   const object = modelCad?.objects.find((body) => body.id === selected) ?? null;
+  const faceSelection =
+    !component &&
+    selectionFilters.faces &&
+    selection.length > 0 &&
+    selection.every((item) => item.kind === 'face' && item.objectId === selected);
+  const selectedEdges = useMemo(() => {
+    if (faceSelection && object) {
+      const surfaces = inspectionFaces(object);
+      const ids = new Set<string>();
+      for (const item of selection) {
+        if (item.kind !== 'face') return [];
+        const boundary = modelCadFaceEdgeIds(object, item.faceId, surfaces);
+        if (!boundary.length) return [];
+        for (const edge of boundary) ids.add(edge);
+      }
+      return [...ids];
+    }
+    return selection.flatMap((item) =>
+      item.objectId === selected && item.kind === 'edge' ? [item.edgeId] : [],
+    );
+  }, [selection, selected, object, faceSelection, inspectionFaces]);
+  // A new edge pick can fill an empty inspector. Preserve an existing selection
+  // while the tool changes its own edge set.
+  const inspectPickedEdges =
+    tool === 'edges' &&
+    !context?.inspectedId &&
+    !component &&
+    !staleFeature &&
+    selectedEdges.length > 0;
+  const inspected =
+    context && !inspectPickedEdges
+      ? (modelCad?.objects.find((body) => body.id === context.inspectedId) ?? null)
+      : object;
+  const treatmentEdges = useCallback(
+    (body: ModelCadObject): readonly ModelCadDisplayEdge[] => {
+      if (!selectionFilters.edges && !faceSelection) return [];
+      if (component || !modelCadUsesResultTopology(body)) return modelCadSelectableEdges(body);
+      return inspectionEdges(body).filter((edge) => edge.kind !== 'curve');
+    },
+    [selectionFilters.edges, faceSelection, inspectionEdges, !!component],
+  );
+  const edgeTarget = tool === 'edges' ? edgeBase.current : object;
   const eligibleTreatmentEdges = useMemo(
+    () => (edgeTarget ? treatmentEdges(edgeTarget) : []),
+    [edgeTarget, treatmentEdges],
+  );
+  const canPickTreatmentTarget = useMemo(
     () =>
-      object
-        ? modelCadSelectableEdges(object).filter(
-            (edge) => selectionFilters.edges || (selectionFilters.lines && edge.kind === 'line'),
-          )
-        : [],
-    [object, selectionFilters.edges, selectionFilters.lines],
+      !component &&
+      !selection.length &&
+      !tool &&
+      solidsVisible &&
+      selectionFilters.edges &&
+      !!modelCad?.objects.some((body) => treatmentEdges(body).length > 0),
+    [
+      !!component,
+      selection.length,
+      tool,
+      solidsVisible,
+      selectionFilters.edges,
+      modelCad,
+      treatmentEdges,
+    ],
+  );
+  const machining = useMemo(
+    () => (object && singleBody ? modelCadMachining(object) : null),
+    [object, singleBody],
+  );
+  const inspectedMachining = useMemo(
+    () => (context && inspected ? modelCadMachining(inspected) : machining),
+    [context, inspected, machining],
   );
   const staged = Boolean(!tool && object && inspectorDirty);
-  const baseBlocked = !host || !active || disabled || busy || annotating;
-  const blocked = baseBlocked || viewOnly;
+  const annotating = annotationRequested && !busy && !inspectorDirty && !featureActive;
+  const baseBlocked = (!host && !component) || !active || disabled || busy || annotating;
+  const blocked = baseBlocked || viewOnly || staleFeature;
   const cancel = useCallback(() => {
     sketchInput.current = null;
     setSketch(null);
-    setSketchReady(false);
+    setSourceSketch(null);
     setFeatureReplacedIds([]);
     if (edgeBase.current) setSelected(edgeBase.current.id);
     edgeBase.current = null;
     setTool(null);
     setSeed(null);
+    setContext(null);
     updateDraft(null);
     updateCursor(null);
     setRotationRequest(null);
@@ -254,21 +391,27 @@ export function useModelCadTools({
     setOpened(Boolean(currentSelection.current));
   }, []);
   useEffect(() => {
-    if ((!active || disabled || annotating) && tool) cancel();
+    // Keep feature parameters and picks through view switches and dialogs.
+    // Transient placement/picking tools still retire with their canvas.
+    if ((!active || disabled || annotating) && tool && !featureActive) cancel();
     if (annotating) {
       setPan(false);
       setOpened(false);
       setSelected(null);
     }
-  }, [active, disabled, annotating, tool, cancel]);
+  }, [active, disabled, annotating, tool, featureActive, cancel]);
   useEffect(() => {
+    if (featureActive) return;
     if (tool && baseRevision.current !== revision) cancel();
     if (selected && !modelCad?.objects.some((body) => body.id === selected)) {
       setSelected(null);
       setOpened(false);
     }
-  }, [revision, modelCad, selected, tool, cancel]);
+  }, [revision, modelCad, selected, tool, featureActive, cancel]);
+  const selectionRevision = useRef(revision);
   useEffect(() => {
+    if (featureActive || selectionRevision.current === revision) return;
+    selectionRevision.current = revision;
     setSelection((previous) =>
       filterModelCadSelection(
         pruneModelCadSelection(
@@ -278,9 +421,36 @@ export function useModelCadTools({
         selectionFilters,
       ),
     );
-  }, [revision]);
+  }, [revision, featureActive]);
+  useLayoutEffect(() => {
+    if (!component || tool) return;
+    setSelected(component.selected);
+    setOpened(!!component.selected);
+    currentSelection.current = component.selected;
+  }, [component?.selected, revision, tool]);
+
+  function seedFor(kind: Primitive | 'extrusion') {
+    if (component && kind !== 'sphere' && kind !== 'cone') return component.seed(kind);
+    if (!board) throw new Error('Choose a board.');
+    return newModelCadObject(board, kind);
+  }
+
+  async function acceptLocal(body: ModelCadObject, replacedIds: readonly string[]) {
+    if (!component) throw new Error('Choose a component drawing.');
+    setBusy(true);
+    setError('');
+    try {
+      await component.accept(body, replacedIds);
+    } catch (cause) {
+      setError((cause as Error).message);
+      throw cause;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function execute(id: string, input: unknown, expectedRevision = revision) {
-    if (!host) return;
+    if (!host || !board) throw new Error('Select an Assembly project.');
     setBusy(true);
     setError('');
     try {
@@ -292,11 +462,63 @@ export function useModelCadTools({
       setBusy(false);
     }
   }
-  function start(kind: 'box' | 'cylinder') {
-    if (blocked || tool === 'sketch') return;
+  function editProfile(path: string) {
+    if (!object || !singleBody || blocked || tool || inspectorDirtyRef.current) return;
+    const source = solidSketch(object, path);
+    if (
+      !path &&
+      machining &&
+      (machining.cuts.length > 1 || (machining.cuts.length === 1 && source.path))
+    ) {
+      startMachining(object, 'stock');
+      return;
+    }
+    onInteraction(object.id);
+    setPan(false);
+    updateCursor(null);
+    updateDraft(null);
+    setError('');
+    baseRevision.current = revision;
+    setSeed(object);
+    retainContext();
+    setSourceSketch(source);
+    setSketchPhase('sketch');
+    setTool('sketch');
+  }
+  function startMachining(
+    existing: ModelCadObject | null,
+    entry: 'stock' | 'cut' | null = null,
+    row = 0,
+  ) {
+    if (blocked || tool || inspectorDirtyRef.current) return;
+    onInteraction();
+    setPan(false);
+    updateCursor(null);
+    updateDraft(null);
+    if (!existing) select(null);
+    retainContext();
+    setMachiningSession({ entry, editing: !!existing, row });
+    setSeed(existing ?? seedFor('box'));
+    baseRevision.current = revision;
+    setTool('machine');
+  }
+  function startSketchProfiles({ plane, origin }: Pick<SketchView, 'origin' | 'plane'>) {
+    if (blocked || staleFeature || !board || !seed || tool !== 'sketch' || sourceSketch) return;
+    // Continue the same uncommitted sketch, including its original project
+    // revision and cancellation context. Each profile adds its own depth.
+    const { id, name, size, rotation, material, opacity } = seed;
+    setMachiningSession({ entry: 'stock', editing: false, row: 0, plane });
+    setSeed({ id, name, size, rotation, material, opacity, kind: 'box', position: origin });
+    setTool('machine');
+    onShowSidebar?.();
+    onReturnCanvasFocus?.();
+  }
+  function start(kind: Primitive) {
+    if (blocked || featureActive || inspectorDirtyRef.current) return;
     try {
-      const body = newModelCadObject(board, kind);
+      const body = seedFor(kind);
       onInteraction();
+      if (!tool) retainContext();
       setPan(false);
       setSelected(null);
       setSelectedEdges([]);
@@ -334,8 +556,7 @@ export function useModelCadTools({
     }
   }
   function selectGeometry(next: ModelCadSelection | null, additive = false) {
-    if (!active || annotating || inspectorDirtyRef.current || busy || (tool && tool !== 'boolean'))
-      return;
+    if (blocked || inspectorDirtyRef.current || (tool && tool !== 'boolean')) return;
     if (next && !modelCadSelectionEligible(next, selectionFilters)) return;
     try {
       let nextSelection: ModelCadSelection[] | undefined;
@@ -358,15 +579,15 @@ export function useModelCadTools({
       setOpened(Boolean(next));
       setError('');
       if (next) {
-        onInteraction(next.objectId);
-        onShowSidebar?.();
+        onInteraction(tool ? undefined : next.objectId);
+        if (!tool) onShowSidebar?.();
       }
     } catch (cause) {
       setError((cause as Error).message);
     }
   }
   function applySelectionFilters(next: ModelCadSelectionFilters) {
-    if (busy || inspectorDirtyRef.current) return false;
+    if (featureActive || busy || inspectorDirtyRef.current) return false;
     const retained = filterModelCadSelection(selection, next);
     if (tool) cancel();
     setPan(false);
@@ -374,39 +595,72 @@ export function useModelCadTools({
     setOpened(retained.length > 0);
     return true;
   }
-  function startFeature(kind: ModelCadFeatureMode) {
-    if (blocked || tool || inspectorDirtyRef.current) return;
-    if (
-      (kind === 'chamfer' || kind === 'fillet') &&
-      (!(selectionFilters.edges || selectionFilters.lines) ||
-        !object ||
-        (!singleBody && !singleEdgeObject) ||
-        !eligibleTreatmentEdges.length)
-    )
+  function beginEdgeSelection(body: ModelCadObject, edges: string[]) {
+    // Keep the face selected. Its boundary is a tool input, independent of
+    // the Edges picking filter, and cancellation must restore the same face.
+    if (faceSelection) {
+      edgeBase.current = body;
+      updateDraft(null);
       return;
+    }
+    // A pick on a finished body belongs to its result, never to the
+    // primitive it was constructed from. Editing the base treatment is
+    // still available on a selected primitive without an explicit edge.
+    if (
+      !component &&
+      modelCadUsesResultTopology(body) &&
+      (edges.length || !body.edgeTreatment || body.finishes)
+    ) {
+      edgeBase.current = body;
+      setSelectedEdges(edges);
+      updateDraft(null);
+      return;
+    }
+    const { edgeTreatment, ...base } = body;
+    edgeBase.current = base;
+    setSelectedEdges(edgeTreatment ? [...edgeTreatment.edges] : edges);
+    updateDraft(base);
+  }
+  function pickEdgeTarget(id: string, edgeId?: string) {
+    if (blocked || tool !== 'edges' || seed || inspectorDirtyRef.current) return;
+    if (!context || !solidsVisible) return;
+    const body = context.objects.find((item) => item.id === id);
+    if (!body || (!edgeId && !selectionFilters.bodies)) return;
+    const edges = treatmentEdges(body);
+    if (!edges.length || (edgeId && !edges.some((edge) => edge.id === edgeId))) return;
+    onInteraction();
+    setSeed(body);
+    beginEdgeSelection(body, edgeId ? [edgeId] : []);
+  }
+  function startFeature(
+    kind: ModelCadFeatureMode,
+    treatment?: Treatment,
+    operation: ModelCadBooleanOperation = 'union',
+  ) {
+    if (blocked || tool || inspectorDirtyRef.current) return;
+    if (kind === 'edges' && !canTreat && !canPickTreatmentTarget) return;
     if (kind === 'boolean' && (!selectionFilters.bodies || (modelCad?.objects.length ?? 0) < 2))
       return;
     try {
-      const body = kind === 'sketch' ? newModelCadObject(board, 'extrusion') : object;
+      const body = kind === 'sketch' ? seedFor('extrusion') : object;
       onInteraction();
       setPan(false);
+      if (kind === 'boolean') setBooleanKind(operation);
       if (kind === 'sketch') {
         setSketchPhase('plane');
-        setSketchShape('rectangle');
-        setSketchReady(false);
         currentSelection.current = null;
         setSelected(null);
       }
-      if ((kind === 'fillet' || kind === 'chamfer') && body) {
-        const { edgeTreatment, ...base } = body;
-        edgeBase.current = base;
-        setSelectedEdges(edgeTreatment ? [...edgeTreatment.edges] : selectedEdges);
+      if (kind === 'edges') {
+        setEdgeKind(treatment ?? body?.edgeTreatment?.kind ?? 'fillet');
+        if (body) beginEdgeSelection(body, selectedEdges);
       } else {
         edgeBase.current = null;
+        updateDraft(null);
         if (kind !== 'boolean') setSelection([]);
       }
+      retainContext();
       setSeed(body);
-      updateDraft(edgeBase.current);
       updateCursor(null);
       setTool(kind);
       setOpened(true);
@@ -419,6 +673,7 @@ export function useModelCadTools({
   function move() {
     if (blocked || !object || !singleBody || tool || inspectorDirtyRef.current) return;
     onInteraction();
+    retainContext();
     setPan(false);
     setSeed(object);
     updateDraft(object);
@@ -430,11 +685,39 @@ export function useModelCadTools({
   }
   function dismissTool() {
     cancel();
+    if (
+      !component &&
+      tool === 'edges' &&
+      context &&
+      baseRevision.current === revision &&
+      context.selection.some((item) => item.kind === 'edge' || item.kind === 'face')
+    ) {
+      setSelection(filterModelCadSelection(context.selection, selectionFilters));
+      setOpened(true);
+    }
+    // Starting a new solid clears the canvas selection for picking. Cancelling
+    // should leave the previously inspected body in Properties, even if hidden.
+    if (
+      !component &&
+      context?.selection.length === 1 &&
+      context.selection[0].kind === 'body' &&
+      inspected &&
+      baseRevision.current === revision &&
+      (profileWorkspace ||
+        tool === 'box' ||
+        tool === 'cylinder' ||
+        tool === 'sphere' ||
+        tool === 'cone')
+    ) {
+      setSelected(inspected.id);
+      setOpened(true);
+    }
     onReturnCanvasFocus?.();
   }
   const preview = useMemo(
     () =>
       draft &&
+      !(featureActive && blocked) &&
       (tool ||
         (!tool &&
           opened &&
@@ -443,10 +726,18 @@ export function useModelCadTools({
           JSON.stringify(draft) !== JSON.stringify(object)))
         ? { ...draft, position: cursor ? { ...draft.position, ...cursor } : draft.position }
         : null,
-    [draft, tool, opened, object, cursor],
+    [draft, tool, opened, object, cursor, featureActive, blocked],
   );
   async function canvasClick(point: { x: number; y: number } | null, snapToGrid = true) {
-    if (blocked || !tool || featureTool(tool) || baseRevision.current !== revision) return;
+    if (
+      blocked ||
+      !board ||
+      !tool ||
+      tool === 'machine' ||
+      featureTool(tool) ||
+      baseRevision.current !== revision
+    )
+      return;
     try {
       if (point && currentDraft.current) {
         const next = validateModelCadObject({
@@ -459,7 +750,7 @@ export function useModelCadTools({
         });
         await execute(
           tool === 'move' ? 'modelCad.update' : 'modelCad.add',
-          { boardId: board.id, object: next },
+          { boardId: board?.id, object: next },
           baseRevision.current,
         );
         cancel();
@@ -469,9 +760,14 @@ export function useModelCadTools({
       setError((cause as Error).message);
     }
   }
+  function confirmPlacement() {
+    if (currentDraft.current)
+      void canvasClick(currentCursor.current ?? currentDraft.current.position, false);
+  }
   function canvasMove(point: { x: number; y: number } | null) {
-    if (tool === 'sketch' && !blocked) {
-      sketchInput.current?.move(point);
+    if ((tool === 'sketch' || tool === 'machine') && !blocked) {
+      if (ruler.mode) ruler.move(point);
+      else sketchInput.current?.move(point);
       return;
     }
     if (!tool || featureTool(tool) || blocked) return;
@@ -479,7 +775,8 @@ export function useModelCadTools({
     updateCursor(next);
   }
   async function apply(next: ModelCadObject, expectedRevision: string) {
-    await execute('modelCad.update', { boardId: board.id, object: next }, expectedRevision);
+    if (component) await acceptLocal(next, [next.id]);
+    else await execute('modelCad.update', { boardId: board?.id, object: next }, expectedRevision);
     updateDraft(null);
   }
   async function applyFeature(action: ModelCadFeatureAction) {
@@ -491,17 +788,26 @@ export function useModelCadTools({
         : action.kind === 'sketch'
           ? action.sketch.id
           : action.object.id;
-    if (action.kind === 'sketch') {
+    if (component) {
+      await acceptLocal(
+        action.object,
+        action.kind === 'boolean'
+          ? [action.targetId, action.toolId]
+          : action.kind === 'solid'
+            ? [id]
+            : [],
+      );
+    } else if (action.kind === 'sketch') {
       await execute(
         'modelCad.sketch.extrude',
-        { boardId: board.id, sketch: action.sketch },
+        { boardId: board?.id, sketch: action.sketch },
         baseRevision.current,
       );
     } else if (action.kind === 'boolean') {
       await execute(
         'modelCad.boolean',
         {
-          boardId: board.id,
+          boardId: board?.id,
           operation: action.operation,
           targetId: action.targetId,
           toolId: action.toolId,
@@ -511,8 +817,8 @@ export function useModelCadTools({
       );
     } else {
       await execute(
-        tool === 'sketch' ? 'modelCad.add' : 'modelCad.update',
-        { boardId: board.id, object: action.object },
+        'modelCad.update',
+        { boardId: board?.id, object: action.object },
         baseRevision.current,
       );
     }
@@ -522,7 +828,7 @@ export function useModelCadTools({
   async function duplicate() {
     if (!object || !singleBody || blocked || tool || inspectorDirtyRef.current) return;
     const result = (await execute('modelCad.duplicate', {
-      boardId: board.id,
+      boardId: board?.id,
       ids: [object.id],
       offset: { x: 5, y: 5, z: 0 },
     })) as { objects: ModelCadObject[] } | undefined;
@@ -531,7 +837,7 @@ export function useModelCadTools({
   async function rotate(degrees = 90) {
     if (!object || !singleBody || blocked || tool || inspectorDirtyRef.current) return;
     await execute('modelCad.update', {
-      boardId: board.id,
+      boardId: board?.id,
       object: {
         ...object,
         rotation: {
@@ -543,7 +849,8 @@ export function useModelCadTools({
   }
   async function remove() {
     if (!object || !singleBody || blocked || tool || inspectorDirtyRef.current) return;
-    await execute('modelCad.remove', { boardId: board.id, ids: [object.id] });
+    if (component) return component.remove();
+    await execute('modelCad.remove', { boardId: board?.id, ids: [object.id] });
     cancel();
     select(null);
   }
@@ -553,145 +860,364 @@ export function useModelCadTools({
     action: () => void | Promise<unknown>,
     unavailable = blocked,
     pressed?: boolean,
+    shortcut?: string,
   ) => (
     <button
       type="button"
       className={`tool-button${pressed ? ' active' : ''}`}
       aria-label={label}
       title={label}
+      aria-keyshortcuts={shortcut}
       aria-pressed={pressed}
       disabled={unavailable}
+      onKeyDown={guardButtonActivation}
+      onKeyUp={guardButtonActivation}
       onClick={() => {
         void Promise.resolve()
           .then(action)
           .catch(() => {});
       }}
     >
-      <Icon size={17} />
+      <Icon size={17} aria-hidden />
     </button>
   );
   const canTreat =
     !blocked &&
     !tool &&
     !staged &&
-    (selectionFilters.edges || selectionFilters.lines) &&
     object &&
-    (singleBody || singleEdgeObject) &&
-    eligibleTreatmentEdges.length > 0;
+    (faceSelection
+      ? selectedEdges.length > 0
+      : selectionFilters.edges && (singleBody || singleEdgeObject)) &&
+    eligibleTreatmentEdges.length > 0 &&
+    selectedEdges.every((id) => eligibleTreatmentEdges.some((edge) => edge.id === id));
+  const canCreate = !blocked && !tool && !staged && !component?.full;
   const canCombine =
     !blocked && !tool && !staged && selectionFilters.bodies && (modelCad?.objects.length ?? 0) >= 2;
-  const featureOptions = [
-    ...(canTreat
-      ? [
-          { value: 'chamfer', label: 'Chamfer edges', icon: <CornerDownRight size={16} /> },
-          { value: 'fillet', label: 'Fillet edges', icon: <Radius size={16} /> },
-        ]
-      : []),
-    ...(canCombine
-      ? [{ value: 'boolean', label: 'Boolean solids', icon: <Combine size={16} /> }]
-      : []),
-  ];
-  const modifying = tool === 'chamfer' || tool === 'fillet' || tool === 'boolean';
+  const treatmentHint =
+    !selectionFilters.edges && !faceSelection
+      ? 'Select a face or enable Edges in Selection'
+      : component
+        ? 'Select a solid or edge first'
+        : !modelCad?.objects.length
+          ? 'Create a box, cylinder or extrusion first'
+          : 'No eligible edges with the current selection';
   const canEdit = !blocked && object && singleBody && !tool && !staged;
-  const editActions = [
-    ...(canEdit
-      ? [
-          { value: 'move', label: 'Move solid', icon: <Move3d size={16} />, run: move },
-          {
-            value: 'rotate',
-            label: 'Rotate solid 90°',
-            icon: <RotateCw size={16} />,
-            run: () => rotate(),
-          },
-          {
-            value: 'duplicate',
-            label: 'Duplicate solid',
-            icon: <Copy size={16} />,
-            run: duplicate,
-          },
-          { value: 'delete', label: 'Delete solid', icon: <Trash2 size={16} />, run: remove },
-        ]
-      : []),
+  const transforms = [
+    { id: 'cad-move', label: 'Move solid', text: 'Move', icon: Move3d, run: move },
     {
-      value: 'pan',
-      label: 'Pan 3D view',
-      icon: <Hand size={16} />,
-      separatorBefore: Boolean(canEdit),
-      run: () => {
-        if (!active) return;
-        if (tool) cancel();
-        onCameraInteraction();
-        setPan((value) => !value);
-      },
+      id: 'cad-rotate',
+      label: 'Rotate solid 90°',
+      text: 'Rotate 90°',
+      icon: RotateCw,
+      run: () => rotate(),
+    },
+    {
+      id: 'cad-duplicate',
+      label: 'Duplicate solid',
+      text: 'Duplicate',
+      icon: Copy,
+      run: duplicate,
     },
   ];
   const drawingSketch = tool === 'sketch' && sketchPhase === 'sketch';
   const contextActions: CanvasMenuAction[] = [];
-  if (object && selection.length && !tool && !pan && !baseBlocked)
+  if (active && !tool && !annotating)
     contextActions.push({
-      id: 'cad-properties',
-      label: 'Properties',
-      icon: SlidersHorizontal,
+      id: 'cad-pan',
+      group: 'view',
+      label: pan ? 'Exit pan mode' : 'Pan 3D view',
+      icon: Hand,
       run: () => {
-        setOpened(true);
-        onShowSidebar?.();
+        onCameraInteraction();
+        setPan((value) => !value);
       },
     });
   if (canTreat && !pan)
-    contextActions.push(
-      {
-        id: 'cad-fillet',
-        label: 'Fillet edges',
-        icon: Radius,
-        run: () => startFeature('fillet'),
-      },
-      {
-        id: 'cad-chamfer',
-        label: 'Chamfer edges',
-        icon: CornerDownRight,
-        run: () => startFeature('chamfer'),
-      },
-    );
+    for (const { value: kind, label, Icon } of edgeTreatments)
+      contextActions.push({
+        id: `cad-${kind}`,
+        group: 'geometry',
+        label,
+        icon: Icon,
+        run: () => startFeature('edges', kind),
+      });
   if (canCombine && !pan && solidOperandsOnly && selectedBodyIds.length >= 2)
     contextActions.push({
       id: 'cad-boolean',
-      label: 'Boolean solids',
+      group: 'geometry',
+      label: 'Combine solids',
       icon: Combine,
       run: () => startFeature('boolean'),
     });
   if (canEdit && !pan)
     contextActions.push(
-      { id: 'cad-move', label: 'Move solid', icon: Move3d, run: move },
-      { id: 'cad-rotate', label: 'Rotate solid 90°', icon: RotateCw, run: () => rotate() },
-      { id: 'cad-duplicate', label: 'Duplicate solid', icon: Copy, run: duplicate },
-      { id: 'cad-delete', label: 'Delete solid', icon: Trash2, destructive: true, run: remove },
-    );
-  if (drawingSketch && !blocked && sketchReady)
-    contextActions.push(
+      ...transforms.map(({ id, label, icon, run }) => ({
+        id,
+        label,
+        icon,
+        run,
+        group: 'transform' as const,
+      })),
       {
-        id: 'sketch-fillet',
-        label: 'Fillet sketch corners',
-        icon: Radius,
-        run: () => sketchInput.current?.modify('fillet'),
-      },
-      {
-        id: 'sketch-chamfer',
-        label: 'Chamfer sketch corners',
-        icon: CornerDownRight,
-        run: () => sketchInput.current?.modify('chamfer'),
+        id: 'cad-delete',
+        group: 'remove',
+        label: 'Delete solid',
+        icon: Trash2,
+        destructive: true,
+        run: remove,
       },
     );
-  if (tool || pan)
+  const editingContour = drawingSketch && !!sketch?.editing;
+  const cornerTarget =
+    sketch?.cornerTarget === undefined ? undefined : sketch.contours[sketch.cornerTarget];
+  const canEditCorners = !blocked && !!sketch?.canFinish && !!cornerTarget;
+  if (drawingSketch && !editingContour && !ruler.mode && canEditCorners)
+    contextActions.push({
+      id: 'sketch-corners',
+      group: 'geometry',
+      label: 'Edit sketch corners',
+      icon: CornersIcon,
+      run: () => sketchInput.current?.modify?.('corners'),
+    });
+  if (ruler.mode)
+    contextActions.push({
+      id: 'close-ruler',
+      group: 'tool',
+      label: 'Done measuring',
+      icon: X,
+      run: ruler.close,
+    });
+  else if (tool || pan)
     contextActions.push({
       id: 'cad-cancel',
-      label: 'Cancel tool',
+      group: 'tool',
+      label: editingContour ? 'Cancel sketch operation' : 'Cancel tool',
       icon: X,
       disabled: busy,
       run: () => {
+        if (editingContour) {
+          sketchInput.current?.keyDown('Escape');
+          return;
+        }
         setPan(false);
         dismissTool();
       },
     });
+
+  const featurePhase =
+    tool === 'sketch'
+      ? sketchPhase
+      : tool === 'machine' && sketch?.canFinish !== undefined
+        ? sketch.phase
+        : null;
+  const drawing = featurePhase === 'sketch';
+  const editingParameters =
+    tool === 'machine' && machiningSession.editing && !machiningSession.entry && !featurePhase;
+  const creatingSolid = !component && tool === 'machine' && !machiningSession.editing;
+  const canHideSettings = drawing && !editingContour && !staleFeature;
+  const settingsHidden = canHideSettings && sheetClosed;
+  useEffect(() => {
+    if (!canHideSettings) setSheetClosed(false);
+  }, [canHideSettings]);
+  function showSettings() {
+    setSheetClosed(false);
+  }
+  function hideSettings() {
+    if (busy || sketchInput.current?.composing?.()) return;
+    setSheetClosed(true);
+    onReturnCanvasFocus?.();
+  }
+  function exitSketch() {
+    if (busy || sketchInput.current?.composing?.()) return;
+    if (staleFeature) dismissTool();
+    else sketchInput.current?.exit();
+  }
+  function toggleRuler() {
+    if (blocked || !drawing || !sketch || sketchInput.current?.composing?.()) return;
+    ruler.toggle();
+  }
+  const finishLabel = editingContour ? 'Update contour' : 'Finish sketch';
+  const sketchToolbar = (
+    <>
+      {!ruler.mode && settingsHidden && (
+        <button
+          type="button"
+          className={styles.modeMark}
+          data-editing="false"
+          aria-label="Show sketch settings"
+          title="Show sketch settings"
+          onClick={showSettings}
+        >
+          <SketchIcon size={18} aria-hidden />
+          <span>Sketch</span>
+        </button>
+      )}
+      {!ruler.mode && !settingsHidden && (
+        <span className={styles.modeMark} data-editing={editingContour}>
+          <SketchIcon size={18} aria-hidden />
+          <span>Sketch</span>
+        </span>
+      )}
+      <div className={'editor-tool-scroll ' + styles.sketchTools} ref={bindToolbarWheel}>
+        {drawingSketch && !editingContour && !ruler.mode && (
+          <div
+            className="editor-tool-group"
+            role="group"
+            aria-label="2D drawing"
+            onClickCapture={showSettings}
+          >
+            {button(
+              'Select sketch contour',
+              SketchSelectIcon,
+              () => sketchInput.current?.modify?.('adjust'),
+              blocked || !sketch?.canAdjust,
+              sketch?.shape === 'select',
+            )}
+            {button(
+              'Draw rectangle',
+              profileIcons.rectangle,
+              () => sketchInput.current?.draw?.('rectangle'),
+              blocked,
+              sketch?.shape === 'rectangle',
+            )}
+            {button(
+              'Draw circle',
+              profileIcons.circle,
+              () => sketchInput.current?.draw?.('circle'),
+              blocked,
+              sketch?.shape === 'circle',
+            )}
+            {button(
+              'Draw polyline',
+              profileIcons.polygon,
+              () => sketchInput.current?.draw?.('polygon'),
+              blocked,
+              sketch?.shape === 'polygon',
+            )}
+            <ModelCadTreatment
+              toolbar
+              label="Edit sketch corners"
+              value={cornerTarget?.cornerTreatment?.kind}
+              disabled={!canEditCorners}
+              onChange={(kind) => sketchInput.current?.modify?.(kind)}
+            />
+          </div>
+        )}
+        <div
+          className={
+            ruler.mode || editingContour
+              ? styles.featureTools
+              : 'editor-tool-group ' + styles.featureTools
+          }
+          hidden={!!ruler.mode}
+          role="group"
+          aria-label={tool === 'machine' ? 'Machining profiles' : 'Sketch actions'}
+          ref={setFeatureToolbar}
+          onClickCapture={showSettings}
+        />
+        <div className="editor-tool-group" role="group" aria-label="Sketch inspection">
+          {button('Measure sketch', SketchMeasureIcon, toggleRuler, blocked, !!ruler.mode, 'M')}
+          {button(
+            'Align view to sketch',
+            Focus,
+            () => {
+              if (sketch) onAlignSketchView(sketch);
+            },
+            blocked || !sketch,
+          )}
+        </div>
+      </div>
+      {!ruler.mode && !editingContour && (
+        <ModelCadAction
+          label="Exit sketch"
+          className="dialog-button secondary"
+          disabled={busy}
+          onClick={exitSketch}
+          compactIcon={<LogOut size={17} aria-hidden />}
+        >
+          Exit
+        </ModelCadAction>
+      )}
+      {!ruler.mode && (
+        <ModelCadAction
+          disabled={blocked || !sketch?.canFinish}
+          onClick={() => sketchInput.current?.finish()}
+          className="dialog-button primary"
+          label={finishLabel}
+          compactIcon={<Check size={17} aria-hidden />}
+        >
+          {editingContour ? 'Update' : 'Finish'}
+        </ModelCadAction>
+      )}
+      {ruler.mode && (
+        <ModelCadAction
+          onClick={ruler.close}
+          className="dialog-button primary"
+          label="Done measuring"
+          compactIcon={<Check size={17} aria-hidden />}
+        >
+          Done
+        </ModelCadAction>
+      )}
+    </>
+  );
+  function beginExtrusion() {
+    if (
+      featurePhase !== 'profile' ||
+      blocked ||
+      !sketch?.canFinish ||
+      sketchInput.current?.composing?.()
+    )
+      return;
+    if (tool === 'machine') sketchInput.current?.finish();
+    else setSketchPhase('extrude');
+    onReturnCanvasFocus?.();
+  }
+  const solidToolbar = (
+    <>
+      {featurePhase === 'profile' && (
+        <ModelCadAction
+          className="dialog-button primary"
+          disabled={blocked || !sketch?.canFinish}
+          onClick={beginExtrusion}
+          label="Extrude sketch"
+        >
+          Extrude
+        </ModelCadAction>
+      )}
+      <div
+        className={'editor-tool-scroll ' + styles.solidTools}
+        ref={bindToolbarWheel}
+        role="group"
+        aria-label="Solid modeling"
+      >
+        <div
+          className={'editor-tool-group ' + styles.featureTools}
+          role="group"
+          aria-label={
+            tool === 'machine'
+              ? 'Machining profiles'
+              : featurePhase === 'plane'
+                ? 'Sketch planes'
+                : 'Profile actions'
+          }
+          ref={setFeatureToolbar}
+        />
+        {featurePhase !== 'plane' && (
+          <div className="editor-tool-group" role="group" aria-label="Solid view">
+            {button('Isometric preview', Box, onIsometricPreview)}
+            {featurePhase === 'profile' && button('Fit profile', Focus, onFitFeature)}
+            {featurePhase === 'extrude' &&
+              !!sketch?.guides?.length &&
+              button('Fit extrusion', Focus, onFitFeature)}
+          </div>
+        )}
+      </div>
+    </>
+  );
+  const phaseTools = !featurePhase ? null : drawing ? sketchToolbar : solidToolbar;
+  const inlineTools = !component && tool === 'sketch' && !drawing;
   const toolbar = (
     <>
       <div className="editor-tool-group">
@@ -701,152 +1227,97 @@ export function useModelCadTools({
           aria-label="2D drawing"
           title="2D drawing"
         >
-          {drawingSketch ? (
+          {button('Create sketch', SketchIcon, () => startFeature('sketch'), !canCreate)}
+        </div>
+      </div>
+      <div className="editor-tool-group">
+        <div
+          className={styles.toolbarSubgroup}
+          role="group"
+          aria-label="3D primitives"
+          title="3D primitives"
+        >
+          {component ? (
             <>
+              {component.primitives(blocked || staged || !!tool)}
               {button(
-                'Select sketch contour',
-                MousePointer2,
-                () => sketchInput.current?.modify('adjust'),
-                blocked || !sketch?.canAdjust,
-                sketch?.adjusting === true,
+                'Stock and cuts',
+                MachineSolidIcon,
+                () => startMachining(null),
+                !canCreate,
+                tool === 'machine',
               )}
-              {button(
-                'Draw rectangle',
-                Square,
-                () => {
-                  if (sketchInput.current?.retainContour()) setSketchShape('rectangle');
-                },
-                blocked || sketch?.adjusting,
-                !sketch?.adjusting && sketchShape === 'rectangle',
-              )}
-              {button(
-                'Draw circle',
-                Circle,
-                () => {
-                  if (sketchInput.current?.retainContour()) setSketchShape('circle');
-                },
-                blocked || sketch?.adjusting,
-                !sketch?.adjusting && sketchShape === 'circle',
-              )}
-              {button(
-                'Draw polyline',
-                Pentagon,
-                () => {
-                  if (sketchInput.current?.retainContour()) setSketchShape('polygon');
-                },
-                blocked || sketch?.adjusting,
-                !sketch?.adjusting && sketchShape === 'polygon',
-              )}
-              {button(
-                'Fillet sketch corners',
-                Radius,
-                () => sketchInput.current?.modify('fillet'),
-                blocked || !sketchReady,
-              )}
-              {button(
-                'Chamfer sketch corners',
-                CornerDownRight,
-                () => sketchInput.current?.modify('chamfer'),
-                blocked || !sketchReady,
-              )}
-              {button(
-                'Sketch Boolean operations',
-                Combine,
-                () => sketchInput.current?.modify('boolean'),
-                blocked || !sketchReady,
-              )}
-              <button
-                type="button"
-                className={`dialog-button primary ${styles.finishSketch}`}
-                disabled={blocked || !sketchReady}
-                onClick={() => sketchInput.current?.finish()}
-              >
-                <Check size={17} aria-hidden />
-                Finish sketch
-              </button>
             </>
           ) : (
-            button(
-              'Create sketch',
-              PencilRuler,
-              () => startFeature('sketch'),
-              blocked || Boolean(tool) || staged,
-              tool === 'sketch' && sketchPhase === 'plane',
-            )
+            <>
+              {button(
+                'Place box',
+                Box,
+                () => start('box'),
+                blocked || featureActive || staged,
+                tool === 'box',
+              )}
+              {button(
+                'Place cylinder',
+                Cylinder,
+                () => start('cylinder'),
+                blocked || featureActive || staged,
+                tool === 'cylinder',
+              )}
+              {button(
+                'Place sphere',
+                SphereIcon,
+                () => start('sphere'),
+                blocked || featureActive || staged,
+                tool === 'sphere',
+              )}
+              {button(
+                'Place cone',
+                ConeIcon,
+                () => start('cone'),
+                blocked || featureActive || staged,
+                tool === 'cone',
+              )}
+            </>
           )}
         </div>
-        {!drawingSketch && (
-          <div
-            className={styles.toolbarSubgroup}
-            role="group"
-            aria-label="3D primitives"
-            title="3D primitives"
-          >
-            {button(
-              'Place box',
-              Box,
-              () => start('box'),
-              blocked || tool === 'sketch',
-              tool === 'box',
-            )}
-            {button(
-              'Place cylinder',
-              Cylinder,
-              () => start('cylinder'),
-              blocked || tool === 'sketch',
-              tool === 'cylinder',
-            )}
+        <div className={styles.toolbarSubgroup} role="group" aria-label="Solid modifications">
+          <ModelCadTreatment
+            toolbar
+            label="Treat edges"
+            value={object?.edgeTreatment?.kind}
+            disabled={blocked || !!tool || staged || (!canTreat && !canPickTreatmentTarget)}
+            hint={!canTreat && !canPickTreatmentTarget ? treatmentHint : undefined}
+            onChange={(kind) => startFeature('edges', kind)}
+          />
+          <div className="tool-menu">
+            <Select
+              label="Boolean operations"
+              value=""
+              placeholder="Choose an operation"
+              compact
+              iconOnly
+              showChevron={false}
+              icon={<Combine size={17} aria-hidden />}
+              disabled={blocked || !!tool || staged}
+              options={booleanOperations.map(({ value, label }) => {
+                const Icon = booleanIcons[value];
+                return {
+                  value,
+                  label,
+                  icon: <Icon size={17} aria-hidden />,
+                  disabled: !canCombine,
+                };
+              })}
+              onChange={(value) => {
+                const choice = booleanOperations.find((op) => op.value === value);
+                if (choice && canCombine) startFeature('boolean', undefined, choice.value);
+              }}
+            />
           </div>
-        )}
-        <div className={styles.toolbarSubgroup} role="group" aria-label="2D to 3D" title="2D to 3D">
-          {button(
-            'Extrude sketch',
-            ExtrudeIcon,
-            () => {
-              if (!blocked && tool === 'sketch' && sketchReady && sketchPhase === 'profile')
-                setSketchPhase('extrude');
-            },
-            blocked || tool !== 'sketch' || !sketchReady || sketchPhase !== 'profile',
-            tool === 'sketch' && sketchPhase === 'extrude',
-          )}
         </div>
-        {!drawingSketch && (
-          <div
-            className={styles.toolbarSubgroup}
-            role="group"
-            aria-label="Solid modifications"
-            title="Solid modifications"
-          >
-            <div className={`tool-menu${modifying ? ' active' : ''}`}>
-              <Select
-                label="Modify solids"
-                value={modifying ? tool : ''}
-                icon={<Combine size={17} />}
-                compact
-                iconOnly
-                showChevron={false}
-                active={active}
-                disabled={!featureOptions.length}
-                placeholder={
-                  tool === 'chamfer'
-                    ? 'Chamfer edges'
-                    : tool === 'fillet'
-                      ? 'Fillet edges'
-                      : tool === 'boolean'
-                        ? 'Boolean solids'
-                        : 'Select geometry to modify'
-                }
-                options={featureOptions}
-                onChange={(value) => {
-                  if (value === 'chamfer' || value === 'fillet' || value === 'boolean')
-                    startFeature(value);
-                }}
-              />
-            </div>
-          </div>
-        )}
       </div>
-      {tool !== 'sketch' && onMeasure && (
+      {onMeasure && (
         <div className="editor-tool-group" role="group" aria-label="Measurement">
           {button(
             'Measure distance',
@@ -857,28 +1328,14 @@ export function useModelCadTools({
           )}
         </div>
       )}
-      {tool !== 'sketch' && (
-        <div className="editor-tool-group" role="group" aria-label="Edit and history">
-          <div className={`tool-menu${pan || tool === 'move' ? ' active' : ''}`}>
-            <Select
-              label="Edit model"
-              value={pan ? 'pan' : tool === 'move' ? 'move' : ''}
-              icon={<RotateCw size={17} />}
-              compact
-              iconOnly
-              showChevron={false}
-              active={active}
-              placeholder={tool === 'move' ? 'Move solid' : 'Edit model'}
-              options={editActions}
-              onChange={(value) => {
-                const action = editActions.find((item) => item.value === value);
-                if (action)
-                  void Promise.resolve()
-                    .then(action.run)
-                    .catch(() => {});
-              }}
-            />
-          </div>
+      {!component && (
+        <div
+          className="editor-tool-group editor-history-actions"
+          role="group"
+          aria-label="History"
+          inert={featureActive || undefined}
+        >
+          {revertAction}
           {button(
             'Undo',
             Undo2,
@@ -886,7 +1343,7 @@ export function useModelCadTools({
               cancel();
               await execute('history.undo', {});
             },
-            baseBlocked || undoDepth === 0,
+            baseBlocked || featureActive || undoDepth === 0,
           )}
           {button(
             'Redo',
@@ -895,22 +1352,87 @@ export function useModelCadTools({
               cancel();
               await execute('history.redo', {});
             },
-            baseBlocked || redoDepth === 0,
+            baseBlocked || featureActive || redoDepth === 0,
           )}
         </div>
       )}
     </>
   );
+  const footprints = useMemo(() => {
+    if (!board) return [];
+    const refs = new Map(schematic?.parts.map((part) => [part.id, part.ref]));
+    const choices = board.footprints.map((fp) => {
+      const ref = (fp.symbolId && refs.get(fp.symbolId)) || fp.reference;
+      return {
+        value: fp.id,
+        label: ref || fp.libraryId,
+        description: `${ref ? fp.libraryId + ' · ' : ''}${fp.x}, ${fp.y} mm`,
+      };
+    });
+    choices.sort((a, b) => a.label.localeCompare(b.label, 'en', { numeric: true }));
+    return [{ value: '', label: 'None' }, ...choices];
+  }, [board?.footprints, schematic?.parts]);
+  const inspection = context && !inspectPickedEdges ? context.selection : selection;
+  const inspectingBody = !!component || (inspection.length === 1 && inspection[0].kind === 'body');
   const panel = (
     <>
+      {creatingSolid && !featurePhase && (
+        <div className="model-properties-content" ref={setParameterDock} />
+      )}
       <ModelCadPanel
-        object={object}
+        object={inspected}
+        component={!!component}
+        machining={inspectedMachining}
+        savedFeatureRow={tool === 'machine' && !staleFeature ? sketch?.savedFeatureRow : undefined}
+        onInspectFeature={setFeatureGuide}
+        footprints={footprints}
         mode="edit"
-        docked
-        visible={active && opened && !tool && singleBody && sidebarVisible}
+        solidActions={
+          !component &&
+          !featurePhase &&
+          inspectingBody && (
+            <div className={styles.propertyActions}>
+              {transforms.map(({ label, text, run }) => (
+                <ModelCadAction
+                  key={label}
+                  label={label}
+                  className="secondary layout-owner-action"
+                  disabled={!canEdit}
+                  onKeyDown={guardButtonActivation}
+                  onKeyUp={guardButtonActivation}
+                  onClick={() =>
+                    void Promise.resolve(run()).catch((cause) => setError(cause.message))
+                  }
+                >
+                  {text}
+                </ModelCadAction>
+              ))}
+            </div>
+          )
+        }
+        onSketch={featurePhase ? undefined : editProfile}
+        onLocate={!featurePhase && inspected ? () => onLocateSolid(inspected.id) : undefined}
+        parameterDockRef={editingParameters ? setParameterDock : undefined}
+        onMachine={
+          !featurePhase && !editingParameters && inspectedMachining && inspected
+            ? (row) => startMachining(inspected, null, row)
+            : undefined
+        }
+        onSketchCut={
+          !featurePhase && inspectedMachining && inspected && inspectedMachining.cuts.length < 31
+            ? () => startMachining(inspected, 'cut')
+            : undefined
+        }
+        visible={
+          active &&
+          sidebarVisible &&
+          !creatingSolid &&
+          inspectingBody &&
+          (tool ? !!inspected : opened)
+        }
         disabled={blocked}
+        inspecting={!!tool}
         revision={revision}
-        onToggleSidebar={onToggleSidebar}
         onClose={() => {
           cancel();
           select(null);
@@ -923,54 +1445,113 @@ export function useModelCadTools({
           setInspectorDirty(dirty);
         }}
         onApply={apply}
+        onRequestSave={onRequestSave}
         onRemove={remove}
       />
-      {!tool && !singleBody && selection.length > 0 && object && (
+      {!creatingSolid && !inspectingBody && inspection.length > 0 && inspected && (
         <section
           className="model-properties-content"
           aria-label={
-            selection.every((item) => item.kind === 'face')
+            inspection.every((item) => item.kind === 'face')
               ? 'Face properties'
-              : selection.every((item) => item.kind === 'line')
-                ? 'Line properties'
-                : selection.every((item) => item.kind === 'edge')
-                  ? 'Edge properties'
-                  : 'Selection properties'
+              : inspection.every((item) => item.kind === 'edge')
+                ? 'Edge properties'
+                : 'Selection properties'
           }
           hidden={!sidebarVisible}
         >
-          <div className="model-properties-body">
-            <h3 className="model-properties-title">Selection</h3>
-            <dl className="model-property-list">
-              <dt>Solid</dt>
-              <dd>{object.name}</dd>
-              <dt>Selected entities</dt>
-              <dd>{selection.length}</dd>
-            </dl>
-            <div className="model-properties-model">
-              {selection.map((item) => {
+          <AssemblyProperties>
+            <div className="layout-property-section">
+              {inspection.length === 1 && <h3>{inspected.name}</h3>}
+              {inspection.map((item) => {
                 const body = modelCad?.objects.find((body) => body.id === item.objectId);
                 if (!body) return null;
-                const label =
-                  item.kind === 'body'
-                    ? body.name
-                    : item.kind === 'face'
-                      ? modelCadSelectableFaces(body).find((face) => face.id === item.faceId)?.label
-                      : modelCadSelectableEdges(body).find((edge) => edge.id === item.edgeId)
-                          ?.label;
-                return <p key={modelCadSelectionKey(item)}>{label}</p>;
+                const key = modelCadSelectionKey(item);
+                if (item.kind === 'body')
+                  return <PropertyRow key={key} label="Body" value={body.name} />;
+                const label = item.kind === 'face' ? 'Face' : 'Edge';
+                const value = item.kind === 'face' ? item.faceId : item.edgeId;
+                const entities =
+                  item.kind === 'face'
+                    ? modelCadUsesResultTopology(body)
+                      ? inspectionFaces(body)
+                      : modelCadSelectableFaces(body)
+                    : item.edgeId.startsWith('result:')
+                      ? inspectionEdges(body)
+                      : modelCadSelectableEdges(body);
+                const entity = entities.find((entry) => entry.id === value);
+                if (inspection.length > 1)
+                  return (
+                    <PropertyRow
+                      key={key}
+                      label={label}
+                      value={entity?.label}
+                      description={body.name}
+                    />
+                  );
+                return (
+                  <div key={key} className="layout-property-section">
+                    <PropertyRow label={label} value={entity?.label} />
+                    {entity && !component && <ModelCadEntityDetails body={body} entity={entity} />}
+                  </div>
+                );
               })}
             </div>
-          </div>
+          </AssemblyProperties>
         </section>
       )}
     </>
   );
-  const placementPanel =
-    tool === 'sketch' && seed ? (
+  const toolProperties =
+    tool === 'machine' && seed ? (
+      <ModelCadMachiningPanel
+        draftHistory={draftHistory}
+        depthInput={depthInput}
+        profileDock={profileDock}
+        featureToolbar={featureToolbar}
+        board={board}
+        footprints={footprints}
+        startProfile={machiningSession.entry}
+        startPlane={machiningSession.plane}
+        startRow={machiningSession.row}
+        parameterDock={parameterDock}
+        onInput={registerSketchInput}
+        onHideSettings={hideSettings}
+        onSketchChange={setSketch}
+        onAlignView={onAlignSketchView}
+        onLeaveView={onLeaveSketchView}
+        onReturnCanvasFocus={onReturnCanvasFocus}
+        initial={modelCadMachining(seed)!}
+        existing={machiningSession.editing ? seed : null}
+        busy={busy}
+        stale={staleFeature}
+        disabled={blocked}
+        onPreview={updateDraft}
+        onClose={dismissTool}
+        onApply={async (part, body) => {
+          if (blocked || baseRevision.current !== revision) return;
+          if (component) await acceptLocal(body, machiningSession.editing ? [part.id] : []);
+          else
+            await execute(
+              'modelCad.machine',
+              { boardId: board?.id, mode: machiningSession.editing ? 'update' : 'add', part },
+              baseRevision.current,
+            );
+          dismissTool();
+          select(part.id);
+        }}
+      />
+    ) : tool === 'sketch' && seed ? (
       <ModelCadSketchPanel
+        headerTools={inlineTools ? phaseTools : null}
+        draftHistory={draftHistory}
+        depthInput={depthInput}
+        featureToolbar={featureToolbar}
+        profileDock={profileDock}
         board={board}
         seed={seed}
+        source={sourceSketch}
+        onStartProfiles={board && !sourceSketch && !component ? startSketchProfiles : undefined}
         disabled={blocked}
         revision={revision}
         baseRevision={baseRevision.current}
@@ -979,24 +1560,25 @@ export function useModelCadTools({
         onApply={applyFeature}
         onSketchChange={setSketch}
         onInput={registerSketchInput}
+        onHideSettings={hideSettings}
         onAlignView={onAlignSketchView}
         onLeaveView={onLeaveSketchView}
         onReturnCanvasFocus={onReturnCanvasFocus}
         phase={sketchPhase}
         onPhaseChange={setSketchPhase}
-        shape={sketchShape}
-        onReadyChange={setSketchReady}
       />
     ) : tool && featureTool(tool) && tool !== 'sketch' ? (
       <ModelCadFeaturePanel
         mode={tool}
+        initialTreatment={edgeKind}
+        initialOperation={booleanKind}
         object={seed}
-        objects={modelCad?.objects ?? []}
+        objects={context?.objects ?? []}
         disabled={blocked}
         revision={revision}
         baseRevision={baseRevision.current}
         selectedEdges={selectedEdges}
-        onSelectedEdgesChange={setSelectedEdges}
+        selectableEdges={eligibleTreatmentEdges}
         booleanOperands={booleanOperands}
         booleanSelectionOwners={booleanSelectionOwners}
         onBooleanOperandsChange={(ids) =>
@@ -1008,15 +1590,13 @@ export function useModelCadTools({
           )
         }
         booleanSelectionError={
-          !solidOperandsOnly
-            ? 'Solid Boolean operations require two solids. Faces, edges and lines are not solid operands.'
-            : ''
+          !solidOperandsOnly ? 'Choose two solids or use the selected geometry’s owners.' : ''
         }
         onClose={dismissTool}
         onPreview={updateFeatureDraft}
         onApply={applyFeature}
       />
-    ) : tool && !featureTool(tool) ? (
+    ) : tool && tool !== 'machine' && !featureTool(tool) ? (
       <ModelCadPanel
         object={seed}
         mode={tool}
@@ -1024,58 +1604,121 @@ export function useModelCadTools({
         disabled={blocked}
         revision={revision}
         onClose={dismissTool}
+        moveCursor={tool === 'move' ? cursor : null}
+        onConfirmMove={confirmPlacement}
         onDraftChange={updateDraft}
         rotationRequest={rotationRequest}
         onApply={apply}
       />
     ) : null;
   return {
-    toolbar,
+    toolbar: component && phaseTools ? phaseTools : toolbar,
+    sheetTools: !component && !inlineTools ? phaseTools : null,
+    activeTool: profileWorkspace && featurePhase ? featurePhase : (tool ?? 'select'),
+    featureActive,
+    profileWorkspace,
+    editProfile,
+    sketchCut:
+      machining && object && machining.cuts.length < 31
+        ? () => startMachining(object, 'cut')
+        : undefined,
+    handleDraftHistory(event: React.KeyboardEvent, pressing: boolean) {
+      if (
+        !profileWorkspace ||
+        !active ||
+        event.defaultPrevented ||
+        event.altKey ||
+        !isCommandModifier(event)
+      )
+        return;
+      const key = event.key.toLowerCase();
+      if (key !== 'z' && (key !== 'y' || event.shiftKey)) return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest('input, textarea, select, [contenteditable=true]')
+      )
+        return;
+      // Never pass these shortcuts to whole-project history while drafting,
+      // including while measuring or between sketch and extrusion.
+      event.preventDefault();
+      event.stopPropagation();
+      if (
+        event.repeat ||
+        event.nativeEvent.isComposing ||
+        event.nativeEvent.keyCode === 229 ||
+        blocked ||
+        pressing ||
+        ruler.mode ||
+        sketchInput.current?.composing?.()
+      )
+        return;
+      draftHistory.current?.(key === 'y' || event.shiftKey);
+    },
+    profileDock: (
+      <div
+        className="model-sketch-profiles"
+        ref={setProfileDock}
+        inert={!!ruler.mode || blocked || undefined}
+      />
+    ),
+    ruler,
     contextActions,
     panel,
-    placementPanel,
-    inspecting: opened && !tool && Boolean(object),
+    toolProperties,
+    settingsHidden,
+    showSettings,
+    inspecting: creatingSolid ? !featurePhase : tool ? !!inspected : opened && Boolean(object),
     preview,
     previewReplacedIds: featureReplacedIds.length
       ? featureReplacedIds
       : preview && object?.id === preview.id
         ? [preview.id]
         : [],
-    sketch,
-    sketchPhase: tool === 'sketch' ? sketchPhase : null,
+    sketch: staleFeature
+      ? null
+      : tool
+        ? sketch
+        : singleBody && !annotating && !measuring
+          ? featureGuide
+          : null,
+    sketchPhase: featurePhase,
     sketchInput,
+    depthInput,
     selection,
     selectGeometry,
     selectedBodyIds,
     applySelectionFilters,
     selectionBlocked: busy || inspectorDirty,
+    pickEdgeTarget,
+    annotating,
     edgeSelection:
-      (tool === 'fillet' || tool === 'chamfer') && edgeBase.current
-        ? { object: edgeBase.current, ids: selectedEdges }
+      tool === 'edges' && edgeBase.current && !staleFeature
+        ? { object: edgeBase.current, ids: selectedEdges, faceSelection }
         : !tool &&
-            (selectionFilters.edges || selectionFilters.lines) &&
+            !faceSelection &&
+            selectionFilters.edges &&
             !inspectorDirty &&
             object &&
-            !object.edgeTreatment &&
+            !modelCadUsesResultTopology(object) &&
             modelCadSelectableEdges(object).length
-          ? { object, ids: selectedEdges }
+          ? { object, ids: selectedEdges, faceSelection: false }
           : null,
     toggleEdge: (id: string | null, additive = true) => {
+      if (tool && faceSelection) return;
       const base = edgeBase.current ?? (!tool && !object?.edgeTreatment ? object : null);
       if (
         !id ||
         blocked ||
         inspectorDirtyRef.current ||
-        (tool &&
-          (baseRevision.current !== revision || (tool !== 'fillet' && tool !== 'chamfer'))) ||
+        (tool && (baseRevision.current !== revision || tool !== 'edges')) ||
         !base ||
-        !modelCadSelectableEdges(base).some((edge) => edge.id === id)
+        !treatmentEdges(base).some((edge) => edge.id === id)
       )
         return;
       if (!tool) {
         selectGeometry(
           {
-            kind: selectionFilters.edges ? 'edge' : 'line',
+            kind: 'edge',
             objectId: base.id,
             edgeId: id,
           },
@@ -1098,11 +1741,7 @@ export function useModelCadTools({
     cancel,
     canvasMove,
     canvasClick,
-    error: error && (
-      <div className={styles.notice} role="alert">
-        {error}
-      </div>
-    ),
+    error: error && <CadError message={error} />,
     clear: () => {
       cancel();
       select(null);
@@ -1110,8 +1749,29 @@ export function useModelCadTools({
     },
     keyDown: (event: React.KeyboardEvent) => {
       if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return false;
+      if (
+        drawing &&
+        event.key.toLowerCase() === 'm' &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey
+      ) {
+        if (!event.repeat) toggleRuler();
+        return true;
+      }
+      if (ruler.mode) {
+        if (event.key === 'Escape') ruler.escape();
+        if (event.key === 'Enter' && !event.repeat) ruler.confirm();
+        return event.key !== 'Tab';
+      }
       if (event.key === 'Escape') {
         if (busy) return true;
+        if (staleFeature) {
+          dismissTool();
+          return true;
+        }
+        if (tool === 'machine' && sketchInput.current?.keyDown(event.key)) return true;
         if (tool === 'sketch') {
           if (sketchInput.current?.keyDown(event.key)) return true;
           if (sketchPhase === 'extrude') {
@@ -1119,14 +1779,23 @@ export function useModelCadTools({
             return true;
           }
         }
-        const moving = Boolean(tool);
-        cancel();
-        if (!moving) select(null);
-        else setOpened(Boolean(object));
+        if (tool) dismissTool();
+        else if (!pan) {
+          cancel();
+          select(null);
+        }
         setPan(false);
         return true;
       }
-      if (event.altKey || event.ctrlKey || event.metaKey || event.repeat || blocked) return false;
+      if (
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.repeat ||
+        blocked ||
+        (component && !tool)
+      )
+        return false;
       const key = event.key.toLowerCase();
       const stagedInspector = inspectorDirtyRef.current;
       if (
@@ -1136,6 +1805,11 @@ export function useModelCadTools({
         (key === 'm' || key === 'r' || event.key === 'Delete' || event.key === 'Backspace')
       )
         return true;
+      if (featurePhase === 'profile' && event.key === 'Enter') {
+        beginExtrusion();
+        return true;
+      }
+      if (tool === 'machine') return sketchInput.current?.keyDown(event.key) ?? false;
       if (tool === 'sketch' && sketchInput.current?.keyDown(event.key)) return true;
       if (key === 'r' && tool && !featureTool(tool)) {
         if (currentDraft.current && baseRevision.current === revision)
@@ -1154,8 +1828,7 @@ export function useModelCadTools({
         return true;
       }
       if (event.key === 'Enter' && tool && !featureTool(tool)) {
-        if (currentDraft.current)
-          void canvasClick(currentCursor.current ?? currentDraft.current.position, false);
+        confirmPlacement();
         return true;
       }
       if (

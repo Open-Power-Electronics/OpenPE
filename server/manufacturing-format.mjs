@@ -5449,6 +5449,11 @@ var manifest_default = {
       "simulation.configure",
       "simulation.probes",
       "simulation.run",
+      "simulation.measure",
+      "simulation.measureBatch",
+      "simulation.settle",
+      "simulation.checkpoint",
+      "simulation.resume",
       "simulation.cancel",
       "simulation.presentation"
     ]
@@ -5519,8 +5524,8 @@ var manifest_default3 = {
 var manifest_default4 = {
   id: "layout-parasitics@openpe",
   name: "Layout Parasitics",
-  description: "Extract R/L networks from filled copper, tracks and vias on the selected PCB net.",
-  detail: "Inspect PCB net connections, copy or import the R/L network, or measure between two copper terminals.",
+  description: "Extract R/L networks and measure copper routes by net, terminal or component tag.",
+  detail: "Inspect PCB nets, measure routes between tagged components or two terminals, and copy or import R/L results.",
   version: "2.2.0",
   author: "OpenPE",
   category: "PCB design",
@@ -5529,7 +5534,8 @@ var manifest_default4 = {
     "Filled copper zones",
     "SPICE subcircuits",
     "Schematic import",
-    "Two-terminal measurement"
+    "Two-terminal measurement",
+    "Component tag measurements"
   ],
   apiVersion: 1,
   runtime: "builtin",
@@ -5568,6 +5574,25 @@ var manifest_default5 = {
     capabilities: ["emc.inspectLayout", "emc.reviewLayout", "emc.exportReport"]
   },
   projectDirectory: "emc-analysis"
+};
+
+// plugins/power-integrity/manifest.json
+var manifest_default6 = {
+  id: "power-integrity@openpe",
+  name: "Power Integrity",
+  description: "Analyze DC voltage drop on a PCB supply and its return path.",
+  detail: "Choose an ideal source and constant-current loads. Inspect load voltage, copper losses and modeled track and via currents on the board.",
+  version: "1.0.0",
+  author: "OpenPE",
+  category: "PCB design",
+  capabilities: ["DC voltage drop", "Supply and return paths", "Copper loss breakdown", "SPICE operating-point import"],
+  apiVersion: 1,
+  runtime: "builtin",
+  permissions: [],
+  contributes: {
+    capabilities: ["powerIntegrity.solveDc", "powerIntegrity.spiceInputs"]
+  },
+  projectDirectory: "power-integrity"
 };
 
 // plugins/runtime/manifest.mjs
@@ -5644,12 +5669,19 @@ function createPluginCatalog(manifests) {
 }
 
 // plugins/catalog.mjs
-var bundledPlugins = createPluginCatalog([manifest_default, manifest_default2, manifest_default3, manifest_default4, manifest_default5]);
+var bundledPluginSettings = [
+  { filename: "workbench-plugins-v1.json", plugins: [manifest_default, manifest_default2, manifest_default3, manifest_default4, manifest_default5] },
+  { filename: "workbench-power-integrity-v1.json", plugins: [manifest_default6] }
+];
+var bundledPlugins = createPluginCatalog(
+  bundledPluginSettings.flatMap(({ plugins }) => plugins)
+);
 var SPICE_PLUGIN_ID = manifest_default.id;
 var THERMAL_PLUGIN_ID = manifest_default2.id;
 var PCB_DESIGN_PLUGIN_ID = manifest_default3.id;
 var LAYOUT_PARASITICS_PLUGIN_ID = manifest_default4.id;
 var EMC_PLUGIN_ID = manifest_default5.id;
+var POWER_INTEGRITY_PLUGIN_ID = manifest_default6.id;
 
 // plugins/runtime/project-data.mjs
 function pluginProjectDirectory(id) {
@@ -5674,6 +5706,27 @@ function isPluginProjectDirectory(name) {
   return directories.has(root) || /^[a-z][a-z0-9-]{0,63}@[a-z][a-z0-9-]{0,63}$/.test(root);
 }
 
+// lib/native-project-path.ts
+var safeName = (name) => typeof name === "string" && name.length > 0 && name.length <= 240 && !/[\\\x00-\x1f:*?"<>|]/.test(name) && name.split("/").every(
+  (segment) => segment.length > 0 && segment.length <= 160 && ![".", ".."].includes(segment) && !/[. ]$/.test(segment) && !/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(segment)
+);
+var nativeName = (name) => {
+  const segments = name.split("/");
+  return !isPluginProjectData(name) && segments.length <= 9 && !segments.slice(0, -1).some(
+    (segment) => [
+      ".git",
+      "history.git",
+      "node_modules",
+      ".cache",
+      "cache",
+      "simulation-cache",
+      "spice",
+      "thermal",
+      "upstream"
+    ].includes(segment.toLowerCase()) || /-backups$/i.test(segment)
+  ) && (/\.kicad_(?:pro|sch|pcb|dru|wks|sym|mod|jobset)$/i.test(name) || /\.fcstd$/i.test(name) || /\.(?:lib|cir|spice|dcm)$/i.test(name) || ["sym-lib-table", "fp-lib-table"].includes(segments.at(-1)));
+};
+
 // lib/immutable-project-ownership.mjs
 var ownedNodes = /* @__PURE__ */ new WeakSet();
 function isOwnedProjectNode(value) {
@@ -5686,6 +5739,8 @@ function recordOwnedProjectNode(value) {
 // lib/project-size-limits.ts
 var MAX_PROJECT_BYTES = 8e6;
 var MAX_NATIVE_PCB_BYTES = 2e7;
+var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
+var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
 var MAX_PROJECT_NODES = 3e5;
 var MAX_NATIVE_PCB_NODES = 3e6;
 
@@ -5699,8 +5754,22 @@ function decodeKiCadString(value) {
 }
 var atom = (v) => typeof v === "string" ? v.startsWith('"') ? decodeKiCadString(v) : v : "";
 var quote = (v) => JSON.stringify(v);
-var children = (n, name) => n.filter((x) => Array.isArray(x) && x[0] === name);
-var child = (n, name) => n.find((value) => Array.isArray(value) && value[0] === name);
+function children(n, name) {
+  if (!Array.isArray(n)) throw new TypeError("Expected an S-expression list.");
+  const result = [];
+  for (let i = 0; i < n.length; i++) {
+    const node = n[i];
+    if (Array.isArray(node) && node[0] === name) result.push(node);
+  }
+  return result;
+}
+function child(n, name) {
+  if (!Array.isArray(n)) throw new TypeError("Expected an S-expression list.");
+  for (let i = 0; i < n.length; i++) {
+    const node = n[i];
+    if (Array.isArray(node) && node[0] === name) return node;
+  }
+}
 var val = (n, i = 1) => n ? atom(n[i]) : "";
 var num = (n, i = 1) => Number(val(n, i) || 0);
 function parseSExpr(source, maxLength = MAX_PROJECT_BYTES, maxNodes) {
@@ -5755,14 +5824,16 @@ function parseSExprValue(source, maxLength, owned, maxNodes) {
 }
 var ownedSExprText = /* @__PURE__ */ new WeakMap();
 function writeSExpr(n, depth = 0) {
-  if (!n.some(Array.isArray)) return `(${n.join(" ")})`;
+  if (n.length === 3 && n[0] === "xy" && typeof n[1] === "string" && typeof n[2] === "string")
+    return `(xy ${n[1]} ${n[2]})`;
   const owned = isOwnedProjectNode(n);
   const cached2 = owned ? ownedSExprText.get(n)?.get(depth) : void 0;
   if (cached2 !== void 0) return cached2;
+  if (!n.some(Array.isArray)) return `(${n.join(" ")})`;
   let s = "(";
+  const prefix = "\n" + "  ".repeat(depth + 1);
   n.forEach((v, i) => {
-    s += Array.isArray(v) ? `
-${"  ".repeat(depth + 1)}${writeSExpr(v, depth + 1)}` : `${i ? " " : ""}${v}`;
+    s += Array.isArray(v) ? prefix + writeSExpr(v, depth + 1) : `${i ? " " : ""}${v}`;
   });
   const source = s + ")";
   if (owned) {
@@ -5858,9 +5929,168 @@ function ownProjectData(value, previous, maxNodes = MAX_PROJECT_NODES) {
   return copy(value, previous, 0);
 }
 
+// lib/schematic-hierarchy.ts
+var sheetPinShapes = ["input", "output", "bidirectional", "tri_state", "passive"];
+function schematicSymbols(pages) {
+  const root = pages[0].circuit;
+  if (pages.length === 1) return root;
+  const paths2 = /* @__PURE__ */ new Map();
+  const symbolPaths = /* @__PURE__ */ new Map();
+  const symbolLibraries = /* @__PURE__ */ new Map();
+  const ids = /* @__PURE__ */ new Set();
+  const parts = [];
+  for (const { circuit, parentId, blockId } of pages) {
+    const path = parentId ? `${paths2.get(parentId)}/${blockId}` : `/${root.id}`;
+    paths2.set(circuit.id, path);
+    for (const part2 of circuit.parts) {
+      const id = part2.id.toLowerCase();
+      if (ids.has(id)) invalid(`duplicate symbol UUID ${part2.id} across sheets.`);
+      ids.add(id);
+      parts.push(part2);
+      symbolPaths.set(part2.id, `${path}/${part2.id}`);
+      symbolLibraries.set(part2.id, circuit.libraries[part2.libId]);
+    }
+  }
+  Object.freeze(parts);
+  return Object.freeze({
+    ...root,
+    parts,
+    symbolPath: (id) => symbolPaths.get(id),
+    symbolLibrary: (id) => symbolLibraries.get(id)
+  });
+}
+var maxSchematicPages = 32;
+var maxSheetPins = 32;
+var sheetIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+var angles = [0, 90, 180, 270];
+var invalid = (message) => {
+  throw new Error("Invalid schematic hierarchy: " + message);
+};
+var uuid = (node) => {
+  const id = val(child(node, "uuid"));
+  if (!sheetIdPattern.test(id)) invalid("every sheet block, pin and port requires a UUID.");
+  return id;
+};
+var geometry = (node, fields5) => {
+  if (!node || node.length !== fields5 + 1) return invalid("invalid sheet geometry.");
+  const coordinates = node.slice(1).map((_, index) => {
+    const value = val(node, index + 1);
+    if (!value || !Number.isFinite(Number(value)) || Math.abs(Number(value)) > 1e6)
+      return invalid("sheet coordinates must be finite.");
+    return Number(value);
+  });
+  return coordinates;
+};
+var shapeOf = (value) => {
+  const shape2 = sheetPinShapes.find((item) => item === value);
+  return shape2 ?? invalid("unsupported sheet pin or port shape.");
+};
+var labelName = (name) => {
+  if (!name.trim() || name.length > 128 || /[\u0000-\u001f]/u.test(name))
+    invalid("sheet and pin names require 1\u2013128 printable characters.");
+  return name;
+};
+var ownedBlocks = /* @__PURE__ */ new WeakMap();
+var ownedPorts = /* @__PURE__ */ new WeakMap();
+function schematicSheetBlocks(circuit) {
+  const cached2 = ownedBlocks.get(circuit);
+  if (cached2) return cached2;
+  const blocks = children(circuit.original ?? [], "sheet").map((node) => {
+    const id = uuid(node);
+    const [x, y] = geometry(child(node, "at"), 2);
+    const [width, height] = geometry(child(node, "size"), 2);
+    if (width <= 0 || height <= 0) invalid("sheet blocks require positive dimensions.");
+    const properties2 = children(node, "property");
+    const names = properties2.filter((property2) => val(property2).toLowerCase() === "sheetname");
+    const files2 = properties2.filter((property2) => val(property2).toLowerCase() === "sheetfile");
+    if (names.length !== 1 || files2.length !== 1)
+      invalid("sheet blocks require one Sheetname and one Sheetfile.");
+    const nameAt = child(names[0], "at");
+    const nameCoordinates = nameAt && geometry(nameAt, 3);
+    const nameEffects = child(names[0], "effects");
+    const nameJustify = nameEffects && child(nameEffects, "justify");
+    const nameAlignment = nameJustify?.find((item) => item === "left" || item === "right");
+    const nodes = children(node, "pin");
+    if (nodes.length > maxSheetPins) invalid("a sheet block supports up to 32 pins.");
+    const pins = nodes.map((pin) => {
+      const [px, py, angle3] = geometry(child(pin, "at"), 3);
+      if (!angles.includes(angle3)) invalid("sheet pins must use orthogonal directions.");
+      const withinX = px >= x - 1e-5 && px <= x + width + 1e-5;
+      const withinY = py >= y - 1e-5 && py <= y + height + 1e-5;
+      if (!withinX || !withinY || ![px - x, px - x - width, py - y, py - y - height].some((d) => Math.abs(d) <= 1e-5))
+        invalid("sheet pins must meet a block edge.");
+      return {
+        id: uuid(pin),
+        name: labelName(val(pin)),
+        shape: shapeOf(val(pin, 2)),
+        x: px,
+        y: py,
+        angle: angle3
+      };
+    });
+    if (new Set(pins.map(({ name }) => name)).size !== pins.length)
+      invalid("sheet pin names must be distinct.");
+    return {
+      id,
+      name: labelName(val(names[0], 2)),
+      ...nameCoordinates && { namePosition: { x: nameCoordinates[0], y: nameCoordinates[1] } },
+      ...nameAlignment && { nameAlignment },
+      file: val(files2[0], 2),
+      x,
+      y,
+      width,
+      height,
+      pins
+    };
+  });
+  if (isOwnedCircuit(circuit)) {
+    for (const block of blocks) {
+      for (const pin of block.pins) Object.freeze(pin);
+      Object.freeze(block.pins);
+      if (block.namePosition) Object.freeze(block.namePosition);
+      Object.freeze(block);
+    }
+    ownedBlocks.set(circuit, Object.freeze(blocks));
+  }
+  return blocks;
+}
+function schematicSheetPorts(circuit) {
+  const cached2 = ownedPorts.get(circuit);
+  if (cached2) return cached2;
+  const ports = children(circuit.original ?? [], "hierarchical_label").map((node) => {
+    const [x, y, angle3] = geometry(child(node, "at"), 3);
+    if (!angles.includes(angle3)) invalid("hierarchical ports must use orthogonal directions.");
+    return {
+      id: uuid(node),
+      x,
+      y,
+      angle: angle3,
+      name: labelName(val(node)),
+      shape: shapeOf(val(child(node, "shape")))
+    };
+  });
+  if (ports.length > 128) invalid("a schematic supports up to 128 hierarchical labels.");
+  if (isOwnedCircuit(circuit)) {
+    for (const port of ports) Object.freeze(port);
+    ownedPorts.set(circuit, Object.freeze(ports));
+  }
+  return ports;
+}
+function hasSchematicHierarchy(circuit) {
+  return Boolean(
+    child(circuit.original ?? [], "sheet") || child(circuit.original ?? [], "hierarchical_label")
+  );
+}
+function schematicInterfaceAnchors(circuit) {
+  return [
+    ...schematicSheetBlocks(circuit).flatMap(({ pins }) => pins),
+    ...schematicSheetPorts(circuit)
+  ];
+}
+
 // lib/simulation-participation.ts
-function participatesInSimulation(part) {
-  return part.excludeFromSimulation === void 0 ? val(child(part.raw ?? [], "exclude_from_sim")) !== "yes" : !part.excludeFromSimulation;
+function participatesInSimulation(part2) {
+  return part2.excludeFromSimulation === void 0 ? val(child(part2.raw ?? [], "exclude_from_sim")) !== "yes" : !part2.excludeFromSimulation;
 }
 
 // lib/library.ts
@@ -6173,6 +6403,12 @@ var models2 = {
     sha256: "0aa8b791804f5d72a2fc7d1bf231dd9959207d83df8ad801176fbc459f575b98",
     size: 78220
   },
+  "emc-flyback-demo/M3_8mm_StandOff_Assembly.step": {
+    file: "models/M3_8mm_StandOff_Assembly.step",
+    sha256: "1c4ec17acea69e30add5f40beea6d1ef4f0e3f3091a25199f3a8592db08be29e",
+    size: 42711,
+    analytical: true
+  },
   "emc-flyback-demo/PinHeader_1x02_P2.54mm_Vertical.step": {
     file: "design/EMC_Demo.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step",
     sha256: "ea4d0799007ebdd3945072bf255d673d2fe87eb05fda85fd8d7993ad9397da41",
@@ -6326,65 +6562,65 @@ function unitGraphics(library, unit = 1) {
   return graphics;
 }
 var ownedPartFields = /* @__PURE__ */ new WeakMap();
-function partFields(part) {
-  const owned = isOwnedProjectNode(part);
-  const cached2 = owned ? ownedPartFields.get(part) : void 0;
+function partFields(part2) {
+  const owned = isOwnedProjectNode(part2);
+  const cached2 = owned ? ownedPartFields.get(part2) : void 0;
   if (cached2) return { ...cached2 };
-  const fields4 = {
+  const fields5 = {
     ...Object.fromEntries(
-      children(part.raw || [], "property").filter((p) => !["Reference", "Value"].includes(val(p))).map((p) => [val(p), val(p, 2)])
+      children(part2.raw || [], "property").filter((p) => !["Reference", "Value"].includes(val(p))).map((p) => [val(p), val(p, 2)])
     ),
-    ...part.fields
+    ...part2.fields
   };
   if (owned) {
-    ownedPartFields.set(part, fields4);
-    return { ...fields4 };
+    ownedPartFields.set(part2, fields5);
+    return { ...fields5 };
   }
-  return fields4;
+  return fields5;
 }
-function partFootprint(part) {
-  return (partFields(part).Footprint ?? "").trim();
+function partFootprint(part2) {
+  return (partFields(part2).Footprint ?? "").trim();
 }
 function singleSimulationParameter(params) {
   const match = /^(\s*[a-zA-Z][\w.]*\s*=\s*)([^\s=]+)(\s*)$/.exec(params);
   return match ? { prefix: match[1], value: match[2], suffix: match[3] } : null;
 }
-function symbolAnnotation(part, library, field) {
-  const property = children(part.raw || library, "property").find((p) => val(p) === field);
-  const at = property && child(property, "at");
+function symbolAnnotation(part2, library, field) {
+  const property2 = children(part2.raw || library, "property").find((p) => val(p) === field);
+  const at = property2 && child(property2, "at");
   if (!at) return null;
-  if (part.raw) {
-    const original = child(part.raw, "at");
-    const justify = child(child(property, "effects") || [], "justify");
+  if (part2.raw) {
+    const original = child(part2.raw, "at");
+    const justify = child(child(property2, "effects") || [], "justify");
     return {
-      x: num(at) + part.x - num(original),
-      y: num(at, 2) + part.y - num(original, 2),
+      x: num(at) + part2.x - num(original),
+      y: num(at, 2) + part2.y - num(original, 2),
       anchor: justify?.includes("left") ? "start" : justify?.includes("right") ? "end" : "middle"
     };
   }
-  const angle3 = -part.rotation * Math.PI / 180, x = num(at), y = -num(at, 2);
-  if (val(child(property, "do_not_autoplace")) !== "yes") {
+  const angle3 = -part2.rotation * Math.PI / 180, x = num(at), y = -num(at, 2);
+  if (val(child(property2, "do_not_autoplace")) !== "yes") {
     const points2 = [];
-    const add = (px, py) => points2.push({
-      x: part.x + (part.mirror === "y" ? -1 : 1) * (px * Math.cos(angle3) + py * Math.sin(angle3)),
-      y: part.y + (part.mirror === "x" ? -1 : 1) * (px * Math.sin(angle3) - py * Math.cos(angle3))
+    const add2 = (px, py) => points2.push({
+      x: part2.x + (part2.mirror === "y" ? -1 : 1) * (px * Math.cos(angle3) + py * Math.sin(angle3)),
+      y: part2.y + (part2.mirror === "x" ? -1 : 1) * (px * Math.sin(angle3) - py * Math.cos(angle3))
     });
-    for (const unit of unitGraphics(library, part.unit || 1)) {
-      for (const primitive of unit.filter((n) => Array.isArray(n))) {
-        if (primitive[0] === "pin") {
-          const pin = child(primitive, "at");
-          add(num(pin), num(pin, 2));
-        } else if (primitive[0] === "circle") {
-          const c = child(primitive, "center"), radius = num(child(primitive, "radius"));
+    for (const unit of unitGraphics(library, part2.unit || 1)) {
+      for (const primitive2 of unit.filter((n) => Array.isArray(n))) {
+        if (primitive2[0] === "pin") {
+          const pin = child(primitive2, "at");
+          add2(num(pin), num(pin, 2));
+        } else if (primitive2[0] === "circle") {
+          const c = child(primitive2, "center"), radius = num(child(primitive2, "radius"));
           for (const dx of [-radius, radius])
-            for (const dy of [-radius, radius]) add(num(c) + dx, num(c, 2) + dy);
+            for (const dy of [-radius, radius]) add2(num(c) + dx, num(c, 2) + dy);
         } else {
           for (const name of ["start", "mid", "end"]) {
-            const point3 = child(primitive, name);
-            if (point3) add(num(point3), num(point3, 2));
+            const point3 = child(primitive2, name);
+            if (point3) add2(num(point3), num(point3, 2));
           }
-          for (const point3 of children(child(primitive, "pts") || [], "xy"))
-            add(num(point3), num(point3, 2));
+          for (const point3 of children(child(primitive2, "pts") || [], "xy"))
+            add2(num(point3), num(point3, 2));
         }
       }
     }
@@ -6392,7 +6628,7 @@ function symbolAnnotation(part, library, field) {
       const left = Math.min(...points2.map((p) => p.x)), right = Math.max(...points2.map((p) => p.x));
       const top = Math.min(...points2.map((p) => p.y)), bottom = Math.max(...points2.map((p) => p.y));
       if (child(library, "power"))
-        return { x: part.x, y: bottom + 2.54, anchor: "middle" };
+        return { x: part2.x, y: bottom + 2.54, anchor: "middle" };
       if (right - left > (bottom - top) * 1.1)
         return {
           x: (left + right) / 2,
@@ -6407,8 +6643,8 @@ function symbolAnnotation(part, library, field) {
     }
   }
   return {
-    x: part.x + x * Math.cos(angle3) - y * Math.sin(angle3),
-    y: part.y + x * Math.sin(angle3) + y * Math.cos(angle3),
+    x: part2.x + x * Math.cos(angle3) - y * Math.sin(angle3),
+    y: part2.y + x * Math.sin(angle3) + y * Math.cos(angle3),
     anchor: "middle"
   };
 }
@@ -6425,7 +6661,7 @@ var schematicNoteStrokeTypes = [
 function isSchematicNoteStrokeType(value) {
   return schematicNoteStrokeTypes.some((type) => type === value);
 }
-function readNote(node, geometry) {
+function readNote(node, geometry2) {
   const effects = child(node, "effects") || [];
   const font = child(effects, "font") || [];
   const at = child(node, "at");
@@ -6434,7 +6670,7 @@ function readNote(node, geometry) {
   const color = child(font, "color");
   const justify = child(effects, "justify")?.slice(1) || [];
   const known = (n, keys3) => n.slice(1).every((v) => !Array.isArray(v) || keys3.includes(String(v[0])));
-  if (!known(node, ["at", ...geometry, "effects", "uuid", "exclude_from_sim"]) || !known(effects, ["font", "justify", "href"]) || !known(font, ["size", "thickness", "color", "bold", "italic"]) || children(font, "thickness").length > 1 || thickness !== void 0 && (thickness.length !== 2 || !val(thickness) || !Number.isFinite(num(thickness)) || num(thickness) < 0 || num(thickness) > 1e3) || children(effects, "href").length > 1 || child(effects, "href") && (child(effects, "href").length !== 2 || !/^https?:\/\/[^\s\x00-\x1f]{1,2040}$/.test(val(child(effects, "href")))) || children(font, "color").length > 1 || color && (color.length !== 5 || color.slice(1).some(
+  if (!known(node, ["at", ...geometry2, "effects", "uuid", "exclude_from_sim"]) || !known(effects, ["font", "justify", "href"]) || !known(font, ["size", "thickness", "color", "bold", "italic"]) || children(font, "thickness").length > 1 || thickness !== void 0 && (thickness.length !== 2 || !val(thickness) || !Number.isFinite(num(thickness)) || num(thickness) < 0 || num(thickness) > 1e3) || children(effects, "href").length > 1 || child(effects, "href") && (child(effects, "href").length !== 2 || !/^https?:\/\/[^\s\x00-\x1f]{1,2040}$/.test(val(child(effects, "href")))) || children(font, "color").length > 1 || color && (color.length !== 5 || color.slice(1).some(
     (value, i) => typeof value !== "string" || !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > (i === 3 ? 1 : 255)
   )) || font.slice(1).some((v) => !Array.isArray(v) && !["bold", "italic"].includes(String(v))) || effects.slice(1).some((v) => !Array.isArray(v)) || justify.some((v) => !["left", "right", "top", "bottom"].includes(String(v))) || justify.includes("left") && justify.includes("right") || justify.includes("top") && justify.includes("bottom") || !at || !size || num(at, 3) !== 0 || num(size) !== num(size, 2) || ![num(at), num(at, 2), num(size)].every(Number.isFinite) || Math.abs(num(at)) > 1e5 || Math.abs(num(at, 2)) > 1e5 || num(size) <= 0 || num(size) > 1e3 || val(node).length > 4096 || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(val(child(node, "uuid"))))
     throw new Error(
@@ -6575,9 +6811,9 @@ function readImage(node) {
   const cached2 = cachedImages.get(node);
   if (cached2) return cached2;
   const scale2 = child(node, "scale");
-  const uuid = child(node, "uuid");
-  if (node.length !== (scale2 ? 5 : 4) || uuid?.length !== 2) return invalidImage();
-  const id = val(uuid);
+  const uuid2 = child(node, "uuid");
+  if (node.length !== (scale2 ? 5 : 4) || uuid2?.length !== 2) return invalidImage();
+  const id = val(uuid2);
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return invalidImage();
   const image = { id, ...readKiCadEmbeddedPng(node, invalidImage) };
   if (isOwnedProjectNode(node)) cachedImages.set(node, Object.freeze(image));
@@ -6611,22 +6847,22 @@ function emptyCircuit() {
   };
 }
 var ownedPartPins = /* @__PURE__ */ new WeakMap();
-function pinPositions(part, library) {
-  const owned = isOwnedProjectNode(part) && isOwnedProjectNode(library);
-  const cached2 = owned ? ownedPartPins.get(part) : void 0;
+function pinPositions(part2, library) {
+  const owned = isOwnedProjectNode(part2) && isOwnedProjectNode(library);
+  const cached2 = owned ? ownedPartPins.get(part2) : void 0;
   if (cached2 && cached2.library === library) return cached2.points.map((point3) => ({ ...point3 }));
-  const a = -part.rotation * Math.PI / 180;
+  const a = -part2.rotation * Math.PI / 180;
   const cosine = Math.cos(a), sine = Math.sin(a);
-  const points2 = unitGraphics(library, part.unit || 1).flatMap((s) => children(s, "pin")).map((p) => {
+  const points2 = unitGraphics(library, part2.unit || 1).flatMap((s) => children(s, "pin")).map((p) => {
     const at = child(p, "at");
     const x = num(at), y = -num(at, 2);
     return {
-      x: Number((part.x + (part.mirror === "y" ? -1 : 1) * (x * cosine - y * sine)).toFixed(4)),
-      y: Number((part.y + (part.mirror === "x" ? -1 : 1) * (x * sine + y * cosine)).toFixed(4))
+      x: Number((part2.x + (part2.mirror === "y" ? -1 : 1) * (x * cosine - y * sine)).toFixed(4)),
+      y: Number((part2.y + (part2.mirror === "x" ? -1 : 1) * (x * sine + y * cosine)).toFixed(4))
     };
   });
   if (owned && points2.every((point3) => Number.isFinite(point3.x) && Number.isFinite(point3.y)))
-    ownedPartPins.set(part, { library, points: points2.map((point3) => ({ ...point3 })) });
+    ownedPartPins.set(part2, { library, points: points2.map((point3) => ({ ...point3 })) });
   return points2;
 }
 var ownedCircuitTrees = /* @__PURE__ */ new WeakMap();
@@ -6865,7 +7101,7 @@ function parseCircuitTree(root) {
   const version = num(child(root, "version"));
   if (!Number.isInteger(version) || version < 20200100 || version > Number(KICAD_SCHEMATIC_VERSION))
     throw new Error(
-      "Unsupported schematic version. OpenPE supports the single-sheet subset through KiCad 10. The original file was not modified."
+      "Unsupported schematic version. OpenPE supports a bounded subset through KiCad 10. The original file was not modified."
     );
   const allowed = [
     "version",
@@ -6882,6 +7118,8 @@ function parseCircuitTree(root) {
     "no_connect",
     "symbol",
     "sheet_instances",
+    "sheet",
+    "hierarchical_label",
     "embedded_fonts",
     "text",
     "text_box",
@@ -7034,6 +7272,10 @@ function parseCircuitTree(root) {
       throw new Error("The schematic contains invalid coordinates.");
   if (d.parts.length > 2e3 || d.wires.length > 1e4)
     throw new Error("This schematic exceeds the preview size limit.");
+  if (hasSchematicHierarchy(d)) {
+    schematicSheetBlocks(d);
+    schematicSheetPorts(d);
+  }
   return d;
 }
 
@@ -7071,19 +7313,19 @@ function separateNativeScopedIdentities(board) {
   const uses = /* @__PURE__ */ new Map();
   const references = /* @__PURE__ */ new Set();
   const collect = (container, owner) => {
-    for (const record2 of container) {
-      if (!Array.isArray(record2)) continue;
-      const kind = record2[0];
+    for (const record3 of container) {
+      if (!Array.isArray(record3)) continue;
+      const kind = record3[0];
       if (kind === "group" || kind === "generated") {
-        const members = child(record2, "members");
+        const members = child(record3, "members");
         for (let i = 1; members && i < members.length; i++)
           references.add(val(members, i).toLowerCase());
       }
-      const id = val(child(record2, "uuid")).toLowerCase();
+      const id = val(child(record3, "uuid")).toLowerCase();
       if (!id) continue;
       uses.set(id, (uses.get(id) ?? 0) + 1);
       if (!owner || kind !== "zone" && (kind !== "property" || container === board)) continue;
-      const occurrence = { container, record: record2, owner, kind };
+      const occurrence = { container, record: record3, owner, kind };
       const group = records2.get(id);
       if (group) group.push(occurrence);
       else records2.set(id, [occurrence]);
@@ -7096,30 +7338,30 @@ function separateNativeScopedIdentities(board) {
   for (const [id, occurrences] of records2) {
     if (occurrences.length < 2 || uses.get(id) !== occurrences.length || references.has(id) || new Set(occurrences.map(({ owner }) => owner)).size !== occurrences.length || occurrences.some(({ kind }) => kind !== occurrences[0].kind))
       continue;
-    for (const { container, record: record2, owner, kind } of occurrences.slice(1)) {
+    for (const { container, record: record3, owner, kind } of occurrences.slice(1)) {
       const updated = copies.get(container) ?? [...container];
-      const uuid = child(record2, "uuid");
-      updated[container.indexOf(record2)] = record2.map(
-        (field) => field === uuid ? ["uuid", quote(nativeIdentity(`KiCad PCB footprint ${kind} UUID: ${owner}: ${id}`))] : field
+      const uuid2 = child(record3, "uuid");
+      updated[container.indexOf(record3)] = record3.map(
+        (field) => field === uuid2 ? ["uuid", quote(nativeIdentity(`KiCad PCB footprint ${kind} UUID: ${owner}: ${id}`))] : field
       );
       copies.set(container, updated);
     }
   }
-  return copies.size ? board.map((record2) => Array.isArray(record2) ? copies.get(record2) ?? record2 : record2) : board;
+  return copies.size ? board.map((record3) => Array.isArray(record3) ? copies.get(record3) ?? record3 : record3) : board;
 }
 function separateNativeZoneIdentities(board) {
   const zonesById = /* @__PURE__ */ new Map();
   const references = /* @__PURE__ */ new Set();
-  for (const record2 of board) {
-    if (!Array.isArray(record2)) continue;
-    const id = val(child(record2, "uuid")).toLowerCase();
-    if (record2[0] === "zone" && id) {
+  for (const record3 of board) {
+    if (!Array.isArray(record3)) continue;
+    const id = val(child(record3, "uuid")).toLowerCase();
+    if (record3[0] === "zone" && id) {
       const zones = zonesById.get(id);
-      if (zones) zones.push(record2);
-      else zonesById.set(id, [record2]);
+      if (zones) zones.push(record3);
+      else zonesById.set(id, [record3]);
     } else if (id) references.add(id);
-    if (record2[0] === "group") {
-      const members = child(record2, "members") ?? [];
+    if (record3[0] === "group") {
+      const members = child(record3, "members") ?? [];
       for (let i = 1; i < members.length; i++) references.add(val(members, i).toLowerCase());
     }
   }
@@ -7131,16 +7373,16 @@ function separateNativeZoneIdentities(board) {
     for (let i = 1; i < zones.length; i++) {
       const zone = zones[i];
       if (children(zone, "uuid").length !== 1) continue;
-      const uuid = child(zone, "uuid");
+      const uuid2 = child(zone, "uuid");
       changed.set(
         zone,
         zone.map(
-          (field) => field === uuid ? ["uuid", quote(nativeIdentity(`KiCad PCB named zone UUID: ${id}: ${names[i]}`))] : field
+          (field) => field === uuid2 ? ["uuid", quote(nativeIdentity(`KiCad PCB named zone UUID: ${id}: ${names[i]}`))] : field
         )
       );
     }
   }
-  return changed.size ? board.map((record2) => Array.isArray(record2) ? changed.get(record2) ?? record2 : record2) : board;
+  return changed.size ? board.map((record3) => Array.isArray(record3) ? changed.get(record3) ?? record3 : record3) : board;
 }
 
 // lib/pcb-zone-settings.ts
@@ -7316,20 +7558,20 @@ function validatePCBAssemblyVariants(board) {
   };
   const validateVariants = (records2, footprint) => {
     const names = /* @__PURE__ */ new Set();
-    for (const record2 of records2) {
-      if (!Array.isArray(record2) || record2[0] !== "variant") return failVariant();
-      const name = child(record2, "name") ?? failVariant();
+    for (const record3 of records2) {
+      if (!Array.isArray(record3) || record3[0] !== "variant") return failVariant();
+      const name = child(record3, "name") ?? failVariant();
       validateName(name, names);
       const seen = /* @__PURE__ */ new Set(["name"]);
-      const fields4 = /* @__PURE__ */ new Set();
-      for (const item of record2.slice(1)) {
+      const fields5 = /* @__PURE__ */ new Set();
+      for (const item of record3.slice(1)) {
         if (item === name) continue;
         if (!Array.isArray(item) || typeof item[0] !== "string") return failVariant();
         const key2 = item[0];
         if (footprint && key2 === "field") {
           const fieldName = child(item, "name") ?? failVariant();
           const value = child(item, "value");
-          validateName(fieldName, fields4);
+          validateName(fieldName, fields5);
           if (item.length !== 3 || value?.length !== 2 || !quoted(value[1])) failVariant();
           continue;
         }
@@ -7347,8 +7589,8 @@ function validatePCBAssemblyVariants(board) {
     validateVariants(variants, true);
   }
 }
-function nativeId(record2) {
-  const id = val(child(record2, "uuid"));
+function nativeId(record3) {
+  const id = val(child(record3, "uuid"));
   return uuidPattern.test(id) ? id.toLowerCase() : "";
 }
 var tuningText = /* @__PURE__ */ new Set(["name", "last_netname", "last_tuning"]);
@@ -7521,11 +7763,11 @@ function validateNativeBoardMetadata(board) {
           fail("A PCB group identity conflicts with another board object.");
   }
   const variables = /* @__PURE__ */ new Map();
-  for (const property of children(board, "property")) {
-    const name = val(property);
-    if (property.length !== 3 || !quoted(property[1]) || !quoted(property[2]) || !name || variables.has(name))
+  for (const property2 of children(board, "property")) {
+    const name = val(property2);
+    if (property2.length !== 3 || !quoted(property2[1]) || !quoted(property2[2]) || !name || variables.has(name))
       fail("Invalid or repeated PCB board property.");
-    variables.set(name, val(property, 2));
+    variables.set(name, val(property2, 2));
   }
   return variables;
 }
@@ -7551,7 +7793,7 @@ function validateNativePCBEmbeddedFiles(scope) {
 }
 function nativePCBGroupLocks(board) {
   const result = /* @__PURE__ */ new Set();
-  const add = (scope) => {
+  const add2 = (scope) => {
     const { memberFirst } = readBoardGroups(scope);
     const locked = /* @__PURE__ */ new Set();
     for (const group of memberFirst.toReversed())
@@ -7564,8 +7806,8 @@ function nativePCBGroupLocks(board) {
     }
     for (const member of locked) result.add(member);
   };
-  add(board);
-  for (const footprint of children(board, "footprint")) add(footprint);
+  add2(board);
+  for (const footprint of children(board, "footprint")) add2(footprint);
   return result;
 }
 function retainNativeBoardGroups(before, after) {
@@ -7581,8 +7823,8 @@ function retainNativeBoardGroups(before, after) {
       const member = group.memberIds[index];
       return known.has(member) && known.has(parentByMember.get(member).id);
     });
-    const record2 = members.length === group.memberIds.length ? group.node : group.node.map((item) => item === group.members ? ["members", ...members] : item);
-    after.push(record2);
+    const record3 = members.length === group.memberIds.length ? group.node : group.node.map((item) => item === group.members ? ["members", ...members] : item);
+    after.push(record3);
   }
 }
 
@@ -7676,9 +7918,9 @@ function pointSegmentDistance(p, a, b) {
   const x = a.x + t * (b.x - a.x), y = a.y + t * (b.y - a.y);
   return (p.x - x) ** 2 + (p.y - y) ** 2;
 }
+var cross = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
 function segmentDistance(a, b, c, d) {
-  const cross2 = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
-  if (cross2(a, b, c) * cross2(a, b, d) < 0 && cross2(c, d, a) * cross2(c, d, b) < 0) return 0;
+  if (cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0) return 0;
   return Math.min(
     pointSegmentDistance(a, c, d),
     pointSegmentDistance(b, c, d),
@@ -7712,50 +7954,50 @@ var pcbTextCachePolygonPattern = `^${pcbTextCachePointPattern}(?: ${pcbTextCache
 // lib/pcb-text.ts
 var cacheCoordinate = new RegExp(`^${pcbTextCacheCoordinatePattern}$`);
 var nativeFootprintCaptionDefaultSize = 1.27;
-function isExplicitlyHiddenFootprintCaption(record2) {
-  const [hide, duplicate] = children(record2, "hide");
-  return record2[0] === "property" && ["Reference", "Value"].includes(val(record2)) && hide?.length === 2 && hide[1] === "yes" && !duplicate && !record2.includes("hide");
+function isExplicitlyHiddenFootprintCaption(record3) {
+  const [hide, duplicate] = children(record3, "hide");
+  return record3[0] === "property" && ["Reference", "Value"].includes(val(record3)) && hide?.length === 2 && hide[1] === "yes" && !duplicate && !record3.includes("hide");
 }
-function readPCBTextLineSpacing(font, fail8) {
-  const [record2, duplicate] = children(font, "line_spacing");
-  if (!record2) return {};
-  const raw = record2[1];
+function readPCBTextLineSpacing(font, fail9) {
+  const [record3, duplicate] = children(font, "line_spacing");
+  if (!record3) return {};
+  const raw = record3[1];
   const value = Number(raw);
-  if (duplicate || record2.length !== 2 || typeof raw !== "string" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw) || !(value >= 0 && value <= 1e3))
-    return fail8("Invalid native PCB text line spacing.");
+  if (duplicate || record3.length !== 2 || typeof raw !== "string" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw) || !(value >= 0 && value <= 1e3))
+    return fail9("Invalid native PCB text line spacing.");
   return { lineSpacing: value || 0 };
 }
 function pcbTextLineAdvance(text2) {
   return text2.size.y * 1.25 * (text2.lineSpacing ?? 1);
 }
-function readPCBTextFont(text2, font, fail8) {
+function readPCBTextFont(text2, font, fail9) {
   const faces = children(font, "face");
   const caches = children(text2, "render_cache");
   const face = faces[0];
   const cache = caches[0];
   if (faces.length > 1 || caches.length > 1)
-    return fail8("Duplicate PCB text font or render cache.");
+    return fail9("Duplicate PCB text font or render cache.");
   if (!face) {
-    if (cache) return fail8("PCB text render cache requires a font face.");
+    if (cache) return fail9("PCB text render cache requires a font face.");
     return {};
   }
   const name = val(face);
   if (face.length !== 2 || typeof face[1] !== "string" || !face[1].startsWith('"') || !name.trim() || name.length > 256 || /[\x00-\x1f]/.test(name))
-    return fail8("Invalid PCB text font face.");
+    return fail9("Invalid PCB text font face.");
   if (!cache) return { fontFace: name };
   const value = val(cache);
   const rotation = Number(cache[2]) + 0;
   if (cache.length < 3 || cache.length > maxPCBTextCachePolygons + 3 || typeof cache[1] !== "string" || !cache[1].startsWith('"') || value.length > 4096 || typeof cache[2] !== "string" || !cacheCoordinate.test(cache[2]) || Math.abs(rotation) > 360)
-    return fail8("Invalid PCB text render cache.");
+    return fail9("Invalid PCB text render cache.");
   const polygons = [];
-  for (const record2 of cache.slice(3)) {
-    const pts = Array.isArray(record2) ? child(record2, "pts") : void 0;
-    if (!Array.isArray(record2) || record2[0] !== "polygon" || record2.length !== 2 || !pts || pts.length < 4 || pts.length > maxPCBTextCachePolygonVertices + 1)
-      return fail8("Unsupported PCB text render cache polygon.");
+  for (const record3 of cache.slice(3)) {
+    const pts = Array.isArray(record3) ? child(record3, "pts") : void 0;
+    if (!Array.isArray(record3) || record3[0] !== "polygon" || record3.length !== 2 || !pts || pts.length < 4 || pts.length > maxPCBTextCachePolygonVertices + 1)
+      return fail9("Unsupported PCB text render cache polygon.");
     polygons.push(
       pts.slice(1).map((point3) => {
         if (!Array.isArray(point3) || point3[0] !== "xy" || point3.length !== 3 || typeof point3[1] !== "string" || !cacheCoordinate.test(point3[1]) || typeof point3[2] !== "string" || !cacheCoordinate.test(point3[2]))
-          return fail8("Unsupported PCB text render cache point.");
+          return fail9("Unsupported PCB text render cache point.");
         return `${point3[1]},${point3[2]}`;
       }).join(" ")
     );
@@ -7772,14 +8014,14 @@ function writePCBTextRenderCache(cache) {
 function pcbTextDisplayValue(text2) {
   return text2.nativeExpansion?.source === text2.value ? text2.nativeExpansion.value : text2.value;
 }
-function footprintTextPlacement(node, fail8) {
+function footprintTextPlacement(node, fail9) {
   const at = child(node, "at");
   const inPosition = at?.at(-1) === "unlocked";
   const flags = children(node, "unlocked");
   const bare = node.filter((item) => item === "unlocked").length;
   const [flag2] = flags;
   if (flags.length + bare + Number(inPosition) > 1 || flag2 && (flag2.length !== 2 || !["yes", "no"].includes(val(flag2))))
-    fail8("Invalid footprint text orientation flag.");
+    fail9("Invalid footprint text orientation flag.");
   return {
     at: inPosition ? at.slice(0, -1) : at,
     unlocked: inPosition || bare === 1 || val(flag2) === "yes",
@@ -7791,14 +8033,14 @@ function footprintTextPlacement(node, fail8) {
 
 // lib/pcb-geometry.ts
 var nativePCBPadRoundRectRatio = 0.25;
-function readPCBPadRoundRectRatio(node, fail8) {
-  const [record2, duplicate] = children(node, "roundrect_rratio");
-  if (!record2) return val(node, 3) === "roundrect" ? nativePCBPadRoundRectRatio : void 0;
-  if (val(node, 3) !== "roundrect") fail8("Only rounded rectangular pads accept a corner ratio.");
-  const raw = record2[1];
+function readPCBPadRoundRectRatio(node, fail9) {
+  const [record3, duplicate] = children(node, "roundrect_rratio");
+  if (!record3) return val(node, 3) === "roundrect" ? nativePCBPadRoundRectRatio : void 0;
+  if (val(node, 3) !== "roundrect") fail9("Only rounded rectangular pads accept a corner ratio.");
+  const raw = record3[1];
   const ratio = Number(raw);
-  if (duplicate || record2.length !== 2 || typeof raw !== "string" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw) || !(ratio >= 0 && ratio <= 0.5))
-    fail8("Pad corner ratio must be between 0 and 0.5.");
+  if (duplicate || record3.length !== 2 || typeof raw !== "string" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw) || !(ratio >= 0 && ratio <= 0.5))
+    fail9("Pad corner ratio must be between 0 and 0.5.");
   return ratio || 0;
 }
 function transformPCBGraphic(g, point3, angle3 = (n) => n) {
@@ -7917,52 +8159,52 @@ function pcbPadTrapezoid({ size, trapezoidDelta }) {
     { x: -x - dy, y: y + dx }
   ].map((point3) => ({ x: point3.x / 1e6, y: point3.y / 1e6 }));
 }
-function validatePCBPadTrapezoid(pad, fail8) {
+function validatePCBPadTrapezoid(pad, fail9) {
   if (pad.shape !== "trapezoid") {
-    if (pad.trapezoidDelta) fail8("A rect_delta requires a trapezoid pad.");
+    if (pad.trapezoidDelta) fail9("A rect_delta requires a trapezoid pad.");
     return;
   }
   if (pad.trapezoidDelta && ![pad.trapezoidDelta.x, pad.trapezoidDelta.y].every(isNativePadDelta))
-    fail8("The trapezoid pad delta must use native coordinate precision.");
+    fail9("The trapezoid pad delta must use native coordinate precision.");
   const x = halfPCBUnit(pad.size.x), y = halfPCBUnit(pad.size.y);
   const dx = halfPCBUnit(pad.trapezoidDelta?.x ?? 0), dy = halfPCBUnit(pad.trapezoidDelta?.y ?? 0);
   if (!(x > 0 && y > 0 && Math.abs(dx) / y + Math.abs(dy) / x < 1))
-    fail8("The trapezoid pad delta must retain a convex four-corner shape.");
+    fail9("The trapezoid pad delta must retain a convex four-corner shape.");
 }
-function readPCBPadTrapezoidDelta(record2, fail8) {
-  const records2 = children(record2, "rect_delta");
+function readPCBPadTrapezoidDelta(record3, fail9) {
+  const records2 = children(record3, "rect_delta");
   if (!records2.length) return;
   const delta = records2[0].slice(1);
   if (records2.length !== 1 || delta.length !== 2 || !delta.every(
     (item) => typeof item === "string" && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(item)
   ))
-    fail8("Invalid native pad rect_delta.");
+    fail9("Invalid native pad rect_delta.");
   const [x, y] = delta.map(Number);
   if (![x, y].every(isNativePadDelta))
-    fail8("The native pad rect_delta must use native coordinate precision.");
+    fail9("The native pad rect_delta must use native coordinate precision.");
   return { x, y };
 }
 
 // lib/pcb-drill.ts
-function readPCBPadPostMachining(pad, fail8) {
+function readPCBPadPostMachining(pad, fail9) {
   const machining = {};
   for (const side of ["front", "back"]) {
-    const fields4 = children(pad, `${side}_post_machining`);
-    const [node] = fields4;
+    const fields5 = children(pad, `${side}_post_machining`);
+    const [node] = fields5;
     if (!node) continue;
     const mode = node[1];
-    if (fields4.length !== 1 || mode !== "counterbore" && mode !== "countersink")
-      return fail8("Invalid native pad post-machining mode.");
+    if (fields5.length !== 1 || mode !== "counterbore" && mode !== "countersink")
+      return fail9("Invalid native pad post-machining mode.");
     const result = { mode };
     for (const field of node.slice(2)) {
       if (!Array.isArray(field) || field.length !== 2)
-        return fail8("Invalid native pad post-machining parameter.");
+        return fail9("Invalid native pad post-machining parameter.");
       const [key2, raw] = field;
       if (key2 !== "size" && key2 !== "depth" && key2 !== "angle" || Object.hasOwn(result, key2) || typeof raw !== "string" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw))
-        return fail8("Invalid native pad post-machining parameter.");
+        return fail9("Invalid native pad post-machining parameter.");
       const value = Number(raw);
       if (!(value > 0 && value <= (key2 === "angle" ? 180 : 1e3)) || Math.abs(value - Number(value.toFixed(key2 === "angle" ? 1 : 6))) > 1e-9)
-        return fail8("Native pad post-machining needs positive values at native precision.");
+        return fail9("Native pad post-machining needs positive values at native precision.");
       result[key2] = value;
     }
     machining[side] = result;
@@ -7997,7 +8239,7 @@ function localPadDrillLine({ drill = 0, drillSlot, drillOffset }) {
     { x: center.x + dx, y: center.y + dy }
   ];
 }
-function readPadDrill(node, fail8 = (message) => {
+function readPadDrill(node, fail9 = (message) => {
   throw new Error(message);
 }, surfaceMount = false) {
   if (!node) return {};
@@ -8008,11 +8250,11 @@ function readPadDrill(node, fail8 = (message) => {
   const offsetValue = (n, i) => {
     const raw = val(n, i), value = Number(raw);
     if (!raw || !Number.isFinite(value) || Math.abs(value) > 1e5 || Math.abs(value - Number(value.toFixed(6))) > 1e-9)
-      fail8("Pad drill needs finite dimensions at 0.000001 mm precision.");
+      fail9("Pad drill needs finite dimensions at 0.000001 mm precision.");
     return value;
   };
   if (!validDimensions || dimensions.some(Array.isArray) || offset2 && (node.at(-1) !== offset2 || offset2.length !== 3 || offset2.slice(1).some(Array.isArray)))
-    fail8("Use a round or oval drill with at most one XY offset.");
+    fail9("Use a round or oval drill with at most one XY offset.");
   const drillOffset = offset2 && {
     x: -offsetValue(offset2, 1) || 0,
     y: -offsetValue(offset2, 2) || 0
@@ -8021,7 +8263,7 @@ function readPadDrill(node, fail8 = (message) => {
   const x = offsetValue(node, oval ? 2 : 1);
   const y = dimensions.length > 1 ? offsetValue(node, dimensions.length) : x;
   if (Math.min(x, y) < 1e-6 || Math.max(x, y) > 1e3 || oval && x === y)
-    fail8("Pad drill dimensions must be between 0.000001 and 1000 mm, with distinct oval axes.");
+    fail9("Pad drill dimensions must be between 0.000001 and 1000 mm, with distinct oval axes.");
   return {
     drill: oval ? Math.min(x, y) : x,
     ...oval ? { drillSlot: { length: Math.max(x, y), axis: x > y ? "x" : "y" } } : {},
@@ -8051,38 +8293,38 @@ function nativeCoordinate(value, reject) {
     return reject("Native custom pad geometry must use bounded nanometre coordinates.");
   return n;
 }
-function nativeNumberBox(primitive, reject) {
-  if (primitive.length !== 4 || children(primitive, "start").length !== 1 || children(primitive, "end").length !== 1 || child(primitive, "fill")?.length !== 2 || val(child(primitive, "fill")) !== "no")
+function nativeNumberBox(primitive2, reject) {
+  if (primitive2.length !== 4 || children(primitive2, "start").length !== 1 || children(primitive2, "end").length !== 1 || child(primitive2, "fill")?.length !== 2 || val(child(primitive2, "fill")) !== "no")
     return reject("Invalid native pad label box.");
-  const start = nativeCustomPadPoint(child(primitive, "start"), reject);
-  const end = nativeCustomPadPoint(child(primitive, "end"), reject);
+  const start = nativeCustomPadPoint(child(primitive2, "start"), reject);
+  const end = nativeCustomPadPoint(child(primitive2, "end"), reject);
   const size = { x: Math.abs(end.x - start.x), y: Math.abs(end.y - start.y) };
   if (!size.x || !size.y) return reject("Degenerate native pad label box.");
   return { size, center: { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 } };
 }
-function nativeCustomPadShapes(record2, reject) {
-  if (!["outline", "convexhull"].includes(record2.clearance) || record2.primitives.length > maxPrimitives)
+function nativeCustomPadShapes(record3, reject) {
+  if (!["outline", "convexhull"].includes(record3.clearance) || record3.primitives.length > maxPrimitives)
     return reject("Unsupported native custom pad clearance or primitive count.");
   const number6 = (value) => nativeCoordinate(value, reject);
   const point3 = (node) => nativeCustomPadPoint(node, reject);
-  const copper = record2.primitives.filter((primitive) => {
-    if (primitive[0] !== "gr_bbox") return true;
-    nativeNumberBox(primitive, reject);
+  const copper = record3.primitives.filter((primitive2) => {
+    if (primitive2[0] !== "gr_bbox") return true;
+    nativeNumberBox(primitive2, reject);
     return false;
   });
-  return copper.map((primitive) => {
-    const kind = primitive[0];
+  return copper.map((primitive2) => {
+    const kind = primitive2[0];
     const keys3 = kind === "gr_line" || kind === "gr_rect" ? ["start", "end"] : kind === "gr_arc" ? ["start", "mid", "end"] : kind === "gr_circle" ? ["center", "end"] : kind === "gr_poly" ? ["pts"] : reject(`Unsupported native custom pad primitive ${kind}.`);
     const fillable = kind === "gr_poly" || kind === "gr_circle" || kind === "gr_rect";
     const allowed = /* @__PURE__ */ new Set([...keys3, "width", ...fillable ? ["fill"] : []]);
     const seen = /* @__PURE__ */ new Set();
-    for (const field of primitive.slice(1)) {
+    for (const field of primitive2.slice(1)) {
       if (!Array.isArray(field) || typeof field[0] !== "string" || !allowed.has(field[0]) || seen.has(field[0]))
         return reject("Invalid or repeated native custom pad primitive field.");
       seen.add(field[0]);
     }
-    const widthNode = child(primitive, "width");
-    const fillNode = child(primitive, "fill");
+    const widthNode = child(primitive2, "width");
+    const fillNode = child(primitive2, "fill");
     if (widthNode?.length !== 2 || fillNode && (fillNode.length !== 2 || !["yes", "no"].includes(val(fillNode))))
       return reject("Invalid native custom pad stroke or fill.");
     const width = number6(widthNode[1]);
@@ -8090,7 +8332,7 @@ function nativeCustomPadShapes(record2, reject) {
     if (width < 0 || width > 1e3 || !width && !fill)
       return reject("Native custom pad strokes need positive width or a solid fill.");
     if (kind === "gr_poly") {
-      const field = child(primitive, "pts");
+      const field = child(primitive2, "pts");
       const coords = field ? children(field, "xy") : [];
       if (coords.length < 3 || coords.length > maxPolygonVertices || coords.length !== field.length - 1)
         return reject("Native custom pad polygon exceeds the supported vertex range.");
@@ -8106,8 +8348,8 @@ function nativeCustomPadShapes(record2, reject) {
         points: points2.slice(1, -1)
       };
     }
-    const start = point3(child(primitive, kind === "gr_circle" ? "center" : "start"));
-    const end = point3(child(primitive, "end"));
+    const start = point3(child(primitive2, kind === "gr_circle" ? "center" : "start"));
+    const end = point3(child(primitive2, "end"));
     if (kind === "gr_rect") {
       if (start.x === end.x || start.y === end.y)
         return reject("Degenerate native custom pad rectangle.");
@@ -8121,7 +8363,7 @@ function nativeCustomPadShapes(record2, reject) {
       };
     }
     if (kind === "gr_arc") {
-      const arc = { kind: "arc", width, start, end, mid: point3(child(primitive, "mid")) };
+      const arc = { kind: "arc", width, start, end, mid: point3(child(primitive2, "mid")) };
       if (!pcbArc(arc)) return reject("Degenerate native custom pad arc.");
       return arc;
     }
@@ -8137,20 +8379,20 @@ function nativeCustomPadGraphics(pad) {
   if (!pad.nativeCustomPad) return [];
   return nativeCustomPadShapes(pad.nativeCustomPad, (message) => {
     throw new Error(message);
-  }).map((shape, index) => ({ ...shape, id: `${pad.id}:${index}`, layer: "F.Cu" }));
+  }).map((shape2, index) => ({ ...shape2, id: `${pad.id}:${index}`, layer: "F.Cu" }));
 }
 function nativeCustomPadAnchor(pad) {
-  const shape = pad.customAnchor === "circle" ? "circle" : "rect";
+  const shape2 = pad.customAnchor === "circle" ? "circle" : "rect";
   const diameter = 2 * Math.floor(Math.round(pad.size.x * 1e6) / 2) / 1e6;
-  const size = shape === "circle" ? { x: diameter, y: diameter } : pad.size;
+  const size = shape2 === "circle" ? { x: diameter, y: diameter } : pad.size;
   if (!size.x || !size.y) return void 0;
-  return { ...pad, shape, size, nativeCustomPad: void 0, outline: void 0 };
+  return { ...pad, shape: shape2, size, nativeCustomPad: void 0, outline: void 0 };
 }
 function nativeCustomPadPlotGraphics(pad, place) {
   return nativeCustomPadGraphics(pad).map((graphic) => {
-    const shape = transformPCBGraphic(graphic, place);
-    if (shape.kind !== "polygon") return shape;
-    const vertices = [shape.start, ...shape.points ?? [], shape.end].map(({ x, y }) => ({ x: Math.round(x * 1e6) / 1e6, y: Math.round(y * 1e6) / 1e6 })).filter((point3, index, ring) => !index || squaredDistance(point3, ring[index - 1]) > 0);
+    const shape2 = transformPCBGraphic(graphic, place);
+    if (shape2.kind !== "polygon") return shape2;
+    const vertices = [shape2.start, ...shape2.points ?? [], shape2.end].map(({ x, y }) => ({ x: Math.round(x * 1e6) / 1e6, y: Math.round(y * 1e6) / 1e6 })).filter((point3, index, ring) => !index || squaredDistance(point3, ring[index - 1]) > 0);
     if (squaredDistance(vertices[0], vertices.at(-1)) === 0) vertices.pop();
     for (let i = 0; i + 3 < vertices.length; ) {
       if (squaredDistance(vertices[i], vertices[i + 2]) === 0 && squaredDistance(vertices[i + 1], vertices[i + 3]) === 0) {
@@ -8160,7 +8402,7 @@ function nativeCustomPadPlotGraphics(pad, place) {
     }
     if (vertices.length < 3)
       throw new Error("A native custom pad polygon collapses at Gerber resolution.");
-    if (shape.fill) {
+    if (shape2.fill) {
       const edges = polygonEdges({ outer: vertices, holes: [] });
       for (const [i, edge] of edges.entries()) {
         const [a, b] = edge;
@@ -8174,7 +8416,7 @@ function nativeCustomPadPlotGraphics(pad, place) {
         }
       }
     }
-    return { ...shape, start: vertices[0], points: vertices.slice(1, -1), end: vertices.at(-1) };
+    return { ...shape2, start: vertices[0], points: vertices.slice(1, -1), end: vertices.at(-1) };
   });
 }
 
@@ -8262,16 +8504,16 @@ function readCustomPad(pad, reject) {
   const records2 = primitives[0]?.slice(1) ?? [];
   if (primitives.length !== 1 || !records2.length || records2.length > rectangleLimit)
     reject(`Custom pads require one polygon or up to ${rectangleLimit} rectangular primitives.`);
-  const polygons = records2.map((record2) => {
-    if (!Array.isArray(record2)) reject("Invalid custom pad primitive.");
-    return readPadPolygon(record2, reject);
+  const polygons = records2.map((record3) => {
+    if (!Array.isArray(record3)) reject("Invalid custom pad primitive.");
+    return readPadPolygon(record3, reject);
   });
   if (polygons.length > 1 && anchorShape !== "rect")
     reject("Compound custom pads require a rectangular anchor.");
   const outline = polygons.length === 1 ? polygons[0] : mergePadRectangles(pad, polygons, reject);
   return { outline, ...anchorShape === "circle" ? { customAnchor: "circle" } : {} };
 }
-function readBoardCustomPad(pad, geometry, reject) {
+function readBoardCustomPad(pad, geometry2, reject) {
   if (val(pad, 3) !== "custom") return readCustomPad(pad, reject);
   const options = children(pad, "options");
   const primitives = children(pad, "primitives");
@@ -8283,13 +8525,13 @@ function readBoardCustomPad(pad, geometry, reject) {
   if (options.length !== 1 || option.length !== 3 || anchor?.length !== 2 || !circular && val(anchor) !== "rect" || clearanceField?.length !== 2 || clearance !== "outline" && clearance !== "convexhull" || primitives.length !== 1)
     return reject("Invalid native custom pad options.");
   const records2 = primitives[0].slice(1).map(
-    (record2) => Array.isArray(record2) ? record2 : reject("Invalid native custom pad primitive.")
+    (record3) => Array.isArray(record3) ? record3 : reject("Invalid native custom pad primitive.")
   );
   const nativeCustomPad = { clearance, primitives: records2 };
   if (!records2.length) return { nativeCustomPad, ...circular ? { customAnchor: "circle" } : {} };
   try {
     const simple = readCustomPad(pad, reject);
-    validateCustomPad({ ...geometry, ...simple }, reject);
+    validateCustomPad({ ...geometry2, ...simple }, reject);
     return simple;
   } catch {
   }
@@ -8313,7 +8555,7 @@ function entersAnchor(a, b, half) {
   return start < end;
 }
 function validateCustomPad({
-  shape,
+  shape: shape2,
   type,
   size,
   outline,
@@ -8321,13 +8563,13 @@ function validateCustomPad({
   drillOffset,
   nativeCustomPad
 }, reject) {
-  if (shape !== "custom") {
+  if (shape2 !== "custom") {
     if (outline !== void 0 || customAnchor !== void 0 || nativeCustomPad !== void 0)
       reject("Custom pad fields require a custom pad.");
     return;
   }
   if (nativeCustomPad) {
-    if (outline || type !== "smd" && type !== "thru_hole" || ![size.x, size.y].every((dimension) => Number.isFinite(dimension) && dimension > 0))
+    if (outline || type !== "smd" && type !== "thru_hole" || ![size.x, size.y].every((dimension2) => Number.isFinite(dimension2) && dimension2 > 0))
       reject("Invalid retained native custom pad.");
     nativeCustomPadShapes(nativeCustomPad, reject);
     return;
@@ -8351,7 +8593,7 @@ function validateCustomPad({
     )
       reject("A custom pad polygon must be simple and non-self-intersecting.");
   }
-  if (![size.x, size.y].every((dimension) => Number.isFinite(dimension) && dimension > 0))
+  if (![size.x, size.y].every((dimension2) => Number.isFinite(dimension2) && dimension2 > 0))
     reject("Custom pad anchors require a positive size.");
   if (customAnchor === "circle") {
     if (size.x !== size.y) reject("A circular custom pad anchor requires equal dimensions.");
@@ -8384,18 +8626,18 @@ function isPCBViaSpanValid(layers, span) {
   const end = layers.indexOf(span.end);
   return start >= 0 && end > start && (span.kind !== "micro" || end === start + 1);
 }
-function readPCBViaBackdrills(node, fail8) {
+function readPCBViaBackdrills(node, fail9) {
   const result = {};
   for (const [native, key2] of backdrillFields) {
-    const [record2, repeated] = children(node, native);
-    if (!record2) continue;
-    const [size, extraSize] = children(record2, "size");
-    const [layers, extraLayers] = children(record2, "layers");
+    const [record3, repeated] = children(node, native);
+    if (!record3) continue;
+    const [size, extraSize] = children(record3, "size");
+    const [layers, extraLayers] = children(record3, "layers");
     const start = val(layers);
     const end = pcbCopperLayers.find((layer) => layer === val(layers, 2));
     const diameter = Number(val(size));
-    if (repeated || record2.length !== 3 || extraSize || extraLayers || size?.length !== 2 || !/^[+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(String(size[1])) || !(diameter >= 1e-6 && diameter <= 1e3) || layers?.length !== 3 || start !== "F.Cu" && start !== "B.Cu" || !end)
-      return fail8("Invalid native via backdrill diameter or layer range.");
+    if (repeated || record3.length !== 3 || extraSize || extraLayers || size?.length !== 2 || !/^[+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(String(size[1])) || !(diameter >= 1e-6 && diameter <= 1e3) || layers?.length !== 3 || start !== "F.Cu" && start !== "B.Cu" || !end)
+      return fail9("Invalid native via backdrill diameter or layer range.");
     result[key2] = { diameter, start, end };
   }
   return result.secondary || result.tertiary ? result : void 0;
@@ -8407,43 +8649,43 @@ function writePCBViaBackdrills(backdrills) {
     return drill ? ` (${native} (size ${drill.diameter}) (layers ${quote(drill.start)} ${quote(drill.end)}))` : "";
   }).join("");
 }
-function readPCBViaSpan(node, layers, fail8) {
+function readPCBViaSpan(node, layers, fail9) {
   const records2 = children(node, "layers");
-  const [record2] = records2;
-  if (records2.length !== 1 || record2.length !== 3 || record2.slice(1).some((layer) => typeof layer !== "string"))
-    return fail8("Invalid native via layers.");
-  const start = layers.find((layer) => layer === val(record2));
-  const end = layers.find((layer) => layer === val(record2, 2));
+  const [record3] = records2;
+  if (records2.length !== 1 || record3.length !== 3 || record3.slice(1).some((layer) => typeof layer !== "string"))
+    return fail9("Invalid native via layers.");
+  const start = layers.find((layer) => layer === val(record3));
+  const end = layers.find((layer) => layer === val(record3, 2));
   const atoms = node.slice(1).filter((entry) => typeof entry === "string" && entry !== "locked");
   const kind = kinds.find((option) => option === atoms[0]);
   if (atoms.length > 1 || atoms.length && !kind)
-    return fail8("Invalid or unsupported native via type.");
+    return fail9("Invalid or unsupported native via type.");
   if (!kind) {
-    if (start !== "F.Cu" || end !== "B.Cu") fail8("Through via requires both outer copper layers.");
+    if (start !== "F.Cu" || end !== "B.Cu") fail9("Through via requires both outer copper layers.");
     return;
   }
   if (!start || !end || !isPCBViaSpanValid(layers, { kind, start, end }))
-    return fail8("Invalid native via span for this copper stack.");
+    return fail9("Invalid native via span for this copper stack.");
   return { kind, start, end };
 }
-function readPCBViaFlag(node, key2, fail8, allowBare = false) {
+function readPCBViaFlag(node, key2, fail9, allowBare = false) {
   const records2 = children(node, key2);
-  const [record2] = records2;
-  if (!record2) return;
-  if (records2.length !== 1 || record2.length !== 2 && !(allowBare && record2.length === 1) || record2.length === 2 && record2[1] !== "yes" && record2[1] !== "no")
-    return fail8(`Invalid native via ${key2} setting.`);
-  return record2.length === 1 || record2[1] === "yes";
+  const [record3] = records2;
+  if (!record3) return;
+  if (records2.length !== 1 || record3.length !== 2 && !(allowBare && record3.length === 1) || record3.length === 2 && record3[1] !== "yes" && record3[1] !== "no")
+    return fail9(`Invalid native via ${key2} setting.`);
+  return record3.length === 1 || record3[1] === "yes";
 }
-function readPCBViaPruning(node, fail8) {
-  const removeUnusedLayers = readPCBViaFlag(node, "remove_unused_layers", fail8, true);
-  const keepEndLayers = readPCBViaFlag(node, "keep_end_layers", fail8, true);
-  const startEndOnly = readPCBViaFlag(node, "start_end_only", fail8, true);
-  const [record2, duplicate] = children(node, "zone_layer_connections");
-  if (duplicate || record2?.slice(1).some((entry) => typeof entry !== "string"))
-    return fail8("Invalid native via zone layer connections.");
-  const zoneLayerConnections = record2?.slice(1).map((_, i) => val(record2, i + 1));
+function readPCBViaPruning(node, fail9) {
+  const removeUnusedLayers = readPCBViaFlag(node, "remove_unused_layers", fail9, true);
+  const keepEndLayers = readPCBViaFlag(node, "keep_end_layers", fail9, true);
+  const startEndOnly = readPCBViaFlag(node, "start_end_only", fail9, true);
+  const [record3, duplicate] = children(node, "zone_layer_connections");
+  if (duplicate || record3?.slice(1).some((entry) => typeof entry !== "string"))
+    return fail9("Invalid native via zone layer connections.");
+  const zoneLayerConnections = record3?.slice(1).map((_, i) => val(record3, i + 1));
   if (zoneLayerConnections?.some((layer) => !pcbCopperLayers.includes(layer)))
-    return fail8("Native via zone connections require copper layers.");
+    return fail9("Native via zone connections require copper layers.");
   return {
     ...removeUnusedLayers === void 0 ? {} : { removeUnusedLayers },
     ...keepEndLayers === void 0 ? {} : { keepEndLayers },
@@ -8452,7 +8694,7 @@ function readPCBViaPruning(node, fail8) {
   };
 }
 function writePCBViaPruning(pruning) {
-  const fields4 = [
+  const fields5 = [
     ...pruning.removeUnusedLayers === void 0 ? [] : [`(remove_unused_layers ${pruning.removeUnusedLayers ? "yes" : "no"})`],
     ...pruning.keepEndLayers === void 0 ? [] : [`(keep_end_layers ${pruning.keepEndLayers ? "yes" : "no"})`],
     ...pruning.startEndOnly === void 0 ? [] : [`(start_end_only ${pruning.startEndOnly ? "yes" : "no"})`],
@@ -8460,24 +8702,24 @@ function writePCBViaPruning(pruning) {
       `(zone_layer_connections${pruning.zoneLayerConnections.map((layer) => ` ${quote(layer)}`).join("")})`
     ] : []
   ];
-  return fields4.length ? ` ${fields4.join(" ")}` : "";
+  return fields5.length ? ` ${fields5.join(" ")}` : "";
 }
-function readPCBViaTreatment(node, fail8) {
+function readPCBViaTreatment(node, fail9) {
   const treatment = {};
   for (const key2 of ["capping", "filling"]) {
-    const value = readPCBViaFlag(node, key2, fail8);
+    const value = readPCBViaFlag(node, key2, fail9);
     if (value !== void 0) treatment[key2] = value;
   }
   for (const key2 of ["covering", "plugging"]) {
     const records2 = children(node, key2);
-    const [record2] = records2;
-    if (!record2) continue;
-    if (records2.length !== 1 || record2.length < 2 || record2.length > 3)
-      return fail8(`Invalid native via ${key2} settings.`);
+    const [record3] = records2;
+    if (!record3) continue;
+    if (records2.length !== 1 || record3.length < 2 || record3.length > 3)
+      return fail9(`Invalid native via ${key2} settings.`);
     const values = {};
-    for (const flag2 of record2.slice(1)) {
+    for (const flag2 of record3.slice(1)) {
       if (!Array.isArray(flag2) || flag2.length !== 2 || flag2[0] !== "front" && flag2[0] !== "back" || flag2[1] !== "yes" && flag2[1] !== "no" || Object.hasOwn(values, flag2[0]))
-        return fail8(`Invalid native via ${key2} settings.`);
+        return fail9(`Invalid native via ${key2} settings.`);
       values[flag2[0]] = flag2[1] === "yes";
     }
     treatment[key2] = values;
@@ -8507,82 +8749,82 @@ var pcbPadstackShapes = ["circle", "rect", "oval"];
 var maxPCBPadstackSize = 1e3;
 
 // lib/pcb-padstack.ts
-function readLayerStack(records2, readLayer, fail8) {
-  const [record2] = records2;
-  if (!record2) return;
-  const modes = children(record2, "mode");
-  const layers = children(record2, "layer");
+function readLayerStack(records2, readLayer, fail9) {
+  const [record3] = records2;
+  if (!record3) return;
+  const modes = children(record3, "mode");
+  const layers = children(record3, "layer");
   const inner = layers.find((layer) => val(layer) === "Inner");
   const back = layers.find((layer) => val(layer) === "B.Cu");
-  if (records2.length !== 1 || record2.length !== 4 || modes.length !== 1 || modes[0].length !== 2 || modes[0][1] !== "front_inner_back" || layers.length !== 2 || !inner || !back)
-    return fail8(
+  if (records2.length !== 1 || record3.length !== 4 || modes.length !== 1 || modes[0].length !== 2 || modes[0][1] !== "front_inner_back" || layers.length !== 2 || !inner || !back)
+    return fail9(
       "Only native front_inner_back padstacks with Inner and B.Cu records are supported."
     );
   return { inner: readLayer(inner), back: readLayer(back) };
 }
-function readNumericAtoms(node, count, fail8) {
+function readNumericAtoms(node, count, fail9) {
   const atoms = node.slice(1);
   if (atoms.length !== count || atoms.some((atom2) => typeof atom2 !== "string" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(atom2)))
-    return fail8(`Invalid native padstack ${node[0]} number.`);
+    return fail9(`Invalid native padstack ${node[0]} number.`);
   const numbers = atoms.map(Number);
   if (numbers.some((number6) => !Number.isFinite(number6) || Math.abs(number6) > maxPCBPadstackSize))
-    return fail8(`Invalid native padstack ${node[0]} number.`);
+    return fail9(`Invalid native padstack ${node[0]} number.`);
   return numbers;
 }
-function readPCBPadstack(node, fail8) {
+function readPCBPadstack(node, fail9) {
   const readShape = (layer) => {
     const shapes = children(layer, "shape");
     const sizes = children(layer, "size");
     const zones = children(layer, "zone_connect");
     const offsets = children(layer, "offset");
-    const shape = pcbPadstackShapes.find((option) => option === shapes[0]?.[1]);
-    if (layer.length !== 4 + zones.length + offsets.length || shapes.length !== 1 || shapes[0].length !== 2 || !shape || sizes.length !== 1 || zones.length > 1 || offsets.length > 1)
-      return fail8("Unsupported through-pad layer shape in native padstack.");
-    const [x, y] = readNumericAtoms(sizes[0], 2, fail8);
-    if (x < 1e-6 || y < 1e-6 || shape === "circle" && x !== y)
-      return fail8("Invalid native padstack layer size.");
-    const zoneConnect = zones.length ? readNumericAtoms(zones[0], 1, fail8)[0] : void 0;
+    const shape2 = pcbPadstackShapes.find((option) => option === shapes[0]?.[1]);
+    if (layer.length !== 4 + zones.length + offsets.length || shapes.length !== 1 || shapes[0].length !== 2 || !shape2 || sizes.length !== 1 || zones.length > 1 || offsets.length > 1)
+      return fail9("Unsupported through-pad layer shape in native padstack.");
+    const [x, y] = readNumericAtoms(sizes[0], 2, fail9);
+    if (x < 1e-6 || y < 1e-6 || shape2 === "circle" && x !== y)
+      return fail9("Invalid native padstack layer size.");
+    const zoneConnect = zones.length ? readNumericAtoms(zones[0], 1, fail9)[0] : void 0;
     if (zoneConnect !== void 0 && (!Number.isInteger(zoneConnect) || zoneConnect < -1 || zoneConnect > 3))
-      return fail8("Invalid native padstack zone connection.");
-    const offset2 = offsets[0] ? readNumericAtoms(offsets[0], 2, fail8) : void 0;
+      return fail9("Invalid native padstack zone connection.");
+    const offset2 = offsets[0] ? readNumericAtoms(offsets[0], 2, fail9) : void 0;
     return {
-      shape,
+      shape: shape2,
       size: { x, y },
       ...zoneConnect !== void 0 ? { zoneConnect } : {},
       ...offset2 ? { offset: { x: offset2[0], y: offset2[1] } } : {}
     };
   };
   const records2 = children(node, "padstack");
-  const [record2, duplicate] = records2;
-  const mode = record2 && child(record2, "mode");
-  if (mode?.[1] !== "custom") return readLayerStack(records2, readShape, fail8);
-  const layers = children(record2, "layer");
-  if (duplicate || mode.length !== 2 || record2.length !== layers.length + 2 || !layers.length || layers.length > 32)
-    return fail8("Invalid native custom padstack.");
+  const [record3, duplicate] = records2;
+  const mode = record3 && child(record3, "mode");
+  if (mode?.[1] !== "custom") return readLayerStack(records2, readShape, fail9);
+  const layers = children(record3, "layer");
+  if (duplicate || mode.length !== 2 || record3.length !== layers.length + 2 || !layers.length || layers.length > 32)
+    return fail9("Invalid native custom padstack.");
   const seen = /* @__PURE__ */ new Set();
   return {
     mode: "custom",
     layers: layers.map((item) => {
       const layer = pcbCopperLayers.find((name) => name === val(item));
       if (!layer || seen.has(layer))
-        return fail8("Native custom padstack needs unique copper layer records.");
+        return fail9("Native custom padstack needs unique copper layer records.");
       seen.add(layer);
       return { layer, ...readShape(item) };
     })
   };
 }
-function readPCBViaPadstack(node, fail8) {
+function readPCBViaPadstack(node, fail9) {
   return readLayerStack(
     children(node, "padstack"),
     (layer) => {
       const [size] = children(layer, "size");
       if (layer.length !== 3 || !size)
-        return fail8("Unsupported via layer shape in native padstack.");
-      const [diameter] = readNumericAtoms(size, 1, fail8);
-      if (diameter < 0) return fail8("Invalid native via padstack diameter.");
+        return fail9("Unsupported via layer shape in native padstack.");
+      const [diameter] = readNumericAtoms(size, 1, fail9);
+      if (diameter < 0) return fail9("Invalid native via padstack diameter.");
       return diameter;
     },
-    fail8
+    fail9
   );
 }
 var format = (n) => String(Number(n.toFixed(12)));
@@ -8590,8 +8832,8 @@ function writeLayerStack(data, writeLayer) {
   return `(padstack (mode front_inner_back) (layer ${quote("Inner")} ${writeLayer(data.inner)}) (layer ${quote("B.Cu")} ${writeLayer(data.back)}))`;
 }
 function writePCBPadstack(stack) {
-  const writeShape = ({ shape, size, zoneConnect, offset: offset2 }) => `(shape ${shape}) (size ${format(size.x)} ${format(size.y)})${offset2 ? ` (offset ${format(offset2.x)} ${format(offset2.y)})` : ""}${zoneConnect === void 0 ? "" : ` (zone_connect ${zoneConnect})`}`;
-  return "mode" in stack ? `(padstack (mode custom) ${stack.layers.map((geometry) => `(layer ${quote(geometry.layer)} ${writeShape(geometry)})`).join(" ")})` : writeLayerStack(stack, writeShape);
+  const writeShape = ({ shape: shape2, size, zoneConnect, offset: offset2 }) => `(shape ${shape2}) (size ${format(size.x)} ${format(size.y)})${offset2 ? ` (offset ${format(offset2.x)} ${format(offset2.y)})` : ""}${zoneConnect === void 0 ? "" : ` (zone_connect ${zoneConnect})`}`;
+  return "mode" in stack ? `(padstack (mode custom) ${stack.layers.map((geometry2) => `(layer ${quote(geometry2.layer)} ${writeShape(geometry2)})`).join(" ")})` : writeLayerStack(stack, writeShape);
 }
 function writePCBViaPadstack(stack) {
   return writeLayerStack(stack, (size) => `(size ${format(size)})`);
@@ -8605,20 +8847,20 @@ function pcbPadStackShapeOnLayer(pad, layer) {
   const copperLayer = layer.endsWith(".Cu") ? layer : layer.startsWith("B.") ? "B.Cu" : layer.startsWith("F.") ? "F.Cu" : void 0;
   return "mode" in pad.padstack ? pad.padstack.layers.find(({ layer: layer2 }) => layer2 === copperLayer) ?? pad.padstack.layers.find(({ layer: layer2 }) => layer2 === "F.Cu") : key2 && pad.padstack[key2];
 }
-function pcbPadWithStackShape(pad, geometry) {
-  const x = geometry.offset?.x ?? 0;
-  const y = geometry.offset?.y ?? 0;
+function pcbPadWithStackShape(pad, geometry2) {
+  const x = geometry2.offset?.x ?? 0;
+  const y = geometry2.offset?.y ?? 0;
   const dx = x + (pad.drillOffset?.x ?? 0);
   const dy = y + (pad.drillOffset?.y ?? 0);
   const angle3 = -pad.rotation * Math.PI / 180;
   return {
     ...pad,
-    shape: geometry.shape,
-    size: geometry.size,
-    ...geometry.zoneConnect === void 0 ? {} : { zoneConnect: geometry.zoneConnect },
+    shape: geometry2.shape,
+    size: geometry2.size,
+    ...geometry2.zoneConnect === void 0 ? {} : { zoneConnect: geometry2.zoneConnect },
     x: pad.x + dx * Math.cos(angle3) - dy * Math.sin(angle3),
     y: pad.y + dx * Math.sin(angle3) + dy * Math.cos(angle3),
-    drillOffset: geometry.offset ? { x: -x, y: -y } : void 0,
+    drillOffset: geometry2.offset ? { x: -x, y: -y } : void 0,
     padstack: void 0,
     roundrectRatio: void 0,
     trapezoidDelta: void 0,
@@ -8627,8 +8869,8 @@ function pcbPadWithStackShape(pad, geometry) {
   };
 }
 function pcbPadOnLayer(pad, layer) {
-  const geometry = layer && pcbPadStackShapeOnLayer(pad, layer);
-  return geometry ? pcbPadWithStackShape(pad, geometry) : pad;
+  const geometry2 = layer && pcbPadStackShapeOnLayer(pad, layer);
+  return geometry2 ? pcbPadWithStackShape(pad, geometry2) : pad;
 }
 function pcbViaDiameter(via, layer) {
   if (layer) {
@@ -8665,62 +8907,62 @@ function padApertureLayers(pad) {
 function padHasElectricalPin(pad) {
   return pad.type !== "np_thru_hole" && !padApertureLayers(pad);
 }
-function readPCBPadPruning(record2, fail8) {
+function readPCBPadPruning(record3, fail9) {
   const flag2 = (key2) => {
-    const [node, duplicate2] = children(record2, key2);
+    const [node, duplicate2] = children(record3, key2);
     if (!node) return;
     if (duplicate2 || node.length !== 2 || node[1] !== "yes" && node[1] !== "no")
-      fail8(`Invalid pad ${key2} setting.`);
+      fail9(`Invalid pad ${key2} setting.`);
     return node[1] === "yes";
   };
   const removeUnusedLayers = flag2("remove_unused_layers");
   const keepEndLayers = flag2("keep_end_layers");
-  const [connectionRecord, duplicate] = children(record2, "zone_layer_connections");
+  const [connectionRecord, duplicate] = children(record3, "zone_layer_connections");
   if (duplicate || connectionRecord?.slice(1).some((item) => typeof item !== "string"))
-    fail8("Invalid pad zone_layer_connections.");
+    fail9("Invalid pad zone_layer_connections.");
   const zoneLayerConnections = connectionRecord?.slice(1).map((_, i) => val(connectionRecord, i + 1));
   if (zoneLayerConnections?.some((layer) => !pcbCopperLayers.includes(layer)))
-    fail8("Pad zone layer connections require copper layers.");
+    fail9("Pad zone layer connections require copper layers.");
   return {
     ...removeUnusedLayers === void 0 ? {} : { removeUnusedLayers },
     ...keepEndLayers === void 0 ? {} : { keepEndLayers },
     ...zoneLayerConnections === void 0 ? {} : { zoneLayerConnections }
   };
 }
-function validatePCBNetTiePadGroups(groups, pads, fail8) {
-  if (!groups.length || groups.length > 128) fail8("Invalid number of footprint net-tie groups.");
+function validatePCBNetTiePadGroups(groups, pads, fail9) {
+  if (!groups.length || groups.length > 128) fail9("Invalid number of footprint net-tie groups.");
   const eligible = new Set(pads.filter(padHasElectricalPin).map((pad) => pad.number));
   const assigned = /* @__PURE__ */ new Set();
   for (const group of groups) {
     const numbers = group.split(",").map((number6) => number6.trim());
-    if (numbers.length < 2) fail8("A footprint net-tie group requires two or more pad numbers.");
+    if (numbers.length < 2) fail9("A footprint net-tie group requires two or more pad numbers.");
     for (const number6 of numbers) {
       if (!number6 || !eligible.has(number6) || assigned.has(number6))
-        fail8("Footprint net ties require distinct existing electrical pad numbers.");
+        fail9("Footprint net ties require distinct existing electrical pad numbers.");
       assigned.add(number6);
     }
   }
 }
-function readPCBNetTiePadGroups(footprint, pads, fail8) {
+function readPCBNetTiePadGroups(footprint, pads, fail9) {
   const [node, duplicate] = children(footprint, "net_tie_pad_groups");
   if (!node) return;
   if (duplicate || node.slice(1).some((group) => typeof group !== "string" || !group.startsWith('"')))
-    fail8("Invalid native footprint net-tie groups.");
+    fail9("Invalid native footprint net-tie groups.");
   const groups = node.slice(1).map((_, index) => val(node, index + 1));
-  validatePCBNetTiePadGroups(groups, pads, fail8);
+  validatePCBNetTiePadGroups(groups, pads, fail9);
   return groups;
 }
-function readPCBPadFabricationProperty(node, fail8) {
-  const properties = children(node, "property");
-  if (!properties.length) return {};
-  const [property] = properties;
-  const kind = property[1];
-  if (properties.length !== 1 || property.length !== 2)
-    fail8("Unsupported pad fabrication property.");
+function readPCBPadFabricationProperty(node, fail9) {
+  const properties2 = children(node, "property");
+  if (!properties2.length) return {};
+  const [property2] = properties2;
+  const kind = property2[1];
+  if (properties2.length !== 1 || property2.length !== 2)
+    fail9("Unsupported pad fabrication property.");
   if (kind === "pad_prop_heatsink") return { heatsink: true };
   if (kind === "pad_prop_bga" || kind === "pad_prop_mechanical" || kind === "pad_prop_pressfit" || kind === "pad_prop_fiducial_glob" || kind === "pad_prop_fiducial_loc" || kind === "pad_prop_castellated" || kind === "pad_prop_testpoint")
     return { fabricationProperty: kind };
-  return fail8("Unsupported pad fabrication property.");
+  return fail9("Unsupported pad fabrication property.");
 }
 
 // lib/pcb-layout.ts
@@ -8762,71 +9004,71 @@ var maxPCBTeardropParameter = 1e3;
 var defaultPCBTeardropThermal = 0.5;
 
 // lib/pcb-teardrops.ts
-function readPCBTeardropSettings(owner, fail8) {
+function readPCBTeardropSettings(owner, fail9) {
   const records2 = children(owner, "teardrops");
   if (!records2.length) return void 0;
-  const [record2] = records2;
-  if (records2.length !== 1 || record2.length < 2) return fail8("Invalid teardrop settings.");
+  const [record3] = records2;
+  if (records2.length !== 1 || record3.length < 2) return fail9("Invalid teardrop settings.");
   const settings = {};
-  const remaining = new Set(record2.slice(1));
+  const remaining = new Set(record3.slice(1));
   for (const key2 of Object.keys(pcbTeardropDimensionFields)) {
-    const field = child(record2, pcbTeardropDimensionFields[key2]);
+    const field = child(record3, pcbTeardropDimensionFields[key2]);
     if (!field) continue;
     const value = field[1];
     const number6 = Number(value);
     if (field.length !== 2 || typeof value !== "string" || !/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value) || !Number.isFinite(number6) || number6 > maxPCBTeardropParameter)
-      return fail8(`Invalid teardrop ${pcbTeardropDimensionFields[key2]}.`);
+      return fail9(`Invalid teardrop ${pcbTeardropDimensionFields[key2]}.`);
     settings[key2] = number6;
     remaining.delete(field);
   }
   for (const key2 of Object.keys(pcbTeardropOptionFields)) {
-    const field = child(record2, pcbTeardropOptionFields[key2]);
+    const field = child(record3, pcbTeardropOptionFields[key2]);
     if (!field) continue;
     const value = field[1];
     if (field.length !== 2 || value !== "yes" && value !== "no")
-      return fail8(`Invalid teardrop ${pcbTeardropOptionFields[key2]}.`);
+      return fail9(`Invalid teardrop ${pcbTeardropOptionFields[key2]}.`);
     settings[key2] = value === "yes";
     remaining.delete(field);
   }
-  if (remaining.size) return fail8("Teardrop settings contain an unsupported or duplicate field.");
+  if (remaining.size) return fail9("Teardrop settings contain an unsupported or duplicate field.");
   return settings;
 }
 function writePCBTeardropSettings(settings) {
   if (!settings) return "";
-  const fields4 = [];
+  const fields5 = [];
   for (const key2 of Object.keys(pcbTeardropDimensionFields)) {
-    if (settings[key2] !== void 0) fields4.push(`(${pcbTeardropDimensionFields[key2]} ${settings[key2]})`);
+    if (settings[key2] !== void 0) fields5.push(`(${pcbTeardropDimensionFields[key2]} ${settings[key2]})`);
   }
   for (const key2 of Object.keys(pcbTeardropOptionFields)) {
     if (settings[key2] !== void 0)
-      fields4.push(`(${pcbTeardropOptionFields[key2]} ${settings[key2] ? "yes" : "no"})`);
+      fields5.push(`(${pcbTeardropOptionFields[key2]} ${settings[key2] ? "yes" : "no"})`);
   }
-  return fields4.length ? `(teardrops ${fields4.join(" ")})` : "";
+  return fields5.length ? `(teardrops ${fields5.join(" ")})` : "";
 }
-function readPCBTeardropKind(zone, fail8) {
+function readPCBTeardropKind(zone, fail9) {
   const records2 = children(zone, "attr");
   if (!records2.length) return void 0;
-  const [record2] = records2;
-  const teardrop = child(record2, "teardrop");
+  const [record3] = records2;
+  const teardrop = child(record3, "teardrop");
   const type = child(teardrop ?? [], "type");
   const value = type?.[1];
-  if (records2.length !== 1 || record2.length !== 2 || teardrop?.length !== 2 || type?.length !== 2 || value !== "padvia" && value !== "track_end")
-    return fail8("Unsupported PCB zone attribute.");
+  if (records2.length !== 1 || record3.length !== 2 || teardrop?.length !== 2 || type?.length !== 2 || value !== "padvia" && value !== "track_end")
+    return fail9("Unsupported PCB zone attribute.");
   return value;
 }
 
 // lib/pcb-via-tenting.ts
 var sides2 = ["front", "back"];
-function readPCBViaTenting(node, fail8) {
+function readPCBViaTenting(node, fail9) {
   const records2 = children(node, "tenting");
   if (records2.length === 0) return;
-  const [record2] = records2;
-  if (records2.length !== 1 || record2.length < 2 || record2.length > 3)
-    return fail8("Invalid via tenting settings.");
+  const [record3] = records2;
+  if (records2.length !== 1 || record3.length < 2 || record3.length > 3)
+    return fail9("Invalid via tenting settings.");
   const tenting = {};
-  for (const side of record2.slice(1)) {
+  for (const side of record3.slice(1)) {
     if (!Array.isArray(side) || side.length !== 2 || side[0] !== "front" && side[0] !== "back" || side[1] !== "yes" && side[1] !== "no" || Object.hasOwn(tenting, side[0]))
-      return fail8("Invalid via tenting settings.");
+      return fail9("Invalid via tenting settings.");
     tenting[side[0]] = side[1] === "yes";
   }
   return tenting;
@@ -8879,8 +9121,8 @@ function readBarcode(node) {
   const kind = val(child(node, "type"));
   const knockout = val(child(node, "knockout"));
   const margins = child(node, "margins");
-  const numeric = (record2, index = 1) => {
-    const value2 = val(record2, index);
+  const numeric = (record3, index = 1) => {
+    const value2 = val(record3, index);
     return value2 ? Number(value2) : NaN;
   };
   const x = numeric(position2);
@@ -8897,7 +9139,7 @@ function readBarcode(node) {
     (n) => Number.isFinite(n) && Math.abs(n) <= 1e5
   ) || width < 0.01 || height < 0.01 || textHeight < 0.01 || marginX < 0 || marginY < 0 || typeof literal?.[1] !== "string" || !literal[1].startsWith('"') || !/^[\x20-\x7e]{1,128}$/.test(value) || /\$\{|[~^_]\{/.test(value))
     return unsupported();
-  const placement = {
+  const placement2 = {
     id,
     layer,
     x,
@@ -8914,8 +9156,8 @@ function readBarcode(node) {
   };
   let barcode;
   if (kind === "qr" && (ecc === "L" || ecc === "M" || ecc === "Q" || ecc === "H"))
-    barcode = { ...placement, kind, ecc };
-  else if (kind === "datamatrix" && !seen.has("ecc_level")) barcode = { ...placement, kind };
+    barcode = { ...placement2, kind, ecc };
+  else if (kind === "datamatrix" && !seen.has("ecc_level")) barcode = { ...placement2, kind };
   else return unsupported();
   if (isOwnedProjectNode(node)) cached.set(node, Object.freeze(barcode));
   return barcode;
@@ -8942,12 +9184,12 @@ function readReferenceImage(node) {
       return invalidImage2();
     seen.add(field[0]);
   }
-  const uuid = child(node, "uuid");
+  const uuid2 = child(node, "uuid");
   const nativeLayer = child(node, "layer");
   const locked = child(node, "locked");
-  const id = val(uuid);
+  const id = val(uuid2);
   const layer = pcbBoardLayers.find((value) => value === val(nativeLayer));
-  if (uuid?.length !== 2 || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) || nativeLayer?.length !== 2 || !layer || locked && (locked.length !== 2 || !["yes", "no"].includes(val(locked))))
+  if (uuid2?.length !== 2 || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) || nativeLayer?.length !== 2 || !layer || locked && (locked.length !== 2 || !["yes", "no"].includes(val(locked))))
     return invalidImage2();
   const image = { id, layer, ...readKiCadEmbeddedPng(node, invalidImage2) };
   if (isOwnedProjectNode(node)) cachedImages2.set(node, Object.freeze(image));
@@ -8967,36 +9209,36 @@ var strokeTypes = ["default", "solid", "dash", "dot", "dash_dot", "dash_dot_dot"
 var fail2 = () => {
   throw new Error("KiCad PCB: Unsupported native PCB table geometry or cell fields.");
 };
-function fields3(record2, offset2, names) {
+function fields3(record3, offset2, names) {
   const result = /* @__PURE__ */ new Map();
-  for (const entry of record2.slice(offset2)) {
+  for (const entry of record3.slice(offset2)) {
     if (!Array.isArray(entry) || typeof entry[0] !== "string" || !names.includes(entry[0]) || result.has(entry[0]))
       return fail2();
     result.set(entry[0], entry);
   }
   return result;
 }
-function number(record2, index = 1) {
-  const atom2 = val(record2, index);
+function number(record3, index = 1) {
+  const atom2 = val(record3, index);
   const value = Number(atom2);
   return !atom2 || !Number.isFinite(value) || Math.abs(value) > 1e5 ? fail2() : value;
 }
-function point(record2) {
-  return record2?.length === 3 ? { x: number(record2), y: number(record2, 2) } : fail2();
+function point(record3) {
+  return record3?.length === 3 ? { x: number(record3), y: number(record3, 2) } : fail2();
 }
-function flag(record2) {
-  return record2?.length === 2 && (record2[1] === "yes" || record2[1] === "no") ? record2[1] === "yes" : fail2();
+function flag(record3) {
+  return record3?.length === 2 && (record3[1] === "yes" || record3[1] === "no") ? record3[1] === "yes" : fail2();
 }
-function positiveSizes(record2) {
-  if (!record2 || record2.length < 2 || record2.length > 257) return fail2();
-  return record2.slice(1).map((_, index) => {
-    const size = number(record2, index + 1);
+function positiveSizes(record3) {
+  if (!record3 || record3.length < 2 || record3.length > 257) return fail2();
+  return record3.slice(1).map((_, index) => {
+    const size = number(record3, index + 1);
     return size > 0 ? size : fail2();
   });
 }
-function strokeSettings(record2, keys3) {
-  if (!record2) return fail2();
-  const values = fields3(record2, 1, [...keys3, "stroke"]);
+function strokeSettings(record3, keys3) {
+  if (!record3) return fail2();
+  const values = fields3(record3, 1, [...keys3, "stroke"]);
   const stroke = values.get("stroke");
   const width = child(stroke ?? [], "width");
   const type = child(stroke ?? [], "type");
@@ -9011,9 +9253,9 @@ function strokeSettings(record2, keys3) {
 var uuidPattern2 = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 var samePoint = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) <= 3e-6;
 var sameSize = (value, expected) => Math.abs(value - expected) <= 3e-6;
-function readNativePCBTable(record2) {
-  if (record2[0] !== "table") return fail2();
-  const native = fields3(record2, 1, [
+function readNativePCBTable(record3) {
+  if (record3[0] !== "table") return fail2();
+  const native = fields3(record3, 1, [
     "column_count",
     "uuid",
     "layer",
@@ -9055,9 +9297,9 @@ function readNativePCBTable(record2) {
     ]);
     const span = cellFields.get("span");
     const nativeLayer = cellFields.get("layer");
-    const uuid = cellFields.get("uuid");
+    const uuid2 = cellFields.get("uuid");
     const outline = cellFields.get("pts");
-    if (span?.length !== 3 || span[1] !== "1" || span[2] !== "1" || nativeLayer?.length !== 2 || val(nativeLayer) !== layer || uuid?.length !== 2 || !uuidPattern2.test(val(uuid)))
+    if (span?.length !== 3 || span[1] !== "1" || span[2] !== "1" || nativeLayer?.length !== 2 || val(nativeLayer) !== layer || uuid2?.length !== 2 || !uuidPattern2.test(val(uuid2)))
       return fail2();
     let corners;
     if (outline) {
@@ -9161,14 +9403,14 @@ var footprintZoneOverrideNames = pcbFootprintZoneOverrideFields.map(([native]) =
 var padZoneOverrideNames = pcbPadZoneOverrideFields.map(([native]) => native);
 function readZoneOverrides(node, footprint = false) {
   const overrides = {};
-  const fields4 = footprint ? pcbFootprintZoneOverrideFields : pcbPadZoneOverrideFields;
-  for (const [native, key2] of fields4) {
+  const fields5 = footprint ? pcbFootprintZoneOverrideFields : pcbPadZoneOverrideFields;
+  for (const [native, key2] of fields5) {
     const records2 = children(node, native);
     if (!records2.length) continue;
-    const [record2] = records2;
-    if (records2.length !== 1 || record2.length !== 2 || typeof record2[1] !== "string")
+    const [record3] = records2;
+    if (records2.length !== 1 || record3.length !== 2 || typeof record3[1] !== "string")
       fail3(`Invalid ${native} override.`);
-    const value = number2(record2);
+    const value = number2(record3);
     if (key2 === "zoneConnect" ? !Number.isInteger(value) || value < -1 || value > 3 : value < 0)
       fail3(`Invalid ${native} override.`);
     overrides[key2] = value;
@@ -9220,17 +9462,17 @@ function expandNativeBoardZones(root, stableIdSeed, placementLayers) {
       if (children(node, "filled_polygon").some((fill) => !names.includes(val(child(fill, "layer")))))
         fail3("Filled polygon layer disagrees with its multi-layer zone.");
       if (children(node, "property").some(
-        (property) => !names.includes(val(child(property, "layer")))
+        (property2) => !names.includes(val(child(property2, "layer")))
       ))
         fail3("Property layer disagrees with its multi-layer zone.");
-      const uuid = nativeUuid || nativeIdentity(`${stableIdSeed}: native multi-layer ${zoneKey}`);
+      const uuid2 = nativeUuid || nativeIdentity(`${stableIdSeed}: native multi-layer ${zoneKey}`);
       const layerIds = names.map(
-        (name, index) => index === 0 ? uuid : nativeIdentity(`${uuid}:layer:${name}`)
+        (name, index) => index === 0 ? uuid2 : nativeIdentity(`${uuid2}:layer:${name}`)
       );
       if (nativeUuid && layerIds.length > 1)
         groupedZoneLayers?.set(nativeUuid.toLowerCase(), layerIds.slice(1).map(quote));
-      const placement = child(node, "placement");
-      if (placementLayers && names.length > 1 && placement && val(child(placement, "enabled")) === "yes")
+      const placement2 = child(node, "placement");
+      if (placementLayers && names.length > 1 && placement2 && val(child(placement2, "enabled")) === "yes")
         placementLayers(names.map((layer, index) => ({ layer, id: layerIds[index] })));
       return names.map(
         (name, index) => node.flatMap((item) => {
@@ -9294,7 +9536,7 @@ function textData(n, value, at = child(n, "at")) {
   };
 }
 function readBoardTextBox(n, common, readText = textData) {
-  const fields4 = [
+  const fields5 = [
     "start",
     "end",
     "pts",
@@ -9309,8 +9551,8 @@ function readBoardTextBox(n, common, readText = textData) {
     "stroke",
     "knockout"
   ];
-  allow(n, fields4, "text box");
-  if (fields4.some((key2) => children(n, key2).length > 1) || typeof n[1] !== "string" || !n[1].startsWith('"'))
+  allow(n, fields5, "text box");
+  if (fields5.some((key2) => children(n, key2).length > 1) || typeof n[1] !== "string" || !n[1].startsWith('"'))
     return fail3("Invalid PCB text box fields.");
   const boundary = child(n, "pts");
   const a = child(n, "start");
@@ -9323,10 +9565,10 @@ function readBoardTextBox(n, common, readText = textData) {
   const margins = child(n, "margins");
   if (margins?.length !== 5) return fail3("PCB text box requires four native margins.");
   const flag2 = (key2) => {
-    const record2 = child(n, key2);
-    if (record2?.length !== 2 || record2[1] !== "yes" && record2[1] !== "no")
+    const record3 = child(n, key2);
+    if (record3?.length !== 2 || record3[1] !== "yes" && record3[1] !== "no")
       return fail3(`Invalid PCB text box ${key2}.`);
-    return record2[1] === "yes";
+    return record3[1] === "yes";
   };
   const stroke = child(n, "stroke");
   const strokeType = val(child(stroke ?? [], "type"));
@@ -9355,8 +9597,8 @@ function readBoardTextBox(n, common, readText = textData) {
     }
   };
 }
-function readNativePCBTableDrawing(record2) {
-  const table = readNativePCBTable(record2);
+function readNativePCBTableDrawing(record3) {
+  const table = readNativePCBTable(record3);
   return {
     id: table.id,
     layer: table.layer,
@@ -9377,13 +9619,13 @@ var nativePCBTableDrawings = /* @__PURE__ */ new WeakMap();
 function pcbTableDrawings(records2) {
   if (!records2?.length) return [];
   if (records2.length > 32) return fail3("A board can contain at most 32 native tables.");
-  return records2.map((record2) => {
-    const cached2 = nativePCBTableDrawings.get(record2);
+  return records2.map((record3) => {
+    const cached2 = nativePCBTableDrawings.get(record3);
     if (cached2) return cached2;
-    const drawing = readNativePCBTableDrawing(record2);
-    if (!isOwnedProjectNode(record2)) return drawing;
+    const drawing = readNativePCBTableDrawing(record3);
+    if (!isOwnedProjectNode(record3)) return drawing;
     const owned = ownProjectData(drawing);
-    nativePCBTableDrawings.set(record2, owned);
+    nativePCBTableDrawings.set(record3, owned);
     return owned;
   });
 }
@@ -9468,8 +9710,8 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
     if (!nets.has(name)) nets.set(name, stable("net:" + name));
     return nets.get(name);
   };
-  const readText = (record2, literal, at) => {
-    const text2 = textData(record2, literal, at);
+  const readText = (record3, literal, at) => {
+    const text2 = textData(record3, literal, at);
     if (!textVariables.size || !literal.includes("${")) return text2;
     let length = literal.length;
     const value = literal.replace(/\$\{([^{}]+)\}/g, (token, name) => {
@@ -9495,11 +9737,11 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
       ...lock(n, recordId)
     };
     if (kind === "point") {
-      const fields4 = ["at", "size", "layer", "uuid", "locked"];
-      allow(n, fields4, "board reference point");
+      const fields5 = ["at", "size", "layer", "uuid", "locked"];
+      allow(n, fields5, "board reference point");
       const anchor = child(n, "at");
       const size = child(n, "size");
-      if (anchor?.length !== 3 || size?.length !== 2 || fields4.some((field) => children(n, field).length > 1))
+      if (anchor?.length !== 3 || size?.length !== 2 || fields5.some((field) => children(n, field).length > 1))
         return fail3("Invalid board reference point.");
       const start = point2(anchor);
       return { ...common, kind, start, end: start, width: number2(size) };
@@ -9521,12 +9763,12 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
         ],
         "text"
       );
-      const placement = inFootprint ? footprintTextPlacement(n, fail3) : { at: child(n, "at") };
-      const at = point2(placement.at);
+      const placement2 = inFootprint ? footprintTextPlacement(n, fail3) : { at: child(n, "at") };
+      const at = point2(placement2.at);
       const t = readText(
         n,
         val(n, kind === "property" || n[0] === "fp_text" ? 2 : 1),
-        placement.at
+        placement2.at
       );
       t.rotation = angle2(t.rotation - (footprintRotation ?? 0));
       if (kind === "property") t.property = val(n);
@@ -9536,7 +9778,7 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
         start: at,
         end: { ...at },
         text: t,
-        ..."unlocked" in placement && placement.unlocked ? { keepUpright: false } : {}
+        ..."unlocked" in placement2 && placement2.unlocked ? { keepUpright: false } : {}
       };
     }
     if (kind === "dimension") {
@@ -9804,10 +10046,10 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
       (option) => option === hatchBorder?.[1]
     );
     const hatchFields = pcbZoneHatchNumericFields.map(([field]) => {
-      const [record2, duplicate] = children(fill, field);
-      if (duplicate || record2 && (record2.length !== 2 || typeof record2[1] !== "string"))
+      const [record3, duplicate] = children(fill, field);
+      if (duplicate || record3 && (record3.length !== 2 || typeof record3[1] !== "string"))
         fail3(`Invalid native zone ${field} setting.`);
-      return record2 && number2(record2);
+      return record3 && number2(record3);
     });
     let hatchFill;
     if (fillMode || hatchBorder || hatchFields.some((field) => field !== void 0)) {
@@ -9840,13 +10082,13 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
     const islandArea = islandAreas[0];
     if (islandArea && (islandAreas.length !== 1 || islandArea.length !== 2))
       fail3("Invalid minimum island area.");
-    const [property, extraProperty] = children(n, "property");
+    const [property2, extraProperty] = children(n, "property");
     let hatchPosition;
-    if (property) {
-      const propertyLayer = child(property, "layer");
-      const hatch = child(property, "hatch_position");
+    if (property2) {
+      const propertyLayer = child(property2, "layer");
+      const hatch = child(property2, "hatch_position");
       const xy2 = hatch && child(hatch, "xy");
-      if (extraProperty || property.length !== 3 || propertyLayer?.length !== 2 || val(propertyLayer) !== val(child(n, "layer")) || hatch?.length !== 2 || xy2?.length !== 3)
+      if (extraProperty || property2.length !== 3 || propertyLayer?.length !== 2 || val(propertyLayer) !== val(child(n, "layer")) || hatch?.length !== 2 || xy2?.length !== 3)
         return fail3("Invalid or unsupported native zone layer property.");
       hatchPosition = point2(xy2);
     }
@@ -9904,17 +10146,17 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
     });
     if (!polygons.length && (filled.length || keep))
       fail3("Native zones without an outline cannot have saved fills or keepout rules.");
-    const [placement, extraPlacement] = children(n, "placement");
+    const [placement2, extraPlacement] = children(n, "placement");
     let nativePlacement;
-    if (placement) {
-      const [enabled, extraEnabled] = children(placement, "enabled");
+    if (placement2) {
+      const [enabled, extraEnabled] = children(placement2, "enabled");
       if (extraPlacement || extraEnabled || enabled?.length !== 2 || !["yes", "no"].includes(val(enabled)))
         fail3("Invalid native placement rule.");
       if (val(enabled) === "yes") {
-        const source = placement.slice(1).find((field) => field !== enabled);
+        const source = placement2.slice(1).find((field) => field !== enabled);
         const sourceKind = Array.isArray(source) ? pcbPlacementSourceKinds.find((kind) => kind === source[0]) : void 0;
         const sourceName = Array.isArray(source) ? val(source) : "";
-        if (!keep || placement.length !== 3 || !Array.isArray(source) || source.length !== 2 || !sourceKind || !sourceName || sourceName.length > 4096)
+        if (!keep || placement2.length !== 3 || !Array.isArray(source) || source.length !== 2 || !sourceKind || !sourceName || sourceName.length > 4096)
           return fail3("Enabled native placement areas require a rule area and a named source.");
         nativePlacement = { sourceKind, sourceName };
       }
@@ -9962,6 +10204,12 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
   const reverseReferences = new Map(
     Object.entries(referenceMapping).map(([original, converted]) => [converted, original])
   );
+  const rootPrefix = `/${schematic.id.toLowerCase()}`;
+  const relativePath = (path) => {
+    const normalized2 = path.toLowerCase();
+    return normalized2.startsWith(rootPrefix + "/") ? normalized2.slice(rootPrefix.length) : normalized2;
+  };
+  const byPath = schematic.symbolPath && new Map(schematic.parts.map((part2) => [relativePath(schematic.symbolPath(part2.id)), part2]));
   const footprints = children(root, "footprint").map((n, fi) => {
     if (typeof n[1] !== "string") fail3("Expected a native footprint library identity.");
     allow(
@@ -10014,8 +10262,8 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
     if (versions.length > 1 || versions[0] && (versions[0].length !== 2 || typeof versions[0][1] !== "string" || !/^\d{8}$/.test(versions[0][1]) || versions[0][1] > KICAD_PCB_VERSION))
       fail3("Invalid or unsupported native embedded footprint format version.");
     for (const key2 of ["generator", "generator_version"]) {
-      const fields4 = children(n, key2);
-      if (fields4.length > 1 || fields4.some((field) => field.length !== 2 || typeof field[1] !== "string" || !val(field)))
+      const fields5 = children(n, key2);
+      if (fields5.length > 1 || fields5.some((field) => field.length !== 2 || typeof field[1] !== "string" || !val(field)))
         fail3(`Invalid native embedded footprint ${key2}.`);
     }
     const placed = children(n, "placed");
@@ -10048,14 +10296,15 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
     }
     const referenceField = children(n, "property").find((p) => val(p) === "Reference");
     const valueField = children(n, "property").find((p) => val(p) === "Value");
-    if ([referenceField, valueField].some((record2) => record2 && typeof record2[2] !== "string"))
+    if ([referenceField, valueField].some((record3) => record3 && typeof record3[2] !== "string"))
       fail3("Invalid native footprint caption.");
     const reference = val(referenceField, 2), value = val(valueField, 2);
     const originalReference = reverseReferences.get(reference) ?? reference;
-    const nativeSymbol = val(child(n, "path")).split("/").filter(Boolean).at(-1);
-    const part = schematic.parts.find((p) => p.id === nativeSymbol) ?? schematic.parts.find((p) => p.ref === originalReference);
+    const path = val(child(n, "path")).toLowerCase();
+    const nativeSymbol = path.split("/").filter(Boolean).at(-1);
+    const part2 = byPath ? byPath.get(relativePath(path)) : schematic.parts.find((p) => p.id === nativeSymbol) ?? schematic.parts.find((p) => p.ref === originalReference);
     const symbolPins = new Set(
-      part ? children(schematic.libraries[part.libId], "symbol").flatMap((s) => children(s, "pin")).map((p) => val(child(p, "number"))) : []
+      part2 ? children(schematic.symbolLibrary?.(part2.id) ?? schematic.libraries[part2.libId], "symbol").flatMap((s) => children(s, "pin")).map((p) => val(child(p, "number"))) : []
     );
     const at = point2(child(n, "at")), rotation = number2(child(n, "at"), 3, 0);
     const radians = rotation * Math.PI / 180;
@@ -10107,22 +10356,22 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
         "pad"
       );
       for (const key2 of ["pinfunction", "pintype"]) {
-        const fields4 = children(p, key2);
-        if (fields4.length > 1 || fields4.some((field) => field.length !== 2 || typeof field[1] !== "string"))
+        const fields5 = children(p, key2);
+        if (fields5.length > 1 || fields5.some((field) => field.length !== 2 || typeof field[1] !== "string"))
           fail3(`Pad has invalid ${key2} metadata.`);
       }
       const drills = children(p, "drill");
       if (drills.length > 1) fail3("A pad repeats its drill.");
       const type = val(p, 2) === "connect" ? "smd" : val(p, 2);
       const drill = readPadDrill(drills[0], fail3, type === "smd");
-      const shape = val(p, 3);
+      const shape2 = val(p, 3);
       const nativeSize = point2(child(p, "size"));
       if (nativeSize.x < 1e-6 || nativeSize.y < 1e-6)
         fail3("Pad dimensions must be positive.");
-      const size = shape === "circle" ? { x: nativeSize.x, y: nativeSize.x } : nativeSize;
+      const size = shape2 === "circle" ? { x: nativeSize.x, y: nativeSize.x } : nativeSize;
       const customPad = readBoardCustomPad(
         p,
-        { type, shape, size, drillOffset: drill.drillOffset },
+        { type, shape: shape2, size, drillOffset: drill.drillOffset },
         fail3
       );
       const padRotation2 = angle2(number2(child(p, "at"), 3, 0) - rotation);
@@ -10141,7 +10390,7 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
         number: val(p),
         type,
         ...val(p, 2) === "connect" ? { nativeConnect: true } : {},
-        shape,
+        shape: shape2,
         ...copper,
         rotation: padRotation2,
         ...drill,
@@ -10168,14 +10417,14 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
         ["solderPasteMarginRatio", "solder_paste_margin_ratio"],
         ["thermalBridgeAngle", "thermal_bridge_angle"]
       ]) {
-        const fields4 = children(p, native);
-        if (!fields4.length) continue;
-        if (fields4.length !== 1 || fields4[0].length !== 2) fail3(`Invalid native pad ${native}.`);
-        result[key2] = number2(fields4[0]);
+        const fields5 = children(p, native);
+        if (!fields5.length) continue;
+        if (fields5.length !== 1 || fields5[0].length !== 2) fail3(`Invalid native pad ${native}.`);
+        result[key2] = number2(fields5[0]);
       }
       if (child(p, "chamfer"))
         result.chamfer = child(p, "chamfer").slice(1).map((_, i) => val(child(p, "chamfer"), i + 1));
-      if (part && symbolPins.size && !symbolPins.has(result.number) && padHasElectricalPin(result)) {
+      if (part2 && symbolPins.size && !symbolPins.has(result.number) && padHasElectricalPin(result)) {
         if (result.netId)
           fail3(`${originalReference} package pad ${result.number} has a net but no source pin.`);
         result.unconnected = true;
@@ -10199,18 +10448,18 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
       if (g.text?.property === "Reference") g.text.value = "${REFERENCE}";
       if (g.text?.property === "Value") g.text.value = "${VALUE}";
     }
-    const referencePoints = children(n, "point").map((record2) => {
-      const position2 = child(record2, "at");
-      const size = child(record2, "size");
-      const layer = child(record2, "layer");
-      const uuid = child(record2, "uuid");
-      if (record2.length !== 5 || position2?.length !== 3 || size?.length !== 2 || layer?.length !== 2 || uuid?.length !== 2)
+    const referencePoints = children(n, "point").map((record3) => {
+      const position2 = child(record3, "at");
+      const size = child(record3, "size");
+      const layer = child(record3, "layer");
+      const uuid2 = child(record3, "uuid");
+      if (record3.length !== 5 || position2?.length !== 3 || size?.length !== 2 || layer?.length !== 2 || uuid2?.length !== 2)
         fail3("Invalid footprint reference point.");
       const layerName = pcbBoardLayers.find((name) => name === val(layer));
       if (!layerName) return fail3("Unsupported footprint reference point layer.");
-      return { ...local(point2(position2), 12), id: val(uuid), size: number2(size), layer: layerName };
+      return { ...local(point2(position2), 12), id: val(uuid2), size: number2(size), layer: layerName };
     });
-    const hasPins = part && children(schematic.libraries[part.libId], "symbol").some((s) => children(s, "pin").length);
+    const hasPins = part2 && children(schematic.libraries[part2.libId], "symbol").some((s) => children(s, "pin").length);
     const netTiePadGroups = readPCBNetTiePadGroups(n, pads, fail3);
     const [jumpers, duplicateJumpers] = children(n, "jumper_pad_groups");
     const jumperPadGroups = jumpers?.slice(1).map((group) => {
@@ -10221,7 +10470,7 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
     if (duplicateJumpers) return fail3("Repeated native footprint jumper groups.");
     return {
       id: footprintId,
-      symbolId: hasPins ? part.id : null,
+      symbolId: hasPins ? part2.id : null,
       libraryId: val(n),
       ...at,
       rotation,
@@ -10493,6 +10742,10 @@ var schematicRuleDefinitions = {
   "erc.no-connect-connected": ["Connected no-connect marker", "error"]
 };
 var schematicRuleIds = Object.keys(schematicRuleDefinitions);
+var assemblyRuleDefinitions = {
+  "model-unassigned": ["No model assigned", "warning"]
+};
+var assemblyRuleIds = Object.keys(assemblyRuleDefinitions);
 var pcbDesignRuleLimitKeys = Object.keys(pcbDesignRuleLimits);
 var pcbDesignRuleScopeKeys = Object.keys(pcbDesignRuleScopes);
 var defaultPCBDesignRules = {
@@ -10548,7 +10801,8 @@ var copyGroups = (groups) => groups.map((group) => ({
 }));
 var documentPinKey = (component, pin) => JSON.stringify([component, pin]);
 var documentPhysicalPinKey = (reference, pin) => `physical:${JSON.stringify([reference, pin])}`;
-function projectNetGroups(circuit) {
+function projectNetGroups(circuit, includeInterfaces = false) {
+  if (includeInterfaces) return groupCircuit(circuit, true, true);
   const owned = isOwnedCircuit(circuit);
   const cached2 = owned ? ownedGroups.get(circuit) : void 0;
   if (cached2) return copyGroups(cached2);
@@ -10559,9 +10813,9 @@ function projectNetGroups(circuit) {
   }
   return groups;
 }
-function groupCircuit(circuit, joinNames = true) {
+function groupCircuit(circuit, joinNames = true, includeInterfaces = false) {
   const points2 = [], parent = [];
-  const add = (p) => {
+  const add2 = (p) => {
     if (points2.length >= 3e4)
       throw new Error(
         "Invalid OpenPE project: schematic grouping supports at most 30,000 physical anchors. Reduce the schematic size."
@@ -10581,39 +10835,41 @@ function groupCircuit(circuit, joinNames = true) {
     parent[root(a)] = root(b);
   };
   const wires = circuit.wires.map((w) => {
-    const a = add(w.a), b = add(w.b);
+    const a = add2(w.a), b = add2(w.b);
     join(a, b);
     return a;
   });
   const pins = [];
   const names = [];
   const physical = /* @__PURE__ */ new Map();
-  for (const part of circuit.parts) {
-    const library = circuit.libraries[part.libId];
-    const definitions = unitGraphics(library, part.unit || 1).flatMap((s) => children(s, "pin"));
-    const positions = pinPositions(part, library);
+  for (const part2 of circuit.parts) {
+    const library = circuit.libraries[part2.libId];
+    const definitions = unitGraphics(library, part2.unit || 1).flatMap((s) => children(s, "pin"));
+    const positions = pinPositions(part2, library);
     definitions.forEach((pin, i) => {
-      const index = add(positions[i]), number6 = val(child(pin, "number"));
-      const key2 = JSON.stringify([part.ref, number6]);
+      const index = add2(positions[i]), number6 = val(child(pin, "number"));
+      const key2 = JSON.stringify([part2.ref, number6]);
       const previous = physical.get(key2);
       if (previous !== void 0) join(index, previous);
       physical.set(key2, index);
       pins.push(
-        { key: documentPinKey(part.id, number6), index },
-        { key: documentPhysicalPinKey(part.ref, number6), index }
+        { key: documentPinKey(part2.id, number6), index },
+        { key: documentPhysicalPinKey(part2.ref, number6), index }
       );
       if (child(library, "power") && definitions.length === 1 && val(pin) === "power_in")
-        names.push({ name: part.value, index });
+        names.push({ name: part2.value, index });
       else if (val(pin) === "power_in" && (pin.includes("hide") || val(child(pin, "hide")) === "yes"))
         names.push({ name: val(child(pin, "name")), index });
     });
   }
+  if (includeInterfaces)
+    for (const pin of schematicInterfaceAnchors(circuit)) pins.push({ key: pin.id, index: add2(pin) });
   const labels = circuit.labels.map((label) => {
-    const index = add(label);
+    const index = add2(label);
     names.push({ name: label.text, index });
     return index;
   });
-  const junctions = circuit.junctions.map(add);
+  const junctions = circuit.junctions.map(add2);
   const cell = 10;
   const bucketKey = (x, y) => `${x},${y}`;
   const buckets = /* @__PURE__ */ new Map();
@@ -10722,7 +10978,7 @@ function retainNetworkDrawing(drawing, reuse) {
   ownedNetworkDrawings.set(first, owned);
   return owned;
 }
-function invalid(message) {
+function invalid2(message) {
   throw new Error(`Invalid OpenPE project: ${message}`);
 }
 var vector = (value, n) => value.x === n && value.y === n && value.z === n;
@@ -10789,7 +11045,7 @@ function packComponent(component) {
   if (cached2) return { ...cached2 };
   const copy = structuredClone(component);
   const simulation = { ...copy.simulation };
-  const fields4 = {};
+  const fields5 = {};
   const nativeNames = new Map(
     Object.entries(simulationFieldNames).map(([key2, name]) => [
       name,
@@ -10799,11 +11055,11 @@ function packComponent(component) {
   for (const [key2, value] of Object.entries(copy.fields ?? {})) {
     if (nativeNames.has(key2)) simulation[nativeNames.get(key2)] = value;
     else if (key2.startsWith("Sim.")) (simulation.fields ??= {})[key2] = value;
-    else fields4[key2] = value;
+    else fields5[key2] = value;
   }
   const flags = copy.kicad?.filter((node) => node[0] === "exclude_from_sim") ?? [];
   if (flags.length > 1)
-    invalid(`${copy.reference}: duplicate simulation participation attributes.`);
+    invalid2(`${copy.reference}: duplicate simulation participation attributes.`);
   if (flags.length) {
     simulation.excluded = flags[0][1] === "yes";
     const index = copy.kicad.indexOf(flags[0]);
@@ -10815,7 +11071,7 @@ function packComponent(component) {
   delete copy.simulation;
   const result = {
     ...copy,
-    ...Object.keys(fields4).length ? { fields: fields4 } : {},
+    ...Object.keys(fields5).length ? { fields: fields5 } : {},
     ...Object.keys(simulation).length ? { simulation } : {}
   };
   const originalOrder = Object.keys(component.fields ?? {});
@@ -10832,37 +11088,37 @@ function packComponent(component) {
 function unpackComponent(component) {
   const { footprints: _footprints, ...schematic } = component;
   const { simulation, fieldOrder, ...body } = structuredClone(schematic);
-  const fields4 = { ...body.fields };
+  const fields5 = { ...body.fields };
   if (simulation?.nativeOrder !== void 0 && (simulation.excluded === void 0 || simulation.nativeOrder > (body.kicad?.length ?? 0)))
-    invalid(`${component.reference}: invalid simulation native metadata order.`);
+    invalid2(`${component.reference}: invalid simulation native metadata order.`);
   for (const [key2, name] of Object.entries(simulationFieldNames)) {
     const value = simulation?.[key2];
     if (value !== void 0) {
-      if (Object.hasOwn(fields4, name))
-        invalid(`${component.reference}: duplicate simulation field ${name}.`);
-      fields4[name] = value;
+      if (Object.hasOwn(fields5, name))
+        invalid2(`${component.reference}: duplicate simulation field ${name}.`);
+      fields5[name] = value;
     }
   }
   for (const [name, value] of Object.entries(simulation?.fields ?? {})) {
     if (Object.values(simulationFieldNames).includes(
       name
-    ) || !name.startsWith("Sim.") || Object.hasOwn(fields4, name))
-      invalid(`${component.reference}: invalid simulation field ${name}.`);
-    fields4[name] = value;
+    ) || !name.startsWith("Sim.") || Object.hasOwn(fields5, name))
+      invalid2(`${component.reference}: invalid simulation field ${name}.`);
+    fields5[name] = value;
   }
-  if (simulation?.valueFormat && Object.hasOwn(fields4, "Sim.Params"))
-    invalid(`${component.reference}: simulation.valueFormat replaces Sim.Params; edit value only.`);
-  const result = { ...body, ...Object.keys(fields4).length ? { fields: fields4 } : {} };
+  if (simulation?.valueFormat && Object.hasOwn(fields5, "Sim.Params"))
+    invalid2(`${component.reference}: simulation.valueFormat replaces Sim.Params; edit value only.`);
+  const result = { ...body, ...Object.keys(fields5).length ? { fields: fields5 } : {} };
   if (fieldOrder) {
-    if (new Set(fieldOrder).size !== fieldOrder.length || fieldOrder.length !== Object.keys(fields4).length || fieldOrder.some((name) => !Object.hasOwn(fields4, name)))
-      invalid(`${component.reference}: fieldOrder must name each stored field exactly once.`);
-    result.fields = Object.fromEntries(fieldOrder.map((name) => [name, fields4[name]]));
+    if (new Set(fieldOrder).size !== fieldOrder.length || fieldOrder.length !== Object.keys(fields5).length || fieldOrder.some((name) => !Object.hasOwn(fields5, name)))
+      invalid2(`${component.reference}: fieldOrder must name each stored field exactly once.`);
+    result.fields = Object.fromEntries(fieldOrder.map((name) => [name, fields5[name]]));
   }
   if (simulation?.valueFormat !== void 0)
     result.simulation = { valueFormat: simulation.valueFormat };
   if (simulation?.excluded !== void 0) {
     if (body.kicad?.some((node) => node[0] === "exclude_from_sim"))
-      invalid(`${component.reference}: duplicate simulation participation.`);
+      invalid2(`${component.reference}: duplicate simulation participation.`);
     (result.kicad ??= []).splice(simulation.nativeOrder ?? 0, 0, [
       "exclude_from_sim",
       simulation.excluded ? "yes" : "no"
@@ -10882,7 +11138,7 @@ function groupProjectDocument(document2, project, reuseOwnedGeometry = false) {
     const pins = new Map(
       groups.flatMap((group, index) => group.pins.map((pin) => [pin, index]))
     );
-    const references = new Map(circuit.parts.map((part) => [part.id, part.ref]));
+    const references = new Map(circuit.parts.map((part2) => [part2.id, part2.ref]));
     const boardGroups = /* @__PURE__ */ new Map(), groupBoards = /* @__PURE__ */ new Map();
     for (const footprint of board2?.footprints ?? [])
       for (const pad of footprint.pads) {
@@ -10948,10 +11204,9 @@ function groupProjectDocument(document2, project, reuseOwnedGeometry = false) {
         result2.components?.map((component) => [component.id, component])
       );
       board2.footprints.forEach((footprint, order) => {
-        if (footprint.symbolId)
-          (componentsById.get(footprint.symbolId).footprints ??= []).push(
-            packFootprint(footprint, order, shareGeometry)
-          );
+        const component = footprint.symbolId && componentsById.get(footprint.symbolId);
+        if (component)
+          (component.footprints ??= []).push(packFootprint(footprint, order, shareGeometry));
       });
       if (shareGeometry && !cachedNetworks) {
         const packets = /* @__PURE__ */ new Map();
@@ -10981,12 +11236,17 @@ function groupProjectDocument(document2, project, reuseOwnedGeometry = false) {
   const { schematic, pcb } = document2;
   let board;
   if (pcb) {
-    const cached2 = shareGeometry ? ownedBoardDocuments.get(pcb) : void 0;
+    const root = project.schematic.parts;
+    const retained = shareGeometry ? ownedBoardDocuments.get(pcb) : void 0;
+    const cached2 = retained?.root === root ? retained.document : void 0;
     board = cached2 ?? { id: pcb.id, thickness: pcb.thickness, layers: pcb.layers };
     if (!cached2) {
-      const footprints = pcb.footprints.flatMap(
-        (footprint, order) => footprint.symbolId ? [] : [packFootprint(footprint, order, shareGeometry)]
-      );
+      const rootIds = new Set(root.map(({ id }) => id));
+      const footprints = pcb.footprints.flatMap((footprint, order) => {
+        if (footprint.symbolId && rootIds.has(footprint.symbolId)) return [];
+        const packed = packFootprint(footprint, order, shareGeometry);
+        return [footprint.symbolId ? { ...packed, symbolId: footprint.symbolId } : packed];
+      });
       const zones = pcb.zones.flatMap(
         ({ netId, ...zone }, order) => netId ? [] : [{ ...zone, order }]
       );
@@ -11018,7 +11278,7 @@ function groupProjectDocument(document2, project, reuseOwnedGeometry = false) {
       if (zones.length) board.zones = shareGeometry ? zones : structuredClone(zones);
       if (shareGeometry) {
         board = ownProjectData(board);
-        ownedBoardDocuments.set(pcb, board);
+        ownedBoardDocuments.set(pcb, { root, document: board });
       }
     }
   }
@@ -11139,7 +11399,7 @@ function toEditorDocument(project, reuseOwnedGeometry = false) {
   const cached2 = reusable ? ownedSheetDocuments.get(project.schematic) : void 0;
   if (cached2) return projectDocumentFields(project, reuseOwnedGeometry, cached2);
   const root = materializedCircuitTree(project.schematic);
-  const parts = new Map(project.schematic.parts.map((part) => [part.id, part]));
+  const parts = new Map(project.schematic.parts.map((part2) => [part2.id, part2]));
   const componentOwners = /* @__PURE__ */ new Map();
   const drawingOwners = /* @__PURE__ */ new Map();
   const drawing = (node, create) => {
@@ -11194,9 +11454,9 @@ function toEditorDocument(project, reuseOwnedGeometry = false) {
       id: project.schematic.id,
       name: project.schematic.title,
       components: children(root, "symbol").map((node) => {
-        const part = parts.get(val(child(node, "uuid")));
-        const library = part && project.schematic.libraries[part.libId];
-        const cachedComponent = reusable && part ? ownedComponentDocuments.get(part) : void 0;
+        const part2 = parts.get(val(child(node, "uuid")));
+        const library = part2 && project.schematic.libraries[part2.libId];
+        const cachedComponent = reusable && part2 ? ownedComponentDocuments.get(part2) : void 0;
         if (cachedComponent && cachedComponent.library === library)
           return cachedComponent.component;
         const component = {
@@ -11221,7 +11481,7 @@ function toEditorDocument(project, reuseOwnedGeometry = false) {
             children(node, "property").map((p) => [val(p), details(p, [])])
           )
         };
-        if (reusable && part && library) componentOwners.set(component, { part, library });
+        if (reusable && part2 && library) componentOwners.set(component, { part: part2, library });
         return component;
       }),
       wires: children(root, "wire").map(
@@ -11371,43 +11631,85 @@ function rememberNativeSourceJson(file, encode) {
 }
 
 // lib/pcb.ts
-var fmt2 = (n) => String(Number(n.toFixed(12)));
+function fmt2(n) {
+  const text2 = String(n);
+  return text2.length <= 14 && !text2.includes("e") ? text2 : String(Number(n.toFixed(12)));
+}
 function hasNativePCBTableOutput(board) {
   return (board.nativeTables ?? []).some((table) => {
     const layer = val(child(table, "layer"));
     return layer === "Edge.Cuts" || /\.(?:Cu|SilkS|Mask|Paste)$/.test(layer);
   });
 }
+function cachedSome(matches) {
+  const results = /* @__PURE__ */ new WeakMap();
+  return (items) => {
+    const cached2 = results.get(items);
+    if (cached2 !== void 0) return cached2;
+    const present = items.some(matches);
+    if (isOwnedProjectNode(items)) results.set(items, present);
+    return present;
+  };
+}
+function copperGraphicTest(matches) {
+  const onGraphics = cachedSome(matches);
+  const onFootprints = cachedSome((footprint) => onGraphics(footprint.graphics));
+  return (board) => onGraphics(board.graphics) || onFootprints(board.footprints);
+}
+function footprintPadTest(matches) {
+  const onPads = cachedSome(matches);
+  return cachedSome((footprint) => onPads(footprint.pads));
+}
+function copperZoneTest(matches) {
+  const onZones = cachedSome(matches);
+  const onFootprints = cachedSome(
+    (footprint) => footprint.zones && onZones(footprint.zones)
+  );
+  return (board) => onZones(board.zones) || onFootprints(board.footprints);
+}
+var hasAssignedGraphic = cachedSome((graphic) => graphic.netId !== void 0);
 function hasPCBTrackMask(board) {
   return board.tracks.some((track) => track.maskLayer) || Boolean(board.arcTracks?.some((track) => track.maskLayer));
+}
+function isUnassignedSavedCopperZone(zone) {
+  return zone.nativeUnassignedFill === true;
 }
 function isNativePCBEdgeCutFill(zone) {
   return zone.layer === "Edge.Cuts" && Boolean(zone.filledPolygons?.length);
 }
+var hasUnassignedSavedCopperZones = copperZoneTest(isUnassignedSavedCopperZone);
+var hasEnabledZoneSmoothing = copperZoneTest(
+  (zone) => zone.fillEnabled !== false && (zone.cornerSmoothing?.radius ?? 0) > 0
+);
 function pcbTrackMaskOpeningWidth(track) {
   return track.maskLayer && track.solderMaskMargin !== void 0 ? Math.max(0, track.width + 2 * track.solderMaskMargin) : 0;
 }
+var hasNativePCBCurvedCopper = copperGraphicTest(
+  (graphic) => (graphic.polygonArcs || graphic.kind === "curve") && (graphic.layer === "Edge.Cuts" || graphic.layer.endsWith(".Cu"))
+);
+var hasNativePCBCurvedRuleAreas = copperZoneTest(
+  (zone) => zone.nativeCircularOutline || zone.nativeOutlineArcs
+);
+var hasPadstacks = footprintPadTest((pad) => pad.padstack);
+var hasMachining = footprintPadTest(
+  (pad) => pad.postMachining || pad.fabricationProperty === "pad_prop_pressfit"
+);
+var hasCustomPads = footprintPadTest((pad) => pad.nativeCustomPad);
+var hasPadPruning = footprintPadTest((pad) => pad.removeUnusedLayers);
+var hasPadTeardrops = footprintPadTest((pad) => pad.teardrops?.enabled === true);
 function hasNativePCBPadMachining(board) {
-  return board.footprints.some(
-    (footprint) => footprint.pads.some(
-      (pad) => pad.postMachining || pad.fabricationProperty === "pad_prop_pressfit"
-    )
-  );
+  return hasMachining(board.footprints);
 }
-function hasPCBGraphicMask(board) {
-  return board.graphics.some((graphic) => graphic.maskLayer) || board.footprints.some((footprint) => footprint.graphics.some((graphic) => graphic.maskLayer));
-}
-var ownedNativeCustomPadBoards = /* @__PURE__ */ new WeakMap();
+var hasPCBGraphicMask = copperGraphicTest((graphic) => graphic.maskLayer);
+var hasNetTies = cachedSome((footprint) => footprint.netTiePadGroups?.length);
+var hasJumpers = cachedSome((footprint) => footprint.jumperPadGroups?.length);
 function hasNativeCustomPads(board) {
-  const owned = isOwnedProjectNode(board.footprints);
-  const cached2 = owned ? ownedNativeCustomPadBoards.get(board.footprints) : void 0;
-  if (cached2 !== void 0) return cached2;
-  const hasNative = board.footprints.some(
-    (footprint) => footprint.pads.some((pad) => pad.nativeCustomPad)
-  );
-  if (owned) ownedNativeCustomPadBoards.set(board.footprints, hasNative);
-  return hasNative;
+  return hasCustomPads(board.footprints);
 }
+var hasNativeCopperText = copperGraphicTest((graphic) => {
+  const text2 = graphic.text ?? graphic.dimension?.caption;
+  return graphic.layer.endsWith(".Cu") && !text2?.hidden && Boolean(graphic.textBox || text2?.fontFace || text2?.knockout);
+});
 function resolvePCBGraphic(g, reference, value) {
   if (!g.text) return g;
   const text2 = g.text.property === "Reference" ? reference : g.text.property === "Value" ? value : g.text.value.replaceAll("${REFERENCE}", reference).replaceAll("${VALUE}", value);
@@ -11417,13 +11719,13 @@ var ownedBoardSources = /* @__PURE__ */ new WeakMap();
 var ownedBoardChunks = /* @__PURE__ */ new WeakMap();
 function boardSource(board, schematic) {
   const owned = isOwnedPCB(board);
-  const parts = new Map(schematic.parts.map((part) => [part.id, part]));
+  const parts = new Map(schematic.parts.map((part2) => [part2.id, part2]));
   const symbols = owned ? JSON.stringify([
     schematic.id,
     schematic.title,
     board.footprints.map((footprint) => {
-      const part = footprint.symbolId ? parts.get(footprint.symbolId) : void 0;
-      return part ? [part.id, part.ref, part.value] : null;
+      const part2 = footprint.symbolId ? parts.get(footprint.symbolId) : void 0;
+      return part2 ? [part2.id, part2.ref, part2.value, schematic.symbolPath?.(part2.id)] : null;
     })
   ]) : "";
   const cached2 = owned ? ownedBoardSources.get(board) : void 0;
@@ -11431,7 +11733,9 @@ function boardSource(board, schematic) {
   const chunks = serializePCBContent(board, schematic, parts);
   const result = {
     symbols,
-    source: chunks.map((chunk) => chunk.source).join("\n") + "\n)\n",
+    // A native edit merges the chunk trees directly. Keep the comparison
+    // string in pieces until a caller actually needs its complete bytes.
+    source: chunks.reduce((text2, chunk) => text2 + chunk.source + "\n", "") + ")\n",
     chunks
   };
   if (owned) ownedBoardSources.set(board, result);
@@ -11461,12 +11765,12 @@ function materializedPCBTree(board, schematic) {
 }
 function serializePCBContent(board, schematic, parts) {
   const reusable = isOwnedPCB(board);
-  const retain = (record2, context, create) => {
-    const owned = reusable && isOwnedProjectNode(record2);
-    const cached2 = owned ? ownedBoardChunks.get(record2) : void 0;
-    if (cached2?.context === context) return cached2.chunk;
+  const retain = (record3, context, create, nets) => {
+    const owned = reusable && isOwnedProjectNode(record3);
+    const cached2 = owned ? ownedBoardChunks.get(record3) : void 0;
+    if (cached2?.context === context && cached2.nets === nets) return cached2.chunk;
     const chunk = { source: create() };
-    if (owned) ownedBoardChunks.set(record2, { context, chunk });
+    if (owned) ownedBoardChunks.set(record3, { context, nets, chunk });
     return chunk;
   };
   const xy2 = (p) => `${fmt2(p.x)} ${fmt2(p.y)}`;
@@ -11538,8 +11842,8 @@ function serializePCBContent(board, schematic, parts) {
     const contours = (z.filledPolygons ?? []).map(
       (polygon) => ` (filled_polygon (layer ${quote(z.layer)})${polygon.island ? " (island yes)" : ""} (pts ${points2(polygon.points)}))`
     ).join("");
-    const property = z.hatchPosition ? ` (property (layer ${quote(z.layer)}) (hatch_position (xy ${xy2(z.hatchPosition)})))` : "";
-    return `(zone ${z.netId ? `(net ${quote(netName.get(z.netId))}) ` : ""}(layer ${quote(z.layer)}) (uuid ${quote(z.id)})${z.locked ? " (locked yes)" : ""} (hatch edge 0.5)${z.priority === void 0 ? "" : ` (priority ${z.priority})`} (connect_pads${z.padConnection ? ` ${z.padConnection}` : ""} (clearance ${fmt2(z.clearance)})) (min_thickness ${fmt2(z.minThickness)})${attribute} ${fill}${property} ${outlines}${contours})`;
+    const property2 = z.hatchPosition ? ` (property (layer ${quote(z.layer)}) (hatch_position (xy ${xy2(z.hatchPosition)})))` : "";
+    return `(zone ${z.netId ? `(net ${quote(netName.get(z.netId))}) ` : ""}(layer ${quote(z.layer)}) (uuid ${quote(z.id)})${z.locked ? " (locked yes)" : ""} (hatch edge 0.5)${z.priority === void 0 ? "" : ` (priority ${z.priority})`} (connect_pads${z.padConnection ? ` ${z.padConnection}` : ""} (clearance ${fmt2(z.clearance)})) (min_thickness ${fmt2(z.minThickness)})${attribute} ${fill}${property2} ${outlines}${contours})`;
   };
   const usedUserLayers = /* @__PURE__ */ new Set([
     ...pcbUserLayers.slice(0, 4),
@@ -11583,12 +11887,13 @@ function serializePCBContent(board, schematic, parts) {
     ...board.nets.map((n, i) => `  (net ${i + 1} ${quote(n.name)})`)
   ];
   const chunks = [{ source: lines.join("\n") }];
-  const netContext = JSON.stringify(board.nets);
+  const retainFootprint = (footprint, context, create) => retain(footprint, context, create, board.nets);
   for (const f of board.footprints) {
     const p = f.symbolId ? parts.get(f.symbolId) : void 0;
-    const context = JSON.stringify([schematic.id, p?.id, p?.ref, p?.value, netContext]);
+    const path = p && (schematic.symbolPath?.(p.id) ?? `/${schematic.id}/${p.id}`);
+    const context = JSON.stringify([schematic.id, path, p?.ref, p?.value]);
     chunks.push(
-      retain(f, context, () => {
+      retainFootprint(f, context, () => {
         const lines2 = [];
         const side = f.side === "front" ? "F" : "B";
         const effects2 = `(effects (font (size 1 1) (thickness 0.15))${f.side === "back" ? " (justify mirror)" : ""})`;
@@ -11602,7 +11907,7 @@ function serializePCBContent(board, schematic, parts) {
           ].flatMap(
             ([key2, native]) => f[key2] === void 0 ? [] : [`    (${native} ${fmt2(f[key2])})`]
           ),
-          ...p ? [`    (path ${quote("/" + schematic.id + "/" + p.id)})`] : [],
+          ...path ? [`    (path ${quote(path)})`] : [],
           `    (attr ${f.pads.some((pad) => pad.type === "thru_hole") ? "through_hole" : "smd"})`,
           ...f.netTiePadGroups ? [`    (net_tie_pad_groups ${f.netTiePadGroups.map(quote).join(" ")})`] : [],
           ...f.jumperPadGroups ? [
@@ -11744,6 +12049,92 @@ function serializePCBContent(board, schematic, parts) {
   return chunks;
 }
 
+// lib/export-zip.ts
+function exportZip(files2) {
+  return storedZip(files2, false);
+}
+function storedZip(files2, native, limit = 128) {
+  if (files2.length > limit) throw new Error("Too many export files.");
+  const encoder2 = new TextEncoder(), names = /* @__PURE__ */ new Set();
+  let length = 22;
+  const entries = files2.map((file) => {
+    const valid = native ? safeName(file.name) && nativeName(file.name) && !/\.fcstd$/i.test(file.name) : file.name && file.name.length <= 200 && !/[\\/\x00-\x1f]/.test(file.name) && ![".", ".."].includes(file.name);
+    if (!valid || names.has(file.name.toLowerCase()))
+      throw new Error("Invalid export archive filename.");
+    names.add(file.name.toLowerCase());
+    const name = encoder2.encode(file.name), bytes = "bytes" in file ? file.bytes : native && file.encoding === "latin1" ? Uint8Array.from(file.source, (char) => char.charCodeAt(0)) : encoder2.encode(file.source);
+    length += 76 + 2 * name.length + bytes.length;
+    if (length > 96 * 1024 * 1024) throw new Error("The export archive exceeds 96 MiB.");
+    let crc = 4294967295;
+    for (const byte of bytes) {
+      crc ^= byte;
+      for (let i = 0; i < 8; i++) crc = crc >>> 1 ^ (crc & 1 ? 3988292384 : 0);
+    }
+    return { name, bytes, crc: (crc ^ 4294967295) >>> 0, offset: 0 };
+  });
+  const output = new Uint8Array(length), view = new DataView(output.buffer);
+  let cursor = 0;
+  const u16 = (v) => {
+    view.setUint16(cursor, v, true);
+    cursor += 2;
+  };
+  const u32 = (v) => {
+    view.setUint32(cursor, v, true);
+    cursor += 4;
+  };
+  const raw = (v) => {
+    output.set(v, cursor);
+    cursor += v.length;
+  };
+  for (const entry of entries) {
+    entry.offset = cursor;
+    u32(67324752);
+    u16(20);
+    u16(2048);
+    u16(0);
+    u16(0);
+    u16(33);
+    u32(entry.crc);
+    u32(entry.bytes.length);
+    u32(entry.bytes.length);
+    u16(entry.name.length);
+    u16(0);
+    raw(entry.name);
+    raw(entry.bytes);
+  }
+  const start = cursor;
+  for (const entry of entries) {
+    u32(33639248);
+    u16(20);
+    u16(20);
+    u16(2048);
+    u16(0);
+    u16(0);
+    u16(33);
+    u32(entry.crc);
+    u32(entry.bytes.length);
+    u32(entry.bytes.length);
+    u16(entry.name.length);
+    u16(0);
+    u16(0);
+    u16(0);
+    u16(0);
+    u32(0);
+    u32(entry.offset);
+    raw(entry.name);
+  }
+  const size = cursor - start;
+  u32(101010256);
+  u16(0);
+  u16(0);
+  u16(entries.length);
+  u16(entries.length);
+  u32(size);
+  u32(start);
+  u16(0);
+  return output;
+}
+
 // api/capability-schema.ts
 var keywords = /* @__PURE__ */ new Set([
   "type",
@@ -11820,7 +12211,7 @@ function compileCapabilitySchema(schema) {
       throw new Error("Invalid schema enum.");
     if (s.uniqueItems !== void 0 && typeof s.uniqueItems !== "boolean")
       throw new Error("Invalid schema uniqueItems.");
-    const properties = new Map(
+    const properties2 = new Map(
       Object.entries(s.properties ?? {}).map(([key2, value]) => [key2, compile(value, depth + 1)])
     );
     const additional = s.additionalProperties === void 0 ? null : compile(s.additionalProperties, depth + 1);
@@ -11850,13 +12241,13 @@ function compileCapabilitySchema(schema) {
         if (constant !== void 0 && constant !== canonical(value))
           return error("must match its fixed value");
         if (all.length)
-          for (const check2 of all) {
-            const result = check2(value, path, budget);
+          for (const check3 of all) {
+            const result = check3(value, path, budget);
             if (result) return result;
           }
-        if (any.length && !any.some((check2) => !check2(value, path, budget)))
+        if (any.length && !any.some((check3) => !check3(value, path, budget)))
           return error("does not match any supported shape");
-        if (one.length && one.filter((check2) => !check2(value, path, budget)).length !== 1)
+        if (one.length && one.filter((check3) => !check3(value, path, budget)).length !== 1)
           return error("must match exactly one supported shape");
         if (not && !not(value, path, budget)) return error("matches a forbidden shape");
         if (typeof value === "number") {
@@ -11903,11 +12294,11 @@ function compileCapabilitySchema(schema) {
           for (const key2 of keys3) {
             if (["__proto__", "prototype", "constructor"].includes(key2))
               return error("contains a reserved field");
-            if (!properties.has(key2) && s.additionalProperties === false)
+            if (!properties2.has(key2) && s.additionalProperties === false)
               return error("must not contain additional properties");
-            const check2 = properties.get(key2) ?? additional;
-            if (check2) {
-              const result = check2(value[key2], `${path}/${key2.slice(0, 160)}`, budget);
+            const check3 = properties2.get(key2) ?? additional;
+            if (check3) {
+              const result = check3(value[key2], `${path}/${key2.slice(0, 160)}`, budget);
               if (result) return result;
             }
           }
@@ -11918,10 +12309,10 @@ function compileCapabilitySchema(schema) {
       }
     };
   }
-  const check = compile(schema);
+  const check2 = compile(schema);
   return (value) => {
     try {
-      const error = check(value, "/", { nodes: 0, depth: 0 });
+      const error = check2(value, "/", { nodes: 0, depth: 0 });
       return { valid: !error, error };
     } catch (error) {
       return { valid: false, error: error.message };
@@ -11929,21 +12320,11 @@ function compileCapabilitySchema(schema) {
   };
 }
 
-// lib/model-cad.ts
-var MODEL_CAD_EXTENSION = "org.openpe.model-cad";
-var MODEL_CAD_NATIVE_VARIABLE = "OPENPE_MODEL_CAD";
-var modelCadMaterialColors = {
-  aluminium: 12567494,
-  pmma: 14478575,
-  plastic: 7830658
-};
-function modelCadColor(object2) {
-  return object2.color === void 0 ? modelCadMaterialColors[object2.material] : Number.parseInt(object2.color.slice(1), 16);
-}
-var object = (properties, optional = []) => ({
+// lib/model-cad-schema.ts
+var object = (properties2, optional = []) => ({
   type: "object",
-  properties,
-  required: Object.keys(properties).filter((key2) => !optional.includes(key2)),
+  properties: properties2,
+  required: Object.keys(properties2).filter((key2) => !optional.includes(key2)),
   additionalProperties: false
 });
 var number3 = (minimum, maximum) => ({ type: "number", minimum, maximum });
@@ -11982,69 +12363,106 @@ var modelCadEdgeTreatmentSchema = object({
     }
   }
 });
-function shapeSchema(depth) {
+var finishSchema = {
+  type: "array",
+  minItems: 1,
+  maxItems: 16,
+  items: object({
+    kind: { enum: ["chamfer", "fillet"] },
+    distanceMm: number3(0.01, 500),
+    edges: {
+      type: "array",
+      minItems: 1,
+      maxItems: 64,
+      uniqueItems: true,
+      items: object({
+        min: vector2(-500, 500),
+        max: vector2(-500, 500),
+        lengthMm: number3(1e-6, 1e4)
+      })
+    }
+  })
+};
+function booleanSchema(depth, drawing) {
+  return object({
+    operation: { enum: ["union", "difference", "intersection"] },
+    operands: {
+      type: "array",
+      minItems: 2,
+      maxItems: 2,
+      items: object({
+        shape: shapeSchema(depth + 1, drawing),
+        position: vector2(-1e5, 1e5),
+        rotation: vector2(-360, 360)
+      })
+    }
+  });
+}
+function shapeSchema(depth, drawing) {
+  const assembly = drawing === "assembly";
   const common = {
     size: vector2(0.5, 1e3),
-    edgeTreatment: modelCadEdgeTreatmentSchema
+    edgeTreatment: modelCadEdgeTreatmentSchema,
+    ...assembly && { finishes: finishSchema }
   };
+  const optional = ["edgeTreatment", "finishes"];
   const alternatives = [
-    object({ kind: { enum: ["box", "cylinder"] }, ...common }, ["edgeTreatment"]),
-    object({ kind: { const: "extrusion" }, ...common, profile: modelCadProfileSchema }, [
-      "edgeTreatment"
-    ])
+    object(
+      {
+        kind: { enum: assembly ? ["box", "cylinder", "sphere", "cone"] : ["box", "cylinder"] },
+        ...common,
+        topDiameterMm: number3(0.5, 1e3)
+      },
+      [...optional, "topDiameterMm"]
+    ),
+    object({ kind: { const: "extrusion" }, ...common, profile: modelCadProfileSchema }, optional)
   ];
   if (depth <= 4)
     alternatives.push(
       object(
-        {
-          kind: { const: "boolean" },
-          ...common,
-          boolean: object({
-            operation: { enum: ["union", "difference", "intersection"] },
-            operands: {
-              type: "array",
-              minItems: 2,
-              maxItems: 2,
-              items: object({
-                shape: shapeSchema(depth + 1),
-                position: vector2(-1e5, 1e5),
-                rotation: vector2(-360, 360)
-              })
-            }
-          })
-        },
-        ["edgeTreatment"]
+        { kind: { const: "boolean" }, ...common, boolean: booleanSchema(depth, drawing) },
+        optional
       )
     );
   return { oneOf: alternatives };
 }
-var modelCadShapeSchema = shapeSchema(0);
+var modelCadShapeSchema = shapeSchema(0, "assembly");
+var componentStepBooleanSchema = booleanSchema(0, "component");
 var modelCadObjectSchema = object(
   {
     id: identity,
+    footprintId: identity,
     name: { type: "string", minLength: 1, maxLength: 80, pattern: "^[^\\x00-\\x1f\\x7f]+$" },
-    kind: { enum: ["box", "cylinder", "extrusion", "boolean"] },
+    kind: { enum: ["box", "cylinder", "sphere", "cone", "extrusion", "boolean"] },
     position: vector2(-1e5, 1e5),
     rotation: vector2(-360, 360),
     size: vector2(0.5, 1e3),
+    topDiameterMm: number3(0.5, 1e3),
     material: { enum: ["aluminium", "pmma", "plastic"] },
     opacity: number3(0.05, 1),
     color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$", minLength: 7, maxLength: 7 },
     profile: modelCadProfileSchema,
     edgeTreatment: modelCadEdgeTreatmentSchema,
-    boolean: {
-      type: "object",
-      properties: modelCadShapeSchema.oneOf[2].properties.boolean.properties,
-      required: ["operation", "operands"],
-      additionalProperties: false
-    }
+    finishes: finishSchema,
+    boolean: booleanSchema(0, "assembly")
   },
-  ["profile", "edgeTreatment", "boolean", "color"]
+  ["profile", "edgeTreatment", "finishes", "boolean", "color", "topDiameterMm", "footprintId"]
 );
 var modelCadSchema = object({
   version: { const: 1 },
   objects: { type: "array", maxItems: 64, items: modelCadObjectSchema }
 });
+
+// lib/model-cad.ts
+var MODEL_CAD_EXTENSION = "org.openpe.model-cad";
+var modelCadMaterialColors = {
+  aluminium: 12567494,
+  pmma: 14478575,
+  plastic: 7830658
+};
+function modelCadColor(object2) {
+  return object2.color === void 0 ? modelCadMaterialColors[object2.material] : Number.parseInt(object2.color.slice(1), 16);
+}
 var checkObject = compileCapabilitySchema(modelCadObjectSchema);
 var checkModel = compileCapabilitySchema(modelCadSchema);
 var checkShape = compileCapabilitySchema(modelCadShapeSchema);
@@ -12053,14 +12471,14 @@ var fail4 = (message) => {
   throw new Error(`Model CAD: ${message}`);
 };
 var epsilon = 1e-6;
-var cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+var cross2 = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 var segmentDistance2 = (p, a, b) => {
   const dx = b.x - a.x, dy = b.y - a.y;
   const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)));
   return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
 };
 function intersects(a, b, c, d) {
-  const abC = cross(a, b, c), abD = cross(a, b, d), cdA = cross(c, d, a), cdB = cross(c, d, b);
+  const abC = cross2(a, b, c), abD = cross2(a, b, d), cdA = cross2(c, d, a), cdB = cross2(c, d, b);
   if (abC * abD < 0 && cdA * cdB < 0) return true;
   return [
     [abC, c, a, b],
@@ -12107,18 +12525,29 @@ function validateModelCadProfile(input, size) {
   }
   return profile;
 }
-function selectableEdges(shape) {
-  if (shape.kind === "boolean") return [];
+function selectableEdges(shape2) {
+  if (shape2.kind === "boolean" || shape2.kind === "sphere" || shape2.topDiameterMm !== void 0)
+    return [];
+  if (shape2.kind === "cone")
+    return [
+      {
+        id: "profile:bottom:0",
+        label: "Base circular edge",
+        kind: "circle",
+        center: { x: 0, y: 0, z: -shape2.size.z / 2 },
+        radiusMm: shape2.size.x / 2
+      }
+    ];
   const edges = [];
-  const profile = shape.kind === "extrusion" ? shape.profile : shape.kind === "cylinder" ? { kind: "circle" } : { kind: "rectangle" };
+  const profile = shape2.kind === "extrusion" ? shape2.profile : shape2.kind === "cylinder" ? { kind: "circle" } : { kind: "rectangle" };
   const points2 = profile.kind === "polygon" ? profile.points : [
-    { x: -shape.size.x / 2, y: -shape.size.y / 2 },
-    { x: shape.size.x / 2, y: -shape.size.y / 2 },
-    { x: shape.size.x / 2, y: shape.size.y / 2 },
-    { x: -shape.size.x / 2, y: shape.size.y / 2 }
+    { x: -shape2.size.x / 2, y: -shape2.size.y / 2 },
+    { x: shape2.size.x / 2, y: -shape2.size.y / 2 },
+    { x: shape2.size.x / 2, y: shape2.size.y / 2 },
+    { x: -shape2.size.x / 2, y: shape2.size.y / 2 }
   ];
   for (const side of ["top", "bottom"]) {
-    const z = (side === "top" ? 1 : -1) * shape.size.z / 2;
+    const z = (side === "top" ? 1 : -1) * shape2.size.z / 2;
     const label = side === "top" ? "Top" : "Bottom";
     if (profile.kind === "circle")
       edges.push({
@@ -12126,7 +12555,7 @@ function selectableEdges(shape) {
         label: `${label} circular edge`,
         kind: "circle",
         center: { x: 0, y: 0, z },
-        radiusMm: shape.size.x / 2
+        radiusMm: shape2.size.x / 2
       });
     else
       for (let index = 0; index < points2.length; index++)
@@ -12144,8 +12573,8 @@ function selectableEdges(shape) {
         id: `side:${index}`,
         label: `Vertical edge ${index + 1}`,
         kind: "line",
-        start: { ...points2[index], z: -shape.size.z / 2 },
-        end: { ...points2[index], z: shape.size.z / 2 }
+        start: { ...points2[index], z: -shape2.size.z / 2 },
+        end: { ...points2[index], z: shape2.size.z / 2 }
       });
   return edges;
 }
@@ -12153,27 +12582,59 @@ function validateModelCadShape(input) {
   const result = checkShape(input);
   if (!result.valid) return fail4(`Invalid shape: ${result.error}.`);
   let operations = 0;
-  const visit = (shape, depth) => {
-    if (shape.kind === "cylinder" && shape.size.x !== shape.size.y)
+  let boundaryCount = 0;
+  const visit = (shape2, depth) => {
+    if (shape2.topDiameterMm !== void 0 && (shape2.kind !== "cylinder" || shape2.topDiameterMm >= shape2.size.x - epsilon))
+      return fail4("A taper requires a cylinder with a smaller top diameter.");
+    if (shape2.kind === "cylinder" && shape2.size.x !== shape2.size.y)
       return fail4("A cylinder must have equal X and Y diameters.");
-    if (shape.kind === "extrusion") validateModelCadProfile(shape.profile, shape.size);
-    if (shape.edgeTreatment) {
-      const treatment = shape.edgeTreatment;
+    if (shape2.kind === "cone" && shape2.size.x !== shape2.size.y)
+      return fail4("A cone must have equal X and Y base diameters.");
+    if (shape2.kind === "sphere") {
+      if (shape2.size.x !== shape2.size.y || shape2.size.x !== shape2.size.z)
+        return fail4("A sphere must have equal X, Y and Z diameters.");
+      if (shape2.finishes || shape2.edgeTreatment) return fail4("A sphere has no edges to finish.");
+    }
+    if (shape2.kind === "extrusion") validateModelCadProfile(shape2.profile, shape2.size);
+    if (shape2.edgeTreatment) {
+      const treatment = shape2.edgeTreatment;
       const selected = treatment.edges;
-      const available = new Set(selectableEdges(shape).map((edge) => edge.id));
+      const available = new Set(selectableEdges(shape2).map((edge) => edge.id));
       if (selected.some((edge) => !available.has(edge)))
         return fail4("A selected edge is unavailable on this base shape.");
       const d = treatment.distanceMm, count = Number(selected.some((edge) => edge.includes(":top:"))) + Number(selected.some((edge) => edge.includes(":bottom:")));
-      if (count * d >= shape.size.z - epsilon || 2 * d >= Math.min(shape.size.x, shape.size.y) - epsilon)
-        return fail4("The edge treatment must leave positive body height and profile area.");
+      if (count * d >= shape2.size.z - epsilon || 2 * d >= Math.min(shape2.size.x, shape2.size.y) - epsilon) {
+        const limit = Math.min(
+          shape2.size.x / 2,
+          shape2.size.y / 2,
+          count ? shape2.size.z / count : Infinity
+        );
+        const dimension2 = treatment.kind === "fillet" ? "fillet radius" : "chamfer distance";
+        return fail4(`Use a ${dimension2} below ${Number(limit.toPrecision(10))} mm.`);
+      }
     }
-    if (shape.kind === "boolean") {
+    for (const finish of shape2.finishes ?? []) {
+      boundaryCount += finish.edges.length;
+      if (boundaryCount > 448) return fail4("A solid supports at most 448 finished edges.");
+      for (const edge of finish.edges) {
+        const { min, max } = edge;
+        for (const axis of ["x", "y", "z"]) {
+          const half = shape2.size[axis] / 2;
+          if (min[axis] > max[axis] || min[axis] < -half - 1e-5 || max[axis] > half + 1e-5)
+            return fail4("The selected edge must be within its solid.");
+        }
+        const span = Math.hypot(max.x - min.x, max.y - min.y, max.z - min.z);
+        if (span < 1e-6 || edge.lengthMm < span - 1e-5)
+          return fail4("Invalid finished edge dimensions.");
+      }
+    }
+    if (shape2.kind === "boolean") {
       if (depth > 4 || ++operations > 32)
         return fail4("Boolean geometry exceeds the supported depth or operation count.");
-      for (const operand of shape.boolean.operands) visit(operand.shape, depth + 1);
-      const bounds = booleanBounds(shape.boolean);
+      for (const operand of shape2.boolean.operands) visit(operand.shape, depth + 1);
+      const bounds = booleanBounds(shape2.boolean);
       for (const axis of ["x", "y", "z"])
-        if (bounds.max[axis] <= bounds.min[axis] || bounds.min[axis] < -shape.size[axis] / 2 - epsilon || bounds.max[axis] > shape.size[axis] / 2 + epsilon)
+        if (bounds.max[axis] <= bounds.min[axis] || bounds.min[axis] < -shape2.size[axis] / 2 - epsilon || bounds.max[axis] > shape2.size[axis] / 2 + epsilon)
           return fail4("The Boolean envelope must contain its positive bounded result.");
     }
   };
@@ -12181,20 +12642,31 @@ function validateModelCadShape(input) {
   return input;
 }
 function modelCadShape(body) {
-  const shape = {
+  const shape2 = {
     kind: body.kind,
     size: { x: body.size.x, y: body.size.y, z: body.size.z }
   };
+  if (body.topDiameterMm !== void 0) shape2.topDiameterMm = body.topDiameterMm;
   if (body.profile)
-    shape.profile = body.profile.kind === "polygon" ? { kind: "polygon", points: body.profile.points.map(({ x, y }) => ({ x, y })) } : { kind: body.profile.kind };
+    shape2.profile = body.profile.kind === "polygon" ? { kind: "polygon", points: body.profile.points.map(({ x, y }) => ({ x, y })) } : { kind: body.profile.kind };
   if (body.edgeTreatment)
-    shape.edgeTreatment = {
+    shape2.edgeTreatment = {
       kind: body.edgeTreatment.kind,
       distanceMm: body.edgeTreatment.distanceMm,
       edges: [...body.edgeTreatment.edges]
     };
+  if (body.finishes)
+    shape2.finishes = body.finishes.map((finish) => ({
+      kind: finish.kind,
+      distanceMm: finish.distanceMm,
+      edges: finish.edges.map(({ min, max, lengthMm }) => ({
+        min: { x: min.x, y: min.y, z: min.z },
+        max: { x: max.x, y: max.y, z: max.z },
+        lengthMm
+      }))
+    }));
   if (body.boolean)
-    shape.boolean = {
+    shape2.boolean = {
       operation: body.boolean.operation,
       operands: body.boolean.operands.map((operand) => ({
         shape: modelCadShape(operand.shape),
@@ -12202,11 +12674,26 @@ function modelCadShape(body) {
         rotation: { x: operand.rotation.x, y: operand.rotation.y, z: operand.rotation.z }
       }))
     };
-  return shape;
+  return shape2;
 }
 function modelCadOperandBounds(operand) {
+  if (operand.shape.kind === "sphere") {
+    const r = operand.shape.size.x / 2;
+    const { x, y, z } = operand.position;
+    return { min: { x: x - r, y: y - r, z: z - r }, max: { x: x + r, y: y + r, z: z + r } };
+  }
   const min = { x: Infinity, y: Infinity, z: Infinity }, max = { x: -Infinity, y: -Infinity, z: -Infinity };
   const radians = (n) => n * Math.PI / 180, [rx, ry, rz] = [operand.rotation.x, operand.rotation.y, operand.rotation.z].map(radians), [sx, sy, sz] = [rx, ry, rz].map(Math.sin), [cx, cy, cz] = [rx, ry, rz].map(Math.cos);
+  if (operand.shape.kind === "cone") {
+    const axis = { x: sy, y: -sx * cy, z: cx * cy };
+    for (const key2 of ["x", "y", "z"]) {
+      const dz = axis[key2] * operand.shape.size.z / 2;
+      const span = operand.shape.size.x / 2 * Math.sqrt(Math.max(0, 1 - axis[key2] ** 2));
+      min[key2] = operand.position[key2] + Math.min(dz, -dz - span);
+      max[key2] = operand.position[key2] + Math.max(dz, -dz + span);
+    }
+    return { min, max };
+  }
   for (const x of [-operand.shape.size.x / 2, operand.shape.size.x / 2])
     for (const y of [-operand.shape.size.y / 2, operand.shape.size.y / 2])
       for (const z of [-operand.shape.size.z / 2, operand.shape.size.z / 2]) {
@@ -12232,6 +12719,30 @@ function booleanBounds(operation2) {
   }
   return { min, max };
 }
+function modelCadBooleanOperand(target, tool, operation2) {
+  const operands = [
+    { ...target, position: { ...target.position } },
+    { ...tool, position: { ...tool.position } }
+  ];
+  const bounds = booleanBounds({ operation: operation2, operands });
+  const position2 = {
+    x: (bounds.min.x + bounds.max.x) / 2,
+    y: (bounds.min.y + bounds.max.y) / 2,
+    z: (bounds.min.z + bounds.max.z) / 2
+  };
+  const size = {
+    x: bounds.max.x - bounds.min.x,
+    y: bounds.max.y - bounds.min.y,
+    z: bounds.max.z - bounds.min.z
+  };
+  for (const operand of operands)
+    for (const axis of ["x", "y", "z"]) operand.position[axis] -= position2[axis];
+  return {
+    shape: { kind: "boolean", size, boolean: { operation: operation2, operands } },
+    position: position2,
+    rotation: { x: 0, y: 0, z: 0 }
+  };
+}
 function validateModelCadObject(input) {
   const result = checkObject(input);
   if (!result.valid) return fail4(`Invalid object: ${result.error}.`);
@@ -12240,10 +12751,12 @@ function validateModelCadObject(input) {
   validateModelCadShape(modelCadShape(body));
   return body;
 }
+var validatedModels = /* @__PURE__ */ new WeakSet();
 function validateModelCad(input) {
+  const model = input;
+  if (validatedModels.has(model)) return model;
   const result = checkModel(input);
   if (!result.valid) return fail4(`Invalid model: ${result.error}.`);
-  const model = input;
   if (JSON.stringify(model).length > 256e3)
     return fail4("Model parameters exceed the supported 256,000-character native limit.");
   const identities = /* @__PURE__ */ new Set();
@@ -12252,11 +12765,456 @@ function validateModelCad(input) {
     if (identities.has(body.id.toLowerCase())) return fail4("Object identities must be unique.");
     identities.add(body.id.toLowerCase());
   }
+  if (isOwnedProjectNode(model)) validatedModels.add(model);
   return model;
 }
 function modelCadFromProject(project) {
   const input = project.extensions[MODEL_CAD_EXTENSION];
   return input === void 0 ? null : validateModelCad(input);
+}
+
+// lib/model-cad-machining.ts
+var record2 = (properties2, optional = []) => ({
+  type: "object",
+  properties: properties2,
+  required: Object.keys(properties2).filter((key2) => !optional.includes(key2)),
+  additionalProperties: false
+});
+var fields4 = modelCadObjectSchema.properties;
+var dimension = { type: "number", minimum: 0.5, maximum: 1e3 };
+var edgeTreatment = fields4.edgeTreatment;
+var shape = {
+  oneOf: [
+    record2({ kind: { const: "box" }, size: fields4.size, edgeTreatment }, ["edgeTreatment"]),
+    record2(
+      {
+        kind: { const: "cylinder" },
+        diameterMm: dimension,
+        heightMm: dimension,
+        topDiameterMm: dimension,
+        edgeTreatment
+      },
+      ["topDiameterMm", "edgeTreatment"]
+    ),
+    record2(
+      { kind: { const: "hexagon" }, acrossFlatsMm: dimension, heightMm: dimension, edgeTreatment },
+      ["edgeTreatment"]
+    )
+  ]
+};
+var blank = { shape, center: fields4.position };
+var machiningPartSchema = record2(
+  {
+    id: fields4.id,
+    footprintId: fields4.footprintId,
+    name: fields4.name,
+    material: fields4.material,
+    opacity: fields4.opacity,
+    color: fields4.color,
+    origin: fields4.position,
+    rotation: fields4.rotation,
+    stock: record2(blank),
+    cuts: { type: "array", maxItems: 31, items: record2({ ...blank, rotation: fields4.rotation }) }
+  },
+  ["color", "footprintId"]
+);
+var check = compileCapabilitySchema(machiningPartSchema);
+var zero = () => ({ x: 0, y: 0, z: 0 });
+var add = (a, b) => ({
+  x: a.x + b.x,
+  y: a.y + b.y,
+  z: a.z + b.z
+});
+var unrotated = (v) => !v.x && !v.y && !v.z;
+function machiningShape(input) {
+  const edge = input.edgeTreatment ? { edgeTreatment: input.edgeTreatment } : {};
+  if (input.kind === "box") return { kind: "box", size: input.size, ...edge };
+  if (input.kind === "cylinder")
+    return {
+      kind: "cylinder",
+      size: { x: input.diameterMm, y: input.diameterMm, z: input.heightMm },
+      ...input.topDiameterMm === void 0 ? {} : { topDiameterMm: input.topDiameterMm },
+      ...edge
+    };
+  const r = input.acrossFlatsMm / Math.sqrt(3), h = input.acrossFlatsMm / 2;
+  return {
+    kind: "extrusion",
+    size: { x: 2 * r, y: 2 * h, z: input.heightMm },
+    profile: {
+      kind: "polygon",
+      points: [
+        { x: r, y: 0 },
+        { x: r / 2, y: h },
+        { x: -r / 2, y: h },
+        { x: -r, y: 0 },
+        { x: -r / 2, y: -h },
+        { x: r / 2, y: -h }
+      ]
+    },
+    ...edge
+  };
+}
+function unionMachiningTools(tools) {
+  if (tools.length === 1) return tools[0];
+  const half = Math.ceil(tools.length / 2);
+  return modelCadBooleanOperand(unionMachiningTools(tools.slice(0, half)), unionMachiningTools(tools.slice(half)), "union");
+}
+function editableShape(shape2) {
+  const edge = shape2.edgeTreatment ? { edgeTreatment: shape2.edgeTreatment } : {};
+  if (shape2.kind === "box") return { kind: "box", size: shape2.size, ...edge };
+  if (shape2.kind === "cylinder")
+    return {
+      kind: "cylinder",
+      diameterMm: shape2.size.x,
+      heightMm: shape2.size.z,
+      ...shape2.topDiameterMm === void 0 ? {} : { topDiameterMm: shape2.topDiameterMm },
+      ...edge
+    };
+  if (shape2.kind !== "extrusion") return null;
+  const hex = {
+    kind: "hexagon",
+    acrossFlatsMm: shape2.size.y,
+    heightMm: shape2.size.z,
+    ...edge
+  };
+  return JSON.stringify(modelCadShape(shape2)) === JSON.stringify(modelCadShape(machiningShape(hex))) ? hex : null;
+}
+function modelCadMachining(body) {
+  const definition = machiningDefinition(body);
+  return definition ? structuredClone(definition.part) : null;
+}
+function machiningDefinition(body) {
+  const { id, name, material, color, opacity, position: position2, rotation } = body;
+  const cuts = [];
+  function collect(tool, offset2) {
+    if (tool.shape.finishes) return false;
+    const center = add(offset2, tool.position);
+    if (tool.shape.boolean)
+      return unrotated(tool.rotation) && tool.shape.boolean.operation === "union" && tool.shape.boolean.operands.every((child2) => collect(child2, center));
+    const shape3 = editableShape(tool.shape);
+    if (!shape3) return false;
+    cuts.push({ shape: shape3, center, rotation: tool.rotation });
+    return true;
+  }
+  let base = modelCadShape(body);
+  const groups = [];
+  while (base.boolean) {
+    const [target, tool] = base.boolean.operands;
+    if (base.boolean.operation !== "difference" || !unrotated(target.rotation) || !unrotated(target.position))
+      return null;
+    groups.push(tool);
+    if (target.shape.finishes) return null;
+    base = target.shape;
+  }
+  const profile = base.kind === "extrusion" ? base.profile : void 0;
+  const edge = base.edgeTreatment ? { edgeTreatment: base.edgeTreatment } : {};
+  const shape2 = profile?.kind === "rectangle" ? { kind: "box", size: base.size, ...edge } : profile?.kind === "circle" ? { kind: "cylinder", diameterMm: base.size.x, heightMm: base.size.z, ...edge } : editableShape(base);
+  if (!shape2) return null;
+  groups.reverse();
+  for (const tool of groups) if (!collect(tool, zero())) return null;
+  const part2 = {
+    id,
+    name,
+    material,
+    opacity,
+    ...color === void 0 ? {} : { color },
+    ...body.footprintId && { footprintId: body.footprintId },
+    origin: position2,
+    rotation,
+    stock: { shape: shape2, center: zero() },
+    cuts
+  };
+  if (!check(part2).valid) return null;
+  return { part: part2, profile, groups };
+}
+
+// lib/freecad-placement.ts
+var zero2 = () => ({ x: 0, y: 0, z: 0 });
+var minus = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+function quaternion({ rotation }) {
+  const half = [rotation.x, rotation.y, rotation.z].map((a) => a * Math.PI / 360);
+  const [sx, sy, sz] = half.map(Math.sin);
+  const [cx, cy, cz] = half.map(Math.cos);
+  const x = sx * cy * cz + cx * sy * sz;
+  const y = cx * sy * cz - sx * cy * sz;
+  const z = cx * cy * sz + sx * sy * cz;
+  const w = cx * cy * cz - sx * sy * sz;
+  return { x, y, z, w };
+}
+function rotationMatrix({ x, y, z, w }) {
+  return [
+    [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+    [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+    [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]
+  ];
+}
+function rotate(v, rotation, inverse = false) {
+  const q = quaternion({ rotation });
+  const [x, y, z] = rotationMatrix(inverse ? { ...q, w: -q.w } : q).map(
+    ([a, b, c]) => a * v.x + b * v.y + c * v.z
+  );
+  return { x, y, z };
+}
+
+// lib/freecad-features.ts
+function primitiveOffset({ kind, size }) {
+  return {
+    x: kind === "box" ? size.x / 2 : 0,
+    y: kind === "box" ? size.y / 2 : 0,
+    z: kind === "sphere" ? 0 : size.z / 2
+  };
+}
+var freeCadBoxEdges = [
+  "side:0",
+  "profile:top:3",
+  "side:3",
+  "profile:bottom:3",
+  "side:1",
+  "profile:top:1",
+  "side:2",
+  "profile:bottom:1",
+  "profile:bottom:0",
+  "profile:top:0",
+  "profile:bottom:2",
+  "profile:top:2"
+];
+var identity2 = () => ({ position: zero2(), rotation: zero2() });
+var plain2 = (shape2) => !shape2.finishes && (shape2.kind === "box" || !shape2.edgeTreatment && ["sphere", "cone", "cylinder"].includes(shape2.kind));
+function primitive(name, label, shape2, pose) {
+  const offset2 = primitiveOffset(shape2);
+  const type = shape2.kind === "box" ? "Part::Box" : shape2.kind === "sphere" ? "Part::Sphere" : shape2.kind === "cone" || shape2.topDiameterMm !== void 0 ? "Part::Cone" : "Part::Cylinder";
+  const geometry2 = { ...shape2 };
+  delete geometry2.edgeTreatment;
+  const feature = {
+    name,
+    label,
+    type,
+    shape: geometry2,
+    offset: offset2,
+    pose: {
+      position: minus(pose.position, rotate(offset2, pose.rotation)),
+      rotation: pose.rotation
+    }
+  };
+  if (!shape2.edgeTreatment) return [feature];
+  const treatment = shape2.edgeTreatment;
+  const base = name + "Box";
+  return [
+    { ...feature, name: base, label: label + " block" },
+    {
+      type: treatment.kind === "fillet" ? "Part::Fillet" : "Part::Chamfer",
+      base,
+      edges: treatment.edges.map((id) => freeCadBoxEdges.indexOf(id) + 1),
+      distance: treatment.distanceMm,
+      name,
+      label,
+      shape: shape2,
+      pose: identity2(),
+      offset: pose.position
+    }
+  ];
+}
+function part(body, i, available) {
+  const shape2 = modelCadShape(body), pose = { position: body.position, rotation: body.rotation };
+  const name = "Solid" + (i + 1), label = body.name;
+  const fixed = { name, label, body, pose, shape: shape2, type: "Part::Feature", offset: zero2() };
+  if (!body.boolean && !body.finishes) {
+    const simple = shape2.profile?.kind === "rectangle" || shape2.profile?.kind === "circle" ? {
+      kind: shape2.profile.kind === "rectangle" ? "box" : "cylinder",
+      size: shape2.size,
+      ...shape2.edgeTreatment && { edgeTreatment: shape2.edgeTreatment }
+    } : shape2;
+    if (!plain2(simple)) return [fixed];
+    if (!simple.edgeTreatment) return [{ ...primitive(name, label, simple, pose)[0], body }];
+    if (!available) return [fixed];
+    const [base2, finish] = primitive(name, label, simple, identity2());
+    return [base2, { ...finish, pose, body }];
+  }
+  if (!body.boolean || body.finishes) return [fixed];
+  const machining = modelCadMachining(body);
+  if (!machining?.cuts.length) return [fixed];
+  const stock = machiningShape(machining.stock.shape);
+  const cuts = machining.cuts.map((cut) => ({
+    shape: machiningShape(cut.shape),
+    position: cut.center,
+    rotation: cut.rotation
+  }));
+  const helpers = 1 + Number(!!stock.edgeTreatment) + Number(cuts.length > 1) + cuts.reduce((n, cut) => n + 1 + Number(!!cut.shape.edgeTreatment), 0);
+  if (helpers > available) return [fixed];
+  if (!plain2(stock) || cuts.some(
+    (cut) => !plain2(cut.shape) || cut.shape.edgeTreatment && (cut.rotation.x || cut.rotation.y || cut.rotation.z)
+  ))
+    return [fixed];
+  const base = name + "Stock", features = primitive(base, label + " stock", stock, identity2());
+  const tools = cuts.map((cut, j) => {
+    const id = name + "Tool" + (j + 1);
+    features.push(...primitive(id, `${label} cut ${j + 1}`, cut.shape, cut));
+    return id;
+  });
+  let tool = tools[0];
+  if (tools.length > 1) {
+    const group = unionMachiningTools(cuts);
+    if (Object.values(group.shape.size).some((extent) => extent > 1e3)) return [fixed];
+    tool = name + "Tools";
+    features.push({
+      name: tool,
+      label: label + " cuts",
+      type: "Part::MultiFuse",
+      tools,
+      shape: group.shape,
+      pose: identity2(),
+      offset: group.position
+    });
+  }
+  features.push({ ...fixed, type: "Part::Cut", base, tool });
+  return features;
+}
+function assemblyFeatures(model) {
+  let available = 256 - model.objects.length;
+  const nodes = model.objects.flatMap((body, i) => {
+    const tree = part(body, i, available);
+    available -= tree.length - 1;
+    return tree;
+  });
+  for (const node of nodes) {
+    if (!node.body && node.label.length > 80) node.label = node.name;
+  }
+  return nodes;
+}
+
+// lib/assembly-fcstd.ts
+var maxDocumentBytes = 2e6;
+var invalid3 = () => {
+  throw new Error("Unsupported or damaged Assembly .FCStd. Open the original OpenPE document.");
+};
+var xmlHeader = '<?xml version="1.0" encoding="UTF-8"?>';
+var assemblyStart = xmlHeader + "\n<!-- OpenPE Assembly -->";
+var escape = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+var unescape = (s) => s.replaceAll("&quot;", '"').replaceAll("&gt;", ">").replaceAll("&lt;", "<").replaceAll("&amp;", "&");
+function placement(body) {
+  const { position: position2 } = body;
+  const { x, y, z, w } = quaternion(body);
+  return `<PropertyPlacement Px="${position2.x}" Py="${position2.y}" Pz="${position2.z}" Q0="${x}" Q1="${y}" Q2="${z}" Q3="${w}"/>`;
+}
+var property = (name, type, content, attributes = "") => `<Property name="${name}" type="${type}"${attributes}>${content}</Property>`;
+var textProperty = (name, value, attributes = "") => property(name, "App::PropertyString", `<String value="${escape(value)}"/>`, attributes);
+var visibility = (shown) => property("Visibility", "App::PropertyBool", `<Bool value="${shown}"/>`);
+var properties = (items) => `<Properties Count="${items.length}">
+${items.join("\n")}
+</Properties>`;
+function featureProperties(feature) {
+  const size = feature.shape.size;
+  const dimension2 = (name, value) => property(name, "App::PropertyLength", `<Float value="${value}"/>`);
+  const link = (name, value) => property(name, "App::PropertyLink", `<Link value="${value}"/>`);
+  const height = dimension2("Height", size.z), radius = dimension2("Radius", size.x / 2);
+  switch (feature.type) {
+    case "Part::Feature":
+      return [];
+    case "Part::Box":
+      return [dimension2("Length", size.x), dimension2("Width", size.y), height];
+    case "Part::Cylinder":
+      return [radius, height];
+    case "Part::Sphere":
+      return [radius];
+    case "Part::Cone":
+      return [
+        dimension2("Radius1", size.x / 2),
+        dimension2("Radius2", (feature.shape.topDiameterMm ?? 0) / 2),
+        height
+      ];
+    case "Part::Cut":
+      return [link("Base", feature.base), link("Tool", feature.tool)];
+    case "Part::MultiFuse":
+      return [
+        property(
+          "Shapes",
+          "App::PropertyLinkList",
+          `<LinkList count="${feature.tools.length}">${feature.tools.map((name) => `<Link value="${name}"/>`).join("")}</LinkList>`
+        )
+      ];
+    case "Part::Fillet":
+    case "Part::Chamfer":
+      return [
+        link("Base", feature.base),
+        property(
+          "EdgeLinks",
+          "App::PropertyLinkSub",
+          `<LinkSub value="${feature.base}" count="${feature.edges.length}">${feature.edges.map((id) => `<Sub value="Edge${id}"/>`).join("")}</LinkSub>`
+        ),
+        property(
+          "Edges",
+          "Part::PropertyFilletEdges",
+          `<FilletEdges file="${feature.name}Edges"/>`
+        )
+      ];
+  }
+}
+function assemblyDocument(input) {
+  const features = assemblyFeatures(validateModelCad(input));
+  const declarations = features.map(
+    ({ name, type }, i) => `<Object type="${type}" name="${name}" id="${i + 1}"/>`
+  );
+  const data = features.map((feature) => {
+    const { name, label, body } = feature;
+    if (/[\ufffe\uffff]|[\ud800-\udfff]/u.test(label)) invalid3();
+    const props = [
+      textProperty("Label", label),
+      property("Placement", "App::PropertyPlacement", placement(feature.pose)),
+      property("Shape", "Part::PropertyPartShape", `<Part file="${name}.brp"/>`),
+      visibility(!!body),
+      ...featureProperties(feature)
+    ];
+    if (body)
+      props.push(
+        textProperty("OpenPEId", body.id, ' group="OpenPE" attr="1" ro="1" hide="0"'),
+        textProperty("OpenPEMaterial", body.material, ' group="OpenPE" attr="1" ro="1" hide="0"'),
+        ...body.footprintId ? [
+          textProperty(
+            "OpenPEFootprint",
+            body.footprintId,
+            ' group="OpenPE" attr="1" ro="1" hide="0"'
+          )
+        ] : [],
+        textProperty(
+          "OpenPERecipe",
+          JSON.stringify(body),
+          ' group="OpenPE" attr="1" ro="1" hide="1"'
+        )
+      );
+    return `<Object name="${name}">
+${properties(props)}
+</Object>`;
+  });
+  return [
+    assemblyStart,
+    '<Document SchemaVersion="4" ProgramVersion="0.21R" FileVersion="1">',
+    properties([textProperty("Label", "Assembly"), textProperty("CreatedBy", "OpenPE")]),
+    `<Objects Count="${features.length}">`,
+    ...declarations,
+    "</Objects>",
+    `<ObjectData Count="${features.length}">`,
+    ...data,
+    "</ObjectData>",
+    "</Document>",
+    ""
+  ].join("\n");
+}
+function assemblyModel(source) {
+  if (typeof source !== "string" || source.length > maxDocumentBytes) invalid3();
+  const objects = [];
+  for (const match of source.matchAll(
+    /<Property name="OpenPERecipe" [^<]*><String value="([^"]*)"\/>/g
+  )) {
+    if (objects.length >= 64) invalid3();
+    try {
+      objects.push(JSON.parse(unescape(match[1])));
+    } catch {
+      invalid3();
+    }
+  }
+  const model = validateModelCad({ version: 1, objects });
+  if (assemblyDocument(model) !== source) invalid3();
+  return model;
 }
 
 // resources/catalog-models-lock.json
@@ -12882,6 +13840,51 @@ import {
   validateProject as validateProject2
 } from "./project-format.mjs";
 
+// lib/component-tags.ts
+var MAX_COMPONENT_TAGS = 128;
+var MAX_TAG_MEMBERSHIPS = 4096;
+var MAX_TAG_NAME = 64;
+function tagRecord(input, keys3) {
+  if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some((key2) => !keys3.includes(key2)))
+    throw new Error("Invalid component tag settings.");
+  return input;
+}
+function validText(value, max) {
+  return typeof value === "string" && value.length > 0 && value.length <= max && value.trim() === value && !/[\p{Cc}\p{Cs}]/u.test(value);
+}
+function readComponentTags(input) {
+  const { version, tags } = tagRecord(input, ["version", "tags"]);
+  if (version !== 1 || !Array.isArray(tags) || tags.length > MAX_COMPONENT_TAGS)
+    throw new Error("Use version 1 and at most " + MAX_COMPONENT_TAGS + " component tags.");
+  const ids = /* @__PURE__ */ new Set();
+  const names = /* @__PURE__ */ new Set();
+  let total = 0;
+  return tags.map((tag) => {
+    const { id, name, color, componentIds } = tagRecord(tag, [
+      "id",
+      "name",
+      "color",
+      "componentIds"
+    ]);
+    if (!validText(id, 200) || ids.has(id)) throw new Error("Use a unique ID for each tag.");
+    ids.add(id);
+    if (!validText(name, MAX_TAG_NAME))
+      throw new Error("Enter a tag name of 1\u201364 characters without leading or trailing spaces.");
+    const key2 = name.normalize().toLowerCase();
+    if (names.has(key2)) throw new Error("Use a different name for each tag.");
+    names.add(key2);
+    if (typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color))
+      throw new Error("Choose a six-digit HEX color for each tag.");
+    if (!Array.isArray(componentIds) || (total += componentIds.length) > MAX_TAG_MEMBERSHIPS)
+      throw new Error(
+        "Use at most " + MAX_TAG_MEMBERSHIPS + " component assignments across all tags."
+      );
+    if (componentIds.some((member) => !validText(member, 200)) || new Set(componentIds).size !== componentIds.length)
+      throw new Error("Choose each component only once per tag.");
+    return { id, name, color, componentIds: [...componentIds] };
+  });
+}
+
 // lib/placement-distance.ts
 var placementDistanceDirections = [
   ["minimumMm", "minimumRoutedMm"],
@@ -12892,9 +13895,250 @@ function hasConflictingPlacementDistances(rule) {
   return placementDistanceDirections.some((keys3) => keys3.every((key2) => Object.hasOwn(rule, key2)));
 }
 
+// lib/component-rules.ts
+import { projectSchematicPages, projectSchematicSymbols } from "./project-format.mjs";
+
+// lib/schematic-connectivity.ts
+var pcbPinKey = (ref, number6) => JSON.stringify([ref, number6]);
+var fail5 = (message) => {
+  throw new Error(message);
+};
+var key = (p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
+function joinPageGeometry(circuit, points2, firstPoint, wires, join, spend, trace) {
+  const cell = 10;
+  const bucketKey = (x, y) => `${x},${y}`;
+  const buckets = /* @__PURE__ */ new Map();
+  const long = [];
+  const segments = circuit.wires.map((wire, index) => {
+    const { a, b } = wire;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const segment = {
+      a,
+      dx,
+      dy,
+      length: Math.hypot(dx, dy),
+      minX: Math.min(a.x, b.x) - 5e-5,
+      maxX: Math.max(a.x, b.x) + 5e-5,
+      minY: Math.min(a.y, b.y) - 5e-5,
+      maxY: Math.max(a.y, b.y) + 5e-5
+    };
+    const minX = Math.floor(segment.minX / cell), maxX = Math.floor(segment.maxX / cell), minY = Math.floor(segment.minY / cell), maxY = Math.floor(segment.maxY / cell);
+    const count = (maxX - minX + 1) * (maxY - minY + 1);
+    if (!Number.isFinite(count) || count > 256) long.push(index);
+    else
+      for (let x = minX; x <= maxX; x++)
+        for (let y = minY; y <= maxY; y++) {
+          const key2 = bucketKey(x, y), candidates = buckets.get(key2) ?? [];
+          candidates.push(index);
+          buckets.set(key2, candidates);
+        }
+    return segment;
+  });
+  const coordinates = /* @__PURE__ */ new Map();
+  for (let i = firstPoint; i < points2.length; i++) {
+    const p = points2[i];
+    const previous = coordinates.get(key(p));
+    if (previous !== void 0) {
+      join(i, previous);
+      trace?.coincident(i, previous);
+    }
+    coordinates.set(key(p), i);
+    const nearby = buckets.get(bucketKey(Math.floor(p.x / cell), Math.floor(p.y / cell))) ?? [];
+    spend(nearby.length + long.length);
+    let local = 0, distant = 0;
+    while (local < nearby.length || distant < long.length) {
+      const j = distant === long.length || local < nearby.length && nearby[local] < long[distant] ? nearby[local++] : long[distant++];
+      const s = segments[j];
+      if (s.length > 0 && Math.abs((p.x - s.a.x) * s.dy - (p.y - s.a.y) * s.dx) / s.length < 5e-5 && p.x >= s.minX && p.x <= s.maxX && p.y >= s.minY && p.y <= s.maxY) {
+        join(i, wires[j]);
+        trace?.contact(circuit.wires[j], i);
+      }
+    }
+  }
+}
+function preferredNetNames(names, root) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const name of names) {
+    const id = root(name.index);
+    const previous = groups.get(id);
+    if (!previous || name.priority < previous[0].priority) groups.set(id, [name]);
+    else if (name.priority === previous[0].priority) previous.push(name);
+  }
+  return groups;
+}
+function schematicNetName(labels, pins) {
+  const name = labels.map(({ name: name2 }) => name2).sort()[0];
+  if (name || !pins.length) return name;
+  const first = [...pins].sort((a, b) => a.key.localeCompare(b.key))[0];
+  return `Net-(${first.part.ref}-Pad${first.number})`;
+}
+function schematicConnectivity(pages, conflictingReferences, trace) {
+  const hierarchical = pages.length > 1;
+  let partCount = 0;
+  let wireCount = 0;
+  let comparisons = 0;
+  const points2 = [];
+  const parents = [];
+  const add2 = (point3) => {
+    if (points2.length >= 3e4) fail5("This schematic exceeds the connectivity update limit.");
+    points2.push(point3);
+    parents.push(parents.length);
+    return parents.length - 1;
+  };
+  const root = (n) => {
+    while (parents[n] !== n) {
+      parents[n] = parents[parents[n]];
+      n = parents[n];
+    }
+    return n;
+  };
+  const join = (a, b) => {
+    parents[root(a)] = root(b);
+  };
+  const link = (a, b, signal) => {
+    join(a, b);
+    trace?.link(a, b, signal);
+  };
+  const names = [];
+  const signals = /* @__PURE__ */ new Map();
+  const named = (signal, name) => {
+    const previous = signals.get(signal);
+    if (previous !== void 0) link(name.index, previous, signal);
+    signals.set(signal, name.index);
+    names.push(name);
+  };
+  const pins = [];
+  const physical = /* @__PURE__ */ new Map();
+  const references = /* @__PURE__ */ new Map();
+  const anchors = /* @__PURE__ */ new Map();
+  const wireAnchors = [];
+  const paths2 = /* @__PURE__ */ new Map();
+  const interfaces = /* @__PURE__ */ new Map();
+  const addAnchor = (anchor) => {
+    const index = add2(anchor);
+    if (anchors.has(anchor.id)) fail5("Duplicate schematic anchor UUID " + anchor.id + ".");
+    anchors.set(anchor.id, index);
+    return index;
+  };
+  for (const { circuit, name, parentId, blockId } of pages) {
+    partCount += circuit.parts.length;
+    wireCount += circuit.wires.length;
+    if (partCount > 2e3 || wireCount > 1e4)
+      fail5("Schematic connectivity supports at most 2,000 symbols and 10,000 wires.");
+    const parent = parentId ? paths2.get(parentId) : void 0;
+    const path = parent ? parent.name + name + "/" : "/";
+    const depth = parent ? parent.depth + 1 : 0;
+    paths2.set(circuit.id, { name: path, depth });
+    const firstPoint = points2.length;
+    const wires = circuit.wires.map((wire) => {
+      const a = addAnchor({ ...wire.a, id: wire.id });
+      join(a, add2(wire.b));
+      return a;
+    });
+    wireAnchors.push(...wires);
+    const noConnects = new Set((circuit.noConnects ?? []).map(key));
+    const sheetSignals = /* @__PURE__ */ new Map();
+    const label = (name2, index, global) => {
+      const previous = sheetSignals.get(name2);
+      if (previous !== void 0)
+        link(index, previous, trace && JSON.stringify(["sheet", circuit.id, name2, "local"]));
+      sheetSignals.set(name2, index);
+      const local = hierarchical && !global;
+      const scope = local ? circuit.id : "";
+      named(JSON.stringify([scope, name2]), {
+        name: local && parent ? path + name2 : name2,
+        index,
+        priority: local ? depth * 2 + 1 : 0,
+        scope
+      });
+    };
+    for (const part2 of circuit.parts) {
+      const conflicted = conflictingReferences?.has(part2.ref.toUpperCase());
+      if (hierarchical && !conflicted) {
+        const key2 = part2.ref.toUpperCase();
+        const unit = part2.unit || 1;
+        const known = references.get(key2);
+        if (known && (known.libId !== part2.libId || known.ref !== part2.ref || known.units.has(unit)))
+          fail5(
+            part2.ref + ": duplicate references must identify distinct units of the same symbol."
+          );
+        if (known) known.units.add(unit);
+        else references.set(key2, { ref: part2.ref, libId: part2.libId, units: /* @__PURE__ */ new Set([unit]) });
+      }
+      const library = circuit.libraries[part2.libId];
+      const definitions = unitGraphics(library, part2.unit || 1).flatMap((s) => children(s, "pin"));
+      const positions = pinPositions(part2, library);
+      const power = child(library, "power");
+      definitions.forEach((pin, i) => {
+        const index = add2(positions[i]);
+        const number6 = val(child(pin, "number"));
+        const pinKey = pcbPinKey(
+          conflicted ? JSON.stringify([part2.ref, part2.id]) : part2.ref,
+          number6
+        );
+        const previous = physical.get(pinKey);
+        if (previous !== void 0) link(index, previous, trace && "pin" + pinKey);
+        physical.set(pinKey, index);
+        const powerLabel = power && definitions.length === 1 && val(pin) === "power_in";
+        pins.push({
+          key: pinKey,
+          part: part2,
+          number: number6,
+          index,
+          noConnect: noConnects.has(key(positions[i])),
+          position: positions[i],
+          electricalType: val(pin),
+          ...powerLabel && { powerLabel: true }
+        });
+        if (powerLabel)
+          label(part2.value, index, val(power) !== "local");
+        else if (!power && val(pin) === "power_in" && (pin.includes("hide") || val(child(pin, "hide")) === "yes"))
+          label(val(child(pin, "name")), index, true);
+      });
+    }
+    circuit.labels.forEach((item) => label(item.text, addAnchor(item), item.scope === "global"));
+    circuit.junctions.forEach(addAnchor);
+    for (const block of schematicSheetBlocks(circuit))
+      for (const pin of block.pins)
+        interfaces.set(JSON.stringify([block.id, pin.name]), addAnchor(pin));
+    for (const port of schematicSheetPorts(circuit)) {
+      const index = addAnchor(port);
+      const parentPin = interfaces.get(JSON.stringify([blockId, port.name]));
+      if (parentPin !== void 0) link(index, parentPin);
+      named(JSON.stringify([circuit.id, "port", port.name]), {
+        name: path + port.name,
+        index,
+        priority: depth * 2 + 2
+      });
+    }
+    joinPageGeometry(
+      circuit,
+      points2,
+      firstPoint,
+      wires,
+      join,
+      (count) => {
+        comparisons += count;
+        if (comparisons > 5e6)
+          fail5(
+            "This schematic exceeds the connectivity update limit. Reduce its size before updating."
+          );
+      },
+      trace
+    );
+  }
+  return { pins, anchors, wireAnchors, names, root, join, points: points2 };
+}
+
+// lib/schematic-sheet-extract.ts
+var grid = 1.27;
+var lead = 2 * grid;
+var portClearance = 4 * grid;
+var pinSpacing = 2 * grid;
+
 // lib/schematic-section.ts
-function partSchematicSection(part) {
-  return !partFootprint(part) || val(child(part.raw ?? [], "on_board")) === "no" ? "simulation" : "hardware";
+function partSchematicSection(part2) {
+  return !partFootprint(part2) || val(child(part2.raw ?? [], "on_board")) === "no" ? "simulation" : "hardware";
 }
 
 // lib/component-rules.ts
@@ -13012,13 +14256,13 @@ function validateComponentRuleDocument(input) {
   return document2;
 }
 function componentRuleParts(schematic) {
-  const eligible = schematic.parts.filter((part) => partSchematicSection(part) === "hardware");
+  const eligible = schematic.parts.filter((part2) => partSchematicSection(part2) === "hardware");
   const byReference = /* @__PURE__ */ new Map();
-  for (const part of eligible) {
-    const current = byReference.get(part.ref);
-    if (!current || (part.unit ?? 1) < (current.unit ?? 1)) byReference.set(part.ref, part);
+  for (const part2 of eligible) {
+    const current = byReference.get(part2.ref);
+    if (!current || (part2.unit ?? 1) < (current.unit ?? 1)) byReference.set(part2.ref, part2);
   }
-  return new Map(eligible.map((part) => [part.id, byReference.get(part.ref)]));
+  return new Map(eligible.map((part2) => [part2.id, byReference.get(part2.ref)]));
 }
 function canonicalComponentRules(schematic, document2) {
   const parts = componentRuleParts(schematic);
@@ -13034,6 +14278,7 @@ function validateComponentRuleParts(schematic, document2) {
 }
 
 // lib/pad-placement-rules.ts
+import { projectSchematicSymbols as projectSchematicSymbols2 } from "./project-format.mjs";
 var MAX_PAD_PLACEMENT_RULES = 1e3;
 function effectivePadPlacementPairs(document2, routed) {
   const pairs = /* @__PURE__ */ new Map();
@@ -13122,76 +14367,60 @@ var utf8Size = (source) => typeof source === "string" && !/[^\x00-\x7f]/.test(so
 var ownedNativeFileSizes = /* @__PURE__ */ new WeakMap();
 var MODEL_VARIABLE = "OPENPE_SIMULATION_MODELS";
 var PROJECT_NAME_VARIABLE = "OPENPE_PROJECT_NAME";
+var COMPONENT_TAGS_VARIABLE = "OPENPE_COMPONENT_TAGS";
 var COMPONENT_RULES_VARIABLE = "OPENPE_COMPONENT_RULES";
 var PAD_PLACEMENT_RULES_VARIABLE = "OPENPE_PAD_PLACEMENT_RULES";
-var MAX_PLACEMENT_RULE_SOURCE_LENGTH = 512e3;
+var MAX_PROJECT_VARIABLE_LENGTH = 512e3;
 var ext = (name, suffix) => name.toLowerCase().endsWith(suffix);
 var stem = (name) => name.replace(/\.kicad_(?:pro|sch|pcb)$/i, "");
-var fail5 = (message) => {
+var fail6 = (message) => {
   throw new Error(`Invalid KiCad project: ${message}`);
 };
-var safeName = (name) => typeof name === "string" && name.length > 0 && name.length <= 240 && !/[\\\x00-\x1f:*?"<>|]/.test(name) && name.split("/").every(
-  (segment) => segment.length > 0 && segment.length <= 160 && ![".", ".."].includes(segment) && !/[. ]$/.test(segment) && !/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(segment)
-);
-var nativeName = (name) => {
-  const segments = name.split("/");
-  return !isPluginProjectData(name) && segments.length <= 9 && !segments.slice(0, -1).some(
-    (segment) => [
-      ".git",
-      "history.git",
-      "node_modules",
-      ".cache",
-      "cache",
-      "simulation-cache",
-      "spice",
-      "thermal",
-      "upstream"
-    ].includes(segment.toLowerCase()) || /-backups$/i.test(segment)
-  ) && (/\.kicad_(?:pro|sch|pcb|dru|wks|sym|mod|jobset)$/i.test(name) || /\.(?:lib|cir|spice|dcm)$/i.test(name) || ["sym-lib-table", "fp-lib-table"].includes(segments.at(-1)));
-};
 function validateKiCadProjectFiles(input) {
-  if (!input || typeof input !== "object" || Array.isArray(input)) fail5("expected project files.");
+  if (!input || typeof input !== "object" || Array.isArray(input)) fail6("expected project files.");
   const bundle = input;
   if (Object.keys(bundle).some((key2) => !["entry", "files"].includes(key2)) || !safeName(bundle.entry) || !/\.kicad_(?:pro|sch|pcb)$/i.test(bundle.entry))
-    fail5("choose a .kicad_pro, .kicad_sch or .kicad_pcb entry file.");
+    fail6("choose a .kicad_pro, .kicad_sch or .kicad_pcb entry file.");
   if (!Array.isArray(bundle.files) || !bundle.files.length || bundle.files.length > MAX_NATIVE_PROJECT_FILES)
-    fail5(`a project supports 1\u2013${MAX_NATIVE_PROJECT_FILES} text files.`);
+    fail6(`a project supports 1\u2013${MAX_NATIVE_PROJECT_FILES} native files.`);
   let total = 0;
   const names = /* @__PURE__ */ new Set();
   const checked = [];
   for (const file of bundle.files) {
     const owned = !!file && typeof file === "object" && isOwnedProjectNode(file);
     const cachedSize = owned ? ownedNativeFileSizes.get(file) : void 0;
-    if (cachedSize === void 0 && (!file || typeof file !== "object" || Object.keys(file).some((key3) => !["name", "source", "encoding"].includes(key3)) || !safeName(file.name) || !nativeName(file.name) || typeof file.source !== "string" || file.source.includes("\0") || file.encoding !== void 0 && file.encoding !== "latin1" || file.encoding === "latin1" && (/[^\x00-\xff]/.test(file.source) || /\.kicad_(?:pro|sch|pcb)$/i.test(file.name))))
-      fail5(
+    if (cachedSize === void 0 && (!file || typeof file !== "object" || Object.keys(file).some((key3) => !["name", "source", "encoding"].includes(key3)) || !safeName(file.name) || !nativeName(file.name) || typeof file.source !== "string" || file.source.includes("\0") || file.encoding !== void 0 && file.encoding !== "latin1" && file.encoding !== "fcstd" || file.encoding === "fcstd" !== ext(file.name, ".fcstd") || file.encoding === "latin1" && (/[^\x00-\xff]/.test(file.source) || /\.kicad_(?:pro|sch|pcb)$/i.test(file.name))))
+      fail6(
         "files require a contained relative name and supported KiCad text. Native project, schematic and PCB sources must be UTF-8; Latin-1 vendor sources must contain representable characters."
       );
     const key2 = file.name.toLowerCase();
-    if (names.has(key2)) fail5(`duplicate file ${file.name}.`);
+    if (file.encoding === "fcstd" && key2 !== stem(bundle.entry).toLowerCase() + ".fcstd")
+      fail6("the Assembly .FCStd must match the project entry name.");
+    if (names.has(key2)) fail6(`duplicate file ${file.name}.`);
     names.add(key2);
     if (ext(file.name, ".openpe.json"))
-      fail5("Private JSON snapshots are not native KiCad project files.");
+      fail6("Private JSON snapshots are not native KiCad project files.");
     const size = cachedSize ?? (file.encoding === "latin1" ? file.source.length : utf8Size(file.source));
     const fileLimit = ext(file.name, ".kicad_pcb") ? MAX_NATIVE_PCB_BYTES : MAX_PROJECT_BYTES2;
-    if (size > fileLimit) fail5(`${file.name} exceeds ${fileLimit / 1e6} MB.`);
+    if (size > fileLimit) fail6(`${file.name} exceeds ${fileLimit / 1e6} MB.`);
     total += size;
     if (owned && cachedSize === void 0) checked.push({ file, size });
   }
   for (const name of names) {
     let separator = name.indexOf("/");
     while (separator >= 0) {
-      if (names.has(name.slice(0, separator))) fail5(`file and directory names overlap at ${name}.`);
+      if (names.has(name.slice(0, separator))) fail6(`file and directory names overlap at ${name}.`);
       separator = name.indexOf("/", separator + 1);
     }
   }
-  if (total > MAX_NATIVE_PROJECT_BYTES) fail5("project text exceeds 96 MB.");
-  if (!names.has(bundle.entry.toLowerCase())) fail5("the entry file is missing.");
+  if (total > MAX_NATIVE_PROJECT_BYTES) fail6("project text exceeds 96 MB.");
+  if (!names.has(bundle.entry.toLowerCase())) fail6("the entry file is missing.");
   if (bundle.files.filter((file) => ext(file.name, ".kicad_pro")).length > 1)
-    fail5("open one KiCad project at a time.");
+    fail6("open one KiCad project at a time.");
   if (bundle.files.filter((file) => ext(file.name, ".kicad_pcb")).length > 1)
-    fail5("a project supports one PCB layout.");
-  if (bundle.files.filter((file) => ext(file.name, ".kicad_sch")).length > 1)
-    fail5("a project supports one schematic file.");
+    fail6("a project supports one PCB layout.");
+  if (bundle.files.filter((file) => ext(file.name, ".kicad_sch")).length > maxSchematicPages)
+    fail6("a project supports up to 32 schematic files.");
   for (const { file, size } of checked) ownedNativeFileSizes.set(file, size);
 }
 function projectSettings(source) {
@@ -13199,40 +14428,51 @@ function projectSettings(source) {
   try {
     parsed = JSON.parse(source);
   } catch {
-    return fail5("the .kicad_pro file must contain valid JSON.");
+    return fail6("the .kicad_pro file must contain valid JSON.");
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-    return fail5("the .kicad_pro file must contain a JSON object.");
+    return fail6("the .kicad_pro file must contain a JSON object.");
   const visit = (value, depth) => {
-    if (depth > 80) fail5("project settings nesting exceeds the supported limit.");
+    if (depth > 80) fail6("project settings nesting exceeds the supported limit.");
     if (typeof value === "number" && !Number.isFinite(value))
-      fail5("project settings numbers must be finite.");
+      fail6("project settings numbers must be finite.");
     if (value && typeof value === "object")
       for (const item of Object.values(value)) visit(item, depth + 1);
   };
   visit(parsed, 0);
   return parsed;
 }
+function topLevelSchematic(settings) {
+  const schematic = settings.schematic;
+  const sheets = schematic?.top_level_sheets;
+  if (sheets === void 0 || Array.isArray(sheets) && sheets.length === 0) return void 0;
+  if (!Array.isArray(sheets) || sheets.length !== 1)
+    return fail6("the project must have one top-level schematic.");
+  const root = sheets[0];
+  if (!root || typeof root.filename !== "string" || !nativeName(root.filename) || !ext(root.filename, ".kicad_sch"))
+    return fail6("the top-level schematic must name a contained KiCad schematic file.");
+  return root;
+}
 function referencedModels(settings) {
   const variables = settings.text_variables;
   if (variables === void 0) return void 0;
   if (!variables || typeof variables !== "object" || Array.isArray(variables))
-    return fail5("native text_variables must be an object.");
+    return fail6("native text_variables must be an object.");
   const value = variables[MODEL_VARIABLE];
   if (value === void 0) return void 0;
   if (typeof value !== "string")
-    return fail5("simulation model references must be a native text variable string.");
+    return fail6("simulation model references must be a native text variable string.");
   let files2;
   try {
     files2 = JSON.parse(value);
   } catch {
-    return fail5("simulation model references are invalid.");
+    return fail6("simulation model references are invalid.");
   }
   if (!Array.isArray(files2) || files2.length > 32 || files2.some((file) => typeof file !== "string"))
-    return fail5("simulation model references must list at most 32 pinned model files.");
+    return fail6("simulation model references must list at most 32 pinned model files.");
   const models3 = files2.map((file) => {
     const model = simulationModelReferenceForFile(file);
-    if (!model) return fail5(`unsupported simulation model file ${String(file)}.`);
+    if (!model) return fail6(`unsupported simulation model file ${String(file)}.`);
     return { ...model };
   });
   validateSimulationModels(models3);
@@ -13242,50 +14482,37 @@ function nativeProjectName(settings) {
   const variables = settings.text_variables;
   if (variables === void 0) return void 0;
   if (!variables || typeof variables !== "object" || Array.isArray(variables))
-    return fail5("native text_variables must be an object.");
+    return fail6("native text_variables must be an object.");
   const value = variables[PROJECT_NAME_VARIABLE];
   if (value === void 0) return void 0;
   if (typeof value !== "string" || !value.length || value.length > 4096)
-    return fail5("the project name must be a native text variable string of 1\u20134096 characters.");
+    return fail6("the project name must be a native text variable string of 1\u20134096 characters.");
   return value;
 }
-function nativeModelCad(settings) {
-  const variables = settings.text_variables;
-  if (variables === void 0) return void 0;
-  if (!variables || typeof variables !== "object" || Array.isArray(variables))
-    return fail5("native text_variables must be an object.");
-  const value = variables[MODEL_CAD_NATIVE_VARIABLE];
-  if (value === void 0) return void 0;
-  if (typeof value !== "string" || value.length > 256e3)
-    return fail5("Model CAD parameters must be a bounded native text variable string.");
-  let input;
-  try {
-    input = JSON.parse(value);
-  } catch {
-    return fail5("Model CAD parameters are invalid JSON.");
-  }
-  return validateModelCad(input);
-}
-function nativePlacementRuleValue(settings, variable, label) {
+function nativeProjectVariable(settings, variable, label) {
   const variables = settings.text_variables;
   if (variables !== void 0 && (!variables || typeof variables !== "object" || Array.isArray(variables)))
-    return fail5("native text_variables must be an object.");
+    return fail6("native text_variables must be an object.");
   const value = variables?.[variable];
   if (value === void 0) return void 0;
-  if (typeof value !== "string" || value.length > MAX_PLACEMENT_RULE_SOURCE_LENGTH)
-    return fail5(`${label} must be a bounded native text variable string.`);
+  if (typeof value !== "string" || value.length > MAX_PROJECT_VARIABLE_LENGTH)
+    return fail6(`${label} must be a bounded native text variable string.`);
   try {
     return JSON.parse(value);
   } catch {
-    return fail5(`${label} are invalid JSON.`);
+    return fail6(`${label} are invalid JSON.`);
   }
 }
+function nativeComponentTags(settings) {
+  const input = nativeProjectVariable(settings, COMPONENT_TAGS_VARIABLE, "component tags");
+  return input === void 0 ? [] : readComponentTags(input);
+}
 function nativeComponentRules(settings) {
-  const input = nativePlacementRuleValue(settings, COMPONENT_RULES_VARIABLE, "component rules");
+  const input = nativeProjectVariable(settings, COMPONENT_RULES_VARIABLE, "component rules");
   return input === void 0 ? { version: 1, bounds: {}, rules: [] } : validateComponentRuleDocument(input);
 }
 function nativePadPlacementRules(settings) {
-  const input = nativePlacementRuleValue(settings, PAD_PLACEMENT_RULES_VARIABLE, "pad placement rules");
+  const input = nativeProjectVariable(settings, PAD_PLACEMENT_RULES_VARIABLE, "pad placement rules");
   return input === void 0 ? { version: 1, rules: [] } : validatePadPlacementRuleDocument(input);
 }
 var blankNativeSchematic = (name) => ({
@@ -13344,6 +14571,75 @@ function nativeSchematicFingerprint(project, circuit) {
     ownedNativeSchematicFingerprints.set(circuit, fingerprint);
   return fingerprint;
 }
+function parseSchematicPages(bundle, settings) {
+  const projectFile = bundle.files.find(({ name }) => ext(name, ".kicad_pro"));
+  const declared = projectFile && topLevelSchematic(settings ?? projectSettings(projectFile.source));
+  const declaredName = projectFile && declared && projectFile.name.slice(0, projectFile.name.lastIndexOf("/") + 1) + declared.filename;
+  const files2 = bundle.files.filter((file) => ext(file.name, ".kicad_sch"));
+  if (!files2.length && !declaredName) return [];
+  const sources = files2.map((file) => {
+    const root2 = parseSExpr(file.source);
+    const circuit = parseCircuitTree(root2);
+    return { file, root: root2, circuit };
+  });
+  const byName = new Map(sources.map((source) => [source.file.name.toLowerCase(), source]));
+  const referenced = /* @__PURE__ */ new Set();
+  const targets = new Map(
+    sources.map((source) => [
+      source,
+      schematicSheetBlocks(source.circuit).map((block) => {
+        const folder = source.file.name.slice(0, source.file.name.lastIndexOf("/") + 1);
+        const name = folder + block.file;
+        if (!safeName(block.file) || !nativeName(name) || !ext(name, ".kicad_sch"))
+          return fail6("sheet references must name a contained relative schematic file.");
+        const target = byName.get(name.toLowerCase());
+        if (!target) return fail6(`missing schematic file ${name}.`);
+        if (referenced.has(target.file))
+          return fail6("a child schematic file can have one parent sheet block.");
+        referenced.add(target.file);
+        return { block, target };
+      })
+    ])
+  );
+  const matchingRoot = byName.get((declaredName ?? stem(bundle.entry) + ".kicad_sch").toLowerCase());
+  if (declaredName && !matchingRoot) return fail6(`missing top-level schematic file ${declaredName}.`);
+  const roots = sources.filter(({ file }) => !referenced.has(file));
+  const root = matchingRoot ?? (roots.length === 1 ? roots[0] : void 0);
+  if (!root || roots.length !== 1 || roots[0] !== root)
+    return fail6(
+      "the project must have one root schematic and no unreferenced schematic files or cycles."
+    );
+  const pages = [];
+  const ids = /* @__PURE__ */ new Set();
+  const walk = (source, name, instancePath, parentId, blockId, depth = 1) => {
+    const { circuit } = source;
+    if (depth > 8) fail6("schematic hierarchy is limited to eight levels.");
+    if (files2.length > 1 && !sheetIdPattern.test(val(child(source.root, "uuid"))) || ids.has(circuit.id.toLowerCase()))
+      fail6("schematic pages require distinct native UUIDs.");
+    ids.add(circuit.id.toLowerCase());
+    pages.push({ ...source, name, instancePath, parentId, blockId });
+    for (const { block, target } of targets.get(source)) {
+      const ports = schematicSheetPorts(target.circuit);
+      if (block.pins.some(
+        (pin) => !ports.some((port) => port.name === pin.name && port.shape === pin.shape)
+      ))
+        fail6(
+          `sheet pins on ${block.name} require matching hierarchical labels in ${target.file.name}.`
+        );
+      walk(target, block.name, instancePath + "/" + block.id, circuit.id, block.id, depth + 1);
+    }
+  };
+  walk(root, root.circuit.title, "/" + root.circuit.id);
+  if (pages.length !== files2.length) fail6("unreachable schematic files or a sheet cycle.");
+  for (const page of pages.slice(1)) {
+    const circuit = page.circuit;
+    validateProject2({
+      ...createProject2(circuit),
+      id: nativeIdentity(circuit.id + ":sheet-validation")
+    });
+  }
+  return pages;
+}
 function parseFiles(bundle, owner) {
   const trustedOwner = owner && isOwnedProject(owner) && owner.nativeFiles === bundle ? owner : void 0;
   const cached2 = trustedOwner ? ownedParsedFiles.get(bundle) : void 0;
@@ -13352,51 +14648,83 @@ function parseFiles(bundle, owner) {
   const projectFile = bundle.files.find((file) => ext(file.name, ".kicad_pro"));
   const settings = projectFile && projectSettings(projectFile.source);
   const componentRules = settings && nativeComponentRules(settings);
+  const assembly = bundle.files.find((file) => file.encoding === "fcstd");
+  const modelCad = assembly && assemblyModel(assembly.source);
   if (settings) {
+    nativeComponentTags(settings);
     nativePadPlacementRules(settings);
     readKiCadPCBDesignRuleLimits(settings);
     referencedModels(settings);
     if (settings.text_variables && typeof settings.text_variables === "object" && Object.hasOwn(settings.text_variables, "OPENPE_ENCLOSURE"))
-      fail5("unsupported retired enclosure data. Use current Model CAD objects.");
-    nativeModelCad(settings);
+      fail6("unsupported retired enclosure data. Use current Model CAD objects.");
+    if (settings.text_variables && Object.hasOwn(settings.text_variables, "OPENPE_MODEL_CAD"))
+      fail6("embedded Model CAD is unsupported. Assembly uses a separate .FCStd file.");
     nativeProjectName(settings);
   }
-  const schematicFile = bundle.files.find((file) => ext(file.name, ".kicad_sch"));
-  const root = schematicFile && parseSExpr(schematicFile.source);
-  const nativeSchematic = schematicFile && root ? { file: schematicFile, circuit: parseCircuitTree(root), root } : void 0;
+  const parsedPages = parseSchematicPages(bundle, settings);
+  const pages = trustedOwner ? parsedPages.map(
+    (page, index) => index === 0 ? page : { ...page, circuit: ownProjectData(page.circuit) }
+  ) : parsedPages;
+  const nativeSchematic = pages[0];
   const boardFile = bundle.files.find((file) => ext(file.name, ".kicad_pcb"));
   const schematic = nativeSchematic?.circuit ?? blankNativeSchematic(projectFile?.name ?? bundle.entry);
-  if (componentRules) validateComponentRuleParts(schematic, componentRules);
-  const board = boardFile ? parseKiCadPCB(boardFile.source, schematic, schematic.id).board : null;
-  if (settings && nativeModelCad(settings) && !board) fail5("Model CAD requires its PCB layout.");
-  if (!nativeSchematic && !board) fail5("no supported schematic or PCB file was found.");
-  const parsed = { schematic: nativeSchematic, board, projectFile };
+  const boardCircuit = pages.length > 1 ? schematicSymbols(pages) : schematic;
+  if (componentRules) validateComponentRuleParts(boardCircuit, componentRules);
+  const board = boardFile ? parseKiCadPCB(boardFile.source, boardCircuit, schematic.id).board : null;
+  if (modelCad && !board) fail6("Model CAD requires its PCB layout.");
+  if (!nativeSchematic && !board) fail6("no supported schematic or PCB file was found.");
+  const parsed = { schematic: nativeSchematic, pages, board, projectFile, assembly, modelCad };
   if (trustedOwner) ownedParsedFiles.set(bundle, parsed);
   return parsed;
+}
+function projectSchematicPages2(project) {
+  const bundle = project.nativeFiles;
+  const pages = bundle && hasSchematicHierarchy(project.schematic) ? parseFiles(bundle, project).pages : void 0;
+  if (!pages?.length) return [{ name: project.schematic.title, circuit: project.schematic }];
+  return pages.map(({ circuit, name, parentId, blockId }, index) => ({
+    circuit: index === 0 ? project.schematic : circuit,
+    name,
+    parentId,
+    blockId
+  }));
+}
+var ownedProjectSymbols = /* @__PURE__ */ new WeakMap();
+function projectSchematicSymbols3(project) {
+  const { schematic, nativeFiles } = project;
+  if (!nativeFiles || !hasSchematicHierarchy(schematic)) return schematic;
+  const owned = isOwnedProject(project);
+  let variants = owned ? ownedProjectSymbols.get(schematic) : void 0;
+  const cached2 = variants?.get(nativeFiles);
+  if (cached2) return cached2;
+  const symbols = schematicSymbols(projectSchematicPages2(project));
+  if (owned) {
+    if (!variants) ownedProjectSymbols.set(schematic, variants = /* @__PURE__ */ new WeakMap());
+    variants.set(nativeFiles, symbols);
+  }
+  return symbols;
 }
 var baseName = (value) => value.replace(/\.kicad_(?:pro|sch|pcb)$/i, "").replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").replace(/[. ]+$/g, "") || "Untitled";
 var newSettings = (filename) => JSON.stringify({ meta: { filename, version: 1 } }, null, 2) + "\n";
 var ownedSchematicInstanceSymbols = /* @__PURE__ */ new WeakMap();
-function schematicProjectInstances(source, original, schematic, projectName, reuseOwned = false) {
+function schematicProjectInstances(source, original, schematic, projectName, reuseOwned = false, ownerPath = "/" + schematic.id) {
   const root = typeof source === "string" ? parseSExpr(source) : source;
   const before = typeof source === "string" ? JSON.stringify(root) : void 0;
   const originals = original ? new Map(children(original, "symbol").map((node) => [val(child(node, "uuid")), node])) : void 0;
-  const ownerPath = "/" + schematic.id;
   const owns = (path) => val(path).toLowerCase() === ownerPath.toLowerCase();
-  const parts = new Map(schematic.parts.map((part) => [part.id, part]));
+  const parts = new Map(schematic.parts.map((part2) => [part2.id, part2]));
   for (const symbol of children(root, "symbol")) {
     const id = val(child(symbol, "uuid"));
-    const part = parts.get(id);
-    if (!part) continue;
-    const reusable = reuseOwned && isOwnedProjectNode(part);
-    const destinations = reusable ? ownedSchematicInstanceSymbols.get(part) : void 0;
+    const part2 = parts.get(id);
+    if (!part2) continue;
+    const reusable = reuseOwned && isOwnedProjectNode(part2);
+    const destinations = reusable ? ownedSchematicInstanceSymbols.get(part2) : void 0;
     const cached2 = destinations?.get(projectName);
     if (cached2 && cached2.original === original && cached2.schematicId === schematic.id && cached2.input.length === symbol.length && cached2.input.every((node, index2) => node === symbol[index2])) {
       root[root.indexOf(symbol)] = cached2.symbol;
       continue;
     }
     const input = reusable ? symbol.slice() : void 0;
-    const previous = originals?.get(id) ?? (!original ? part.raw : void 0);
+    const previous = originals?.get(id) ?? (!original ? part2.raw : void 0);
     const foreign = [];
     const owned = [];
     for (const block of children(child(previous ?? [], "instances") ?? [], "project")) {
@@ -13415,8 +14743,8 @@ function schematicProjectInstances(source, original, schematic, projectName, reu
     for (const path of paths2) {
       path[1] = quote(ownerPath);
       for (const [key2, value] of [
-        ["reference", quote(part.ref)],
-        ["unit", String(part.unit || 1)]
+        ["reference", quote(part2.ref)],
+        ["unit", String(part2.unit || 1)]
       ]) {
         const field = child(path, key2);
         if (field) field[1] = value;
@@ -13433,9 +14761,28 @@ function schematicProjectInstances(source, original, schematic, projectName, reu
       const variants = destinations ?? /* @__PURE__ */ new Map();
       variants.set(projectName, { original, schematicId: schematic.id, input, symbol: owned2 });
       while (variants.size > 3) variants.delete(variants.keys().next().value);
-      ownedSchematicInstanceSymbols.set(part, variants);
+      ownedSchematicInstanceSymbols.set(part2, variants);
       root[root.indexOf(symbol)] = owned2;
     }
+  }
+  for (const sheet of children(root, "sheet")) {
+    const instances = child(sheet, "instances");
+    if (!instances) continue;
+    const matches = (entry) => {
+      const path = val(entry).toLowerCase();
+      return path === ownerPath.toLowerCase() || path === (ownerPath + "/" + val(child(sheet, "uuid"))).toLowerCase();
+    };
+    const projects = children(instances, "project");
+    const paths2 = projects.flatMap((block) => children(block, "path").filter(matches));
+    if (!paths2.length || projects.some((block) => val(block) === projectName && children(block, "path").some(matches)))
+      continue;
+    const retained = projects.map(
+      (block) => block.filter((item) => !Array.isArray(item) || item[0] !== "path" || !matches(item))
+    ).filter((block) => block.length > 2);
+    const replacement = sheet.map(
+      (item) => item === instances ? ["instances", ...retained, ["project", quote(projectName), ...paths2]] : item
+    );
+    root[root.indexOf(sheet)] = replacement;
   }
   return typeof source === "string" && JSON.stringify(root) === before ? source : writeSExpr(root) + "\n";
 }
@@ -13469,7 +14816,7 @@ var boardMergeContext = (keepLayers, schematicId, schematic, board) => JSON.stri
   schematic.id,
   board.layers,
   board.nets,
-  schematic.parts.map((part) => [part.id, part.ref, part.value])
+  schematic.parts.map((part2) => [part2.id, part2.ref, part2.value, schematic.symbolPath?.(part2.id)])
 ]);
 function retainNativePlacementLayers(container, placements) {
   if (!placements.size) return;
@@ -13484,10 +14831,10 @@ function retainNativePlacementLayers(container, placements) {
     const layers = placements.get(id);
     if (!layers || replacements.has(zone)) continue;
     const parts = layers.map((layer) => {
-      const part = zones.get(layer.id);
-      if (!part || val(child(part, "layer")) !== layer.layer)
-        return fail5("Edit multi-layer placement membership in Source.");
-      return part;
+      const part2 = zones.get(layer.id);
+      if (!part2 || val(child(part2, "layer")) !== layer.layer)
+        return fail6("Edit multi-layer placement membership in Source.");
+      return part2;
     });
     const primary = parts[0];
     const signature = shared(primary);
@@ -13497,11 +14844,11 @@ function retainNativePlacementLayers(container, placements) {
         return [["layers", ...layers.map(({ layer }) => quote(layer))]];
       return [field];
     });
-    for (const part of parts) {
-      if (part !== primary && shared(part) !== signature)
-        return fail5("Edit differing layers of a native placement area in Source.");
-      combined.push(...children(part, "property"));
-      replacements.set(part, part === primary ? combined : null);
+    for (const part2 of parts) {
+      if (part2 !== primary && shared(part2) !== signature)
+        return fail6("Edit differing layers of a native placement area in Source.");
+      combined.push(...children(part2, "property"));
+      replacements.set(part2, part2 === primary ? combined : null);
     }
   }
   if (!replacements.size) return;
@@ -13537,7 +14884,11 @@ function mergeBoardSource(original, generated, keepLayers, schematicId, schemati
   const { tree: before, placements } = retainedSource;
   const after = isOwnedProjectNode(board) ? [...materializedPCBTree(board, schematic)] : parseNativePCBSource(generated);
   const reusable = owned && isOwnedProjectNode(board);
-  const context = reusable ? boardMergeContext(keepLayers, schematicId, schematic, board) : "";
+  let context = reusable ? boardMergeContext(keepLayers, schematicId, schematic, board) : "";
+  if (reusable) {
+    if (retainedSource.context === context) context = retainedSource.context;
+    else retainedSource.context = context;
+  }
   const objects = reusable ? /* @__PURE__ */ new Map() : void 0;
   if (objects) {
     for (const item of board.footprints) objects.set(item.id, item);
@@ -13601,8 +14952,8 @@ function mergeBoardSource(original, generated, keepLayers, schematicId, schemati
       let position2 = container.indexOf(candidate, scanFrom);
       if (position2 < 0) position2 = container.indexOf(candidate);
       scanFrom = position2 + 1;
-      const uuid = val(child(candidate, "uuid"));
-      const item = container === after ? objects?.get(uuid) : void 0;
+      const uuid2 = val(child(candidate, "uuid"));
+      const item = container === after ? objects?.get(uuid2) : void 0;
       const cached2 = item ? ownedMergedBoardNodes.get(item) : void 0;
       if (cached2?.original === original && cached2.context === context) {
         container[position2] = cached2.tree;
@@ -13611,14 +14962,14 @@ function mergeBoardSource(original, generated, keepLayers, schematicId, schemati
       const node = isOwnedProjectNode(candidate) ? [...candidate] : candidate;
       if (node !== candidate) container[position2] = node;
       originals ??= new Map(
-        old.map((record2, index) => [
-          val(child(record2, "uuid")) || nativeIdentity(schematicId + ": " + key2(index)),
-          { node: record2, index }
+        old.map((record3, index) => [
+          val(child(record3, "uuid")) || nativeIdentity(schematicId + ": " + key2(index)),
+          { node: record3, index }
         ])
       );
-      const previous = originals.get(uuid);
+      const previous = originals.get(uuid2);
       if (previous) {
-        if (inheritedGroupLocks?.has(uuid.toLowerCase()) && !nativeLock(previous.node))
+        if (inheritedGroupLocks?.has(uuid2.toLowerCase()) && !nativeLock(previous.node))
           for (const flag2 of children(node, "locked")) node.splice(node.indexOf(flag2), 1);
         apply(previous.node, node, previous.index);
       }
@@ -13653,8 +15004,8 @@ function mergeBoardSource(original, generated, keepLayers, schematicId, schemati
       if (effects?.length === 2 && font?.length === 3 && Number(val(size)) === nativeFootprintCaptionDefaultSize && Number(val(size, 2)) === nativeFootprintCaptionDefaultSize && val(thickness) === "0")
         node.splice(node.indexOf(effects), 1);
     }
-    const original2 = footprintTextPlacement(old, fail5);
-    const generated2 = footprintTextPlacement(node, fail5);
+    const original2 = footprintTextPlacement(old, fail6);
+    const generated2 = footprintTextPlacement(node, fail6);
     if (original2.unlocked !== generated2.unlocked) return;
     if (generated2.flag) node.splice(node.indexOf(generated2.flag), 1);
     if (original2.flag) node.push(original2.flag);
@@ -13705,7 +15056,7 @@ function mergeBoardSource(original, generated, keepLayers, schematicId, schemati
         2,
         0,
         ...old.filter(
-          (record2) => Array.isArray(record2) && ["version", "generator", "generator_version"].includes(String(record2[0]))
+          (record3) => Array.isArray(record3) && ["version", "generator", "generator_version"].includes(String(record3[0]))
         )
       );
       retain(old, node, [
@@ -13725,7 +15076,7 @@ function mergeBoardSource(original, generated, keepLayers, schematicId, schemati
       if (!child(node, "path") && child(old, "path")) node.push(child(old, "path"));
       node.push(
         ...children(old, "property").filter(
-          (property) => !child(property, "at") && !child(property, "effects")
+          (property2) => !child(property2, "at") && !child(property2, "effects")
         )
       );
       matched(
@@ -13773,14 +15124,14 @@ function mergeBoardSource(original, generated, keepLayers, schematicId, schemati
   }
   return source;
 }
-function seedCleanBoardSource(original, generated, keepLayers, schematicId, project) {
+function seedCleanBoardSource(original, generated, keepLayers, schematicId, project, schematic) {
   const board = project.pcb;
   if (!board || !isOwnedProject(project) || !isOwnedProjectNode(original)) return;
-  const context = boardMergeContext(keepLayers, schematicId, project.schematic, board);
+  const context = boardMergeContext(keepLayers, schematicId, schematic, board);
   const previous = ownedCleanBoardSeeds.get(board);
   if (previous?.original === original && previous.context === context) return;
   try {
-    mergeBoardSource(original, generated, keepLayers, schematicId, project.schematic, board);
+    mergeBoardSource(original, generated, keepLayers, schematicId, schematic, board);
     ownedCleanBoardSeeds.set(board, { original, context });
   } catch {
   }
@@ -13797,11 +15148,19 @@ function projectNativeFiles(project, entryName) {
   return copyNativeFiles(projectNativeFilesSnapshot(project, entryName));
 }
 function projectNativeFilesSnapshot(project, entryName) {
+  const steps = prepareNativeFilesSnapshot(project, entryName);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+function* prepareNativeFilesSnapshot(project, entryName) {
   const entries = ownedNativeFiles.get(project);
   const cached2 = entries?.get(entryName) ?? (entryName === void 0 ? void 0 : [...entries?.values() ?? []].find((bundle2) => bundle2.entry === entryName));
   if (cached2) return cached2;
   validateProject2(project);
   const retained = project.nativeFiles;
+  if (!retained && hasSchematicHierarchy(project.schematic))
+    fail6("a schematic hierarchy requires its complete native project files.");
   const parsed = retained ? parseFiles(retained, project) : void 0;
   const oldProject = parsed?.projectFile;
   const oldStem = stem(
@@ -13810,14 +15169,14 @@ function projectNativeFilesSnapshot(project, entryName) {
   const defaultEntry = oldProject?.name ?? oldStem + ".kicad_pro";
   const entry = entryName ?? defaultEntry;
   if (!safeName(entry) || !ext(entry, ".kicad_pro"))
-    fail5("the save destination must be a .kicad_pro filename.");
+    fail6("the save destination must be a .kicad_pro filename.");
   const sameDestination = [...entries?.values() ?? []].find((bundle2) => bundle2.entry === entry);
   if (sameDestination) return sameDestination;
   const targetStem = stem(entry);
   const projectRenamed = targetStem !== oldStem;
   const rename = (name2) => {
     if (name2.toLowerCase() === (oldStem + ".kicad_pro").toLowerCase()) return entry;
-    for (const suffix of [".kicad_sch", ".kicad_pcb", ".kicad_dru", ".kicad_sym"])
+    for (const suffix of [".kicad_sch", ".kicad_pcb", ".kicad_dru", ".kicad_sym", ".FCStd"])
       if (name2.toLowerCase() === (oldStem + suffix).toLowerCase()) return targetStem + suffix;
     if (name2.toLowerCase() === `symbols/${oldStem}.kicad_sym`.toLowerCase())
       return `symbols/${targetStem}.kicad_sym`;
@@ -13852,11 +15211,16 @@ function projectNativeFilesSnapshot(project, entryName) {
     );
   };
   const files2 = (retained?.files ?? []).filter(
-    (file) => !ext(file.name, ".kicad_sch") && !ext(file.name, ".kicad_pcb") && !ext(file.name, ".kicad_pro")
+    (file) => file.encoding !== "fcstd" && !ext(file.name, ".kicad_sch") && !ext(file.name, ".kicad_pcb") && !ext(file.name, ".kicad_pro")
   ).map((file) => ({ ...file, name: rename(file.name), source: renameLibraryTable(file) }));
   let settings = oldProject?.source ?? newSettings(entry.split("/").at(-1));
   const data = projectSettings(settings);
   let settingsChanged = false;
+  const declaredRoot = topLevelSchematic(data);
+  if (declaredRoot && rename(declaredRoot.filename) !== declaredRoot.filename) {
+    declaredRoot.filename = rename(declaredRoot.filename);
+    settingsChanged = true;
+  }
   const existingName = nativeProjectName(data);
   const name = project.name ?? project.schematic.title;
   const filenameName = stem(oldProject?.name ?? entry).split("/").at(-1);
@@ -13882,14 +15246,6 @@ function projectNativeFilesSnapshot(project, entryName) {
         project.simulationModels.map((model) => model.file)
       );
     else delete variables[MODEL_VARIABLE];
-    data.text_variables = variables;
-    settingsChanged = true;
-  }
-  const existingModelCad = nativeModelCad(data), modelCad = modelCadFromProject(project);
-  if (JSON.stringify(existingModelCad ?? null) !== JSON.stringify(modelCad)) {
-    const variables = { ...data.text_variables };
-    if (modelCad) variables[MODEL_CAD_NATIVE_VARIABLE] = JSON.stringify(modelCad);
-    else delete variables[MODEL_CAD_NATIVE_VARIABLE];
     data.text_variables = variables;
     settingsChanged = true;
   }
@@ -13923,14 +15279,28 @@ function projectNativeFilesSnapshot(project, entryName) {
     }
   }
   files2.push({ name: schematicName, source });
+  for (const page of parsed?.pages.slice(1) ?? []) {
+    files2.push({
+      ...page.file,
+      source: projectRenamed ? schematicProjectInstances(
+        page.file.source,
+        page.root,
+        page.circuit,
+        projectName,
+        false,
+        page.instancePath
+      ) : page.file.source
+    });
+  }
   let boardSource2;
   let encodeBoardSource;
   if (project.pcb) {
     const previous2 = retained?.files.find((file) => ext(file.name, ".kicad_pcb"));
     boardSource2 = isOwnedProject(project) ? ownedNativeBoardSources.get(project) : void 0;
     if (boardSource2 === void 0) {
-      const originalSchematic = parsed?.schematic?.circuit ?? project.schematic;
-      const currentBoardSource = serializePCB(project.pcb, project.schematic);
+      const originalSchematic = parsed?.pages.length ? schematicSymbols(parsed.pages) : project.schematic;
+      const boardSchematic = projectSchematicSymbols3(project);
+      const currentBoardSource = serializePCB(project.pcb, boardSchematic);
       const unchanged2 = parsed?.board && (previous2?.source === currentBoardSource || (parsed.boardSource ??= serializePCB(parsed.board, originalSchematic)) === currentBoardSource);
       boardSource2 = previous2 && unchanged2 ? previous2.source : currentBoardSource;
       if (previous2 && unchanged2)
@@ -13939,25 +15309,40 @@ function projectNativeFilesSnapshot(project, entryName) {
           currentBoardSource,
           JSON.stringify(parsed?.board?.layers) === JSON.stringify(project.pcb.layers),
           originalSchematic.id,
-          project
+          project,
+          boardSchematic
         );
-      if (previous2 && !unchanged2)
+      if (previous2 && !unchanged2) {
+        if (isOwnedProject(project) && currentBoardSource.length >= 256 * 1024) {
+          yield;
+          materializedPCBTree(project.pcb, boardSchematic);
+          yield;
+        }
         boardSource2 = mergeBoardSource(
           previous2,
           boardSource2,
           JSON.stringify(parsed?.board?.layers) === JSON.stringify(project.pcb.layers),
           originalSchematic.id,
-          project.schematic,
+          boardSchematic,
           project.pcb,
           (encode) => {
             encodeBoardSource = encode;
           }
         );
+      }
     }
     files2.push({
       name: previous2 ? rename(previous2.name) : targetStem + ".kicad_pcb",
       source: boardSource2
     });
+    const model = modelCadFromProject(project);
+    if (model) {
+      files2.push({
+        name: !projectRenamed && parsed?.assembly ? parsed.assembly.name : targetStem + ".FCStd",
+        source: assemblyDocument(model),
+        encoding: "fcstd"
+      });
+    }
   }
   const owned = isOwnedProject(project);
   const previous = owned ? new Map(retained?.files.map((file) => [rename(file.name), file])) : void 0;
@@ -13998,17 +15383,90 @@ function projectNativeFilesSnapshot(project, entryName) {
       while (destinations.size > 3) destinations.delete(destinations.keys().next().value);
       ownedRenamedSchematicSources.set(schematic, destinations);
     }
-    const nextEntries = entries ?? /* @__PURE__ */ new Map();
+    const nextEntries = ownedNativeFiles.get(project) ?? /* @__PURE__ */ new Map();
     nextEntries.set(entryName, bundle);
     while (nextEntries.size > 3) nextEntries.delete(nextEntries.keys().next().value);
-    if (!entries) ownedNativeFiles.set(project, nextEntries);
+    ownedNativeFiles.set(project, nextEntries);
     return bundle;
   }
   return bundle;
 }
 
 // lib/pcb-polygons.ts
+var import_clipper_lib3 = __toESM(require_clipper(), 1);
+
+// lib/pcb-geometry-kernel.ts
+var pcbGeometry;
+
+// lib/pcb-clearance-sweep.ts
 var import_clipper_lib2 = __toESM(require_clipper(), 1);
+var { TopX } = import_clipper_lib2.default.Clipper;
+function sweepCopper(engine, tree, kind, fill) {
+  const kernel = pcbGeometry;
+  if (!kernel) {
+    engine.Execute(kind, tree, fill, fill);
+    return;
+  }
+  const sweep = engine;
+  const ordinary = sweep.BuildIntersectList;
+  const edges = [];
+  const x = [];
+  const ordinaryTop = sweep.ProcessEdgesAtTopOfScanbeam;
+  const simple = !sweep.StrictlySimple && !import_clipper_lib2.default.use_xyz;
+  let active = 0;
+  let ending = null;
+  let failed = false;
+  sweep.BuildIntersectList = (topY) => {
+    if (failed) throw new Error("Copper clipping did not complete.");
+    let count = 0;
+    let unique = simple;
+    ending = null;
+    let previous = -Infinity;
+    let inverted = false;
+    for (let edge = sweep.m_ActiveEdges; edge; edge = edge.NextInAEL) {
+      if (edge.Top.Y === topY) {
+        if (ending || !edge.NextInLML || edge.NextInLML.Delta.Y === 0) unique = false;
+        ending = edge;
+      }
+      const at = TopX(edge, topY);
+      if (at < previous) inverted = true;
+      previous = at;
+      edge.Curr.X = at;
+      x[count] = at;
+      edges[count++] = edge;
+    }
+    active = unique ? count : 0;
+    if (!inverted) return;
+    failed = true;
+    const complete = kernel.crossings(x, count, (a, b) => {
+      const left = edges[a], right = edges[b];
+      const at = { X: 0, Y: 0 };
+      sweep.IntersectPoint(left, right, at);
+      if (at.Y < topY) {
+        at.X = x[a];
+        at.Y = topY;
+      }
+      sweep.m_IntersectList.push({ Edge1: left, Edge2: right, Pt: at });
+    });
+    if (!complete) {
+      active = 0;
+      ordinary.call(sweep, topY);
+    }
+    failed = false;
+  };
+  sweep.ProcessEdgesAtTopOfScanbeam = (topY) => {
+    const count = active;
+    active = 0;
+    if (!count || sweep.m_SortedEdges) return ordinaryTop.call(sweep, topY);
+    for (let i = 0; i < count; i++) edges[i].Curr.Y = topY;
+    if (ending) {
+      if (ending.OutIdx >= 0) sweep.AddOutPt(ending, ending.Top);
+      sweep.UpdateEdgeIntoAEL(ending);
+    }
+  };
+  if (!sweep.Execute(kind, tree, fill, fill) || failed)
+    throw new Error("Copper clipping did not complete.");
+}
 
 // lib/pcb-clearance-sources.ts
 function nativeRuleTexts(files2) {
@@ -14057,34 +15515,49 @@ var integer = (points2) => points2.map((p) => ({ X: Math.round(p.x * scale), Y: 
 var decimal = (points2) => points2.map((p) => ({ x: p.X / scale, y: p.Y / scale }));
 function oriented(points2, positive = true) {
   const path = integer(points2);
-  return import_clipper_lib2.default.Clipper.Orientation(path) === positive ? path : path.reverse();
+  return import_clipper_lib3.default.Clipper.Orientation(path) === positive ? path : path.reverse();
 }
 var paths = (polygons) => polygons.flatMap((p) => [oriented(p.outer), ...p.holes.map((h) => oriented(h, false))]);
-function operation(subject, clip, type, strictlySimple = false) {
+var fromTree = (tree) => import_clipper_lib3.default.JS.PolyTreeToExPolygons(tree).map((p) => ({
+  outer: decimal(p.outer),
+  holes: p.holes.map(decimal)
+}));
+function operation(subject, clip, type, { strictlySimple = false, pour = false } = {}) {
   if (!subject.length) return [];
-  const engine = new import_clipper_lib2.default.Clipper(), tree = new import_clipper_lib2.default.PolyTree();
+  const engine = new import_clipper_lib3.default.Clipper(), tree = new import_clipper_lib3.default.PolyTree();
   engine.StrictlySimple = strictlySimple;
-  engine.AddPaths(paths(subject), import_clipper_lib2.default.PolyType.ptSubject, true);
-  engine.AddPaths(paths(clip), import_clipper_lib2.default.PolyType.ptClip, true);
-  engine.Execute(type, tree, import_clipper_lib2.default.PolyFillType.pftNonZero, import_clipper_lib2.default.PolyFillType.pftNonZero);
-  return import_clipper_lib2.default.JS.PolyTreeToExPolygons(tree).map((p) => ({
-    outer: decimal(p.outer),
-    holes: p.holes.map(decimal)
-  }));
+  engine.AddPaths(paths(subject), import_clipper_lib3.default.PolyType.ptSubject, true);
+  engine.AddPaths(paths(clip), import_clipper_lib3.default.PolyType.ptClip, true);
+  if (pour) sweepCopper(engine, tree, type, import_clipper_lib3.default.PolyFillType.pftNonZero);
+  else engine.Execute(type, tree, import_clipper_lib3.default.PolyFillType.pftNonZero, import_clipper_lib3.default.PolyFillType.pftNonZero);
+  return fromTree(tree);
+}
+function prepareOffset(polygons, arcTolerance) {
+  const engine = new import_clipper_lib3.default.ClipperOffset(2, arcTolerance * scale);
+  engine.AddPaths(paths(polygons), import_clipper_lib3.default.JoinType.jtRound, import_clipper_lib3.default.EndType.etClosedPolygon);
+  return engine;
 }
 function offset(polygons, amount, arcTolerance = 0.01) {
   if (!amount) return polygons;
-  const engine = new import_clipper_lib2.default.ClipperOffset(2, arcTolerance * scale), tree = new import_clipper_lib2.default.PolyTree();
-  engine.AddPaths(paths(polygons), import_clipper_lib2.default.JoinType.jtRound, import_clipper_lib2.default.EndType.etClosedPolygon);
-  engine.Execute(tree, amount * scale);
-  return import_clipper_lib2.default.JS.PolyTreeToExPolygons(tree).map((p) => ({
-    outer: decimal(p.outer),
-    holes: p.holes.map(decimal)
-  }));
+  const tree = new import_clipper_lib3.default.PolyTree();
+  prepareOffset(polygons, arcTolerance).Execute(tree, amount * scale);
+  return fromTree(tree);
 }
 var offsetPolygons = offset;
 function circleSideCount(radius) {
   return Math.min(128, Math.max(24, Math.ceil(Math.PI * Math.sqrt(Math.max(radius, 0.01) / 0.01))));
+}
+var circleDirections = /* @__PURE__ */ new Map();
+function unitCircle(count) {
+  let directions = circleDirections.get(count);
+  if (!directions) {
+    directions = Array.from({ length: count }, (_, i) => ({
+      x: Math.cos(i * Math.PI * 2 / count),
+      y: Math.sin(i * Math.PI * 2 / count)
+    }));
+    circleDirections.set(count, directions);
+  }
+  return directions;
 }
 function boundedArcSegments(sweep, radius, tolerance) {
   if (!(radius > 0)) throw new Error("A circular contour has a degenerate radius.");
@@ -14096,6 +15569,11 @@ function boundedArcSegments(sweep, radius, tolerance) {
 }
 function circlePolygon(at, radius, tolerance) {
   const count = tolerance === void 0 ? circleSideCount(radius) : Math.max(3, boundedArcSegments(2 * Math.PI, radius, tolerance));
+  if (count <= 128)
+    return unitCircle(count).map((direction) => ({
+      x: at.x + radius * direction.x,
+      y: at.y + radius * direction.y
+    }));
   return Array.from({ length: count }, (_, i) => ({
     x: at.x + radius * Math.cos(i * Math.PI * 2 / count),
     y: at.y + radius * Math.sin(i * Math.PI * 2 / count)
@@ -14103,14 +15581,14 @@ function circlePolygon(at, radius, tolerance) {
 }
 function strokedPath(points2, width, closed, arcTolerance = 0.01) {
   if (points2.length < 2 || width <= 0) return [];
-  const engine = new import_clipper_lib2.default.ClipperOffset(2, arcTolerance * scale), tree = new import_clipper_lib2.default.PolyTree();
+  const engine = new import_clipper_lib3.default.ClipperOffset(2, arcTolerance * scale), tree = new import_clipper_lib3.default.PolyTree();
   engine.AddPath(
     integer(points2),
-    import_clipper_lib2.default.JoinType.jtRound,
-    closed ? import_clipper_lib2.default.EndType.etClosedLine : import_clipper_lib2.default.EndType.etOpenRound
+    import_clipper_lib3.default.JoinType.jtRound,
+    closed ? import_clipper_lib3.default.EndType.etClosedLine : import_clipper_lib3.default.EndType.etOpenRound
   );
   engine.Execute(tree, width * scale / 2);
-  return import_clipper_lib2.default.JS.PolyTreeToExPolygons(tree).map((p) => ({
+  return import_clipper_lib3.default.JS.PolyTreeToExPolygons(tree).map((p) => ({
     outer: decimal(p.outer),
     holes: p.holes.map(decimal)
   }));
@@ -14317,21 +15795,28 @@ function closedGraphicContours(edges, context, curveTolerance) {
   return loops;
 }
 function polygonsFromContours(loops) {
-  const engine = new import_clipper_lib2.default.Clipper(), tree = new import_clipper_lib2.default.PolyTree();
-  engine.AddPaths(loops.map(integer), import_clipper_lib2.default.PolyType.ptSubject, true);
+  const engine = new import_clipper_lib3.default.Clipper(), tree = new import_clipper_lib3.default.PolyTree();
+  engine.AddPaths(loops.map(integer), import_clipper_lib3.default.PolyType.ptSubject, true);
   engine.Execute(
-    import_clipper_lib2.default.ClipType.ctUnion,
+    import_clipper_lib3.default.ClipType.ctUnion,
     tree,
-    import_clipper_lib2.default.PolyFillType.pftEvenOdd,
-    import_clipper_lib2.default.PolyFillType.pftEvenOdd
+    import_clipper_lib3.default.PolyFillType.pftEvenOdd,
+    import_clipper_lib3.default.PolyFillType.pftEvenOdd
   );
-  return import_clipper_lib2.default.JS.PolyTreeToExPolygons(tree).map((p) => ({
+  return import_clipper_lib3.default.JS.PolyTreeToExPolygons(tree).map((p) => ({
     outer: decimal(p.outer),
     holes: p.holes.map(decimal)
   }));
 }
 var padCornerSegments = 8;
 var padCornerStep = Math.PI / 2 / padCornerSegments;
+var padCornerDirections = pcbPadCorners.map((_, i) => {
+  const start = Math.PI + i * Math.PI / 2;
+  return Array.from({ length: padCornerSegments + 1 }, (_2, j) => ({
+    x: Math.cos(start + j * padCornerStep),
+    y: Math.sin(start + j * padCornerStep)
+  }));
+});
 function padCornerRadius(p) {
   const side = Math.min(p.size.x, p.size.y);
   if (p.shape === "oval") return side / 2;
@@ -14348,13 +15833,12 @@ function padPolygon(f, p) {
     const radius = padCornerRadius(p);
     local = pcbPadCorners.flatMap((c, i) => {
       const cut = p.chamfer?.includes(c.name) ? Math.min(w, h) * (p.chamferRatio ?? 0) : 0;
-      const start = Math.PI + i * Math.PI / 2;
       if (p.chamfer?.includes(c.name))
         return cut ? pcbPadChamferEndpoints(c, p.size, cut) : [{ x: c.x * w / 2, y: c.y * h / 2 }];
       if (!radius) return [{ x: c.x * w / 2, y: c.y * h / 2 }];
-      return Array.from({ length: padCornerSegments + 1 }, (_, j) => ({
-        x: c.x * (w / 2 - radius) + radius * Math.cos(start + j * padCornerStep),
-        y: c.y * (h / 2 - radius) + radius * Math.sin(start + j * padCornerStep)
+      return padCornerDirections[i].map((direction) => ({
+        x: c.x * (w / 2 - radius) + radius * direction.x,
+        y: c.y * (h / 2 - radius) + radius * direction.y
       }));
     });
     if (p.chamfer?.length)
@@ -14363,11 +15847,11 @@ function padPolygon(f, p) {
         return point3.x !== previous.x || point3.y !== previous.y;
       });
   }
-  const at = padPosition(f, p), radians = -padRotation(f, p) * Math.PI / 180;
+  const at = padPosition(f, p), radians = -padRotation(f, p) * Math.PI / 180, cos = Math.cos(radians), sin = Math.sin(radians);
   return {
     outer: local.map((v) => ({
-      x: at.x + v.x * Math.cos(radians) - v.y * Math.sin(radians),
-      y: at.y + v.x * Math.sin(radians) + v.y * Math.cos(radians)
+      x: at.x + v.x * cos - v.y * sin,
+      y: at.y + v.x * sin + v.y * cos
     })),
     holes: []
   };
@@ -14378,12 +15862,12 @@ function displayPadPolygons(footprint, pad) {
 }
 function nativePadPolygons(footprint, pad, curveTolerance) {
   const anchor = nativeCustomPadAnchor(pad);
-  const placement = { ...padPosition(footprint, pad), rotation: padRotation(footprint, pad) };
-  const geometry = [];
+  const placement2 = { ...padPosition(footprint, pad), rotation: padRotation(footprint, pad) };
+  const geometry2 = [];
   let vertices = 0;
-  for (const shape of nativeCustomPadGraphics(pad)) {
+  for (const shape2 of nativeCustomPadGraphics(pad)) {
     const polygons = boundedGraphicPolygons(
-      transformPCBGraphic(shape, (point3) => footprintPoint(placement, point3)),
+      transformPCBGraphic(shape2, (point3) => footprintPoint(placement2, point3)),
       curveTolerance
     );
     if (curveTolerance !== void 0 && !polygons.length)
@@ -14392,18 +15876,18 @@ function nativePadPolygons(footprint, pad, curveTolerance) {
       vertices += polygon.outer.length + polygon.holes.reduce((n, hole) => n + hole.length, 0);
       if (curveTolerance !== void 0 && vertices > maxContourVertices)
         throw new Error("Native custom pad exceeds the contour vertex limit.");
-      geometry.push(polygon);
+      geometry2.push(polygon);
     }
   }
   if (anchor && anchor.shape === "circle" && curveTolerance !== void 0) {
-    geometry.push({
-      outer: circlePolygon(placement, anchor.size.x / 2, curveTolerance),
+    geometry2.push({
+      outer: circlePolygon(placement2, anchor.size.x / 2, curveTolerance),
       holes: []
     });
-  } else if (anchor) geometry.push(padPolygon(footprint, anchor));
-  if (curveTolerance !== void 0 && geometry.some(({ outer }) => !import_clipper_lib2.default.Clipper.Area(integer(outer))))
+  } else if (anchor) geometry2.push(padPolygon(footprint, anchor));
+  if (curveTolerance !== void 0 && geometry2.some(({ outer }) => !import_clipper_lib3.default.Clipper.Area(integer(outer))))
     throw new Error("A native custom pad contour is below the DRC clipping resolution.");
-  return operation(geometry, [], import_clipper_lib2.default.ClipType.ctUnion);
+  return operation(geometry2, [], import_clipper_lib3.default.ClipType.ctUnion);
 }
 var nativePadChordTolerance = 5e-4;
 var nativeCustomPadCopperTolerance = 2 * (nativePadChordTolerance + polygonResolution);
@@ -14432,7 +15916,7 @@ var clearanceArcTolerance = 1e-3;
 var clearanceArcGuard = 3 * clearanceArcTolerance + 4 * polygonResolution;
 
 // lib/manufacturing-gerber.ts
-var import_clipper_lib3 = __toESM(require_clipper(), 1);
+var import_clipper_lib4 = __toESM(require_clipper(), 1);
 
 // lib/manufacturing-font.json
 var manufacturing_font_default = ["JZ", "MWRYSZR[QZRYR[ RRSQGRFSGRSRF", "JZNFNJ RVFVJ", "H]LM[M RRDL_ RYVJV RS_YD", "H\\LZO[T[VZWYXWXUWSVRTQPPNOMNLLLJMHNGPFUFXG RRCR^", "F^J[ZF RMFOGPIOKMLKKJIKGMF RYZZXYVWUUVTXUZW[YZ", "E_[[Z[XZUWPQNNMKMINGPFQFSGTITJSLRMLQKRJTJWKYLZN[Q[SZTYWUXRXP", "MWSFQJ", "KYVcUbS_R]QZPUPQQLRISGUDVC", "KYNcObQ_R]SZTUTQSLRIQGODNC", "JZRFRK RMIRKWI ROORKUO", "E_JSZS RR[RK", "MWSZS[R]Q^", "E_JSZS", "MWRYSZR[QZRYR[", "G][EI`", "H\\QFSFUGVHWJXNXSWWVYUZS[Q[OZNYMWLSLNMJNHOGQF", "H\\X[L[ RR[RFPINKLL", "H\\LHMGOFTFVGWHXJXLWOK[X[", "H\\KFXFQNTNVOWPXRXWWYVZT[N[LZKY", "H\\VMV[ RQELTYT", "H\\WFMFLPMOONTNVOWPXRXWWYVZT[O[MZLY", "H\\VFRFPGOHMKLOLWMYNZP[T[VZWYXWXRWPVOTNPNNOMPLR", "H\\KFYFP[", "H\\PONNMMLKLJMHNGPFTFVGWHXJXKWMVNTOPONPMQLSLWMYNZP[T[VZWYXWXSWQVPTO", "H\\N[R[TZUYWVXRXJWHVGTFPFNGMHLJLOMQNRPSTSVRWQXO", "MWRYSZR[QZRYR[ RRNSORPQORNRP", "MWSZS[R]Q^ RRNSORPQORNRP", "E_ZMJSZY", "E_JPZP RZVJV", "E_JMZSJY", "I[QYRZQ[PZQYQ[ RMGOFTFVGWIWKVMUNSORPQRQS", "D_VQUPSOQOOPNQMSMUNWOXQYSYUXVW RVOVWWXXXZW[U[PYMVKRJNKKMIPHTIXK[N]R^V]Y[", "I[MUWU RK[RFY[", "G\\SPVQWRXTXWWYVZT[L[LFSFUGVHWJWLVNUOSPLP", "F[WYVZS[Q[NZLXKVJRJOKKLINGQFSFVGWH", "G\\L[LFQFTGVIWKXOXRWVVXTZQ[L[", "H[MPTP RW[M[MFWF", "HZTPMP RM[MFWF", "F[VGTFQFNGLIKKJOJRKVLXNZQ[S[VZWYWRSR", "G]L[LF RLPXP RX[XF", "MWR[RF", "JZUFUUTXRZO[M[", "G\\L[LF RX[OO RXFLR", "HYW[M[MF", "F^K[KFRUYFY[", "G]L[LFX[XF", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF", "G\\L[LFTFVGWHXJXMWOVPTQLQ", "G]Z]X\\VZSWQVOV RP[NZLXKTKMLINGPFTFVGXIYMYTXXVZT[P[", "G\\X[QQ RL[LFTFVGWHXJXMWOVPTQLQ", "H\\LZO[T[VZWYXWXUWSVRTQPPNOMNLLLJMHNGPFUFXG", "JZLFXF RR[RF", "G]LFLWMYNZP[T[VZWYXWXF", "I[KFR[YF", "F^IFN[RLV[[F", "H\\KFY[ RYFK[", "I[RQR[ RKFRQYF", "H\\KFYFK[Y[", "KYVbQbQDVD", "KYID[_", "KYNbSbSDND", "LXNHREVH", "JZJ]Z]", "NVPESH", "I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR", "H[M[MF RMNOMSMUNVOWQWWVYUZS[O[MZ", "HZVZT[P[NZMYLWLQMONNPMTMVN", "I\\W[WF RWZU[Q[OZNYMWMQNOONQMUMWN", "I[VZT[P[NZMXMPNNPMTMVNWPWRMT", "MYOMWM RR[RISGUFWF", "I\\WMW^V`UaSbPbNa RWZU[Q[OZNYMWMQNOONQMUMWN", "H[M[MF RV[VPUNSMPMNNMO", "MWR[RM RRFQGRHSGRFRH", "MWRMR_QaObNb RRFQGRHSGRFRH", "IZN[NF RPSV[ RVMNU", "MXU[SZRXRF", "D`I[IM RIOJNLMOMQNRPR[ RRPSNUMXMZN[P[[", "I\\NMN[ RNOONQMTMVNWPW[", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[", "H[MMMb RMNOMSMUNVOWQWWVYUZS[O[MZ", "I\\WMWb RWZU[Q[OZNYMWMQNOONQMUMWN", "KXP[PM RPQQORNTMVM", "J[NZP[T[VZWXWWVUTTQTOSNQNPONQMTMVN", "MYOMWM RRFRXSZU[W[", "H[VMV[ RMMMXNZP[S[UZVY", "JZMMR[WM", "G]JMN[RQV[ZM", "IZL[WM RLMW[", "JZMMR[ RWMR[P`OaMb", "IZLMWML[W[", "KYVcUcSbR`RVQTOSQRRPRFSDUCVC", "H\\RbRD", "KYNcOcQbR`RVSTUSSRRPRFQDOCNC", "KZMSNRPQTSVRWQ", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "JZ", "MWROQNRMSNRORM RRUSaRbQaRURb", "HZVZT[P[NZMYLWLQMONNPMTMVN RRJR^", "H[LMTM RL[W[ RO[OIPGRFUFWG", "H]LYOV RLLOO RVVYY RVOYL RVVTWQWOVNTNQOOQNTNVOWQWTVV", "F^JTZT RJMZM RRQR[ RKFRQYF", "MWRbRW RRFRQ", "I[N]P^S^U]V[UYOSNQNPONQM RVGTFQFOGNIOKUQVSVTUVSW", "LXNFOGNHMGNFNH RVFWGVHUGVFVH", "@dVKTJPJNKLMKOKSLUNWPXTXVW RRCMDHGELDQEVH[M^R_W^\\[_V`Q_L\\GWDRC", "KZOEQDSDUEVGVN RVMTNQNOMNKOIQHVH", "H\\RMLSRY RXWTSXO", "E_JQZQZV", "RR", "@dWXRR RNXNJTJVKWMWOVQTRNR RRCMDHGELDQEVH[M^R_W^\\[_V`Q_L\\GWDRC", "LXMGWG", "JZRFPGOIPKRLTKUITGRF", "E_JOZO RRWRG RZ[J[", "JZNAP@S@UAVCVEUGNNVN", "JZN@V@RESEUFVHVKUMSNPNNM", "NVTEQH", "H^MMMb RWXXZZ[ RMXNZP[T[VZWXWM", "F]VMV[ ROMOXNZL[ RZMMMKNJP", "JZRRQSRTSSRRRT", "MWR\\T]U_TaRbOb", "JZVNNN RNCPBR@RN", "KYQNOMNKNGOEQDSDUEVGVKUMSNQN", "H\\RMXSRY RLWPSLO", "G]KQYQ RVNNN RNCPBR@RN RUYUa RQSN]W]", "G]KQYQ RVNNN RNCPBR@RN RNTPSSSUTVVVXUZNaVa", "G]KQYQ RN@V@RESEUFVHVKUMSNPNNM RUYUa RQSN]W]", "I[SORNSMTNSOSM RWaUbPbNaM_M]N[OZQYRXSVSU", "I[MUWU RK[RFY[ RP>SA", "I[MUWU RK[RFY[ RT>QA", "I[MUWU RK[RFY[ RNAR>VA", "I[MUWU RK[RFY[ RMAN@P?TAV@W?", "I[MUWU RK[RFY[ RN?O@NAM@N?NA RV?W@VAU@V?VA", "I[MUWU RK[RFY[ RRFPEOCPAR@TAUCTERF", "F`JURU RRPYP RH[OF\\F RRFR[\\[", "F[WYVZS[Q[NZLXKVJRJOKKLINGQFSFVGWH RR\\T]U_TaRbOb", "H[MPTP RW[M[MFWF RP>SA", "H[MPTP RW[M[MFWF RT>QA", "H[MPTP RW[M[MFWF RNAR>VA", "H[MPTP RW[M[MFWF RN?O@NAM@N?NA RV?W@VAU@V?VA", "MWR[RF RP>SA", "MWR[RF RT>QA", "MWR[RF RNAR>VA", "MWR[RF RN?O@NAM@N?NA RV?W@VAU@V?VA", "G\\L[LFQFTGVIWKXOXRWVVXTZQ[L[ RIPQP", "G]L[LFX[XF RMAN@P?TAV@W?", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RP>SA", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RT>QA", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RNAR>VA", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RMAN@P?TAV@W?", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RN?O@NAM@N?NA RV?W@VAU@V?VA", "E_LMXY RXMLY", "G]ZFJ[ RP[NZLXKTKMLINGPFTFVGXIYMYTXXVZT[P[", "G]LFLWMYNZP[T[VZWYXWXF RP>SA", "G]LFLWMYNZP[T[VZWYXWXF RT>QA", "G]LFLWMYNZP[T[VZWYXWXF RNAR>VA", "G]LFLWMYNZP[T[VZWYXWXF RN?O@NAM@N?NA RV?W@VAU@V?VA", "I[RQR[ RKFRQYF RT>QA", "G\\LFL[ RLKTKVLWMXOXRWTVUTVLV", "F]K[KJLHMGOFRFTGUHVJVMSMQNPPPQQSSTVTXUYWYXXZV[R[PZ", "I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RPESH", "I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RTEQH", "I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RNHREVH", "I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RMHNGPFTHVGWF", "I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RNFOGNHMGNFNH RVFWGVHUGVFVH", "I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RRHPGOEPCRBTCUETGRH", "D`INKMOMQNRP R[ZY[U[SZRXRPSNUMYM[N\\P\\RRSKSITHVHXIZK[O[QZRX", "HZVZT[P[NZMYLWLQMONNPMTMVN RR\\T]U_TaRbOb", "I[VZT[P[NZMXMPNNPMTMVNWPWRMT RPESH", "I[VZT[P[NZMXMPNNPMTMVNWPWRMT RTEQH", "I[VZT[P[NZMXMPNNPMTMVNWPWRMT RNHREVH", "I[VZT[P[NZMXMPNNPMTMVNWPWRMT RNFOGNHMGNFNH RVFWGVHUGVFVH", "MWR[RM RPESH", "MWR[RM RTEQH", "LXNHREVH RR[RM", "LXNFOGNHMGNFNH RVFWGVHUGVFVH RR[RM", "I\\SCQI RWNUMQMONNOMQMXNZP[T[VZWXWLVITGRFNE", "I\\NMN[ RNOONQMTMVNWPW[ RMHNGPFTHVGWF", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RPESH", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RTEQH", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RNHREVH", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RMHNGPFTHVGWF", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RNFOGNHMGNFNH RVFWGVHUGVFVH", "E_ZSJS RRXSYRZQYRXRZ RRLSMRNQMRLRN", "H[XMK[ RP[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[", "H[VMV[ RMMMXNZP[S[UZVY RPESH", "H[VMV[ RMMMXNZP[S[UZVY RTEQH", "H[VMV[ RMMMXNZP[S[UZVY RNHREVH", "H[VMV[ RMMMXNZP[S[UZVY RNFOGNHMGNFNH RVFWGVHUGVFVH", "JZMMR[ RWMR[P`OaMb RTEQH", "H[MFMb RMNOMSMUNVOWQWWVYUZS[O[MZ", "JZMMR[ RWMR[P`OaMb RNFOGNHMGNFNH RVFWGVHUGVFVH", "I[MUWU RK[RFY[ RM@W@", "I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RMGWG", "I[MUWU RK[RFY[ RN>O@QASAU@V>", "I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RNEOGQHSHUGVE", "I[MUWU RK[RFY[W]V_WaYb[b", "I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RW[U]T_UaWbYb", "F[WYVZS[Q[NZLXKVJRJOKKLINGQFSFVGWH RT>QA", "HZVZT[P[NZMYLWLQMONNPMTMVN RTEQH", "F[WYVZS[Q[NZLXKVJRJOKKLINGQFSFVGWH RNAR>VA", "HZVZT[P[NZMYLWLQMONNPMTMVN RNHREVH", "F[WYVZS[Q[NZLXKVJRJOKKLINGQFSFVGWH RR?Q@RAS@R?RA", "HZVZT[P[NZMYLWLQMONNPMTMVN RRFQGRHSGRFRH", "F[WYVZS[Q[NZLXKVJRJOKKLINGQFSFVGWH RN>RAV>", "HZVZT[P[NZMYLWLQMONNPMTMVN RNERHVE", "G\\L[LFQFTGVIWKXOXRWVVXTZQ[L[ RN>RAV>", "IfW[WF RWZU[Q[OZNYMWMQNOONQMUMWN RbF`J", "G\\L[LFQFTGVIWKXOXRWVVXTZQ[L[ RIPQP", "I\\W[WF RWZU[Q[OZNYMWMQNOONQMUMWN RRHZH", "H[MPTP RW[M[MFWF RM@W@", "I[VZT[P[NZMXMPNNPMTMVNWPWRMT RMGWG", "H[MPTP RW[M[MFWF RN>O@QASAU@V>", "I[VZT[P[NZMXMPNNPMTMVNWPWRMT RNEOGQHSHUGVE", "H[MPTP RW[M[MFWF RR?Q@RAS@R?RA", "I[VZT[P[NZMXMPNNPMTMVNWPWRMT RRFQGRHSGRFRH", "H[MPTP RW[M[MFWF RR[P]O_PaRbTb", "I[VZT[P[NZMXMPNNPMTMVNWPWRMT RR[P]O_PaRbTb", "H[MPTP RW[M[MFWF RN>RAV>", "I[VZT[P[NZMXMPNNPMTMVNWPWRMT RNERHVE", "F[VGTFQFNGLIKKJOJRKVLXNZQ[S[VZWYWRSR RNAR>VA", "I\\WMW^V`UaSbPbNa RWZU[Q[OZNYMWMQNOONQMUMWN RNHREVH", "F[VGTFQFNGLIKKJOJRKVLXNZQ[S[VZWYWRSR RN>O@QASAU@V>", "I\\WMW^V`UaSbPbNa RWZU[Q[OZNYMWMQNOONQMUMWN RNEOGQHSHUGVE", "F[VGTFQFNGLIKKJOJRKVLXNZQ[S[VZWYWRSR RR?Q@RAS@R?RA", "I\\WMW^V`UaSbPbNa RWZU[Q[OZNYMWMQNOONQMUMWN RRFQGRHSGRFRH", "F[VGTFQFNGLIKKJOJRKVLXNZQ[S[VZWYWRSR RR\\T]U_TaRbOb", "I\\WMW^V`UaSbPbNa RWZU[Q[OZNYMWMQNOONQMUMWN RRGPFODPBRAUA", "G]L[LF RLPXP RX[XF RNAR>VA", "H[M[MF RV[VPUNSMPMNNMO RIAM>QA", "G]IJ[J RL[LF RLPXP RX[XF", "H[M[MF RV[VPUNSMPMNNMO RJHRH", "MWR[RF RMAN@P?TAV@W?", "MWR[RM RMHNGPFTHVGWF", "MWR[RF RM@W@", "MWR[RM RMGWG", "MWR[RF RN>O@QASAU@V>", "MWR[RM RNEOGQHSHUGVE", "MWR[RF RR[P]O_PaRbTb", "MWR[RM RR[P]O_PaRbTb", "MWR[RF RR?Q@RAS@R?RA", "MWR[RM", "MgR[RF RbFbUaX_Z\\[Z[", "MaR[RM RRFQGRHSGRFRH R\\M\\_[aYbXb R\\F[G\\H]G\\F\\H", "JZUFUUTXRZO[M[ RQAU>YA", "MWRMR_QaObNb RNHREVH", "G\\L[LF RX[OO RXFLR RR\\T]U_TaRbOb", "IZN[NF RPSV[ RVMNU RR\\T]U_TaRbOb", "IZNMN[ RPSV[ RVMNU", "HYW[M[MF RO>LA", "MXU[SZRXRF RTEQH", "HYW[M[MF RR\\T]U_TaRbOb", "MXU[SZRXRF RR\\T]U_TaRbOb", "HYW[M[MF RVHSK", "M^U[SZRXRF RZFXJ", "HYW[M[MF RUNTOUPVOUNUP", "M\\U[SZRXRF RYOZPYQXPYOYQ", "HYW[M[MF RJQPM", "MXU[SZRXRF ROQUM", "G]L[LFX[XF RT>QA", "I\\NMN[ RNOONQMTMVNWPW[ RTEQH", "G]L[LFX[XF RR\\T]U_TaRbOb", "I\\NMN[ RNOONQMTMVNWPW[ RR\\T]U_TaRbOb", "G]L[LFX[XF RN>RAV>", "I\\NMN[ RNOONQMTMVNWPW[ RNERHVE", "MjSFQJ R\\M\\[ R\\O]N_MbMdNePe[", "G]LFL[ RLINGPFTFVGWHXJX^W`VaTbQb", "I\\NMN[ RNOONQMTMVNWPW_VaTbRb", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RM@W@", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RMGWG", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RN>O@QASAU@V>", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RNEOGQHSHUGVE", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RQ>NA RX>UA", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RQENH RXEUH", "E`RPYP RRFR[ R\\FNFLGJIIMITJXLZN[\\[", "C`[ZY[U[SZRXRPSNUMYM[N\\P\\RRT RRQQOPNNMKMINHOGQGWHYIZK[N[PZQYRW", "G\\X[QQ RL[LFTFVGWHXJXMWOVPTQLQ RT>QA", "KXP[PM RPQQORNTMVM RTEQH", "G\\X[QQ RL[LFTFVGWHXJXMWOVPTQLQ RR\\T]U_TaRbOb", "KXP[PM RPQQORNTMVM RR\\T]U_TaRbOb", "G\\X[QQ RL[LFTFVGWHXJXMWOVPTQLQ RN>RAV>", "KXP[PM RPQQORNTMVM RNERHVE", "H\\LZO[T[VZWYXWXUWSVRTQPPNOMNLLLJMHNGPFUFXG RT>QA", "J[NZP[T[VZWXWWVUTTQTOSNQNPONQMTMVN RTEQH", "H\\LZO[T[VZWYXWXUWSVRTQPPNOMNLLLJMHNGPFUFXG RNAR>VA", "J[NZP[T[VZWXWWVUTTQTOSNQNPONQMTMVN RNHREVH", "H\\LZO[T[VZWYXWXUWSVRTQPPNOMNLLLJMHNGPFUFXG RR\\T]U_TaRbOb", "J[NZP[T[VZWXWWVUTTQTOSNQNPONQMTMVN RR\\T]U_TaRbOb", "H\\LZO[T[VZWYXWXUWSVRTQPPNOMNLLLJMHNGPFUFXG RN>RAV>", "J[NZP[T[VZWXWWVUTTQTOSNQNPONQMTMVN RNERHVE", "JZLFXF RR[RF RR\\T]U_TaRbOb", "MYOMWM RRFRXSZU[W[ RR\\T]U_TaRbOb", "JZLFXF RR[RF RN>RAV>", "M[OMWM RYFXI RRFRXSZU[W[", "JZLFXF RR[RF RNQVQ", "MYOMWM RRFRXSZU[W[ ROSUS", "G]LFLWMYNZP[T[VZWYXWXF RMAN@P?TAV@W?", "H[VMV[ RMMMXNZP[S[UZVY RMHNGPFTHVGWF", "G]LFLWMYNZP[T[VZWYXWXF RM@W@", "H[VMV[ RMMMXNZP[S[UZVY RMGWG", "G]LFLWMYNZP[T[VZWYXWXF RN>O@QASAU@V>", "H[VMV[ RMMMXNZP[S[UZVY RNEOGQHSHUGVE", "G]LFLWMYNZP[T[VZWYXWXF RRAP@O>P<R;T<U>T@RA", "H[VMV[ RMMMXNZP[S[UZVY RRHPGOEPCRBTCUETGRH", "G]LFLWMYNZP[T[VZWYXWXF RQ>NA RX>UA", "H[VMV[ RMMMXNZP[S[UZVY RQENH RXEUH", "G]LFLWMYNZP[T[VZWYXWXF RR[P]O_PaRbTb", "H[VMV[ RMMMXNZP[S[UZVY RV[T]S_TaVbXb", "F^IFN[RLV[[F RNAR>VA", "G]JMN[RQV[ZM RNHREVH", "I[RQR[ RKFRQYF RNAR>VA", "JZMMR[ RWMR[P`OaMb RNHREVH", "JZLFXF RR[RF RN?O@NAM@N?NA RV?W@VAU@V?VA", "H\\KFYFK[Y[ RT>QA", "IZLMWML[W[ RTEQH", "H\\KFYFK[Y[ RR?Q@RAS@R?RA", "IZLMWML[W[ RRFQGRHSGRFRH", "H\\KFYFK[Y[ RN>RAV>", "IZLMWML[W[ RNERHVE", "MYR[RISGUFWF", "H[M[MF RMNOMSMUNVOWQWWVYUZS[O[MZ RJHRH", "C\\LFL[T[VZWYXWXTWRVQSPLP RFKFIGGIFSFUGVHWJWLVNUOSP", "G\\VFLFL[R[UZWXXVXSWQUORNLN", "H[WFMFM[ RMNOMSMUNVOWQWWVYUZS[O[MZ", "H]MFM[S[VZXXYVYSXQVOSNMN", "IZNMN[S[UZVXVUUSSRNR", "I^MHNGQFSFVGXIYKZOZRYVXXVZS[Q[NZMY", "F[WYVZS[Q[NZLXKVJRJOKKLINGQFSFVGWH RMHKGJEKCLB", "HZVZT[P[NZMYLWLQMONNPMTMVN RTMTIUGWFYF", "G\\L[LFQFTGVIWKXOXRWVVXTZQ[L[ RIPQP", "C\\FKFIGGIFQFTGVIWKXOXRWVVXTZQ[L[LF", "H]NFXFX[R[OZMXLVLSMQOORNXN", "I\\MFWFW[ RWNUMQMONNOMQMWNYOZQ[U[WZ", "I\\Q[T[VZWYXWXQWOVNTMQMONNOMQMWNYOZQ[T\\V]W_VaTbPbNa", "I\\WPPP RM[W[WFMF", "F^MHNGQFSFVGXIYKZOZRYVXXVZS[Q[NZLXKVJRZP", "G[PPTP RWGUFPFNGMHLJLLMNNOPPMQLRKTKWLYMZO[U[WZ", "HZTPMP RM[MFWF RM[M_LaJbHb", "MYOMWM RR[RISGUFWF RR[R_QaObMb", "F[VGTFQFNGLIKKJOJRKVLXNZQ[S[VZWYWRSR RMHKGJEKCLB", "I[KFU[U_TaRbPaO_O[YF", "D`I[IF RIOJNLMOMQNRPRXSZU[X[ZZ[Y\\W\\P[NZM", "MZRFRWSYTZV[X[", "MWR[RF RNPVP", "G_L[LF RX[OO RLRWGYF[G\\I\\K", "IZNMN[ RPSV[ RVMNU RNMNIOGQFSF", "MXU[SZRXRF RNOVO", "JZRMM[ RMFOFPGRMW[ RNLTH", "Ca\\F\\[ R\\XZZX[V[TZSYRWRF RRWQYPZN[L[JZIYHWHF", "G]L[LFX[XF RL[L_KaIbGb", "I\\NMN[ RNOONQMTMVNWPWb", "G]KPYP RPFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RVGXFYDXBWA", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RUNWMXKWIVH", "DaSGQFMFKGIIHMHTIXKZM[Q[SZUXVTVMUISGUFYF[G\\I\\b", "E^RNPMMMKNJOIQIWJYKZM[P[RZSYTWTQSORNTMVMXNYPYb", "C\\LFL[ RFKFIGGIFTFVGWHXJXMWOVPTQLQ", "H[MMMb RMNOMSMUNVOWQWWVYUZS[O[MZ RRMRISGUFWF", "G\\LFL[ RQVXb RLKTKVLWMXOXRWTVUTVLV", "H\\XZU[P[NZMYLWLUMSNRPQTPVOWNXLXJWHVGTFOFLG", "IZVZT[P[NZMXMWNUPTSTUSVQVPUNSMPMNN", "H[W[L[SPLFWF", "JYWbUbSaR_RIQGOFMGLIMKOLQKRI", "MYOMWM RRFRXSZU[W[W_VaTbRb", "HZR[RF RKKKILGNFXF", "MYOMWM RWFUFSGRIRXSZU[W[", "JZLFXF RR[RF RR[R_SaUbWb", "G]LFLWMYNZP[T[VZWYXWXFZE[CZAY@", "H[VMV[ RMMMXNZP[S[UZVY RVMXLYJXHWG", "F^ZFUFUJWKYMZPZUYXWZT[P[MZKXJUJPKMMKOJOFJF", "G]LFLWMYNZP[T[VZXXYVYIXGWF", "I`RQR[ RKFRQXGZF\\G]I]K", "J^MMR[ RMbOaP`R[VNXMZN[P[R", "H\\KFYFK[Y[ RNPVP", "IZLMWML[W[ RNTVT", "H\\KFXFQNTNVOWPXRXWWYVZT[N[LZKY", "H\\YFLFSNPNNOMPLRLWMYNZP[V[XZYY", "JZWMNMUVRVPWOXNZN^O`PaRbUbWa", "JZMMVMOTSTUUVWVXUZS[Q[O\\N^N_OaQbVb", "H\\LHMGOFTFVGWHXJXLWOK[X[ RNSVS", "H\\WFMFLPMOONTNVOWPXRXWWYVZT[O[MZLY", "JZVMOMNSPRSRUSVUVXUZS[P[NZ", "J^MZP[T[WZYXZVZSYQWOTNPNPF RLITI", "H[MMMb RMONNPMTMVNWPWSVUM^", "MWRFRb", "JZOFOb RUFUb", "MWRFRb ROWUW ROQUQ", "MWRYSZR[QZRYR[ RRSQGRFSGRSRF", "GpL[LFQFTGVIWKXOXRWVVXTZQ[L[ R_FmF_[m[ Rb>fAj>", "GmL[LFQFTGVIWKXOXRWVVXTZQ[L[ R_MjM_[j[ RaEeHiE", "ImW[WF RWZU[Q[OZNYMWMQNOONQMUMWN R_MjM_[j[ RaEeHiE", "HiW[M[MF RdFdUcXaZ^[\\[", "HcW[M[MF R^M^_]a[bZb R^F]G^H_G^F^H", "MbU[SZRXRF R]M]_\\aZbYb R]F\\G]H^G]F]H", "GmL[LFX[XF RhFhUgXeZb[`[", "GgL[LFX[XF RbMb_aa_b^b RbFaGbHcGbFbH", "IfNMN[ RNOONQMTMVNWPW[ RaMa_`a^b]b RaF`GaHbGaFaH", "I[MUWU RK[RFY[ RN>RAV>", "I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RNERHVE", "MWR[RF RN>RAV>", "MWR[RM RNERHVE", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RN>RAV>", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RNERHVE", "G]LFLWMYNZP[T[VZWYXWXF RN>RAV>", "H[VMV[ RMMMXNZP[S[UZVY RNERHVE", "G]LFLWMYNZP[T[VZWYXWXF RN?O@NAM@N?NA RV?W@VAU@V?VA RM;W;", "H[VMV[ RMMMXNZP[S[UZVY RNFOGNHMGNFNH RVFWGVHUGVFVH RM@W@", "G]LFLWMYNZP[T[VZWYXWXF RN?O@NAM@N?NA RV?W@VAU@V?VA RT9Q<", "H[VMV[ RMMMXNZP[S[UZVY RNFOGNHMGNFNH RVFWGVHUGVFVH RT>QA", "G]LFLWMYNZP[T[VZWYXWXF RN?O@NAM@N?NA RV?W@VAU@V?VA RN9R<V9", "H[VMV[ RMMMXNZP[S[UZVY RNFOGNHMGNFNH RVFWGVHUGVFVH RN>RAV>", "G]LFLWMYNZP[T[VZWYXWXF RN?O@NAM@N?NA RV?W@VAU@V?VA RP9S<", "H[VMV[ RMMMXNZP[S[UZVY RNFOGNHMGNFNH RVFWGVHUGVFVH RP>SA", "I[NNPMTMVNWPWXVZT[P[NZMXMVWT", "I[MUWU RK[RFY[ RN?O@NAM@N?NA RV?W@VAU@V?VA RM;W;", "I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RNFOGNHMGNFNH RVFWGVHUGVFVH RM@W@", "I[MUWU RK[RFY[ RR?Q@RAS@R?RA RM;W;", "I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RRFQGRHSGRFRH RM@W@", "F`JURU RRPYP RH[OF\\F RRFR[\\[ RO@Y@", "D`INKMOMQNRP R[ZY[U[SZRXRPSNUMYM[N\\P\\RRSKSITHVHXIZK[O[QZRX RMGWG", "F[VGTFQFNGLIKKJOJRKVLXNZQ[S[VZWYWRSR RSV[V", "I\\WMW^V`UaSbPbNa RWZU[Q[OZNYMWMQNOONQMUMWN RS^[^", "F[VGTFQFNGLIKKJOJRKVLXNZQ[S[VZWYWRSR RN>RAV>", "I\\WMW^V`UaSbPbNa RWZU[Q[OZNYMWMQNOONQMUMWN RNERHVE", "G\\L[LF RX[OO RXFLR RN>RAV>", "IZN[NF RPSV[ RVMNU RJANDRA", "G]R[P]O_PaRbTb RPFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF", "H[R[P]O_PaRbTb RP[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[", "G]R[P]O_PaRbTb RPFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RM@W@", "H[R[P]O_PaRbTb RP[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RMGWG", "H\\KFXFQNTNVOWPXRXWWYVZT[N[LZKY RN>RAV>", "JZMMVMOVRVTWUXVZV^U`TaRbObMa RNERHVE", "MWRMR_QaObNb RNERHVE", "GpL[LFQFTGVIWKXOXRWVVXTZQ[L[ R_FmF_[m[", "GmL[LFQFTGVIWKXOXRWVVXTZQ[L[ R_MjM_[j[", "ImW[WF RWZU[Q[OZNYMWMQNOONQMUMWN R_MjM_[j[", "F[VGTFQFNGLIKKJOJRKVLXNZQ[S[VZWYWRSR RT>QA", "I\\WMW^V`UaSbPbNa RWZU[Q[OZNYMWMQNOONQMUMWN RTEQH", "CaH[HF RHPTP RTFTXUZW[Z[\\Z]X]M", "G\\LFLb RLINGPFTFVGWHXJXOWRUUL^", "G]L[LFX[XF RP>SA", "I\\NMN[ RNOONQMTMVNWPW[ RPESH", "I[MUWU RK[RFY[ RZ9X< RR;P<O>P@RAT@U>T<R;", "I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RZ@XC RRBPCOEPGRHTGUETCRB", "F`JURU RRPYP RH[OF\\F RRFR[\\[ RV>SA", "D`INKMOMQNRP R[ZY[U[SZRXRPSNUMYM[N\\P\\RRSKSITHVHXIZK[O[QZRX RTEQH", "G]ZFJ[ RP[NZLXKTKMLINGPFTFVGXIYMYTXXVZT[P[ RT>QA", "H[XMK[ RP[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RTEQH", "I[MUWU RK[RFY[ ROAL> RVAS>", "I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR ROHLE RVHSE", "I[MUWU RK[RFY[ RNAO?Q>S>U?VA", "I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RNHOFQESEUFVH", "H[MPTP RW[M[MFWF ROAL> RVAS>", "I[VZT[P[NZMXMPNNPMTMVNWPWRMT ROHLE RVHSE", "H[MPTP RW[M[MFWF RNAO?Q>S>U?VA", "I[VZT[P[NZMXMPNNPMTMVNWPWRMT RNHOFQESEUFVH", "MWR[RF ROAL> RVAS>", "MWR[RM ROHLE RVHSE", "MWR[RF RNAO?Q>S>U?VA", "MWR[RM RNHOFQESEUFVH", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF ROAL> RVAS>", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ ROHLE RVHSE", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RNAO?Q>S>U?VA", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RNHOFQESEUFVH", "G\\X[QQ RL[LFTFVGWHXJXMWOVPTQLQ ROAL> RVAS>", "KXP[PM RPQQORNTMVM RPHME RWHTE", "G\\X[QQ RL[LFTFVGWHXJXMWOVPTQLQ RNAO?Q>S>U?VA", "KXP[PM RPQQORNTMVM ROHPFRETEVFWH", "G]LFLWMYNZP[T[VZWYXWXF ROAL> RVAS>", "H[VMV[ RMMMXNZP[S[UZVY ROHLE RVHSE", "G]LFLWMYNZP[T[VZWYXWXF RNAO?Q>S>U?VA", "H[VMV[ RMMMXNZP[S[UZVY RNHOFQESEUFVH", "H\\LZO[T[VZWYXWXUWSVRTQPPNOMNLLLJMHNGPFUFXG RS`SaRcQd", "J[NZP[T[VZWXWWVUTTQTOSNQNPONQMTMVN RS`SaRcQd", "JZLFXF RR[RF RS`SaRcQd", "MYOMWM RRFRXSZU[W[ RU`UaTcSd", "I]VRXTYVY[X]V_T`Lb RLHMGOFUFWGXHYJYNXPVRTSNU", "J[UWVXWZW]V_U`SaMb RMNOMSMUNVOWQWTVVUWSXOY", "G]L[LF RLPXP RX[XF RN>RAV>", "H[M[MF RV[VPUNSMPMNNMO RI>MAQ>", "G]L[LFX[XF RX[Xb", "IbWFWXXZZ[\\[^Z_X^V\\UZVV^ RWNUMQMONNOMQMWNYOZQ[T[VZWX", "G]NFLGKIKKLMMNOO RVFXGYIYKXMWNUO ROOUOWPXQYSYWXYWZU[O[MZLYKWKSLQMPOO", "J[MJMMNORQVOWMWJ RPQTQVRWTWXVZT[P[NZMXMTNRPQ", "H\\KFYFK[Y[Y_XaVbTb", "IZLMWML[W[W_VaTbRb", "I[MUWU RK[RFY[ RR?Q@RAS@R?RA", "I\\W[WPVNTMPMNN RWZU[P[NZMXMVNTPSUSWR RRFQGRHSGRFRH", "H[MPTP RW[M[MFWF RR\\T]U_TaRbOb", "I[VZT[P[NZMXMPNNPMTMVNWPWRMT RR\\T]U_TaRbOb", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RN?O@NAM@N?NA RV?W@VAU@V?VA RM;W;", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RNFOGNHMGNFNH RVFWGVHUGVFVH RM@W@", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RMAN@P?TAV@W? RM;W;", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RMHNGPFTHVGWF RM@W@", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RR?Q@RAS@R?RA", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RRFQGRHSGRFRH", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RR?Q@RAS@R?RA RM;W;", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RRFQGRHSGRFRH RM@W@", "I[RQR[ RKFRQYF RM@W@", "JZMMR[ RWMR[P`OaMb RMGWG", "M]RFRXSZU[W[YZZXYVWUUVQ^", "IbNMN[ RNOONQMTMVNWPWXXZZ[\\[^Z_X^V\\UZVV^", "M]OMWM RRFRXSZU[W[YZZXYVWUUVQ^", "MWRMR_QaObNb", "D`R[RF RRZP[L[JZIYHWHQIOJNLMPMRNTMXMZN[O\\Q\\W[YZZX[T[RZ", "D`RMRb RRZP[L[JZIYHWHQIOJNLMPMRNTMXMZN[O\\Q\\W[YZZX[T[RZ", "I[MUWU RK[RFY[ RXCL`", "F[WYVZS[Q[NZLXKVJRJOKKLINGQFSFVGWH RXCL`", "HZVZT[P[NZMYLWLQMONNPMTMVN RWHM`", "HYW[M[MF RIOQO", "JZLFXF RR[RF RXCL`", "J[P[R^T_W_ RNZP[T[VZWXWWVUTTQTOSNQNPONQMTMVN", "IZLMWML[N[P\\R^T_W_", "J^MGPFTFWGYIZKZNYPWRTSPSP[", "J^NNPMTMVNWOXQXSWUVVTWPWP[", "G\\SPVQWRXTXWWYVZT[L[LFSFUGVHWJWLVNUOSPLP RIUOU", "G]IM[M RLFLWMYNZP[T[VZWYXWXF", "I[Y[RFK[", "H[MPTP RW[M[MFWF RXCL`", "I[VZT[P[NZMXMPNNPMTMVNWPWRMT RWHM`", "JZUFUUTXRZO[M[ RQPYP", "MWRMR_QaObNb ROTUT RRFQGRHSGRFRH", "G]XFX^Y`Za\\b^b RXIVGTFPFNGLIKMKTLXNZP[T[VZXX", "I\\WMW^X`Ya[b]b RWZU[Q[OZNYMWMQNOONQMUMWN", "G\\X[QQ RL[LFTFVGWHXJXMWOVPTQLQ RIQOQ", "KXP[PM RPQQORNTMVM RMTUT", "I[KIYI RRQR[ RKFRQYF", "JZLQXQ RMMR[ RWMR[P`OaMb", "H[MMMXNZP[T[VZ RMNOMTMVNWPWRVTTUOUMV", "H]YMVWUYTZR[P[NZMYLVLRMONNPMRMTNUOVQWXXZZ[", "G\\K[NQOOPNRMTMVNWOXRXVWYVZT[R[PZOYNWMPLNJM", "H[RFPFNGMIM[ RMNOMSMUNVOWQWWVYUZS[O[MZ", "J\\NNPMTMVNWOXQXWWYVZT[P[NZ", "HZVNTMPMNNMOLQLWMYNZP[S[UZVXUVSUQVM^", "I\\W[WF RWZU[Q[OZNYMWMQNOONQMUMWN RW[W_XaZb\\b", "I\\\\FZFXGWIW[ RWZU[Q[OZNYMWMQNOONQMUMWN", "I[NZP[T[VZWXWPVNTMPMNNMPMRWT", "I[NNPMTMVNWPWXVZT[P[NZMXMVWT", "IbNNPMTMVNWPWXVZT[P[NZMXMV\\S\\U]W_X`X", "IZPTNUMWMXNZP[T[VZ RRTPTNSMQMPNNPMTMVN", "J[TTVSWQWPVNTMPMNN RRTTTVUWWWXVZT[P[NZ", "JaRTTTVUWWWXVZT[P[NZ RNNPMTMVNWPWQVSTT[S[U\\W^X_X", "H[TTVSWQWPVNTMPMNNMOLRLVMYNZP[T[VZWXWWVUTTRT", "MWRMR_QaObNb ROTUT", "I\\WMW^V`UaSbPbNa RWZU[Q[OZNYMWMQNOONQMUMWN RWMWIXGZF\\F", "I\\WYVZT[P[NZMXMQNOONQMWMW^V`UaSbMb", "HZUNSMPMNNMOLQLWMYNZP[T[VZVUSU", "JZMMU[U_TaRbPaO_O[WM", "JZMMTVUXTZR[PZOXPVWM", "I\\WMWb RNMNXOZQ[T[VZWY", "H[RFPFNGMIM[ RV[VPUNSMPMNNMO", "H[RFPFNGMIM[ RV[VPUNSMPMNNMO RV[V_UaSbQb", "MWR[RM ROTUT RRFQGRHSGRFRH", "MXRMRXSZU[", "MWR[RM RU[O[ RUMOM", "MXU[SZRXRF RMONNPMTOVNWM", "IYU[SZRXRF RRQQOONMOLQMSOTWT", "MXRFR_SaUbWb", "GZLFLXMZO[ RLMVMOVRVTWUXVZV^U`TaRbObMa", "D`[M[[ R[YZZX[U[SZRXRM RRXQZO[L[JZIXIM", "D`[M[[ R[YZZX[U[SZRXRM RRXQZO[L[JZIXIM R[[[b", "D`I[IM RIOJNLMOMQNRPR[ RRPSNUMXMZN[P[[[_ZaXbVb", "I\\NMN[ RNOONQMTMVNWPW[ RN[N_MaKbIb", "I\\NMN[ RNOONQMTMVNWPW[W_XaZb\\b", "H[M[MMV[VM", "H[LTWT RP[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[", "E]RTXT RRMR[ RZMMMKNJOIQIWJYKZM[Z[", "G]RTRXSZU[V[XZYXYQXOWNUMOMMNLOKQKXLZN[O[QZRX", "G]RFRb RPMTMVNXPYRYVXXVZT[P[NZLXKVKRLPNNPM", "LYTMT[ RTWSYRZP[N[", "LYTMT[ RTWSYRZP[N[ RTMTF", "LYTMT[ RTWSYRZP[N[ RT[T_UaWbYb", "KXP[PM RPQQORNTMVM RP[Pb", "KXP[PM RPQQORNTMVM RP[P_QaSbUb", "KXM[S[ RVMTMRNQOPRP[", "LYW[Q[ RNMPMRNSOTRT[", "I[RUW[ RN[NMTMVNWPWRVTTUNU", "I[RSWM RNMN[T[VZWXWVVTTSNS", "J[NZP[T[VZWXWWVUTTQTOSNQNPONQMTMVN RN[N_OaQbSb", "KYWFUFSGRIR_QaObMb", "MWRMR_QaObNb ROTUT RRMRISGUFWF", "KYMFOFQGRIRXSZU[W[", "KYWFUFSGRIR_QaObMaL_M]O\\V\\", "KWU[M[ RRbRPQNOMMM", "MYOMWM RRFR_SaUbWb", "H[JRYR RVMV[ RMMMXNZP[S[UZVY", "I\\XMUMUPWRXTXWWYVZT[Q[OZNYMWMTNRPPPMMM", "H[MMMXNZP[S[UZVYWWWPVNUM", "JZW[RMM[", "G]Z[VMRWNMJ[", "JZW[RM RM[RMTHUGWF", "KYRTR[ RMMRTWM", "IZLMWML[W[W_XaZb\\b", "IZLMWML[T[VZWXVVTURVN^", "JZMMVMOVRVTWUXVZV^U`TaRbObMa", "JZMMVMOVRVTWUXVZV^U`TaRbPbNaM_N]P\\R]Uc", "J^MGPFTFWGYIZKZNYPWRTSPSP[", "FZWGTFPFMGKIJKJNKPMRPSTST[", "J^MZP[T[WZYXZVZSYQWOTNPNPF", "F[WHVGSFQFNGLIKKJOJYK]L_NaQbSbVaW`", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RROQPRQSPRORQ", "I[STVUWWWXVZT[N[NMSMUNVPVQUSSTNT", "I\\PTNUMWMXNZP[T[VZWYXVXRWOVNTMPMNNMPMQNSPTRT", "HZUNSMPMNNMOLQLWMYNZP[T[VZVUSU RUMUIVGXFZF", "H[MTVT RMMM[ RVMV[", "LXRMR_QaObMaL_M]O\\V\\ RRFQGRHSGRFRH", "J[VMVb RTUNM RN[VS", "JYOMO[V[", "I\\WMWb RWZU[Q[OZNYMWMQNOONQMUMWN RWMWIXGZF\\F", "J^MGPFTFWGYIZKZNYPWRTSPSP[ RLXTX", "FZWGTFPFMGKIJKJNKPMRPSTST[ RPXXX", "D`R[RF RRM]MR[][ RRZP[L[JZIYHWHQIOJNLMPMRN", "E`RFR[ RRNPMMMKNJOIQIWJYKZM[P[RZ RRM\\MUVXVZW[X\\Z\\^[`ZaXbUbSa", "D`R[RF RRM]MR[Z[\\Z]X\\VZUXVT^ RRZP[L[JZIYHWHQIOJNLMPMRN", "G^IMQM RLFLXMZO[QZS[W[YZZXZWYUWTTTRSQQQPRNTMWMYN", "I[KMTM RNFNXOZQ[T[ RYFWFUGTIT_SaQbOb", "F^HMPM RKFKXLZN[P[RZ RZNXMTMRNQOPQPWQYRZT[W[YZZXYVWUUVQ^", "F]HMPMP[ RK[KILGNFPF RPOQNSMVMXNYPY_XaVbTb", "G^LFLXMZO[QZS[W[YZZXZWYUWTTTRSQQQPRNTMWMYN", "H^MM[MP[ RMFMXNZP[[[", "G]JSN[RUV[ZS RJFNNRHVNZF", "G]XXXSLSLX RXKXFLFLK", "I\\WMWb RNMNXOZQ[T[VZWY RNMNIMGKFIF", "I\\\\bZbXaW_WM RNMNXOZQ[T[VZWY RNMNIMGKFIF", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "H[MFM[ RXPMP", "IZNTVT RNMN[", "G]R[RF RKOKFYFYO", "I[R[RF RMOMFWFWO", "MWSFQJ", "MWS[Q_", "G]LFL[XFX[", "H\\MMM[WMW[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "NVR`RcSdTd", "J\\NZP[T[VZWYXWXQWOVNTMPMNN", "HZVZT[P[NZMYLWLQMONNPMTMVN RRSQTRUSTRSRU", "J\\NZP[T[VZWYXWXQWOVNTMPMNN RRSQTRUSTRSRU", "MWSZS[R]Q^ RRNSORPQORNRP", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "F^K[KFYFY[K[", "NVTEQH", "LXNFOGNHMGNFNH RVFWGVHUGVFVH RT>QA", "G[MUWU RK[RFY[ RMEJH", "JZRRQSRTSSRRRT", "B[MPTP RW[M[MFWF RHEEH", "A]L[LF RLPXP RX[XF RGEDH", "GWR[RF RMEJH", "RR", "B]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF RHEEH", "RR", "@[RQR[ RKFRQYF RFECH", "@^J[O[OWMVKTJQJLKIMGPFTFWGYIZLZQYTWVUWU[Z[ RFECH", "MXRMRXSZU[ RNFOGNHMGNFNH RVFWGVHUGVFVH RT>QA", "I[MUWU RK[RFY[", "G\\SPVQWRXTXWWYVZT[L[LFSFUGVHWJWLVNUOSPLP", "HZM[MFXF", "I[K[RFY[K[", "H[MPTP RW[M[MFWF", "H\\KFYFK[Y[", "G]L[LF RLPXP RX[XF", "F^OPUP RPFTFVGXIYKZNZSYVXXVZT[P[NZLXKVJSJNKKLINGPF", "MWR[RF", "G\\L[LF RX[OO RXFLR", "I[K[RFY[", "F^K[KFRUYFY[", "G]L[LFX[XF", "H[L[W[ RLFWF RUPNP", "G]PFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF", "G]L[LFXFX[", "G\\L[LFTFVGWHXJXMWOVPTQLQ", "RR", "H[W[L[SPLFWF", "JZLFXF RR[RF", "I[RQR[ RKFRQYF", "G]R[RF RPITIWJYLZNZRYTWVTWPWMVKTJRJNKLMJPI", "H\\KFY[ RYFK[", "G]R[RF RHFJGKIKNLQMROSUSWRXQYNYIZG\\F", "F^J[O[OWMVKTJQJLKIMGPFTFWGYIZLZQYTWVUWU[Z[", "MWR[RF RN?O@NAM@N?NA RV?W@VAU@V?VA", "I[RQR[ RKFRQYF RN?O@NAM@N?NA RV?W@VAU@V?VA", "H]YMVWUYTZR[P[NZMYLVLRMONNPMRMTNUOVQWXXZZ[ RTEQH", "IZPTNUMWMXNZP[T[VZ RRTPTNSMQMPNNPMTMVN RTEQH", "I\\NMN[ RNOONQMTMVNWPWb RTEQH", "MXRMRXSZU[ RTEQH", "H[MMMXNZP[S[UZVYWWWPVNUM RNFOGNHMGNFNH RVFWGVHUGVFVH RT>QA", "H]YMVWUYTZR[P[NZMYLVLRMONNPMRMTNUOVQWXXZZ[", "H[SOUPVQWSWWVYUZS[P[NZMY RKbLaM_MINGPFSFUGVIVLUNSOQO", "JZRYRb RLMMMNNRYWM", "H[SMPMNNMOLQLWMYNZP[S[UZVYWWWQVOUNSMPLNKMINGPFTFVG", "IZPTNUMWMXNZP[T[VZ RRTPTNSMQMPNNPMTMVN", "HZMFWFPMNPMSMWNYOZQ[S[U\\V^V_UaSbRb", "I\\NMN[ RNOONQMTMVNWPWb", "H[LPWP RPFSFUGVHWKWVVYUZS[P[NZMYLVLKMHNGPF", "MXRMRXSZU[", "IZNMN[ RPSV[ RVMNU", "JZRMM[ RMFOFPGRMW[", "H^MMMb RWXXZZ[ RMXNZP[T[VZWXWM", "J[MMR[WPWOVM", "HZMFWF RQFOGNINLONQOUO RQOOPNQMSMWNYOZQ[S[U\\V^V_UaSbRb", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[", "F]VMV[ ROMOXNZL[ RZMMMKNJP", "H\\MbMQNOONQMTMVNWOXQXWWYVZT[Q[OZMX", "HZVNTMPMNNMOLQLWMYNZP[S[U\\V^V_UaSb", "H\\YMPMNNMOLQLWMYNZP[S[UZVYWWWQVOUNSM", "H\\LPMNOMXM RRMRXSZU[", "H[MMMXNZP[S[UZVYWWWPVNUM", "G]MMLNKPKVLXNZP[T[VZXXYVYPXNVMUMSNRPRb", "IZWMLb RLMNNOPT_UaWb", "G]RMRb RKMKVLXNZP[T[VZXXYVYM", "G]RTRX RMMLNKPKXLZN[O[QZRXSZU[V[XZYXYPXNWM", "LXNFOGNHMGNFNH RVFWGVHUGVFVH RRMRXSZU[", "H[MMMXNZP[S[UZVYWWWPVNUM RNFOGNHMGNFNH RVFWGVHUGVFVH", "H[P[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[ RTEQH", "H[MMMXNZP[S[UZVYWWWPVNUM RTEQH", "G]RTRX RMMLNKPKXLZN[O[QZRXSZU[V[XZYXYPXNWM RTEQH", "G\\L[LF RXFLR ROOX[Qb", "H[SOUPVQWSWWVYUZS[P[NZMXMINGPFSFUGVIVLUNSOQO", "H[JPKQLSLVMYNZP[S[UZVYWVWKVHUGSFPFNGMHLJLLMNNOPPWP", "I\\KFMFOGQIRKR[ RRKSHTGVFWFYGZI", "NiTEQH RXFZF\\G^I_K_[ R_K`HaGcFdFfGgI", "I\\KFMFOGQIRKR[ RRKSHTGVFWFYGZI RN?O@NAM@N?NA RV?W@VAU@V?VA", "G]RFRb RPMTMVNXPYRYVXXVZT[P[NZLXKVKRLPNNPM", "F^RTRX R[MIM RMMLNKPKXLZN[O[QZRXSZU[V[XZYXYPXNWM", "IZLMNNOPOXNZM[LZLXMVVRWPWNVMUNTPTXUZW[V^U`TaRb", "G]R[Rb RPFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF", "H[R[Rb RP[NZMYLWLQMONNPMSMUNVOWQWWVYUZS[P[", "FZWFQFNGLIKKJOJRKVLXNZQ[R[T\\U^U_TaSbQb", "HZVMPMNNMOLQLWMYNZP[R[T\\U^U_TaRbPb", "HZTPMP RM[MFWF", "MZVPRP RWFUFSGRIR_QaOb", "H\\MFOGPILSXNTXUZW[", "I[RFMPWPR[", "H\\NGNL RXIULTNTW RKIMGPFTFVGXIYKZOZUYYX[", "H\\L[UR RR[WV RLMPNSPURWVXZXb", "CaRWRR R\\XY]V`SaMa RLFJGHIGLGUHXJZL[N[PZQYRWSYTZV[X[ZZ\\X]U]L\\IZGXF", "G]RTRX RXZW\\S`PaOa RMMLNKPKXLZN[O[QZRXSZU[V[XZYXYPXNWM", "G]XFXb RPFNGLIKMKTLXNZP[T[VZXX", "I\\WMWb RQMONNOMQMWNYOZQ[T[VZWY", "F]KFK[ RKQMOPNTNVOXQYTYWXZW\\U^R`Nb", "I[WLWMVPTRRSPSNRMPMONMPLRLTMVPWSWWVYUZS[M[", "F]KHLGOFTFWGXHYJYLXOVQJ[N^Q_V_Y^", "J[NNPMTMVNWPWRVTTVN[P]R^U^W]", "G]I[[[ RIFJFLGXZZ[ R[FZFXGLZJ[", "H[KMMNVZX[K[MZVNXM", "G\\XEVFOFMGLHKJKWLYMZO[T[VZWYXWXPWNVMTLNLLMKN", "H[WEVFTGPGNHMILKLWMYNZP[S[UZVYWWWQVOUNSMOMMNLO", "G]RFRb RKQKMYMYQ", "I[MMWM RRFRb", "IZLMNNOPOXNZM[LZLXMVVRWPWNVMUNTPTXUZW[", "H\\WbQbOaN`M^MQNOONQMTMVNWOXQXWWYVZT[Q[OZMX", "HZVZT[P[NZMYLWLQMONNPMTMVN", "MWRMR_QaObNb RRFQGRHSGRFRH", "G]KPYP RPFTFVGXIYMYTXXVZT[P[NZLXKTKMLINGPF", "HZLTST RVZT[P[NZMYLWLQMONNPMTMVN", "J\\XTQT RNZP[T[VZWYXWXQWOVNTMPMNN", "G\\LFL[ RLKTKVLWMXOXRWTVUTVLV", "H[MFMb RMNOMSMUNVOWQWWVYUZS[O[MZ", "F[WYVZS[Q[NZLXKVJRJOKKLINGQFSFVGWH", "F^K[KFRMYFY[", "G]LbLMRSXMX[", "G\\J`S` RMbMQNOONQMTMVNWOXQXWWYVZT[Q[OZMX", "I^MYNZQ[S[VZXXYVZRZOYKXIVGSFQFNGMH", "F[WYVZS[Q[NZLXKVJRJOKKLINGQFSFVGWH RROQPRQSPRORQ", "I^MYNZQ[S[VZXXYVZRZOYKXIVGSFQFNGMH RROQPRQSPRORQ"];
@@ -14550,23 +16034,23 @@ G01*`
   }
   zoneFills(polygons) {
     if (!polygons.length) return;
-    const engine = new import_clipper_lib3.default.Clipper();
+    const engine = new import_clipper_lib4.default.Clipper();
     engine.StrictlySimple = true;
-    const tree = new import_clipper_lib3.default.PolyTree();
+    const tree = new import_clipper_lib4.default.PolyTree();
     let vertices = 0;
     for (const polygon of polygons) {
       vertices += polygon.length;
       if (vertices > 25e4) throw new Error("Gerber zone fills exceed the layer geometry limit.");
       const path = polygon.map(({ x, y }) => ({ X: coordinate(x), Y: coordinate(-y) }));
-      if (!import_clipper_lib3.default.Clipper.Orientation(path)) path.reverse();
-      if (!engine.AddPath(path, import_clipper_lib3.default.PolyType.ptSubject, true))
+      if (!import_clipper_lib4.default.Clipper.Orientation(path)) path.reverse();
+      if (!engine.AddPath(path, import_clipper_lib4.default.PolyType.ptSubject, true))
         throw new Error("A saved zone has no drawable contour at Gerber resolution.");
     }
     if (!engine.Execute(
-      import_clipper_lib3.default.ClipType.ctUnion,
+      import_clipper_lib4.default.ClipType.ctUnion,
       tree,
-      import_clipper_lib3.default.PolyFillType.pftNonZero,
-      import_clipper_lib3.default.PolyFillType.pftNonZero
+      import_clipper_lib4.default.PolyFillType.pftNonZero,
+      import_clipper_lib4.default.PolyFillType.pftNonZero
     ) || !tree.ChildCount())
       throw new Error("Saved zone contours do not enclose drawable Gerber area.");
     let clear = false;
@@ -14590,10 +16074,10 @@ G01*`
         throw new Error(
           "Gerber export requires zero mask and paste margins on native custom pads."
         );
-      const placement = { ...padPosition(footprint, pad), rotation: padRotation(footprint, pad) };
+      const placement2 = { ...padPosition(footprint, pad), rotation: padRotation(footprint, pad) };
       const graphics = nativeCustomPadPlotGraphics(
         pad,
-        (point4) => footprintPoint(placement, point4)
+        (point4) => footprintPoint(placement2, point4)
       );
       const anchor = nativeCustomPadAnchor(pad);
       if (anchor) this.pad(footprint, anchor);
@@ -14841,7 +16325,7 @@ ${start}D02*`);
 };
 
 // lib/model-cad-scad.ts
-var fail6 = (message) => {
+var fail7 = (message) => {
   throw new Error(`OpenSCAD export: ${message}`);
 };
 var number4 = (value) => String(value);
@@ -14858,21 +16342,51 @@ function posed(position2, rotation, body) {
       body = nest(`rotate(${list([0, 1, 2].map((index) => index === axis ? angle3 : 0))})`, body);
   return position2.x !== 0 || position2.y !== 0 || position2.z !== 0 ? nest(`translate(${list([position2.x, position2.y, position2.z])})`, body) : body;
 }
-function solid(shape, name) {
-  if (shape.edgeTreatment)
-    return fail6(`${name} has chamfered or filleted edges, which OpenSCAD cannot represent.`);
-  const { size } = shape;
+function solid(shape2, name) {
+  if (shape2.finishes) return fail7(`${name} has finished result edges, which OpenSCAD cannot represent.`);
+  const { size, edgeTreatment: edgeTreatment2 } = shape2;
+  if (edgeTreatment2) {
+    const { distanceMm: r, edges, kind } = edgeTreatment2;
+    const z = size.z / 2;
+    if (kind === "fillet" && shape2.kind === "box" && edges.length === 2 && edges.includes("profile:bottom:1") && edges.includes("profile:bottom:3"))
+      return [
+        "hull() {",
+        `  translate([0, 0, ${r / 2}]) cube(${list([size.x, size.y, size.z - r])}, center = true);`,
+        ...[-1, 1].map(
+          (sign) => `  translate(${list([sign * (size.x / 2 - r), 0, r - z])}) rotate([90, 0, 0]) cylinder(h = ${size.y}, r = ${r}, center = true);`
+        ),
+        "}"
+      ];
+    if (kind === "fillet" && shape2.kind === "cylinder" && edges.length === 1 && edges[0] === "profile:top:0") {
+      const radius = size.x / 2;
+      const arc = Array.from({ length: 25 }, (_, i) => {
+        const angle3 = i * Math.PI / 48;
+        return list([radius - r + r * Math.cos(angle3), z - r + r * Math.sin(angle3)]);
+      });
+      return [
+        "rotate_extrude()",
+        "  polygon([" + [list([0, -z]), list([radius, -z]), ...arc, list([0, z])].join(", ") + "]);"
+      ];
+    }
+    return fail7(`${name} has chamfered or filleted edges, which OpenSCAD cannot represent.`);
+  }
   let body;
-  if (shape.kind === "box") body = [`cube(${list([size.x, size.y, size.z])}, center = true);`];
-  else if (shape.kind === "cylinder")
+  if (shape2.kind === "box") body = [`cube(${list([size.x, size.y, size.z])}, center = true);`];
+  else if (shape2.topDiameterMm !== void 0)
+    body = [`cylinder(h = ${size.z}, d1 = ${size.x}, d2 = ${shape2.topDiameterMm}, center = true);`];
+  else if (shape2.kind === "cone")
+    body = [`cylinder(h = ${number4(size.z)}, d1 = ${number4(size.x)}, d2 = 0, center = true);`];
+  else if (shape2.kind === "sphere")
+    body = [`sphere(d = ${number4(size.x)});`];
+  else if (shape2.kind === "cylinder")
     body = [`cylinder(h = ${number4(size.z)}, d = ${number4(size.x)}, center = true);`];
-  else if (shape.kind === "extrusion") {
-    const profile = shape.profile;
+  else if (shape2.kind === "extrusion") {
+    const profile = shape2.profile;
     body = nest(`linear_extrude(height = ${number4(size.z)}, center = true)`, [
       profile.kind === "rectangle" ? `square(${list([size.x, size.y])}, center = true);` : profile.kind === "circle" ? `circle(d = ${number4(size.x)});` : `polygon([${profile.points.map((point3) => list([point3.x, point3.y])).join(", ")}]);`
     ]);
   } else {
-    const { operation: operation2, operands } = shape.boolean;
+    const { operation: operation2, operands } = shape2.boolean;
     body = [
       `${operation2}() {`,
       ...operands.flatMap(
@@ -14885,7 +16399,7 @@ function solid(shape, name) {
 }
 function exportModelCadScad(input) {
   const model = validateModelCad(input);
-  if (!model.objects.length) return fail6("Create a CAD solid before exporting OpenSCAD.");
+  if (!model.objects.length) return fail7("Create a CAD solid before exporting OpenSCAD.");
   const shapes = model.objects.map((object2) => modelCadShape(object2));
   const bodies = model.objects.flatMap((object2, index) => {
     const color = [16, 8, 0].map(
@@ -14912,88 +16426,6 @@ function exportModelCadScad(input) {
   ].join("\n");
 }
 
-// lib/export-zip.ts
-function exportZip(files2) {
-  if (files2.length > 128) throw new Error("Too many export files.");
-  const encoder2 = new TextEncoder(), names = /* @__PURE__ */ new Set();
-  let length = 22;
-  const entries = files2.map((file) => {
-    if (!file.name || file.name.length > 200 || /[\\/\x00-\x1f]/.test(file.name) || [".", ".."].includes(file.name) || names.has(file.name.toLowerCase()))
-      throw new Error("Invalid export archive filename.");
-    names.add(file.name.toLowerCase());
-    const name = encoder2.encode(file.name), bytes = encoder2.encode(file.source);
-    length += 76 + 2 * name.length + bytes.length;
-    if (length > 96 * 1024 * 1024) throw new Error("The manufacturing export exceeds 96 MiB.");
-    let crc = 4294967295;
-    for (const byte of bytes) {
-      crc ^= byte;
-      for (let i = 0; i < 8; i++) crc = crc >>> 1 ^ (crc & 1 ? 3988292384 : 0);
-    }
-    return { name, bytes, crc: (crc ^ 4294967295) >>> 0, offset: 0 };
-  });
-  const output = new Uint8Array(length), view = new DataView(output.buffer);
-  let cursor = 0;
-  const u16 = (v) => {
-    view.setUint16(cursor, v, true);
-    cursor += 2;
-  };
-  const u32 = (v) => {
-    view.setUint32(cursor, v, true);
-    cursor += 4;
-  };
-  const raw = (v) => {
-    output.set(v, cursor);
-    cursor += v.length;
-  };
-  for (const entry of entries) {
-    entry.offset = cursor;
-    u32(67324752);
-    u16(20);
-    u16(2048);
-    u16(0);
-    u16(0);
-    u16(33);
-    u32(entry.crc);
-    u32(entry.bytes.length);
-    u32(entry.bytes.length);
-    u16(entry.name.length);
-    u16(0);
-    raw(entry.name);
-    raw(entry.bytes);
-  }
-  const start = cursor;
-  for (const entry of entries) {
-    u32(33639248);
-    u16(20);
-    u16(20);
-    u16(2048);
-    u16(0);
-    u16(0);
-    u16(33);
-    u32(entry.crc);
-    u32(entry.bytes.length);
-    u32(entry.bytes.length);
-    u16(entry.name.length);
-    u16(0);
-    u16(0);
-    u16(0);
-    u16(0);
-    u32(0);
-    u32(entry.offset);
-    raw(entry.name);
-  }
-  const size = cursor - start;
-  u32(101010256);
-  u16(0);
-  u16(0);
-  u16(entries.length);
-  u16(entries.length);
-  u32(size);
-  u32(start);
-  u16(0);
-  return output;
-}
-
 // lib/pcb-dxf.ts
 var outlineLayer = "Edge.Cuts";
 var modelSpace = {
@@ -15016,7 +16448,7 @@ var spaces = [modelSpace, paperSpace];
 function writeDxfTables(pairs) {
   const table = (name, handle, count) => pairs.push(0, "TABLE", 2, name, 5, handle, 330, "0", 100, "AcDbSymbolTable", 70, count);
   const endTable = () => pairs.push(0, "ENDTAB");
-  const record2 = (name, handle, owner, subclass) => {
+  const record3 = (name, handle, owner, subclass) => {
     pairs.push(0, name, name === "DIMSTYLE" ? 105 : 5, handle, 330, owner);
     pairs.push(100, "AcDbSymbolTableRecord", 100, subclass);
   };
@@ -15029,7 +16461,7 @@ function writeDxfTables(pairs) {
     ["C", "ByLayer"],
     ["D", "Continuous"]
   ]) {
-    record2("LTYPE", handle, "2", "AcDbLinetypeTableRecord");
+    record3("LTYPE", handle, "2", "AcDbLinetypeTableRecord");
     pairs.push(2, name, 70, 0, 3, "", 72, 65, 73, 0, 40, 0);
   }
   endTable();
@@ -15038,12 +16470,12 @@ function writeDxfTables(pairs) {
     ["E", "0"],
     ["F", outlineLayer]
   ]) {
-    record2("LAYER", handle, "3", "AcDbLayerTableRecord");
+    record3("LAYER", handle, "3", "AcDbLayerTableRecord");
     pairs.push(2, name, 70, 0, 62, 7, 6, "Continuous", 370, -3);
   }
   endTable();
   table("STYLE", "4", 1);
-  record2("STYLE", "10", "4", "AcDbTextStyleTableRecord");
+  record3("STYLE", "10", "4", "AcDbTextStyleTableRecord");
   pairs.push(2, "Standard", 70, 0, 40, 0, 41, 1, 50, 0, 71, 0, 42, 2.5, 3, "txt", 4, "");
   endTable();
   table("VIEW", "5", 0);
@@ -15051,17 +16483,17 @@ function writeDxfTables(pairs) {
   table("UCS", "6", 0);
   endTable();
   table("APPID", "7", 1);
-  record2("APPID", "11", "7", "AcDbRegAppTableRecord");
+  record3("APPID", "11", "7", "AcDbRegAppTableRecord");
   pairs.push(2, "ACAD", 70, 0);
   endTable();
   table("DIMSTYLE", "8", 1);
   pairs.push(100, "AcDbDimStyleTable", 71, 1, 340, "12");
-  record2("DIMSTYLE", "12", "8", "AcDbDimStyleTableRecord");
+  record3("DIMSTYLE", "12", "8", "AcDbDimStyleTableRecord");
   pairs.push(2, "Standard", 70, 0, 340, "10");
   endTable();
   table("BLOCK_RECORD", "9", spaces.length);
   for (const space of spaces) {
-    record2("BLOCK_RECORD", space.record, "9", "AcDbBlockTableRecord");
+    record3("BLOCK_RECORD", space.record, "9", "AcDbBlockTableRecord");
     pairs.push(2, space.block, 340, space.layout);
   }
   endTable();
@@ -15212,174 +16644,74 @@ function exportBoardOutlineDxf(board) {
 }
 
 // lib/pcb-sync.ts
-var pcbPinKey = (ref, number6) => JSON.stringify([ref, number6]);
-function fail7(message) {
+function fail8(message) {
   throw new Error(message);
 }
-var key = (p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
 var ownedSchematicNets = /* @__PURE__ */ new WeakMap();
 var copyNets = (nets) => nets.map((net) => ({ name: net.name, pins: [...net.pins] }));
-function schematicPCBNets(circuit) {
+function schematicPCBNets(circuit, pages) {
+  if (pages && pages.length > 1) return computeSchematicPCBNets(pages);
   const owned = isOwnedCircuit(circuit);
   const cached2 = owned ? ownedSchematicNets.get(circuit) : void 0;
   if (cached2) return copyNets(cached2);
-  const nets = computeSchematicPCBNets(circuit);
+  const nets = computeSchematicPCBNets([{ circuit, name: circuit.title }]);
   if (owned) {
     ownedSchematicNets.set(circuit, nets);
     return copyNets(nets);
   }
   return nets;
 }
-function computeSchematicPCBNets(circuit) {
-  if (circuit.parts.length > 2e3 || circuit.wires.length > 1e4)
-    fail7("PCB update supports at most 2,000 symbols and 10,000 wires.");
-  const points2 = [], parents = [];
-  const add = (p) => {
-    if (points2.length >= 3e4) fail7("This schematic exceeds the PCB connectivity update limit.");
-    points2.push(p);
-    parents.push(parents.length);
-    return parents.length - 1;
-  };
-  const root = (n) => {
-    while (parents[n] !== n) {
-      parents[n] = parents[parents[n]];
-      n = parents[n];
-    }
-    return n;
-  };
-  const join = (a, b) => {
-    parents[root(a)] = root(b);
-  };
-  const names = [];
-  const wires = circuit.wires.map((w) => {
-    const a = add(w.a), b = add(w.b);
-    join(a, b);
-    return a;
-  });
-  const pins = [];
-  const physical = /* @__PURE__ */ new Map();
-  for (const part of circuit.parts) {
-    const library = circuit.libraries[part.libId];
-    const definitions = unitGraphics(library, part.unit || 1).flatMap((s) => children(s, "pin"));
-    const positions = pinPositions(part, library);
-    const power = Boolean(child(library, "power"));
-    definitions.forEach((pin, i) => {
-      const index = add(positions[i]), number6 = val(child(pin, "number"));
-      const pinKey = pcbPinKey(part.ref, number6);
-      const previous = physical.get(pinKey);
-      if (previous !== void 0) join(index, previous);
-      physical.set(pinKey, index);
-      pins.push({ key: pinKey, ref: part.ref, number: number6, index });
-      if (power && definitions.length === 1 && val(pin) === "power_in")
-        names.push({ name: part.value, index });
-      else if (!power && val(pin) === "power_in" && (pin.includes("hide") || val(child(pin, "hide")) === "yes"))
-        names.push({ name: val(child(pin, "name")), index });
-    });
-  }
-  circuit.labels.forEach((l) => names.push({ name: l.text, index: add(l) }));
-  circuit.junctions.forEach(add);
-  const cell = 10;
-  const bucketKey = (x, y) => `${x},${y}`;
-  const buckets = /* @__PURE__ */ new Map();
-  const long = [];
-  const segments = circuit.wires.map((wire, index) => {
-    const { a, b } = wire;
-    const dx = b.x - a.x, dy = b.y - a.y;
-    const segment = {
-      a,
-      dx,
-      dy,
-      length: Math.hypot(dx, dy),
-      minX: Math.min(a.x, b.x) - 5e-5,
-      maxX: Math.max(a.x, b.x) + 5e-5,
-      minY: Math.min(a.y, b.y) - 5e-5,
-      maxY: Math.max(a.y, b.y) + 5e-5
-    };
-    const minX = Math.floor(segment.minX / cell), maxX = Math.floor(segment.maxX / cell), minY = Math.floor(segment.minY / cell), maxY = Math.floor(segment.maxY / cell);
-    const count = (maxX - minX + 1) * (maxY - minY + 1);
-    if (!Number.isFinite(count) || count > 256) long.push(index);
-    else
-      for (let x = minX; x <= maxX; x++)
-        for (let y = minY; y <= maxY; y++) {
-          const key2 = bucketKey(x, y), candidates = buckets.get(key2) ?? [];
-          candidates.push(index);
-          buckets.set(key2, candidates);
-        }
-    return segment;
-  });
-  const coordinates = /* @__PURE__ */ new Map();
-  let comparisons = 0;
-  points2.forEach((p, i) => {
-    const previous = coordinates.get(key(p));
-    if (previous !== void 0) join(i, previous);
-    coordinates.set(key(p), i);
-    const nearby = buckets.get(bucketKey(Math.floor(p.x / cell), Math.floor(p.y / cell))) ?? [];
-    comparisons += nearby.length + long.length;
-    if (comparisons > 5e6)
-      fail7(
-        "This schematic exceeds the PCB connectivity update limit. Reduce its size before updating."
-      );
-    let local = 0, distant = 0;
-    while (local < nearby.length || distant < long.length) {
-      const j = distant === long.length || local < nearby.length && nearby[local] < long[distant] ? nearby[local++] : long[distant++];
-      const s = segments[j];
-      if (s.length > 0 && Math.abs((p.x - s.a.x) * s.dy - (p.y - s.a.y) * s.dx) / s.length < 5e-5 && p.x >= s.minX && p.x <= s.maxX && p.y >= s.minY && p.y <= s.maxY)
-        join(i, wires[j]);
-    }
-  });
-  const named = /* @__PURE__ */ new Map();
-  names.forEach((n) => {
-    const previous = named.get(n.name);
-    if (previous !== void 0) join(n.index, previous);
-    named.set(n.name, n.index);
-  });
+function computeSchematicPCBNets(pages) {
+  const { pins, wireAnchors, names, root } = schematicConnectivity(pages);
   const groups = /* @__PURE__ */ new Map();
   pins.forEach((p) => {
     const r = root(p.index);
     if (!groups.has(r)) groups.set(r, []);
     groups.get(r).push(p);
   });
-  const groupNames = /* @__PURE__ */ new Map();
-  names.forEach((n) => {
-    const r = root(n.index);
-    if (!groupNames.has(r)) groupNames.set(r, /* @__PURE__ */ new Set());
-    groupNames.get(r).add(n.name);
-  });
-  const wireRoots = new Set(wires.map(root));
-  const noConnects = new Set((circuit.noConnects || []).map(key));
+  const groupNames = preferredNetNames(names, root);
+  const wireRoots = new Set(wireAnchors.map(root));
   const result = [];
   for (const [r, members] of groups) {
-    const labels = [...groupNames.get(r) || []].sort();
-    if (labels.length > 1)
-      fail7(
-        `Connected net has conflicting names: ${labels.join(", ")}. Use one net name before updating PCB.`
-      );
+    const labels = groupNames.get(r) ?? [];
+    const namesInScope = /* @__PURE__ */ new Map();
+    for (const { name, scope } of labels) {
+      if (scope === void 0) continue;
+      const previous = namesInScope.get(scope);
+      if (previous !== void 0 && previous !== name)
+        fail8(
+          `Connected net has conflicting names: ${[previous, name].sort().join(", ")}. Use one net name before updating PCB.`
+        );
+      namesInScope.set(scope, name);
+    }
     const unique = [...new Set(members.map((p) => p.key))].sort();
     const connected = unique.length > 1 || wireRoots.has(r) || labels.length > 0;
-    if (members.some((p) => noConnects.has(key(points2[p.index])))) {
+    if (members.some((p) => p.noConnect)) {
       if (connected)
-        fail7(
-          `${members[0].ref} pin ${members[0].number} has both a connection and a no-connect marker.`
+        fail8(
+          `${members[0].part.ref} pin ${members[0].number} has both a connection and a no-connect marker.`
         );
       continue;
     }
     if (!connected) continue;
-    const first = [...members].sort((a, b) => a.key.localeCompare(b.key))[0];
-    result.push({ name: labels[0] || `Net-(${first.ref}-Pad${first.number})`, pins: unique });
+    result.push({
+      name: schematicNetName(labels, members),
+      pins: unique
+    });
   }
   if (new Set(result.map((n) => n.name)).size !== result.length)
-    fail7(
+    fail8(
       "Generated PCB net names conflict with schematic labels. Add distinct labels before updating."
     );
   return result.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // lib/symbol-role.ts
-function symbolRole(library, part) {
-  const id = part?.raw && child(part.raw, "lib_name") && val(child(part.raw, "lib_id")) || part?.libId || val(library);
+function symbolRole(library, part2) {
+  const id = part2?.raw && child(part2.raw, "lib_name") && val(child(part2.raw, "lib_id")) || part2?.libId || val(library);
   if (id.startsWith("power:") || id === "Simulation_SPICE:0" || child(library, "power"))
     return "marker";
-  const footprint = part ? partFootprint(part) : propertyValue(library, "Footprint").trim();
+  const footprint = part2 ? partFootprint(part2) : propertyValue(library, "Footprint").trim();
   return footprint ? "physical" : "virtual";
 }
 
@@ -15406,17 +16738,17 @@ var assemblyFlags = [
   ["in_pos_files", "no", "exclude_from_pos_files"],
   ["dnp", "yes", "dnp"]
 ];
-function componentData(part) {
-  const raw = part.raw ?? [];
-  const fields4 = partFields(part);
+function componentData(part2) {
+  const raw = part2.raw ?? [];
+  const fields5 = partFields(part2);
   for (const field of children(raw, "property")) {
-    if (child(field, "private") || field.includes("private")) delete fields4[val(field)];
+    if (child(field, "private") || field.includes("private")) delete fields5[val(field)];
   }
   return {
-    fields: Object.entries(fields4).sort(([a], [b]) => a.localeCompare(b, "en")),
+    fields: Object.entries(fields5).sort(([a], [b]) => a.localeCompare(b, "en")),
     flags: [
       ...assemblyFlags.filter(([native, excluded]) => val(child(raw, native)) === excluded).map(([, , exported]) => exported),
-      ...participatesInSimulation(part) ? [] : ["exclude_from_sim"]
+      ...participatesInSimulation(part2) ? [] : ["exclude_from_sim"]
     ]
   };
 }
@@ -15431,26 +16763,40 @@ function pinData(definition) {
   };
 }
 function exportSchematicNetlist(project) {
-  const circuit = project.schematic;
+  const pages = projectSchematicPages2(project);
+  const circuit = projectSchematicSymbols3(project);
+  const paths2 = /* @__PURE__ */ new Map();
+  const partPaths = /* @__PURE__ */ new Map();
+  for (const { circuit: sheet, name, parentId, blockId } of pages) {
+    const parent = parentId ? paths2.get(parentId) : void 0;
+    const path = parent ? { names: `${parent.names}${name}/`, stamps: `${parent.stamps}${blockId}/` } : { names: "/", stamps: "/" };
+    paths2.set(sheet.id, path);
+    for (const part2 of sheet.parts) partPaths.set(part2.id, path);
+  }
   const components = /* @__PURE__ */ new Map();
   const references = /* @__PURE__ */ new Map();
   const libraries = /* @__PURE__ */ new Map();
-  for (const part of circuit.parts) {
-    const definition = circuit.libraries[part.libId];
-    if (child(definition, "jumper_pin_groups") || val(child(definition, "duplicate_pin_numbers_are_jumpers")) === "yes" || child(definition, "pin_maps") || child(part.raw ?? [], "pin_map_override"))
-      throw new Error(`${part.ref}: schematic netlist does not support jumper groups or pin maps.`);
-    const ref = part.ref.toUpperCase();
+  for (const part2 of circuit.parts) {
+    const definition = circuit.symbolLibrary?.(part2.id) ?? circuit.libraries[part2.libId];
+    if (child(definition, "jumper_pin_groups") || val(child(definition, "duplicate_pin_numbers_are_jumpers")) === "yes" || child(definition, "pin_maps") || child(part2.raw ?? [], "pin_map_override"))
+      throw new Error(`${part2.ref}: schematic netlist does not support jumper groups or pin maps.`);
+    const ref = part2.ref.toUpperCase();
     const previous = references.get(ref);
-    if (previous !== void 0 && previous !== part.ref)
-      throw new Error(`Schematic netlist references must be unique: ${part.ref}.`);
-    references.set(ref, part.ref);
-    if (!components.has(part.ref)) components.set(part.ref, []);
-    components.get(part.ref).push(part);
-    const separator = part.libId.indexOf(":");
-    if (!libraries.has(part.libId))
-      libraries.set(part.libId, {
-        lib: separator === -1 ? "" : part.libId.slice(0, separator),
-        name: part.libId.slice(separator + 1),
+    if (previous !== void 0 && previous !== part2.ref)
+      throw new Error(`Schematic netlist references must be unique: ${part2.ref}.`);
+    references.set(ref, part2.ref);
+    if (!components.has(part2.ref)) components.set(part2.ref, []);
+    components.get(part2.ref).push(part2);
+    const separator = part2.libId.indexOf(":");
+    const previousLibrary = libraries.get(part2.libId);
+    if (previousLibrary && previousLibrary.definition !== definition && JSON.stringify(previousLibrary.definition) !== JSON.stringify(definition))
+      throw new Error(
+        `${part2.libId}: schematic netlist requires one embedded definition for each library symbol ID.`
+      );
+    if (!libraries.has(part2.libId))
+      libraries.set(part2.libId, {
+        lib: separator === -1 ? "" : part2.libId.slice(0, separator),
+        name: part2.libId.slice(separator + 1),
         definition
       });
   }
@@ -15462,24 +16808,31 @@ function exportSchematicNetlist(project) {
     if (bytes > 32 * 1024 * 1024) throw new Error("Schematic netlist exceeds 32 MiB.");
     lines.push(line);
   };
-  const native = projectNativeFiles(project);
-  const sourceName = xml(native.files.find((file) => /\.kicad_sch$/i.test(file.name)).name);
-  const titleBlock = child(circuit.original ?? [], "title_block") ?? [];
+  const sourceFiles = projectNativeFiles(project).files.filter(
+    ({ name }) => /\.kicad_sch$/i.test(name)
+  );
+  const sourceName = xml(sourceFiles[0].name);
   write('<?xml version="1.0" encoding="UTF-8"?>');
   write('<export version="E">');
   write("  <design>");
   write(`    <source>${sourceName}</source>`);
   write("    <tool>OpenPE</tool>");
-  write('    <sheet number="1" name="/" tstamps="/">');
-  write("      <title_block>");
-  write(`        <title>${xml(circuit.title)}</title>`);
-  for (const key2 of ["company", "rev", "date"]) {
-    const value = val(child(titleBlock, key2));
-    if (value) write(`        <${key2}>${xml(value)}</${key2}>`);
+  for (const [index, { circuit: sheet }] of pages.entries()) {
+    const path = paths2.get(sheet.id);
+    const titleBlock = child(sheet.original ?? [], "title_block") ?? [];
+    write(
+      `    <sheet number="${index + 1}" name="${xml(path.names)}" tstamps="${xml(path.stamps)}">`
+    );
+    write("      <title_block>");
+    write(`        <title>${xml(sheet.title)}</title>`);
+    for (const key2 of ["company", "rev", "date"]) {
+      const value = val(child(titleBlock, key2));
+      if (value) write(`        <${key2}>${xml(value)}</${key2}>`);
+    }
+    write(`        <source>${xml(sourceFiles[index].name)}</source>`);
+    write("      </title_block>");
+    write("    </sheet>");
   }
-  write(`        <source>${sourceName}</source>`);
-  write("      </title_block>");
-  write("    </sheet>");
   write("  </design>");
   write("  <components>");
   const nodeElements = /* @__PURE__ */ new Map();
@@ -15490,18 +16843,18 @@ function exportSchematicNetlist(project) {
     units.sort((a, b) => (a.unit ?? 1) - (b.unit ?? 1));
     const first = units[0];
     const { lib, name, definition } = libraries.get(first.libId);
-    const { fields: fields4, flags } = componentData(first);
-    const metadata = JSON.stringify({ fields: fields4, flags });
-    if (new Set(units.map((part) => part.unit ?? 1)).size !== units.length || units.slice(1).some(
-      (part) => part.libId !== first.libId || part.value !== first.value || JSON.stringify(componentData(part)) !== metadata
+    const { fields: fields5, flags } = componentData(first);
+    const metadata = JSON.stringify({ fields: fields5, flags });
+    if (new Set(units.map((part2) => part2.unit ?? 1)).size !== units.length || units.slice(1).some(
+      (part2) => part2.libId !== first.libId || part2.value !== first.value || JSON.stringify(componentData(part2)) !== metadata
     ))
       throw new Error(`${ref}: schematic netlist requires distinct units with matching metadata.`);
     const marker = ref.startsWith("#") || symbolRole(definition, first) === "marker";
-    for (const part of units) {
-      const pins = unitGraphics(definition, part.unit ?? 1).flatMap(
+    for (const part2 of units) {
+      const pins = unitGraphics(definition, part2.unit ?? 1).flatMap(
         (group) => children(group, "pin")
       );
-      if (children(part.raw ?? [], "pin").some((pin) => child(pin, "alternate")))
+      if (children(part2.raw ?? [], "pin").some((pin) => child(pin, "alternate")))
         throw new Error(`${ref}: schematic netlist does not support alternate pin functions.`);
       for (const pin of pins) {
         const { number: number6, name: pinName, type } = pinData(pin);
@@ -15520,25 +16873,26 @@ function exportSchematicNetlist(project) {
     usedLibraries.add(first.libId);
     write(`    <comp ref="${xml(ref)}">`);
     write(`      <value>${xml(first.value || "~")}</value>`);
-    const byField = new Map(fields4);
+    const byField = new Map(fields5);
     for (const field of ["Footprint", "Datasheet", "Description"]) {
       const value = byField.get(field);
       if (value) write(`      <${field.toLowerCase()}>${xml(value)}</${field.toLowerCase()}>`);
     }
     write("      <fields>");
-    for (const [field, value] of fields4)
+    for (const [field, value] of fields5)
       write(`        <field name="${xml(field)}">${xml(value)}</field>`);
     write("      </fields>");
     write(
       `      <libsource lib="${xml(lib)}" part="${xml(name)}" description="${xml(byField.get("Description") ?? "")}"/>`
     );
-    for (const [name2, value] of fields4) {
+    for (const [name2, value] of fields5) {
       if (!mandatoryFields.includes(name2) && name2 !== "exclude_from_sim" && !assemblyFlags.some(([, , exported]) => exported === name2))
         write(`      <property name="${xml(name2)}" value="${xml(value)}"/>`);
     }
     for (const flag2 of flags) write(`      <property name="${flag2}"/>`);
-    write('      <sheetpath names="/" tstamps="/"/>');
-    write(`      <tstamps>${units.map((part) => part.id).join(" ")}</tstamps>`);
+    const path = partPaths.get(first.id);
+    write(`      <sheetpath names="${xml(path.names)}" tstamps="${xml(path.stamps)}"/>`);
+    write(`      <tstamps>${units.map((part2) => part2.id).join(" ")}</tstamps>`);
     write("    </comp>");
   }
   write("  </components>");
@@ -15568,7 +16922,7 @@ function exportSchematicNetlist(project) {
   write("  <libraries/>");
   write("  <nets>");
   let code = 0;
-  for (const net of schematicPCBNets(circuit)) {
+  for (const net of schematicPCBNets(circuit, pages)) {
     const nodes = net.pins.flatMap((key2) => nodeElements.get(key2) ?? []);
     if (!nodes.length) continue;
     write(`    <net code="${++code}" name="${xml(net.name)}">`);
@@ -15610,7 +16964,7 @@ function boardData(project) {
     board,
     nativeRectangleIds,
     normalized: root
-  } = parseKiCadPCB(file.source, project.schematic, project.id);
+  } = parseKiCadPCB(file.source, projectSchematicSymbols3(project), project.id);
   return { board, nativeRectangleIds, root };
 }
 function assemblyFiles(project, board, root, stem2, format2) {
@@ -15619,18 +16973,18 @@ function assemblyFiles(project, board, root, stem2, format2) {
   const includeBom = format2 !== "placement";
   const includePosition = format2 !== "bom";
   const native = new Map(children(root, "footprint").map((f) => [val(child(f, "uuid")), f]));
-  const parts = new Map(project.schematic.parts.map((p) => [p.id, p]));
+  const parts = new Map(projectSchematicSymbols3(project).parts.map((p) => [p.id, p]));
   const rows = [];
   const references = /* @__PURE__ */ new Set();
   for (const f of board.footprints) {
     const source = native.get(f.id), attr = child(source ?? [], "attr") ?? [];
-    const part = f.symbolId ? parts.get(f.symbolId) : void 0;
-    if (attr.includes("board_only") || attr.includes("dnp") || part?.raw && val(child(part.raw, "dnp")) === "yes")
+    const part2 = f.symbolId ? parts.get(f.symbolId) : void 0;
+    if (attr.includes("board_only") || attr.includes("dnp") || part2?.raw && val(child(part2.raw, "dnp")) === "yes")
       continue;
-    const bom = includeBom && !attr.includes("exclude_from_bom") && !(part?.raw && val(child(part.raw, "in_bom")) === "no");
-    const pos = includePosition && !attr.includes("exclude_from_pos_files") && !(part?.raw && val(child(part.raw, "in_pos_files")) === "no");
+    const bom = includeBom && !attr.includes("exclude_from_bom") && !(part2?.raw && val(child(part2.raw, "in_bom")) === "no");
+    const pos = includePosition && !attr.includes("exclude_from_pos_files") && !(part2?.raw && val(child(part2.raw, "in_pos_files")) === "no");
     if (!bom && !pos) continue;
-    const reference = part?.ref ?? f.reference ?? "";
+    const reference = part2?.ref ?? f.reference ?? "";
     if (!reference.trim())
       throw new Error("Assign a reference to every assembly footprint before exporting.");
     if (references.has(reference.toUpperCase()))
@@ -15638,17 +16992,17 @@ function assemblyFiles(project, board, root, stem2, format2) {
     references.add(reference.toUpperCase());
     let lcsc = "";
     if (bom) {
-      const fields4 = {
+      const fields5 = {
         ...Object.fromEntries(children(source ?? [], "property").map((p) => [val(p), val(p, 2)])),
-        ...part?.fields
+        ...part2?.fields
       };
-      lcsc = ["LCSC Part #", "LCSC", "LCSC Part", "JLCPCB Part #"].map((key2) => fields4[key2]?.trim()).find(Boolean) ?? "";
+      lcsc = ["LCSC Part #", "LCSC", "LCSC Part", "JLCPCB Part #"].map((key2) => fields5[key2]?.trim()).find(Boolean) ?? "";
       if (lcsc && !/^C\d+$/i.test(lcsc))
         throw new Error(`Invalid LCSC part number for ${reference}.`);
     }
     rows.push({
       reference,
-      value: part?.value ?? f.value ?? "",
+      value: part2?.value ?? f.value ?? "",
       footprint: f.libraryId,
       lcsc,
       f,
@@ -15757,7 +17111,7 @@ function gerberFiles(project, { board, nativeRectangleIds, root }, stem2, stenci
   };
   checkText(root);
   const files2 = [];
-  const parts = new Map(project.schematic.parts.map((part) => [part.id, part]));
+  const parts = new Map(projectSchematicSymbols3(project).parts.map((part2) => [part2.id, part2]));
   const viaLayers = new Map(board.vias.map((via) => [via, pcbViaCopperLayers(board.layers, via)]));
   const layers = [
     ...board.layers.map((layer, i) => [
@@ -15841,13 +17195,13 @@ function gerberFiles(project, { board, nativeRectangleIds, root }, stem2, stenci
           plot.pad(f, layerPad, margin + layerPad.size.x * ratio, margin + layerPad.size.y * ratio);
         } else plot.pad(f, layerPad);
       }
-      const part = f.symbolId ? parts.get(f.symbolId) : void 0;
+      const part2 = f.symbolId ? parts.get(f.symbolId) : void 0;
       const graphics = f.graphics.filter(
         (graphic) => graphic.layer === layer || graphic.maskLayer === layer
       );
       for (const g of graphics) {
         const placed = transformPCBGraphic(
-          resolvePCBGraphic(g, part?.ref ?? f.reference ?? "", part?.value ?? f.value ?? ""),
+          resolvePCBGraphic(g, part2?.ref ?? f.reference ?? "", part2?.value ?? f.value ?? ""),
           (p) => footprintPoint(f, p),
           (a) => a + f.rotation
         );

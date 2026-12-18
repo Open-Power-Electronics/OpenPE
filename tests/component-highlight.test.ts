@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBlankProject } from '../lib/create-blank-project';
-import { createPart, emptyCircuit } from '../lib/circuit';
+import { createPart, emptyCircuit, uid } from '../lib/circuit';
+import { ProjectCore } from '../core/project-core';
+import { projectNativeFiles } from '../lib/project';
+import type { PCB } from '../lib/pcb';
 import { resolveComponentHighlight } from '../components/component-highlight';
 
 function fixture() {
@@ -124,4 +127,41 @@ test('navigation re-resolves current identities and rejects stale selections', (
     () => resolveComponentHighlight(project, { view: '3d', id: footprint.id }, 'canvas'),
     /no linked schematic component/,
   );
+});
+
+test('a subsheet highlights its linked packages and deletion removes those packages in one undo edit', () => {
+  const { project, part, footprint: sample } = fixture();
+  const footprint: PCB['footprints'][number] = { ...sample, id: uid() };
+  delete footprint.reference;
+  delete footprint.value;
+  project.pcb!.footprints = [footprint];
+  const second = createPart(project.schematic, 'R', 25.4, 25.4);
+  second.ref = 'R43';
+  const unrelated = createPart(project.schematic, 'R', 50.8, 25.4);
+  unrelated.ref = 'R44';
+  project.schematic.parts.push(second, unrelated);
+  const secondFootprint = { ...footprint, id: uid(), symbolId: second.id, x: 65 };
+  const unrelatedFootprint = { ...footprint, id: uid(), symbolId: unrelated.id, x: 90 };
+  project.pcb!.footprints.push(secondFootprint, unrelatedFootprint);
+  const core = new ProjectCore(project);
+  const schematicId = project.schematic.id;
+  const { blockId } = core.execute('schematic.sheet.extract', {
+    schematicId,
+    ids: [part.id, second.id],
+  }) as { blockId: string };
+  const current = () => core.getSnapshot().project!;
+  const before = projectNativeFiles(current());
+  const origin = { view: 'canvas' as const, sheetId: schematicId, id: blockId };
+  for (const view of ['layout', '3d'] as const) {
+    const target = resolveComponentHighlight(current(), origin, view);
+    assert.equal(target.view, view);
+    assert.deepEqual(target.footprintIds, [footprint.id, secondFootprint.id]);
+    assert.ok(target.bounds!.minX <= footprint.x && target.bounds!.maxX >= secondFootprint.x);
+  }
+  assert.deepEqual(projectNativeFiles(current()), before);
+
+  core.execute('schematic.delete', { schematicId, ids: [blockId] });
+  assert.deepEqual(current().pcb!.footprints.map(({ id }) => id), [unrelatedFootprint.id]);
+  assert.equal(core.undo(), true);
+  assert.deepEqual(projectNativeFiles(current()), before);
 });

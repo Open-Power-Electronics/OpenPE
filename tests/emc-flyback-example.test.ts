@@ -1,18 +1,4 @@
 import test from 'node:test';
-import type { ModelCadObject, ModelCadShape } from '../lib/model-cad';
-const panelCuts = (body: ModelCadObject) => {
-  const collect = (shape: ModelCadShape): { x: number; y: number; diameterMm: number }[] => {
-    if (shape.kind !== 'boolean') return [];
-    assert.equal(shape.boolean!.operation, 'difference');
-    const [target, tool] = shape.boolean!.operands;
-    assert.equal(tool.shape.profile?.kind, 'circle');
-    return [
-      ...collect(target.shape),
-      { x: tool.position.x, y: tool.position.y, diameterMm: tool.shape.size.x },
-    ];
-  };
-  return collect(body);
-};
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { createHomeExample } from '../lib/create-home-example';
@@ -27,7 +13,7 @@ import {
 import { child, children, parseSExpr, quote, val } from '../lib/sexpr';
 import { schematicPolylines, schematicTexts } from '../lib/schematic-text';
 import { defaultTransient, simulationSupportError } from '../plugins/spice-simulation/domain/spice';
-import { modelCadFromProject, MODEL_CAD_NATIVE_VARIABLE } from '../lib/model-cad';
+import { modelCadFromProject } from '../lib/model-cad';
 import { arrangeExampleText } from '../lib/example-layout';
 import { parseCircuit, serializeCircuit } from '../lib/circuit';
 import { buildSpiceDeck } from '../plugins/spice-simulation/domain/spice';
@@ -36,6 +22,42 @@ import { prepareEmcFlybackModelBindings } from '../scripts/emc-flyback-model-bin
 import { prepareEmcFlybackTestbench } from '../scripts/emc-flyback-testbench';
 import layout from '../scripts/emc-flyback-layout.json';
 import { partFields } from '../lib/library';
+import { projectComponentTags, setProjectComponentTags } from '../lib/kicad-project';
+import { tagEmcFlyback } from '../scripts/emc-flyback-tags';
+
+test('EMC primary and gate loops match the native example and keep their links in copies', () => {
+  const project = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
+  const settings = JSON.parse(
+    readFileSync('examples/project/emc-flyback/emc-flyback.kicad_pro', 'utf8'),
+  );
+  const tags = projectComponentTags(project.nativeFiles);
+  assert.deepEqual(tags, JSON.parse(settings.text_variables.OPENPE_COMPONENT_TAGS).tags);
+  assert.deepEqual(
+    projectComponentTags(tagEmcFlyback(setProjectComponentTags(project, [])).nativeFiles),
+    tags,
+  );
+  assert.deepEqual(
+    tags.map((tag) => tag.name),
+    ['Primary loop', 'Gate charge'],
+  );
+  assert.equal(new Set(tags.map((tag) => tag.color)).size, tags.length);
+  const members = (design: typeof project) => {
+    const refs = new Map(design.schematic.parts.map((part) => [part.id, part.ref]));
+    const linked = new Set(design.pcb!.footprints.map((f) => f.symbolId));
+    return projectComponentTags(design.nativeFiles).map(({ componentIds }) =>
+      componentIds.map((id) => {
+        assert.ok(refs.has(id));
+        assert.ok(linked.has(id));
+        return refs.get(id)!;
+      }),
+    );
+  };
+  const expected = members(project);
+  assert.deepEqual(expected[0], ['C5', 'C6', 'T1', 'Q1', 'R4']);
+  assert.deepEqual(expected[1], ['C8', 'C9', 'U1', 'RG', 'R5', 'Q1', 'R4']);
+  const copy = createHomeExample('emc-flyback-demo');
+  assert.deepEqual(members(projectFromNativeFiles(projectNativeFiles(copy))), expected);
+});
 
 test('EMC native passive values separate specifications and retain them through native round trips', () => {
   const project = createHomeExample('emc-flyback-demo');
@@ -124,9 +146,9 @@ test('EMC editable copies retain native KiCad 10 geometry, independent IDs, note
   const cadA = modelCadFromProject(a)!,
     cadB = modelCadFromProject(b)!;
   assert.equal(Object.hasOwn(a.extensions, 'org.openpe.enclosure'), false);
-  assert.equal(cadA.objects.length, 4);
+  assert.equal(cadA.objects.length, 33);
   assert.notEqual(cadA.objects[0].id, cadB.objects[0].id);
-  assert.equal(cadA.objects.flatMap(panelCuts).length, 8);
+  assert.equal(new Set([...cadA.objects, ...cadB.objects].map((body) => body.id)).size, 66);
   assert.equal(a.schematic.parts.length, 150);
   assert.equal(a.pcb!.footprints.length, 88);
   assert.equal(a.pcb!.tracks.length, 336);
@@ -170,65 +192,50 @@ test('EMC editable copies retain native KiCad 10 geometry, independent IDs, note
     bundle.files.find((file) => file.name.endsWith('.kicad_pro'))!.source,
   );
   assert.ok(!('OPENPE_ENCLOSURE' in settings.text_variables));
-  assert.deepEqual(JSON.parse(settings.text_variables[MODEL_CAD_NATIVE_VARIABLE]), cadA);
+  assert.equal(settings.text_variables.OPENPE_MODEL_CAD, undefined);
+  assert.equal(bundle.files.find(f => f.encoding === 'fcstd')?.name, 'flyback.FCStd');
 });
 
-test('EMC enclosure uses Model sketch differences with exact panel bounds, materials and cut contours', () => {
-  const project = createHomeExample('emc-flyback-demo'),
-    bodies = modelCadFromProject(project)!.objects;
-  assert.deepEqual(
-    bodies.map((body) => ({
-      kind: body.kind,
-      size: body.size,
-      position: body.position,
-      rotation: body.rotation,
-      material: body.material,
-      opacity: body.opacity,
-      cuts: panelCuts(body),
-    })),
-    [
-      {
-        kind: 'boolean',
-        size: { x: 112, y: 94, z: 3 },
-        position: { x: 100, y: 88, z: -10.3 },
-        rotation: { x: 0, y: 0, z: 0 },
-        material: 'aluminium',
-        opacity: 1,
-        cuts: [
-          [-46.2, -34.2],
-          [46.2, 34.2],
-          [46.2, -34.2],
-          [-46.2, 34.2],
-        ].map(([x, y]) => ({ x, y, diameterMm: 3.2 })),
-      },
-      ...[42.5, 133.5].map((y) => ({
-        kind: 'box',
-        size: { x: 112, y: 3, z: 30 },
-        position: { x: 100, y, z: 6.2 },
-        rotation: { x: 0, y: 0, z: 0 },
-        material: 'aluminium',
-        opacity: 1,
-        cuts: [],
-      })),
-      {
-        kind: 'boolean',
-        size: { x: 112, y: 94, z: 3 },
-        position: { x: 100, y: 88, z: 22.7 },
-        rotation: { x: 0, y: 0, z: 0 },
-        material: 'pmma',
-        opacity: 0.3,
-        cuts: [
-          [-48, -41],
-          [-48, 41],
-          [48, -41],
-          [48, 41],
-        ].map(([x, y]) => ({ x, y, diameterMm: 3.2 })),
-      },
-    ],
-  );
-  assert.deepEqual(bodies[0].size, { x: 112, y: 94, z: 3 });
-  assert.deepEqual(bodies[0].position, { x: 100, y: 88, z: -10.3 });
-  assert.deepEqual(bodies[3].position, { x: 100, y: 88, z: 22.7 });
+test('EMC enclosure includes a bent channel, vented cover and source mounting hardware', () => {
+  const project = createHomeExample('emc-flyback-demo');
+  const [channel, cover, ...hardware] = modelCadFromProject(project)!.objects;
+  assert.equal(channel.kind, 'boolean');
+  assert.equal(channel.material, 'aluminium');
+  assert.deepEqual(channel.size, { x: 112, y: 94, z: 33 });
+  assert.deepEqual(channel.position, { x: 100, y: 88, z: 4.7 });
+  assert.equal(cover.kind, 'boolean');
+  assert.equal(cover.material, 'pmma');
+  assert.equal(cover.opacity, 0.3);
+  assert.deepEqual(cover.size, { x: 112, y: 94, z: 3 });
+  assert.deepEqual(cover.position, { x: 100, y: 88, z: 22.7 });
+  for (const [pattern, count] of [
+    [/stand-off$/, 5],
+    [/pillar$/, 4],
+    [/pan head$/, 9],
+    [/countersunk head$/, 9],
+    [/Rubber foot/, 4],
+  ] as const)
+    assert.equal(hardware.filter((body) => pattern.test(body.name)).length, count);
+  assert.equal(hardware.find((body) => body.name === 'MH5 stand-off')!.material, 'aluminium');
+  const mounts = project.pcb!.footprints.filter((fp) => fp.libraryId.startsWith('MountingHole:'));
+  assert.equal(mounts.length, 5);
+  assert.equal(hardware.filter((body) => body.footprintId).length, 15);
+  for (const fp of mounts) {
+    const ref =
+      fp.reference ?? project.schematic.parts.find((part) => part.id === fp.symbolId)!.ref;
+    const linked = hardware.filter((body) => body.footprintId === fp.id);
+    assert.deepEqual(
+      linked.map((body) => body.name),
+      [ref + ' stand-off', ref + ' countersunk head', ref + ' pan head'],
+    );
+    assert.ok(linked.every(({ position }) => position.x === fp.x && position.y === fp.y));
+    assert.deepEqual(
+      linked.map(({ position }) => position.z),
+      [-4.8, -11.05, 1.7],
+    );
+    assert.equal(fp.models?.length, 1);
+    assert.equal(fp.models![0].path, '${KIPRJMOD}/models/M3_8mm_StandOff_Assembly.step');
+  }
 });
 
 test('EMC enclosure exists only in Model CAD, outside PCB footprints and project footprint libraries', () => {
@@ -274,7 +281,7 @@ test('EMC enclosure exists only in Model CAD, outside PCB footprints and project
       existsSync(`examples/project/emc-flyback/footprints/emc-flyback.pretty/${name}.kicad_mod`),
       false,
     );
-  assert.equal(modelCadFromProject(project)!.objects.length, 4);
+  assert.equal(modelCadFromProject(project)!.objects.length, 33);
   const before = parseSExpr(
     readFileSync('tests/fixtures/emc-track-drag-kicad10-source.kicad_pcb', 'utf8'),
   );
@@ -282,6 +289,14 @@ test('EMC enclosure exists only in Model CAD, outside PCB footprints and project
   for (const fp of children(before, 'footprint')) {
     const position = placements.get(reference(fp));
     if (position) child(fp, 'at')!.splice(1, 2, ...position.map(String));
+    if (/^MH[1-5]$/.test(reference(fp)))
+      fp.push([
+        'model',
+        quote('${KIPRJMOD}/models/M3_8mm_StandOff_Assembly.step'),
+        ['offset', ['xyz', '0', '0', '0']],
+        ['scale', ['xyz', '1', '1', '1']],
+        ['rotate', ['xyz', '0', '0', '0']],
+      ]);
   }
   const tracks = new Map<string, { points: number[][]; additionalIds?: string[] }>(
     Object.entries(layout.tracks),

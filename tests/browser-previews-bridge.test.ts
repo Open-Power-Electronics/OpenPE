@@ -58,9 +58,17 @@ test('browser bridge routes bounded previews and plugins through one retryable s
       ],
     );
     assert.equal(new Headers(calls.at(-1)!.options.headers).get('Accept'), 'text/event-stream');
+    for (const operation of ['measure', 'measure-batch', 'settle', 'checkpoint', 'resume']) {
+      await api(`simulation/${operation}`, {
+        method: 'POST',
+        body: JSON.stringify({ source: 'fixture', config: {}, input: {} }),
+      });
+      assert.equal(calls.at(-1)!.path, `/api/browser-preview/plugin/spice-${operation}`);
+    }
     await api('plugins?provider=codex&refresh=true');
     assert.equal(calls.at(-1)!.path, '/api/browser-preview/plugin/provider-list?provider=codex&refresh=true');
     const beforeDenied = calls.length;
+    await assert.rejects(api('component-model/draw', options), /Electron/);
     for (const route of [
       `library-model?id=${encodeURIComponent(id)}&index=0&path=C:/secret.step`,
       `library-model?id=${encodeURIComponent(id)}`,

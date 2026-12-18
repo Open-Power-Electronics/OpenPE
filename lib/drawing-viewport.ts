@@ -1,5 +1,7 @@
 export type CanvasBounds = { left: number; top: number; width: number; height: number };
 
+export const layoutWheelScale = 1.12;
+
 export function resizeDrawingView(
   view: { x: number; y: number; width: number },
   previous: CanvasBounds,

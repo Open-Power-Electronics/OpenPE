@@ -10,17 +10,20 @@ import { leftButtonDragOptions } from '../lib/selection-drag';
 import {
   defaultAppearance,
   parseAppearance,
-  textSizeOptions,
+  textSizePresets,
   sourceWhitespaceOptions,
   validateAppearance,
   appearanceVariables,
   appearanceSizes,
   activeProfile,
+  profileColors,
   smartPunctuationEdit,
 } from '../lib/appearance';
 
 test('appearance persists across service origins without creating or changing project recovery', async () => {
-  assert.equal(defaultAppearance.modelGridSpacing, 5);
+  assert.equal(defaultAppearance.gridSpacing, 0.5);
+  assert.equal(defaultAppearance.layoutGridSpacing, defaultAppearance.gridSpacing);
+  assert.equal(defaultAppearance.modelGridSpacing, defaultAppearance.gridSpacing);
   const dir = await mkdtemp(path.join(os.tmpdir(), 'openpe-appearance-'));
   let server = await startServer({ dataDir: dir });
   const request = (body?: unknown, origin?: string) =>
@@ -56,7 +59,7 @@ test('appearance persists across service origins without creating or changing pr
         grid: false,
       },
     };
-    for (const { value: textSize } of textSizeOptions) {
+    for (const textSize of Object.keys(textSizePresets)) {
       const settings = { ...chosen, textSize };
       assert.equal((await request(settings)).status, 200);
       assert.deepEqual(await (await request()).json(), settings);
@@ -251,6 +254,12 @@ test('Layout preference is authenticated, strictly validated and persists indepe
 
 test('appearance profiles, independent typography and reset produce isolated style variables', () => {
   const a = structuredClone(defaultAppearance);
+  assert.equal(profileColors(activeProfile(a, 'light'), 'light').accent, '#47933c');
+  assert.equal(profileColors(activeProfile(a, 'dark'), 'dark').accent, '#47933c');
+  assert.equal(appearanceVariables(a, 'light')['--profile-accent'], '#47933c');
+  assert.equal(appearanceVariables(a, 'dark')['--profile-accent'], '#47933c');
+  const strongerContrast = appearanceVariables({ ...a, contrast: 80 }, 'light');
+  assert.equal(strongerContrast['--profile-accent'], '#47933c');
   assert.deepEqual(appearanceSizes(a), { ui: 15, content: 15, code: 14 });
   a.textSize = 'large';
   assert.deepEqual(appearanceSizes(a), { ui: 17, content: 17, code: 16 });
@@ -259,6 +268,11 @@ test('appearance profiles, independent typography and reset produce isolated sty
   a.codeSize = 18;
   a.separateModes = true;
   a.profiles.light = { ...a.profiles.light, preset: 'paper', uiFont: 'technical' };
+  assert.deepEqual(profileColors(a.profiles.light, 'dark'), {
+    background: '#2d261e',
+    foreground: '#eee2ca',
+    accent: '#b1c58a',
+  });
   a.profiles.dark = {
     ...a.profiles.dark,
     background: '#121212',
@@ -271,10 +285,12 @@ test('appearance profiles, independent typography and reset produce isolated sty
   assert.equal(activeProfile(a, 'light').preset, 'paper');
   const light = appearanceVariables(a, 'light');
   const dark = appearanceVariables(a, 'dark');
-  assert.equal(light['--surface'], '#faf7ef');
+  assert.equal(light['--surface'], '#f7f1e3');
+  assert.equal(light['--text-strong'], '#3d3328');
+  assert.equal(light['--profile-accent'], '#526a3b');
   assert.match(light['--ui-font'], /Bahnschrift/);
   assert.equal(dark['--surface'], '#121212');
-  assert.equal(dark['--brand'], '#66ccff');
+  assert.equal(dark['--profile-accent'], '#66ccff');
   assert.equal(dark['--font-step'], '-2px');
   assert.equal(dark['--content-size'], '24px');
   assert.equal(dark['--code-size'], '18px');
@@ -282,6 +298,14 @@ test('appearance profiles, independent typography and reset produce isolated sty
   assert.match(dark['--code-font'], /Courier/);
   assert.equal(dark['--code-style'], 'italic');
   a.separateModes = false;
+  const sharedDefaults = { light: appearanceVariables(a, 'light'), dark: appearanceVariables(a, 'dark') };
+  a.profiles.shared.accent = '#f97316';
+  for (const mode of ['light', 'dark'] as const) {
+    assert.deepEqual(appearanceVariables(a, mode), {
+      ...sharedDefaults[mode],
+      '--profile-accent': '#f97316',
+    });
+  }
   assert.equal(appearanceVariables(a, 'dark')['--surface'], undefined);
   a.contrast = 100;
   assert.notEqual(

@@ -26,7 +26,11 @@ import { ownedValidatorSource } from './owned-validator-source.mjs';
 import { optimizeStaticMaxLength } from './ajv-length-guard.mjs';
 import { pruneValidatorSchemaSource } from './prune-validator-schema-source.mjs';
 import { writeGeneratedFile } from './write-generated-file.mjs';
-import { MAX_BOARD_ZONES, MAX_NATIVE_PCB_BYTES } from '../lib/project-size-limits.ts';
+import {
+  MAX_BOARD_FOOTPRINTS,
+  MAX_BOARD_ZONES,
+  MAX_NATIVE_PCB_BYTES,
+} from '../lib/project-size-limits.ts';
 
 // Schema/identity validation only: runtime bundles need no PDFs or network.
 await loadDatasheetCatalog();
@@ -52,6 +56,16 @@ const sharedProject = {
           external: true,
         };
     });
+  },
+};
+// Component shapes use the exact same CAD validator as the host kernel.
+const sharedModelCad = {
+  name: 'shared-model-cad-format',
+  setup(builder) {
+    builder.onResolve({ filter: /^\.\/model-cad$/ }, () => ({
+      path: './model-cad-format.mjs',
+      external: true,
+    }));
   },
 };
 const sharedOwnedValidation = {
@@ -107,7 +121,7 @@ const nativeFiles = object({
       {
         name: { type: 'string', minLength: 1, maxLength: 256 },
         source: { type: 'string', maxLength: MAX_NATIVE_PCB_BYTES },
-        encoding: { const: 'latin1' },
+        encoding: { enum: ['latin1', 'fcstd'] },
       },
       ['encoding'],
     ),
@@ -494,9 +508,12 @@ const schema = {
         thickness: pcbPositive,
         layers: { enum: pcbCopperStacks },
         nets: array(object({ id: uuid, name }), 5000),
-        footprints: array(ref('footprint'), 2000),
-        tracks: array(object(trackRecord, trackOptionalFields)),
-        arcTracks: array(object({ ...trackRecord, mid: pcbPoint }, trackOptionalFields)),
+        footprints: array(ref('footprint'), MAX_BOARD_FOOTPRINTS),
+        tracks: { type: 'array', items: object(trackRecord, trackOptionalFields) },
+        arcTracks: {
+          type: 'array',
+          items: object({ ...trackRecord, mid: pcbPoint }, trackOptionalFields),
+        },
         tuningPatterns: array(raw, 256),
         referenceImages: array(raw, 16),
         barcodes: array(raw, 32),
@@ -946,10 +963,10 @@ docDefs.schematic = object(
 // The public file groups instance simulation, attached packages and network geometry.
 // The private editor schema remains independent and retains native arrays.
 const order = { type: 'integer', minimum: 0, maximum: 10000 };
-const ordered = (input, omitted = []) => {
+const ordered = (input, omitted = [], orderSchema = order) => {
   const result = structuredClone(input);
   for (const key of omitted) delete result.properties[key];
-  result.properties.order = order;
+  result.properties.order = orderSchema;
   result.required = [...result.required.filter((key) => !omitted.includes(key)), 'order'];
   return result;
 };
@@ -1025,8 +1042,17 @@ component.properties.fields.propertyNames = {
 component.properties.fieldOrder = { ...array(text, 100), uniqueItems: true };
 const footprint = ordered(schema.$defs.footprint, ['symbolId']);
 footprint.properties.models.items.required = ['path'];
+footprint.properties.symbolId = uuid;
 docDefs.footprint = footprint;
-component.properties.footprints = array(ref('footprint'), 2000);
+component.properties.footprints = array(
+  {
+    allOf: [
+      ref('footprint'),
+      { not: { type: 'object', properties: { symbolId: {} }, required: ['symbolId'] } },
+    ],
+  },
+  2000,
+);
 component.required = component.required.filter(
   (key) => !['fieldOrder', 'footprints'].includes(key),
 );
@@ -1041,11 +1067,18 @@ const drawing = object(
   ),
   ['wires', 'junctions', 'labels'],
 );
+const orderedTrack = (key) => ({
+  type: 'array',
+  items: ordered(schema.$defs.pcb.properties[key].items, ['netId'], {
+    type: 'integer',
+    minimum: 0,
+  }),
+});
 const netBoard = object(
   {
     order,
-    tracks: array(ordered(schema.$defs.pcb.properties.tracks.items, ['netId'])),
-    arcTracks: array(ordered(schema.$defs.pcb.properties.arcTracks.items, ['netId'])),
+    tracks: orderedTrack('tracks'),
+    arcTracks: orderedTrack('arcTracks'),
     vias: array(ordered(schema.$defs.pcb.properties.vias.items, ['netId'])),
     zones: array(ordered(zone, ['netId']), MAX_BOARD_ZONES),
   },
@@ -1080,11 +1113,11 @@ docDefs.pcb = object(
     id: uuid,
     thickness: pcbPositive,
     layers: schema.$defs.pcb.properties.layers,
-    footprints: array(ref('footprint'), 2000),
+    footprints: array(ref('footprint'), MAX_BOARD_FOOTPRINTS),
     graphics: array(line),
-    tracks: { ...array(ordered(schema.$defs.pcb.properties.tracks.items, ['netId'])), minItems: 1 },
+    tracks: { ...orderedTrack('tracks'), minItems: 1 },
     arcTracks: {
-      ...array(ordered(schema.$defs.pcb.properties.arcTracks.items, ['netId'])),
+      ...orderedTrack('arcTracks'),
       minItems: 1,
     },
     tuningPatterns: array(raw, 256),
@@ -1160,6 +1193,16 @@ const ajv = new Ajv({
   multipleOfPrecision: 4,
 });
 optimizeStaticMaxLength(ajv);
+// Compile independent functions for records that survive a board edit.
+// Derive them after the ordered document and capability shapes so those
+// formats still see precisely the canonical inline definitions.
+const editorValidation = structuredClone(schema);
+for (const key of ['nets', 'tracks', 'arcTracks', 'vias', 'graphics', 'zones']) {
+  const shape = editorValidation.$defs.pcb.properties[key];
+  const name = `pcb_${key}_item`;
+  editorValidation.$defs[name] = shape.items;
+  shape.items = ref(name);
+}
 const validator = (definition, outfile) =>
   build({
     stdin: {
@@ -1209,10 +1252,11 @@ await Promise.all([
     banner,
   }),
   service('lib/agent-providers.ts', 'server/agent-provider-format.mjs'),
-  service('lib/example-datasheets.ts', 'server/datasheet-format.mjs'),
+  service('lib/example-datasheets.ts', 'server/datasheet-format.mjs', [sharedProject]),
   writeGeneratedFile('server/datasheet-format.d.mts', declaration('../lib/example-datasheets')),
   service('lib/agent-settings.ts', 'server/agent-settings-format.mjs'),
   service('lib/agent-annotations.ts', 'server/annotation-format.mjs'),
+  service('lib/agent-files.ts', 'server/agent-file-format.mjs'),
   build({
     stdin: {
       contents:
@@ -1226,7 +1270,7 @@ await Promise.all([
     outfile: 'server/example-models-lock.mjs',
     banner,
   }),
-  validator(schema, 'lib/project-validator.mjs'),
+  validator(editorValidation, 'lib/project-validator.mjs'),
   validator(documentSchema, 'lib/project-document-validator.mjs'),
 ]);
 await Promise.all([
@@ -1258,6 +1302,7 @@ await Promise.all([
     declaration('../domain/thermal'),
   ),
   service('lib/model-cad.ts', 'server/model-cad-format.mjs', [sharedProject]),
+  service('lib/component-step.ts', 'server/component-step-format.mjs', [sharedModelCad]),
   writeGeneratedFile('server/model-cad-format.d.mts', declaration('../lib/model-cad')),
   service('lib/workspace-state.ts', 'server/workspace-format.mjs', [sharedProject]),
   writeGeneratedFile('server/workspace-format.d.mts', declaration('../lib/workspace-state')),

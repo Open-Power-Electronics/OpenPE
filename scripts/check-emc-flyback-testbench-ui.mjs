@@ -68,7 +68,7 @@ try {
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
   await page.addStyleTag({
     content:
-      'body{padding:12px}.bench{width:100%;height:850px;background:#fbfbfa;--symbol:#854d0e;--wire:#007106;--symbol-fill:#faf5e5}nav{display:flex;gap:12px}.panel{width:340px;padding:12px}.bench text{font-family:Arial,sans-serif}',
+      'body{padding:12px}.bench{width:100%;height:850px;background:#fbfbfa;--symbol:#854d0e;--symbol-fill:#faf5e5}nav{display:flex;gap:12px}.panel{width:340px;padding:12px}.bench text{font-family:Arial,sans-serif}',
   });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   for (const ref of ['V1', 'R21', 'V2', 'R22', 'I1'])

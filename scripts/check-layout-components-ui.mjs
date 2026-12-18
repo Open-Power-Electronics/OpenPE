@@ -25,6 +25,7 @@ const bundle = await build({
   },
   bundle: true,
   write: false,
+  outdir: 'test-results/layout-components-bundle',
   platform: 'browser',
   define: { 'process.env.NODE_ENV': '"development"' },
 });
@@ -47,8 +48,12 @@ try {
   }, fixture);
   for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
+  for (const output of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
+    await page.addStyleTag({ content: output.text });
   await page.addStyleTag({ content: 'html,body,#root,.layout-editor{height:100%;margin:0}' });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.addScriptTag({
+    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
+  });
   const canvas = page.getByTestId('layout-canvas');
   await canvas.waitFor();
   const button = (name) => page.getByRole('button', { name, exact: true });
@@ -67,10 +72,8 @@ try {
       2,
       `${ref}: silk and fabrication references are visible.`,
     );
-    assert.ok(
-      !(await captions.textContent().then((s) => s.includes('${'))),
-      'Display variables are resolved.',
-    );
+    for (const text of await captions.allTextContents())
+      assert.ok(!text.includes('${'), `${ref}: display variables are resolved on every layer.`);
   }
   // Check real SVG glyph extents and composed rotations, rather than just the helper's estimates.
   const geometry = await canvas.evaluate((svg) => {

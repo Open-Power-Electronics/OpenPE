@@ -1,6 +1,7 @@
 'use client';
 import { useRef, useState, type RefObject } from 'react';
 import Dialog from './Dialog';
+import FooterAction from './FooterAction';
 import QuantityInput from './QuantityInput';
 import {
   parseWaveformNumber,
@@ -78,17 +79,14 @@ export default function WaveformAxisDialog({
       className="waveform-axis-dialog"
       footer={
         <>
-          <button
-            className="dialog-button secondary"
+          <FooterAction
+            label="Autoscale"
+            variant="secondary"
             onClick={() => {
               if (!composing.current) onApply(null);
             }}
-          >
-            Autoscale
-          </button>
-          <button className="dialog-button primary" onClick={apply}>
-            Apply
-          </button>
+          />
+          <FooterAction label="Apply" onClick={apply} />
         </>
       }
     >

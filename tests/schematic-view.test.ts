@@ -1,6 +1,10 @@
 import { emptyCircuit, pinPositions } from '../lib/circuit';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import SymbolGraphic from '../components/SymbolGraphic';
+import { parseSExpr } from '../lib/sexpr';
 import { exampleProject } from '../lib/project-example';
 import { fieldId, objectPosition, moveSelection } from '../lib/schematic-edit';
 import { resizeDrawingView, type CanvasBounds } from '../lib/drawing-viewport';
@@ -18,6 +22,24 @@ import {
 import { defaultAppearance, validateAppearance, appearanceVariables } from '../lib/appearance';
 import { serializeProject, exportKiCad } from '../lib/project';
 import { ownProject, ownProjectData } from '../lib/immutable-project';
+
+test('Pin numbers overrides library suppression on visible component pins', () => {
+  const library = parseSExpr(`(symbol "Device:R" (pin_numbers (hide yes))
+    (symbol "R_1_1"
+      (pin passive line (at 0 3.81 270) (length 1.27) (number "1"))
+      (pin passive line (at 0 -3.81 90) (length 1.27) (number "2" (effects (font (size 0 0)))))
+      (pin passive line (at 0 0 0) (length 0) (hide yes) (number "3"))))`);
+  const render = (rotation: number, showPinNumbers = true) =>
+    renderToStaticMarkup(
+      createElement(SymbolGraphic, { library, orientation: { rotation }, showPinNumbers }),
+    );
+  const upright = render(0);
+  assert.match(upright, /text-anchor="end"[^>]*>1<\/text>/);
+  assert.match(upright, />2<\/text>/);
+  assert.doesNotMatch(upright, />3<\/text>/);
+  assert.match(render(90), /text-anchor="middle"[^>]*>1<\/text>/);
+  assert.doesNotMatch(render(0, false), /<text/);
+});
 
 test('canvas expansion preserves screen positions and scale through collapse, resize and restore', () => {
   const original = { x: -21.4, y: 18.7, width: 143.2 };
@@ -159,14 +181,14 @@ test('layer preferences require current fields and text roles follow actual canv
   for (const palette of Object.values(schematicTextColors)) {
     assert.equal(palette['--schematic-pin-name'], palette['--schematic-reference']);
     assert.equal(palette['--schematic-pin-number'], palette['--schematic-reference']);
-    assert.equal(palette['--schematic-net-label'], palette['--wire']);
-    assert.equal(palette['--schematic-global-label'], palette['--wire']);
     assert.equal(palette['--schematic-field'], palette['--schematic-note']);
     assert.equal(palette['--schematic-guide'], palette['--schematic-note']);
-    assert.equal(new Set(Object.values(palette)).size, 4);
+    assert.equal(new Set(Object.values(palette)).size, 3);
   }
   darkCanvas.profiles.shared.accent = '#ff0000';
-  assert.equal(appearanceVariables(darkCanvas, 'light')['--wire'], variables['--wire']);
+  const customized = appearanceVariables(darkCanvas, 'light');
+  for (const token of Object.keys(schematicTextColors.dark))
+    assert.equal(customized[token], variables[token]);
 });
 
 test('owned visibility caches return independent containers and invalidate for layers, branches and pin poses', () => {

@@ -5,6 +5,9 @@ import {
   registeredAgentTools,
   agentRegistryFromEnv,
   agentCapabilityLimits,
+  agentQuestionConnection,
+  agentQuestionTool,
+  requestAgentQuestion,
   requestAgentCapability,
 } from './agent-capabilities.mjs';
 
@@ -23,8 +26,21 @@ export function startAgentMCP({
   request,
 } = {}) {
   const registry = agentRegistryFromEnv(env);
-  const connection = { ...agentMCPConnection(env), registry };
-  const tools = registeredAgentTools(registry);
+  const questions =
+    env.OPENPE_MCP_QUESTIONS === '1'
+      ? agentQuestionConnection(env.OPENPE_QUESTIONS_URL, env.OPENPE_QUESTIONS_TOKEN)
+      : undefined;
+  const connection =
+    !questions ||
+    env.OPENPE_AGENT_BRIDGE_URL !== undefined ||
+    env.OPENPE_AGENT_BRIDGE_TOKEN !== undefined
+      ? { ...agentMCPConnection(env), registry }
+      : undefined;
+  const { name, description, parameters: inputSchema } = agentQuestionTool;
+  const tools = [
+    ...(connection ? registeredAgentTools(registry) : []),
+    ...(questions ? [{ name, description, inputSchema }] : []),
+  ];
   const lines = createInterface({ input, crlfDelay: Infinity });
   const controls = new Set();
   const send = (message) => output.write(JSON.stringify(message) + '\n');
@@ -69,10 +85,15 @@ export function startAgentMCP({
       control = new AbortController();
       controls.add(control);
       pending++;
-      const content = await requestAgentCapability(connection, name, args, {
-        signal: control.signal,
-        request,
-      });
+      if (!tools.some((tool) => tool.name === name))
+        throw new Error('Unknown OpenPE capability tool.');
+      const content =
+        questions && name === agentQuestionTool.name
+          ? await requestAgentQuestion(questions, args, control.signal)
+          : await requestAgentCapability(connection, name, args, {
+              signal: control.signal,
+              request,
+            });
       reply({
         content: [
           {

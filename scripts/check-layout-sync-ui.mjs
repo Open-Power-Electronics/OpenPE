@@ -1,3 +1,4 @@
+import { selectCanvasMode } from './visualization-test-helpers.mjs';
 import { formatTestProjectSource } from './format-test-project.mjs';
 import {
   parseProject,
@@ -145,6 +146,7 @@ try {
       onCloseRequested: () => () => {},
       save: async ({ source }) => {
         await window.writeLayoutSave(source);
+        window.layoutSaveCount = (window.layoutSaveCount ?? 0) + 1;
         return { name: 'layout.kicad_pro' };
       },
       historyList: async () => ({ version: '', commits: [], more: false, needsSave: true }),
@@ -234,7 +236,7 @@ try {
   await button('Layout').click();
   console.log('Footprint Reference text edits both native files and undoes in one step.');
 
-  await button('Annotation mode').click();
+  await selectCanvasMode(page, 'Annotation');
   await canvas.locator('[data-pad-id]').first().click();
   await page
     .getByRole('textbox', { name: 'Annotation comment' })
@@ -257,7 +259,7 @@ try {
     screenshot,
   );
   await button('Layout').click();
-  await button('Interaction mode').click();
+  await selectCanvasMode(page, 'Interaction');
   await button('Undo').click();
   await button('Source').click();
   assert.deepEqual(
@@ -268,7 +270,7 @@ try {
   await button('Layout').click();
   await button('Redo').click();
   await canvas.press('Control+s');
-  await page.getByText('Save project', { exact: true }).waitFor();
+  await page.waitForFunction(() => window.layoutSaveCount === 1);
   const savedProject = projectFromNativeFiles(
     projectNativeFiles(parseProject(saved), 'layout.kicad_pro'),
   );

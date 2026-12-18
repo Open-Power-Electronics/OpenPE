@@ -1,5 +1,15 @@
 'use client';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type CSSProperties,
+  type Ref,
+} from 'react';
 import {
   appearanceKey,
   defaultAppearance,
@@ -7,7 +17,6 @@ import {
   layoutPreferencesKey,
   parseAppearance,
   validateLayoutPreferences,
-  textSizeOptions,
   sourceWhitespaceOptions,
   activeProfile,
   appearanceSizes,
@@ -20,32 +29,48 @@ import {
   type VisualProfile,
   type Appearance,
 } from '@/lib/appearance';
+import ColorField, { parseHexColor } from './ColorField';
 import Select from './Select';
 import { api } from '@/lib/bridge';
 import { Check, ChevronDown } from 'lucide-react';
 
-function ModePreview({ mode }: { mode: Appearance['theme'] }) {
+function ModePreview({ mode, appearance }: { mode: Appearance['theme']; appearance: Appearance }) {
+  const palettes = mode === 'system' ? (['light', 'dark'] as const) : [mode];
   return (
     <span className="appearance-preview" aria-hidden="true">
-      {(mode === 'system' ? ['light', 'dark'] : [mode]).map((palette) => (
-        <span className={`appearance-preview-surface ${palette}`} key={palette}>
-          <span className="appearance-preview-rail">
-            <i />
-            <i />
-            <i />
+      {palettes.map((palette) => {
+        const { background, foreground, accent } = profileColors(
+          activeProfile(appearance, palette),
+          palette,
+        );
+        return (
+          <span
+            className={`appearance-preview-surface ${palette}`}
+            key={palette}
+            style={{
+              '--preview-surface': background,
+              '--preview-ink': foreground,
+              '--preview-wire': accent,
+            } as CSSProperties}
+          >
+            <span className="appearance-preview-rail">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span className="appearance-preview-chat">
+              <i />
+              <i />
+              <i />
+              <b />
+            </span>
+            <span className="appearance-preview-canvas">
+              <i />
+              <b />
+            </span>
           </span>
-          <span className="appearance-preview-chat">
-            <i />
-            <i />
-            <i />
-            <b />
-          </span>
-          <span className="appearance-preview-canvas">
-            <i />
-            <b />
-          </span>
-        </span>
-      ))}
+        );
+      })}
     </span>
   );
 }
@@ -178,35 +203,52 @@ function NumberSetting({
 }) {
   const [draft, setDraft] = useState(String(value));
   const [invalid, setInvalid] = useState(false);
+  const composing = useRef(false);
+  const edited = useRef(false);
   useEffect(() => {
+    edited.current = false;
     setDraft(String(value));
     setInvalid(false);
   }, [value]);
   function commit() {
+    if (!edited.current || composing.current || disabled) return;
     const n = Number(draft);
     if (!draft.trim() || !Number.isInteger(n) || n < 12 || n > max) {
       setInvalid(true);
       return;
     }
+    edited.current = false;
     setInvalid(false);
     onChange(n);
   }
   return (
     <div className="appearance-row">
-      <span>{label}</span>
+      <span>{label} (px)</span>
       <div className="appearance-number">
         <input
           type="number"
           aria-label={label}
+          aria-description="Pixels"
           min={12}
           max={max}
           step={1}
           value={draft}
           disabled={disabled}
           aria-invalid={invalid}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            edited.current = true;
+            setDraft(e.target.value);
+          }}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
           onBlur={commit}
           onKeyDown={(e) => {
+            if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
+              return;
             if (e.key === 'Enter') {
               e.preventDefault();
               commit();
@@ -214,80 +256,53 @@ function NumberSetting({
             if (e.key === 'Escape') {
               e.preventDefault();
               e.stopPropagation();
+              edited.current = false;
               setDraft(String(value));
               setInvalid(false);
             }
           }}
         />
-        <span>px</span>
         {invalid && <small role="alert">Use 12–{max} whole pixels.</small>}
       </div>
     </div>
   );
 }
 
-function ColorSetting({
-  label,
-  value,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  disabled: boolean;
-  onChange: (value: string) => void;
-}) {
-  const [draft, setDraft] = useState(value);
-  const [invalid, setInvalid] = useState(false);
-  useEffect(() => {
-    setDraft(value);
-    setInvalid(false);
-  }, [value]);
-  function commit() {
-    if (!/^#[\da-f]{6}$/i.test(draft)) {
-      setInvalid(true);
-      return;
-    }
-    setInvalid(false);
-    onChange(draft.toLowerCase());
+const paletteFields = [
+  ['accent', 'Accent color'],
+  ['background', 'Background'],
+  ['foreground', 'Foreground'],
+] as const;
+type PaletteColor = (typeof paletteFields)[number][0];
+type ProfileTarget = keyof Appearance['profiles'];
+type ColorDraft = { value?: string | null; text?: string };
+type PaletteDraft = Partial<Record<PaletteColor, ColorDraft>> & {
+  preset?: VisualProfile['preset'];
+};
+export type AppearanceSettingsHandle = { preparePalette: () => (() => void) | null };
+
+function profileWithPalette(profile: VisualProfile, draft: PaletteDraft): VisualProfile {
+  const next = { ...profile, preset: draft.preset ?? profile.preset };
+  for (const [color] of paletteFields) {
+    const value = draft[color]?.value;
+    if (value !== undefined) next[color] = value;
   }
+  return next;
+}
+
+function AppearanceSelect(props: ComponentProps<typeof Select>) {
+  const label = props.options.find((option) => option.value === props.value)?.label;
   return (
-    <div className="appearance-row">
-      <span>{label}</span>
-      <div className="appearance-color">
-        <input
-          type="color"
-          aria-label={`${label} picker`}
-          value={value}
-          disabled={disabled}
-          onChange={(e) => onChange(e.target.value)}
-        />
-        <input
-          type="text"
-          aria-label={label}
-          spellCheck={false}
-          maxLength={7}
-          value={draft}
-          disabled={disabled}
-          aria-invalid={invalid}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              commit();
-            }
-            if (e.key === 'Escape') {
-              e.preventDefault();
-              e.stopPropagation();
-              setDraft(value);
-              setInvalid(false);
-            }
-          }}
-        />
-        {invalid && <small role="alert">Use a color such as #202020.</small>}
-      </div>
-    </div>
+    <Select
+      {...props}
+      displayValue={
+        label && (
+          <span className="select-value" title={label}>
+            {label}
+          </span>
+        )
+      }
+    />
   );
 }
 
@@ -329,18 +344,65 @@ export function ToggleSetting({
 }
 
 export default function AppearanceSettings({
+  ref,
   settings,
 }: {
+  ref: Ref<AppearanceSettingsHandle>;
   settings: ReturnType<typeof useAppearance>;
 }) {
   const { appearance, update, error, ready, resolvedTheme } = settings;
-  const [editingMode, setEditingMode] = useState<'light' | 'dark' | null>(null);
-  const target = appearance.separateModes ? (editingMode ?? resolvedTheme) : 'shared';
+  const [paletteDrafts, setPaletteDrafts] = useState<Partial<Record<ProfileTarget, PaletteDraft>>>(
+    {},
+  );
+  const [paletteError, setPaletteError] = useState('');
+  const composingColor = useRef(false);
+  const target = appearance.separateModes ? resolvedTheme : 'shared';
   const profile = appearance.profiles[target];
-  const colors = profileColors(profile, target === 'shared' ? resolvedTheme : target);
+  const paletteDraft = paletteDrafts[target] ?? {};
+  const paletteProfile = profileWithPalette(profile, paletteDraft);
+  const colors = profileColors(paletteProfile, resolvedTheme);
   const sizes = appearanceSizes(appearance);
-  const customSizes =
-    appearance.uiSize !== null || appearance.contentSize !== null || appearance.codeSize !== null;
+  useImperativeHandle(ref, () => ({
+    preparePalette() {
+      if (composingColor.current) return null;
+      const profiles = { ...appearance.profiles };
+      let changed = false;
+      for (const key of ['shared', 'light', 'dark'] as const) {
+        const draft = paletteDrafts[key];
+        if (!draft) continue;
+        const saved = profiles[key];
+        const next = profileWithPalette(saved, draft);
+        const resolved = profileColors(next, key === 'shared' ? resolvedTheme : key);
+        for (const [color, label] of paletteFields) {
+          const text = draft[color]?.text;
+          if (text === undefined) continue;
+          const value = parseHexColor(text);
+          if (!value) {
+            const scope = key === 'shared' ? '' : ` in the ${key} profile`;
+            setPaletteError(`${label}${scope} must be a six-digit hex color.`);
+            return null;
+          }
+          if (value !== resolved[color]) next[color] = value;
+        }
+        changed ||=
+          next.preset !== saved.preset ||
+          paletteFields.some(([color]) => next[color] !== saved[color]);
+        profiles[key] = next;
+      }
+      return () => {
+        if (changed) update({ ...appearance, profiles });
+        setPaletteDrafts({});
+        setPaletteError('');
+      };
+    },
+  }));
+  function editPalette(changes: PaletteDraft) {
+    setPaletteError('');
+    setPaletteDrafts((current) => ({
+      ...current,
+      [target]: { ...current[target], ...changes },
+    }));
+  }
   function changeProfile(changes: Partial<VisualProfile>) {
     update({
       ...appearance,
@@ -349,30 +411,20 @@ export default function AppearanceSettings({
   }
   function profileSelect(
     label: string,
-    key:
-      'preset' | 'uiFont' | 'contentFont' | 'codeFont' | 'uiStyle' | 'contentStyle' | 'codeStyle',
+    key: 'uiFont' | 'contentFont' | 'codeFont' | 'uiStyle' | 'contentStyle' | 'codeStyle',
     options: readonly { value: string; label: string }[],
   ) {
+    const fontFamily = key === 'uiFont' || key === 'contentFont' || key === 'codeFont';
     return (
       <div className="appearance-row">
         <span>{label}</span>
-        <Select
+        <AppearanceSelect
           label={label}
           disabled={!ready}
           value={profile[key]}
           options={[...options]}
-          onChange={(value) =>
-            changeProfile(
-              key === 'preset'
-                ? {
-                    preset: value as VisualProfile['preset'],
-                    accent: null,
-                    background: null,
-                    foreground: null,
-                  }
-                : { [key]: value },
-            )
-          }
+          popupClassName={fontFamily ? 'appearance-font-menu' : undefined}
+          onChange={(value) => changeProfile({ [key]: value })}
         />
       </div>
     );
@@ -382,7 +434,7 @@ export default function AppearanceSettings({
       <h3 id="appearance-heading">Appearance</h3>
       <div className="appearance-card appearance-mode-row">
         <span>Mode</span>
-        <div className="appearance-modes" role="radiogroup" aria-label="Theme">
+        <div className="appearance-modes" role="radiogroup" aria-label="Mode">
           {(['system', 'light', 'dark'] as const).map((theme) => (
             <label className="appearance-mode" key={theme}>
               <input
@@ -394,7 +446,7 @@ export default function AppearanceSettings({
                 onChange={() => update({ ...appearance, theme })}
               />
               <span className="appearance-mode-art">
-                <ModePreview mode={theme} />
+                <ModePreview mode={theme} appearance={appearance} />
                 {appearance.theme === theme && (
                   <Check className="appearance-mode-check" size={13} aria-hidden="true" />
                 )}
@@ -404,63 +456,77 @@ export default function AppearanceSettings({
           ))}
         </div>
       </div>
-      <div className="appearance-card appearance-group">
-        {appearance.separateModes && (
-          <div className="appearance-row">
-            <span>Editing mode</span>
-            <Select
-              label="Editing mode"
-              value={target}
-              disabled={!ready}
-              options={[
-                { value: 'light', label: 'Light' },
-                { value: 'dark', label: 'Dark' },
-              ]}
-              onChange={(value) => setEditingMode(value as 'light' | 'dark')}
-            />
-          </div>
-        )}
-        {profileSelect('Theme preset', 'preset', presetOptions)}
-        <ColorSetting
-          label="Accent color"
-          value={colors.accent}
-          disabled={!ready}
-          onChange={(accent) => changeProfile({ accent })}
-        />
-        <ColorSetting
-          label="Background"
-          value={colors.background}
-          disabled={!ready}
-          onChange={(background) => changeProfile({ background })}
-        />
-        <ColorSetting
-          label="Foreground"
-          value={colors.foreground}
-          disabled={!ready}
-          onChange={(foreground) => changeProfile({ foreground })}
-        />
+      <div
+        className="appearance-card appearance-group"
+        onCompositionStart={() => {
+          composingColor.current = true;
+        }}
+        onCompositionEnd={() => {
+          composingColor.current = false;
+        }}
+      >
+        <div className="appearance-row">
+          <span>Theme</span>
+          <AppearanceSelect
+            label="Theme"
+            disabled={!ready}
+            value={paletteProfile.preset}
+            options={[...presetOptions]}
+            onChange={(preset) =>
+              editPalette({
+                preset: preset as VisualProfile['preset'],
+                accent: { value: null },
+                background: { value: null },
+                foreground: { value: null },
+              })
+            }
+          />
+        </div>
+        {paletteFields.map(([color, label]) => {
+          const draft = paletteDraft[color];
+          const override = draft?.value === undefined ? profile[color] : draft.value;
+          const change = (next: ColorDraft) => editPalette({ [color]: next });
+          return (
+            <div className="appearance-row" key={`${target}-${color}`}>
+              <span>{label}</span>
+              <ColorField
+                label={`${label} picker`}
+                hexLabel={label}
+                value={colors[color]}
+                text={draft?.text}
+                disabled={!ready}
+                composing={composingColor}
+                resetLabel="Use theme color"
+                resetDisabled={override === null}
+                onReset={() => change({ value: null })}
+                onEdit={(text) => change({ ...draft, text })}
+                onChange={(next) => change({ value: next === colors[color] ? draft?.value : next })}
+                onCancel={() => change({ value: draft?.value })}
+              />
+            </div>
+          );
+        })}
         {profileSelect('Interface font', 'uiFont', fontOptions)}
       </div>
-      <div className="appearance-card appearance-row">
-        <span>Text size</span>
-        <Select
+      {paletteError && (
+        <p className="dialog-error" role="alert">
+          {paletteError}
+        </p>
+      )}
+      <div className="appearance-card appearance-group">
+        <NumberSetting
           label="Text size"
+          value={sizes.ui}
+          max={20}
           disabled={!ready}
-          value={customSizes ? 'custom' : appearance.textSize}
-          onChange={(textSize) =>
-            textSize !== 'custom' &&
+          onChange={(size) =>
             update({
               ...appearance,
-              textSize: textSize as Appearance['textSize'],
-              uiSize: null,
-              contentSize: null,
-              codeSize: null,
+              uiSize: size,
+              contentSize: size,
+              codeSize: Math.max(12, size - 1),
             })
           }
-          options={[
-            ...textSizeOptions,
-            ...(customSizes ? [{ value: 'custom', label: 'Custom' }] : []),
-          ]}
         />
       </div>
       <details className="appearance-advanced">
@@ -491,40 +557,9 @@ export default function AppearanceSettings({
           />
         </div>
         <div className="appearance-card appearance-group">
-          <div className="appearance-row">
-            <span>Reduce motion</span>
-            <div className="appearance-segments" role="radiogroup" aria-label="Motion">
-              {(['system', 'reduced', 'full'] as const).map((motion) => (
-                <label key={motion}>
-                  <input
-                    type="radio"
-                    name="appearance-motion"
-                    value={motion}
-                    checked={appearance.motion === motion}
-                    disabled={!ready}
-                    onChange={() => update({ ...appearance, motion })}
-                  />
-                  <span>
-                    {motion === 'system' ? 'System' : motion === 'reduced' ? 'On' : 'Off'}
-                  </span>
-                </label>
-              ))}
-            </div>
-          </div>
-          <ToggleSetting
-            label="Separate light and dark settings"
-            checked={appearance.separateModes}
-            disabled={!ready}
-            onChange={(separateModes) => {
-              setEditingMode(null);
-              update({ ...appearance, separateModes });
-            }}
-          />
-        </div>
-        <div className="appearance-card appearance-group">
           {profileSelect('Interface font style', 'uiStyle', fontStyleOptions)}
           {profileSelect('Content font', 'contentFont', [
-            { value: 'inherit', label: 'Same as interface' },
+            { value: 'inherit', label: 'Inherit' },
             ...fontOptions,
           ])}
           {profileSelect('Content font style', 'contentStyle', fontStyleOptions)}
@@ -586,8 +621,9 @@ export default function AppearanceSettings({
           />
           <div className="appearance-row">
             <span>Source indentation</span>
-            <Select
+            <AppearanceSelect
               label="Source indentation"
+              popupMatchWidth="content"
               disabled={!ready}
               value={appearance.sourceWhitespace}
               onChange={(sourceWhitespace) =>

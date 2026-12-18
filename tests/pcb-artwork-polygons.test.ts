@@ -25,10 +25,10 @@ function bounds(polygons: Polygon[]) {
   };
 }
 
-test('Model permits an empty board surface without inventing or relaxing real outlines', () => {
+test('Assembly previews a small blank board while native outlines remain strict', () => {
   const board = createEmptyPCB();
   const original = structuredClone(board);
-  assert.deepEqual(modelBoardPolygons(board), []);
+  assert.deepEqual(bounds(modelBoardPolygons(board)), { minX: -5, minY: -5, maxX: 5, maxY: 5 });
   assert.deepEqual(board, original);
   assert.throws(() => boardPolygons(board), /closed board outline/);
   board.graphics.push({
@@ -54,6 +54,115 @@ test('Model permits an empty board surface without inventing or relaxing real ou
   }));
   assert.deepEqual(modelBoardPolygons(board), boardPolygons(board));
 });
+
+test('Assembly fits placed pad and body edges without including captions or unrelated artwork', () => {
+  const board = createEmptyPCB();
+  board.graphics.push({
+    id: 'line',
+    layer: 'F.SilkS',
+    width: 1,
+    start: { x: 200, y: 0 },
+    end: { x: 240, y: 0 },
+  });
+  board.footprints.push(
+    {
+      id: 'back',
+      symbolId: null,
+      libraryId: 'Fixture:Pad',
+      side: 'back',
+      x: 30,
+      y: 20,
+      rotation: 90,
+      pads: [
+        {
+          id: 'pad',
+          number: '1',
+          type: 'smd',
+          shape: 'rect',
+          x: 4,
+          y: 0,
+          rotation: 0,
+          size: { x: 4, y: 2 },
+          layers: ['B.Cu'],
+          netId: null,
+        },
+      ],
+      graphics: [
+        {
+          id: 'label',
+          layer: 'B.SilkS',
+          kind: 'text',
+          width: 0.1,
+          start: { x: 100, y: 100 },
+          end: { x: 100, y: 100 },
+        },
+      ],
+    },
+    {
+      id: 'front',
+      symbolId: null,
+      libraryId: 'Fixture:Body',
+      side: 'front',
+      x: -10,
+      y: 0,
+      rotation: 0,
+      pads: [],
+      graphics: [
+        {
+          id: 'body',
+          layer: 'F.Fab',
+          kind: 'circle',
+          width: 0.2,
+          start: { x: 0, y: 0 },
+          end: { x: 2, y: 0 },
+        },
+      ],
+    },
+  );
+  const original = structuredClone(board);
+  assert.deepEqual(bounds(modelBoardPolygons(board)), {
+    minX: -12.6,
+    minY: -2.6,
+    maxX: 31.5,
+    maxY: 18.5,
+  });
+  assert.deepEqual(board, original);
+  assert.throws(() => boardPolygons(board), /closed board outline/);
+  board.footprints.pop();
+  assert.deepEqual(bounds(modelBoardPolygons(board)), {
+    minX: 28.5,
+    minY: 13.5,
+    maxX: 31.5,
+    maxY: 18.5,
+  });
+  board.footprints[0].pads = [];
+  assert.deepEqual(bounds(modelBoardPolygons(board)), {
+    minX: 29.5,
+    minY: 19.5,
+    maxX: 30.5,
+    maxY: 20.5,
+  });
+});
+
+test('Footprint slots cut through the automatic Assembly surface', () => {
+  const board = createEmptyPCB();
+  board.footprints.push({
+    id: 'slot',
+    symbolId: null,
+    libraryId: 'Fixture:Slot',
+    side: 'front',
+    x: 30,
+    y: 20,
+    rotation: 90,
+    pads: [],
+    graphics: [{ ...circle(false, 0.1), layer: 'Edge.Cuts' }],
+  });
+  const surface = modelBoardPolygons(board);
+  assert.equal(surface[0].holes.length, 1);
+  assert.ok(!covers(surface, 33, 18));
+  assert.ok(covers(surface, 33.7, 18));
+});
+
 function covers(polygons: Polygon[], x: number, y: number) {
   return (
     intersectPolygons(polygons, [

@@ -25,7 +25,7 @@ const { parseSExpr, children, child, val, num } = await tsImport(
   import.meta.url,
 );
 
-// Isolated SVG renderer and real coordinate pointer events; no Electron, providers or user files.
+// Isolated Layout renderer with real pointer events, no Electron, providers or user files.
 const bundle = await build({
   stdin: {
     contents: `import React,{useState,useRef} from 'react';import {createRoot} from 'react-dom/client';
@@ -34,8 +34,18 @@ const bundle = await build({
         const [active,setActive]=useState(true);const context=useRef(null);
         window.layoutContext=()=>context.current;
         window.replaceBoard=next=>{window.lastBoard=next;setBoard(next)};window.setLayoutActive=setActive;
+        const commit=next=>{if(window.rejectCommit)return false;window.lastBoard=next;window.commits++;setHistory([...history,board]);setBoard(next);return true};
+        const calculate=(next,source,edit,signal)=>new Promise((resolve,reject)=>{
+          window.calculations=(window.calculations||0)+1;
+          window.finishFill=success=>{
+            if(signal.aborted)return resolve(false);
+            if(!success)return reject(new Error('Copper test rejection'));
+            resolve(commit(next));
+          };
+          window.pendingSignal=signal;
+        });
         return <LayoutEditor leftButtonDrag="drag-any" board={board} schematic={window.fixture.schematic} active={active} agentContextRef={context}
-          onCommit={next=>{if(window.rejectCommit)return false;window.lastBoard=next;window.commits++;setHistory([...history,board]);setBoard(next);return true}}
+          onCommit={window.fixture.deferred?calculate:commit}
           undoAction={<button aria-label="Undo" disabled={!history.length} onClick={()=>{const next=history.at(-1);window.lastBoard=next;setBoard(next);setHistory(history.slice(0,-1))}}>Undo</button>}
           annotations={[]} annotationSessionId="track-drag" onAnnotationsChange={()=>{}}/>}
       createRoot(document.getElementById('root')).render(<Test/>);`,
@@ -44,6 +54,7 @@ const bundle = await build({
   },
   bundle: true,
   write: false,
+  outdir: 'test-results/layout-track-drag-bundle',
   platform: 'browser',
   define: { 'process.env.NODE_ENV': '"development"' },
 });
@@ -320,7 +331,11 @@ async function run(name, input, check) {
   }, input);
   for (const content of styles) await page.addStyleTag({ content });
   await page.addStyleTag({ content: 'html,body,#root,.layout-editor{height:100%;margin:0}' });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
+    await page.addStyleTag({ content: file.text });
+  await page.addScriptTag({
+    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
+  });
   const canvas = page.getByTestId('layout-canvas');
   await canvas.waitFor();
   await canvas.focus();
@@ -591,6 +606,65 @@ try {
     },
   );
 
+  await run(
+    'pending copper keeps the exact pose, protects composition and accepts a failed retry once',
+    { ...fixture(), deferred: true },
+    async ({ page, canvas, start, point, clean, preview, state, marker, button, board }) => {
+      await start();
+      await point({ x: 30, y: 24 });
+      const pose = await preview();
+      const pending = page.locator('[data-copper-pending]');
+      await canvas.press('Enter');
+      await pending.waitFor();
+      await clean();
+      await point({ x: 30, y: 29 }, true);
+      await canvas.press('Enter');
+      await canvas.evaluate(svg => {
+        for (const options of [{ isComposing: true }, { keyCode: 229 }])
+          svg.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', ...options }));
+      });
+      assert.deepEqual(await preview(), pose);
+      assert.equal(await page.evaluate(() => window.calculations), 1);
+      assert.equal(await page.evaluate(() => window.pendingSignal.aborted), false);
+      await clean();
+      await page.evaluate(() => window.finishFill(false));
+      await pending.waitFor({state: 'detached'});
+      assert.equal(await marker.count(), 1);
+      assert.deepEqual(await preview(), pose);
+      await clean();
+      await canvas.press('Enter');
+      await pending.waitFor();
+      await page.evaluate(() => window.finishFill(true));
+      await pending.waitFor({state:'detached'});
+      assert.equal((await state()).commits, 1);
+      assert.equal(await page.evaluate(() => window.calculations), 2);
+      assert.deepEqual(await preview(), pose);
+      await button('Undo').click();
+      assert.deepEqual((await state()).board, board);
+    },
+  );
+  for (const reason of ['Escape', 'project deactivation'])
+    await run(
+      'pending copper ignores late completion after ' + reason,
+      { ...fixture(), deferred: true },
+      async ({ page, canvas, start, point, clean, marker, preview, board }) => {
+        await start();
+        await point({ x: 30, y: 24 });
+        await canvas.press('Enter');
+        const pending = page.locator('[data-copper-pending]');
+        await pending.waitFor();
+        if (reason === 'Escape') await canvas.press('Escape');
+        else await page.evaluate(() => window.setLayoutActive(false));
+        await pending.waitFor({state: 'detached'});
+        assert.equal(await page.evaluate(() => window.pendingSignal.aborted), true);
+        await page.evaluate(() => {window.finishFill(true);window.setLayoutActive(true)});
+        await canvas.waitFor();
+        await clean();
+        assert.equal(await marker.count(), 0);
+        assert.deepEqual(await preview(), geometry(board.tracks));
+      },
+    );
+
   for (const legacy of [false, true]) {
     await run(
       `canvas composition ${legacy ? '229' : 'isComposing'} retains drag and cannot commit`,
@@ -742,9 +816,27 @@ try {
         pickup: { x: 39.425, y: 51.5 },
         target: { x: 37.425, y: 51.5 },
       },
-      async ({ board, page, canvas, button, point, state, clean, marker, preview, target }) => {
+      async ({
+        board,
+        page,
+        canvas,
+        button,
+        point,
+        state,
+        clean,
+        marker,
+        preview,
+        target,
+        context,
+      }) => {
         const selectedId = 'd2d0110b-b8f6-461a-b1eb-bb8be76afcf9';
         const leadId = '8e31c3be-7184-47e5-81e5-1f02058af19e';
+        // Both LM2596 pickups cross a footprint. The first click selects
+        // copper so that the next press drags the track beneath that body.
+        if (gesture === 'pointer') {
+          await point({ x: 39.425, y: 51.5 }, true);
+          assert.deepEqual((await context()).selection, [{ kind: 'track', id: selectedId }]);
+        }
         await point({ x: 39.425, y: 51.5 });
         if (gesture === 'pointer') await page.mouse.down();
         else await canvas.press('d');
@@ -786,6 +878,12 @@ try {
         pickup: { x: 67.46, y: 66 },
       },
       async ({ board, page, canvas, point, state, clean, context, marker, preview, button }) => {
+        if (gesture === 'pointer') {
+          await point({ x: 67.46, y: 66 }, true);
+          assert.deepEqual((await context()).selection, [
+            { kind: 'track', id: '9f4c2ebf-c1e7-410f-91a6-9f955554ce4e' },
+          ]);
+        }
         await point({ x: 67.46, y: 66 });
         if (gesture === 'pointer') await page.mouse.down();
         else await canvas.press('d');
@@ -844,7 +942,9 @@ try {
         async ({ board, page, canvas, point, state, clean, marker, preview, context, button }) => {
           const leader = board.tracks.find((t) => t.id === reference.trackIds[0]);
           await selectLayoutLayer(page, leader.layer);
-          if (reference.trackIds.length > 1) {
+          // Several native spans are under the enclosure. Select the track
+          // before pressing through a footprint, as in the two-span case.
+          if (reference.trackIds.length > 1 || gesture === 'pointer') {
             for (let index = 0; index < reference.trackIds.length; index++) {
               const track = board.tracks.find((t) => t.id === reference.trackIds[index]);
               await point(
@@ -931,7 +1031,20 @@ try {
     await run(
       `EMC J1 through-hole ${gesture} drag in Shove slides its annular lead without a V-shaped reconnect`,
       emcInput,
-      async ({ board, ids, page, canvas, button, point, state, clean, marker, preview, start }) => {
+      async ({
+        board,
+        ids,
+        page,
+        canvas,
+        button,
+        point,
+        state,
+        clean,
+        marker,
+        preview,
+        start,
+        context,
+      }) => {
         const original = board.tracks.find((track) => track.id === ids.main);
         const lead = board.tracks.find((track) => track.id === ids.lead);
         assert.ok(original && lead, 'The pinned EMC example retains the reported J1 trace.');
@@ -966,6 +1079,10 @@ try {
         await clean();
         assert.equal(await marker.count(), 0, 'Escape discards the complete EMC drag preview.');
 
+        if (gesture === 'pointer') {
+          await point(emcInput.pickup, true);
+          assert.deepEqual((await context()).selection, [{ kind: 'track', id: ids.main }]);
+        }
         await point(emcInput.pickup);
         if (gesture === 'pointer') await page.mouse.down();
         else await canvas.press('d');
@@ -1308,7 +1425,12 @@ try {
         );
         const observed = await context();
         assert.deepEqual(observed.connectedTrackDrag.trackIds, [ids.main]);
-        assert.deepEqual(observed.connectedTrackDrag.delta, { x: 0, y: 4 });
+        // The native pickup is projected from the browser's subpixel pointer.
+        // The destination is snapped independently to the absolute grid.
+        const { pickup, delta } = observed.connectedTrackDrag;
+        assert.ok(Math.abs(pickup.x - input.pickup.x) < 0.001);
+        assert.equal(pickup.y, input.pickup.y);
+        assert.deepEqual(delta, { x: 30 - pickup.x, y: 4 });
         assert.equal(observed.connectedTrackDrag.clearance, 0.25);
         assert.equal(observed.connectedTrackDrag.blocked, false);
         assert.equal(observed.connectedTrackDrag.constrained, false);
@@ -1551,12 +1673,15 @@ try {
     async ({ page, point, clean, marker }) => {
       await point({ x: 30, y: 20 }, true);
       const width = page.getByRole('spinbutton', { name: 'Width (mm)', exact: true });
+      const original = await width.inputValue();
+      assert.equal(Number(original), 0.4);
       await width.fill('2');
+      assert.equal(await width.inputValue(), '2');
       await point({ x: 30, y: 20 });
       await page.keyboard.press('d');
       assert.equal(await marker.count(), 0);
       await page.keyboard.press('Escape');
-      assert.equal(await width.inputValue(), '0.4');
+      assert.equal(await width.inputValue(), original);
       await clean();
     },
   );

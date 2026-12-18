@@ -181,6 +181,8 @@ async function resolveMacUpdateInstaller({
             ...(process.env.OPENPE_DATA_DIR ? ['--env', 'OPENPE_DATA_DIR'] : []),
             '-a',
             target,
+            '--args',
+            '--updated',
           ];
           if ((await relaunch({ execPath: '/usr/bin/open', args })) === false)
             throw new Error('Could not schedule the OpenPE restart.');

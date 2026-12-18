@@ -8,6 +8,8 @@ import { waitForAsync } from './async-browser-test-helpers.mjs';
 import { readOriginalExamples } from './original-example-test-helpers.mjs';
 
 const aboutOnly = process.argv.includes('--about-only');
+const updateNoticeOnly = process.argv.includes('--update-notice');
+const { version } = JSON.parse(await readFile('package.json', 'utf8'));
 const licensePaths = new Set([
   ...[
     'kicad-libraries',
@@ -18,15 +20,12 @@ const licensePaths = new Set([
     'ngspice',
     'quickjs',
     'thermal',
+    'power-integrity',
     'ai-pcb-layout',
     'occt-import-js',
     'pdf-reader',
     'opencascade',
     'three',
-    'three-gpu-pathtracer',
-    'glsl-smart-denoise',
-    'three-mesh-bvh',
-    'xatlas-web',
     'vscode-codicons',
     'kicad-icons',
     'clipper',
@@ -41,14 +40,15 @@ const licenseBodies = new Map();
 
 const manifest = JSON.parse(await readFile('resources/example-catalog/home-manifest.json', 'utf8'));
 const catalog = [...manifest.recent, ...manifest.examples];
-const exampleSources = aboutOnly
-  ? {}
-  : Object.fromEntries(
-      (await readOriginalExamples()).map(({ key, id, source, filename }) => [
-        key,
-        { id, source, filename },
-      ]),
-    );
+const exampleSources =
+  aboutOnly || updateNoticeOnly
+    ? {}
+    : Object.fromEntries(
+        (await readOriginalExamples()).map(({ key, id, source, filename }) => [
+          key,
+          { id, source, filename },
+        ]),
+      );
 const home = {
   examples: catalog.map(({ id, title, description, root }) => ({
     id,
@@ -103,9 +103,12 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   page.setDefaultTimeout(10000);
   await page.addInitScript(
-    ({ sources, home }) => {
+    ({ sources, home, updateNoticeOnly, version }) => {
+      let updatedVersion = updateNoticeOnly ? version : null;
+      window.openedUpdateNotes = [];
       window.openpe = {
-        titleBarOverlay: false,
+        titleBarOverlay: updateNoticeOnly,
+        titleBarInset: false,
         writeWorkspaceRecovery: async (content) => {
           await fetch('http://localhost/api/state', {
             method: content === null ? 'DELETE' : 'POST',
@@ -114,6 +117,13 @@ try {
           });
         },
         connection: async () => ({ base: 'http://localhost', token: 'test' }),
+        updateNotice: async () => updatedVersion,
+        dismissUpdateNotice: async () => {
+          updatedVersion = null;
+        },
+        openUpdateReleaseNotes: async () => {
+          window.openedUpdateNotes.push(updatedVersion);
+        },
         newFile: async () => crypto.randomUUID(),
         listExamples: async () => ({ entries: home.examples, warnings: [] }),
         listRecent: async () => ({ initialized: true, entries: home.recent, warnings: [] }),
@@ -129,7 +139,7 @@ try {
         onCloseRequested: () => () => {},
       };
     },
-    { sources: exampleSources, home },
+    { sources: exampleSources, home, updateNoticeOnly, version },
   );
   await page.route('http://localhost/**', async (route) => {
     const url = new URL(route.request().url());
@@ -170,9 +180,50 @@ try {
   await page.addStyleTag({ content: await readFile('app/layout-editor.css', 'utf8') });
   for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
     await page.addStyleTag({ content: file.text });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.addScriptTag({
+    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
+  });
   if (aboutOnly) {
     await checkAbout(page, errors);
+  } else if (updateNoticeOnly) {
+    const home = page.getByRole('region', { name: 'Welcome to OpenPE', exact: true });
+    const notice = home.getByRole('complementary', { name: `What’s new in OpenPE ${version}` });
+    await notice.waitFor().catch(async (error) => {
+      const body = await page.locator('body').innerText();
+      throw new Error(
+        `The Home notice did not appear. ${errors.join(' ')}\n${body.slice(0, 1000)}`,
+        {
+          cause: error,
+        },
+      );
+    });
+    assert.deepEqual(await notice.locator('li strong').allTextContents(), [
+      'Assembly and FreeCAD',
+      'Tags and nets',
+      'Agent setup',
+    ]);
+    const checkPlacement = async () => {
+      const surface = await home.boundingBox();
+      const card = await notice.boundingBox();
+      assert.ok(surface && card);
+      assert.ok(Math.abs(surface.x + surface.width - card.x - card.width - 17) < 1);
+      assert.ok(Math.abs(surface.y + surface.height - card.y - card.height - 17) < 1);
+      assert.ok(card.x >= surface.x && card.y >= surface.y);
+    };
+    await checkPlacement();
+    await page.waitForFunction(
+      () => document.querySelectorAll('.home-example-preview > svg > defs').length === 10,
+    );
+    await page.screenshot({ path: 'test-results/home-update-notice.png', animations: 'disabled' });
+    await page.setViewportSize({ width: 650, height: 610 });
+    await checkPlacement();
+    await notice.getByRole('button', { name: 'Release notes' }).click();
+    assert.deepEqual(await page.evaluate(() => window.openedUpdateNotes), [version]);
+    await notice.getByRole('button', { name: 'Dismiss update notice' }).click();
+    await notice.waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => window.openpe.updateNotice()), null);
+    assert.deepEqual(errors, []);
+    console.log('Home update notice is anchored, shows release highlights and dismisses.');
   } else {
     const home = page.getByRole('region', { name: 'Welcome to OpenPE', exact: true });
     const homeScroll = home.locator('.home-scroll');
@@ -236,27 +287,13 @@ try {
     });
     assert.deepEqual(await animations(), Array(4).fill('none'));
     await page.screenshot({ path: 'test-results/openpe-home-light.png' });
-    if (process.argv.includes('--update-readme-screenshot')) {
-      const clip = await homeScroll.evaluate((el) => {
-        const surface = el.getBoundingClientRect();
-        const intro = el.querySelector('.home-intro').getBoundingClientRect();
-        const inset = 12;
-        return {
-          x: surface.left + inset,
-          y: surface.top + inset,
-          width: el.clientWidth - 2 * inset,
-          height: Math.min(intro.bottom, surface.bottom - inset) - surface.top - inset,
-        };
-      });
-      await page.screenshot({ path: 'assets/home.png', clip });
-    }
     console.log('Reference Home light preview check passed.');
     const button = (name) => page.getByRole('button', { name, exact: true });
     async function theme(name) {
       await button('Settings').click();
       const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
       await dialog
-        .getByRole('radiogroup', { name: 'Theme', exact: true })
+        .getByRole('radiogroup', { name: 'Mode', exact: true })
         .getByRole('radio', { name, exact: true })
         .check();
       await dialog.getByRole('button', { name: 'Done', exact: true }).click();
@@ -270,8 +307,11 @@ try {
     await theme('Light');
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
     const composer = await home.locator('.home-composer').boundingBox();
+    const surface = await home.boundingBox();
     assert.ok(
-      composer.x >= 52 && composer.x + composer.width <= 1100 && composer.y + composer.height < 740,
+      composer.x >= surface.x &&
+        composer.x + composer.width <= surface.x + surface.width &&
+        composer.y + composer.height < 740,
     );
     assert.ok(await homeScroll.evaluate((el) => el.scrollWidth <= el.clientWidth));
     await page.screenshot({ path: 'test-results/openpe-home-compact.png' });
@@ -429,9 +469,19 @@ async function checkAbout(page, errors) {
     }, theme);
     await opener.click();
     await dialog.getByRole('heading', { name: 'OpenPE', exact: true }).waitFor();
-    await dialog
-      .getByText('AI-Native Workbench for Power Electronic Engineer', { exact: true })
-      .waitFor();
+    const versionLine = dialog.getByText(`Version ${version}`, { exact: true });
+    await versionLine.waitFor({ state: 'visible' });
+    const descriptor = dialog.getByText('AI-Native Workbench for Power Electronic Engineer', {
+      exact: true,
+    });
+    const descriptorBounds = await descriptor.boundingBox();
+    const versionBounds = await versionLine.boundingBox();
+    assert.ok(
+      descriptorBounds &&
+        versionBounds &&
+        versionBounds.y >= descriptorBounds.y + descriptorBounds.height,
+      'The version appears on its own line below the tagline.',
+    );
     await waitForAsync(page, () =>
       [...document.querySelectorAll('dialog img')].every(
         (image) => image.complete && image.naturalWidth > 0,
@@ -442,10 +492,22 @@ async function checkAbout(page, errors) {
     assert.equal(licenseRequests.length, 0, 'Collapsed licenses perform no file requests.');
     const compact = await checkBounds();
     assert.ok(compact.height < 240, 'The collapsed About dialog fits its contents.');
-    await dialog.getByRole('button', { name: 'Maximize dialog', exact: true }).click();
-    assert.equal((await dialog.boundingBox()).width, page.viewportSize().width);
-    await dialog.getByRole('button', { name: 'Restore dialog', exact: true }).click();
-    assert.equal((await checkBounds()).height, compact.height);
+    const header = dialog.locator('.dialog-header');
+    const mark = header.locator('.openpe-logo');
+    assert.deepEqual(
+      await mark.evaluate((image) => {
+        const { width, height } = image.getBoundingClientRect();
+        const { borderTopWidth, backgroundColor } = getComputedStyle(image.parentElement);
+        return { width, height, borderTopWidth, backgroundColor };
+      }),
+      { width: 20, height: 20, borderTopWidth: '0px', backgroundColor: 'rgba(0, 0, 0, 0)' },
+      'The title uses the transparent Signal E at the full size of its slot.',
+    );
+    assert.equal(await header.getByRole('button').count(), 1);
+    assert.equal(
+      await header.getByRole('button', { name: 'Close dialog', exact: true }).count(),
+      1,
+    );
     await dialog.screenshot({ path: `test-results/about-${theme}.png` });
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
@@ -524,6 +586,6 @@ async function checkAbout(page, errors) {
   await dialog.waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
   console.log(
-    'About UI passed: light/dark/narrow large typography, native modal close/focus, lazy stable licenses and exact local notice bytes.',
+    'About UI passed: app version, light/dark/narrow large typography, native modal close/focus, lazy stable licenses and exact local notice bytes.',
   );
 }

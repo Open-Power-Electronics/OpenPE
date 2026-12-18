@@ -11,7 +11,11 @@ import {
   type ModelCadVector,
 } from '../lib/model-cad';
 import { modelCadStepGeometry, runModelCadStep } from '../server/model-cad-kernel.mjs';
-import { emcAnalyticalModels } from './emc-flyback-analytical-models.mjs';
+import { enclosureStepGeometry } from '../server/enclosure-step.mjs';
+import { MODEL_CAD_EXTENSION } from '../lib/model-cad';
+import { machineModelCadSolid } from '../lib/model-cad-machining';
+import { flybackMachiningSteps } from './emc-flyback-model-cad';
+import { emcAnalyticalModels, mountingModel } from './emc-flyback-analytical-models.mjs';
 
 const root = fileURLToPath(
   new URL('../resources/example-catalog/footprints/emc-flyback/', import.meta.url),
@@ -142,12 +146,43 @@ function normalizeStep(bytes: Buffer) {
   return Buffer.from(stamped + text.slice(split), 'latin1');
 }
 
-async function stepBytes(body: ModelCadObject) {
-  const first = normalizeStep(await runModelCadStep(modelCadStepGeometry(body)));
-  const second = normalizeStep(await runModelCadStep(modelCadStepGeometry(body)));
+async function stepBytes(geometry: string) {
+  const first = normalizeStep(await runModelCadStep(geometry));
+  const second = normalizeStep(await runModelCadStep(geometry));
   if (!first.equals(second))
     throw new Error('Analytical STEP generation is not reproducible.');
   return first;
+}
+
+// All five mounting assemblies share this geometry. The mounting plane of
+// a front-side KiCad package is the PCB top, 0.8 mm above its mid-plane.
+function mountingGeometry() {
+  const thickness = 1.6;
+  const mount = uid();
+  const parts = flybackMachiningSteps(
+    { x: 100, y: 88 },
+    thickness,
+    'openpe',
+    () => uid(),
+    (ref) => (ref === 'MH1' ? mount : uid()),
+  );
+  const bodies = parts.filter((part) => part.footprintId === mount).map(machineModelCadSolid);
+  const [first] = bodies;
+  if (
+    bodies.length !== 3 ||
+    bodies.some(
+      ({ position }) => position.x !== first.position.x || position.y !== first.position.y,
+    )
+  )
+    throw new Error('Expected three concentric EMC mounting solids.');
+  const objects = bodies.map(({ footprintId, ...body }) => ({
+    ...body,
+    position: { x: 0, y: 0, z: round(body.position.z - thickness / 2) },
+  }));
+  return enclosureStepGeometry({
+    pcb: { thickness },
+    extensions: { [MODEL_CAD_EXTENSION]: { version: 1, objects } },
+  });
 }
 
 async function meshPoints(bytes: Buffer) {
@@ -269,7 +304,7 @@ export async function prepareEmcAnalyticalModels() {
     assertPlacement(body, entry.offset);
     const file = path.join(root, entry.file);
     const present = await existing(file);
-    const bytes = present ?? (await stepBytes(body));
+    const bytes = present ?? (await stepBytes(modelCadStepGeometry(body)));
     const hash = digest(bytes);
     if (hash !== entry.sha256 || bytes.length !== entry.size)
       throw new Error(
@@ -279,6 +314,20 @@ export async function prepareEmcAnalyticalModels() {
     if (!present) await publish(file, bytes);
     console.log(`${entry.file}: analytical STEP ${bytes.length} bytes.`);
   }
+  if (mountingModel.file !== 'models/M3_8mm_StandOff_Assembly.step')
+    throw new Error('Invalid mounting model pin.');
+  const file = path.join(root, mountingModel.file);
+  const present = await existing(file);
+  const bytes = present ?? (await stepBytes(mountingGeometry()));
+  if (digest(bytes) !== mountingModel.sha256 || bytes.length !== mountingModel.size)
+    throw new Error(
+      `Mounting STEP is ${digest(bytes)} (${bytes.length} bytes). Check the manifest pin.`,
+    );
+  const z = (await meshPoints(bytes)).map((point) => point[2]);
+  if (Math.abs(Math.min(...z) + 12.6) > 0.001 || Math.abs(Math.max(...z) - 1.8) > 0.001)
+    throw new Error('Check EMC mounting STEP placement.');
+  if (!present) await publish(file, bytes);
+  console.log(`${mountingModel.file}: mounting STEP ${bytes.length} bytes.`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))

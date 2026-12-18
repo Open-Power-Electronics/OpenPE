@@ -118,7 +118,7 @@ test('assembled geometry overrides footprint side without letting finely tessell
     const native = JSON.stringify(f.board);
     const explosion = createModelExplodedView(f.board, f.components, f.layers);
     try {
-      explosion.apply({ ...defaultModelExplodedView, distance: 2 });
+      explosion.apply({ distance: 2 });
       assert.equal(group.position.z, pose.z + sign * 8);
       explosion.apply(defaultModelExplodedView);
       assert.deepEqual(group.position, pose);
@@ -145,7 +145,7 @@ test('side detection includes nested rotations, offsets, nonuniform scale and th
   const pose = group.position.clone();
   const explosion = createModelExplodedView(f.board, f.components, f.layers);
   try {
-    explosion.apply({ ...defaultModelExplodedView, distance: 2 });
+    explosion.apply({ distance: 2 });
     assert.equal(group.position.z, pose.z + 8);
     explosion.apply(defaultModelExplodedView);
     assert.deepEqual(group.position, pose);
@@ -158,19 +158,22 @@ test('late instances share one footprint geometry vote and never accumulate expl
   const f = assemblyFixture();
   const first = f.addInstance(3, [1, 1, 1]);
   const explosion = createModelExplodedView(f.board, f.components, f.layers);
-  const settings = { ...defaultModelExplodedView, distance: 2 };
+  const settings = { distance: 2 };
   try {
     explosion.apply(settings);
     assert.equal(first.group.position.z, 8.8);
+    assert.equal(explosion.componentOffsets.get(f.board.footprints[0].id)?.z, 8);
     const second = f.addInstance(-5);
     for (let i = 0; i < 3; i++) {
       explosion.apply(settings);
       assert.equal(first.group.position.z, -7.2);
       assert.equal(second.group.position.z, -7.2);
+      assert.equal(explosion.componentOffsets.get(f.board.footprints[0].id)?.z, -8);
     }
     explosion.apply(defaultModelExplodedView);
     assert.equal(first.group.position.z, 0.8);
     assert.equal(second.group.position.z, 0.8);
+    assert.equal(explosion.componentOffsets.size, 0);
   } finally {
     f.dispose();
   }
@@ -187,7 +190,7 @@ test('balanced, embedded, unavailable and estimated geometry retain footprint si
     }
     const explosion = createModelExplodedView(f.board, f.components, f.layers);
     try {
-      explosion.apply({ ...defaultModelExplodedView, distance: 2 });
+      explosion.apply({ distance: 2 });
       assert.equal(group.position.z, -8.8, kind);
     } finally {
       f.dispose();
@@ -195,31 +198,11 @@ test('balanced, embedded, unavailable and estimated geometry retain footprint si
   }
 });
 
-test('radial geometry uses the assembled body centre and retains the resolved lower side', () => {
-  const f = assemblyFixture();
-  const { group, body } = f.addInstance(-5);
-  body.position.x = 30;
-  const explosion = createModelExplodedView(f.board, f.components, f.layers);
-  try {
-    const settings = { ...defaultModelExplodedView, distance: 2, direction: 'radial' as const };
-    explosion.apply(settings);
-    assert.ok(group.position.x > 0);
-    assert.ok(group.position.z < 0.8);
-    const pose = group.position.clone();
-    explosion.apply(settings);
-    assert.deepEqual(group.position, pose);
-    explosion.apply(defaultModelExplodedView);
-    assert.deepEqual(group.position.toArray(), [0, 0, 0.8]);
-  } finally {
-    f.dispose();
-  }
-});
-
 test('exploded poses are reversible and retain shared geometry, material, native objects and late model instances', () => {
   const f = fixture();
   const native = JSON.stringify([f.board, f.body]);
   const poses = [f.top.position.clone(), f.bottom.position.clone(), f.cover.position.clone()];
-  const settings = { ...defaultModelExplodedView, distance: 2 };
+  const settings = { distance: 2 };
   f.explosion.apply(settings);
   assert.equal(f.top.position.z, poses[0].z + 8);
   assert.equal(f.bottom.position.z, poses[1].z - 8);
@@ -243,15 +226,19 @@ test('exploded poses are reversible and retain shared geometry, material, native
   f.material.dispose();
 });
 
-test('radial explosion affects component bounds and picking while CAD bodies remain fixed', () => {
+test('vertical explosion affects component bounds and picking while CAD bodies remain fixed', () => {
   const f = fixture();
   const coverPose = f.cover.position.clone();
   const before = modelVisibleBounds(f.root);
-  const settings = { ...defaultModelExplodedView, distance: 20, direction: 'radial' as const };
+  const settings = { distance: 20 };
   f.explosion.apply(settings);
-  assert.ok(f.top.position.x > 10 && f.bottom.position.x < -10);
+  assert.equal(f.top.position.x, 10);
+  assert.equal(f.bottom.position.x, -10);
   assert.deepEqual(f.cover.position, coverPose);
-  assert.ok(modelVisibleBounds(f.root).max.x > before.max.x);
+  const after = modelVisibleBounds(f.root);
+  assert.equal(after.max.x, before.max.x);
+  assert.equal(after.min.y, before.min.y);
+  assert.ok(after.max.z > before.max.z && after.min.z < before.min.z);
   const ray = new THREE.Raycaster(
     f.top.position.clone().add(new THREE.Vector3(0, 0, 100)),
     new THREE.Vector3(0, 0, -1),
@@ -270,7 +257,7 @@ test('radial explosion affects component bounds and picking while CAD bodies rem
 
 test('CAD edge picking and highlights retain the assembled pose during PCB explosion', () => {
   const f = fixture();
-  f.explosion.apply({ ...defaultModelExplodedView, distance: 2 });
+  f.explosion.apply({ distance: 2 });
   const body = f.body;
   const camera = new THREE.OrthographicCamera(-30, 30, 30, -30, 0.1, 1000);
   camera.position.set(35, -45, 80);
@@ -319,13 +306,13 @@ test('four-layer PCB copper, masks and silkscreens separate in physical stack or
   });
   const before = surfaces.map((mesh) => mesh.position.clone());
   const explosion = createModelExplodedView(board, components, layers);
-  explosion.apply({ ...defaultModelExplodedView, distance: 2, direction: 'vertical' });
+  explosion.apply({ distance: 2 });
   assert.deepEqual(
     surfaces.map((mesh, i) => Number((mesh.position.z - before[i].z).toFixed(6))),
     [-8, -6, -4, -2, 2, 4, 6, 8],
   );
   assert.equal(layers.substrate.position.z, 0, 'The board core remains the assembly reference.');
-  explosion.apply({ ...defaultModelExplodedView, distance: 4, direction: 'radial' });
+  explosion.apply({ distance: 4 });
   for (let i = 1; i < surfaces.length; i++)
     assert.ok(surfaces[i].position.z > surfaces[i - 1].position.z);
   explosion.apply(defaultModelExplodedView);
@@ -339,7 +326,7 @@ test('four-layer PCB copper, masks and silkscreens separate in physical stack or
 
 test('rebuilding an exploded board after a thickness edit retains spread and recalculates both surface/component bases', () => {
   const board = fixture().board;
-  const settings = { ...defaultModelExplodedView, distance: 3, direction: 'vertical' as const };
+  const settings = { distance: 3 };
   const geometry = new THREE.PlaneGeometry(1, 1),
     material = new THREE.MeshBasicMaterial();
   const positions = (thickness: number) => {
@@ -379,7 +366,7 @@ test('rebuilding an exploded board after a thickness edit retains spread and rec
     near(after.parts[1] - before.parts[1], 0.4);
     near(after.copper[0] - (2.4 / 2 + 0.015), settings.distance);
     near(after.parts[1] - 2.4 / 2, settings.distance * 4);
-    assert.deepEqual(settings, { ...defaultModelExplodedView, distance: 3, direction: 'vertical' });
+    assert.deepEqual(settings, { distance: 3 });
     assert.equal(board.thickness, 1.6);
   } finally {
     geometry.dispose();
@@ -419,50 +406,48 @@ test('exploded solder-mask sheets are opaque and complete from both sides, retai
   const explosion = createModelExplodedView(board, new THREE.Group(), groups);
   const identities = masks.map((mask) => mask.material);
   try {
-    for (const direction of ['vertical', 'radial'] as const) {
-      explosion.apply({ ...defaultModelExplodedView, distance: 3, direction });
-      for (const mask of masks) {
-        assert.equal(
-          mask.material.transparent,
-          true,
-          'The same lacquer tint remains active on the detached backing.',
-        );
-        assert.equal(mask.material.opacity, 0.9);
-        assert.equal(mask.material.blending, THREE.MultiplyBlending);
-        assert.equal(mask.material.premultipliedAlpha, true);
-        assert.equal(mask.material.depthWrite, false);
-        assert.equal(mask.material.side, THREE.DoubleSide);
-        assert.equal(mask.geometry, geometry);
-        const backing = mask.children[0] as THREE.Mesh<
-          THREE.BufferGeometry,
-          THREE.MeshStandardMaterial
-        >;
-        assert.equal(backing.visible, true);
-        assert.equal(backing.geometry, geometry);
-        assert.equal(backing.material.transparent, false);
-        assert.equal(backing.material.depthWrite, true);
-        assert.equal(backing.material.color.getHex(), modelBoardDisplayColors.substrate);
-        assert.equal(backing.material.roughness, 0.8);
-        assert.equal(mask.material.color.getHex(), modelBoardDisplayColors.mask);
-        assert.deepEqual(backing.position.toArray(), [0, 0, 0]);
-      }
-      for (const side of [1, -1]) {
-        const ray = (x: number, y: number) =>
-          new THREE.Raycaster(
-            new THREE.Vector3(x, y, side * 100),
-            new THREE.Vector3(0, 0, -side),
-          ).intersectObject(groups.mask, true);
-        assert.ok(ray(2, 2).length > 0, 'Both faces retain the whole coating interior.');
-        assert.equal(ray(5, 5).length, 0, 'Real pad/drill openings remain empty.');
-      }
-      const versions = masks.map((mask) => mask.material.version);
-      explosion.apply({ ...defaultModelExplodedView, distance: 4, direction });
-      assert.deepEqual(
-        masks.map((mask) => mask.material.version),
-        versions,
-        'Navigation does not repeatedly recompile unchanged mask paint.',
+    explosion.apply({ distance: 3 });
+    for (const mask of masks) {
+      assert.equal(
+        mask.material.transparent,
+        true,
+        'The same lacquer tint remains active on the detached backing.',
       );
+      assert.equal(mask.material.opacity, 0.9);
+      assert.equal(mask.material.blending, THREE.MultiplyBlending);
+      assert.equal(mask.material.premultipliedAlpha, true);
+      assert.equal(mask.material.depthWrite, false);
+      assert.equal(mask.material.side, THREE.DoubleSide);
+      assert.equal(mask.geometry, geometry);
+      const backing = mask.children[0] as THREE.Mesh<
+        THREE.BufferGeometry,
+        THREE.MeshStandardMaterial
+      >;
+      assert.equal(backing.visible, true);
+      assert.equal(backing.geometry, geometry);
+      assert.equal(backing.material.transparent, false);
+      assert.equal(backing.material.depthWrite, true);
+      assert.equal(backing.material.color.getHex(), modelBoardDisplayColors.substrate);
+      assert.equal(backing.material.roughness, 0.8);
+      assert.equal(mask.material.color.getHex(), modelBoardDisplayColors.mask);
+      assert.deepEqual(backing.position.toArray(), [0, 0, 0]);
     }
+    for (const side of [1, -1]) {
+      const ray = (x: number, y: number) =>
+        new THREE.Raycaster(
+          new THREE.Vector3(x, y, side * 100),
+          new THREE.Vector3(0, 0, -side),
+        ).intersectObject(groups.mask, true);
+      assert.ok(ray(2, 2).length > 0, 'Both faces retain the whole coating interior.');
+      assert.equal(ray(5, 5).length, 0, 'Real pad/drill openings remain empty.');
+    }
+    const versions = masks.map((mask) => mask.material.version);
+    explosion.apply({ distance: 4 });
+    assert.deepEqual(
+      masks.map((mask) => mask.material.version),
+      versions,
+      'Navigation does not repeatedly recompile unchanged mask paint.',
+    );
     explosion.apply(defaultModelExplodedView);
     for (const [index, mask] of masks.entries()) {
       assert.equal(mask.material, identities[index]);

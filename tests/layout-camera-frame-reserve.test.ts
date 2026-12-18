@@ -159,6 +159,9 @@ const assertFrames = (current: ReturnType<typeof scene>, values: ReturnType<type
 function environment(
   run: (clock: {
     next: () => void;
+    advance: (ms: number) => void;
+    observeSize: () => (box?: typeof size, wrapper?: typeof size) => void;
+    delays: number[];
     timers: Map<number, () => void>;
     callbacks: Map<number, FrameRequestCallback>;
   }) => void,
@@ -170,12 +173,16 @@ function environment(
     'cancelAnimationFrame',
     'setTimeout',
     'clearTimeout',
+    'performance',
+    'ResizeObserver',
   ] as const;
   const previous = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
   const pending = new Map<number, FrameRequestCallback>(),
     callbacks = new Map<number, FrameRequestCallback>(),
     timers = new Map<number, () => void>();
-  let id = 0;
+  const delays: number[] = [];
+  let id = 0,
+    now = 0;
   const replacements = [
     (node: Node) => ({
       getPropertyValue: (name: string) => node.computedStyleMap().get(name) ?? '',
@@ -188,11 +195,13 @@ function environment(
     },
     (key: number) => pending.delete(key),
     (callback: () => void, delay: number) => {
-      assert.equal(delay, 120);
+      delays.push(delay);
       timers.set(++id, callback);
       return id;
     },
     (key: number) => timers.delete(key),
+    { now: () => now },
+    undefined,
   ];
   names.forEach((name, index) =>
     Object.defineProperty(globalThis, name, { configurable: true, value: replacements[index] }),
@@ -201,6 +210,38 @@ function environment(
     run({
       timers,
       callbacks,
+      delays,
+      observeSize() {
+        let deliver: (box: typeof size, wrapper: typeof size) => void = () =>
+          assert.fail('Expected pre-paint verification');
+        class Observer {
+          targets = new Set<Node>();
+          constructor(
+            readonly check: (entries: { target: Node; contentRect: typeof size }[]) => void,
+          ) {}
+          observe(node: Node) {
+            this.targets.add(node);
+            deliver = (box, wrapper) =>
+              this.check(
+                [...this.targets].map((target) => ({
+                  target,
+                  contentRect: target.parentElement ? box : wrapper,
+                })),
+              );
+          }
+          disconnect() {
+            this.targets.clear();
+          }
+        }
+        Object.defineProperty(globalThis, 'ResizeObserver', {
+          configurable: true,
+          value: Observer,
+        });
+        return (box = size, wrapper = box) => deliver(box, wrapper);
+      },
+      advance(ms) {
+        now += ms;
+      },
       next() {
         const entry = pending.entries().next().value;
         assert.ok(entry);
@@ -299,6 +340,186 @@ test('unsupported stroke metrics discovered after a pan restore native clipping 
     assert.equal(stroke.getAttribute('stroke-width'), '2');
   }));
 
+test('a queued zoom cancels the previous idle rebase before the next animation frame', () =>
+  environment((clock) => {
+    const current = scene();
+    const apply = createLayoutCameraApplicator(current.svg, {
+      compositor: true,
+      frameScheduled: true,
+      frameReserve: true,
+    });
+    apply(initial, size);
+    apply({ x: 1, y: 1, width: 70 }, size);
+    clock.next();
+    const stale = clock.timers.values().next().value!;
+    apply({ x: 2, y: 3, width: 65 }, size);
+    assert.equal(clock.timers.size, 0);
+    stale();
+    assert.equal(current.root.getAttribute('viewBox'), '0 0 80 50');
+    clock.next();
+    assert.equal(current.root.getAttribute('data-layout-camera-view'), '2 3 65 40.625');
+    stale();
+    assert.equal(current.root.getAttribute('viewBox'), '0 0 80 50');
+    flushLayoutCamera(current.svg);
+    assert.equal(current.root.getAttribute('viewBox'), '2 3 65 40.625');
+    apply.dispose();
+  }));
+
+test('a zoom arriving after the timer can still cancel a queued full layout', () =>
+  environment((clock) => {
+    const current = scene();
+    const apply = createLayoutCameraApplicator(current.svg, {
+      compositor: true,
+      frameScheduled: true,
+      frameReserve: true,
+    });
+    apply(initial, size);
+    apply({ x: 2, y: 3, width: 70 }, size);
+    clock.next();
+    clock.advance(120);
+    const idle = clock.timers.values().next().value!;
+    clock.timers.clear();
+    idle();
+    const stale = [...clock.callbacks.values()].at(-1)!;
+    apply({ x: 4, y: 3, width: 65 }, size);
+    stale(120);
+    clock.next();
+    assert.equal(current.root.getAttribute('viewBox'), '0 0 80 50');
+    assert.equal(current.root.getAttribute('data-layout-camera-view'), '4 3 65 40.625');
+    clock.advance(180);
+    clock.timers.values().next().value!();
+    clock.next();
+    assert.equal(current.root.getAttribute('viewBox'), '4 3 65 40.625');
+    apply.dispose();
+  }));
+
+test('only scheduled Layout zoom steps near the idle interval extend the native rebase', () =>
+  environment((clock) => {
+    const current = scene();
+    const apply = createLayoutCameraApplicator(current.svg, {
+      compositor: true,
+      frameScheduled: true,
+      frameReserve: true,
+    });
+    apply(initial, size);
+    const step = (ms: number, width: number) => {
+      clock.advance(ms);
+      apply({ x: width / 10, y: 1, width }, size);
+      clock.next();
+      assert.equal(clock.timers.size, 1);
+    };
+    step(0, 70);
+    step(16, 65);
+    step(108, 70);
+    step(145, 65);
+    step(20, 70);
+    const idle = clock.timers.values().next().value!;
+    clock.timers.clear();
+    idle();
+    clock.next();
+    step(305, 65);
+    step(205, 68);
+    step(110, 63);
+    flushLayoutCamera(current.svg);
+    step(110, 70);
+    step(110, 65);
+    clock.advance(110);
+    apply({ x: 4, y: 1, width: 65 }, size, false);
+    clock.next();
+    assert.deepEqual(clock.delays, [120, 120, 168, 205, 120, 120, 265, 170, 120, 170, 120]);
+    apply.dispose();
+    assert.equal(clock.timers.size, 0);
+  }));
+
+test('slow wheel reversals keep one transient camera up to the bounded idle delay', () =>
+  environment((clock) => {
+    const current = scene();
+    const apply = createLayoutCameraApplicator(current.svg, {
+      compositor: true,
+      frameScheduled: true,
+      frameReserve: true,
+    });
+    apply(initial, size);
+    const step = (ms: number, width: number) => {
+      clock.advance(ms);
+      apply({ x: width / 10, y: 1, width }, size);
+      clock.next();
+      assert.equal(clock.timers.size, 1);
+    };
+    const settle = () => {
+      clock.advance(clock.delays.at(-1)!);
+      const idle = clock.timers.values().next().value!;
+      clock.timers.clear();
+      idle();
+      clock.next();
+    };
+    step(0, 70);
+    settle();
+    const first = current.root.getAttribute('viewBox');
+    step(120, 65);
+    step(255, 70);
+    step(285, 65);
+    step(299, 68);
+    assert.deepEqual(clock.delays, [120, 300, 300, 300, 300]);
+    assert.equal(current.root.getAttribute('viewBox'), first);
+    assert.equal(current.root.getAttribute('data-layout-camera-view'), '6.8 1 68 42.5');
+    settle();
+    assert.equal(current.root.getAttribute('viewBox'), '6.8 1 68 42.5');
+    assert.equal(current.root.getAttribute('data-layout-camera-view'), null);
+    step(1, 65);
+    assert.equal(clock.delays.at(-1), 120);
+    apply.dispose();
+  }));
+
+test('idle camera writes share layout with the GPU and verify restored CSS before paint', () =>
+  environment((clock) => {
+    const delivery = clock.observeSize();
+    for (const action of ['style', 'flush', 'dispose', 'resize']) {
+      const current = scene();
+      const css = current.root.computedStyleMap.bind(current.root);
+      const reads: (string | null)[] = [];
+      current.root.computedStyleMap = () => {
+        reads.push(current.root.getAttribute('viewBox'));
+        return css();
+      };
+      let drift = 0;
+      current.root.getBoundingClientRect = () => {
+        const scale = new Matrix(current.root.style.getPropertyValue('transform')).a;
+        return { width: size.width * scale + drift, height: size.height * scale };
+      };
+      const apply = createLayoutCameraApplicator(current.svg, {
+        compositor: true,
+        fixedTargets: true,
+        frameReserve: true,
+      });
+      const view = { x: 2, y: 3, width: 70 };
+      apply(initial, size);
+      apply(view, size);
+      reads.length = 0;
+      if (action === 'resize') drift = 0.0001;
+      const idle = clock.timers.values().next().value!;
+      clock.timers.clear();
+      idle();
+      assert.ok(reads.length && reads.every((box) => box === '0 0 80 50'));
+      assert.equal(current.root.getAttribute('viewBox'), '2 3 70 43.75');
+      assertFrames(current, reserve(initial));
+      if (action !== 'resize') current.host.style.setProperty('translate', '5px');
+      if (action === 'dispose') apply.dispose();
+      else if (action === 'flush') flushLayoutCamera(current.svg);
+      else delivery();
+      assertFrames(current, exact(view));
+      if (action !== 'dispose')
+        assert.equal(
+          new Map(current.fixedValues()[2]).get('stroke-width'),
+          action === 'resize' ? '7' : String((70 / 800) * 7),
+        );
+      current.log.length = 0;
+      delivery();
+      assert.equal(current.log.length, 0);
+      if (action !== 'dispose') apply.dispose();
+    }
+  }));
+
 test('queued latest ordinary navigation and scale-changing pan retain normal idle rebasing and current frame coverage', () =>
   environment((clock) => {
     for (const latestPan of [false, true]) {
@@ -320,6 +541,7 @@ test('queued latest ordinary navigation and scale-changing pan retain normal idl
       const idle = clock.timers.values().next().value!;
       clock.timers.clear();
       idle();
+      if (!latestPan) clock.next();
       assert.equal(current.root.getAttribute('viewBox'), '3 4 70 43.75');
       assert.equal(current.root.hasAttribute('data-layout-camera-view'), false);
       pan.release();
@@ -495,6 +717,148 @@ test('coverage loss resizes bounded frames and rebases only when both poses cann
     );
     const frameWrite = current.log.findIndex((entry) => current.frames.includes(entry.node));
     assert.ok(nativeWrite >= 0 && frameWrite > nativeWrite);
+    apply.dispose();
+  }));
+
+test('fractional display scaling compares pre-paint sizes to the same measurement at rest', () =>
+  environment((clock) => {
+    const delivery = clock.observeSize();
+    const current = scene();
+    // At 150% a single native layout has distinct DOMRect and observer heights.
+    const viewport = { width: 611.875, height: 680.3333740234375 };
+    const observed = { width: viewport.width, height: 680.328125 };
+    current.root.bounds = { ...viewport };
+    const apply = createLayoutCameraApplicator(current.svg, {
+      compositor: true,
+      fixedTargets: true,
+      frameScheduled: true,
+      frameReserve: true,
+    });
+    apply(initial, viewport);
+    delivery(observed);
+    const native = current.root.getAttribute('viewBox');
+    for (const width of [70, 65, 75]) {
+      apply({ x: 1, y: 1, width }, viewport);
+      clock.next();
+      delivery({ ...observed });
+      assert.equal(current.root.getAttribute('viewBox'), native);
+      assert.ok(current.root.hasAttribute('data-layout-camera-view'));
+    }
+    const last = { x: 2, y: 3, width: 72 };
+    apply(last, viewport);
+    clock.next();
+    // Even a smaller real change than the cross-API discrepancy must invalidate it.
+    current.root.bounds.height += 0.0001;
+    delivery({ ...observed, height: observed.height + 0.0001 });
+    assert.equal(current.root.hasAttribute('data-layout-camera-view'), false);
+    assertFrames(current, exact(last, viewport));
+    apply.dispose();
+  }));
+
+test('the first scheduled wheel can share the stationary wrapper measurement before paint', () =>
+  environment((clock) => {
+    const viewport = { width: 611.875, height: 680.3333740234375 };
+    const observed = { width: viewport.width, height: 680.328125 };
+    for (const mismatch of ['none', 'wrapper', 'observer']) {
+      const current = scene();
+      current.root.matches = (selector) => selector === '.canvas-wrap > svg';
+      current.root.bounds = { ...viewport };
+      current.host.bounds = { ...viewport };
+      current.host.nativeOverflow = 'hidden';
+      const first = clock.observeSize();
+      const apply = createLayoutCameraApplicator(current.svg, {
+        compositor: true,
+        fixedTargets: true,
+        frameScheduled: true,
+        frameReserve: true,
+      });
+      apply(initial, viewport);
+      const verify = clock.observeSize();
+      apply({ x: 1, y: 1, width: 70 }, viewport);
+      clock.next();
+      current.root.bounds.width *= 80 / 70;
+      current.root.bounds.height *= 80 / 70;
+      if (mismatch === 'wrapper') current.host.bounds.width += 0.0001;
+      first(
+        observed,
+        mismatch === 'observer' ? { ...observed, width: observed.width + 0.0001 } : observed,
+      );
+      verify(observed);
+      assert.equal(current.root.hasAttribute('data-layout-camera-view'), mismatch === 'none');
+      current.root.bounds = { ...viewport };
+      apply.dispose();
+    }
+  }));
+
+test('long scheduled zoom carries the prior visible pose across a bounded camera rebase', () =>
+  environment((clock) => {
+    const delivery = clock.observeSize();
+    const current = scene();
+    current.root.getBoundingClientRect = () => {
+      const scale = new Matrix(current.root.style.getPropertyValue('transform')).a;
+      return {
+        width: current.root.bounds.width * scale,
+        height: current.root.bounds.height * scale,
+      };
+    };
+    const apply = createLayoutCameraApplicator(current.svg, {
+      compositor: true,
+      fixedTargets: true,
+      frameScheduled: true,
+      frameReserve: true,
+    });
+    apply(initial, size);
+    current.log.length = 0;
+    const native = current.root.getAttribute('viewBox');
+    let last = native;
+    let outwardChanges = 0;
+    let checkpoint = native;
+    for (let i = 1; i <= 44; i++) {
+      const frameWidth = current.frames[0].getAttribute('width');
+      const width = initial.width / 1.12 ** Math.min(i, 44 - i);
+      const view = { x: (80 - width) * 0.37, y: ((80 - width) / 1.6) * 0.61, width };
+      apply(view, size);
+      clock.advance(16);
+      clock.next();
+      delivery();
+      if (i === 13) checkpoint = last;
+      if (i > 22 && current.frames[0].getAttribute('width') !== frameWidth) outwardChanges++;
+      assert.equal(current.root.getAttribute('viewBox'), checkpoint);
+      last = current.root.getAttribute('data-layout-camera-view');
+      assert.equal(last, `${view.x} ${view.y} ${view.width} ${view.width / 1.6}`);
+      const matrix = new Matrix(current.root.style.getPropertyValue('transform'));
+      assert.ok(matrix.a >= 0.25 && matrix.a <= 4);
+      assert.equal(
+        current.root.hasAttribute('data-layout-camera-downscaled'),
+        matrix.a * size.width + 1 < size.width,
+      );
+      const cover = ['x', 'y', 'width', 'height'].map((name) =>
+        Number(current.frames[0].getAttribute(name)),
+      );
+      for (const pose of [last, checkpoint]) {
+        const [x, y, w, h] = pose!.split(' ').map(Number);
+        assert.ok(cover[0] <= x && cover[1] <= y);
+        assert.ok(cover[0] + cover[2] >= x + w && cover[1] + cover[3] >= y + h);
+        assert.ok(cover[2] <= w * 4 && cover[3] <= h * 4);
+      }
+    }
+    assert.ok(
+      outwardChanges > 0 && outwardChanges <= 4,
+      'Outward cover changes: ' + outwardChanges,
+    );
+    assert.equal(current.log.filter((e) => e.name === 'viewBox').length, 1);
+    flushLayoutCamera(current.svg);
+    assert.equal(current.root.getAttribute('viewBox'), native);
+    assert.equal(current.root.hasAttribute('data-layout-camera-view'), false);
+    assert.equal(current.root.hasAttribute('data-layout-camera-downscaled'), false);
+    const view = { x: 1, y: 2, width: 70 };
+    apply(view, size);
+    clock.next();
+    assert.ok(current.root.hasAttribute('data-layout-camera-view'));
+    current.root.bounds.width++;
+    delivery(current.root.bounds);
+    assertFrames(current, exact(view));
+    assert.equal(current.root.hasAttribute('data-layout-camera-view'), false);
     apply.dispose();
   }));
 

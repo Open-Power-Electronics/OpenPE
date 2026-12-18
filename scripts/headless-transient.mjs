@@ -330,6 +330,8 @@ export async function readHeadlessBenchSamples(
       index++;
     },
     signal,
+    undefined,
+    undefined,
     (size) => {
       if (!packedSamples) return;
       try {

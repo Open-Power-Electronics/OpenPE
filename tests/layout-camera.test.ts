@@ -8,6 +8,7 @@ import {
   zoomLayoutView,
 } from '../components/LayoutCamera';
 import { flushLayoutCamera } from '../lib/layout-camera-presentation';
+import { createLayoutCameraTrackTargets } from '../components/layoutCameraTargets';
 
 class Node {
   attributes = new Map<string, string>();
@@ -238,6 +239,33 @@ test('replacement lease rejects old pending draws, dispose and callbacks after t
   });
 });
 
+test('a registered detour updates new hits without querying the SVG or revisiting other lines', () => {
+  const current = fixture();
+  const targets = createLayoutCameraTrackTargets();
+  const size = { width: 800, height: 500 };
+  const drop = targets.attach(current.track as unknown as SVGLineElement, 0.4);
+  const apply = createLayoutCameraApplicator(current.svg, { trackTargets: targets });
+  apply({ x: 2, y: 3, width: 160 }, size);
+  const before = current.root.queries;
+  const newTrack = new Node();
+  const ref = newTrack as unknown as SVGLineElement;
+  const detach = targets.attach(ref, 0.2);
+  const read = current.track.getAttribute.bind(current.track);
+  current.track.getAttribute = () => assert.fail('drag revisited an unchanged line');
+  apply.refreshTracks({ gesture: true });
+  assert.ok(Math.abs(Number(newTrack.getAttribute('stroke-width')) - 1.4) < 1e-12);
+  detach();
+  targets.attach(ref, 4);
+  apply.refreshTracks();
+  assert.equal(newTrack.getAttribute('stroke-width'), '4');
+  assert.equal(current.root.queries, before);
+  drop();
+  apply({ x: 2, y: 3, width: 800 }, size);
+  assert.equal(newTrack.getAttribute('stroke-width'), '7');
+  assert.ok(Math.abs(Number(read('stroke-width')) - 1.4) < 1e-12);
+  apply.dispose();
+});
+
 test('track refresh replaces only track references and width metadata without other target queries', () => {
   const current = fixture();
   const size = { width: 800, height: 500 };
@@ -399,6 +427,8 @@ test('camera preserves synchronous snapshot/getters and suppresses exact no-op n
   const camera = createLayoutCamera({ x: 1, y: 2, width: 40 });
   const original = camera.getSnapshot();
   let calls = 0;
+  const overlays: number[] = [];
+  const stopDisplay = camera.subscribeDisplay(() => overlays.push(camera.getDisplayed().width));
   const stop = camera.subscribe(() => calls++);
   camera.setView({ ...original });
   assert.equal(calls, 0);
@@ -410,6 +440,13 @@ test('camera preserves synchronous snapshot/getters and suppresses exact no-op n
   camera.setView((previous) => ({ ...previous, width: 60 }));
   assert.equal(camera.view.width, 60);
   assert.equal(calls, 1);
+  assert.equal(camera.getDisplayed(), original);
+  assert.deepEqual(overlays, []);
+  camera.present();
+  camera.present();
+  assert.deepEqual(overlays, [60]);
+  assert.equal(camera.getDisplayed(), camera.getSnapshot());
+  stopDisplay();
 });
 
 test('bound camera updates equal the full exact target path without per-frame DOM queries', () => {

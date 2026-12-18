@@ -1,0 +1,91 @@
+import { ownProjectData } from '../lib/immutable-project';
+import { installPCBGeometry } from '../lib/pcb-geometry-kernel';
+import { MAX_NATIVE_PCB_NODES } from '../lib/project-size-limits';
+import {
+  clipCopperZone,
+  prepareCopperFill,
+  type CopperZoneClip,
+  type PCBFillPlan,
+  type Polygon,
+} from '../lib/pcb-polygons';
+import { packPCBFillContours } from '../lib/pcb-fill-preparation';
+import { calculateDisplay, displayTransfers } from './pcbPresentationAnalysis';
+import type { CalculationReply, CopperResult } from './pcbCommitFill';
+
+const scope = self as unknown as {
+  onmessage: ((event: MessageEvent<PCBFillPlan | WebAssembly.Module>) => void) | null;
+  postMessage(response: CalculationReply<CopperResult>, transfer?: Transferable[]): void;
+};
+
+let geometry: WebAssembly.Module | undefined;
+
+function calculatePair(worker: Worker, [local, remote]: [CopperZoneClip, CopperZoneClip]) {
+  return new Promise<[Polygon[], Polygon[]]>((resolve, reject) => {
+    let first: Polygon[] | undefined;
+    worker.onerror = (event) => {
+      event.preventDefault();
+      reject(new Error(event.message || 'Copper zone clipping failed.'));
+    };
+    worker.onmessageerror = () => reject(new Error('Invalid copper zone reply.'));
+    worker.onmessage = ({ data }: MessageEvent<Polygon[] | null>) => {
+      // Chromium starts a nested worker only once its parent yields. Wait
+      // for receipt before starting the larger clip on the warm engine.
+      if (data === null && !first) {
+        try {
+          first = clipCopperZone(local);
+        } catch (error) {
+          reject(error);
+        }
+      } else if (first && Array.isArray(data)) resolve([first, data]);
+      else reject(new Error('Unexpected copper zone reply.'));
+    };
+    if (geometry) worker.postMessage(geometry);
+    worker.postMessage(remote);
+  });
+}
+
+// A dedicated single-use channel. A preview response, even for an identical
+// pose, can never satisfy a final calculation.
+scope.onmessage = async ({ data }) => {
+  if (!('board' in data)) {
+    installPCBGeometry(data);
+    geometry = data;
+    return;
+  }
+  const boardId = data.board.id;
+  let zone: Worker | undefined;
+  try {
+    const basis = ownProjectData(data.board, undefined, MAX_NATIVE_PCB_NODES);
+    // A nested worker shares the transaction lifetime, including termination
+    // on Escape. All work on other layers proceeds on this thread.
+    const { pair, finish } = prepareCopperFill(
+      { ...data, board: basis },
+      typeof Worker === 'function' && navigator.hardwareConcurrency >= 4,
+    );
+    let clips: [Polygon[], Polygon[]] | undefined;
+    if (pair) {
+      zone = new Worker(new URL('./pcbZoneClip.worker.ts', import.meta.url), {
+        type: 'module',
+        name: 'OpenPE copper zone',
+      });
+      clips = await calculatePair(zone, pair);
+    }
+    const board = finish(clips);
+    const contours = packPCBFillContours(data, board);
+    const result: CopperResult = { contours };
+    try {
+      result.display = calculateDisplay(ownProjectData(board, basis, MAX_NATIVE_PCB_NODES));
+    } catch {
+      // Only contours are required to complete the transaction.
+    }
+    const buffers = contours.map(({ data }) => data.buffer);
+    scope.postMessage({ boardId, result }, buffers.concat(displayTransfers(result.display)));
+  } catch (error) {
+    scope.postMessage({
+      boardId,
+      error: (error instanceof Error ? error.message : String(error)).slice(0, 4096),
+    });
+  } finally {
+    zone?.terminate();
+  }
+};

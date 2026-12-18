@@ -99,15 +99,18 @@ const preferences = {
   approvalMode: 'review',
   models: { ...defaultAgentPreferences.models },
 };
-async function mount(recover) {
-  const page = await browser.newPage({ viewport: { width: 1480, height: 920 } });
+async function mount(recover, chrome = 'overlay') {
+  const page = await browser.newPage({
+    viewport: { width: 1480, height: 920 },
+    colorScheme: recover === 'example' ? 'dark' : 'light',
+  });
   page.setDefaultTimeout(45000);
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(
-    ({ source, id, recover }) => {
+    ({ source, id, recover, chrome }) => {
       window.openpe = {
-        titleBarOverlay: true,
-        titleBarInset: false,
+        titleBarOverlay: chrome !== null,
+        titleBarInset: chrome === 'inset',
         writeWorkspaceRecovery: async (content) => {
           await fetch('http://localhost/api/state', {
             method: content === null ? 'DELETE' : 'POST',
@@ -117,7 +120,7 @@ async function mount(recover) {
         },
         connection: async () => ({ base: 'http://localhost', token: 'test' }),
         newFile: async () => {
-          if (recover)
+          if (recover === 'saved')
             await new Promise((resolve) => {
               window.finishRecoveredOpen = resolve;
             });
@@ -163,7 +166,7 @@ async function mount(recover) {
         },
       };
     },
-    { source, id, recover },
+    { source, id, recover, chrome },
   );
   const state = {
     version: 2,
@@ -175,6 +178,10 @@ async function mount(recover) {
             sourceDraft: null,
             dirty: false,
             filename: 'project.kicad_pro',
+            ...(recover === 'example' && {
+              exampleKey: 'example:emc-flyback-demo',
+              localExample: true,
+            }),
             sessions: [{ id: 'first', messages: [], draft: '' }],
             activeSessionId: 'first',
           },
@@ -195,7 +202,10 @@ async function mount(recover) {
     if (url.pathname === '/api/workbench-plugins')
       return route.fulfill({ json: bundledWorkbenchCatalog() });
     if (/^\/(brand|agents|cursors)\/[\w.-]+\.(svg|png)$/.test(url.pathname))
-      return route.fulfill({ body: await readFile('public' + url.pathname) });
+      return route.fulfill({
+        contentType: url.pathname.endsWith('.svg') ? 'image/svg+xml' : 'image/png',
+        body: await readFile('public' + url.pathname),
+      });
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
   await page.goto('http://localhost');
@@ -208,7 +218,120 @@ async function mount(recover) {
   });
   return page;
 }
+async function expectWorkspaceLoading(loading, stage, detail, chrome = 'overlay') {
+  const lines = loading.locator('.loading-message > .loading-caption');
+  const detailLine = lines.nth(1);
+  await detailLine.waitFor();
+  const page = loading.page();
+  const { width, height } = page.viewportSize();
+  const top = chrome ? 30 : 0;
+  const caption = page.locator('.desktop-titlebar');
+  if (chrome) {
+    assert.equal(await caption.getAttribute('data-chrome'), chrome);
+    assert.deepEqual(await caption.boundingBox(), { x: 0, y: 0, width, height: top });
+    assert.deepEqual(await caption.locator('.caption-menus button').allInnerTexts(), [
+      'File',
+      'Edit',
+      'View',
+      'Help',
+    ]);
+    assert.equal(await caption.locator('.caption-navigation button:visible').count(), 2);
+    assert.equal(await caption.locator('button:enabled').count(), 0);
+    const row = await caption.locator('.desktop-titlebar-content').boundingBox();
+    assert.ok(chrome === 'inset' ? row.x >= 78 : row.x + row.width < width);
+  } else {
+    assert.equal(await caption.count(), 0);
+  }
+  assert.equal(await page.locator('.app-header:visible').count(), 0);
+  assert.deepEqual(await loading.boundingBox(), { x: 0, y: top, width, height: height - top });
+  const content = await loading.locator('.loading-content').boundingBox();
+  assert.ok(Math.abs(content.x + content.width / 2 - width / 2) < 1);
+  assert.ok(Math.abs(content.y + content.height / 2 - (top + height) / 2) < 1);
+  assert.deepEqual(await lines.allInnerTexts(), [stage, detail]);
+  assert.equal(await lines.first().getAttribute('title'), stage);
+  assert.equal(await detailLine.getAttribute('title'), detail);
+  assert.equal(await loading.getAttribute('aria-description'), detail);
+  const [first, second] = await Promise.all([
+    lines.first().boundingBox(),
+    detailLine.boundingBox(),
+  ]);
+  assert.ok(first && second && first.y + first.height <= second.y);
+  const [headingStyle, detailStyle] = await lines.evaluateAll((elements) =>
+    elements.map((element) => {
+      const { color, fontSize, fontWeight } = getComputedStyle(element);
+      return { color, size: parseFloat(fontSize), weight: Number(fontWeight) };
+    }),
+  );
+  assert.ok(headingStyle.size > detailStyle.size);
+  assert.ok(headingStyle.weight > detailStyle.weight);
+  assert.notEqual(headingStyle.color, detailStyle.color);
+}
+
 try {
+  const recovered = await mount('saved');
+  const restoreStage = 'Restoring saved project 1 of 1';
+  await expectWorkspaceLoading(
+    recovered.getByRole('status', { name: restoreStage, exact: true }),
+    restoreStage,
+    'project.kicad_pro',
+  );
+  await recovered.evaluate(() => window.finishRecoveredOpen());
+  await recovered.getByTestId('schematic-canvas').waitFor();
+  const fallback = await recovered.evaluate(() => window.admissionMetrics);
+  assert.equal(fallback.imports, 0);
+  assert.equal(fallback.stages, 0);
+  assert.equal(fallback.reads, 2);
+  assert.equal(fallback.hits, 0);
+  assert.equal(fallback.fallbacks, 2);
+  assert.equal(await recovered.locator('.project-navigation .dirty-dot').count(), 0);
+  await recovered.setViewportSize({ width: 1120, height: 760 });
+  await recovered.screenshot({
+    path: 'test-results/workspace-header.png',
+    clip: { x: 0, y: 0, width: 1120, height: 240 },
+  });
+  const longName = 'EMC FLYBACK DESIGN REVIEW '.repeat(4) + 'HIGH VOLTAGE PCB';
+  await recovered.locator('.project-folder > button').click({ button: 'right' });
+  await recovered.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+  await recovered.getByRole('textbox', { name: 'Name', exact: true }).fill(longName);
+  await recovered.getByRole('button', { name: 'Rename', exact: true }).click();
+  const title = recovered.locator('.header-project-title');
+  assert.equal(await title.innerText(), longName);
+  assert.ok(
+    await title.evaluate((node) => {
+      const actions = document.querySelector('.app-header-actions').getBoundingClientRect();
+      return (
+        node.scrollWidth > node.clientWidth &&
+        getComputedStyle(node).textOverflow === 'ellipsis' &&
+        node.getBoundingClientRect().right <= actions.left &&
+        actions.right <= window.innerWidth
+      );
+    }),
+    'A long project name leaves both header actions in view.',
+  );
+  await recovered.close();
+
+  const reopened = await mount('example', 'inset');
+  const reopenStage = 'Reopening project 1 of 1';
+  await expectWorkspaceLoading(
+    reopened.getByRole('status', { name: reopenStage, exact: true }),
+    reopenStage,
+    'project.kicad_pro',
+    'inset',
+  );
+  await reopened.evaluate(() => window.finishExampleOpen());
+  await reopened.getByTestId('schematic-canvas').waitFor();
+  await reopened.close();
+  console.log('Saved and bundled project recovery shows separate status and filename lines.');
+
+  const browserPage = await mount('saved', null);
+  await expectWorkspaceLoading(
+    browserPage.getByRole('status', { name: restoreStage, exact: true }),
+    restoreStage,
+    'project.kicad_pro',
+    null,
+  );
+  await browserPage.close();
+
   const page = await mount(false);
   const example = page.getByRole('button', { name: 'Open EMC Flyback example', exact: true });
   const loading = page.locator('.loading-screen[role="status"]');
@@ -227,44 +350,14 @@ try {
         ),
       };
     });
-  const homeBackdrop = await readBackdrop(page.locator('.home-surface .home-backdrop'));
+  const homeTexture = page.locator('.home-surface .home-backdrop');
+  let homeBackdrop = await readBackdrop(homeTexture);
   assert.equal(homeBackdrop.hidden, 'true');
   assert.equal(homeBackdrop.pointerEvents, 'none');
   assert.match(homeBackdrop.mask, /\/brand\/site-circuit\.svg/);
   assert.equal(homeBackdrop.routes.length, 4);
   const expectOpeningBackdrop = async (stage, target) => {
-    await loading.waitFor();
-    const header = page.locator('.app-header:visible');
-    const titlebar = page.locator('.desktop-titlebar[data-loading]:visible');
-    assert.equal(await header.locator('.brand strong').innerText(), 'OpenPE');
-    const [titlebarBox, headerBox, loadingBox] = await Promise.all([
-      titlebar.boundingBox(),
-      header.boundingBox(),
-      loading.boundingBox(),
-    ]);
-    assert.ok(titlebarBox && headerBox && loadingBox);
-    assert.deepEqual(await titlebar.locator('.caption-menus button').allTextContents(), [
-      'File',
-      'Edit',
-      'View',
-      'Help',
-    ]);
-    assert.ok(
-      Math.abs(titlebarBox.y + titlebarBox.height - headerBox.y) <= 1 &&
-        Math.abs(titlebarBox.width - headerBox.width) <= 1,
-      'The complete desktop caption stays above the branded application header.',
-    );
-    assert.ok(
-      Math.abs(headerBox.y + headerBox.height - loadingBox.y) <= 1 &&
-        Math.abs(headerBox.width - loadingBox.width) <= 1,
-      'The full application header stays visible above the project loader.',
-    );
-    const caption = loading.locator('.loading-caption');
-    await caption.waitFor();
-    assert.equal(await caption.count(), 1);
-    assert.equal(await caption.innerText(), `${stage} · ${target}`);
-    assert.equal(await caption.getAttribute('title'), `${stage} · ${target}`);
-    assert.equal(await loading.getAttribute('aria-description'), target);
+    await expectWorkspaceLoading(loading, stage, target);
     const backdrop = loading.locator('.home-backdrop');
     await backdrop.waitFor();
     assert.deepEqual(
@@ -281,12 +374,12 @@ try {
     (name) => window.emitNativeOpenProgress({ stage: 'reading', name }),
     nativeFilename,
   );
-  await expectOpeningBackdrop('Reading native KiCad files', nativeFilename);
+  await expectOpeningBackdrop('Reading project files', nativeFilename);
   await page.evaluate(
     (name) => window.emitNativeOpenProgress({ stage: 'validating', name }),
     nativeFilename,
   );
-  await expectOpeningBackdrop('Validating native KiCad files', nativeFilename);
+  await expectOpeningBackdrop('Validating project files', nativeFilename);
   const narrowWidth = 360;
   await page.setViewportSize({ width: narrowWidth, height: 920 });
   const longFilename = `${'long-project-name-'.repeat(10)}.kicad_pro`;
@@ -308,10 +401,7 @@ try {
     }, narrowWidth),
     'Long filenames ellipsize without wrapping in a narrow loader.',
   );
-  assert.equal(
-    await longCaption.getAttribute('title'),
-    `Validating native KiCad files · ${longFilename}`,
-  );
+  assert.equal(await longCaption.getAttribute('title'), longFilename);
   await page.setViewportSize({ width: 1480, height: 920 });
   assert.ok(await nativeOpen.evaluate((button) => button.closest('[inert]') !== null));
   await page.evaluate(() => window.cancelNativeOpen());
@@ -324,21 +414,71 @@ try {
   const beginExampleOpen = async () => {
     await example.click();
     await page.waitForFunction(() => typeof window.finishExampleOpen === 'function');
-    await expectOpeningBackdrop('Loading the bundled KiCad example', 'EMC Flyback');
+    await expectOpeningBackdrop('Opening project', 'EMC Flyback');
     assert.equal(await canvas.isVisible(), false);
   };
   const failure = 'Example temporarily unavailable.';
   await beginExampleOpen();
+  await page.screenshot({ path: 'test-results/workspace-loading.png' });
   await page.evaluate((message) => window.finishExampleOpen(message), failure);
   await loading.waitFor({ state: 'hidden' });
   await example.waitFor();
   await page.getByText(failure, { exact: true }).waitFor();
   assert.equal(await canvas.isVisible(), false);
 
+  const expectLogo = async (container, foreground, accent) => {
+    const colors = await page.locator(container + ' .openpe-logo').evaluate((mark) => {
+      const body = mark.querySelector('.openpe-logo-body');
+      return [
+        getComputedStyle(body, '::before').backgroundColor,
+        getComputedStyle(body).backgroundColor,
+        getComputedStyle(mark.querySelector('.openpe-logo-signal')).backgroundColor,
+      ];
+    });
+    assert.deepEqual(colors, [foreground, accent, accent], container);
+  };
+  await expectLogo('.app-header', 'rgb(32, 32, 32)', 'rgb(71, 147, 60)');
+  const checkRail = async (rail, adjacent) => {
+    const bounds = await page.locator(rail).boundingBox();
+    assert.equal(bounds.width, 44);
+    assert.equal((await page.locator(adjacent).boundingBox()).x, bounds.x + bounds.width);
+    const icons = page.locator(
+      `.app-header .openpe-logo, ${rail} :is(.rail-button > svg, .sidebar-toggle > svg, .agent-brand, .project-session-dot)`,
+    );
+    for (const icon of await icons.all()) {
+      const box = await icon.boundingBox();
+      assert.ok(Math.abs(box.x + box.width / 2 - bounds.x - bounds.width / 2) < 0.6);
+    }
+  };
+  await checkRail('.home-sidebar', '.home-surface');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('radio', { name: 'Dark', exact: true }).check();
+  await settings.getByRole('combobox', { name: 'Theme', exact: true }).click();
+  await page.getByRole('option', { name: 'Graphite', exact: true }).click();
+  await settings.getByRole('textbox', { name: 'Accent color', exact: true }).fill('#b492ff');
+  await expectLogo('.home-brand', 'rgb(240, 240, 240)', 'rgb(71, 147, 60)');
+  await settings.getByRole('button', { name: 'Done', exact: true }).click();
+  await settings.waitFor({ state: 'hidden' });
+  const ink = 'rgb(228, 232, 239)';
+  const accent = 'rgb(180, 146, 255)';
+  await expectLogo('.app-header', ink, accent);
+  await expectLogo('.home-brand', ink, accent);
+  homeBackdrop = await readBackdrop(homeTexture);
   await beginExampleOpen();
+  await expectLogo('.loading-screen', ink, accent);
+  await page.screenshot({ path: 'test-results/workspace-loading-themed.png' });
   await page.evaluate(() => window.finishExampleOpen());
   await canvas.waitFor();
   await loading.waitFor({ state: 'hidden' });
+  await page.locator('.desktop-titlebar').waitFor();
+  assert.ok(await page.locator('.desktop-titlebar [aria-label="Edit"]').isEnabled());
+  assert.equal(await page.locator('.app-header .header-project-title').innerText(), projectName);
+  await expectLogo('.app-header', ink, accent);
+  await page.screenshot({
+    path: 'test-results/workspace-header-themed.png',
+    clip: { x: 0, y: 0, width: 1480, height: 240 },
+  });
   await page.waitForFunction(() => window.admissionMetrics.releases === 1);
   const admitted = await page.evaluate(() => window.admissionMetrics);
   assert.deepEqual(admitted, {
@@ -350,6 +490,46 @@ try {
     fallbacks: 0,
   });
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
+  const checkImeEnter = async (control) => {
+    assert.equal(
+      await control.evaluate((button) =>
+        button.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Enter',
+            keyCode: 229,
+            bubbles: true,
+            cancelable: true,
+          }),
+        ),
+      ),
+      false,
+      'An IME key cannot activate the control.',
+    );
+  };
+  const toggleChat = page.getByRole('button', { name: 'Toggle sidebar', exact: true });
+  const newProject = page.locator('.nav-rail').getByRole('button', { name: 'New project' });
+  await checkRail('.nav-rail', '.chat-panel:visible');
+  assert.ok(await toggleChat.evaluate((el) => el.matches('.nav-rail > :first-child')));
+  const toggleBox = await toggleChat.boundingBox();
+  const newProjectBox = await newProject.boundingBox();
+  assert.ok(toggleBox.y + toggleBox.height <= newProjectBox.y);
+  await checkImeEnter(toggleChat);
+  await toggleChat.press('Enter');
+  await page.locator('.chat-panel:visible').waitFor({ state: 'hidden' });
+  await checkRail('.nav-rail', '.workspace > .editor');
+  assert.equal(await toggleChat.getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(await toggleChat.boundingBox(), toggleBox);
+  assert.deepEqual(await newProject.boundingBox(), newProjectBox);
+  assert.ok(await toggleChat.evaluate((el) => el === document.activeElement));
+  await page.screenshot({
+    path: 'test-results/workspace-rail.png',
+    clip: { x: 0, y: 30, width: 116, height: 890 },
+  });
+  await page.keyboard.press('Space');
+  await page.locator('.chat-panel:visible').waitFor();
+  assert.equal(await toggleChat.getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(await toggleChat.boundingBox(), toggleBox);
+  assert.ok(await toggleChat.evaluate((el) => el === document.activeElement));
   const editorMode = (name) =>
     page.locator('.editor-mode-bar').getByRole('button', { name, exact: true });
   await editorMode('Layout').click();
@@ -367,6 +547,8 @@ try {
         const backdrop = stage.querySelector('.home-backdrop');
         stages.push({
           status: stage.querySelector('.loading-status')?.textContent,
+          detail: stage.querySelector('.loading-message > .loading-caption:nth-child(2)')
+            ?.textContent,
           mask: backdrop && getComputedStyle(backdrop, '::before').maskImage,
           visible:
             bounds.width > 0 &&
@@ -384,9 +566,10 @@ try {
       const stages = await capture.evaluate(({ stages }) => stages);
       assert.ok(
         stages.some(
-          ({ status, mask, visible }) =>
+          ({ status, detail, mask, visible }) =>
             visible &&
-            status === `Preparing the ${mode} editor · ${projectName}` &&
+            status === `Preparing the ${mode} editor` &&
+            detail === projectName &&
             mask === homeBackdrop.mask,
         ),
         `Switching to the ${mode} editor shows the named circuit-texture loader.`,
@@ -398,22 +581,9 @@ try {
   };
   await expectModeLoading('Layout', 'layout');
   await expectModeLoading('Schematic', 'canvas');
-  await expectModeLoading('Model', '3d');
+  await expectModeLoading('Assembly', '3d');
   await expectModeLoading('Schematic', 'canvas');
-  assert.equal(
-    await editorMode('Layout').evaluate((button) =>
-      button.dispatchEvent(
-        new KeyboardEvent('keydown', {
-          key: 'Enter',
-          keyCode: 229,
-          bubbles: true,
-          cancelable: true,
-        }),
-      ),
-    ),
-    false,
-    'An IME key cannot activate an editor mode.',
-  );
+  await checkImeEnter(editorMode('Layout'));
   await page.getByRole('button', { name: 'Source', exact: true }).click();
   const opened = await readNativeFiles(page);
   assert.deepEqual(byName(opened), byName(native));
@@ -443,7 +613,7 @@ try {
     (name) => window.emitNativeOpenProgress({ stage: 'reading', name }),
     nativeFilename,
   );
-  await expectOpeningBackdrop('Reading native KiCad files', nativeFilename);
+  await expectOpeningBackdrop('Reading project files', nativeFilename);
   await page.evaluate(() => window.cancelNativeOpen());
   await loading.waitFor({ state: 'hidden' });
   await nativeSource.waitFor();
@@ -458,26 +628,10 @@ try {
   await fillSource(page, opened.files.find((file) => file.name === opened.entry).source);
   assert.deepEqual(await readNativeFiles(page), opened);
   await page.close();
-  const recovered = await mount(true);
-  const recoveryStatus = recovered.getByRole('status', { name: 'Restoring saved project 1 of 1' });
-  await recoveryStatus.waitFor();
-  assert.equal(
-    await recoveryStatus.locator('.loading-caption').innerText(),
-    'Restoring saved project 1 of 1 · project.kicad_pro',
-  );
-  await recovered.evaluate(() => window.finishRecoveredOpen());
-  await recovered.getByTestId('schematic-canvas').waitFor();
-  const fallback = await recovered.evaluate(() => window.admissionMetrics);
-  assert.equal(fallback.imports, 0);
-  assert.equal(fallback.stages, 0);
-  assert.equal(fallback.reads, 2);
-  assert.equal(fallback.hits, 0);
-  assert.equal(fallback.fallbacks, 2);
-  assert.equal(await recovered.locator('.project-navigation .dirty-dot').count(), 0);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ admitted, fallback }));
   console.log(
-    'Project admission passed: named loading stages, complete caption and header, editor switching, cancellation from Home and Source, failure and retry, exact Source handoff through Strict Mode, native bytes/undo and independent recovery fallback.',
+    'Project admission passed: desktop caption and browser loading, editor switching, cancellation from Home and Source, failure and retry, exact Source handoff through Strict Mode, native bytes/undo and independent recovery fallback.',
   );
 } finally {
   await browser.close();

@@ -213,6 +213,7 @@ const bundle = await build({
   },
   bundle: true,
   write: false,
+  outdir: 'test-results/layout-render-bundle',
   platform: 'browser',
   define: {
     'process.env.NODE_ENV': JSON.stringify(process.env.OPENPE_RENDER_MODE || 'production'),
@@ -224,10 +225,10 @@ const bundle = await build({
         plugin.onLoad(
           {
             filter:
-              /[\\/](LayoutEditor\.tsx|LayoutFootprint\.tsx|LayoutBoardDrawing\.tsx|LayoutCamera\.tsx|LayoutAppearancePanel\.tsx|PCBSelectionPaint\.tsx|useRetainedElements\.ts|useRetainedElementBatches\.ts|pcb-display\.ts|pcb-polygons\.ts)$/,
+              /[\\/](LayoutEditor\.tsx|LayoutFootprint\.tsx|LayoutBoardDrawing\.tsx|LayoutCamera\.tsx|compositorViewport\.ts|LayoutAppearancePanel\.tsx|PCBSelectionPaint\.tsx|useRetainedElements\.ts|useRetainedElementBatches\.ts|pcb-display\.ts|pcb-polygons\.ts)$/,
           },
           async ({ path: file }) => {
-            let contents = await readFile(file, 'utf8');
+            let contents = (await readFile(file, 'utf8')).replaceAll('\r\n', '\n');
             if (path.basename(file) === 'useRetainedElementBatches.ts') {
               const expression = '      const element = createElement(Fragment, { key }, ordered);';
               assert.ok(
@@ -261,10 +262,23 @@ const bundle = await build({
               );
               return { contents, loader: 'ts', resolveDir: path.dirname(file) };
             }
+            if (path.basename(file) === 'compositorViewport.ts') {
+              const attributeValue = '  const text = String(value);';
+              assert.ok(contents.includes(attributeValue));
+              contents = contents.replace(
+                attributeValue,
+                `${attributeValue}
+                if(node.getAttribute(name)!==text &&
+                  node.ownerSVGElement?.hasAttribute('data-layout-camera-view') &&
+                  (node.matches('[data-layout-via-target]')||node.closest('[data-layout-graphic-target]')))
+                    window.layoutWork.transientHitWrites++;`,
+              );
+              return { contents, loader: 'ts', resolveDir: path.dirname(file) };
+            }
             const marker = {
               'LayoutEditor.tsx': '  const pcb = board ?? empty;',
               'LayoutFootprint.tsx': '  const visibleLayer =',
-              'LayoutAppearancePanel.tsx': '  const id = useId();',
+              'LayoutAppearancePanel.tsx': '  const body = useMemo(',
               'PCBSelectionPaint.tsx': '  return (',
               'LayoutBoardDrawing.tsx': '  return (',
               'LayoutCamera.tsx': '  if (!fixedTargets || !targets.tracksFixed)',
@@ -295,25 +309,19 @@ const bundle = await build({
               );
             }
             if (path.basename(file) === 'LayoutCamera.tsx') {
-              const attributeValue = '  const text = String(value);';
-              assert.ok(contents.includes(attributeValue));
-              contents = contents.replace(
-                attributeValue,
-                `${attributeValue}
-                if(node.getAttribute(name)!==text &&
-                  node.ownerSVGElement?.hasAttribute('data-layout-camera-view') &&
-                  (node.matches('[data-layout-via-target]')||node.closest('[data-layout-graphic-target]')))
-                    window.layoutWork.transientHitWrites++;`,
-              );
               contents = contents.replace(
                 '  return children({ width });',
                 '  window.layoutWork.cameraScaleRenders++;\n  return children({ width });',
               );
-              contents = contents.replace(
-                'function cameraTargets(svg: SVGSVGElement, hits = true) {',
-                'function cameraTargets(svg: SVGSVGElement, hits = true) {\n  window.layoutWork.cameraBindings++;',
-              );
-              const refreshEntry = '    refreshTracks() {';
+              for (const [name, counter] of [
+                ['cameraTargets', 'cameraBindings'],
+                ['cameraTrackTargets', 'trackQueries'],
+              ]) {
+                const entry = new RegExp(`function ${name}\\([^)]*\\) \\{`, 'g');
+                assert.equal(contents.match(entry)?.length, 1, `Instrumentation finds ${name}.`);
+                contents = contents.replace(entry, `$&\n  window.layoutWork.${counter}++;`);
+              }
+              const refreshEntry = '    refreshTracks({ gesture = false } = {}) {';
               assert.equal(
                 contents.split(refreshEntry).length - 1,
                 1,
@@ -356,7 +364,7 @@ const bundle = await build({
                 ['footprintDrawing', 'footprintTrees'],
                 ['captionDrawing', 'captionTrees'],
                 ['viaDrawing', 'viaTrees'],
-                ['graphicDrawing', 'graphicTrees'],
+                ['{ graphicDrawing, boardCaptions, boardCaptionDrawing }', 'graphicTrees'],
                 ['airwireDrawing', 'airwireTrees'],
               ]) {
                 const expression = new RegExp(`const ${name} = useMemo\\(\\s*\\(\\) => ([({])`);
@@ -409,6 +417,7 @@ try {
       cameraHits: 0,
       transientHitWrites: 0,
       cameraBindings: 0,
+      trackQueries: 0,
       trackRefreshes: 0,
       cameraScaleRenders: 0,
       copperTrees: 0,
@@ -435,7 +444,11 @@ try {
   await page.addStyleTag({
     content: 'html,body,#root,.layout-editor{height:100%;margin:0}#root{width:calc(100% - .375px)}',
   });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
+    await page.addStyleTag({ content: file.text });
+  await page.addScriptTag({
+    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
+  });
   const canvas = page.getByTestId('layout-canvas');
   const currentView = () =>
     canvas.evaluate(
@@ -850,12 +863,27 @@ try {
   );
   const work = () => page.evaluate(() => structuredClone(window.layoutWork));
   const before = await work();
+  assert.ok(before.cameraBindings > 0);
+  assert.equal(before.trackQueries, 0, 'Initial binding reads committed line refs.');
   const rectangle = await canvas.boundingBox();
+  const readout = page.locator('.layout-status .status-coordinate');
+  const readoutBox = () =>
+    readout.evaluate((node) => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return { x, y, width, height, fits: node.scrollWidth <= node.clientWidth };
+    });
+  const initialReadout = await readoutBox();
+  assert.ok(initialReadout.fits && initialReadout.width > 0 && initialReadout.height > 0);
   let at;
   for (let index = 0; index < 16; index++) {
     at = { x: rectangle.x + 30 + index * 17, y: rectangle.y + rectangle.height / 2 };
     await page.mouse.move(at.x, at.y);
     await nextFrame();
+    assert.deepEqual(
+      await readoutBox(),
+      initialReadout,
+      'Live coordinates must fit without resizing the footer as digits change.',
+    );
   }
   assert.deepEqual(
     await work(),
@@ -1542,6 +1570,11 @@ try {
   await page.evaluate(() => window.changeLayoutBoard());
   await nextFrame();
   const edited = await work();
+  assert.equal(
+    edited.trackQueries,
+    0,
+    'Edits and priority changes never rescan the SVG for tracks.',
+  );
   assert.ok(edited.bounds > beforeEdit.bounds, 'Document previews invalidate body geometry.');
   assert.deepEqual(
     [...new Set(edited.footprintOwners.slice(beforeEdit.footprintOwners.length))],
@@ -1985,7 +2018,10 @@ try {
       };
     });
     for (const key of ['ringWidth', 'ringHeight'])
-      assert.ok(Math.abs(markers[key] - 8) < 0.0001, `${key} stays eight screen pixels.`);
+      assert.ok(
+        Math.abs(markers[key] - 8) < 0.0001,
+        `${key} stays eight screen pixels. Measured ${markers[key]}.`,
+      );
     for (const key of ['lockWidth', 'lockHeight'])
       assert.ok(Math.abs(markers[key] - 16) < 0.0001, `${key} stays sixteen screen pixels.`);
     assert.equal(markers.sameStraight, true, 'Zoom retains the same straight airwire geometry.');
@@ -2048,6 +2084,7 @@ try {
       trackEditBatches: trackEdit.trackBatches - beforeTrack.trackBatches,
       trackEditBoardRenders: trackEdit.renders - beforeTrack.renders,
       trackEditTargetRefreshes: trackEdit.trackRefreshes - beforeTrack.trackRefreshes,
+      trackQueries: edited.trackQueries,
       widthCameraBindings: widthWork.cameraBindings - beforeWidth.cameraBindings,
       widthTrackRefreshes: widthWork.trackRefreshes - beforeWidth.trackRefreshes,
       appendedCameraBindings: appendedWork.cameraBindings - widthWork.cameraBindings,

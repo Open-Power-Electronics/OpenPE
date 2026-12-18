@@ -10,7 +10,7 @@ import {
 } from './visualization-test-helpers.mjs';
 
 const { emptyCircuit } = await tsImport('../lib/circuit.ts', import.meta.url);
-const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
+const { createEmptyPCB, padPosition } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
 const { parseProject } = await tsImport('../lib/project.ts', import.meta.url);
 const { parseKiCadPCB } = await tsImport('../lib/kicad-pcb.ts', import.meta.url);
 
@@ -20,6 +20,8 @@ const bundle = await build({
   stdin: {
     contents: `import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
       import LayoutEditor from './components/LayoutEditor';
+      import {captureLayoutPNG} from './lib/drawing-export';
+      window.captureLayoutPNG=captureLayoutPNG;
       function Test(){const [board,setBoard]=useState(window.fixture.board);const [history,setHistory]=useState([]);
         const context=useRef(null);window.layoutContext=()=>context.current;
         return <LayoutEditor leftButtonDrag={window.fixture.leftButtonDrag} board={board} schematic={window.fixture.schematic} active agentContextRef={context}
@@ -32,6 +34,7 @@ const bundle = await build({
   },
   bundle: true,
   write: false,
+  outdir: 'test-results/layout-picking-bundle',
   platform: 'browser',
   define: { 'process.env.NODE_ENV': '"development"' },
 });
@@ -207,7 +210,7 @@ function assertAnchored45Path(tracks, original, target) {
 }
 
 const browser = await chromium.launch({
-  channel: process.platform === 'win32' ? 'msedge' : undefined,
+  channel: process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
   headless: true,
 });
 
@@ -240,8 +243,12 @@ async function run(
     },
   );
   for (const content of styles) await page.addStyleTag({ content });
+  for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
+    await page.addStyleTag({ content: file.text });
   await page.addStyleTag({ content: 'html,body,#root,.layout-editor{height:100%;margin:0}' });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.addScriptTag({
+    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
+  });
   const canvas = page.getByTestId('layout-canvas');
   await canvas.waitFor();
   const menu = page.getByRole('menu', { name: 'Choose layout object', exact: true });
@@ -390,9 +397,13 @@ try {
     },
   ];
   await run(
-    'the active layer breaks similar copper hits and persists on a repeated row click',
-    async ({ page, chooseLayer, expectPick }) => {
+    'explicit layer choice breaks similar copper hits and a repeated row restores All',
+    async ({ page, menu, point, chooseLayer, expectPick }) => {
       const nearFront = { x: 30, y: 25.04 };
+      await point({ x: 30, y: 25.15 }, true);
+      await menu.waitFor();
+      await page.keyboard.press('Escape');
+      await chooseLayer('F.Cu');
       await expectPick({ x: 30, y: 25.15 }, ['front-overlap']);
       await expectPick(nearFront, ['front-overlap']);
       await chooseLayer('B.Cu');
@@ -406,7 +417,9 @@ try {
         .getByRole('group', { name: 'Visible layers', exact: true })
         .getByRole('button', { name: 'B.Cu', exact: true })
         .click();
-      assert.equal(await page.evaluate(() => window.layoutContext().priorityLayer), 'B.Cu');
+      assert.equal(await page.evaluate(() => window.layoutContext().priorityLayer), null);
+      assert.equal(await page.evaluate(() => window.layoutContext().layer), 'B.Cu');
+      await chooseLayer('B.Cu');
       await expectPick(nearFront, ['back-overlap']);
       await setLayoutVisibility(page, 'B.Cu', false);
       await chooseLayer('B.Cu');
@@ -561,7 +574,7 @@ try {
         await page.keyboard.press('Escape');
         await actions.waitFor({ state: 'hidden' });
       };
-      const edit = ['Properties', 'Move'];
+      const edit = ['Move'];
       const finish = ['Lock', 'Delete'];
       const copper = ['Select connected', 'Highlight nets'];
       const track = { x: 36, y: 23.6 };
@@ -577,7 +590,7 @@ try {
         ...finish,
       ]);
       await expectActions(component, [...edit, 'Drag', 'Rotate', 'Flip', ...finish]);
-      await expectActions({ x: 53.6, y: 23.6 }, ['Properties', 'Highlight nets', 'Lock']);
+      await expectActions({ x: 53.6, y: 23.6 }, ['Highlight nets', 'Lock']);
       await expectActions(via, [...edit, ...copper, ...finish]);
       await point(secondVia, true, ['Shift']);
       assert.deepEqual(await selected(), ['second-via', 'via']);
@@ -610,27 +623,120 @@ try {
   );
   await run(
     'connected footprint drag accepts overlap and board exit with saved copper and one undo edit',
-    async ({ page, canvas, point, drag, snapshot, renderedTracks, clean }) => {
+    async ({ page, canvas, screen, point, snapshot, renderedTracks, clean }) => {
       const preview = canvas.locator('[data-footprint-drag-preview]');
       const origin = { x: 30, y: 25 };
       const target = { x: 30, y: -4 };
       const fill = canvas.locator('[data-copper-fill="pour"]');
       const savedPath = await fill.locator('[data-copper-zone]').getAttribute('d');
       await point(origin, true);
+      const original = (await renderedTracks()).sort(byTrackId);
+      const motion = canvas.locator('[data-footprint-motion]');
+      const pad = canvas.locator('[data-pad-id="A1-pad"] rect').first();
+      const lead = canvas.locator('[data-selection-id="underlying-track"]').first();
+      const other = canvas.locator('[data-pad-id="B2-pad"] rect').first();
+      const expectIndependentInk = async () => {
+        assert.equal(await pad.getAttribute('data-vector-ink'), null);
+        assert.equal(await lead.getAttribute('data-vector-ink'), null);
+        assert.equal(await other.getAttribute('data-vector-ink'), 'true');
+        assert.ok(await pad.isVisible());
+        // A horizontal SVG line has zero bounding-box height. Check the
+        // actual painted stroke and every parent instead of the box area.
+        const stroke = await lead
+          .locator('line:not([data-layout-track-target])')
+          .first()
+          .evaluate((line) => {
+            const style = getComputedStyle(line);
+            const mid = line.getPointAtLength(line.getTotalLength() / 2);
+            for (let node = line; node; node = node.parentElement) {
+              const parent = getComputedStyle(node);
+              if (
+                parent.display === 'none' ||
+                parent.visibility === 'hidden' ||
+                Number(parent.opacity) === 0
+              )
+                return false;
+            }
+            return (
+              style.stroke !== 'none' &&
+              parseFloat(style.strokeWidth) > 0 &&
+              line.isPointInStroke(mid)
+            );
+          });
+        assert.ok(stroke);
+      };
+      await expectIndependentInk();
+      assert.equal(await motion.count(), 0);
       await canvas.press('d');
+      await motion.waitFor({ state: 'attached' });
+      assert.ok(await motion.locator('[data-layout-track-target]').count());
+      assert.deepEqual((await renderedTracks()).sort(byTrackId), original);
+      const retained = await motion.elementHandle();
+      await clean();
+      const checkProjection = async (position) => {
+        const projected = await canvas.evaluate((svg, point) => {
+          const pad = svg.querySelector('[data-footprint-motion] [data-pad-id="A1-pad"] rect');
+          const { x, y, width, height } = pad.getBoundingClientRect();
+          const expected = new DOMPoint(point.x - 1.4, point.y - 1.4).matrixTransform(
+            svg.getScreenCTM(),
+          );
+          const outer = svg.getCTM();
+          const inner = pad.closest('[data-footprint-motion]').getCTM();
+          for (const key of ['a', 'b', 'c', 'd', 'e', 'f'])
+            if (Math.abs(outer[key] - inner[key]) >= 0.0001)
+              throw Error('Unexpected motion viewport matrix at ' + key);
+          return Math.hypot(expected.x - x - width / 2, expected.y - y - height / 2);
+        }, position);
+        assert.ok(projected < 0.1, 'Moving pad displaced by ' + projected + ' CSS px.');
+        assert.ok(await motion.locator('[data-pad-id="A1-pad"] rect').first().isVisible());
+      };
+      await checkProjection(origin);
+      const beforeZoom = await canvas.getAttribute('viewBox');
+      await page.mouse.wheel(0, -120);
+      await page.waitForFunction((before) => {
+        const svg = document.querySelector('[data-testid="layout-canvas"]');
+        return (
+          svg.hasAttribute('data-layout-camera-view') || svg.getAttribute('viewBox') !== before
+        );
+      }, beforeZoom);
+      const image = await canvas.evaluate(async (svg) => {
+        const png = await window.captureLayoutPNG(svg, { minX: 0, minY: 0, maxX: 80, maxY: 50 });
+        return [png.width, png.height, png.dataUrl.startsWith('data:image/png;base64,')];
+      });
+      assert.deepEqual(image, [1600, 1000, true]);
+      assert.notEqual(await canvas.getAttribute('viewBox'), beforeZoom);
+      await checkProjection(origin);
       await point({ x: 55, y: 25 });
       await preview.waitFor({ state: 'attached' });
+      await checkProjection({ x: 55, y: 25 });
+      assert.ok(await retained.evaluate((group) => group.isConnected));
+      await retained.dispose();
       assert.equal(await preview.getAttribute('data-track-drag-blocked'), 'false');
       assert.equal(await preview.getAttribute('data-track-drag-constrained'), 'false');
       assert.equal(await fill.locator('mask').count(), 0);
       await canvas.press('Escape');
       await preview.waitFor({ state: 'detached' });
+      assert.equal(await motion.count(), 0);
+      assert.equal(await canvas.locator('[data-footprint-motion-hidden]').count(), 0);
+      assert.equal(await canvas.getAttribute('data-layout-motion-active'), null);
+      assert.deepEqual((await renderedTracks()).sort(byTrackId), original);
+      await expectIndependentInk();
+      await canvas.press('Escape');
+      assert.equal(await pad.getAttribute('data-vector-ink'), 'true');
+      assert.equal(await lead.getAttribute('data-vector-ink'), 'true');
       await clean();
 
-      await drag(origin, target);
+      const at = await screen(origin);
+      await page.mouse.click(at.x, at.y, { button: 'right' });
+      await page
+        .getByRole('menu', { name: 'Canvas actions', exact: true })
+        .getByRole('menuitem', { name: 'Drag', exact: true })
+        .press('Enter');
+      await point(target);
       await preview.waitFor({ state: 'attached' });
       await canvas
-        .locator('[data-footprint-motion] [data-layout-track-target][y1="-5.4"]')
+        .locator('[data-footprint-motion] [data-layout-track-target]')
+        .first()
         .waitFor({ state: 'attached' });
       assert.equal(await preview.getAttribute('data-track-drag-blocked'), 'false');
       assert.equal(await preview.getAttribute('data-track-drag-constrained'), 'false');
@@ -638,14 +744,18 @@ try {
       assert.equal(await fill.locator('[data-copper-zone]').getAttribute('d'), savedPath);
       const shown = (await renderedTracks()).sort(byTrackId);
       await clean();
-      await page.mouse.up();
+      await point(target, true);
       const placed = await snapshot();
       assert.equal(placed.commits, 1);
-      assert.equal(placed.board.footprints[0].y, target.y);
+      const movedFootprint = placed.board.footprints[0];
+      assert.ok(movedFootprint.y < 0);
       assert.equal(await page.evaluate(() => window.lastEdit), 'footprint-position');
       assert.deepEqual(placed.board.zones, routedFootprint.zones);
       assert.equal(placed.board.tracks[0].id, routedFootprint.tracks[0].id);
-      assert.deepEqual(placed.board.tracks[0].start, { x: 28.6, y: -5.4 });
+      assert.deepEqual(
+        placed.board.tracks[0].start,
+        padPosition(movedFootprint, movedFootprint.pads[0]),
+      );
       assert.deepEqual(placed.board.tracks.at(-1).end, routedFootprint.tracks[0].end);
       assert.deepEqual(placed.board.tracks.map(trackGeometry).sort(byTrackId), shown);
       await page.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -654,18 +764,19 @@ try {
     routedFootprint,
   );
   await run(
-    'footprint Move from M and the canvas menu preserves saved copper',
-    async ({ page, canvas, screen, point, snapshot, clean }) => {
+    'footprint Move by pointer, M and the canvas menu leaves attached tracks in place',
+    async ({ page, canvas, screen, point, drag, selected, snapshot, renderedTracks, clean }) => {
       const origin = { x: 30, y: 25 };
       const target = { x: 34, y: 31 };
       const fill = canvas.locator('[data-copper-fill="pour"]');
       const path = fill.locator('[data-copper-zone]');
       const savedPath = await path.getAttribute('d');
-      const showPreview = async () => {
-        await point(target);
+      const expectPreview = async () => {
         await canvas
           .locator('[data-footprint-body="A1"][transform^="translate(34 31)"]')
           .waitFor({ state: 'attached' });
+        assert.equal(await canvas.locator('[data-footprint-drag-preview]').count(), 0);
+        assert.deepEqual(await renderedTracks(), routedFootprint.tracks.map(trackGeometry));
         assert.equal(await path.getAttribute('d'), savedPath);
         assert.equal(await fill.locator('mask').count(), 0);
       };
@@ -683,9 +794,18 @@ try {
 
       await point(origin, true);
       await canvas.press('m');
-      await showPreview();
+      await canvas.locator('[data-footprint-motion]').waitFor({ state: 'attached' });
+      assert.equal(
+        await canvas.locator('[data-footprint-motion] [data-layout-track-target]').count(),
+        0,
+      );
+      await clean();
+      await point(target);
+      await expectPreview();
       await canvas.evaluate((svg) => {
-        svg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }));
+        svg.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }),
+        );
       });
       await clean();
       await canvas.press('Enter');
@@ -697,11 +817,22 @@ try {
         .getByRole('menu', { name: 'Canvas actions', exact: true })
         .getByRole('menuitem', { name: 'Move', exact: true })
         .click();
-      await showPreview();
+      await point(target);
+      await expectPreview();
       await point(target, true);
       await checkPlacement(2);
+
+      await canvas.press('Escape');
+      assert.deepEqual(await selected(), []);
+      await drag(origin, target);
+      await expectPreview();
+      assert.deepEqual(await selected(), ['A1']);
+      await page.mouse.up();
+      await checkPlacement(3);
     },
     routedFootprint,
+    emptyCircuit(),
+    { leftButtonDrag: 'drag-selected' },
   );
   await run(
     'directly selected track dragging uses connected drag and one undo edit',

@@ -11,6 +11,7 @@ type Ordered<T> = T & { order: number };
 type Model = Omit<FootprintModel, 'offset' | 'scale' | 'rotation'> &
   Partial<Pick<FootprintModel, 'offset' | 'scale' | 'rotation'>>;
 type ObjectFootprint = Ordered<Omit<Footprint, 'symbolId' | 'models'> & { models?: Model[] }>;
+type BoardFootprint = ObjectFootprint & { symbolId?: string };
 type ObjectSimulation = Partial<Record<keyof typeof simulationFieldNames, string>> & {
   valueFormat?: string;
   excluded?: boolean;
@@ -73,7 +74,7 @@ export type ObjectSchematic = Omit<Sheet, 'components' | 'wires' | 'junctions' |
 };
 type ObjectBoard = Pick<PCB, 'id' | 'thickness' | 'layers'> & {
   /** Only unlinked mechanical packages remain at board level. */
-  footprints?: ObjectFootprint[];
+  footprints?: BoardFootprint[];
   graphics?: PCB['graphics'];
   tuningPatterns?: PCB['tuningPatterns'];
   referenceImages?: PCB['referenceImages'];
@@ -200,7 +201,10 @@ function retainNetPacket(
   ownedNetPackets.set(net, owned);
   return owned;
 }
-const ownedBoardDocuments = new WeakMap<PCB, ObjectBoard>();
+const ownedBoardDocuments = new WeakMap<
+  PCB,
+  { root: Project['schematic']['parts']; document: ObjectBoard }
+>();
 function packComponent(component: Component): ObjectComponent {
   const reusable = isOwnedProjectNode(component);
   const cached = reusable ? ownedPackedComponents.get(component) : undefined;
@@ -396,10 +400,9 @@ export function groupProjectDocument(
         result.components?.map((component) => [component.id, component]),
       );
       board.footprints.forEach((footprint, order) => {
-        if (footprint.symbolId)
-          (componentsById.get(footprint.symbolId)!.footprints ??= []).push(
-            packFootprint(footprint, order, shareGeometry),
-          );
+        const component = footprint.symbolId && componentsById.get(footprint.symbolId);
+        if (component)
+          (component.footprints ??= []).push(packFootprint(footprint, order, shareGeometry));
       });
       if (shareGeometry && !cachedNetworks) {
         const packets = new Map<string, NonNullable<ObjectNet['pcb']>>();
@@ -433,12 +436,17 @@ export function groupProjectDocument(
   const { schematic, pcb } = document;
   let board: ObjectBoard | undefined;
   if (pcb) {
-    const cached = shareGeometry ? ownedBoardDocuments.get(pcb) : undefined;
+    const root = project.schematic.parts;
+    const retained = shareGeometry ? ownedBoardDocuments.get(pcb) : undefined;
+    const cached = retained?.root === root ? retained.document : undefined;
     board = cached ?? { id: pcb.id, thickness: pcb.thickness, layers: pcb.layers };
     if (!cached) {
-      const footprints = pcb.footprints.flatMap((footprint, order) =>
-        footprint.symbolId ? [] : [packFootprint(footprint, order, shareGeometry)],
-      );
+      const rootIds = new Set(root.map(({ id }) => id));
+      const footprints: BoardFootprint[] = pcb.footprints.flatMap((footprint, order) => {
+        if (footprint.symbolId && rootIds.has(footprint.symbolId)) return [];
+        const packed = packFootprint(footprint, order, shareGeometry);
+        return [footprint.symbolId ? { ...packed, symbolId: footprint.symbolId } : packed];
+      });
       const zones = pcb.zones.flatMap(({ netId, ...zone }, order) =>
         netId ? [] : [{ ...zone, order }],
       );
@@ -474,7 +482,7 @@ export function groupProjectDocument(
       if (zones.length) board.zones = shareGeometry ? zones : structuredClone(zones);
       if (shareGeometry) {
         board = ownProjectData(board);
-        ownedBoardDocuments.set(pcb, board);
+        ownedBoardDocuments.set(pcb, { root, document: board });
       }
     }
   }
@@ -548,7 +556,12 @@ export function ungroupProjectDocument(document: ProjectDocument): EditorDocumen
     const footprints: Ordered<Footprint>[] = (schematic.components ?? []).flatMap((component) =>
       (component.footprints ?? []).map((footprint) => unpackFootprint(footprint, component.id)),
     );
-    footprints.push(...(pcb.footprints ?? []).map((footprint) => unpackFootprint(footprint, null)));
+    const rootSymbols = new Set((schematic.components ?? []).map(({ id }) => id));
+    for (const { symbolId, ...footprint } of pcb.footprints ?? []) {
+      if (symbolId && rootSymbols.has(symbolId))
+        invalid('Root footprints belong to their schematic component.');
+      footprints.push(unpackFootprint(footprint, symbolId ?? null));
+    }
     const nets = ordered(
       boardNets.map((net) => ({ id: net.id, name: net.name!, order: net.pcb!.order })),
       'PCB network',

@@ -2,6 +2,8 @@ import { importDocument, projectFilename } from './project';
 import { restoreSessions, type ChatSession } from './chat-sessions';
 import type { ReasoningEffort } from './chat-stream';
 import { validExampleKey } from './workspace-example';
+import { assertSourceDraft } from './native-source-draft';
+import { exceedsUtf8ByteLimit } from './utf8-byte-limit';
 import {
   agentProviderIds,
   defaultReasoningEffort,
@@ -13,6 +15,7 @@ import {
 } from './agent-providers';
 
 export const maxOpenProjects = 12;
+export const maxWorkspaceRecoveryBytes = 96 * 1024 * 1024;
 export type DeepSeekReasoningPreference = { model: string; value: string };
 type AgentEffortPreferences = Partial<
   Record<Exclude<(typeof agentProviderIds)[number], 'deepseek'>, ReasoningEffort>
@@ -60,6 +63,7 @@ export type DocumentState = {
   pinned?: true;
   source: string;
   sourceDraft: string | null;
+  saveBaseline?: string;
   dirty: boolean;
   filename: string;
   sessions: ChatSession[];
@@ -72,6 +76,26 @@ export type WorkspaceState = AgentPreferences & {
   documents: DocumentState[];
   activeDocumentId: string | null;
 };
+
+export function encodeWorkspaceRecovery(
+  state: WorkspaceState,
+  maxBytes = maxWorkspaceRecoveryBytes,
+): string {
+  const content = JSON.stringify(state);
+  if (
+    !state.documents.some(({ saveBaseline }) => saveBaseline !== undefined) ||
+    !exceedsUtf8ByteLimit(content, maxBytes)
+  )
+    return content;
+
+  // Keep the accepted designs and pending drafts recoverable when a second
+  // copy of the native design would exceed the recovery envelope.
+  return JSON.stringify({
+    ...state,
+    documents: state.documents.map(({ saveBaseline: _baseline, ...document }) => document),
+  });
+}
+
 const workspaceFields = new Set<keyof WorkspaceState>([
   'version',
   'documents',
@@ -88,6 +112,7 @@ const documentFields = new Set<keyof DocumentState>([
   'pinned',
   'source',
   'sourceDraft',
+  'saveBaseline',
   'dirty',
   'filename',
   'sessions',
@@ -162,14 +187,15 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
     )
       throw new Error('Invalid local example state.');
     if (typeof doc.dirty !== 'boolean') throw new Error('Invalid project modification state.');
+    const saveBaseline = doc.saveBaseline;
+    if (saveBaseline !== undefined) {
+      if (!doc.dirty || typeof saveBaseline !== 'string' || !saveBaseline.trimStart().startsWith('{'))
+        throw new Error('Invalid project save baseline.');
+      validateRecoveryProject(saveBaseline);
+    }
     if (typeof doc.filename !== 'string' || !doc.filename)
       throw new Error('Invalid project filename.');
-    if (
-      doc.sourceDraft !== null &&
-      (typeof doc.sourceDraft !== 'string' ||
-        new TextEncoder().encode(doc.sourceDraft).length > 8_000_000)
-    )
-      throw new Error('Source drafts must be text no larger than 8 MB.');
+    assertSourceDraft(doc.sourceDraft);
     const restored = restoreSessions(doc as Parameters<typeof restoreSessions>[0]);
     for (const session of restored.sessions) {
       if (sessionIds.has(session.id)) throw new Error('Duplicate conversation ID across projects.');
@@ -182,6 +208,7 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
       ...(doc.localExample !== undefined ? { localExample: doc.localExample as boolean } : {}),
       source: doc.source,
       sourceDraft: doc.sourceDraft as string | null,
+      ...(saveBaseline !== undefined ? { saveBaseline } : {}),
       dirty: doc.dirty,
       filename: projectFilename(doc.filename),
       ...restored,
@@ -222,14 +249,15 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
   if (state.approvalMode !== 'review' && state.approvalMode !== 'auto')
     throw new Error('Invalid saved Agent approval mode.');
   const models = object(state.models);
-  if (Object.keys(models).length !== agentProviderIds.length)
+  // The Antigravity choice is optional in v2. Preserve its absence across recovery.
+  const modelKeys = Object.keys(models);
+  if (modelKeys.some((key) => !isAgentProvider(key)))
     throw new Error('Invalid saved Agent model list.');
-  for (const id of agentProviderIds)
-    if (
-      typeof models[id] !== 'string' ||
-      (models[id] !== '' && !validAgentModelId(id, models[id]))
-    )
+  for (const id of agentProviderIds) {
+    if (id === 'antigravity' && !Object.hasOwn(models, id)) continue;
+    if (typeof models[id] !== 'string' || (models[id] !== '' && !validAgentModelId(id, models[id])))
       throw new Error('Invalid saved Agent model.');
+  }
   return {
     version: 2,
     documents,
@@ -239,6 +267,6 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
     ...(agentEfforts && { agentEfforts }),
     ...(deepseekReasoning && { deepseekReasoning }),
     approvalMode: state.approvalMode,
-    models: Object.fromEntries(agentProviderIds.map((id) => [id, models[id] as string])),
+    models: Object.fromEntries(modelKeys.map((id) => [id, models[id] as string])),
   };
 }

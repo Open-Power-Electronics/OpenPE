@@ -5,8 +5,9 @@ import { mkdtemp, readFile, writeFile, rm, cp, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { bundledWorkbenchCatalog, createWorkbenchPlugins } from '../server/workbench-plugins.mjs';
+import { createWorkbenchPlugins } from '../server/workbench-plugins.mjs';
 import {
+  bundledPluginSettings,
   PCB_DESIGN_PLUGIN_ID as pcbDesignPluginId,
   SPICE_PLUGIN_ID as spicePluginId,
   THERMAL_PLUGIN_ID as thermalPluginId,
@@ -55,7 +56,7 @@ test('partial plugin catalogs fail closed without adding or changing bundled ent
   }
   const complete = JSON.stringify({
     version: 1,
-    plugins: bundledWorkbenchCatalog().plugins.map(({ id }: { id: string }) => ({
+    plugins: bundledPluginSettings[0].plugins.map(({ id }) => ({
       id,
       installed: true,
       enabled: id === pcbDesignPluginId,

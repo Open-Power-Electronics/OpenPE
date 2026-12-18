@@ -5,6 +5,8 @@ import { useWorkspaceDraftStatus } from './WorkspacePresentation';
 export default function EditorStatusBar({
   mode,
   ruleStatus,
+  modeActions,
+  leadingActions,
   coordinates,
   centerCoordinates = false,
   details,
@@ -18,6 +20,8 @@ export default function EditorStatusBar({
 }: {
   mode: string;
   ruleStatus?: ReactNode;
+  modeActions?: ReactNode;
+  leadingActions?: ReactNode;
   coordinates?: ReactNode;
   centerCoordinates?: boolean;
   details?: ReactNode;
@@ -36,7 +40,13 @@ export default function EditorStatusBar({
   const middle = center ?? (centerCoordinates ? coordinateReadout : null);
   const leading = (
     <>
-      {ruleStatus}
+      {modeActions ? (
+        <div className="status-canvas-controls">
+          {modeActions}
+          {ruleStatus}
+        </div>
+      ) : ruleStatus}
+      {leadingActions}
       {!centerCoordinates && coordinateReadout}
       {details && <span className="status-details">{details}</span>}
     </>
@@ -58,6 +68,11 @@ export default function EditorStatusBar({
       hidden={hidden}
       aria-label="Editor status"
       aria-description={mode}
+      onFocusCapture={(event) => {
+        const footer = event.currentTarget;
+        if (footer.scrollWidth > footer.clientWidth)
+          event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }}
     >
       {centered ? (
         <>

@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { CapabilityHost } from '../../api/capabilities';
 import type { PluginCommand } from '../../api/plugins';
 import Dialog from '../../components/Dialog';
+import { RunIcon } from '../../components/EditorIcons';
+import FooterAction from '../../components/FooterAction';
 
 export default function PluginCommandDialog({
   command,
@@ -29,8 +31,10 @@ export default function PluginCommandDialog({
       title={command.name}
       onClose={onClose}
       footer={
-        <button
-          className="dialog-button"
+        <FooterAction
+          label={running ? 'Running…' : 'Run'}
+          leadingIcon={<RunIcon size={18} />}
+          busy={running}
           disabled={running}
           onClick={async () => {
             const current = new AbortController();
@@ -51,9 +55,7 @@ export default function PluginCommandDialog({
               if (!current.signal.aborted) setRunning(false);
             }
           }}
-        >
-          {running ? 'Running…' : 'Run'}
-        </button>
+        />
       }
     >
       <div className="plugin-command-body">

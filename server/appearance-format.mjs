@@ -5427,6 +5427,16 @@ var require_clipper = __commonJS({
   }
 });
 
+// lib/immutable-project-ownership.mjs
+var ownedNodes = /* @__PURE__ */ new WeakSet();
+function isOwnedProjectNode(value) {
+  return ownedNodes.has(value);
+}
+
+// lib/project-size-limits.ts
+var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
+var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
+
 // lib/pcb-layer-stack.ts
 var innerLayerIndices = [
   1,
@@ -5537,6 +5547,62 @@ var pcbPadZoneOverrideFields = [
   ["thermal_gap", "thermalGap"],
   ["thermal_bridge_width", "thermalBridge"]
 ];
+
+// lib/pcb.ts
+function cachedSome(matches) {
+  const results = /* @__PURE__ */ new WeakMap();
+  return (items) => {
+    const cached = results.get(items);
+    if (cached !== void 0) return cached;
+    const present = items.some(matches);
+    if (isOwnedProjectNode(items)) results.set(items, present);
+    return present;
+  };
+}
+function copperGraphicTest(matches) {
+  const onGraphics = cachedSome(matches);
+  const onFootprints = cachedSome((footprint) => onGraphics(footprint.graphics));
+  return (board) => onGraphics(board.graphics) || onFootprints(board.footprints);
+}
+function footprintPadTest(matches) {
+  const onPads = cachedSome(matches);
+  return cachedSome((footprint) => onPads(footprint.pads));
+}
+function copperZoneTest(matches) {
+  const onZones = cachedSome(matches);
+  const onFootprints = cachedSome(
+    (footprint) => footprint.zones && onZones(footprint.zones)
+  );
+  return (board) => onZones(board.zones) || onFootprints(board.footprints);
+}
+var hasAssignedGraphic = cachedSome((graphic) => graphic.netId !== void 0);
+function isUnassignedSavedCopperZone(zone) {
+  return zone.nativeUnassignedFill === true;
+}
+var hasUnassignedSavedCopperZones = copperZoneTest(isUnassignedSavedCopperZone);
+var hasEnabledZoneSmoothing = copperZoneTest(
+  (zone) => zone.fillEnabled !== false && (zone.cornerSmoothing?.radius ?? 0) > 0
+);
+var hasNativePCBCurvedCopper = copperGraphicTest(
+  (graphic) => (graphic.polygonArcs || graphic.kind === "curve") && (graphic.layer === "Edge.Cuts" || graphic.layer.endsWith(".Cu"))
+);
+var hasNativePCBCurvedRuleAreas = copperZoneTest(
+  (zone) => zone.nativeCircularOutline || zone.nativeOutlineArcs
+);
+var hasPadstacks = footprintPadTest((pad) => pad.padstack);
+var hasMachining = footprintPadTest(
+  (pad) => pad.postMachining || pad.fabricationProperty === "pad_prop_pressfit"
+);
+var hasCustomPads = footprintPadTest((pad) => pad.nativeCustomPad);
+var hasPadPruning = footprintPadTest((pad) => pad.removeUnusedLayers);
+var hasPadTeardrops = footprintPadTest((pad) => pad.teardrops?.enabled === true);
+var hasPCBGraphicMask = copperGraphicTest((graphic) => graphic.maskLayer);
+var hasNetTies = cachedSome((footprint) => footprint.netTiePadGroups?.length);
+var hasJumpers = cachedSome((footprint) => footprint.jumperPadGroups?.length);
+var hasNativeCopperText = copperGraphicTest((graphic) => {
+  const text2 = graphic.text ?? graphic.dimension?.caption;
+  return graphic.layer.endsWith(".Cu") && !text2?.hidden && Boolean(graphic.textBox || text2?.fontFace || text2?.knockout);
+});
 
 // lib/project-validator.mjs
 var __getOwnPropNames2 = Object.getOwnPropertyNames;
@@ -5703,8 +5769,8 @@ var require_equal2 = __commonJS3({
 var func32 = require_ucs2length2().default;
 var pattern02 = new RegExp("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "u");
 var pattern382 = new RegExp("^[0-9a-f]{64}$", "u");
-var pattern60 = new RegExp("^https?://[^\\s\\u0000-\\u001f]+$", "u");
-var pattern62 = new RegExp("^schematic:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "u");
+var pattern61 = new RegExp("^https?://[^\\s\\u0000-\\u001f]+$", "u");
+var pattern63 = new RegExp("^schematic:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "u");
 var pattern42 = new RegExp("^(?:\\s*[a-zA-Z][\\w.]*\\s*=\\s*)?\\$\\{VALUE\\}\\s*$", "u");
 var pattern43 = new RegExp("^Sim[.]", "u");
 var func02 = require_equal2().default;
@@ -5749,6 +5815,11 @@ var manifest_default = {
       "simulation.configure",
       "simulation.probes",
       "simulation.run",
+      "simulation.measure",
+      "simulation.measureBatch",
+      "simulation.settle",
+      "simulation.checkpoint",
+      "simulation.resume",
       "simulation.cancel",
       "simulation.presentation"
     ]
@@ -5819,8 +5890,8 @@ var manifest_default3 = {
 var manifest_default4 = {
   id: "layout-parasitics@openpe",
   name: "Layout Parasitics",
-  description: "Extract R/L networks from filled copper, tracks and vias on the selected PCB net.",
-  detail: "Inspect PCB net connections, copy or import the R/L network, or measure between two copper terminals.",
+  description: "Extract R/L networks and measure copper routes by net, terminal or component tag.",
+  detail: "Inspect PCB nets, measure routes between tagged components or two terminals, and copy or import R/L results.",
   version: "2.2.0",
   author: "OpenPE",
   category: "PCB design",
@@ -5829,7 +5900,8 @@ var manifest_default4 = {
     "Filled copper zones",
     "SPICE subcircuits",
     "Schematic import",
-    "Two-terminal measurement"
+    "Two-terminal measurement",
+    "Component tag measurements"
   ],
   apiVersion: 1,
   runtime: "builtin",
@@ -5868,6 +5940,25 @@ var manifest_default5 = {
     capabilities: ["emc.inspectLayout", "emc.reviewLayout", "emc.exportReport"]
   },
   projectDirectory: "emc-analysis"
+};
+
+// plugins/power-integrity/manifest.json
+var manifest_default6 = {
+  id: "power-integrity@openpe",
+  name: "Power Integrity",
+  description: "Analyze DC voltage drop on a PCB supply and its return path.",
+  detail: "Choose an ideal source and constant-current loads. Inspect load voltage, copper losses and modeled track and via currents on the board.",
+  version: "1.0.0",
+  author: "OpenPE",
+  category: "PCB design",
+  capabilities: ["DC voltage drop", "Supply and return paths", "Copper loss breakdown", "SPICE operating-point import"],
+  apiVersion: 1,
+  runtime: "builtin",
+  permissions: [],
+  contributes: {
+    capabilities: ["powerIntegrity.solveDc", "powerIntegrity.spiceInputs"]
+  },
+  projectDirectory: "power-integrity"
 };
 
 // plugins/runtime/manifest.mjs
@@ -5944,12 +6035,19 @@ function createPluginCatalog(manifests) {
 }
 
 // plugins/catalog.mjs
-var bundledPlugins = createPluginCatalog([manifest_default, manifest_default2, manifest_default3, manifest_default4, manifest_default5]);
+var bundledPluginSettings = [
+  { filename: "workbench-plugins-v1.json", plugins: [manifest_default, manifest_default2, manifest_default3, manifest_default4, manifest_default5] },
+  { filename: "workbench-power-integrity-v1.json", plugins: [manifest_default6] }
+];
+var bundledPlugins = createPluginCatalog(
+  bundledPluginSettings.flatMap(({ plugins }) => plugins)
+);
 var SPICE_PLUGIN_ID = manifest_default.id;
 var THERMAL_PLUGIN_ID = manifest_default2.id;
 var PCB_DESIGN_PLUGIN_ID = manifest_default3.id;
 var LAYOUT_PARASITICS_PLUGIN_ID = manifest_default4.id;
 var EMC_PLUGIN_ID = manifest_default5.id;
+var POWER_INTEGRITY_PLUGIN_ID = manifest_default6.id;
 
 // plugins/runtime/project-data.mjs
 function pluginProjectDirectory(id) {
@@ -6044,6 +6142,10 @@ var schematicRuleDefinitions = {
   "erc.no-connect-connected": ["Connected no-connect marker", "error"]
 };
 var schematicRuleIds = Object.keys(schematicRuleDefinitions);
+var assemblyRuleDefinitions = {
+  "model-unassigned": ["No model assigned", "warning"]
+};
+var assemblyRuleIds = Object.keys(assemblyRuleDefinitions);
 var pcbDesignRuleLimitKeys = Object.keys(pcbDesignRuleLimits);
 var pcbDesignRuleScopeKeys = Object.keys(pcbDesignRuleScopes);
 var defaultPCBDesignRules = {
@@ -6170,13 +6272,13 @@ function compileCapabilitySchema(schema) {
         if (constant !== void 0 && constant !== canonical(value))
           return error("must match its fixed value");
         if (all.length)
-          for (const check2 of all) {
-            const result = check2(value, path, budget);
+          for (const check3 of all) {
+            const result = check3(value, path, budget);
             if (result) return result;
           }
-        if (any.length && !any.some((check2) => !check2(value, path, budget)))
+        if (any.length && !any.some((check3) => !check3(value, path, budget)))
           return error("does not match any supported shape");
-        if (one.length && one.filter((check2) => !check2(value, path, budget)).length !== 1)
+        if (one.length && one.filter((check3) => !check3(value, path, budget)).length !== 1)
           return error("must match exactly one supported shape");
         if (not && !not(value, path, budget)) return error("matches a forbidden shape");
         if (typeof value === "number") {
@@ -6225,9 +6327,9 @@ function compileCapabilitySchema(schema) {
               return error("contains a reserved field");
             if (!properties.has(key) && s.additionalProperties === false)
               return error("must not contain additional properties");
-            const check2 = properties.get(key) ?? additional;
-            if (check2) {
-              const result = check2(value[key], `${path}/${key.slice(0, 160)}`, budget);
+            const check3 = properties.get(key) ?? additional;
+            if (check3) {
+              const result = check3(value[key], `${path}/${key.slice(0, 160)}`, budget);
               if (result) return result;
             }
           }
@@ -6238,10 +6340,10 @@ function compileCapabilitySchema(schema) {
       }
     };
   }
-  const check = compile(schema);
+  const check2 = compile(schema);
   return (value) => {
     try {
-      const error = check(value, "/", { nodes: 0, depth: 0 });
+      const error = check2(value, "/", { nodes: 0, depth: 0 });
       return { valid: !error, error };
     } catch (error) {
       return { valid: false, error: error.message };
@@ -6249,7 +6351,7 @@ function compileCapabilitySchema(schema) {
   };
 }
 
-// lib/model-cad.ts
+// lib/model-cad-schema.ts
 var object = (properties, optional = []) => ({
   type: "object",
   properties,
@@ -6292,73 +6394,152 @@ var modelCadEdgeTreatmentSchema = object({
     }
   }
 });
-function shapeSchema(depth) {
+var finishSchema = {
+  type: "array",
+  minItems: 1,
+  maxItems: 16,
+  items: object({
+    kind: { enum: ["chamfer", "fillet"] },
+    distanceMm: number(0.01, 500),
+    edges: {
+      type: "array",
+      minItems: 1,
+      maxItems: 64,
+      uniqueItems: true,
+      items: object({
+        min: vector(-500, 500),
+        max: vector(-500, 500),
+        lengthMm: number(1e-6, 1e4)
+      })
+    }
+  })
+};
+function booleanSchema(depth, drawing) {
+  return object({
+    operation: { enum: ["union", "difference", "intersection"] },
+    operands: {
+      type: "array",
+      minItems: 2,
+      maxItems: 2,
+      items: object({
+        shape: shapeSchema(depth + 1, drawing),
+        position: vector(-1e5, 1e5),
+        rotation: vector(-360, 360)
+      })
+    }
+  });
+}
+function shapeSchema(depth, drawing) {
+  const assembly = drawing === "assembly";
   const common = {
     size: vector(0.5, 1e3),
-    edgeTreatment: modelCadEdgeTreatmentSchema
+    edgeTreatment: modelCadEdgeTreatmentSchema,
+    ...assembly && { finishes: finishSchema }
   };
+  const optional = ["edgeTreatment", "finishes"];
   const alternatives = [
-    object({ kind: { enum: ["box", "cylinder"] }, ...common }, ["edgeTreatment"]),
-    object({ kind: { const: "extrusion" }, ...common, profile: modelCadProfileSchema }, [
-      "edgeTreatment"
-    ])
+    object(
+      {
+        kind: { enum: assembly ? ["box", "cylinder", "sphere", "cone"] : ["box", "cylinder"] },
+        ...common,
+        topDiameterMm: number(0.5, 1e3)
+      },
+      [...optional, "topDiameterMm"]
+    ),
+    object({ kind: { const: "extrusion" }, ...common, profile: modelCadProfileSchema }, optional)
   ];
   if (depth <= 4)
     alternatives.push(
       object(
-        {
-          kind: { const: "boolean" },
-          ...common,
-          boolean: object({
-            operation: { enum: ["union", "difference", "intersection"] },
-            operands: {
-              type: "array",
-              minItems: 2,
-              maxItems: 2,
-              items: object({
-                shape: shapeSchema(depth + 1),
-                position: vector(-1e5, 1e5),
-                rotation: vector(-360, 360)
-              })
-            }
-          })
-        },
-        ["edgeTreatment"]
+        { kind: { const: "boolean" }, ...common, boolean: booleanSchema(depth, drawing) },
+        optional
       )
     );
   return { oneOf: alternatives };
 }
-var modelCadShapeSchema = shapeSchema(0);
+var modelCadShapeSchema = shapeSchema(0, "assembly");
+var componentStepBooleanSchema = booleanSchema(0, "component");
 var modelCadObjectSchema = object(
   {
     id: identity,
+    footprintId: identity,
     name: { type: "string", minLength: 1, maxLength: 80, pattern: "^[^\\x00-\\x1f\\x7f]+$" },
-    kind: { enum: ["box", "cylinder", "extrusion", "boolean"] },
+    kind: { enum: ["box", "cylinder", "sphere", "cone", "extrusion", "boolean"] },
     position: vector(-1e5, 1e5),
     rotation: vector(-360, 360),
     size: vector(0.5, 1e3),
+    topDiameterMm: number(0.5, 1e3),
     material: { enum: ["aluminium", "pmma", "plastic"] },
     opacity: number(0.05, 1),
     color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$", minLength: 7, maxLength: 7 },
     profile: modelCadProfileSchema,
     edgeTreatment: modelCadEdgeTreatmentSchema,
-    boolean: {
-      type: "object",
-      properties: modelCadShapeSchema.oneOf[2].properties.boolean.properties,
-      required: ["operation", "operands"],
-      additionalProperties: false
-    }
+    finishes: finishSchema,
+    boolean: booleanSchema(0, "assembly")
   },
-  ["profile", "edgeTreatment", "boolean", "color"]
+  ["profile", "edgeTreatment", "finishes", "boolean", "color", "topDiameterMm", "footprintId"]
 );
 var modelCadSchema = object({
   version: { const: 1 },
   objects: { type: "array", maxItems: 64, items: modelCadObjectSchema }
 });
+
+// lib/model-cad.ts
 var checkObject = compileCapabilitySchema(modelCadObjectSchema);
 var checkModel = compileCapabilitySchema(modelCadSchema);
 var checkShape = compileCapabilitySchema(modelCadShapeSchema);
 var checkProfile = compileCapabilitySchema(modelCadProfileSchema);
+
+// lib/model-cad-machining.ts
+var record2 = (properties, optional = []) => ({
+  type: "object",
+  properties,
+  required: Object.keys(properties).filter((key) => !optional.includes(key)),
+  additionalProperties: false
+});
+var fields = modelCadObjectSchema.properties;
+var dimension = { type: "number", minimum: 0.5, maximum: 1e3 };
+var edgeTreatment = fields.edgeTreatment;
+var shape = {
+  oneOf: [
+    record2({ kind: { const: "box" }, size: fields.size, edgeTreatment }, ["edgeTreatment"]),
+    record2(
+      {
+        kind: { const: "cylinder" },
+        diameterMm: dimension,
+        heightMm: dimension,
+        topDiameterMm: dimension,
+        edgeTreatment
+      },
+      ["topDiameterMm", "edgeTreatment"]
+    ),
+    record2(
+      { kind: { const: "hexagon" }, acrossFlatsMm: dimension, heightMm: dimension, edgeTreatment },
+      ["edgeTreatment"]
+    )
+  ]
+};
+var blank = { shape, center: fields.position };
+var machiningPartSchema = record2(
+  {
+    id: fields.id,
+    footprintId: fields.footprintId,
+    name: fields.name,
+    material: fields.material,
+    opacity: fields.opacity,
+    color: fields.color,
+    origin: fields.position,
+    rotation: fields.rotation,
+    stock: record2(blank),
+    cuts: { type: "array", maxItems: 31, items: record2({ ...blank, rotation: fields.rotation }) }
+  },
+  ["color", "footprintId"]
+);
+var check = compileCapabilitySchema(machiningPartSchema);
+
+// lib/assembly-fcstd.ts
+var xmlHeader = '<?xml version="1.0" encoding="UTF-8"?>';
+var assemblyStart = xmlHeader + "\n<!-- OpenPE Assembly -->";
 
 // resources/catalog-models-lock.json
 var catalog_models_lock_default = [
@@ -6963,6 +7144,12 @@ var placementDistanceDirections = [
   ["maximumMm", "maximumRoutedMm"]
 ];
 var placementDistanceKeys = placementDistanceDirections.flat();
+
+// lib/schematic-sheet-extract.ts
+var grid = 1.27;
+var lead = 2 * grid;
+var portClearance = 4 * grid;
+var pinSpacing = 2 * grid;
 
 // lib/kicad-project.ts
 var encoder = new TextEncoder();
@@ -11698,7 +11885,9 @@ var reference_simulation_default = {
 };
 
 // lib/simulation-model-source.ts
-var definitions = reference_simulation_default.profiles.flatMap((profile) => profile.parts);
+var definitions = reference_simulation_default.profiles.flatMap(
+  (profile) => profile.parts
+);
 
 // resources/example-catalog/footprints/manifest.json
 var models = {
@@ -12007,6 +12196,12 @@ var models2 = {
     sha256: "0aa8b791804f5d72a2fc7d1bf231dd9959207d83df8ad801176fbc459f575b98",
     size: 78220
   },
+  "emc-flyback-demo/M3_8mm_StandOff_Assembly.step": {
+    file: "models/M3_8mm_StandOff_Assembly.step",
+    sha256: "1c4ec17acea69e30add5f40beea6d1ef4f0e3f3091a25199f3a8592db08be29e",
+    size: 42711,
+    analytical: true
+  },
   "emc-flyback-demo/PinHeader_1x02_P2.54mm_Vertical.step": {
     file: "design/EMC_Demo.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step",
     sha256: "ea4d0799007ebdd3945072bf255d673d2fe87eb05fda85fd8d7993ad9397da41",
@@ -12135,6 +12330,13 @@ var symbolRoleColors = {
   dark: { "--symbol-physical": "#f0f0f0", "--symbol-virtual": "#fbbf77" }
 };
 
+// lib/openpe-palette.ts
+var openpeGreen = {
+  base: "#77ce51",
+  outline: "#47933c",
+  deep: "#2e742a"
+};
+
 // lib/selection-drag.ts
 var leftButtonDragOptions = [
   { value: "drag-any", label: "Drag any object" },
@@ -12167,26 +12369,20 @@ var defaultSchematicLayers = Object.fromEntries(
 );
 var schematicTextColors = {
   light: {
-    "--wire": "#007106",
     "--schematic-reference": "#1d4ed8",
     "--schematic-value": "#7e22ce",
     "--schematic-field": "#576579",
     "--schematic-pin-name": "#1d4ed8",
     "--schematic-pin-number": "#1d4ed8",
-    "--schematic-net-label": "#007106",
-    "--schematic-global-label": "#007106",
     "--schematic-note": "#576579",
     "--schematic-guide": "#576579"
   },
   dark: {
-    "--wire": "#98d5a6",
     "--schematic-reference": "#93b4ff",
     "--schematic-value": "#d0a3ff",
     "--schematic-field": "#adb9cc",
     "--schematic-pin-name": "#93b4ff",
     "--schematic-pin-number": "#93b4ff",
-    "--schematic-net-label": "#98d5a6",
-    "--schematic-global-label": "#98d5a6",
     "--schematic-note": "#adb9cc",
     "--schematic-guide": "#adb9cc"
   }
@@ -12203,25 +12399,25 @@ function validateSchematicLayers(value) {
 }
 
 // lib/appearance.ts
-var textSizeOptions = [
-  { value: "small", label: "Small \xB7 13 px" },
-  { value: "compact", label: "Compact \xB7 14 px" },
-  { value: "standard", label: "Standard \xB7 15 px" },
-  { value: "large", label: "Large \xB7 17 px" },
-  { value: "extra-large", label: "Extra large \xB7 19 px" }
-];
+var textSizePresets = {
+  small: 13,
+  compact: 14,
+  standard: 15,
+  large: 17,
+  "extra-large": 19
+};
 var sourceWhitespaceOptions = [
   { value: "guides", label: "Colored lines" },
   { value: "rainbow", label: "Colored blocks" }
 ];
 var fontOptions = [
   { value: "system", label: "System" },
-  { value: "technical", label: "Technical \xB7 Bahnschrift" },
-  { value: "sans", label: "Sans \xB7 Arial" },
-  { value: "serif", label: "Serif \xB7 Georgia" }
+  { value: "technical", label: "Bahnschrift" },
+  { value: "sans", label: "Arial" },
+  { value: "serif", label: "Georgia" }
 ];
 var codeFontOptions = [
-  { value: "system", label: "System monospace" },
+  { value: "system", label: "System" },
   { value: "consolas", label: "Consolas" },
   { value: "courier", label: "Courier New" }
 ];
@@ -12259,9 +12455,9 @@ function validateLayoutPreferences(value) {
 var defaultAppearance = {
   leftButtonDrag: defaultLeftButtonDrag,
   schematicLayers: { ...defaultSchematicLayers },
-  gridSpacing: 2,
+  gridSpacing: defaultLayoutGridSpacing,
   layoutGridSpacing: defaultLayoutGridSpacing,
-  modelGridSpacing: 5,
+  modelGridSpacing: defaultLayoutGridSpacing,
   theme: "light",
   textSize: "standard",
   motion: "system",
@@ -12289,7 +12485,7 @@ function validateAppearance(value) {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Invalid appearance settings");
   const settings = value;
-  if (Object.keys(settings).length !== Object.keys(defaultAppearance).length || Object.keys(settings).some((key) => !Object.hasOwn(defaultAppearance, key)) || Object.hasOwn(settings, "leftButtonDrag") && !leftButtonDragOptions.some((option) => option.value === settings.leftButtonDrag) || Object.hasOwn(settings, "gridSpacing") && !gridSpacingOptions.some((spacing) => spacing === settings.gridSpacing) || Object.hasOwn(settings, "layoutGridSpacing") && !layoutGridSpacingOptions.some((spacing) => spacing === settings.layoutGridSpacing) || Object.hasOwn(settings, "modelGridSpacing") && !gridSpacingOptions.some((spacing) => spacing === settings.modelGridSpacing) || Object.hasOwn(settings, "sourceWhitespace") && !sourceWhitespaceOptions.some((option) => option.value === settings.sourceWhitespace) || typeof settings.theme !== "string" || !["light", "dark", "system"].includes(settings.theme) || typeof settings.textSize !== "string" || !textSizeOptions.some((option) => option.value === settings.textSize) || typeof settings.motion !== "string" || !["system", "reduced", "full"].includes(settings.motion))
+  if (Object.keys(settings).length !== Object.keys(defaultAppearance).length || Object.keys(settings).some((key) => !Object.hasOwn(defaultAppearance, key)) || Object.hasOwn(settings, "leftButtonDrag") && !leftButtonDragOptions.some((option) => option.value === settings.leftButtonDrag) || Object.hasOwn(settings, "gridSpacing") && !gridSpacingOptions.some((spacing) => spacing === settings.gridSpacing) || Object.hasOwn(settings, "layoutGridSpacing") && !layoutGridSpacingOptions.some((spacing) => spacing === settings.layoutGridSpacing) || Object.hasOwn(settings, "modelGridSpacing") && !gridSpacingOptions.some((spacing) => spacing === settings.modelGridSpacing) || Object.hasOwn(settings, "sourceWhitespace") && !sourceWhitespaceOptions.some((option) => option.value === settings.sourceWhitespace) || typeof settings.theme !== "string" || !["light", "dark", "system"].includes(settings.theme) || typeof settings.textSize !== "string" || !Object.hasOwn(textSizePresets, settings.textSize) || typeof settings.motion !== "string" || !["system", "reduced", "full"].includes(settings.motion))
     throw new Error("Invalid appearance settings");
   for (const key of ["uiSize", "contentSize", "codeSize"]) {
     const size = settings[key];
@@ -12357,7 +12553,7 @@ function activeProfile(settings, mode) {
   return settings.profiles[settings.separateModes ? mode : "shared"];
 }
 function appearanceSizes(settings) {
-  const base = { small: 13, compact: 14, standard: 15, large: 17, "extra-large": 19 }[settings.textSize];
+  const base = textSizePresets[settings.textSize];
   return {
     ui: settings.uiSize ?? base,
     content: settings.contentSize ?? base,
@@ -12367,9 +12563,9 @@ function appearanceSizes(settings) {
 function profileColors(profile, mode) {
   const dark = mode === "dark";
   const palettes = {
-    openpe: dark ? ["#202020", "#f0f0f0", "#87ea5c"] : ["#ffffff", "#202020", "#007106"],
+    openpe: dark ? ["#202020", "#f0f0f0", openpeGreen.outline] : ["#ffffff", "#202020", openpeGreen.outline],
     graphite: dark ? ["#191c21", "#e4e8ef", "#8aadeb"] : ["#f4f6fa", "#273244", "#3865a0"],
-    paper: dark ? ["#25221e", "#ebe5d8", "#b8c78d"] : ["#faf7ef", "#343328", "#5d742d"]
+    paper: dark ? ["#2d261e", "#eee2ca", "#b1c58a"] : ["#f7f1e3", "#3d3328", "#526a3b"]
   };
   const [background, foreground, accent] = palettes[profile.preset];
   return {
@@ -12399,15 +12595,17 @@ var codeFamilies = {
 function appearanceVariables(settings, mode) {
   const profile = activeProfile(settings, mode);
   const size = appearanceSizes(settings);
-  const background = profileColors(profile, mode).background;
+  const { background: bg, foreground: fg, accent } = profileColors(profile, mode);
   const luminance = [1, 3, 5].reduce(
-    (sum, offset, index) => sum + parseInt(background.slice(offset, offset + 2), 16) / 255 * [0.2126, 0.7152, 0.0722][index],
+    (sum, offset, index) => sum + parseInt(bg.slice(offset, offset + 2), 16) / 255 * [0.2126, 0.7152, 0.0722][index],
     0
   );
+  const lightSurface = luminance >= 0.5;
   const vars = {
-    ...schematicTextColors[luminance < 0.5 ? "dark" : "light"],
-    ...symbolRoleColors[luminance < 0.5 ? "dark" : "light"],
-    "--agent-logo-filter": luminance < 0.5 ? "invert(1)" : "none",
+    ...schematicTextColors[lightSurface ? "light" : "dark"],
+    ...symbolRoleColors[lightSurface ? "light" : "dark"],
+    "--profile-accent": accent,
+    "--agent-logo-filter": lightSurface ? "none" : "invert(1)",
     "--font-step": `${size.ui - 15}px`,
     "--content-size": `${size.content}px`,
     "--code-size": `${size.code}px`,
@@ -12424,8 +12622,7 @@ function appearanceVariables(settings, mode) {
     vars[`--${target}-weight`] = style === "bold" ? "700" : style === "medium" ? "500" : "400";
     vars[`--${target}-style`] = style === "italic" ? "italic" : "normal";
   }
-  if (profile.preset !== "openpe" || profile.accent || profile.background || profile.foreground || settings.contrast !== 60) {
-    const { background: bg, foreground: fg, accent } = profileColors(profile, mode);
+  if (profile.preset !== "openpe" || profile.background || profile.foreground || settings.contrast !== 60) {
     const c = settings.contrast / 100;
     Object.assign(vars, {
       "--surface": bg,
@@ -12443,11 +12640,7 @@ function appearanceVariables(settings, mode) {
       "--tint": mix(bg, fg, 0.08),
       "--accent": mix(bg, fg, 0.85),
       "--accent-strong": fg,
-      "--on-accent": bg,
-      "--brand": accent,
-      "--brand-ink": accent,
-      "--brand-soft": mix(bg, accent, 0.12),
-      "--brand-surface": mix(bg, accent, 0.08)
+      "--on-accent": bg
     });
   }
   return vars;
@@ -12484,7 +12677,7 @@ export {
   profileColors,
   smartPunctuationEdit,
   sourceWhitespaceOptions,
-  textSizeOptions,
+  textSizePresets,
   validateAppearance,
   validateLayoutPreferences
 };

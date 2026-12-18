@@ -102,6 +102,7 @@ const bundle = await build({
   },
   bundle: true,
   write: false,
+  outdir: 'test-results/layout-highlight-bundle',
   platform: 'browser',
   define: { 'process.env.NODE_ENV': '"development"' },
 });
@@ -138,7 +139,11 @@ try {
     );
     for (const content of styles) await page.addStyleTag({ content });
     await page.addStyleTag({ content: 'html,body,#root,.layout-editor{height:100%;margin:0}' });
-    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
+      await page.addStyleTag({ content: file.text });
+    await page.addScriptTag({
+      content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
+    });
     const canvas = page.getByTestId('layout-canvas');
     await canvas.waitFor();
     await page.waitForFunction(
@@ -249,6 +254,15 @@ try {
     assert.deepEqual(await pixel(18, 34), viaHole, 'Selected via retains its drilled hole.');
     await clear();
 
+    // Pad inspection takes priority by default. Exercise both the owner's
+    // highlight and the inspected pad at precisely the same location.
+    const pads = page
+      .getByRole('group', { name: 'Selection', exact: true })
+      .getByRole('checkbox', { name: 'Pads', exact: true });
+    await toggleLayoutVisualization(page, 'Selection');
+    assert.equal(await pads.isChecked(), true);
+    await pads.uncheck();
+    await toggleLayoutVisualization(page, 'Selection');
     const padRing = await pixel(15, 10.8);
     const padHole = await pixel(15, 10);
     await click(15.8, 10);
@@ -277,7 +291,7 @@ try {
     );
     await clear();
     await toggleLayoutVisualization(page, 'Selection');
-    await page.getByRole('checkbox', { name: 'Pads', exact: true }).check();
+    await pads.check();
     await toggleLayoutVisualization(page, 'Selection');
     await click(15.8, 10);
     assert.equal(
@@ -286,6 +300,10 @@ try {
       'Enabled pad inspection resolves directly without an object menu.',
     );
     assert.deepEqual(await selected(), []);
+    assert.equal(
+      await page.evaluate(() => window.layoutContext.current.inspectedPadId),
+      'pad-front',
+    );
     assert.notDeepEqual(
       await pixel(15, 10.8),
       padRing,

@@ -597,6 +597,7 @@ test('TI bindings carry verified sidecars into Save as before the first complete
     await prepareBoundTiModelFiles(project, bundle, destination, source, root);
     const added = bundle.files.find(({ name }) => name === file);
     assert.ok(added);
+    assert.ok(added.encoding !== 'fcstd');
     assert.deepEqual(Buffer.from(added.source, added.encoding), bytes);
     assert.equal(projectFromNativeFiles(bundle).simulationModels, undefined);
     assert.equal(project.simulationModels, undefined);

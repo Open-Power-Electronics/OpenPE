@@ -14,6 +14,8 @@ const requireFromTest = createRequire(import.meta.url);
 
 type StartupOptions = {
   packaged?: boolean;
+  argv?: string[];
+  installedVersion?: string;
   env?: Record<string, string>;
   loadGate?: Promise<void>;
   fetchResponse?: (url: string) => Promise<Response>;
@@ -23,6 +25,8 @@ type StartupOptions = {
 
 function desktopStartup({
   packaged = false,
+  argv = [],
+  installedVersion = '0.1.1',
   env = {},
   loadGate,
   fetchResponse = async () => Response.json({}),
@@ -42,6 +46,7 @@ function desktopStartup({
   const vendorRequests: { url: string; options: RequestInit }[] = [];
   const immediates: (() => void | Promise<void>)[] = [];
   let unrefCount = 0;
+  let revocations = 0;
   let updateModuleLoads = 0;
   let jlcpcbFetcher!: typeof fetch;
   let preparations = 0,
@@ -66,7 +71,7 @@ function desktopStartup({
         this.webContents.emit(channel, ...args);
       },
     });
-    constructor() {
+    constructor(readonly options: { icon: string }) {
       super();
       window = this;
     }
@@ -91,7 +96,7 @@ function desktopStartup({
     '../server/index.mjs': {
       startServer: async (options: { jlcpcbFetcher: typeof fetch }) => {
         jlcpcbFetcher = options.jlcpcbFetcher;
-        return { base: 'http://127.0.0.1:12345', close: closeService };
+        return { base: 'http://127.0.0.1:12345', close: closeService, resetAgentSessions() {} };
       },
     },
     '../server/atomic-write.mjs': {},
@@ -134,7 +139,7 @@ function desktopStartup({
       app: {
         isPackaged: packaged,
         getPath: () => path.resolve('isolated-test-data'),
-        getVersion: () => '0.1.1',
+        getVersion: () => installedVersion,
         setPath: () => {},
         setName: () => {},
         whenReady: () => ({
@@ -170,6 +175,9 @@ function desktopStartup({
     '../resources/example-catalog/home-manifest.json': homeManifest,
     './file-grants.cjs': {
       FileGrants: class {
+        clear() {
+          revocations++;
+        }
         create() {
           return `grant-${++grants}`;
         }
@@ -198,12 +206,13 @@ function desktopStartup({
     './enclosure-export.cjs': { createEnclosureExport: () => {} },
     './native-project.cjs': {},
     './workspace-recovery.cjs': { registerWorkspaceRecovery: () => {} },
-    './project-directory.cjs': { registerProjectDirectory: () => ({}) },
+    './project-directory.cjs': { registerProjectDirectory: () => ({ clear() {} }) },
     './component-model-picker.cjs': { registerComponentModelPicker: () => {} },
     '../plugins/spice-simulation/electron/spice-model-picker.cjs': {
       registerSpiceModelPicker: () => {},
     },
     './plugin-installer.cjs': { registerPluginInstaller: () => {} },
+    './agent-cli-picker.cjs': { registerAgentCliPicker: () => {} },
     './desktop-update-install.cjs': {
       resolveUpdateInstaller: async () => ({
         assetName: (version: string) => `OpenPE-${version}-x64.exe`,
@@ -228,6 +237,7 @@ function desktopStartup({
       platform: 'win32',
       arch: 'x64',
       env,
+      argv,
       resourcesPath: path.resolve('isolated-test-data/resources'),
     },
     AbortController,
@@ -268,6 +278,9 @@ function desktopStartup({
     get preparations() {
       return preparations;
     },
+    get revocations() {
+      return revocations;
+    },
     get unrefCount() {
       return unrefCount;
     },
@@ -279,6 +292,15 @@ function desktopStartup({
     },
   };
 }
+
+test('desktop windows use the current brand icon in source and packaged builds', async () => {
+  const development = desktopStartup({ env: { OPENPE_DEV_URL: 'http://127.0.0.1:3000' } });
+  const packaged = desktopStartup({ packaged: true, env: { OPENPE_TEST: '1' } });
+  await Promise.all([development.bootstrap, packaged.bootstrap]);
+
+  assert.equal(development.window.options.icon, path.resolve('public/brand/openpe-window.ico'));
+  assert.equal(packaged.window.options.icon, path.resolve('out/brand/openpe-window.ico'));
+});
 
 test('desktop Home skips example preparation while explicit opens share its checked barrier', async () => {
   const startup = desktopStartup();
@@ -341,6 +363,36 @@ test('desktop Home skips example preparation while explicit opens share its chec
   assert.equal(modelPreparations.length, 0, 'Opening original examples never rewrites sidecars.');
   assert.equal(recent.length, 3, 'Only selected example opens enter Recent.');
   assert.deepEqual(changed, Array(3).fill('openpe:recent-changed'));
+});
+
+test('only an updated packaged launch offers a dismissible notice for the installed version', async () => {
+  const normal = desktopStartup({ packaged: true, installedVersion: '0.2.2' });
+  const updated = desktopStartup({
+    packaged: true,
+    argv: ['OpenPE', '--updated'],
+    installedVersion: '0.2.2',
+  });
+  const source = desktopStartup({ argv: ['OpenPE', '--updated'], installedVersion: '0.2.2' });
+  for (const [startup, expected] of [[normal, null], [updated, '0.2.2'], [source, null]] as const) {
+    await startup.bootstrap;
+    const sender = startup.window.webContents;
+    const event = { sender, senderFrame: sender.mainFrame };
+    const notice = startup.handlers.get('openpe:update-notice')!;
+    assert.equal(notice(event), expected);
+    if (!expected) continue;
+    assert.equal(notice(event), expected, 'Retain the notice until dismissed.');
+    assert.throws(() => notice({ ...event, senderFrame: {} }), /Unauthorized/);
+    const release = startup.handlers.get('openpe:open-update-release-notes')!;
+    assert.throws(() => release(event, 'https://example.com/'), /no arguments/);
+    await release(event);
+    assert.deepEqual(startup.external, [
+      'https://github.com/Open-Power-Electronics/OpenPE/releases/tag/v0.2.2',
+    ]);
+    startup.handlers.get('openpe:dismiss-update-notice')!(event);
+    assert.equal(notice(event), null);
+    await release(event);
+    assert.equal(startup.external.length, 1);
+  }
 });
 
 test(
@@ -478,6 +530,21 @@ test(
   },
 );
 
+test('only desktop document replacement, renderer loss or window close revokes every file grant', async () => {
+  const startup = desktopStartup();
+  await startup.bootstrap;
+  const { webContents } = startup.window;
+  webContents.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false });
+  webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true });
+  assert.equal(startup.revocations, 0);
+  webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+  assert.equal(startup.revocations, 1);
+  webContents.emit('render-process-gone');
+  assert.equal(startup.revocations, 2);
+  startup.window.emit('closed');
+  assert.equal(startup.revocations, 3);
+});
+
 test('desktop quit waits for the local service to finish closing native Agent sessions', async () => {
   const cleanup = Promise.withResolvers<void>();
   let closes = 0;
@@ -493,6 +560,10 @@ test('desktop quit waits for the local service to finish closing native Agent se
   assert.equal(closes, 1);
   cleanup.resolve();
   await cleanup.promise;
+  assert.deepEqual(startup.quitAttempts, [true]);
+  const finishQuit = startup.immediates.at(-1);
+  assert.ok(finishQuit);
+  await finishQuit();
   assert.deepEqual(startup.quitAttempts, [true, false]);
   assert.equal(closes, 1);
 });

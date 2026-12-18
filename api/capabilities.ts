@@ -482,7 +482,7 @@ export function createCapabilityHost(
     kind: 'query',
     owner: 'api',
     description:
-      'Discover current capabilities. Use includeSchema:false for a compact index, prefix/kind to narrow a domain, or ids to retrieve only the exact schemas needed. Availability remains live.',
+      'Discover current capabilities. Use includeSchema:false for a compact index and prefix/kind to narrow it. Use exact IDs from that index to retrieve the schemas you need. Availability remains live.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -514,9 +514,10 @@ export function createCapabilityHost(
             (!filter.prefix || item.id.startsWith(filter.prefix)) &&
             (!filter.kind || item.kind === filter.kind),
         );
-      if (filter.ids?.some((id) => !entries.has(id)))
+      const missing = filter.ids?.filter((id) => !entries.has(id));
+      if (missing?.length)
         throw new Error(
-          'An explicitly requested capability is not registered. Refresh the compact capability index.',
+          `Requested capability IDs are not registered (${missing.map((id) => JSON.stringify(id)).join(', ')}). Refresh the compact capability index with prefix or kind.`,
         );
       return filter.includeSchema === false
         ? selected.map(({ inputSchema: _schema, ...item }) => item)

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { emptyCircuit, createPart, circuitFingerprint } from '../lib/circuit';
 import { createProject, serializeProject } from '../lib/project';
+import { ProjectCore } from '../core/project-core';
 import { agentProviderIds } from '../lib/agent-providers';
 import {
   agentSimulationContext,
@@ -22,8 +23,38 @@ import { makePrompt } from '../server/agents.mjs';
 import { readFile } from 'node:fs/promises';
 import { parseProject } from '../lib/project';
 import { projectDatasheetContext } from '../lib/example-datasheets';
-import { agentProject } from '../lib/agent-project-access';
+import { agentProject, agentWorkspaceProject } from '../lib/agent-project-access';
 import { createDatasheetService } from '../server/datasheets.mjs';
+
+test('Agent Send validates the active child sheet and projects the hierarchy without native text', () => {
+  const root = emptyCircuit();
+  const core = new ProjectCore(createProject(root));
+  const { schematicId } = core.execute('schematic.sheet.create', {
+    schematicId: root.id,
+    name: 'Parasitics',
+    fileName: 'copper-rl.kicad_sch',
+    pins: [],
+    position: { x: 25.4, y: 25.4 },
+  }) as { schematicId: string };
+  const native = core.getNativeFiles();
+  const workspace: AgentWorkspaceContext = {
+    version: 1,
+    capturedAt: new Date().toISOString(),
+    project: agentWorkspaceProject(core.query('project.get'), {
+      ...native,
+      files: [...native.files, { name: 'models/private.lib', source: 'hidden-model-text' }],
+    }),
+    source: agentSource(null, ''),
+    ui: { activeSchematicId: schematicId, view: 'canvas' },
+    simulation: { status: 'not-opened' },
+  };
+  assert.doesNotMatch(JSON.stringify(workspace), /hidden-model-text/);
+  for (const validate of [validateAgentWorkspaceContext, validateNativeContext])
+    assert.equal(validate(workspace, schematicId)?.id, core.getSnapshot().project!.id);
+  const prompt = JSON.stringify(agentPromptContext({ workspace }, true));
+  assert.match(prompt, /"name":"Parasitics"/);
+  assert.doesNotMatch(prompt, /nativeFiles|kicad_sch \(version|hidden-model-text/);
+});
 
 function fixture() {
   const circuit = emptyCircuit();
@@ -109,26 +140,6 @@ test('initial provider context keeps attachment identity and omits unrelated nav
   }
 });
 
-test('schematic section observations retain the exact view and reject unsupported values', () => {
-  const { workspace, circuit, basis } = fixture();
-  for (const validate of [validateAgentWorkspaceContext, validateNativeContext]) {
-    for (const schematicSection of ['hardware', 'simulation', 'all']) {
-      const observed = { ...workspace, ui: { ...workspace.ui, schematicSection } };
-      assert.doesNotThrow(() => validate(observed, circuit.id, basis));
-      const prompt = agentPromptContext({ id: circuit.id, basis, workspace: observed }) as {
-        workspace: AgentWorkspaceContext;
-      };
-      assert.equal(prompt.workspace.ui.schematicSection, schematicSection);
-    }
-    for (const schematicSection of ['other', '', null, ['hardware'], 0])
-      assert.throws(
-        () =>
-          validate({ ...workspace, ui: { ...workspace.ui, schematicSection } }, circuit.id, basis),
-        /Invalid Agent workspace context/,
-      );
-  }
-});
-
 test('workspace context retains Source metadata and rejects private native files, drafts and parser excerpts', () => {
   const { workspace, circuit, basis } = fixture();
   const privateText = '.subckt PRIVATE_MODEL A B\nprivate model implementation\n.ends';
@@ -180,7 +191,7 @@ test('a greeting starts every runnable Agent without preparing the reviewed PDF'
     capturedAt: new Date().toISOString(),
     project: agentProject(JSON.parse(serializeProject(project))),
     source: agentSource(null, ''),
-    ui: { activeSchematicId: circuit.id, schematicSection: 'simulation' },
+    ui: { activeSchematicId: circuit.id },
     simulation: { status: 'disabled' },
   };
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'openpe-datasheet-context-'));
@@ -201,7 +212,6 @@ test('a greeting starts every runnable Agent without preparing the reviewed PDF'
       assert.match(prompt, /SNVS485I/);
       assert.doesNotMatch(prompt, /<datasheet-pdf>/);
       const context = JSON.parse(prompt.split('<circuit>\n')[1].split('\n</circuit>')[0]);
-      assert.equal(context.workspace.ui.schematicSection, 'simulation');
       if (capabilities) {
         assert.equal(context.workspace.icDatasheet.record, undefined);
         assert.equal(context.workspace.project.schematics[0].connections, undefined);

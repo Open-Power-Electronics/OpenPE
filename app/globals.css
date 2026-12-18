@@ -1,9 +1,9 @@
-/* Palette mapped from Open Design apps/web/src/styles/tokens.css. */
+/* OpenPE colour roles. Keep the fixed green swatches in sync with lib/openpe-palette.ts. */
 :root {
-  --dock-width: 52px;
+  --dock-width: 44px;
   --dock-control-size: 36px;
   --dock-icon-size: 20px;
-  --dock-gap: 6px;
+  --dock-gap: 2px;
   --font-step: 0px;
   --font-caption: max(12px, calc(12px + var(--font-step)));
   --font-small: max(12px, calc(13px + var(--font-step)));
@@ -48,14 +48,14 @@
   --field-border: var(--line);
   --shadow-panel: 0 1px 2px rgb(32 32 32 / 3%), 0 4px 12px rgb(32 32 32 / 2%);
   --shadow-floating: 0 8px 28px rgb(32 32 32 / 9%), 0 2px 6px rgb(32 32 32 / 4%);
-  --brand: #87ea5c;
-  --brand-soft: #ebffde;
-  --brand-ink: #007106;
-  --brand-surface: #f2fff2;
-  --interface-green: color-mix(in srgb, var(--brand-ink) 35%, var(--muted));
-  --interface-green-fill: color-mix(in srgb, var(--brand-ink) 45%, var(--soft));
-  --send-ground: #00ff08;
-  --send-ink: #202020;
+  --openpe-green: #77ce51;
+  --openpe-green-deep: #2e742a;
+  --openpe-green-hover: #47933c;
+  --profile-accent: var(--openpe-green-hover);
+  --profile-accent-foreground: contrast-color(var(--profile-accent));
+  --profile-accent-soft: color-mix(in srgb, var(--profile-accent) 12%, var(--surface));
+  --profile-accent-surface: color-mix(in srgb, var(--profile-accent) 8%, var(--surface));
+  accent-color: var(--profile-accent);
   --selection-shadow: rgb(102 179 255 / 80%);
   --selection-area: rgb(102 179 255 / 12%);
   --selection-edge: #66b3ff;
@@ -68,16 +68,16 @@
   --schematic-field: var(--schematic-note);
   --schematic-pin-name: var(--schematic-reference);
   --schematic-pin-number: var(--schematic-reference);
-  --schematic-net-label: var(--wire);
-  --schematic-global-label: var(--wire);
+  --schematic-net-label: var(--profile-accent);
+  --schematic-global-label: var(--profile-accent);
   --schematic-note: #576579;
   --schematic-guide: var(--schematic-note);
   --grid-dot: color-mix(in srgb, var(--border-strong) 45%, transparent);
-  --waveform-1: #178347;
+  --waveform-1: var(--openpe-green-hover);
   --waveform-2: #2563bf;
   --waveform-3: #a65c17;
   --waveform-4: #8854bf;
-  --wire: #007106;
+  --wire: var(--profile-accent);
   --symbol: var(--symbol-physical);
   --symbol-physical: #202020;
   --symbol-virtual: #b45309;
@@ -88,24 +88,19 @@
   --overlay: rgb(32 32 32 / 22%);
   --caption-background: #202020;
   --caption-text: #fafafa;
-  --preview-light-surface: #ffffff;
-  --preview-light-ink: #353535;
-  --preview-dark-surface: #202020;
-  --preview-dark-ink: #ededed;
-  --preview-wire: #63b843;
   --source-key: #0451a5;
   --source-string: #a31515;
-  --source-number: #098658;
+  --source-number: var(--openpe-green-deep);
   --source-literal: #0000ff;
   --source-keyword: #af00db;
   --source-function: #795e26;
-  --source-comment: #008000;
+  --source-comment: var(--openpe-green-deep);
   --source-bracket-0: #795e26;
   --source-bracket-1: #6f42c1;
   --source-bracket-2: #007a7a;
   --source-whitespace: #b5b5b5;
   --source-indent-0: #a38200;
-  --source-indent-1: #228b22;
+  --source-indent-1: var(--openpe-green-hover);
   --source-indent-2: #b044a7;
   --source-indent-3: #008b99;
   --source-selection: #d8e9fa;
@@ -130,13 +125,12 @@
 :root[data-theme='dark'] {
   --symbol-physical: #f0f0f0;
   --symbol-virtual: #fbbf77;
-  --waveform-1: #87d9a4;
+  --waveform-1: var(--openpe-green);
   --waveform-2: #89b8ff;
   --waveform-3: #ecc17e;
   --waveform-4: #c5a1ef;
   --schematic-reference: #93b4ff;
   --schematic-value: #d0a3ff;
-  --wire: #98d5a6;
   --schematic-note: #adb9cc;
   --agent-logo-filter: invert(1);
   color-scheme: dark;
@@ -158,24 +152,21 @@
   --tint: #353535;
   --shadow-panel: 0 1px 2px rgb(0 0 0 / 16%), 0 4px 12px rgb(0 0 0 / 10%);
   --shadow-floating: 0 8px 28px rgb(0 0 0 / 30%), 0 2px 6px rgb(0 0 0 / 18%);
-  --brand-soft: #243421;
-  --brand-ink: #87ea5c;
-  --brand-surface: #253222;
   --error-ink: #ff9696;
   --overlay: rgb(0 0 0 / 55%);
   --source-key: #9cdcfe;
   --source-string: #ce9178;
-  --source-number: #b5cea8;
+  --source-number: var(--openpe-green);
   --source-literal: #569cd6;
   --source-keyword: #c586c0;
   --source-function: #dcdcaa;
-  --source-comment: #6a9955;
+  --source-comment: var(--openpe-green);
   --source-bracket-0: #ffd700;
   --source-bracket-1: #da70d6;
   --source-bracket-2: #4fc1ff;
   --source-whitespace: #626262;
   --source-indent-0: #ffff40;
-  --source-indent-1: #7fff7f;
+  --source-indent-1: var(--openpe-green);
   --source-indent-2: #ff7fff;
   --source-indent-3: #4fecec;
   --source-selection: #264f78;
@@ -336,29 +327,6 @@ p {
   display: flex;
   align-items: center;
 }
-.brand {
-  display: flex;
-  align-items: center;
-}
-.brand-mark {
-  color: var(--on-accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.header-separator {
-  height: 17px;
-  width: 1px;
-  background: var(--line);
-}
-.breadcrumb {
-  display: flex;
-  align-items: center;
-  font-size: var(--font-control);
-}
-.breadcrumb strong {
-  font-weight: 500;
-}
 .workspace {
   display: flex;
   flex: 1;
@@ -394,13 +362,6 @@ p {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-}
-.suggestion {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  text-align: left;
-  border-bottom: 1px solid var(--line);
 }
 .composer textarea {
   resize: none;
@@ -450,8 +411,46 @@ p {
   position: absolute;
   width: 100%;
   height: 100%;
+  /* The fixed wrapper clips the drawing at rest and in motion. Keep the
+     transform active so the first wheel step only changes matrix values. */
+  overflow: visible;
+  transform-origin: 0 0;
+  transform: matrix(1, 0, 0, 1, 0, 0);
   touch-action: none;
   user-select: none;
+}
+/* GPU ink takes the place of these vectors in the same stacking context.
+ * The precise hit areas, SVG text and overlays remain interactive. */
+.canvas-wrap [data-vector-painted] [data-vector-ink] {
+  opacity: 0;
+}
+/* Labels are decorative. The accessible name and pick target stay on the pad. */
+/* Match the label group and each text directly. A band transition only
+   invalidates the selectors for the labels that change paint source. */
+.canvas-wrap [data-vector-band-0] .layout-label-band-0,
+.canvas-wrap [data-vector-band-1] .layout-label-band-1,
+.canvas-wrap [data-vector-band-2] .layout-label-band-2,
+.canvas-wrap [data-vector-band-3] .layout-label-band-3 {
+  display: none;
+}
+/* The largest pad lettering returns to SVG first. Keep its metrics through
+   the switch so reversing the wheel does not reflow the board. */
+.canvas-wrap [data-vector-band-4] .layout-label-band-4 {
+  opacity: 0;
+}
+.canvas-wrap [data-vector-painted] [data-vector-outside] {
+  display: none;
+
+  /* SVG text can still participate in text layout under a hidden group. */
+  & > [data-pad-label] {
+    display: none;
+  }
+}
+/* The editor clips the drawing. Moving GPU crops can extend beyond their
+   stationary SVG mounts without changing overflow on every gesture. */
+.canvas-wrap [data-vector-target] {
+  pointer-events: none;
+  overflow: visible;
 }
 .eyebrow {
   font:
@@ -491,12 +490,14 @@ p {
   cursor: grabbing;
 }
 .tool-place,
+.tool-place-sheet,
 .tool-wire,
 .tool-label {
   cursor: crosshair;
 }
-.canvas-wrap.is-panning,
-.canvas-wrap.is-panning .part {
+/* The SVG owns pointer capture throughout a pan. Changing every symbol's
+ * cursor here would restyle the whole drawing on both press and release. */
+.canvas-wrap.is-panning {
   cursor: grabbing;
 }
 .canvas-wrap > svg:focus {
@@ -542,33 +543,6 @@ p {
 }
 .wire-properties {
   padding: 0;
-  font-size: var(--font-control);
-}
-.toast {
-  position: fixed;
-  bottom: 54px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: 700px;
-  z-index: 100;
-  padding: 12px 14px 12px 19px;
-  display: flex;
-  align-items: center;
-  gap: 20px;
-}
-.toast button {
-  border-radius: var(--radius);
-  display: flex;
-  padding: 3px;
-}
-.library-search {
-  display: flex;
-  align-items: center;
-}
-.library-search input {
-  border: 0;
-  background: none;
-  width: 100%;
   font-size: var(--font-control);
 }
 .agent-connections {
@@ -643,56 +617,6 @@ p {
   max-width: 100%;
   padding-inline: var(--space-2);
 }
-.determinate-progress,
-.indeterminate-progress {
-  position: relative;
-  display: block;
-  height: 3px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--line-soft);
-}
-.indeterminate-progress::after {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 40%;
-  border-radius: inherit;
-  background: var(--text-strong);
-  content: '';
-  animation: indeterminate-progress-sweep 1.1s ease-in-out infinite;
-}
-@keyframes indeterminate-progress-sweep {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(350%);
-  }
-}
-:root[data-motion='reduced'] .indeterminate-progress::after {
-  animation: none;
-  transform: translateX(75%);
-}
-@media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion='full']) .indeterminate-progress::after {
-    animation: none;
-    transform: translateX(75%);
-  }
-}
-.loading-progress {
-  display: grid;
-  justify-items: stretch;
-  gap: 6px;
-  width: 144px;
-  max-width: 100%;
-  text-align: center;
-}
-.determinate-progress > span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--brand-ink);
-}
 .loading-caption {
   color: var(--muted);
   font-family: var(--ui-font);
@@ -701,50 +625,89 @@ p {
   text-align: center;
   overflow-wrap: anywhere;
 }
-.loading-status {
+.loading-message {
+  display: grid;
+  gap: var(--space-1);
   max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.loading-message > .loading-caption {
   overflow: hidden;
-  color: var(--text-strong);
-  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.loading-mark {
+.loading-status {
+  color: var(--text-strong);
+  font-size: var(--font-heading);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.openpe-logo {
+  display: inline-block;
+  flex: none;
   position: relative;
-  width: 80px;
-  height: 80px;
+  vertical-align: middle;
 }
-.loading-mark > img {
-  display: block;
-}
+.openpe-logo-body,
+.openpe-logo-body::before,
+.openpe-logo-signal,
 .loading-signal {
   position: absolute;
   inset: 0;
+}
+.openpe-logo-body {
+  background-color: var(--profile-accent);
+  mask: url('/brand/openpe-loading-body.svg') center / contain no-repeat;
+}
+.openpe-logo-body::before {
+  /* The outlined body clips the unoutlined mono mark to the E's interior. */
+  content: '';
+  background-color: var(--text-strong);
+  mask: url('/brand/openpe-mark-mono.svg') center / contain no-repeat;
+}
+.openpe-logo-signal {
+  background-color: var(--profile-accent);
   mask: url('/brand/openpe-signal.svg') center / contain no-repeat;
+}
+.loading-signal {
+  background-color: color-mix(in srgb, var(--profile-accent) 36%, var(--surface));
 }
 .loading-signal::after {
   content: '';
   position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent 35%, #fafafa 50%, transparent 65%);
-  background-size: 300% 100%;
-  background-position: 50% 0;
-  animation: loading-signal-flow 1.6s ease-in-out infinite;
+  inset: 0 100% 0 -100%;
+  background-color: var(--profile-accent);
+  border-right: 2px solid color-mix(in srgb, var(--profile-accent) 60%, white);
+  animation: loading-signal-scan 1.4s linear infinite;
 }
-@keyframes loading-signal-flow {
-  from {
-    background-position: 100% 0;
-  }
+@keyframes loading-signal-scan {
+  /* The waveform spans x = 12–55 in the 64-unit master. */
+  from,
   to {
-    background-position: 0% 0;
+    transform: translateX(18.75%);
+  }
+  82% {
+    transform: translateX(85.9375%);
+  }
+  94% {
+    transform: translateX(85.9375%);
+    animation-timing-function: step-start;
   }
 }
-:root[data-motion='reduced'] .loading-signal::after {
+:root[data-motion='reduced'] .loading-signal {
   display: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion='full']) .loading-signal::after {
+  :root:not([data-motion='full']) .loading-signal {
     display: none;
+  }
+}
+@media (forced-colors: active) {
+  .openpe-logo {
+    forced-color-adjust: none;
+    --text-strong: CanvasText;
+    --profile-accent: Highlight;
+    --surface: Canvas;
   }
 }
 .message {
@@ -773,57 +736,14 @@ p {
   margin-top: 20px;
   font-size: var(--font-caption);
 }
-.spin {
-  animation: spin 1s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 .proposal-invalid {
   font-size: var(--font-caption);
   color: var(--muted);
   margin-top: 10px;
 }
-@media (max-width: 1250px) {
-  .chat-welcome {
-    padding-top: 35px;
-  }
-  .suggestion {
-    font-size: var(--font-caption);
-  }
-}
-/* Base workspace layout — Open Design neutral palette (DESIGN.md). */
+/* Shared workspace controls (DESIGN.md). */
 button:where(:hover:not(:disabled)) {
   background-color: var(--surface-hover);
-}
-.brand-mark {
-  width: auto;
-  height: auto;
-  border-radius: 0;
-  background: none;
-  line-height: 0;
-}
-.brand-mark img {
-  display: block;
-}
-.breadcrumb strong {
-  color: var(--text-strong);
-}
-.breadcrumb {
-  color: var(--muted);
-}
-.send-button {
-  background: var(--accent);
-  color: var(--text-strong);
-  font-weight: 600;
-}
-.send-button:hover:not(:disabled) {
-  background: var(--line);
-}
-.suggestion {
-  border-color: var(--line);
 }
 .composer {
   border-color: var(--line);
@@ -840,13 +760,6 @@ button:where(:hover:not(:disabled)) {
 }
 .inspector-symbol span,
 .inspector label {
-  color: var(--muted);
-}
-.library-search {
-  border-color: var(--line);
-  color: var(--muted);
-}
-.library-search input::placeholder {
   color: var(--muted);
 }
 .connection-item {
@@ -880,39 +793,25 @@ button:where(:hover:not(:disabled)) {
   }
 }
 @media (max-height: 820px) {
-  .chat-welcome {
-    padding-top: 25px;
-  }
-  .suggestion {
-    padding: 12px 0;
-  }
   .composer textarea {
     height: 52px;
   }
 }
 
-/* Neutral actions and sparse green feedback match the Open Design palette. */
+/* Neutral actions and sparse brand feedback. */
 .app-header,
-.editor-mode-bar,
 .editor-toolbar {
   background: var(--surface);
 }
 .chat-panel {
   background: var(--panel);
 }
-.brand strong {
-  color: var(--text-strong);
-}
-.send-button:disabled {
-  background: var(--tint);
-  color: var(--soft);
-}
 .tool-button.active {
   background: var(--tint);
   color: var(--accent);
 }
 .green {
-  color: var(--brand-ink);
+  color: var(--profile-accent);
 }
 .proposal-invalid {
   color: var(--error);

@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, FolderOpen, Pin, PinOff, Trash2 } from 'lucide-react';
+import { ArrowRight, Ellipsis, FolderOpen, ListMinus, Pin, PinOff } from 'lucide-react';
 import type { Circuit } from '@/lib/circuit';
 import type { RecentProject } from '@/lib/bridge';
 import CanvasContextMenu from './CanvasContextMenu';
-import ExamplePreview from './ExamplePreview';
+import SchematicThumbnail from './SchematicThumbnail';
+import { guardButtonActivation } from './button-activation';
 
 export default function HomeProjectCard({
   entry,
@@ -29,19 +30,22 @@ export default function HomeProjectCard({
   const [nativePreview, setNativePreview] = useState<Circuit | null>(null);
   const [previewError, setPreviewError] = useState('');
   const native = entry.id.startsWith('recent:');
+  const discovered = entry.id.startsWith('local-');
+  const hostPreview = native || discovered;
   useEffect(() => {
-    if (!active || !native || !target.current) return;
+    if (!active || !hostPreview || !target.current) return;
     const observer = new IntersectionObserver(([item]) => setVisible(item.isIntersecting), {
       rootMargin: '160px',
     });
     observer.observe(target.current);
     return () => observer.disconnect();
-  }, [active, native]);
+  }, [active, hostPreview]);
   useEffect(() => {
-    if (!active || !visible || !native || !window.openpe) return;
+    if (!active || !visible || !hostPreview) return;
+    const fetchPreview = native ? window.openpe?.previewRecent : window.openpe?.previewExample;
+    if (!fetchPreview) return;
     let current = true;
-    void window.openpe
-      .previewRecent(entry.id)
+    void fetchPreview(entry.id)
       .then((circuit) => {
         if (!current) return;
         setNativePreview(circuit);
@@ -55,23 +59,25 @@ export default function HomeProjectCard({
     return () => {
       current = false;
     };
-  }, [active, visible, native, entry.id, revision]);
-  const circuit = native ? nativePreview : preview;
+  }, [active, visible, hostPreview, native, entry.id, revision]);
+  const circuit = hostPreview ? nativePreview : preview;
   return (
-    <>
+    <div className="home-project-card">
       <button
         ref={target}
         className="home-example"
         onClick={() => onOpen(entry.id)}
+        onKeyDown={guardButtonActivation}
+        onKeyUp={guardButtonActivation}
         aria-label={`Open ${entry.title}${native ? '' : ' example'}`}
-        title={entry.description}
+        aria-description={entry.pinned ? `Pinned · ${entry.description}` : entry.description}
       >
         {recent && entry.pinned && (
           <Pin size={16} className="home-example-pin" aria-label="Pinned" />
         )}
         <div className="home-example-preview" aria-hidden="true">
           {circuit ? (
-            <ExamplePreview circuit={circuit} />
+            <SchematicThumbnail circuit={circuit} />
           ) : previewError ? (
             <span title={previewError}>Preview unavailable</span>
           ) : (
@@ -91,10 +97,17 @@ export default function HomeProjectCard({
         active={active && recent}
         identity={entry.id}
         label="Recent project actions"
+        trigger={{
+          label: 'Project actions',
+          description: entry.title,
+          className: 'icon-button home-project-actions',
+          icon: Ellipsis,
+        }}
         onError={onError}
         actions={[
           {
             id: 'pin-recent',
+            group: 'organize',
             label: entry.pinned ? 'Unpin' : 'Pin',
             icon: entry.pinned ? PinOff : Pin,
             disabled: typeof window === 'undefined' || !window.openpe,
@@ -108,9 +121,10 @@ export default function HomeProjectCard({
           },
           {
             id: 'remove-recent',
-            label: 'Remove',
-            icon: Trash2,
-            destructive: true,
+            group: 'remove',
+            label: 'Remove from Recent',
+            icon: ListMinus,
+            description: entry.pinned ? 'Unpin this project first' : 'Keep the files on disk',
             disabled: !!entry.pinned || typeof window === 'undefined' || !window.openpe,
             run: async () => {
               await window.openpe!.removeRecent(native ? entry.id : `default:${entry.id}`);
@@ -119,6 +133,6 @@ export default function HomeProjectCard({
           },
         ]}
       />
-    </>
+    </div>
   );
 }

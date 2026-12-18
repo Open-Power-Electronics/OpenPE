@@ -15,6 +15,7 @@ import { parseSExpr, child, children, val } from '../lib/sexpr';
 import { prepareExampleFootprints } from '../server/example-footprints.mjs';
 import { atomicWrite } from '../server/atomic-write.mjs';
 import { ownProject } from '../lib/immutable-project';
+import { readAssemblyArchive } from '../lib/assembly-fcstd';
 
 const { readNativeProject, writeNativeProject } = createRequire(import.meta.url)(
   '../electron/native-project.cjs',
@@ -31,7 +32,9 @@ test('Home libraries are native Source files with project-bound names and stable
     if (!original.files.some((file) => file.name.includes('.pretty/'))) continue;
     for (const file of original.files)
       assert.equal(
-        await readFile(path.join(path.dirname(nativePath), file.name), file.encoding ?? 'utf8'),
+        file.encoding === 'fcstd'
+          ? readAssemblyArchive(await readFile(path.join(path.dirname(nativePath), file.name)))
+          : await readFile(path.join(path.dirname(nativePath), file.name), file.encoding ?? 'utf8'),
         file.source,
       );
     customProjects++;

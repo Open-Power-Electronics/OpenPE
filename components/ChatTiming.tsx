@@ -1,7 +1,8 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LoaderCircle, MessageCircleQuestion } from 'lucide-react';
 import type { ChatTimings } from '@/lib/chat-stream';
+import LoadingSignal from './LoadingSignal';
 
 function elapsedTime(ms: number) {
   const seconds = Math.floor(Math.max(0, ms) / 1000);
@@ -42,27 +43,73 @@ export function ChatLiveTiming({
     </span>
   );
 }
+
+export function AgentHeaderStatus({ status, visible }: { status?: string; visible: boolean }) {
+  const label = status?.replace(/(?:…|\.{3,})+\s*$/u, '').trimEnd();
+  const [retainedStatus, setRetainedStatus] = useState(visible ? label : undefined);
+  if (!visible && retainedStatus) setRetainedStatus(undefined);
+  else if (visible && label && label !== retainedStatus) setRetainedStatus(label);
+  const badge = useRef<HTMLSpanElement>(null);
+  const exiting = visible && !label && !!retainedStatus;
+  useLayoutEffect(() => {
+    if (!exiting) return;
+    const motion = badge.current?.getAnimations();
+    if (!motion?.length) {
+      setRetainedStatus(undefined);
+      return;
+    }
+    let active = true;
+    void Promise.allSettled(motion.map((animation) => animation.finished)).then(() => {
+      if (active) setRetainedStatus(undefined);
+    });
+    return () => {
+      active = false;
+    };
+  }, [exiting]);
+  if (!visible || !retainedStatus) return null;
+  return (
+    <span
+      ref={badge}
+      className="agent-header-status"
+      data-exiting={exiting || undefined}
+      aria-hidden={exiting || undefined}
+    >
+      <ChatProgress status={retainedStatus} inline />
+    </span>
+  );
+}
+
 export function ChatProgress({
   status,
   questionState,
+  inline = false,
 }: {
-  status: string;
+  status?: string;
   questionState?: 'waiting' | 'sending';
+  inline?: boolean;
 }) {
+  const label =
+    questionState === 'waiting'
+      ? 'Waiting for your answer…'
+      : questionState === 'sending'
+        ? 'Sending answers…'
+        : status;
   return (
-    <div className="chat-progress">
-      {questionState === 'waiting' ? (
-        <MessageCircleQuestion size={13} aria-hidden="true" />
-      ) : (
-        <LoaderCircle size={13} className="spin" aria-hidden="true" />
-      )}
-      <span className="chat-stage-text" role="status">
-        {questionState === 'waiting'
-          ? 'Waiting for your answer…'
-          : questionState === 'sending'
-            ? 'Sending answers…'
-            : status}
+    <span className="chat-progress" data-inline={inline || undefined}>
+      <span className="chat-stage-icon" aria-hidden="true">
+        {questionState === 'waiting' ? (
+          <MessageCircleQuestion size={14} />
+        ) : inline ? (
+          <LoaderCircle size={14} className="agent-spinner" />
+        ) : (
+          <LoadingSignal />
+        )}
       </span>
-    </div>
+      <span className="chat-stage-text" role="status" aria-atomic="true">
+        <span className="chat-stage-label" key={label}>
+          {label}
+        </span>
+      </span>
+    </span>
   );
 }

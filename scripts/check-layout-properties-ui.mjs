@@ -179,6 +179,7 @@ createRoot(document.getElementById('root')).render(<Fixture/>);`,
   },
   bundle: true,
   write: false,
+  outdir: 'test-results/layout-properties-ui-bundle',
   platform: 'browser',
   define: { 'process.env.NODE_ENV': '"development"' },
 });
@@ -219,7 +220,11 @@ async function run(name, check) {
       content:
         'html,body,#root{height:100%;margin:0}.fixture-navigation{height:32px;display:flex;gap:8px}.fixture-editor{height:calc(100% - 32px)}.fixture-editor[hidden]{display:none}.layout-editor,.source-editor{height:100%}',
     });
-    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
+      await page.addStyleTag({ content: file.text });
+    await page.addScriptTag({
+      content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
+    });
     const canvas = page.getByTestId('layout-canvas');
     const panel = page.locator('.layout-inspector');
     try {

@@ -1,3 +1,5 @@
+import LoadingSignal from './LoadingSignal';
+
 export type SavedResultLoadingStage = 'reading' | 'preparing';
 
 export default function SavedResultLoading({
@@ -22,10 +24,10 @@ export default function SavedResultLoading({
       aria-label={message}
       data-saved-result-loading={stage}
     >
+      <LoadingSignal />
       <span className="analysis-saved-loading-message" title={message}>
         {message}
       </span>
-      <span className="indeterminate-progress" role="progressbar" aria-label={message} />
     </span>
   );
 }

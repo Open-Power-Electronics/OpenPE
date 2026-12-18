@@ -6,9 +6,16 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { homeExampleCatalog, homeExampleNativePath } from '../lib/home-examples';
 import { projectFromNativeFiles } from '../lib/project';
+import { projectSchematicPages, projectSchematicSymbols } from '../lib/kicad-project';
+import { pcbPinKey, schematicPCBPhysicalNets } from '../lib/pcb-sync';
+import { schematicInterfaceAnchors } from '../lib/schematic-hierarchy';
+import { samePoint } from '../lib/wiring';
+import { discoverExamples } from '../server/example-discovery.mjs';
 import { verifyExampleFootprints } from '../server/example-footprints.mjs';
 import footprintManifest from '../resources/example-catalog/footprints/manifest.json';
-const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
+const { readNativeProject, nativeName } = createRequire(import.meta.url)(
+  '../electron/native-project.cjs',
+);
 
 async function temporary(t: TestContext) {
   const directory = await mkdtemp(path.join(tmpdir(), 'openpe-prepared-'));
@@ -44,7 +51,7 @@ test('all ten original examples retain their actual native filenames and parse a
   });
 });
 
-test('packaging keeps original designs and excludes vendor documents and model libraries', async () => {
+test('packaging keeps original designs and excludes local state, results and vendor assets', async () => {
   const configuration = JSON.parse(await readFile('package.json', 'utf8'));
   const examples = configuration.build.extraResources.find(
     (entry: { from: string; to: string }) =>
@@ -74,10 +81,14 @@ test('packaging keeps original designs and excludes vendor documents and model l
   ])
     assert.equal(includes(examples.filter, file), false, file);
   assert.equal(includes(projectResources.filter, 'emc-flyback/datasheets/controller.pdf'), false);
-  assert.equal(includes(projectResources.filter, 'emc-flyback/models/ti/hash/controller.lib'), false);
+  assert.equal(
+    includes(projectResources.filter, 'emc-flyback/models/ti/hash/controller.lib'),
+    false,
+  );
   assert.equal(includes(examples.filter, 'project'), false);
   for (const file of [
     'emc-flyback/emc-flyback.kicad_pro',
+    'emc-flyback/emc-flyback.FCStd',
     'emc-flyback/emc-flyback.kicad_sch',
     'emc-flyback/emc-flyback.kicad_pcb',
     'emc-flyback/emc-flyback.kicad_dru',
@@ -95,8 +106,17 @@ test('packaging keeps original designs and excludes vendor documents and model l
     'schematic-spice/circuit.example-model-0.lib',
     'schematic-spice/other-results/circuit.cir',
     '.git/config',
+    '.history/.git/config',
+    '.cache/previous.kicad_sch',
     'history.git/config',
     'circuit.kicad_prl',
+    'driver/_autosave-gate.kicad_sch',
+    '_autosave-circuit.kicad_pcb',
+    'circuit.20261218-075424.FCBak',
+    'mechanical/cover.fcbak',
+    '~circuit.kicad_pro.lck',
+    'driver/~gate.kicad_sch.lck',
+    '~circuit.kicad_pcb.LCK',
   ]) {
     assert.equal(includes(projectResources.filter, `emc-flyback/${file}`), false, file);
     assert.equal(includes(examples.filter, `lm2596-to220-5-buck/${file}`), false, file);
@@ -117,6 +137,43 @@ test('packaging keeps original designs and excludes vendor documents and model l
     ),
     false,
   );
+});
+
+test('discovery lists a wired nested schematic fixture as one project', async () => {
+  const fixtures = path.resolve('tests/fixtures');
+  const { projects } = await discoverExamples(fixtures, nativeName, '');
+  const matches = projects.filter(({ directory }) => directory === 'schematic-hierarchy');
+  assert.deepEqual(
+    matches.map(({ filename }) => filename),
+    ['hierarchy.kicad_pro'],
+  );
+  const files = await readNativeProject(
+    path.join(fixtures, matches[0].directory, matches[0].filename),
+  );
+  const project = projectFromNativeFiles(files);
+  const pages = projectSchematicPages(project);
+  assert.deepEqual(
+    pages.map(({ name }) => name),
+    ['Hierarchy', 'Input Filter', 'Load Stage', 'Sense Divider'],
+  );
+  assert.equal(pages[3].parentId, pages[2].circuit.id);
+  const nets = schematicPCBPhysicalNets(projectSchematicSymbols(project), pages);
+  const bus = nets.find(({ pins }) => pins.includes(pcbPinKey('R1', '2')));
+  assert.deepEqual(bus?.pins, [
+    pcbPinKey('C1', '1'),
+    pcbPinKey('R1', '2'),
+    pcbPinKey('R2', '1'),
+    pcbPinKey('R3', '1'),
+  ]);
+  assert.equal(nets.find(({ pins }) => pins.includes(pcbPinKey('R4', '1')))?.name, 'VSENSE');
+  for (const { circuit } of pages) {
+    for (const anchor of schematicInterfaceAnchors(circuit)) {
+      assert.ok(
+        circuit.wires.some(({ a, b }) => samePoint(anchor, a) || samePoint(anchor, b)),
+        `${circuit.title} has an unwired ${anchor.name} interface.`,
+      );
+    }
+  }
 });
 
 test('packaging keeps pinned manufacturer models and notices beside their shared catalog sources', async () => {

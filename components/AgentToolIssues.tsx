@@ -1,4 +1,3 @@
-import { CircleAlert } from 'lucide-react';
 import type { AgentToolActivity } from '@/lib/agent-tool-activity';
 
 export function summarizeToolIssues(entries: readonly AgentToolActivity[]) {
@@ -18,16 +17,6 @@ export function summarizeToolIssues(entries: readonly AgentToolActivity[]) {
 
 export type ToolIssues = NonNullable<ReturnType<typeof summarizeToolIssues>>;
 
-export function revealNewestToolIssue(container: HTMLElement, selector: string) {
-  const target = Array.from(container.querySelectorAll(selector)).at(-1);
-  if (!target) return false;
-  container.scrollTop +=
-    target.getBoundingClientRect().top -
-    container.getBoundingClientRect().top -
-    container.clientTop;
-  return true;
-}
-
 export default function AgentToolIssues({ issues, id }: { issues: ToolIssues; id?: string }) {
   return (
     <span
@@ -37,8 +26,9 @@ export default function AgentToolIssues({ issues, id }: { issues: ToolIssues; id
       aria-label={issues.label}
       title={issues.label}
     >
-      <CircleAlert size={13} aria-hidden="true" />
-      <span aria-hidden="true">{issues.count}</span>
+      <span aria-hidden="true">
+        {issues.count} tool {issues.count === 1 ? 'issue' : 'issues'}
+      </span>
     </span>
   );
 }

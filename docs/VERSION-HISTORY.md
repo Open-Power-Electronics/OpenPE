@@ -20,7 +20,7 @@ Click **Git** between **List** and **Rule** in the editor toolbar to open the hi
    validated project. Selecting a version compares the next older version
    with it. The oldest version compares against Worktree. Compare from can choose
    any loaded version or Worktree. The four comparison controls use the editor's
-   Schematic, Layout, Model and Source icons and retain the same revision pair.
+   Schematic, Layout, Assembly and Source icons and retain the same revision pair.
    Schematic opens by default with synchronized read-only pan/zoom/Fit, green
    additions, red removals and ochre changes. The view uses the editor’s wire
    weight. The sheet selector appears only for multiple sheets. Missing sheets
@@ -33,8 +33,8 @@ Click **Git** between **List** and **Rule** in the editor toolbar to open the hi
    Worktree and the linear local version timeline appear below. Layout shows
    Before/After PCB artwork with synchronized pan/zoom/Fit, using saved packages,
    tracks, vias and copper fills without refilling or analysing connectivity.
-   Model shows each snapshot's board, assigned component models and Model CAD
-   in equal Before/After panes with independent orbit/zoom/Fit. Model previews
+   Assembly shows each snapshot's board, assigned component models and Model CAD
+   in equal Before/After panes with independent orbit/zoom/Fit. Assembly previews
    expose no design tools or editable properties; resource failures remain visible
    and retryable. Missing PCBs are explicit in both modes. Selecting a changed
    file switches to Source, showing read-only Before/After native text with line
@@ -58,7 +58,9 @@ validated snapshots. Browsing/creation never changes dirty state; restore uses
 normal baseline comparison. Version lists page by 50. Native file lists include
 all changed filenames in the validated file sets. Text panes show excerpts around
 the first changed region, capped at 12,000 characters and 160 lines per side, with
-explicit notices. Binary files show a read-only byte count.
+explicit notices. Binary files show a read-only byte count. For the [Assembly file](FORMAT.md#model-cad-parameters),
+history compares the canonical `Document.xml`. Restoring this file reopens its
+editable solids. Restoring a KiCad settings file leaves the solids unchanged.
 
 File comparisons use complete native exports. File-list order and private PCB
 net UUIDs are not file changes when native bytes remain identical. Electrical
@@ -105,7 +107,7 @@ identities fail validation. Recovery replacement waits for cancellation
 to release grants, and malformed recovery is preserved; see
 [Architecture](ARCHITECTURE.md).
 
-Save, File Export, Model STEP export and version creation/restoration share one
+Save, File Export, STEP export from Assembly and version creation/restoration share one
 operation lock per project. An in-flight operation blocks close. Accepted close
 suspends commands and Core edits before recovery and grant cleanup. Failure
 resumes the same drafts and undo history. The private Git repository persists.
@@ -128,10 +130,11 @@ project; missing Git remains a warning on that project's open result.
 
 Preparation uses at most three concurrent operations.
 [Build preparation](ARCHITECTURE.md#native-saving-and-example-preparation)
-verifies the original native sets and pinned assets. Runtime opening validates
-actual disk files and initializes private history without writing the example
-directory. Same-example concurrent opens share their operation/grant; later
-attempts reread and revalidate disk, and failures remain retryable. Recovery
+verifies the original native sets and pinned assets. Runtime preparation
+reads current files and initializes private history without locking designs.
+Only the selected example acquires [desktop ownership](FORMAT.md#editing-in-one-application-at-a-time).
+Concurrent opens of the same example share their operation and grant. Later
+attempts reread and revalidate disk. Failures remain retryable. Recovery
 errors remain visible independently of example preparation.
 
 ### Initial versions

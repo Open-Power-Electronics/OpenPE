@@ -8,13 +8,15 @@ and [CORE.md](CORE.md) shared validation/review.
 
 ## Plugin lifecycle and design inputs
 
-Real / Virtual / All in the Schematic footer are
-[native section views](../DESIGN.md#real-and-virtual-sections), not solver
-participation controls. Run continues to use the complete accepted circuit and
-its explicit `exclude_from_sim` settings. A component can belong to Real
-and participate in SPICE; belonging to Virtual because of a missing Footprint
-or Simulation-only board inclusion does not grant model support. Viewing retains
-existing example source flags.
+Enabled plugins remain available on hierarchical projects. SPICE compiles the full
+accepted sheet tree with the [shared hierarchy connectivity](LAYOUT.md#project-integrity-and-schematic-synchronization).
+Voltage and current targets retain their native object IDs. Existing model,
+profile, timing and saved-destination requirements still apply.
+
+Run uses the complete accepted circuit and its explicit `exclude_from_sim`
+settings. [Board inclusion](../DESIGN.md#real-and-virtual-sections) and
+Footprint assignment do not determine SPICE participation or model support.
+Viewing retains existing example source flags.
 
 **SPICE Simulation** (`spice-simulation@openpe`) is preinstalled/enabled.
 Disable/uninstall cancels owned work, removes resident controls/probes and gates
@@ -22,7 +24,7 @@ service routes, while retaining portable models, saved results and runtime files
 The service independently checks lifecycle before detection, model resolution,
 lookup or execution; malformed settings fail closed. See [Plugins](PLUGINS.md).
 
-Only Schematic exposes the **SPICE Simulation** toolbar action. The shared component Properties editor exposes model selection and parameters in its **SPICE** tab in Schematic, Layout and Model while the plugin is installed and enabled. Participation switches remain in the Schematic simulation panel. The right settings dock opened by the toolbar action contains a **Components** list with two compact cells per row within each category. Each cell shows only the component reference and an **Include in SPICE simulation** switch. Category headings show only names, with the reference prefix retained in their accessible label. Neutral outlined cells and charcoal switches keep both columns visually aligned. Group rows by reference prefix with category headings, order groups alphabetically and sort references naturally within each group (C1, C2, C10). Unrecognized prefixes retain their own named group. Categories use chevron disclosure headings, start expanded and support pointer, Enter and Space toggling. Expansion state stays with the project while the settings dock is hidden or reopened; collapsing changes no participation settings, native data or undo history. IME composition cannot toggle categories. Grouping and sorting preserve native component order and design state. Component names are independent locate buttons: pointer, Enter and Space select/highlight the corresponding visible schematic symbol and center it without closing settings, probing or changing participation. Source/close/revision, active-project, visibility/filter, overlay and composition gates apply. Ground, power and other electrical markers are omitted; physical and virtual components, including voltage sources, remain listed. These switches commit immediately through `part.participation`; running, pending Source, hidden/inactive settings, stale revisions and project close block edits. Unsupported circuits still show the list so excluded components can be restored. Properties exposes a model section for every selected component, including components without simulation fields, without participation controls. Disabling or uninstalling the plugin hides these controls without clearing saved simulation attributes. The chooser only places components. New `Connector`/`Connector_*` symbols default to excluded; other placements honour upstream defaults, and existing instance flags are preserved. Canonical components store `simulation.excluded`; private editor models use `excludeFromSimulation`, and KiCad exports use the native `exclude_from_sim` attribute. The edit shares whole-project undo/save and leaves physical connectivity and existing PCB bytes unchanged, including copper and package aliases.
+Only Schematic exposes the **SPICE Simulation** toolbar action and the **SPICE** tab in component Properties. Model selection and parameters are available there while the plugin is installed and enabled. Participation switches remain in the Schematic simulation panel. The right settings dock opened by the toolbar action contains a **Components** list with two compact cells per row within each category. Each cell shows only the component reference and an **Include in SPICE simulation** switch. Category headings show only names, with the reference prefix retained in their accessible label. Neutral outlined cells and charcoal switches keep both columns visually aligned. Group rows by reference prefix with category headings, order groups alphabetically and sort references naturally within each group (C1, C2, C10). Unrecognized prefixes retain their own named group. Categories use chevron disclosure headings, start expanded and support pointer, Enter and Space toggling. Expansion state stays with the project while the settings dock is hidden or reopened; collapsing changes no participation settings, native data or undo history. IME composition cannot toggle categories. Grouping and sorting preserve native component order and design state. Component names are independent locate buttons: pointer, Enter and Space select/highlight the corresponding visible schematic symbol and center it without closing settings, probing or changing participation. Source/close/revision, active-project, visibility/filter, overlay and composition gates apply. Ground, power and other electrical markers are omitted; physical and virtual components, including voltage sources, remain listed. These switches commit immediately through `part.participation`; running, pending Source, hidden/inactive settings, stale revisions and project close block edits. Unsupported circuits still show the list so excluded components can be restored. Schematic Properties exposes a model section for every selected component, including components without simulation fields, without participation controls. Disabling or uninstalling the plugin hides these controls without clearing saved simulation attributes. The chooser only places components. New `Connector`/`Connector_*` symbols default to excluded; other placements honour upstream defaults, and existing instance flags are preserved. Canonical components store `simulation.excluded`; private editor models use `excludeFromSimulation`, and KiCad exports use the native `exclude_from_sim` attribute. The edit shares whole-project undo/save and leaves physical connectivity and existing PCB bytes unchanged, including copper and package aliases.
 
 Excluded components contribute no stamps, models or probe targets. Their physical pins remain wire anchors without internally joining terminals. Curated profiles check simulation connectivity through their mapped model terminals. An unmapped physical pin, such as an unused LM2735 NC pin, does not form a simulated island. Only unwired no-connect markers on excluded terminals may be ignored; wired or participating no-connects fail. Floating wire-only nets are omitted from results. Excluding a required chip/source cannot substitute another model. Inclusion never grants model support. Internal source/probe-terminal fixtures opt those terminals in explicitly.
 
@@ -186,12 +188,8 @@ stability. The TI model, 200 ns maximum step and 0.005 relative tolerance remain
 unchanged; integration follows the shared reference policy above. User-requested durations are never shortened. This
 initialization logic uses compiled connectivity, independent of filenames and references.
 
-The TPS61046 1 kΩ bench is an explicit normal-load scenario, not a solver override.
-At 19 V the former 100 Ω bench would demand 190 mA and at least 1.09 A from a
-3.3 V supply even at ideal efficiency, exceeding the model's typical 0.9 A peak
-switch limit. The [TI datasheet](https://www.ti.com/lit/ds/symlink/tps61046.pdf)
-defines peak switch current separately from output current. Original upstream
-files and manufacturer model bytes remain unchanged.
+The [TI datasheet](https://www.ti.com/lit/ds/symlink/tps61046.pdf) specifies a
+typical 0.9 A peak switch current for TPS61046 separately from output current.
 
 LM2735 SEPIC uses R2 = 180 kΩ, the 60.4 kΩ lower feedback resistor and a 100 Ω virtual load for a nominal 5 V target. LM2598 Buck uses the official adjustable model with a 24 V DC input, a 100 Ω virtual output load and R1 = 4.7 kΩ for the FLAG pull-up. Its profile initializes soft-start capacitor C3 to +3 V. These completed values and initial condition are recorded in simulation provenance. LM25017 uses C5 = 10 nF and an input-source rise/fall time of 100 µs; its magnetic approximation is 1:1 with 100 µH per winding and coupling 0.99 by default, edited through Value and `simulation.coupling` (the Coupling (unitless) row under Simulation). The headless voltage/load and instrument benches cap the LM5001 maximum integration step at 10 ns, including mixed designs. Receipts record the requested and applied maximum steps. This setting preserves oscillator operation. Generic diodes and ideal coupled inductors remain approximations. Keep the existing numerical tolerances and integration settings; changing them requires separate evidence.
 
@@ -238,9 +236,9 @@ artifacts or add portable model references to the design.
 
 The authenticated Run request contains canonical source, validated settings and an optional opaque file ID. The load-only result request can omit settings to discover the latest saved configuration. Neither accepts a renderer deck, executable, native path or adapter flag. The service parses through shared `server/project-format.mjs`, compiles current source through generated `plugins/spice-simulation/host/spice-format.mjs`, resolves/verifies models and applies allowlisted service-only derivatives before execution/cache identity validation.
 
-One solver runs at a time. Compiler structural bounds are 200 components, 1,000 wires and 1,000 combined labels/junctions. The ideal path also bounds input voltage to 0.01–1,000 V, frequency to 100 Hz–1 MHz and duty to 1–99%; curated models retain their specific electrical limits. Duration and maximum step accept **any finite positive value**. There are no fixed timing ranges, minimum/maximum interval counts, PWM-period checks, estimated-output limits or solver runtime timeout.
+One solver runs at a time. Net compilation indexes physical anchors and wire segments and allows two million candidate and index visits. The ideal path bounds input voltage to 0.01–1,000 V and duty to 1–99%. Frequency must produce a positive finite PWM period, pulse width and edge time. Curated models retain their specific electrical limits. Duration and maximum step accept any finite positive value. Native execution has no fixed timing range, interval-count budget, estimated-output cutoff or solver runtime timeout.
 
-Execution uses argument arrays, no shell, private temporary files and `-n` to suppress user `.spiceinit`. Stop, settings close, switching from Schematic to Source/Layout/Model, navigating to Home/Plugins, project deactivation/close, circuit/sheet/pending Source invalidation, plugin removal, client disconnect and shutdown cancel the active run. Cancelling an Agent turn also cancels a run owned by that turn. Interaction/Annotation switches within the active Schematic keep the run alive. Successful desktop runs copy their artifacts into the project's `schematic-spice/` directory before temporary-file cleanup; failed/cancelled runs leave no completed record. Logs are truncated without stopping the solver; native/completed file size and sample count do not abort a valid run.
+Execution uses argument arrays, no shell, private temporary files and `-n` to suppress user `.spiceinit`. Stop, settings close, switching from Schematic to Source/Layout/Assembly, navigating to Home/Plugins, project deactivation/close, circuit/sheet/pending Source invalidation, plugin removal, client disconnect and shutdown cancel the active run. Cancelling an Agent turn also cancels a run owned by that turn. Interaction/Annotation switches within the active Schematic keep the run alive. Successful desktop runs copy their artifacts into the project's `schematic-spice/` directory before temporary-file cleanup; failed/cancelled runs leave no completed record. Logs are truncated without stopping the solver; native/completed file size and sample count do not abort a valid run.
 
 The service reads complete native binary rows serially every 200 ms. Authenticated SSE carries bounded packets with contiguous offsets, backpressure and cancellation. Live previews contain validated finite native samples, are labelled **Live**, and remain provisional. Explicit **Stop** (`simulation.cancel`) retains received validated samples, traces, cursors, zoom and view history as **Stopped · Partial results**. Incomplete streams, failure, automatic cancellation or invalidation discard live previews. Live display is bounded to 200,000 samples / 1.1 million values using actual per-trace extrema/endpoints; appending can stop at that budget while the solver continues.
 
@@ -274,17 +272,18 @@ Q1, D2, D3, D7, U1, U3 and U4 retain explicit native `Sim.Library`, `Sim.Name`, 
 
 The native schematic includes a framed Simulation testbench area above the original circuit with five footprint-free virtual components: V1 (24 V DC), R21 (10 mΩ source resistance), V2 (12 V ideal controller supply), R22 (100 Ω output load) and I1 (0.5 A pulse load, off near 2–4 ms). V1/R21 feed VBUS after the omitted input filter/protection network. V2 connects VCC to PGND instead of simulating L78L12 regulation. R22/I1 connect VOUT to SGND. Leads and named rails are native design content; PGND/SGND remain distinct in the native design. The compiler reads their accepted Values, Sim.Params and active source waveforms, rejects incomplete/rewired benches, and injects no missing input, controller supply or output load. Properties, Source, Save and whole-project undo share these edits. Source/load changes retain PCB bytes. R21/R22 losses stay outside PCB heat; V1/V2 have mapped branch-current traces. The IPULSE component uses the pinned official KiCad symbol and typed current-source controls. The complete original 140-symbol board circuit is retained alongside these five new virtual components.
 
-The original section 7 datasheet-link note panel is removed; component datasheet fields are retained. The isolated browser check `node scripts/check-emc-flyback-testbench-ui.mjs` covers the actual native diagram and voltage/current Properties edits without launching Electron or a solver.
+`node scripts/check-emc-flyback-testbench-ui.mjs` covers the native testbench
+drawing and voltage and current edits in Properties.
 
-RG selects R5; the drain snubber, indicators, output bleeder, auxiliary winding, enclosure and common-mode/Y-capacitor paths are omitted. PGND and SGND share the simulator reference only; native electrical connectivity and PCB copper retain their distinct nets. T1 uses an 8 µH primary, 1.5 turns ratio, coupling 0.9747 and fixed winding/ESR parasitics from the upstream simulation. Initial voltages approximate steady state, including internal ESR nodes. The external load is 100 Ω plus the retained 0.5 A current step, which turns off near 2 ms and back on near 4 ms. At 12 V the resistor draws 0.12 A; the current source adds 0.5 A while enabled. This operating point differs from the upstream 24.4 Ω bench.
+RG selects R5. The model omits the drain snubber, indicators, output bleeder,
+auxiliary winding, enclosure and common-mode/Y-capacitor paths. PGND and SGND
+share the simulator reference and remain distinct in the native design. T1 uses
+an 8 µH primary, 1.5 turns ratio, coupling 0.9747 and fixed winding and ESR
+parasitics from the upstream simulation. Initial voltages approximate steady
+state, including internal ESR nodes.
 
-Run the offline real-solver check with `node --import tsx scripts/check-emc-flyback-simulation.ts`. It verifies the complete requested duration and output windows before, during and after the load step, retaining circuit/result/identity evidence under `test-results/emc-flyback-simulation/`. This check invokes bundled ngspice without Electron, downloads or providers. It establishes the declared bench behaviour; the model does not predict conducted EMC, full-board losses, enclosure cooling or component junction temperatures.
-
-[EMC Flyback verification](EMC-FLYBACK.md#electrical-comparison) defines the
-100 Ω bench checks and retained source/deck evidence. Upstream load-dependent
-measurements use different conditions and do not qualify this operating point.
-Its `Vds_max` means drain to ground; internal drain-to-source and startup
-maxima remain separate measurements.
+See [EMC Flyback verification](EMC-FLYBACK.md#electrical-comparison) for the
+offline solver check, evidence it records and comparison with the upstream bench.
 
 ### Full-resolution dissipative power
 
@@ -301,29 +300,111 @@ lists them as ordinary project files, with fully loaded text editable under the
 [ordinary-file rules](FORMAT.md#source-transactions). They remain outside native
 design, Core undo and recovery; changing an artifact's bytes invalidates its saved-result identity.
 
-SPICE registers its queries and commands in the project's capability host through `plugins/spice-simulation/renderer/simulation-capabilities.ts`. Human settings, Run/Stop, probes and waveform controls invoke the same handlers as Agent commands. The Agent uses `openpe_query`, `openpe_execute` and `openpe_observe`; query `capabilities.list` for current schemas and availability before using a capability. Opening Simulation lazily registers its resident runtime capabilities.
+SPICE registers its queries and commands in the project's capability host through `plugins/spice-simulation/renderer/simulation-capabilities.ts`. Human settings, Run/Stop, Quick measurements, probes and waveform controls invoke the same handlers as Agent commands. The Agent uses `openpe_query`, `openpe_execute` and `openpe_observe`. Query `capabilities.list` for current schemas and availability before using a capability. Opening Simulation lazily registers its resident runtime capabilities.
 
 | Capability                            | Contract                                                                                                                                          |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `simulation.show` / `simulation.hide` | Open settings in the active project and wait for registration, or hide settings and cancel active work while retaining completed or stopped state |
-| `simulation.status`                   | Read resident settings, support/errors, probes, every trace, reduced curves, extrema, visible ranges and exact cursor readings                    |
+| `simulation.status`                   | Read resident settings, support/errors, analysis probes, quick results, waveform summaries and cursor readings                                    |
 | `simulation.configure`                | Update exposed transient settings or text drafts; the same circuit-specific controls and validation apply to both clients                         |
 | `simulation.probes`                   | Set or clear a voltage/current probe by stable object ID, or select current result vectors                                                        |
 | `simulation.run`                      | Run current supported settings to completion; a finite completed result may add verified model references through one Core transaction            |
-| `simulation.cancel`                   | Stop the active run and retain received validated samples and waveform presentation as partial results                                            |
+| `simulation.measure`                  | Measure one supported voltage or current at the requested time in seconds using the current transient settings                                    |
+| `simulation.measureBatch`             | Measure up to 16 probe/time pairs in one transient or reuse a matching completed batch                                                            |
+| `simulation.settle`                   | Observe consecutive periods after the declared input change and stop active solving when a window qualifies                                       |
+| `simulation.checkpoint`               | Pause the ideal high-side Buck and retain a solver checkpoint for selected probes                                                                 |
+| `simulation.resume`                   | Continue a matching checkpoint and measure its probes later in the original transient                                                             |
+| `simulation.cancel`                   | Stop the active transient. Keep validated partial samples from a waveform Run                                                                     |
 | `simulation.presentation`             | Set Auto or supported grid layout, cursor linking/visibility/times, per-trace time/value axes, zoom mode or Previous/Next view history            |
 
 Numeric `simulation.configure.config` values use V, Hz, percent and seconds; `stop` and `step` are seconds. Text `drafts` use the visible settings units, including ms for duration and µs for maximum step, and can retain incomplete input without running it. Curated profiles expose only their supported controls. Waveform times use seconds and values use each trace's V/A unit. Unknown targets/vectors, invalid axes and electrical overrides fail; no command accepts a deck, model bytes, native path, executable or arbitrary solver option.
 
 Commands share [Core](CORE.md) Source, cancellation and close gates.
-Review runs settings, probes, presentation and Stop directly; Run requires
-confirmation because it can add native model references and write result files. Run waits without a solver runtime deadline; status/cancel remain
-available. Observation is a bounded event cursor, not a waveform stream or
-background monitor. Re-query status after events or truncation.
+Settings, probes, presentation, Stop and Quick measurements run directly in
+Agent Review. Run requires confirmation because it can add native model
+references and write result files. Solves wait without a runtime deadline.
+Status and Stop remain available. Re-query status after observation events or
+truncation to read the bounded result.
+
+### Quick measurements
+
+Open **Quick measurements** inside the Schematic SPICE settings dock. Choose
+**Measure at times**, **Check steady state**, or **Checkpoint and resume**.
+All quick operations share the active solver lock and require visible settings,
+applied Source, enabled SPICE and a live saved-project grant in desktop. The
+same **Stop** control cancels the operation. Only a completed operation returns
+quick results. The host uses verified offline models and private temporary files.
+Quick results and retained solver state are session data, outside project files,
+waveform publication, thermal input, native model references, undo and recovery.
+
+### Measurements at a specified time
+
+`simulation.measure` accepts a schematic probe target and a time from zero through
+the current Duration. `simulation.measureBatch` accepts 1–16 distinct probe/time
+pairs, preserves input order and solves them together. Both use the compiled
+circuit, initial conditions, integration options and maximum step from Run. On
+a cache miss the host integrates from zero and limits native output to the
+selected vectors around the requested times. The latest time determines how early
+the solve can finish. The initial timestep seed is preserved. An earlier solver
+endpoint can change accepted steps near that endpoint.
+
+Each measurement returns the value, unit and native sample bracket. Values
+between accepted samples use linear interpolation. A time before the first
+accepted sample, such as zero for a UIC transient, can fail. Explicit native
+convergence failures retain the iteration-ceiling retry. The full-waveform
+step-collapse monitor uses native rows across the whole run, while point
+measurements record rows only in their output window.
+
+The service retains up to 32 successful sample sets in memory. A single or
+batched request can reuse a subset of one completed set when its project scope,
+verified solver, model bytes, transient settings and execution identity match.
+The host verifies those inputs on each request. Cache hits use the exact sampled
+probe/time pairs returned by that set. Display curves and files from waveform Runs
+remain separate. Disable, uninstall or service shutdown clears these cached sets.
+
+### Periodic settling
+
+Choose a supported probe, its period, the time after the last relevant input
+change, 2–64 consecutive cycles, and absolute limits for mean drift and peak-to-peak
+ripple in the probe's V or A unit. The host evaluates complete, phase-aligned
+periods from native samples with time-weighted means and interpolated boundaries.
+An incomplete startup period or a sample gap longer than the declared period
+cannot count toward the consecutive window. Drift is the difference between the
+largest and smallest cycle means. Ripple is the largest sample value minus the
+smallest across the window, including its interpolated boundaries. The solver
+can stop once both limits hold in the same window. A naturally completed solve
+uses the recorded native samples. The result reports `settled` when a window
+qualifies and `stoppedEarly` when the window caused the host to terminate the
+active solver process. If no window qualifies, the result reports the available
+window or count of complete cycles. The finding applies to the sampled interval
+and the declared period, change time and tolerances.
+
+### Checkpoints and continuation
+
+The ideal high-side Buck supports checkpoint capture using ngspice native
+snapshots. Set Duration through the latest planned measurement and choose the
+checkpoint probes and a pause request strictly between zero and that Duration.
+The returned time is the actual accepted pause time, which can be later than the
+request. The service keeps one checkpoint per project scope, with up to eight
+scopes and 2 MiB per checkpoint. A new successful capture replaces the old
+checkpoint for that scope. Checkpoints require the built-in ideal circuit
+without XSPICE or external model libraries. The LM2596 XSPICE model supports
+point and settling measurements. Capture can retry an explicit convergence
+failure with the higher iteration ceiling from Run. Resume uses the captured
+solver state and its successful execution settings.
+
+Resume uses the opaque checkpoint ID and the same project, destination grant,
+compiled circuit, verified solver, model state and timing configuration. Choose
+1–16 measurements on the saved probes. Their requested times must be later
+than the actual pause and within the original Duration, and the resumed native
+samples must bracket each request after the pause. Resume reports when it began
+and how far it integrated. It can stop after covering the latest requested time.
+The checkpoint stays available for further matching requests until it is replaced,
+evicted or cleared by plugin disable, uninstall or service shutdown.
 
 ## Resident state, probing and Agent context
 
-Saved-result lookup shows an indeterminate progress bar and separate reading/preparing messages in the settings footer, immediately to the left of Run. The renderer paints the feedback before request serialization and before parsing/validating large saved waveforms. It remains visible until restoration completes, misses, fails or is cancelled; existing Run gates and source/visibility/revision guards still apply.
+Saved-result lookup shows the shared Signal E loader and separate reading or preparing messages in the settings footer, immediately to the left of Run. The renderer paints the feedback before request serialization and before parsing/validating large saved waveforms. It remains visible until restoration completes, misses, fails or is cancelled; existing Run gates and source/visibility/revision guards still apply.
 
 **Simulation** opens above the [editor disclosures](../DESIGN.md#properties-visualization-and-selection) in the Schematic sidebar. Opening and closing settings retain the current Interaction/Annotation mode, zoom and position. A fixed header and Run/Stop footer surround scrolling label/control rows; actionable errors wrap above Run/Stop. Waveforms remain below the schematic drawing, beside the settings column. A verified saved-result restore opens the waveform dock with a selected trace as described above. Without a restored result or prior probe, Run alone selects no trace and leaves the waveform dock hidden. Plain clicks on wires, labels, junctions or pins probe voltage; supported component bodies probe current. Ground reports 0 V; unsupported body currents direct users to connected pins. Dragging, wiring and cancelled gestures do not add probes. DESIGN.md owns dock dimensions, cursor controls, layouts, axis editing and view history.
 
@@ -334,30 +415,30 @@ With a probe selected, native samples grow the **Live · Running…** waveform a
 The initial context for turns with scoped tools includes simulation status.
 Live `simulation.status` and `workbench.state` reads can return bounded resident
 settings, run identity, probes, trace extrema and endpoints, reduced curves and
-exact cursor observations. Turns without scoped tools capture those observations
-at Send. Units are seconds and V/A. Hidden completed or stopped state stays
-queryable while enabled. Disabled plugins expose no result context. Logs, model
+exact cursor observations. Use `simulation.status` for supported analysis probes
+and the last matching batch, settling or checkpoint results. Turns without
+scoped tools capture waveform observations at Send. Units are seconds and V/A.
+Hidden completed or stopped state stays queryable while enabled. Logs, model
 bytes and full native waveforms stay outside context.
 
 ## Verification commands
 
-Documentation edits require static content/link/format checks only. The following commands describe maintained coverage; listing them does not imply a fresh run or coverage of an unsynchronized source/generated build.
+See [Development checks](DEVELOPMENT.md#checks-and-generation) for the full suite
+and [Architecture verification](ARCHITECTURE.md#verification) for Agent transport checks.
 
-| Check                                                                                                           | Scope                                                                                                                                                                                                                                                   |
-| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm test`                                                                                                      | Topology, values, participation, shared capabilities, plugin lifecycle, adapters, native-output validation, cache identity, cancellation and bounded transport using controlled runners; the pretest hook regenerates formats, then checks architecture |
-| `npm test -- tests/capabilities.test.ts tests/simulation-capabilities.test.ts tests/agent-capabilities.test.ts` | Capability schemas/availability, revision and cancellation boundaries, concurrent status/run/cancel and scoped Agent transport using controlled adapters and CLI fixtures                                                                               |
-| `node scripts/check-simulation-ui.mjs`                                                                          | Isolated mocked renderer: probing/cursors, settings retention, footer errors and Source invalidation                                                                                                                                                    |
-| `node scripts/check-simulation-stream-ui.mjs`                                                                   | Isolated streaming fixture: live plots, cursor intent, Stop/errors/EOF and finalization                                                                                                                                                                 |
-| `node scripts/check-waveform-layout-ui.mjs`                                                                     | Isolated human controls and Agent presentation commands: layouts, axes, cursors, view history, removal and atomic invalid-axis rejection                                                                                                                |
-| `node scripts/check-quantity-input-ui.mjs`                                                                      | Isolated shared engineering controls: compatible units, display-only conversion, exact untouched values, compact component power fields, invalid drafts, keyboard and IME                                                                               |
-| `node scripts/check-simulation-participation-ui.mjs`                                                            | Isolated inclusion edits, undo/save and solver exclusion                                                                                                                                                                                                |
-| `node scripts/check-simulation-value-ui.mjs`                                                                    | Isolated Value binding, editable DC/PULSE sources, hidden model metadata preservation, no-op blur, undo, invalid drafts, IME and reopening                                                                                                              |
+| Check                                                                                                           | Scope                                                                                                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm test -- tests/capabilities.test.ts tests/simulation-capabilities.test.ts tests/agent-capabilities.test.ts` | Capability schemas/availability, revision and cancellation boundaries, concurrent status/run/cancel and scoped Agent transport using controlled adapters and CLI fixtures                                                                                         |
+| `node scripts/check-simulation-ui.mjs`                                                                          | Isolated mocked renderer: probing/cursors, settings retention, footer errors and Source invalidation                                                                                                                                                              |
+| `node scripts/check-simulation-stream-ui.mjs`                                                                   | Isolated streaming fixture: live plots, cursor intent, Stop/errors/EOF and finalization                                                                                                                                                                           |
+| `node scripts/check-waveform-layout-ui.mjs`                                                                     | Isolated human controls and Agent presentation commands: layouts, axes, cursors, view history, removal and atomic invalid-axis rejection                                                                                                                          |
+| `node scripts/check-quantity-input-ui.mjs`                                                                      | Isolated shared engineering controls: compatible units, display-only conversion, exact untouched values, compact component power fields, invalid drafts, keyboard and IME                                                                                         |
+| `node scripts/check-simulation-participation-ui.mjs`                                                            | Isolated inclusion edits, undo/save and solver exclusion                                                                                                                                                                                                          |
+| `node scripts/check-simulation-value-ui.mjs`                                                                    | Isolated Value binding, editable DC/PULSE sources, hidden model metadata preservation, no-op blur, undo, invalid drafts, IME and reopening                                                                                                                        |
 | `node scripts/check-spice-model-chooser-ui.mjs`                                                                 | Centered local/TI chooser, themed model dropdown, source waveform conversion, hidden library path, current-file browse hint, declaration discovery, retained native identities, atomic edit/undo, cancellation/retry, invalid drafts, IME and stale-result guards |
-| `node scripts/check-simulation-properties-ui.mjs`                                                               | Isolated editable simulation parameters, shared numeric limits, invalid retry, IME/Escape, engineering units, compact themes, Core refresh/reopen and field edit/undo                                                                                   |
-| `node scripts/check-example-simulation-ui.mjs`                                                                  | Isolated Home setup and voltage-source marks                                                                                                                                                                                                            |
-| `node scripts/check-example-text-ui.mjs`                                                                        | Isolated SVG glyph, symbol, pin-text and wire overlap checks for all ten Home entries across Recent and Example; no circuit mutations                                                                                                                   |
-| `node scripts/check-agent-tools-ui.mjs`                                                                         | Mocked live Core queries, Review/Apply, stale guards, Auto edits, shared undo/dirty state and pending Source                                                                                                                                            |
+| `node scripts/check-simulation-properties-ui.mjs`                                                               | Isolated editable simulation parameters, shared numeric limits, invalid retry, IME/Escape, engineering units, compact themes, Core refresh/reopen and field edit/undo                                                                                             |
+| `node scripts/check-example-simulation-ui.mjs`                                                                  | Isolated Home setup and voltage-source marks                                                                                                                                                                                                                      |
+| `node scripts/check-example-text-ui.mjs`                                                                        | Isolated SVG glyph, symbol, pin-text and wire overlap checks for all ten Home entries across Recent and Example; no circuit mutations                                                                                                                             |
 
 Prepare the Home models before the offline real-solver sweep:
 
@@ -368,9 +449,26 @@ npm run simulation:check-examples
 
 Preparation may download models and updates references; the sweep itself never fetches missing files or launches Electron. It checks actual canonical Home files, round trips, bundled-template/renderer/service deck equality, completed finite results, Home output acceptance, contiguous preview packets, unchanged source files and offline model reuse. An unmatched optional ID filter fails. Reports, hashes, executed derivative decks, solver version/log and summaries are written under ignored `test-results/example-simulations/`.
 
-`OPENPE_TEST_NGSPICE=1` opts `npm test` into the ideal high-side Buck regression in `tests/spice.test.ts`. It checks the response to PWM duty changes, native resistor-current direction/Ohm's law and output-node current balance. It does not run the Home/vendor-model sweep. Enable `OPENPE_TEST_THERMAL=1` as well to include the three [real thermal regressions](THERMAL.md#verification).
+`OPENPE_TEST_NGSPICE=1` opts `npm test` into real ideal Buck checks for PWM
+duty response, native current balance, batch reuse, periodic early stopping
+and snapshot continuation across separate ngspice processes. The tests live
+in `tests/spice.test.ts` and `tests/spice-checkpoint.test.ts`. Enable
+`OPENPE_TEST_THERMAL=1` as well to include the three
+[real thermal regressions](THERMAL.md#verification).
+
+`node scripts/check-simulation-ui.mjs --quick-measurements` drives the
+isolated renderer with mocked solver responses. It checks the shared GUI and
+Agent entry points, displayed results, IME handling and retained design
+state.
 
 `node --import tsx scripts/benchmark-simulation.ts [optional-id-filter]` measures offline first/repeated Home runs and verifies reuse, cancellation and model-read failures without Electron/downloads. Reports go to `test-results/simulation-performance/`; compare timings without competing solver/build workloads. `scripts/e2e-simulation.mjs` exercises the desktop and requires an explicit user request. Mocked UI, real solver and desktop results are distinct verification types. Capability transport tests use Codex/Claude CLI fixtures and mocked renderer services; they do not establish compatibility with installed provider releases, authentication or provider-plugin combinations, or add new solver evidence to the recorded cases above.
+
+`node --import tsx scripts/check-spice-measurement.ts [run-count] [time-s]` compares cold
+point measurements and full runs on the native LM2596 Buck with bundled ngspice
+and offline model bytes. It times host execution, including temporary publication
+for the full run, and checks VOUT and load current against interpolation of the
+full binary samples. It prints per-run values, errors and median timings. The
+benchmark leaves the example's files intact.
 
 Compiler commands follow the [ngspice manual](https://ngspice.sourceforge.io/docs.html) and [control-language documentation](https://ngspice.sourceforge.io/ngspice-control-language-tutorial.html).
 

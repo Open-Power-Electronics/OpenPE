@@ -17,7 +17,7 @@ import { restoreWorkspace as restoreServiceWorkspace } from '../server/workspace
 import { startServer } from '../server/index.mjs';
 
 test('the Agent catalog exposes every supported provider independently of local installation', () => {
-  assert.deepEqual(agentProviderIds, ['codex', 'claude', 'deepseek', 'pi']);
+  assert.deepEqual(agentProviderIds, ['codex', 'claude', 'deepseek', 'pi', 'antigravity']);
   assert.deepEqual(
     agentProviders.map((provider) => provider.id),
     agentProviderIds,
@@ -27,7 +27,7 @@ test('the Agent catalog exposes every supported provider independently of local 
     assert.equal(agentName(provider.id), provider.name);
     assert.ok(provider.settingsName.trim());
   }
-  for (const name of ['DeepSeek Harness', 'Pi'])
+  for (const name of ['DeepSeek Harness', 'Pi', 'Antigravity'])
     assert.ok(agentProviders.some((provider) => provider.name === name));
   for (const invalid of [
     undefined,

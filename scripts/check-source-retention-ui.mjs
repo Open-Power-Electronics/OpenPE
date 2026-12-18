@@ -40,9 +40,8 @@ const bundle = await build({
           window.sourceBeforePaint.push(window.inspectSource().text)},[state]);
         return <div style={{height:'760px',display:state.visible?'block':'none'}}>
           <SourceEditor visible={state.visible} active={state.active} value={state.values[state.file]}
-            activeFile={state.file} files={Object.entries(state.values).filter(([name])=>name!=='reference.txt')
-              .map(([name,source])=>({name,source}))}
-            referenceFiles={[{name:'reference.txt',label:'Reference',source:state.values['reference.txt'],readOnly:true}]}
+            activeFile={state.file} files={Object.entries(state.values)
+              .map(([name,source])=>({name,source,readOnly:name==='reference.txt',observation:name==='reference.txt'}))}
             pending error={state.error} status={state.status}
             onSelectFile={file=>{window.sourceActions.select++;setState(previous=>({...previous,file}))}}
             onChange={text=>setState(previous=>({...previous,values:{...previous.values,[previous.file]:text}}))}
@@ -189,6 +188,35 @@ try {
     beforeCollapse,
     'Folder toggles neither select nor apply files.',
   );
+  assert.equal((await work()).resets, beforeCollapseWork.resets);
+
+  const filter = page.getByRole('textbox', { name: 'Filter project files' });
+  await filter.fill('MAIN.KICAD');
+  assert.deepEqual(await filePane.locator('.source-result-path').allTextContents(), [
+    'schematics/control/',
+    'schematics/power/',
+  ]);
+  await filter.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await mainFile.evaluate((row) => row === document.activeElement), true);
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await filter.evaluate((field) => field === document.activeElement), true);
+  await filter.fill('power/main');
+  assert.equal(await filePane.locator('button[data-source-file]').count(), 1);
+  await filter.dispatchEvent('compositionstart');
+  await filter.press('Escape');
+  await filter.dispatchEvent('compositionend');
+  await filter.dispatchEvent('keydown', { key: 'Escape', keyCode: 229 });
+  assert.equal(await filter.inputValue(), 'power/main');
+  await filter.fill('missing');
+  await filePane.getByText('No matching files').waitFor();
+  await filter.press('Escape');
+  assert.equal(await filter.inputValue(), '');
+  assert.equal(await schematicsFolder.getAttribute('aria-expanded'), 'false');
+  assert.equal(await powerFolder.getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(await actions(), beforeCollapse, 'Filtering never opens or applies a file.');
+  assert.deepEqual(await inspect(), draft, 'Filtering keeps CodeMirror history and scroll.');
   assert.equal((await work()).resets, beforeCollapseWork.resets);
 
   await update({ visible: false, active: false });

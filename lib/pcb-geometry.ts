@@ -176,7 +176,9 @@ export function pcbArcBoundsPoints(g: Pick<BoardLine, 'start' | 'mid' | 'end'>):
   return points;
 }
 /** Four ordered quarter-circle arcs through the native rounded corners. */
-export function pcbRoundedRectArcs(g: BoardLine) {
+export function pcbRoundedRectArcs(
+  g: Pick<BoardLine, 'start' | 'end' | 'points' | 'roundedRectRadius'>,
+) {
   const radius = g.roundedRectRadius!;
   const vertices = [g.start, ...g.points!, g.end];
   return vertices.map((vertex, i) => {
@@ -283,7 +285,9 @@ function pcbBezierBoundsPoints(g: BoardLine): Point[] {
   return [g.start, ...extrema, g.end];
 }
 
-export function pcbGraphicPath(g: BoardLine): string {
+export function pcbGraphicPath(
+  g: Pick<BoardLine, 'kind' | 'start' | 'end' | 'mid' | 'points' | 'roundedRectRadius' | 'polygonArcs'>,
+): string {
   if (g.roundedRectRadius !== undefined) {
     const arcs = pcbRoundedRectArcs(g);
     const radius = g.roundedRectRadius;

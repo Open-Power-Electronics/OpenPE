@@ -1,6 +1,7 @@
 import type { Project } from './project';
 import type { KiCadProjectFiles } from './kicad-project';
 import { isAgentRestrictedFile } from './agent-file-policy';
+import { nativeSourceEdits } from './native-source-draft';
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -16,6 +17,21 @@ export function agentProject<T>(project: T): T {
 
 export function agentProjectSource(source: string): string {
   return source ? JSON.stringify(agentProject(JSON.parse(source))) : source;
+}
+
+/** Local validation backing for Send. The provider receives only the semantic summary. */
+export const isAgentWorkspaceDesignFile = (name: string) => /\.kicad_(sch|pcb|pro)$/i.test(name);
+
+export function agentWorkspaceProject(project: unknown, files?: KiCadProjectFiles): unknown {
+  const visible = agentProject(project);
+  if (!files || !record(visible)) return visible;
+  return {
+    ...visible,
+    nativeFiles: {
+      entry: files.entry,
+      files: files.files.filter(({ name }) => isAgentWorkspaceDesignFile(name)),
+    },
+  };
 }
 
 function agentNativeFiles(bundle: KiCadProjectFiles): KiCadProjectFiles {
@@ -84,7 +100,12 @@ export function assertAgentSourceDraftSafe({ project, sourceDraft }: SourceState
   } catch {
     throw new Error('Review the invalid Source draft in the editor before continuing.');
   }
-  if (privateNativeFilesChanged(project?.nativeFiles, draftBundle(draft)))
+  const edits = nativeSourceEdits(draft);
+  if (
+    edits
+      ? edits.some(({ name }) => isAgentRestrictedFile(name))
+      : privateNativeFilesChanged(project?.nativeFiles, draftBundle(draft))
+  )
     throw new Error('Review model or log Source edits in the editor before continuing.');
 }
 

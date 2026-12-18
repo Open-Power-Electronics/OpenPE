@@ -93,3 +93,46 @@ test('shared CAD observations cancel per consumer, preserve retry and isolate ca
     else Reflect.deleteProperty(globalThis, 'window');
   }
 });
+
+test('a cold assembly queues unique shapes behind the two kernel slots and drops cancelled work', async () => {
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const oldFetch = globalThis.fetch;
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      openpe: {
+        connection: async () => ({ base: 'http://cad.test', token: 'test' }),
+      },
+    },
+  });
+  let active = 0,
+    peak = 0;
+  const calls: number[] = [];
+  globalThis.fetch = async (_, options) => {
+    const object = JSON.parse(String(options?.body)).object;
+    calls.push(object.size.z);
+    peak = Math.max(peak, ++active);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    active--;
+    return new Response(
+      JSON.stringify({ shapeKey: modelCadGeometryKey(object), meshes: meshes() }),
+    );
+  };
+  try {
+    const control = new AbortController();
+    const jobs = [61, 62, 63, 64, 65, 66].map((z) => {
+      const object = body();
+      object.size.z = z;
+      const promise = prepareModelCadPreview(object, z === 64 ? control.signal : undefined);
+      return z === 64 ? assert.rejects(promise, /cancelled/) : promise;
+    });
+    control.abort(new Error('cancelled'));
+    await Promise.all(jobs);
+    assert.equal(peak, 2);
+    assert.deepEqual(calls, [61, 62, 63, 65, 66]);
+  } finally {
+    globalThis.fetch = oldFetch;
+    if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});

@@ -185,6 +185,149 @@ function compileCapabilitySchema(schema) {
   };
 }
 
+// lib/model-cad-schema.ts
+var object = (properties, optional = []) => ({
+  type: "object",
+  properties,
+  required: Object.keys(properties).filter((key) => !optional.includes(key)),
+  additionalProperties: false
+});
+var number = (minimum, maximum) => ({ type: "number", minimum, maximum });
+var vector = (minimum, maximum) => object({ x: number(minimum, maximum), y: number(minimum, maximum), z: number(minimum, maximum) });
+var identity = {
+  type: "string",
+  pattern: "^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+};
+var modelCadProfileSchema = {
+  oneOf: [
+    object({ kind: { const: "rectangle" } }),
+    object({ kind: { const: "circle" } }),
+    object({
+      kind: { const: "polygon" },
+      points: {
+        type: "array",
+        minItems: 3,
+        maxItems: 128,
+        items: object({ x: number(-500, 500), y: number(-500, 500) })
+      }
+    })
+  ]
+};
+var modelCadEdgeTreatmentSchema = object({
+  kind: { enum: ["chamfer", "fillet"] },
+  distanceMm: number(0.01, 500),
+  edges: {
+    type: "array",
+    minItems: 1,
+    maxItems: 448,
+    uniqueItems: true,
+    items: {
+      type: "string",
+      maxLength: 32,
+      pattern: "^(?:profile:(?:top|bottom):[0-9]{1,3}|side:[0-9]{1,3})$"
+    }
+  }
+});
+var finishSchema = {
+  type: "array",
+  minItems: 1,
+  maxItems: 16,
+  items: object({
+    kind: { enum: ["chamfer", "fillet"] },
+    distanceMm: number(0.01, 500),
+    edges: {
+      type: "array",
+      minItems: 1,
+      maxItems: 64,
+      uniqueItems: true,
+      items: object({
+        min: vector(-500, 500),
+        max: vector(-500, 500),
+        lengthMm: number(1e-6, 1e4)
+      })
+    }
+  })
+};
+function booleanSchema(depth, drawing) {
+  return object({
+    operation: { enum: ["union", "difference", "intersection"] },
+    operands: {
+      type: "array",
+      minItems: 2,
+      maxItems: 2,
+      items: object({
+        shape: shapeSchema(depth + 1, drawing),
+        position: vector(-1e5, 1e5),
+        rotation: vector(-360, 360)
+      })
+    }
+  });
+}
+function shapeSchema(depth, drawing) {
+  const assembly = drawing === "assembly";
+  const common = {
+    size: vector(0.5, 1e3),
+    edgeTreatment: modelCadEdgeTreatmentSchema,
+    ...assembly && { finishes: finishSchema }
+  };
+  const optional = ["edgeTreatment", "finishes"];
+  const alternatives = [
+    object(
+      {
+        kind: { enum: assembly ? ["box", "cylinder", "sphere", "cone"] : ["box", "cylinder"] },
+        ...common,
+        topDiameterMm: number(0.5, 1e3)
+      },
+      [...optional, "topDiameterMm"]
+    ),
+    object({ kind: { const: "extrusion" }, ...common, profile: modelCadProfileSchema }, optional)
+  ];
+  if (depth <= 4)
+    alternatives.push(
+      object(
+        { kind: { const: "boolean" }, ...common, boolean: booleanSchema(depth, drawing) },
+        optional
+      )
+    );
+  return { oneOf: alternatives };
+}
+var modelCadShapeSchema = shapeSchema(0, "assembly");
+var componentStepBooleanSchema = booleanSchema(0, "component");
+var modelCadObjectSchema = object(
+  {
+    id: identity,
+    footprintId: identity,
+    name: { type: "string", minLength: 1, maxLength: 80, pattern: "^[^\\x00-\\x1f\\x7f]+$" },
+    kind: { enum: ["box", "cylinder", "sphere", "cone", "extrusion", "boolean"] },
+    position: vector(-1e5, 1e5),
+    rotation: vector(-360, 360),
+    size: vector(0.5, 1e3),
+    topDiameterMm: number(0.5, 1e3),
+    material: { enum: ["aluminium", "pmma", "plastic"] },
+    opacity: number(0.05, 1),
+    color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$", minLength: 7, maxLength: 7 },
+    profile: modelCadProfileSchema,
+    edgeTreatment: modelCadEdgeTreatmentSchema,
+    finishes: finishSchema,
+    boolean: booleanSchema(0, "assembly")
+  },
+  ["profile", "edgeTreatment", "finishes", "boolean", "color", "topDiameterMm", "footprintId"]
+);
+var modelCadSchema = object({
+  version: { const: 1 },
+  objects: { type: "array", maxItems: 64, items: modelCadObjectSchema }
+});
+
+// lib/immutable-project-ownership.mjs
+var ownedNodes = /* @__PURE__ */ new WeakSet();
+function isOwnedProjectNode(value) {
+  return ownedNodes.has(value);
+}
+
+// lib/project-size-limits.ts
+var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
+var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
+
 // lib/library.ts
 import { createProject, validateProject } from "./project-format.mjs";
 
@@ -495,6 +638,12 @@ var models2 = {
     sha256: "0aa8b791804f5d72a2fc7d1bf231dd9959207d83df8ad801176fbc459f575b98",
     size: 78220
   },
+  "emc-flyback-demo/M3_8mm_StandOff_Assembly.step": {
+    file: "models/M3_8mm_StandOff_Assembly.step",
+    sha256: "1c4ec17acea69e30add5f40beea6d1ef4f0e3f3091a25199f3a8592db08be29e",
+    size: 42711,
+    analytical: true
+  },
   "emc-flyback-demo/PinHeader_1x02_P2.54mm_Vertical.step": {
     file: "design/EMC_Demo.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step",
     sha256: "ea4d0799007ebdd3945072bf255d673d2fe87eb05fda85fd8d7993ad9397da41",
@@ -745,7 +894,6 @@ function pcbGraphicPoints(g) {
 
 // lib/model-cad.ts
 var MODEL_CAD_EXTENSION = "org.openpe.model-cad";
-var MODEL_CAD_NATIVE_VARIABLE = "OPENPE_MODEL_CAD";
 var modelCadMaterialColors = {
   aluminium: 12567494,
   pmma: 14478575,
@@ -754,111 +902,6 @@ var modelCadMaterialColors = {
 function modelCadColor(object2) {
   return object2.color === void 0 ? modelCadMaterialColors[object2.material] : Number.parseInt(object2.color.slice(1), 16);
 }
-var object = (properties, optional = []) => ({
-  type: "object",
-  properties,
-  required: Object.keys(properties).filter((key) => !optional.includes(key)),
-  additionalProperties: false
-});
-var number = (minimum, maximum) => ({ type: "number", minimum, maximum });
-var vector = (minimum, maximum) => object({ x: number(minimum, maximum), y: number(minimum, maximum), z: number(minimum, maximum) });
-var identity = {
-  type: "string",
-  pattern: "^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
-};
-var modelCadProfileSchema = {
-  oneOf: [
-    object({ kind: { const: "rectangle" } }),
-    object({ kind: { const: "circle" } }),
-    object({
-      kind: { const: "polygon" },
-      points: {
-        type: "array",
-        minItems: 3,
-        maxItems: 128,
-        items: object({ x: number(-500, 500), y: number(-500, 500) })
-      }
-    })
-  ]
-};
-var modelCadEdgeTreatmentSchema = object({
-  kind: { enum: ["chamfer", "fillet"] },
-  distanceMm: number(0.01, 500),
-  edges: {
-    type: "array",
-    minItems: 1,
-    maxItems: 448,
-    uniqueItems: true,
-    items: {
-      type: "string",
-      maxLength: 32,
-      pattern: "^(?:profile:(?:top|bottom):[0-9]{1,3}|side:[0-9]{1,3})$"
-    }
-  }
-});
-function shapeSchema(depth) {
-  const common = {
-    size: vector(0.5, 1e3),
-    edgeTreatment: modelCadEdgeTreatmentSchema
-  };
-  const alternatives = [
-    object({ kind: { enum: ["box", "cylinder"] }, ...common }, ["edgeTreatment"]),
-    object({ kind: { const: "extrusion" }, ...common, profile: modelCadProfileSchema }, [
-      "edgeTreatment"
-    ])
-  ];
-  if (depth <= 4)
-    alternatives.push(
-      object(
-        {
-          kind: { const: "boolean" },
-          ...common,
-          boolean: object({
-            operation: { enum: ["union", "difference", "intersection"] },
-            operands: {
-              type: "array",
-              minItems: 2,
-              maxItems: 2,
-              items: object({
-                shape: shapeSchema(depth + 1),
-                position: vector(-1e5, 1e5),
-                rotation: vector(-360, 360)
-              })
-            }
-          })
-        },
-        ["edgeTreatment"]
-      )
-    );
-  return { oneOf: alternatives };
-}
-var modelCadShapeSchema = shapeSchema(0);
-var modelCadObjectSchema = object(
-  {
-    id: identity,
-    name: { type: "string", minLength: 1, maxLength: 80, pattern: "^[^\\x00-\\x1f\\x7f]+$" },
-    kind: { enum: ["box", "cylinder", "extrusion", "boolean"] },
-    position: vector(-1e5, 1e5),
-    rotation: vector(-360, 360),
-    size: vector(0.5, 1e3),
-    material: { enum: ["aluminium", "pmma", "plastic"] },
-    opacity: number(0.05, 1),
-    color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$", minLength: 7, maxLength: 7 },
-    profile: modelCadProfileSchema,
-    edgeTreatment: modelCadEdgeTreatmentSchema,
-    boolean: {
-      type: "object",
-      properties: modelCadShapeSchema.oneOf[2].properties.boolean.properties,
-      required: ["operation", "operands"],
-      additionalProperties: false
-    }
-  },
-  ["profile", "edgeTreatment", "boolean", "color"]
-);
-var modelCadSchema = object({
-  version: { const: 1 },
-  objects: { type: "array", maxItems: 64, items: modelCadObjectSchema }
-});
 var checkObject = compileCapabilitySchema(modelCadObjectSchema);
 var checkModel = compileCapabilitySchema(modelCadSchema);
 var checkShape = compileCapabilitySchema(modelCadShapeSchema);
@@ -922,7 +965,18 @@ function validateModelCadProfile(input, size) {
   return profile;
 }
 function selectableEdges(shape) {
-  if (shape.kind === "boolean") return [];
+  if (shape.kind === "boolean" || shape.kind === "sphere" || shape.topDiameterMm !== void 0)
+    return [];
+  if (shape.kind === "cone")
+    return [
+      {
+        id: "profile:bottom:0",
+        label: "Base circular edge",
+        kind: "circle",
+        center: { x: 0, y: 0, z: -shape.size.z / 2 },
+        radiusMm: shape.size.x / 2
+      }
+    ];
   const edges = [];
   const profile = shape.kind === "extrusion" ? shape.profile : shape.kind === "cylinder" ? { kind: "circle" } : { kind: "rectangle" };
   const points = profile.kind === "polygon" ? profile.points : [
@@ -973,9 +1027,19 @@ function validateModelCadShape(input) {
   const result = checkShape(input);
   if (!result.valid) return fail(`Invalid shape: ${result.error}.`);
   let operations = 0;
+  let boundaryCount = 0;
   const visit = (shape, depth) => {
+    if (shape.topDiameterMm !== void 0 && (shape.kind !== "cylinder" || shape.topDiameterMm >= shape.size.x - epsilon))
+      return fail("A taper requires a cylinder with a smaller top diameter.");
     if (shape.kind === "cylinder" && shape.size.x !== shape.size.y)
       return fail("A cylinder must have equal X and Y diameters.");
+    if (shape.kind === "cone" && shape.size.x !== shape.size.y)
+      return fail("A cone must have equal X and Y base diameters.");
+    if (shape.kind === "sphere") {
+      if (shape.size.x !== shape.size.y || shape.size.x !== shape.size.z)
+        return fail("A sphere must have equal X, Y and Z diameters.");
+      if (shape.finishes || shape.edgeTreatment) return fail("A sphere has no edges to finish.");
+    }
     if (shape.kind === "extrusion") validateModelCadProfile(shape.profile, shape.size);
     if (shape.edgeTreatment) {
       const treatment = shape.edgeTreatment;
@@ -984,8 +1048,30 @@ function validateModelCadShape(input) {
       if (selected.some((edge) => !available.has(edge)))
         return fail("A selected edge is unavailable on this base shape.");
       const d = treatment.distanceMm, count = Number(selected.some((edge) => edge.includes(":top:"))) + Number(selected.some((edge) => edge.includes(":bottom:")));
-      if (count * d >= shape.size.z - epsilon || 2 * d >= Math.min(shape.size.x, shape.size.y) - epsilon)
-        return fail("The edge treatment must leave positive body height and profile area.");
+      if (count * d >= shape.size.z - epsilon || 2 * d >= Math.min(shape.size.x, shape.size.y) - epsilon) {
+        const limit = Math.min(
+          shape.size.x / 2,
+          shape.size.y / 2,
+          count ? shape.size.z / count : Infinity
+        );
+        const dimension = treatment.kind === "fillet" ? "fillet radius" : "chamfer distance";
+        return fail(`Use a ${dimension} below ${Number(limit.toPrecision(10))} mm.`);
+      }
+    }
+    for (const finish of shape.finishes ?? []) {
+      boundaryCount += finish.edges.length;
+      if (boundaryCount > 448) return fail("A solid supports at most 448 finished edges.");
+      for (const edge of finish.edges) {
+        const { min, max } = edge;
+        for (const axis of ["x", "y", "z"]) {
+          const half = shape.size[axis] / 2;
+          if (min[axis] > max[axis] || min[axis] < -half - 1e-5 || max[axis] > half + 1e-5)
+            return fail("The selected edge must be within its solid.");
+        }
+        const span = Math.hypot(max.x - min.x, max.y - min.y, max.z - min.z);
+        if (span < 1e-6 || edge.lengthMm < span - 1e-5)
+          return fail("Invalid finished edge dimensions.");
+      }
     }
     if (shape.kind === "boolean") {
       if (depth > 4 || ++operations > 32)
@@ -1005,6 +1091,7 @@ function modelCadShape(body) {
     kind: body.kind,
     size: { x: body.size.x, y: body.size.y, z: body.size.z }
   };
+  if (body.topDiameterMm !== void 0) shape.topDiameterMm = body.topDiameterMm;
   if (body.profile)
     shape.profile = body.profile.kind === "polygon" ? { kind: "polygon", points: body.profile.points.map(({ x, y }) => ({ x, y })) } : { kind: body.profile.kind };
   if (body.edgeTreatment)
@@ -1013,6 +1100,16 @@ function modelCadShape(body) {
       distanceMm: body.edgeTreatment.distanceMm,
       edges: [...body.edgeTreatment.edges]
     };
+  if (body.finishes)
+    shape.finishes = body.finishes.map((finish) => ({
+      kind: finish.kind,
+      distanceMm: finish.distanceMm,
+      edges: finish.edges.map(({ min, max, lengthMm }) => ({
+        min: { x: min.x, y: min.y, z: min.z },
+        max: { x: max.x, y: max.y, z: max.z },
+        lengthMm
+      }))
+    }));
   if (body.boolean)
     shape.boolean = {
       operation: body.boolean.operation,
@@ -1028,11 +1125,26 @@ function modelCadGeometryKey(body) {
   return JSON.stringify(modelCadShape(body));
 }
 function modelCadRequiresPreparation(body) {
-  return body.kind === "extrusion" || body.kind === "boolean" || body.edgeTreatment !== void 0;
+  return body.kind === "extrusion" || body.kind === "boolean" || body.edgeTreatment !== void 0 || body.finishes !== void 0 || body.topDiameterMm !== void 0;
 }
 function modelCadOperandBounds(operand) {
+  if (operand.shape.kind === "sphere") {
+    const r = operand.shape.size.x / 2;
+    const { x, y, z } = operand.position;
+    return { min: { x: x - r, y: y - r, z: z - r }, max: { x: x + r, y: y + r, z: z + r } };
+  }
   const min = { x: Infinity, y: Infinity, z: Infinity }, max = { x: -Infinity, y: -Infinity, z: -Infinity };
   const radians = (n) => n * Math.PI / 180, [rx, ry, rz] = [operand.rotation.x, operand.rotation.y, operand.rotation.z].map(radians), [sx, sy, sz] = [rx, ry, rz].map(Math.sin), [cx, cy, cz] = [rx, ry, rz].map(Math.cos);
+  if (operand.shape.kind === "cone") {
+    const axis = { x: sy, y: -sx * cy, z: cx * cy };
+    for (const key of ["x", "y", "z"]) {
+      const dz = axis[key] * operand.shape.size.z / 2;
+      const span = operand.shape.size.x / 2 * Math.sqrt(Math.max(0, 1 - axis[key] ** 2));
+      min[key] = operand.position[key] + Math.min(dz, -dz - span);
+      max[key] = operand.position[key] + Math.max(dz, -dz + span);
+    }
+    return { min, max };
+  }
   for (const x of [-operand.shape.size.x / 2, operand.shape.size.x / 2])
     for (const y of [-operand.shape.size.y / 2, operand.shape.size.y / 2])
       for (const z of [-operand.shape.size.z / 2, operand.shape.size.z / 2]) {
@@ -1058,15 +1170,11 @@ function booleanBounds(operation) {
   }
   return { min, max };
 }
-function newModelCadBooleanObject(target, tool, operation, resultId = uid()) {
-  validateModelCadObject(target);
-  validateModelCadObject(tool);
-  if (target.id === tool.id) return fail("Choose two different bodies for a Boolean operation.");
-  const operands = [target, tool].map((body) => ({
-    shape: modelCadShape(body),
-    position: { ...body.position },
-    rotation: { ...body.rotation }
-  }));
+function modelCadBooleanOperand(target, tool, operation) {
+  const operands = [
+    { ...target, position: { ...target.position } },
+    { ...tool, position: { ...tool.position } }
+  ];
   const bounds = booleanBounds({ operation, operands });
   const position = {
     x: (bounds.min.x + bounds.max.x) / 2,
@@ -1080,17 +1188,32 @@ function newModelCadBooleanObject(target, tool, operation, resultId = uid()) {
   };
   for (const operand of operands)
     for (const axis of ["x", "y", "z"]) operand.position[axis] -= position[axis];
+  return {
+    shape: { kind: "boolean", size, boolean: { operation, operands } },
+    position,
+    rotation: { x: 0, y: 0, z: 0 }
+  };
+}
+function newModelCadBooleanObject(target, tool, operation, resultId = uid()) {
+  validateModelCadObject(target);
+  validateModelCadObject(tool);
+  if (target.id === tool.id) return fail("Choose two different bodies for a Boolean operation.");
+  const operand = (body) => ({
+    shape: modelCadShape(body),
+    position: { ...body.position },
+    rotation: { ...body.rotation }
+  });
+  const result = modelCadBooleanOperand(operand(target), operand(tool), operation);
   return validateModelCadObject({
     id: resultId,
     name: `${target.name.slice(0, 65)} ${operation}`,
-    kind: "boolean",
-    position,
-    rotation: { x: 0, y: 0, z: 0 },
-    size,
+    ...result.shape,
+    position: result.position,
+    rotation: result.rotation,
     material: target.material,
     opacity: target.opacity,
-    ...target.color === void 0 ? {} : { color: target.color },
-    boolean: { operation, operands }
+    ...target.footprintId && { footprintId: target.footprintId },
+    ...target.color === void 0 ? {} : { color: target.color }
   });
 }
 function validateModelCadObject(input) {
@@ -1101,10 +1224,12 @@ function validateModelCadObject(input) {
   validateModelCadShape(modelCadShape(body));
   return body;
 }
+var validatedModels = /* @__PURE__ */ new WeakSet();
 function validateModelCad(input) {
+  const model = input;
+  if (validatedModels.has(model)) return model;
   const result = checkModel(input);
   if (!result.valid) return fail(`Invalid model: ${result.error}.`);
-  const model = input;
   if (JSON.stringify(model).length > 256e3)
     return fail("Model parameters exceed the supported 256,000-character native limit.");
   const identities = /* @__PURE__ */ new Set();
@@ -1113,11 +1238,33 @@ function validateModelCad(input) {
     if (identities.has(body.id.toLowerCase())) return fail("Object identities must be unique.");
     identities.add(body.id.toLowerCase());
   }
+  if (isOwnedProjectNode(model)) validatedModels.add(model);
   return model;
 }
 function modelCadFromProject(project) {
   const input = project.extensions[MODEL_CAD_EXTENSION];
   return input === void 0 ? null : validateModelCad(input);
+}
+function modelCadFootprints(model) {
+  const ids = /* @__PURE__ */ new Set();
+  for (const body of model?.objects ?? []) if (body.footprintId) ids.add(body.footprintId);
+  return ids;
+}
+function withModelCadBoard(project, board) {
+  const next = { ...project, pcb: board };
+  if (board.footprints === project.pcb?.footprints) return next;
+  const model = modelCadFromProject(project);
+  if (!model) return next;
+  const removed = modelCadFootprints(model);
+  if (!removed.size) return next;
+  for (const fp of board.footprints) removed.delete(fp.id);
+  if (!removed.size) return next;
+  const objects = model.objects.map((body) => {
+    if (!body.footprintId || !removed.has(body.footprintId)) return body;
+    const { footprintId, ...independent } = body;
+    return independent;
+  });
+  return withModelCad(next, { ...model, objects });
 }
 function modelCadBoardBounds(board) {
   const points = board.graphics.filter((g) => g.layer === "Edge.Cuts").flatMap(pcbGraphicPoints);
@@ -1153,11 +1300,17 @@ function newModelCadObject(board, kind) {
   }
   return validateModelCadObject({
     id: uid(),
-    name: kind === "box" ? "Box" : kind === "cylinder" ? "Cylinder" : "Extrusion",
+    name: {
+      box: "Box",
+      cylinder: "Cylinder",
+      sphere: "Sphere",
+      cone: "Cone",
+      extrusion: "Extrusion"
+    }[kind],
     kind,
     position: { ...center, z: board.thickness / 2 + 5 },
     rotation: { x: 0, y: 0, z: 0 },
-    size: { x: kind === "cylinder" ? 6 : 20, y: kind === "cylinder" ? 6 : 20, z: 10 },
+    size: kind === "sphere" || kind === "cone" ? { x: 10, y: 10, z: 10 } : { x: kind === "cylinder" ? 6 : 20, y: kind === "cylinder" ? 6 : 20, z: 10 },
     material: "aluminium",
     opacity: 1,
     ...kind === "extrusion" ? { profile: { kind: "rectangle" } } : {}
@@ -1182,15 +1335,15 @@ function nativeModelCadExtensions(previous, loaded) {
 }
 export {
   MODEL_CAD_EXTENSION,
-  MODEL_CAD_NATIVE_VARIABLE,
   modelCadBoardBounds,
+  modelCadBooleanOperand,
   modelCadColor,
+  modelCadFootprints,
   modelCadFromProject,
   modelCadGeometryKey,
   modelCadMaterialColors,
   modelCadObjectSchema,
   modelCadOperandBounds,
-  modelCadProfileSchema,
   modelCadRequiresPreparation,
   modelCadSelectableEdges,
   modelCadShape,
@@ -1201,5 +1354,6 @@ export {
   validateModelCadObject,
   validateModelCadProfile,
   validateModelCadShape,
-  withModelCad
+  withModelCad,
+  withModelCadBoard
 };

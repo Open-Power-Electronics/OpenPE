@@ -3,9 +3,70 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { modelCadMesh } from '../components/model-cad-mesh';
 import type { ModelCadObject } from '../lib/model-cad';
-import { modelPickResult } from '../lib/model-picking';
+import { modelPickResult, pickModelRay } from '../lib/model-picking';
 
 const all = { cad: true, components: true };
+
+test('ordered pick bounds preserve the exact visible ray for filters, ties and moving poses', () => {
+  const f = fixture();
+  try {
+    f.scene.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.geometry.computeBoundingBox();
+    });
+    for (const z of [20, 10, 5, -5]) {
+      f.cad.mesh.position.z = z;
+      f.cad.mesh.rotation.y = z / 41;
+      f.component.mesh.scale.set(-1.3, 1, 0.75);
+      f.component.parent.visible = z !== 5;
+      f.preview.parent.visible = z !== 10;
+      f.scene.updateMatrixWorld(true);
+      for (const side of [-1, 1]) {
+        for (let x = -7; x <= 7; x += 0.5) {
+          const caster = new THREE.Raycaster(
+            new THREE.Vector3(x, 0, side * 100),
+            new THREE.Vector3(0, 0, -side),
+          );
+          const hits = caster.intersectObject(f.scene, true);
+          for (const options of [
+            all,
+            { ...all, board: true },
+            { cad: false, components: true, board: true },
+            { cad: true, components: false },
+          ]) {
+            assert.deepEqual(
+              pickModelRay(f.scene, caster, options),
+              modelPickResult(hits, options),
+            );
+          }
+        }
+      }
+    }
+    f.cad.mesh.position.z = 10;
+    f.cad.mesh.rotation.y = 0;
+    f.component.mesh.scale.setScalar(1);
+    f.scene.updateMatrixWorld(true);
+    const caster = new THREE.Raycaster(new THREE.Vector3(0, 0, 100), new THREE.Vector3(0, 0, -1));
+    assert.equal(pickModelRay(f.scene, caster, all).cad?.id, 'saved-cad');
+    let queries = 0;
+    const raycast = THREE.Mesh.prototype.raycast;
+    try {
+      THREE.Mesh.prototype.raycast = function (ray, hits) {
+        queries++;
+        return raycast.call(this, ray, hits);
+      };
+      pickModelRay(f.scene, caster, all);
+    } finally {
+      THREE.Mesh.prototype.raycast = raycast;
+    }
+    assert.equal(
+      queries,
+      3,
+      'A closer non-preview hit skips the hidden laminate but tests both tied meshes.',
+    );
+  } finally {
+    f.dispose();
+  }
+});
 
 function fixture() {
   const scene = new THREE.Group();

@@ -9,6 +9,7 @@ import { parseProject, serializeProject } from '../server/project-format.mjs';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 
 import { waitForAsync } from './async-browser-test-helpers.mjs';
+import { assertFooterActions } from './footer-test-helpers.mjs';
 
 // Real workspace and analysis docks with isolated services; no Electron,
 // user files, providers, native grants or solver execution.
@@ -195,12 +196,8 @@ try {
         Math.abs(actual - expected) < 1.5,
         `${name}: ${message} (${actual} vs ${expected}).`,
       );
-    near(
-      panelBox.x - drawingBox.x - drawingBox.width,
-      12,
-      'The drawing and dock retain a 12px gap',
-    );
-    near(handleBox.width, 12, 'The resize target fills the gap');
+    near(panelBox.x - drawingBox.x - drawingBox.width, 8, 'The drawing and dock retain an 8px gap');
+    near(handleBox.width, 8, 'The resize target fills the gap');
     near(
       handleBox.x,
       drawingBox.x + drawingBox.width,
@@ -231,17 +228,24 @@ try {
     const toolbar = sidebar
       .locator('..')
       .locator(':scope > .editor-drawing-region > .editor-toolbar');
-    const [pluginHeader, editorHeader, toolbarBounds, toolbarMinimum] = await Promise.all([
-      panel.locator('header').first().boundingBox(),
-      sidebar.locator('.editor-properties-drawer > .editor-dock-header').boundingBox(),
-      toolbar.boundingBox(),
-      toolbar.evaluate((element) => parseFloat(getComputedStyle(element).minHeight)),
-    ]);
+    const [pluginHeader, pluginFooter, editorHeader, toolbarBounds, toolbarMinimum] =
+      await Promise.all([
+        panel.locator('header').first().boundingBox(),
+        panel.locator('.simulation-settings-footer, .editor-analysis-footer').boundingBox(),
+        sidebar.locator('.editor-properties-drawer > .editor-dock-header').boundingBox(),
+        toolbar.boundingBox(),
+        toolbar.evaluate((element) => parseFloat(getComputedStyle(element).minHeight)),
+      ]);
     assert.equal(toolbarMinimum, 36);
     assert.ok(
       Math.abs(pluginHeader.height - editorHeader.height) < 1 &&
         Math.abs(pluginHeader.height - toolbarMinimum) < 1,
       `${name} uses the editor dock and toolbar header height.`,
+    );
+    assert.equal(
+      pluginFooter.height,
+      pluginHeader.height,
+      `${name} uses the same height for its idle footer and title row.`,
     );
     if (Math.abs(toolbarBounds.height - toolbarMinimum) < 1) {
       assert.ok(
@@ -453,10 +457,11 @@ try {
     handleName: 'Resize layout sidebar width',
     openName: 'Layout Thermal',
     closeName: 'Close Layout Thermal',
-    minimum: 224,
+    minimum: 280,
   });
   const parasitics = layoutSidebar.getByRole('region', { name: 'Layout Parasitics', exact: true });
   const emc = layoutSidebar.getByRole('region', { name: 'EMC Analysis', exact: true });
+  const power = layoutSidebar.getByRole('region', { name: 'Power Integrity', exact: true });
   await button('Layout Parasitics').click();
   await parasitics.waitFor();
   await assertTitleHeight(layoutSidebar, parasitics, 'Layout Parasitics');
@@ -475,21 +480,32 @@ try {
   await page.mouse.dblclick(at.x, at.y);
   await layoutSidebar.getByRole('complementary', { name: 'Layout properties' }).waitFor();
   assert.equal(await emc.isVisible(), true, 'Inspecting a route retains the active EMC panel.');
-  await button('Close EMC Analysis').click();
-  await button('Model').click();
-  const modelSidebar = page.getByRole('complementary', { name: 'Model sidebar', exact: true });
-  const modelHandle = await assertGutter(modelSidebar, 'Resize model properties width', 'Model');
+  await button('Power Integrity').click();
+  await power.waitFor();
+  await emc.waitFor({ state: 'hidden' });
+  await assertTitleHeight(layoutSidebar, power, 'Power Integrity');
+  await assertFooterActions(power.locator('footer'), [{ label: 'Run', iconOnly: true }]);
+  assert.equal(await power.getByRole('button', { name: 'Run', exact: true }).isDisabled(), true);
+  await button('Close Power Integrity').click();
+  await power.waitFor({ state: 'hidden' });
+  assert.ok(
+    await button('Power Integrity').evaluate((element) => document.activeElement === element),
+    'Closing Power Integrity restores focus to its toolbar action.',
+  );
+  await button('Assembly').click();
+  const modelSidebar = page.getByRole('complementary', { name: 'Assembly sidebar', exact: true });
+  const modelHandle = await assertGutter(modelSidebar, 'Resize assembly properties width', 'Assembly');
   const modelWidth = (await modelSidebar.boundingBox()).width;
   await modelHandle.press('ArrowLeft');
   await frame();
   assert.ok(Math.abs((await modelSidebar.boundingBox()).width - modelWidth - 16) < 1.5);
-  await assertGutter(modelSidebar, 'Resize model properties width', 'Resized Model');
+  await assertGutter(modelSidebar, 'Resize assembly properties width', 'Resized Assembly');
   await modelHandle.press('Home');
   await button('Toggle right sidebar').click();
-  assert.equal(await modelSidebar.isVisible(), false, 'Hiding Model removes its dock.');
-  assert.equal(await modelHandle.isVisible(), false, 'Hiding Model removes the gap and grip.');
+  assert.equal(await modelSidebar.isVisible(), false, 'Hiding Assembly removes its dock.');
+  assert.equal(await modelHandle.isVisible(), false, 'Hiding Assembly removes the gap and grip.');
   await button('Toggle right sidebar').click();
-  await assertGutter(modelSidebar, 'Resize model properties width', 'Reopened Model');
+  await assertGutter(modelSidebar, 'Resize assembly properties width', 'Reopened Assembly');
   assert.deepEqual(
     await snapshot(),
     baseline,

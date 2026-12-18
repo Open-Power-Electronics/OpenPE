@@ -264,7 +264,7 @@ const midpoint = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y +
 export function runPCBDesignRules(
   board: PCB,
   config: Partial<PCBDesignRuleConfig> = {},
-  schematic?: Circuit,
+  schematic?: Pick<Circuit, 'parts'>,
   sources?: PCBDesignRuleSources,
   componentRules?: ComponentRuleDocument,
   padPlacementRules?: PadPlacementRuleDocument,

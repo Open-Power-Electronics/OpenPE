@@ -1,4 +1,5 @@
 import type { HistoryPage } from './project-history';
+import type { agentProviderIds } from './agent-providers';
 import type { ProjectExportFormat } from './export-formats';
 import type { Circuit } from './circuit';
 export type DiscoveredExample = {
@@ -35,8 +36,15 @@ declare global {
       readonly titleBarOverlay: boolean;
       readonly titleBarInset: boolean;
       installPlugin(): Promise<{ id: string } | null>;
+      configureAgentCli(
+        provider: (typeof agentProviderIds)[number],
+        action: 'choose' | 'automatic',
+      ): Promise<boolean>;
       connection(): Promise<{ base: string; token: string }>;
       updateStatus(): Promise<DesktopUpdate | null>;
+      updateNotice(): Promise<string | null>;
+      dismissUpdateNotice(): Promise<void>;
+      openUpdateReleaseNotes(): Promise<void>;
       startUpdate(): Promise<void>;
       onUpdateChanged(callback: (update: DesktopUpdate | null) => void): () => void;
       setRawKiCadMode(value: boolean): Promise<void>;
@@ -63,6 +71,7 @@ declare global {
       acceptOpen(openId: number): Promise<string>;
       newFile(): Promise<string>;
       listExamples(): Promise<{ entries: DiscoveredExample[]; warnings: string[] }>;
+      previewExample(id: string): Promise<Circuit>;
       openDefaultExample(key: string): Promise<{
         id: string;
         source: string;
@@ -124,6 +133,11 @@ const browserPluginEndpoints = new Map([
   ['POST plugins', 'provider-change'],
   ['GET simulation/status', 'spice-status'],
   ['POST simulation/transient', 'spice-run'],
+  ['POST simulation/measure', 'spice-measure'],
+  ['POST simulation/measure-batch', 'spice-measure-batch'],
+  ['POST simulation/settle', 'spice-settle'],
+  ['POST simulation/checkpoint', 'spice-checkpoint'],
+  ['POST simulation/resume', 'spice-resume'],
   ['GET thermal/status', 'thermal-status'],
   ['POST thermal/run', 'thermal-run'],
 ]);
@@ -144,6 +158,12 @@ async function browserPreviewRequest(route: string, options: RequestInit) {
     body = '{}';
   } else if (route === 'model-cad/preview' && options.method === 'POST') {
     endpoint = 'cad';
+    body = options.body;
+  } else if (route === 'model-cad/read-fcstd' && method === 'POST') {
+    endpoint = 'read-fcstd';
+    body = options.body;
+  } else if (route === 'model-cad/fcstd' && options.method === 'POST') {
+    endpoint = 'fcstd';
     body = options.body;
   } else if (route === 'library-datasheet' && method === 'POST') {
     endpoint = 'datasheet';
@@ -206,7 +226,7 @@ async function browserPreviewRequest(route: string, options: RequestInit) {
     body,
     headers: {
       ...options.headers,
-      'Content-Type': 'application/json',
+      'Content-Type': endpoint === 'read-fcstd' ? 'application/octet-stream' : 'application/json',
       'X-OpenPE-Browser': 'preview',
       'X-OpenPE-Token': token,
     },

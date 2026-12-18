@@ -132,6 +132,42 @@ function equivalentPreview(result: PCBTrackDragPreview, original: PCB) {
   };
 }
 
+test('pickup preparation never substitutes old obstacles for pushed or blocked poses', () => {
+  for (const locked of [false, true]) {
+    const { board, selected } = fixture();
+    if (locked) board.tracks[1].locked = true;
+    const basis = ownProjectData(board);
+    const armed = shove(basis, selected);
+    assert.ok(armed.prepareObstacles);
+    armed.prepareObstacles();
+    armed.prepareObstacles();
+    for (const y of [2, -0.5, 2.5, 1, 2, 0]) {
+      const actual = armed.preview({ x: 0, y });
+      const cold = shove(basis, selected).preview({ x: 0, y });
+      assert.deepEqual(equivalentPreview(actual, basis), equivalentPreview(cold, basis));
+      if (y === 2) assert.equal(!!actual.error, locked);
+    }
+    assert.deepEqual(basis, board);
+  }
+});
+
+test('a speculative contact limit cannot reject a valid slide or lift the real limit', () => {
+  for (const count of [500, 2050]) {
+    const { board, selected, ground } = fixture();
+    // Disjoint Y positions with the same X span still charge the original
+    // contact sweep. Both exceed idle work, only one exceeds the full budget.
+    for (let i = 0; i < count; i++)
+      board.tracks.push({ ...track(ground, -2, i + 5, 2, i + 5), layer: 'B.Cu' });
+    const basis = ownProjectData(board);
+    const armed = shove(basis, selected);
+    armed.prepareObstacles!();
+    const actual = armed.preview({ x: 0, y: -0.5 });
+    assert.deepEqual(actual, shove(basis, selected).preview({ x: 0, y: -0.5 }));
+    if (count === 500) assert.equal(actual.error, '');
+    else assert.match(actual.error, /geometry limit/);
+  }
+});
+
 test('warm EMC shove partitions and routers preserve exact repeated poses and native Source', async () => {
   const project = ownProjectData(
     parseProject(await readFile('lib/emc-flyback-example.json', 'utf8')),
@@ -140,6 +176,7 @@ test('warm EMC shove partitions and routers preserve exact repeated poses and na
   const selected: PCBSelection[] = [{ kind: 'track', id: '55e76c6c-a882-41a3-85b9-455b1a2d200e' }];
   const before = serializeProject(project);
   const plan = shove(board, selected);
+  plan.prepareObstacles!();
   const checkedSources = new Set<number>();
   for (const y of [0.5, -0.5, 0.1, 0.25, -0.25, 0.5, -0.5, 0])
     for (const posture of [false, true]) {
@@ -427,6 +464,7 @@ test('caller mutation, including shallow-frozen inputs and escaped previews, reb
     });
     if (frozen) Object.freeze(board);
     const plan = shove(board, selected);
+    assert.equal(plan.prepareObstacles, undefined);
     const compare = () => {
       const actual = plan.preview({ x: 0, y: 1 });
       const cold = shove(structuredClone(board), selected).preview({ x: 0, y: 1 });

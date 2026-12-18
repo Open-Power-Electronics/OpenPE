@@ -20,10 +20,27 @@ export const agentProviders = [
     name: 'Pi',
     settingsName: 'Pi',
   },
+  {
+    id: 'antigravity',
+    name: 'Antigravity',
+    settingsName: 'Antigravity CLI',
+  },
 ] as const;
 
 type AgentProviderId = (typeof agentProviders)[number]['id'];
 export const agentProviderIds = agentProviders.map(({ id }) => id);
+export const pluginProviders = agentProviders.filter((provider) => provider.id !== 'antigravity');
+export const pluginProviderIds = pluginProviders.map(({ id }) => id);
+export function isPluginProvider(value: unknown): value is (typeof pluginProviderIds)[number] {
+  return pluginProviderIds.some((id) => id === value);
+}
+export const mutablePluginProviders = ['codex', 'claude'] as const;
+
+export function canManageProviderPlugins(
+  provider: unknown,
+): provider is (typeof mutablePluginProviders)[number] {
+  return mutablePluginProviders.some((id) => id === provider);
+}
 
 /** Native protocol values; providers do not share an off/none alias. */
 export const reasoningEfforts = [
@@ -48,6 +65,7 @@ export const providerReasoningEfforts: Record<AgentProviderId, readonly Reasonin
   claude: ['low', 'medium', 'high', 'xhigh', 'max'],
   deepseek: [],
   pi: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+  antigravity: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
 };
 
 export function isReasoningEffort(value: unknown): value is ReasoningEffort {
@@ -75,7 +93,7 @@ export function validModelId(value: unknown): value is string {
 
 export function validAgentModelId(provider: string, value: unknown): value is string {
   // ACP select values are opaque and travel only in JSON, never CLI arguments.
-  if (provider === 'deepseek')
+  if (provider === 'deepseek' || provider === 'antigravity')
     return (
       typeof value === 'string' &&
       value.length <= 512 &&

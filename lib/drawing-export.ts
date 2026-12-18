@@ -3,6 +3,39 @@ import { createLayoutGridApplicator } from './drawing-grid';
 import { flushLayoutCamera } from './layout-camera-presentation';
 
 type DrawingPNG = { dataUrl: string; width: number; height: number };
+
+/** Undo only live GPU substitutions when materializing native SVG in a clone.
+ * The original paint, opacity and explicit visibility stay on the copied nodes. */
+export function copyDrawingStyle(node: SVGElement, copy: SVGElement, properties: string[]) {
+  const style = getComputedStyle(node);
+  for (const property of properties) {
+    if (property === 'opacity' && node.hasAttribute('data-vector-ink')) continue;
+    if (
+      property === 'display' &&
+      (node.hasAttribute('data-vector-label') || node.hasAttribute('data-pad-label'))
+    )
+      continue;
+    const value = style.getPropertyValue(property);
+    if (
+      property === 'visibility' &&
+      value === 'hidden' &&
+      node.closest('[data-vector-painted] [data-vector-ink]')
+    )
+      continue;
+    copy.style.setProperty(property, value);
+  }
+}
+
+/** The gesture viewport only isolates browser layout. Its inner SVG already
+ * uses the board's world coordinates. Keep those vectors in the same paint
+ * order without embedding a foreignObject in the exported image. */
+export function unwrapLayoutMotion(copy: SVGSVGElement) {
+  for (const viewport of copy.querySelectorAll('[data-layout-motion-viewport]')) {
+    const drawing = viewport.firstElementChild;
+    if (drawing) viewport.replaceWith(...drawing.children);
+  }
+}
+
 /** Fit board bounds independently of the interactive camera; keep visible layers. */
 export async function captureLayoutPNG(svg: SVGSVGElement, bounds: PCBBounds): Promise<DrawingPNG> {
   flushLayoutCamera(svg);
@@ -11,6 +44,7 @@ export async function captureLayoutPNG(svg: SVGSVGElement, bounds: PCBBounds): P
 
 /** Export visible design content independently of pan/zoom, including rendered text extents. */
 export async function captureSchematicPNG(svg: SVGSVGElement): Promise<DrawingPNG> {
+  flushLayoutCamera(svg);
   const inverse = svg.getScreenCTM()?.inverse();
   if (!inverse) throw new Error('The schematic is not visible.');
   const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
@@ -90,15 +124,14 @@ async function captureSVGPNG(
     'paint-order',
   ];
   originals.forEach((node, i) => {
-    const style = getComputedStyle(node);
-    for (const property of properties)
-      copies[i].style.setProperty(property, style.getPropertyValue(property));
+    copyDrawingStyle(node, copies[i], properties);
     // Selected copper bypasses net dimming only in the interactive canvas.
     const opacity = node.getAttribute('data-export-opacity');
     if (opacity !== null) copies[i].style.setProperty('opacity', opacity);
     copies[i].removeAttribute('data-export-opacity');
     copies[i].removeAttribute('tabindex');
   });
+  if (surface === 'layout') unwrapLayoutMotion(copy);
   copy
     .querySelectorAll('[data-annotation-overlay], [data-export-exclude], [data-selection-only]')
     .forEach((node) => node.remove());

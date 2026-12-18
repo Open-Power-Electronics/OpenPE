@@ -1,4 +1,5 @@
 import AgentLogo from './AgentLogo';
+import { agentVersion } from './agent-version';
 import Select from './Select';
 import { agentProviders } from '@/lib/agent-providers';
 
@@ -26,7 +27,7 @@ export default function AgentPicker({
     const agent = agents.find((entry) => entry.id === id);
     if (agent?.installed && !agent.available) return 'CLI detected · unavailable';
     if (!agent?.available) return 'CLI not detected';
-    const version = agent.version?.match(/\b\d+\.\d+\.\d+(?:-[\w.-]+)?\b/)?.[0];
+    const version = agentVersion(agent.version);
     return `CLI detected${version ? ` · ${version}` : ''}`;
   }
   return (

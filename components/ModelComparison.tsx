@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { modelCadFromProject } from '@/lib/model-cad';
 import { parseProject, type Project } from '@/lib/project';
+import { projectSchematicSymbols } from '@/lib/kicad-project';
 import PCBModelPreview, { type PCB3DViewState } from './PCBModelPreview';
 
 function Preview({
@@ -21,7 +22,7 @@ function Preview({
   return project.pcb ? (
     <PCBModelPreview
       board={project.pcb}
-      schematic={project.schematic}
+      schematic={projectSchematicSymbols(project)}
       modelCad={modelCad}
       projectSource={source}
       fileId={fileId}
@@ -31,7 +32,6 @@ function Preview({
       readOnly
       grid={false}
       sidebarVisible={false}
-      errorTarget={null}
     />
   ) : (
     <div className="compare-sheet-missing">PCB layout not present in this version.</div>
@@ -59,7 +59,7 @@ export default function ModelComparison({
   const before = useMemo(() => parseProject(sources.beforeSource), [sources.beforeSource]);
   const after = useMemo(() => parseProject(sources.afterSource), [sources.afterSource]);
   return (
-    <section className="model-comparison" aria-label="Model comparison">
+    <section className="model-comparison" aria-label="Assembly comparison">
       <div className="schematic-compare-panes">
         {(
           [
@@ -70,7 +70,7 @@ export default function ModelComparison({
           <section
             key={side}
             className="schematic-compare-pane"
-            aria-label={`${side} model`}
+            aria-label={`${side} assembly`}
             aria-description={label}
           >
             <Preview project={project} source={source} fileId={fileId} active={active} />

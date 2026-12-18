@@ -12,8 +12,13 @@ contextBridge.exposeInMainWorld('openpe', {
   titleBarOverlay: chrome.titleBarOverlay,
   titleBarInset: chrome.titleBarInset,
   installPlugin: () => ipcRenderer.invoke('openpe:install-plugin'),
+  configureAgentCli: (provider, action) =>
+    ipcRenderer.invoke('openpe:configure-agent-cli', provider, action),
   connection: () => ipcRenderer.invoke('openpe:connection'),
   updateStatus: () => ipcRenderer.invoke('openpe:update-status'),
+  updateNotice: () => ipcRenderer.invoke('openpe:update-notice'),
+  dismissUpdateNotice: () => ipcRenderer.invoke('openpe:dismiss-update-notice'),
+  openUpdateReleaseNotes: () => ipcRenderer.invoke('openpe:open-update-release-notes'),
   startUpdate: () => ipcRenderer.invoke('openpe:start-update'),
   onUpdateChanged: (callback) => {
     const listener = (_event, update) => callback(update);
@@ -54,6 +59,7 @@ contextBridge.exposeInMainWorld('openpe', {
   newFile: () => ipcRenderer.invoke('openpe:new'),
   openDefaultExample: (key) => ipcRenderer.invoke('openpe:open-default-example', key),
   listExamples: () => ipcRenderer.invoke('openpe:list-examples'),
+  previewExample: (id) => ipcRenderer.invoke('openpe:preview-example', id),
   releaseFile: (fileId) => ipcRenderer.invoke('openpe:release-file', fileId),
   revealFile: (fileId) => ipcRenderer.invoke('openpe:reveal-file', fileId),
   projectDirectory: (fileId) => ipcRenderer.invoke('openpe:project-directory', fileId),

@@ -1,26 +1,31 @@
 'use client';
+import { CadError } from './OperationNotice';
+import ModelCadTreatment, { type Treatment } from './ModelCadTreatment';
 import QuantityInput from './QuantityInput';
 import type { ModelCadSketchExtrusion } from '@/lib/model-cad-sketch';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, X } from 'lucide-react';
+import { ArrowRightLeft, Box, Check, Eraser, X } from 'lucide-react';
 import { uid } from '@/lib/circuit';
 import {
-  modelCadSelectableEdges,
   newModelCadBooleanObject,
   validateModelCadObject,
   type ModelCadObject,
+  type ModelCadBooleanOperation,
 } from '@/lib/model-cad';
 import Select from './Select';
+import { edgeBoundary, type ModelCadDisplayEdge } from './model-cad-boundaries';
 import { parseNumericInput } from './numeric-input';
+import { booleanOperations } from './model-cad-parameters';
 import styles from './ModelCadFeaturePanel.module.css';
 
-export type ModelCadFeatureMode = 'sketch' | 'chamfer' | 'fillet' | 'boolean';
+export type ModelCadFeatureMode = 'sketch' | 'edges' | 'boolean';
 export type ModelCadFeatureAction =
   | { kind: 'solid'; object: ModelCadObject }
-  | { kind: 'sketch'; sketch: ModelCadSketchExtrusion }
+  | { kind: 'sketch'; sketch: ModelCadSketchExtrusion; object: ModelCadObject }
   | {
       kind: 'boolean';
+      object: ModelCadObject;
       operation: 'union' | 'difference' | 'intersection';
       targetId: string;
       toolId: string;
@@ -29,13 +34,15 @@ export type ModelCadFeatureAction =
 
 export default function ModelCadFeaturePanel({
   mode,
+  initialTreatment,
+  initialOperation,
   object,
   objects,
   disabled,
   revision,
   baseRevision,
   selectedEdges,
-  onSelectedEdgesChange,
+  selectableEdges,
   booleanOperands,
   onBooleanOperandsChange,
   booleanSelectionError,
@@ -45,13 +52,15 @@ export default function ModelCadFeaturePanel({
   onApply,
 }: {
   mode: Exclude<ModelCadFeatureMode, 'sketch'>;
+  initialTreatment: Treatment;
+  initialOperation: ModelCadBooleanOperation;
   object: ModelCadObject | null;
   objects: readonly ModelCadObject[];
   disabled: boolean;
   revision: string;
   baseRevision: string;
   selectedEdges: readonly string[];
-  onSelectedEdgesChange: (edges: string[]) => void;
+  selectableEdges: readonly ModelCadDisplayEdge[];
   booleanOperands: readonly string[];
   onBooleanOperandsChange: (ids: string[]) => void;
   booleanSelectionError?: string;
@@ -60,8 +69,12 @@ export default function ModelCadFeaturePanel({
   onPreview: (object: ModelCadObject | null, replacedIds?: readonly string[]) => void;
   onApply: (action: ModelCadFeatureAction) => Promise<void>;
 }) {
-  const [distance, setDistance] = useState(String(object?.edgeTreatment?.distanceMm ?? 0.5));
-  const [operation, setOperation] = useState<'union' | 'difference' | 'intersection'>('union');
+  const [treatment, setTreatment] = useState(initialTreatment);
+  const [distanceDraft, setDistance] = useState<string | null>(null);
+  const resultEdges = selectableEdges.some((edge) => edge.id.startsWith('result:'));
+  const distance =
+    distanceDraft ?? String(resultEdges ? 0.5 : (object?.edgeTreatment?.distanceMm ?? 0.5));
+  const [operation, setOperation] = useState(initialOperation);
   const [targetId = '', toolId = ''] = booleanOperands;
   const [resultId] = useState(uid);
   const [busy, setBusy] = useState(false);
@@ -69,7 +82,6 @@ export default function ModelCadFeaturePanel({
   const composition = useRef(false);
   const focusDistance = useRef(distance);
   const stale = revision !== baseRevision;
-  const selectableEdges = useMemo(() => (object ? modelCadSelectableEdges(object) : []), [object]);
   const parsed = useMemo(() => {
     try {
       if (mode === 'boolean') {
@@ -82,17 +94,26 @@ export default function ModelCadFeaturePanel({
           throw new Error('Select two different available solids.');
         return { object: newModelCadBooleanObject(target, tool, operation, resultId), error: '' };
       }
-      if (!object) throw new Error('Select a solid.');
-      if (!selectedEdges.length) return { object: null, error: '' };
+      if (!object || !selectedEdges.length) return { object: null, error: '' };
+      const distanceMm = parseNumericInput(
+        distance,
+        treatment === 'fillet' ? 'Radius' : 'Distance',
+      );
+      const targets = selectedEdges.map((id) => {
+        const edge = selectableEdges.find((item) => item.id === id);
+        if (!edge) throw new Error('The selected edge is no longer available.');
+        return edge;
+      });
+      const change = resultEdges
+        ? {
+            finishes: [
+              ...(object.finishes ?? []),
+              { kind: treatment, distanceMm, edges: targets.map(edgeBoundary) },
+            ],
+          }
+        : { edgeTreatment: { kind: treatment, distanceMm, edges: [...selectedEdges] } };
       return {
-        object: validateModelCadObject({
-          ...object,
-          edgeTreatment: {
-            kind: mode,
-            distanceMm: parseNumericInput(distance, mode === 'fillet' ? 'Radius' : 'Distance'),
-            edges: [...selectedEdges],
-          },
-        }),
+        object: validateModelCadObject({ ...object, ...change }),
         error: '',
       };
     } catch (cause) {
@@ -100,6 +121,7 @@ export default function ModelCadFeaturePanel({
     }
   }, [
     mode,
+    treatment,
     object,
     objects,
     targetId,
@@ -110,22 +132,29 @@ export default function ModelCadFeaturePanel({
     resultId,
     distance,
     selectedEdges,
+    selectableEdges,
+    resultEdges,
   ]);
   useEffect(() => {
-    onPreview(
-      stale ? null : parsed.object,
-      stale || !parsed.object
-        ? []
-        : mode === 'boolean'
-          ? [targetId, toolId]
-          : object
-            ? [object.id]
-            : [],
-    );
+    // Drop the previous shape immediately. Let changes to the chosen edges,
+    // type and numeric field settle before asking the kernel for the next one.
+    onPreview(null);
+    const next = parsed.object;
+    if (stale || !next) return;
+    const replaced = mode === 'boolean' ? [targetId, toolId] : object ? [object.id] : [];
+    const timer = setTimeout(() => onPreview(next, replaced), 220);
+    return () => clearTimeout(timer);
   }, [parsed.object, stale, onPreview, mode, targetId, toolId, object]);
   useEffect(() => () => onPreview(null), [onPreview]);
   useEffect(() => setError(''), [targetId, toolId, booleanSelectionError]);
-  const title = mode === 'boolean' ? 'Boolean' : mode === 'chamfer' ? 'Chamfer' : 'Fillet';
+  const title = mode === 'boolean' ? 'Boolean' : 'Edge treatment';
+  const locked = disabled || busy || stale;
+  const applyLabel =
+    mode === 'boolean'
+      ? 'Combine solids'
+      : treatment === 'fillet'
+        ? 'Apply fillet'
+        : 'Apply chamfer';
   const canSwap =
     booleanOperands.length === 2 &&
     targetId !== toolId &&
@@ -137,7 +166,7 @@ export default function ModelCadFeaturePanel({
     try {
       await onApply(
         mode === 'boolean'
-          ? { kind: 'boolean', operation, targetId, toolId, resultId }
+          ? { kind: 'boolean', operation, targetId, toolId, resultId, object: parsed.object }
           : { kind: 'solid', object: parsed.object },
       );
     } catch (cause) {
@@ -148,7 +177,8 @@ export default function ModelCadFeaturePanel({
   }
   return (
     <aside
-      className={`${styles.panel} editor-tool-sheet`}
+      className={styles.command}
+      data-cad-strip={mode}
       aria-label={`${title} settings`}
       onCompositionStart={() => {
         composition.current = true;
@@ -160,6 +190,7 @@ export default function ModelCadFeaturePanel({
         event.stopPropagation();
         if (event.defaultPrevented) return;
         if (
+          (event.key === 'Enter' && event.repeat) ||
           event.nativeEvent.isComposing ||
           event.nativeEvent.keyCode === 229 ||
           composition.current
@@ -169,7 +200,7 @@ export default function ModelCadFeaturePanel({
         }
         if (event.key === 'Escape' && !busy) {
           event.preventDefault();
-          if (event.target instanceof HTMLInputElement) {
+          if (event.target instanceof HTMLInputElement && focusDistance.current !== distance) {
             setDistance(focusDistance.current);
             setError('');
             return;
@@ -178,201 +209,194 @@ export default function ModelCadFeaturePanel({
         }
       }}
     >
-      <header className={styles.header}>
-        <h2>{mode === 'boolean' ? 'Operation' : mode === 'fillet' ? 'Radius' : 'Distance'}</h2>
-      </header>
       <form
+        className={styles.bar}
         onSubmit={(event) => {
           event.preventDefault();
           if (!composition.current) void apply();
         }}
       >
-        <div className={styles.parameters}>
-          <div className={styles.fields}>
-            {mode === 'boolean' ? (
-              <>
-                <label>
-                  <span>Operation</span>
-                  <Select
-                    label="Boolean operation"
-                    value={operation}
-                    options={[
-                      { value: 'union', label: 'Union' },
-                      { value: 'difference', label: 'Difference' },
-                      { value: 'intersection', label: 'Intersection' },
-                    ]}
-                    disabled={disabled || busy || stale}
-                    onChange={(value) => {
-                      setOperation(value as typeof operation);
-                      setError('');
-                    }}
-                  />
-                </label>
-              </>
-            ) : (
-              <>
-                <label>
-                  <span>{mode === 'fillet' ? 'Radius' : 'Distance'}</span>
-                  <QuantityInput
-                    unit={'mm'}
-                    aria-label={mode === 'fillet' ? 'Fillet radius (mm)' : 'Chamfer distance (mm)'}
-                    inputMode="decimal"
-                    value={distance}
-                    disabled={disabled || busy || stale}
-                    onFocus={() => {
-                      focusDistance.current = distance;
-                    }}
-                    onValueChange={(inputValue) => {
-                      setDistance(inputValue);
-                      setError('');
-                    }}
-                  />
-                </label>
-              </>
-            )}
-          </div>
-          {mode === 'boolean' && (
-            <section className={styles.operandSelection} aria-label="Boolean operands">
-              <dl className={styles.operandList}>
-                {(['Target', 'Tool'] as const).map((role, index) => {
-                  const id = booleanOperands[index],
-                    body = objects.find((body) => body.id === id);
-                  return (
-                    <div key={role}>
-                      <dt>{role}</dt>
-                      <dd>
-                        <span aria-description={body?.name}>
-                          {body?.name ?? (id ? 'Unavailable solid' : 'Not selected')}
-                        </span>
-                        {id && (
-                          <button
-                            type="button"
-                            aria-label={`Remove Boolean ${role.toLowerCase()}`}
-                            title="Remove operand"
-                            aria-description={`Remove ${role.toLowerCase()}`}
-                            disabled={disabled || busy || stale}
-                            onClick={() => {
-                              onBooleanOperandsChange(
-                                booleanOperands.filter((_, slot) => slot !== index),
-                              );
-                              setError('');
-                            }}
-                          >
-                            <X size={14} aria-hidden />
-                          </button>
-                        )}
-                      </dd>
-                    </div>
-                  );
-                })}
-              </dl>
-              {booleanOperands.length < 2 && !booleanSelectionError && (
-                <p className={styles.edgeHint}>Select two solids on canvas.</p>
-              )}
-              <div className={styles.operandActions}>
-                {booleanSelectionError && booleanSelectionOwners.length > 0 ? (
-                  <button
-                    type="button"
-                    disabled={disabled || busy || stale || booleanSelectionOwners.length > 2}
-                    onClick={() => {
-                      onBooleanOperandsChange([...booleanSelectionOwners]);
-                      setError('');
-                    }}
-                  >
-                    Use owning solids
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={disabled || busy || stale || !canSwap}
-                    onClick={() => {
-                      onBooleanOperandsChange([toolId, targetId]);
-                      setError('');
-                    }}
-                  >
-                    Swap operands
-                  </button>
-                )}
-              </div>
-            </section>
-          )}
-          {mode !== 'boolean' && (
-            <section className={styles.edgeSelection} aria-label="Edge selection">
-              <div className={styles.edgeSelectionHeader}>
-                <span aria-live="polite">
-                  {selectedEdges.length} {selectedEdges.length === 1 ? 'edge' : 'edges'} selected
-                </span>
-                <button
-                  type="button"
-                  disabled={disabled || busy || stale || selectedEdges.length === 0}
-                  onClick={() => {
-                    onSelectedEdgesChange([]);
+        <div className={'layout-tool-settings-content ' + styles.controls}>
+          {mode === 'edges' ? (
+            <>
+              <ModelCadTreatment
+                label="Edge treatment"
+                value={treatment}
+                disabled={locked}
+                onChange={(kind) => {
+                  if (composition.current) return;
+                  setTreatment(kind);
+                  setError('');
+                }}
+              />
+              <label className="layout-field">
+                <span>{treatment === 'fillet' ? 'Radius' : 'Distance'}</span>
+                <QuantityInput
+                  unit="mm"
+                  autoFocus={selectedEdges.length > 0}
+                  aria-invalid={Boolean(parsed.error) || undefined}
+                  aria-label={
+                    treatment === 'fillet' ? 'Fillet radius (mm)' : 'Chamfer distance (mm)'
+                  }
+                  inputMode="decimal"
+                  value={distance}
+                  disabled={locked}
+                  onFocus={(event) => {
+                    focusDistance.current = distance;
+                    event.currentTarget.select();
+                  }}
+                  onValueChange={(inputValue) => {
+                    setDistance(inputValue);
                     setError('');
                   }}
-                >
-                  Clear selection
-                </button>
-              </div>
-              {selectedEdges.length === 0 ? (
-                <p className={styles.edgeHint}>Select edges on the solid.</p>
-              ) : (
-                <ul className={styles.edgeList} aria-label="Selected edges">
-                  {selectedEdges.map((id, index) => {
-                    const label =
-                      selectableEdges.find((edge) => edge.id === id)?.label ??
-                      `Selected edge ${index + 1}`;
-                    return (
-                      <li key={id}>
+                />
+              </label>
+            </>
+          ) : (
+            <>
+              <Select
+                label="Boolean operation"
+                value={operation}
+                options={booleanOperations}
+                disabled={locked}
+                onChange={(value) => {
+                  if (composition.current) return;
+                  setOperation(value as typeof operation);
+                  setError('');
+                }}
+              />
+              <section className={styles.operands} aria-label="Boolean operands">
+                {(['target', 'tool'] as const).map((role, index) => {
+                  const id = booleanOperands[index];
+                  const other = booleanOperands[1 - index];
+                  const name = role === 'target' ? 'Target' : 'Tool';
+                  const label = 'Remove Boolean ' + role;
+                  return (
+                    <div key={role} className={styles.operand}>
+                      {index === 1 && (
                         <button
                           type="button"
-                          aria-label={`Remove ${label}`}
-                          disabled={disabled || busy || stale}
+                          className="icon-button"
+                          aria-label="Swap operands"
+                          title="Swap operands"
+                          disabled={locked || !canSwap}
                           onClick={() => {
-                            onSelectedEdgesChange(selectedEdges.filter((edge) => edge !== id));
+                            if (composition.current) return;
+                            onBooleanOperandsChange([toolId, targetId]);
                             setError('');
                           }}
                         >
-                          <span>{label}</span>
-                          <X size={14} aria-hidden />
+                          <ArrowRightLeft size={15} aria-hidden />
                         </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </section>
-          )}
-          {(stale || error || parsed.error) && (
-            <p className={styles.error} role="alert">
-              {stale
-                ? 'The project changed. Start the operation again.'
-                : (mode === 'boolean' && booleanSelectionError) || error || parsed.error}
-            </p>
+                      )}
+                      <Select
+                        label={'Boolean ' + role}
+                        value={id ?? ''}
+                        hint={name}
+                        placeholder={id ? 'Unavailable solid' : name}
+                        disabled={locked || (index === 1 && !targetId)}
+                        options={objects.map((solid) => ({
+                          value: solid.id,
+                          label: solid.name,
+                          disabled: solid.id === other,
+                        }))}
+                        popupMaxOptions={8}
+                        popupMatchWidth="content"
+                        onChange={(value) => {
+                          if (composition.current) return;
+                          const next = booleanOperands.slice(0, 2);
+                          next[index] = value;
+                          onBooleanOperandsChange(next);
+                          setError('');
+                        }}
+                      />
+                      {id && (
+                        <button
+                          type="button"
+                          className={'icon-button ' + styles.remove}
+                          disabled={locked}
+                          aria-label={label}
+                          title={label}
+                          onClick={() => {
+                            if (composition.current) return;
+                            onBooleanOperandsChange(
+                              booleanOperands.filter((_, slot) => slot !== index),
+                            );
+                            setError('');
+                          }}
+                        >
+                          <X size={13} aria-hidden />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                {booleanSelectionError && booleanSelectionOwners.length > 0 ? (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    disabled={locked || booleanSelectionOwners.length > 2}
+                    aria-label="Use owning solids"
+                    title="Use owning solids"
+                    onClick={() => {
+                      if (!composition.current)
+                        onBooleanOperandsChange([...booleanSelectionOwners]);
+                    }}
+                  >
+                    <Box size={16} aria-hidden />
+                  </button>
+                ) : (
+                  booleanOperands.length > 1 && (
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label="Clear selection"
+                      title="Clear selection"
+                      disabled={locked}
+                      onClick={() => {
+                        if (composition.current) return;
+                        onBooleanOperandsChange([]);
+                        setError('');
+                      }}
+                    >
+                      <Eraser size={15} aria-hidden />
+                    </button>
+                  )
+                )}
+              </section>
+            </>
           )}
         </div>
-        <footer className={styles.footer}>
-          <button
-            type="submit"
-            className="icon-button property-apply-action"
-            aria-label="Apply"
-            title={busy ? 'Applying…' : 'Apply'}
-            aria-busy={busy}
-            disabled={disabled || stale || busy || !parsed.object}
-          >
-            <Check size={17} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className={styles.close}
-            aria-label="Cancel"
-            title="Close"
-            disabled={busy}
-            onClick={onClose}
-          >
-            <X size={15} aria-hidden="true" />
-          </button>
-        </footer>
+        <button
+          type="submit"
+          className={'icon-button ' + styles.apply}
+          disabled={locked || !parsed.object}
+          aria-label={applyLabel}
+          title={applyLabel}
+          aria-busy={busy}
+        >
+          <Check size={17} aria-hidden />
+        </button>
+        <button
+          type="button"
+          className="layout-tool-settings-close"
+          aria-label="Cancel"
+          title="Cancel"
+          disabled={busy}
+          onClick={() => {
+            if (!composition.current) onClose();
+          }}
+        >
+          <X size={16} aria-hidden />
+        </button>
       </form>
+      <CadError
+        message={
+          stale
+            ? 'The project changed. Start the operation again.'
+            : (mode === 'boolean' && booleanSelectionError) || error || parsed.error
+        }
+      />
     </aside>
   );
 }

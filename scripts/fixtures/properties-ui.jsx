@@ -8,9 +8,10 @@ import { NumberField, PropertySelect } from '../../components/LayoutPropertyFiel
 import LayoutProperties from '../../components/LayoutProperties';
 import ModelCadPanel from '../../components/ModelCadPanel';
 import ComponentProperties from '../../components/ComponentProperties';
-import PropertiesEmptyState from '../../components/PropertiesEmptyState';
+import PropertiesEmptyState, { propertyHints } from '../../components/PropertiesEmptyState';
 import { parseProject } from '../../lib/project';
 import {
+  modelCadFromProject,
   newModelCadObject,
   newModelCadBooleanObject,
   validateModelCadObject,
@@ -21,6 +22,7 @@ const board = project.pcb;
 const footprint = board.footprints.find((item) => item.symbolId && item.pads.length);
 const mechanical = board.footprints.find((item) => !item.symbolId);
 const part = project.schematic.parts.find((item) => item.id === footprint.symbolId);
+const pillar = modelCadFromProject(project).objects.find((body) => body.name === 'Cover 3 pillar');
 const box = newModelCadObject(board, 'box');
 const cylinder = newModelCadObject(board, 'cylinder');
 const extrusion = validateModelCadObject({
@@ -110,17 +112,20 @@ const choices = [
   'cylinder',
   'extrusion',
   'boolean',
+  'pillar',
   'board',
 ];
 window.propertiesChoices = choices;
 window.inspectorSaves = 0;
 window.solidApplies = 0;
+window.solidSaves = [];
 window.draft = null;
 
 function Fixture() {
   const [choice, setChoice] = useState('pad');
   const [width, setWidth] = useState(280);
   const [visible, setVisible] = useState(true);
+  const [editedSolid, setEditedSolid] = useState(null);
   const selectedPad =
     choice === 'pad'
       ? pad
@@ -185,7 +190,9 @@ function Fixture() {
         ? extrusion
         : choice === 'boolean'
           ? boolean
-          : box;
+          : choice === 'pillar'
+            ? pillar
+            : box;
   return (
     <>
       <nav>
@@ -195,7 +202,7 @@ function Fixture() {
           </button>
         ))}
         <button onClick={() => setWidth(width === 280 ? 480 : 280)}>Resize</button>
-        <button onClick={() => setVisible(!visible)}>Toggle model</button>
+        <button onClick={() => setVisible(!visible)}>Toggle assembly</button>
       </nav>
       <main style={{ '--inspector-width': `${width}px` }}>
         <section className="column">
@@ -203,9 +210,7 @@ function Fixture() {
           <div className="inspector part-inspector">
             <div className="inspector-body">
               {choice === 'empty' ? (
-                <PropertiesEmptyState icon={Box}>
-                  Select an element to view its properties.
-                </PropertiesEmptyState>
+                <PropertiesEmptyState icon={Box}>{propertyHints.schematic}</PropertiesEmptyState>
               ) : choice === 'field' ? (
                 <FieldProperties
                   field="Reference"
@@ -323,7 +328,7 @@ function Fixture() {
           </div>
         </section>
         <section className="column model-column">
-          <header>Model</header>
+          <header>Assembly</header>
           {selectedFootprint ? (
             <div className="model-properties-content">
               <div className="model-properties-body">
@@ -348,28 +353,39 @@ function Fixture() {
                     onCommit={() => true}
                   />
                 ) : (
-                  <PropertiesEmptyState icon={Box}>
-                    Select an element to view its properties.
-                  </PropertiesEmptyState>
+                  <PropertiesEmptyState icon={Box}>{propertyHints.assembly}</PropertiesEmptyState>
                 )}
               </div>
             </div>
           ) : (
             <ModelCadPanel
               key={solid.id}
-              object={solid}
+              object={editedSolid?.id === solid.id ? editedSolid : solid}
               mode="edit"
               visible={visible}
-              docked
+              footprints={[
+                { value: '', label: 'None' },
+                { value: footprint.id, label: part.ref },
+              ]}
+              onMachine={() => {}}
+              onSketch={(path) => {
+                window.sketchPath = path;
+              }}
+              onLocate={() => {
+                window.locatedId = solid.id;
+              }}
               disabled={false}
-              revision="1"
+              revision={String(window.solidApplies)}
               onClose={() => {}}
               onDraftChange={(draft) => {
                 window.draft = draft;
               }}
-              onApply={async () => {
+              onApply={async (next) => {
+                if (window.rejectSolid) throw new Error('Rejected solid edit');
                 window.solidApplies++;
+                setEditedSolid(next);
               }}
+              onRequestSave={(saveAs) => window.solidSaves.push([saveAs, window.solidApplies])}
             />
           )}
         </section>

@@ -1,10 +1,21 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import { createPortal } from 'react-dom';
 import PanelFind from './PanelFind';
 import { findScopeAtPoint, isPanelFindShortcut, type FindScope } from './panel-find';
 import { hasOpenOverlay } from './openOverlay';
 
-export type PanelFindHandle = { open: (scope?: FindScope) => void };
+export type PanelFindHandle = {
+  open: (scope?: FindScope) => void;
+  toggleAgent: (trigger: HTMLButtonElement) => void;
+};
 type FindState = {
   scope: FindScope;
   pane: HTMLElement;
@@ -12,6 +23,8 @@ type FindState = {
   root: Element;
   origin: HTMLElement | SVGElement | null;
   request: number;
+  instance: number;
+  closing: boolean;
 };
 
 export default memo(function PanelFindController({
@@ -29,17 +42,28 @@ export default memo(function PanelFindController({
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const composing = useRef(false);
   const sequence = useRef(0);
+  const finishClose = useCallback((request: number) => {
+    setFind((current) => (current?.request === request && current.closing ? null : current));
+  }, []);
   function pane(scope: FindScope) {
     const element = workspace.current?.querySelector<HTMLElement>(
       scope === 'agent' ? '.chat-panel:not([hidden])' : '.editor',
     );
     return element?.getClientRects().length ? element : null;
   }
-  function open(explicit?: FindScope) {
+  function close(state: FindState, target = state.origin) {
+    if (target?.isConnected) target.focus({ preventScroll: true });
+    setFind(state.scope === 'agent' ? { ...state, closing: true } : null);
+  }
+  function open(explicit?: FindScope, trigger?: HTMLButtonElement) {
     if (!active || composing.current || hasOpenOverlay()) return;
+    if (trigger && find?.scope === 'agent' && !find.closing && find.anchor.contains(trigger)) {
+      close(find, trigger);
+      return;
+    }
     const agent = pane('agent');
     const preview = pane('preview');
-    const focused = document.activeElement;
+    const focused = trigger ?? document.activeElement;
     const fallback = focused && agent?.contains(focused) ? 'agent' : 'preview';
     const scope =
       explicit ??
@@ -63,17 +87,22 @@ export default memo(function PanelFindController({
           surface?.querySelector<HTMLElement>(
             '.pcb-model-canvas, .source-editor-code:not([hidden])',
           ));
-    const anchor = scope === 'agent' ? element : (canvas?.parentElement ?? root);
+    const anchor =
+      scope === 'agent' ? element.querySelector('.chat-header') : (canvas?.parentElement ?? root);
     if (!root || !(anchor instanceof HTMLElement) || !root.getClientRects().length) return;
-    setFind((current) => ({
-      scope,
-      pane: element,
-      anchor,
-      root,
-      request: ++sequence.current,
-      origin:
-        current?.pane === element
-          ? current.origin
+    const request = ++sequence.current;
+    setFind((current) => {
+      const retained = current?.pane === element && !current.closing ? current : null;
+      return {
+        scope,
+        pane: element,
+        anchor,
+        root,
+        request,
+        instance: retained?.instance ?? request,
+        closing: false,
+        origin: retained
+          ? retained.origin
           : (focused instanceof HTMLElement || focused instanceof SVGElement) &&
               !focused.closest('[data-panel-find]')
             ? focused
@@ -82,10 +111,11 @@ export default memo(function PanelFindController({
                   'textarea, [tabindex="0"], .cm-content',
                 ),
               ].find((node) => node.getClientRects().length) ?? null),
-    }));
+      };
+    });
   }
   useLayoutEffect(() => {
-    control.current = { open };
+    control.current = { open, toggleAgent: (trigger) => open('agent', trigger) };
     return () => {
       control.current = null;
     };
@@ -137,15 +167,14 @@ export default memo(function PanelFindController({
   if (!active || !find || !find.root.isConnected || !find.anchor.isConnected) return null;
   return createPortal(
     <PanelFind
-      key={find.scope}
+      key={find.instance}
       root={find.root}
       scope={find.scope}
       request={find.request}
       composition={composing}
-      onClose={() => {
-        setFind(null);
-        if (find.origin?.isConnected) find.origin.focus({ preventScroll: true });
-      }}
+      closing={find.closing}
+      onAfterClose={finishClose}
+      onClose={() => close(find)}
     />,
     find.anchor,
   );

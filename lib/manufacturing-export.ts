@@ -1,6 +1,6 @@
 import { validateProject, type Project } from './project';
 import type { Point } from './circuit';
-import { projectNativeFiles } from './kicad-project';
+import { projectNativeFiles, projectSchematicSymbols } from './kicad-project';
 import { parseKiCadPCB } from './kicad-pcb';
 import { child, children, parseSExpr, val, type SExpr } from './sexpr';
 import {
@@ -59,7 +59,7 @@ function boardData(project: Project) {
     board,
     nativeRectangleIds,
     normalized: root,
-  } = parseKiCadPCB(file.source, project.schematic, project.id);
+  } = parseKiCadPCB(file.source, projectSchematicSymbols(project), project.id);
   return { board, nativeRectangleIds, root };
 }
 
@@ -78,7 +78,7 @@ function assemblyFiles(
   const includeBom = format !== 'placement';
   const includePosition = format !== 'bom';
   const native = new Map(children(root, 'footprint').map((f) => [val(child(f, 'uuid')), f]));
-  const parts = new Map(project.schematic.parts.map((p) => [p.id, p]));
+  const parts = new Map(projectSchematicSymbols(project).parts.map((p) => [p.id, p]));
   const rows: {
     reference: string;
     value: string;
@@ -271,7 +271,7 @@ function gerberFiles(
   };
   checkText(root);
   const files: ManufacturingFile[] = [];
-  const parts = new Map(project.schematic.parts.map((part) => [part.id, part]));
+  const parts = new Map(projectSchematicSymbols(project).parts.map((part) => [part.id, part]));
   const viaLayers = new Map(board.vias.map((via) => [via, pcbViaCopperLayers(board.layers, via)]));
   const layers: [BoardLayer, string, string][] = [
     ...board.layers.map((layer, i): [BoardLayer, string, string] => [

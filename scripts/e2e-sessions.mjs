@@ -96,7 +96,9 @@ try {
   };
   const finish = async () => {
     await page.evaluate(() => window.finishSessionResponse());
-    await visible().locator('.chat-progress').waitFor({ state: 'detached' });
+    await visible()
+      .getByRole('button', { name: 'Stop generation', exact: true })
+      .waitFor({ state: 'hidden' });
   };
   await page.getByRole('button', { name: 'Source', exact: true }).click();
   const source = await readNativeFiles(page);

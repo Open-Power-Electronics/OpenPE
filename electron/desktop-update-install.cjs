@@ -52,7 +52,6 @@ async function resolveNsisInstaller(execPath, relaunch) {
   return {
     retainsDownload: true,
     assetName: (version) => `OpenPE-${version}-x64.exe`,
-    markerName: (version) => `OpenPE-${version}-x64.update.json`,
     async install(file) {
       const [current, currentMarker, download] = await Promise.all([
         regularFile(execPath),
@@ -99,6 +98,7 @@ function appImageRelaunch(image, appDir, extracted) {
       ...assignments,
       image,
       ...(extracted ? ['--appimage-extract-and-run'] : []),
+      '--updated',
     ],
   };
 }

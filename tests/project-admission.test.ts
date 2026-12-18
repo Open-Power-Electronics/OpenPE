@@ -50,21 +50,18 @@ test('admission rejects malformed frozen data without replacing accepted entries
   assert.equal(admissions.size, 1);
 });
 
-test('pending admissions are bounded and close/recovery cleanup removes only unretained handoffs', () => {
-  assert.throws(() => createProjectAdmissions(13), /at most 12/);
+test('close and recovery cleanup removes only unretained project handoffs', () => {
   const admissions = createProjectAdmissions();
   const project = fixture();
-  const sources = Array.from({ length: 12 }, (_, index) =>
-    admissions.stage(String(index), project),
-  );
-  assert.equal(admissions.size, 12);
-  assert.throws(() => admissions.stage('overflow', project), /Too many/);
-  admissions.retain(new Set(['1', '9']));
+  const first = admissions.stage('first', project);
+  const second = admissions.stage('second', project);
+  const removed = admissions.stage('removed', project);
+  admissions.retain(new Set(['first', 'second']));
   assert.equal(admissions.size, 2);
-  assert.ok(admissions.get('1', sources[1]));
-  assert.ok(admissions.get('9', sources[9]));
-  assert.equal(admissions.get('0', sources[0]), undefined);
-  admissions.release('1');
+  assert.ok(admissions.get('first', first));
+  assert.ok(admissions.get('second', second));
+  assert.equal(admissions.get('removed', removed), undefined);
+  admissions.release('first');
   admissions.stage('replacement', project);
   assert.equal(admissions.size, 2);
   admissions.retain(new Set());

@@ -34,6 +34,7 @@ const defaultPaths = [
   'schemas',
   ...nativeExampleDirectories,
   'resources/example-catalog',
+  'resources/assembly-previews',
   'resources/third-party-source/newstroke-10.0.0',
   'tests/fixtures/reference',
   'resources/emc-flyback-models-lock.json',
@@ -48,6 +49,7 @@ const pinnedModelDirectories = homeManifest.recent.map(
   (entry) => `${nativeExampleDirectory(entry)}/models/`,
 );
 const defaultOutputs = [
+  'resources/assembly-previews',
   'resources/example-catalog/simulation',
   ...nativeExampleDirectories.map((directory) => `${directory}/models`),
   'schemas/internal-project-snapshot.schema.json',

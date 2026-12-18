@@ -3,10 +3,28 @@ import test from 'node:test';
 import { emptyCircuit, snap, type Circuit, type Point, type Wire } from '../lib/circuit';
 import { parseSExpr } from '../lib/sexpr';
 import {
+  createSchematicPinPlacementResolver,
   createSchematicWireTargetResolver,
   snapSchematicWireTarget,
   visibleSchematicPins,
 } from '../lib/schematic-wire-target';
+
+test('symbol pin placement translates the whole pose to the nearest visible off-grid tip', () => {
+  const resolve = createSchematicPinPlacementResolver([
+    { id: 'moving', point: { x: 9.91, y: 7.72 } },
+    { id: 'fixed', point: { x: 10.0712, y: 7.8 } },
+    { id: 'other', point: { x: 10.3, y: 7.6 } },
+  ]);
+  const origin = { x: 12.45, y: 7.72 };
+  const offsets = [
+    { x: -2.54, y: 0 },
+    { x: 0, y: 1.27 },
+  ];
+  assert.deepEqual(resolve(origin, offsets, 0.6, ['moving']), { x: 12.6112, y: 7.8 });
+  assert.deepEqual(resolve(origin, offsets, 0.6), origin);
+  assert.equal(resolve(origin, offsets, 0.1, ['moving']), undefined);
+  assert.equal(resolve({ x: 14, y: 7.72 }, offsets, 5), undefined);
+});
 
 const grid = (point: Point) => ({ x: snap(point.x), y: snap(point.y) });
 function withWire(wire: Wire) {

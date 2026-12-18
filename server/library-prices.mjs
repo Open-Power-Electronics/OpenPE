@@ -19,7 +19,7 @@ export function isLibraryPriceRequest(input) {
     input.id.length <= 500 &&
     /^[^:\u0000-\u001f\u007f]+:[^\u0000-\u001f\u007f]+$/.test(input.id) &&
     ['symbols', 'footprints'].includes(input.kind) &&
-    isLibraryPriceSource(input.source)
+    isLibraryPriceSource(input.id, input.source)
   );
 }
 
@@ -29,7 +29,7 @@ function priceIdentityText(value) {
     : '';
 }
 
-export function kiCadPricePart({ id, name, symbol }) {
+export function kiCadDatasheetPart({ id, name, symbol }) {
   const mpn = priceIdentityText(
     propertyValue(symbol, 'Manufacturer Part Number') || propertyValue(symbol, 'MPN'),
   );
@@ -57,6 +57,27 @@ export function matchesPricePart(part, mpn, manufacturer) {
   if (!part.manufacturer) return true;
   const names = manufacturerNames(priceIdentityText(manufacturer));
   return manufacturerNames(part.manufacturer).some((name) => names.includes(name));
+}
+
+// Only verified storefront labels are interchangeable. Keep these out of CAD and PDF matching.
+export function isStorefrontAlias(catalog, storefront) {
+  const name = priceIdentityText(catalog).toUpperCase();
+  const label = priceIdentityText(storefront).toUpperCase();
+  if (name === 'STMICROELECTRONICS') return label === 'ST';
+  return (
+    ['TEXAS INSTRUMENTS', 'TEXAS INSTRUMENTS (TI)', 'TI'].includes(name) &&
+    (label === 'TI' || label === 'TI(德州仪器)')
+  );
+}
+
+function matchesLcscProduct(part, row) {
+  if (part.lcscSku && row?.productCode !== part.lcscSku) return false;
+  const maker = row?.brandNameEn;
+  return matchesPricePart(
+    part,
+    row?.productModel,
+    isStorefrontAlias(part.manufacturer, maker) ? part.manufacturer : maker,
+  );
 }
 
 function invalidPrices(provider) {
@@ -143,11 +164,7 @@ export async function readLcscPrices(fetcher, part, signal) {
     throw invalidPrices(provider);
   return distinctOffers(
     rows
-      .filter((row) =>
-        part.lcscSku
-          ? row?.productCode === part.lcscSku
-          : matchesPricePart(part, row?.productModel, row?.brandNameEn),
-      )
+      .filter((row) => matchesLcscProduct(part, row))
       .map((row) => readOffer(provider, row)),
   );
 }

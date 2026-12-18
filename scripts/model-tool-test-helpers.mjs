@@ -1,62 +1,88 @@
 import { openDisplayDrawer } from './visualization-test-helpers.mjs';
+import { openCanvasContextMenu, runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
 
-const actionMenus = new Map([
-  ...['Chamfer edges', 'Fillet edges', 'Boolean solids'].map((label) => [label, 'Modify solids']),
-  ...['Move solid', 'Rotate solid 90°', 'Duplicate solid', 'Delete solid', 'Pan 3D view'].map(
-    (label) => [label, 'Edit model'],
-  ),
+const canvasActions = new Set([
+  'Move solid',
+  'Rotate solid 90°',
+  'Duplicate solid',
+  'Delete solid',
+  'Pan 3D view',
+  'Exit pan mode',
 ]);
 
+export async function chooseSolidOperation(page, label) {
+  await page.getByRole('combobox', { name: 'Boolean operations', exact: true }).click();
+  await page.getByRole('option', { name: label, exact: true }).click();
+}
+
+export async function startSketchProfiles(page, origin, plane = 'XY') {
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await button('Create sketch').click();
+  if (plane !== 'XY') await button(plane + ' plane').click();
+  const profile = page.getByRole('combobox', { name: 'Sketch profile', exact: true });
+  await profile.click();
+  await page.getByRole('option', { name: 'Extrude and cut', exact: true }).click();
+  if (origin)
+    for (const axis of ['X', 'Y', 'Z']) {
+      const label = plane.includes(axis) ? 'Sketch origin ' + axis : 'Sketch plane offset';
+      await page
+        .getByLabel(label + ' (mm)', { exact: true })
+        .fill(String(origin[axis.toLowerCase()]));
+    }
+  await button('Start sketch').click();
+  await page
+    .getByRole('complementary', { name: 'Feature sketch', exact: true })
+    .waitFor({ timeout: 5000 });
+  if (await button('Sketch new cut').count())
+    throw new Error('The base sketch must be extruded before its first cut.');
+}
+
+/** Enter a dimensioned base profile, then give each cut its own depth. */
+export async function extrudeProfile(
+  page,
+  { profile, dimensions, depth, center, next, top, radius, cut },
+) {
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const sheet = page.getByRole('complementary', { name: /^Feature (sketch|extrusion)$/ });
+  async function enter(label, value) {
+    const field = sheet.getByLabel('Feature ' + label + ' (mm)', { exact: true });
+    if ((await field.inputValue()) !== String(value)) await field.fill(String(value));
+  }
+  await button('Sketch ' + profile).click();
+  for (const [label, value] of Object.entries(dimensions)) await enter(label, value);
+  await button('Finish sketch').click();
+  await button('Extrude sketch').click();
+  await enter('Depth', depth);
+  await enter('Center Z', center);
+  if (top !== undefined) await enter('Top Ø', top);
+  if (radius) {
+    await sheet.getByRole('combobox', { name: 'Rim finish', exact: true }).click();
+    await page.getByRole('option', { name: 'Fillet', exact: true }).click();
+    await enter('Radius', radius);
+  }
+  await button(next ? 'Keep and sketch another cut' : cut ? 'Set cut' : 'Set extrusion').click();
+}
+
 export async function chooseModelTool(page, label) {
-  const menu = actionMenus.get(label);
-  if (!menu) return page.getByRole('button', { name: label, exact: true }).click();
-  const trigger = page.getByRole('combobox', { name: menu, exact: true });
-  await trigger.scrollIntoViewIfNeeded();
-  await trigger.focus();
-  // Settle focus scrolling before opening the scroll-dismissed anchored popup.
-  await trigger.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
-  await trigger.press('ArrowDown');
-  const targetId = await page.getByRole('option', { name: label, exact: true }).getAttribute('id');
-  const enabled = await page
-    .getByRole('option')
-    .evaluateAll((options) =>
-      options
-        .filter((option) => option.getAttribute('aria-disabled') !== 'true')
-        .map((option) => option.id),
-    );
-  const index = enabled.indexOf(targetId);
-  if (index < 0) throw new Error(`The Model tool is unavailable: ${label}`);
-  await trigger.press('Home');
-  for (let step = 0; step < index; step++) await trigger.press('ArrowDown');
-  await trigger.press('Enter');
+  if (canvasActions.has(label)) return runCanvasAction(page, label);
+  await page.getByRole('button', { name: label, exact: true }).click();
 }
 
 export async function modelToolAvailable(page, label) {
-  const menu = actionMenus.get(label);
-  if (!menu) return page.getByRole('button', { name: label, exact: true }).isEnabled();
-  const trigger = page.getByRole('combobox', { name: menu, exact: true });
-  const previousFocus = await page.evaluateHandle(() => document.activeElement);
-  try {
-    if (await trigger.isDisabled()) return false;
-    await trigger.click();
-    return (await page.getByRole('option', { name: label, exact: true }).count()) === 1;
-  } finally {
-    if ((await trigger.getAttribute('aria-expanded')) === 'true')
-      await page.keyboard.press('Escape');
-    await previousFocus.evaluate((element) => {
-      if (element?.isConnected && element instanceof HTMLElement)
-        element.focus({ preventScroll: true });
-    });
-    await previousFocus.dispose();
+  if (canvasActions.has(label)) {
+    const menu = await openCanvasContextMenu(page);
+    const item = menu.getByRole('menuitem', { name: label, exact: true });
+    const available = (await item.count()) === 1 && (await item.isEnabled());
+    await page.keyboard.press('Escape');
+    return available;
   }
+  return page.getByRole('button', { name: label, exact: true }).isEnabled();
 }
 
 export async function setModelSelectionCategories(page, names) {
-  const categories = ['Solids', 'Faces', 'Edges', 'Lines'];
+  const categories = ['Solids', 'Faces', 'Edges'];
   if (names.some((name) => !categories.includes(name)))
-    throw new Error(`Unknown Model selection category: ${names.join(', ')}`);
+    throw new Error(`Unknown Assembly selection category: ${names.join(', ')}`);
   await openDisplayDrawer(page, 'Selection');
   const drawer = page.getByRole('group', { name: 'Selection', exact: true });
   for (const category of categories)

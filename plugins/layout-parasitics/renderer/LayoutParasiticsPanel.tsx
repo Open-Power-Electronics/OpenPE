@@ -7,9 +7,15 @@ import {
   type MouseEvent,
   type RefObject,
 } from 'react';
-import { Eraser, FileInput, LoaderCircle, RotateCcw, X } from 'lucide-react';
+import { Eraser, FileInput, RotateCcw } from 'lucide-react';
+import EditorAnalysisHeader from '@/components/EditorAnalysisHeader';
+import FooterAction from '@/components/FooterAction';
+import LoadingSignal from '@/components/LoadingSignal';
+import { useLayoutTagAnalysis } from '@/components/LayoutTagAnalysis';
+import { TagResults, TagSelection, useTagMeasurements } from './TagMeasurements';
 import type { CapabilityHost } from '@/api/capabilities';
 import type { Circuit } from '@/lib/circuit';
+import type { SheetPage } from '@/lib/schematic-hierarchy';
 import {
   PARASITICS_DEFAULTS,
   PARASITICS_FREQUENCY_RANGE,
@@ -33,6 +39,7 @@ const branchValueFormat = new Intl.NumberFormat('en', { maximumSignificantDigits
 const analysisModes = [
   ['net', 'Net'],
   ['terminal', 'Terminal'],
+  ['tags', 'Tags'],
 ] as const;
 
 export type LayoutParasiticsMode = (typeof analysisModes)[number][0];
@@ -63,6 +70,8 @@ type ImportedBlock = {
 export default function LayoutParasiticsPanel({
   board,
   schematic,
+  pages,
+  parentSchematicId,
   host,
   revision,
   mode,
@@ -78,6 +87,8 @@ export default function LayoutParasiticsPanel({
 }: {
   board: PCB;
   schematic: Pick<Circuit, 'parts' | 'wires'>;
+  pages: readonly SheetPage[];
+  parentSchematicId: string;
   host: CapabilityHost;
   revision: number;
   mode: LayoutParasiticsMode;
@@ -131,6 +142,41 @@ export default function LayoutParasiticsPanel({
         .sort((a, b) => a.label.localeCompare(b.label)),
     [board.nets],
   );
+  const tagScope = useLayoutTagAnalysis();
+  const tag = mode === 'tags' ? tagScope : null;
+  const settings = useMemo(
+    () => ({ copperThicknessMm, viaPlatingMm, frequencyHz }),
+    [copperThicknessMm, viaPlatingMm, frequencyHz],
+  );
+  const batch = useTagMeasurements({
+    host,
+    board,
+    revision,
+    settings,
+    retry,
+    paths: tag?.paths,
+    enabled: parametersValid && !isComposing && !composing.current,
+  });
+  const pair = tag?.focus;
+  const measured = pair && batch.values?.get(pair);
+  const route = useMemo<CompletedAnalysis | null>(
+    () =>
+      pair && measured && 'measurement' in measured
+        ? {
+            board,
+            revision,
+            ...settings,
+            selection: {
+              mode: 'terminal',
+              target: { startId: pair.startPadId, endId: pair.endPadId },
+            },
+            status: 'measurement',
+            measurement: measured.measurement,
+          }
+        : null,
+    [board, revision, pair, measured, settings],
+  );
+  const canSelect = () => !composing.current && !importingRequest.current;
   const netId = mode === 'net' ? selectedNetId : undefined;
   const [startId, endId] = mode === 'terminal' ? terminalIds : [];
   const terminals = useMemo(
@@ -143,14 +189,15 @@ export default function LayoutParasiticsPanel({
     if (startId && endId && startId !== endId)
       return { mode: 'terminal', target: { startId, endId } };
   }, [netId, startId, endId]);
-  const current =
-    !isComposing &&
-    analysis?.board === board &&
-    analysis.revision === revision &&
-    analysis.selection === selection &&
-    analysis.copperThicknessMm === copperThicknessMm &&
-    analysis.viaPlatingMm === viaPlatingMm &&
-    analysis.frequencyHz === frequencyHz
+  const current = tag
+    ? route
+    : !isComposing &&
+        analysis?.board === board &&
+        analysis.revision === revision &&
+        analysis.selection === selection &&
+        analysis.copperThicknessMm === copperThicknessMm &&
+        analysis.viaPlatingMm === viaPlatingMm &&
+        analysis.frequencyHz === frequencyHz
       ? analysis
       : null;
   const network = current?.status === 'network' ? current.network : null;
@@ -166,7 +213,7 @@ export default function LayoutParasiticsPanel({
     }
   }, [network]);
   const reduced = reduction?.reduced;
-  const importCapacity = parasiticsSchematicBranchCapacity(schematic);
+  const importCapacity = parasiticsSchematicBranchCapacity(pages);
   const importTooLarge = (measurement ? 1 : (reduced?.branches.length ?? 0)) > importCapacity;
   const importAnalysis =
     !importTooLarge &&
@@ -245,7 +292,14 @@ export default function LayoutParasiticsPanel({
     try {
       const result = (await host.execute(
         'parasitics.importSchematic',
-        { boardId: board.id, ...target, copperThicknessMm, viaPlatingMm, frequencyHz },
+        {
+          boardId: board.id,
+          parentSchematicId,
+          ...target,
+          copperThicknessMm,
+          viaPlatingMm,
+          frequencyHz,
+        },
         { signal: controller.signal, expectedRevision: String(revision) },
       )) as ImportedBlock;
       if (!controller.signal.aborted) onImported(result);
@@ -254,7 +308,7 @@ export default function LayoutParasiticsPanel({
         setImportFailure({
           analysis: importAnalysis,
           message:
-            error instanceof Error ? error.message : 'Could not add copper R/L to the schematic.',
+            error instanceof Error ? error.message : 'Could not create the copper R/L sheet.',
         });
     } finally {
       importingRequest.current = null;
@@ -271,7 +325,7 @@ export default function LayoutParasiticsPanel({
 
   return (
     <section
-      className="layout-parasitics-panel"
+      className="editor-analysis-panel"
       data-docked
       aria-label="Layout Parasitics"
       onCompositionStart={() => {
@@ -295,19 +349,7 @@ export default function LayoutParasiticsPanel({
         }
       }}
     >
-      <header className="editor-dock-header editor-plugin-header">
-        <h2>Layout Parasitics</h2>
-        <button
-          type="button"
-          className="tool-button"
-          aria-label="Close Layout Parasitics"
-          title="Close"
-          disabled={importing}
-          onClick={onClose}
-        >
-          <X size={17} />
-        </button>
-      </header>
+      <EditorAnalysisHeader title="Layout Parasitics" onClose={onClose} closeDisabled={importing} />
       <div
         className="editor-dock-tabs"
         role="tablist"
@@ -317,10 +359,13 @@ export default function LayoutParasiticsPanel({
           if (composing.current || importingRequest.current) return;
           let next: number;
           if (event.key === 'Home') next = 0;
-          else if (event.key === 'End') next = 1;
-          else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
-            next = mode === 'net' ? 1 : 0;
-          else return;
+          else if (event.key === 'End') next = analysisModes.length - 1;
+          else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            const index = analysisModes.findIndex(([id]) => id === mode);
+            next =
+              (index + (event.key === 'ArrowLeft' ? -1 : 1) + analysisModes.length) %
+              analysisModes.length;
+          } else return;
           event.preventDefault();
           event.stopPropagation();
           onModeChange(analysisModes[next][0]);
@@ -347,7 +392,7 @@ export default function LayoutParasiticsPanel({
         ))}
       </div>
       <div
-        className="layout-parasitics-body"
+        className="editor-analysis-body layout-parasitics-body"
         id={`${panelId}-pane`}
         role="tabpanel"
         aria-labelledby={`${panelId}-${mode}-tab`}
@@ -355,7 +400,9 @@ export default function LayoutParasiticsPanel({
       >
         <section className="layout-property-section" aria-label="Selection">
           <h3>Selection</h3>
-          {mode === 'net' ? (
+          {mode === 'tags' ? (
+            <TagSelection disabled={importing} canSelect={canSelect} />
+          ) : mode === 'net' ? (
             <label className="layout-field">
               <span>PCB net</span>
               <Select
@@ -429,7 +476,16 @@ export default function LayoutParasiticsPanel({
             </p>
           )}
         </section>
-        {current && (
+        {tag && (
+          <TagResults
+            board={board}
+            schematic={schematic}
+            batch={batch}
+            disabled={importing}
+            canSelect={canSelect}
+          />
+        )}
+        {!tag && current && (
           <section
             className="layout-property-section"
             aria-busy={current.status === 'pending'}
@@ -438,7 +494,9 @@ export default function LayoutParasiticsPanel({
             <div className="layout-property-section-title">
               <h3>Results</h3>
               {current.status === 'pending' && (
-                <LoaderCircle className="spin" size={14} role="img" aria-label="Calculating…" />
+                <span role="status" aria-label="Calculating…">
+                  <LoadingSignal />
+                </span>
               )}
             </div>
             {network && reduced && <CopperNetworkResult network={network} reduced={reduced} />}
@@ -459,63 +517,55 @@ export default function LayoutParasiticsPanel({
                 {current.message}
               </p>
             )}
-            {importFailure?.analysis === current && (
-              <p className="dialog-error" role="alert">
-                {importFailure.message}
-              </p>
-            )}
-            {importTooLarge && (
-              <p className="layout-parasitics-import-limit">Too many nodes to calculate.</p>
-            )}
           </section>
         )}
-      </div>
-      <footer className="layout-parasitics-actions">
-        {current?.status === 'error' && (
-          <button
-            type="button"
-            className="dialog-button quiet analysis-footer-button"
-            aria-label="Retry analysis"
-            title="Retry analysis"
-            disabled={importing}
-            onClick={() => {
-              if (!composing.current && !importingRequest.current) setRetry((value) => value + 1);
-            }}
-          >
-            <RotateCcw aria-hidden="true" />
-          </button>
+        {importFailure?.analysis === current && (
+          <p className="dialog-error" role="alert">
+            {importFailure.message}
+          </p>
         )}
-        <button
-          type="button"
-          className="dialog-button quiet analysis-footer-button"
-          aria-label="Clear selection"
-          title="Clear selection"
-          disabled={!(mode === 'net' ? netId : startId) || importing}
+        {importTooLarge && (
+          <p className="layout-parasitics-import-limit">Too many nodes to calculate.</p>
+        )}
+      </div>
+      <footer className="editor-analysis-footer">
+        <FooterAction
+          label="Clear selection"
+          icon={Eraser}
+          variant="quiet"
+          disabled={
+            !(mode === 'tags' ? tag?.selected : mode === 'net' ? netId : startId) || importing
+          }
           onClick={() => {
-            if (!composing.current && !importingRequest.current) onClearSelection();
+            if (!canSelect()) return;
+            if (tag) tag.select('');
+            else onClearSelection();
           }}
-        >
-          <Eraser aria-hidden="true" />
-        </button>
+        />
         <CopyButton
           text={importing ? '' : (network?.spice ?? measurement?.spice ?? '')}
           label="Copy SPICE subcircuits"
         />
-        <button
-          type="button"
-          className="dialog-button quiet analysis-footer-button"
-          aria-label="Import into Schematic"
-          title="Import into Schematic"
-          aria-busy={importing}
+        <FooterAction
+          label="Import as Child Sheet"
+          icon={FileInput}
+          variant="quiet"
+          busy={importing}
+          busyLabel="Importing…"
           disabled={!importAnalysis || importing}
           onClick={() => void importSchematic()}
-        >
-          {importing ? (
-            <LoaderCircle className="spin" aria-hidden="true" />
-          ) : (
-            <FileInput aria-hidden="true" />
-          )}
-        </button>
+        />
+        {(current?.status === 'error' || batch.failed) && (
+          <FooterAction
+            label="Retry analysis"
+            icon={RotateCcw}
+            variant="quiet"
+            disabled={importing}
+            onClick={() => {
+              if (!composing.current && !importingRequest.current) setRetry((value) => value + 1);
+            }}
+          />
+        )}
       </footer>
     </section>
   );

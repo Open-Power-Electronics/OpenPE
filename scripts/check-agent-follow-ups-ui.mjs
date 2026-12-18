@@ -20,7 +20,9 @@ const bundle = await build({
     window.sessions=sessions;
     return <><nav><button onClick={()=>setSettings(true)}>Settings</button><button onClick={()=>setActive(active==='first'?'second':'first')}>Switch session</button></nav>
       <main>{sessions.map(session=><Chat key={session.id} doc={doc} agents={agents} provider="codex" effort="low" setEffort={noop}
+        hasDesign={session.id==='second'}
         approvalMode="review" setApprovalMode={noop} model={model} setModel={setModel} messages={session.messages} setMessages={v=>update(session.id,'messages',v)}
+        files={session.files} setFiles={v=>update(session.id,'files',v)}
         input={session.draft} setInput={v=>update(session.id,'draft',v)} annotations={[]} setAnnotations={noop}
         onSettings={()=>setSettings(true)} onApply={()=>false} active={session.id===active} sessionId={session.id} conversationTitle={session.id} onRunningChange={noop}/>)}</main>
       {settings&&<Settings appearance={{appearance:defaultAppearance,update:noop,error:'',ready:true,resolvedTheme:'light',
@@ -72,6 +74,17 @@ try {
       });
     window.fetch = async (url, options = {}) => {
       const path = new URL(url, location.href).pathname;
+      if (path === '/api/chat/pdf-text') {
+        if (
+          options.headers['Content-Type'] !== 'application/pdf' ||
+          !(options.body instanceof File)
+        )
+          throw new Error('Expected PDF bytes');
+        return new Promise((resolve) => {
+          window.finishPdf = () =>
+            resolve(Response.json({ text: '[Page 1]\\nReference waveform' }));
+        });
+      }
       if (path === '/api/chat') {
         const run = { body: JSON.parse(options.body), closed: false };
         window.requests.push(run);
@@ -159,21 +172,92 @@ try {
       true,
       reason,
     );
-  const suggestion = button('Design a 12 V to 5 V, 1 A buck converter');
+  const suggestions = chat.locator('.chat-welcome');
+  const suggestion = suggestions.getByRole('button', { name: /Design a buck converter/ });
+  await mkdir('test-results/agent-follow-ups', { recursive: true });
+  await suggestion.waitFor();
+  const displayedPrompt = (button) =>
+    button.locator('span').evaluate((element) => element.innerText.replace(/\u00a0/g, ' '));
+  const example = await displayedPrompt(suggestion);
+  await chat.screenshot({
+    path: 'test-results/agent-follow-ups/design-prompts.png',
+    animations: 'disabled',
+  });
+  await button('Switch session').click();
+  await chat.getByRole('group', { name: 'Ask about this project' }).waitFor();
+  const checkPromptRows = async () => {
+    await suggestions.evaluate((element) =>
+      Promise.all(element.getAnimations().map((animation) => animation.finished)),
+    );
+    const rows = await suggestions.getByRole('button').evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const label = button.querySelector('span');
+        const line = parseFloat(getComputedStyle(label).lineHeight);
+        const height = button.getBoundingClientRect().height;
+        const text = label.getBoundingClientRect().height;
+        return {
+          fits: button.scrollWidth <= button.clientWidth && label.scrollWidth <= label.clientWidth,
+          compact: height >= 36 && height <= Math.max(36, text + 13),
+          lines: Math.round(text / line),
+        };
+      }),
+    );
+    assert.equal(rows.length, 3);
+    assert.ok(
+      rows.every((row) => row.fits && row.compact),
+      JSON.stringify(rows),
+    );
+    return rows;
+  };
+  await page.locator('main').evaluate((element) => (element.style.width = '500px'));
+  assert.ok((await checkPromptRows()).every((row) => row.lines === 1));
+  await page.locator('main').evaluate((element) => (element.style.width = '328px'));
+  assert.ok((await checkPromptRows()).some((row) => row.lines > 1));
+  await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+  await chat.screenshot({
+    path: 'test-results/agent-follow-ups/project-prompts.png',
+    animations: 'disabled',
+  });
+  await page.evaluate(() => delete document.documentElement.dataset.theme);
+  await page.locator('main').evaluate((element) => (element.style.width = ''));
+  await button('Switch session').click();
+  await input.focus();
+  await input.dispatchEvent('compositionstart');
+  await suggestion.click();
+  await assertInputFocus('Pointer suggestions leave composition in the composer.');
+  assert.equal(await input.inputValue(), '');
+  await input.dispatchEvent('compositionend');
   await suggestion.focus();
   await suggestion.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
   assert.equal(await input.inputValue(), '');
   await suggestion.press('Enter');
   await assertInputFocus('A selected suggestion is ready for immediate editing.');
   const suggestionText = await input.inputValue();
-  await suggestion.click();
-  await assertInputFocus('Selecting the same suggestion again also focuses its unchanged draft.');
+  assert.equal(suggestionText, example);
   assert.deepEqual(
     await input.evaluate((element) => [element.selectionStart, element.selectionEnd]),
     [suggestionText.length, suggestionText.length],
   );
-  await page.keyboard.type(' with margin');
-  assert.equal(await input.inputValue(), suggestionText + ' with margin');
+  await page.keyboard.type(' Allow for margin.');
+  assert.equal(await input.inputValue(), suggestionText + ' Allow for margin.');
+  const plan = suggestions.getByRole('button', { name: /Outline the proposed changes/ });
+  const instruction = await displayedPrompt(plan);
+  await plan.press('Space');
+  const refined = suggestionText + ' Allow for margin.\n' + instruction;
+  assert.equal(await input.inputValue(), refined);
+  await plan.click();
+  await assertInputFocus('A repeated refinement only focuses the draft.');
+  assert.equal(await input.inputValue(), refined);
+  await chat.screenshot({
+    path: 'test-results/agent-follow-ups/refinements.png',
+    animations: 'disabled',
+  });
+  const prefix = 'x'.repeat(16000 - instruction.length - 1);
+  await input.fill(prefix + 'x');
+  assert.equal(await plan.isDisabled(), true);
+  await input.fill(prefix + '\n');
+  await plan.click();
+  assert.equal(await input.inputValue(), prefix + '\n' + instruction);
   assert.equal(
     await page.evaluate(() => window.requests.length),
     0,
@@ -494,9 +578,12 @@ try {
     true,
     'Deleting a queue row should focus the following row, allowing continuous keyboard removal.',
   );
-  await removeLast.press('Enter');
+  await page.keyboard.down('Enter');
   const removeFirst = queue.getByRole('button', { name: 'Remove queued message' });
   assert.equal(await removeFirst.evaluate((element) => element === document.activeElement), true);
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  assert.equal(await queue.locator('li').count(), 1, 'Held Enter cannot remove the next message.');
   await removeFirst.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
   assert.equal(await queue.locator('li').count(), 1);
   await removeFirst.press('Enter');
@@ -671,18 +758,7 @@ try {
   await queue.locator('li').first().getByRole('button', { name: 'Steer', exact: true }).click();
   await waitForAsync(page, () => window.steers.length === 1);
   await chat.locator('.message.user').filter({ hasText: 'First queued' }).waitFor();
-  assert.equal(
-    await chat
-      .locator('.chat-transcript')
-      .evaluate(
-        (transcript) =>
-          transcript.lastElementChild.matches('.chat-progress') &&
-          transcript.querySelector('.message:last-of-type').nextElementSibling ===
-            transcript.lastElementChild,
-      ),
-    true,
-    'Live model status stays below accepted steering messages.',
-  );
+  await chat.locator('.chat-progress').waitFor({ state: 'detached' });
   assert.deepEqual(
     await chat
       .locator('.message')
@@ -714,6 +790,8 @@ try {
   await assertInputFocus('Pointer Stop returns focus even when the draft is empty.');
   await queue.getByText('Queue paused', { exact: true }).waitFor();
   await input.fill('Composing next draft');
+  assert.equal(await button('Queue message').innerText(), 'Queue');
+  assert.equal(await button('Stop generation').count(), 0);
   await input.dispatchEvent('compositionstart');
   await button('Resume queue').click();
   assert.equal(await page.evaluate(() => window.requests.length), 2);
@@ -947,6 +1025,158 @@ try {
   await page.evaluate(() => window.complete(8));
   await button('Send message').waitFor({ state: 'visible' });
 
+  await page.locator('main').evaluate((el) => {
+    el.style.width = '328px';
+    el.style.setProperty('--chat-width', '328px');
+  });
+  await chat.evaluate((el) => el.style.removeProperty('width'));
+  const picker = chat.locator('input[type=file]');
+  const pendingFiles = chat.locator('.annotation-attachments-pending .agent-file-row');
+  const attach = button('Attach files');
+  const addFile = {
+    name: 'values.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('R1,10 Ω\nC1,2 µF\n<script>literal</script>'),
+  };
+  const imageFile = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 2000;
+    canvas.height = 800;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#267b49';
+    ctx.fillRect(0, 0, 2000, 800);
+    ctx.fillStyle = 'white';
+    ctx.font = '200px sans-serif';
+    ctx.fillText('R1  10 Ω', 230, 500);
+    return canvas.toDataURL('image/jpeg').split(',')[1];
+  });
+  const photo = {
+    name: 'board.jpg',
+    mimeType: 'image/jpeg',
+    buffer: Buffer.from(imageFile, 'base64'),
+  };
+  await input.fill('Retain draft Ω');
+  await picker.setInputFiles({
+    name: 'reference.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4'),
+  });
+  await waitForAsync(page, () => !!window.finishPdf);
+  assert.equal(await button('Send message').isDisabled(), true);
+  await input.press('Enter');
+  assert.equal(await page.evaluate(() => window.requests.length), 9);
+  await button('Switch session').click();
+  await page.evaluate(() => window.finishPdf());
+  await waitForAsync(page, () => window.sessions[0].files?.length === 1);
+  assert.equal(await pendingFiles.count(), 0);
+  await button('Switch session').click();
+  await pendingFiles.getByText(/PDF text only/).waitFor();
+  await pendingFiles.getByRole('button', { name: 'Preview reference.pdf' }).click();
+  assert.match(
+    await page.getByRole('region', { name: 'File contents' }).textContent(),
+    /Reference waveform/,
+  );
+  await page.keyboard.press('Escape');
+  await pendingFiles.getByRole('button', { name: 'Remove reference.pdf' }).click();
+  await input.dispatchEvent('compositionstart');
+  await picker.setInputFiles(addFile);
+  assert.equal(await pendingFiles.count(), 0);
+  await input.dispatchEvent('compositionend');
+  const chooser = page.waitForEvent('filechooser');
+  await attach.click();
+  await (await chooser).setFiles([addFile, photo]);
+  await pendingFiles.nth(1).waitFor();
+  assert.equal(await input.inputValue(), 'Retain draft Ω');
+  assert.equal(await pendingFiles.locator('img').evaluate((img) => img.naturalWidth), 1600);
+  await pendingFiles.first().getByRole('button', { name: 'Preview values.csv' }).click();
+  const fileDialog = page.getByRole('dialog', { name: 'File preview' });
+  assert.equal(await fileDialog.getByRole('region').textContent(), addFile.buffer.toString());
+  assert.equal(await fileDialog.locator('script').count(), 0);
+  await page.keyboard.press('Escape');
+  await fileDialog.waitFor({ state: 'hidden' });
+  await picker.setInputFiles([
+    addFile,
+    { name: 'bad.txt', mimeType: 'text/plain', buffer: Buffer.from([255, 0]) },
+  ]);
+  await chat.getByRole('alert').filter({ hasText: 'UTF-8' }).waitFor();
+  assert.equal(await pendingFiles.count(), 2);
+  await button('Switch session').click();
+  assert.equal(await pendingFiles.count(), 0);
+  await button('Switch session').click();
+  await pendingFiles.nth(1).waitFor();
+  await pendingFiles.last().getByRole('button', { name: 'Remove board.jpg' }).click();
+  await input.evaluate(async (el) => {
+    const transfer = new DataTransfer();
+    const canvas = document.createElement('canvas');
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve));
+    transfer.items.add(new File([blob], 'paste.png', { type: 'image/png' }));
+    el.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }),
+    );
+  });
+  await pendingFiles.getByRole('button', { name: 'Preview paste.png' }).waitFor();
+  await input.evaluate((el) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['V1 1 0 12'], 'source.cir', { type: 'text/plain' }));
+    el.dispatchEvent(
+      new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }),
+    );
+  });
+  await pendingFiles.nth(2).waitFor();
+  await input.fill('');
+  await mkdir('test-results/agent-files', { recursive: true });
+  await chat
+    .locator('.composer-stack')
+    .screenshot({ path: 'test-results/agent-files/attachments.png' });
+  assert.equal(
+    await chat.locator('.composer-stack').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    true,
+  );
+  assert.ok((await chat.boundingBox()).width <= 328);
+  await button('Send message').click();
+  await waitRequests(10);
+  const sent = await page.evaluate(() => window.requests[9].body);
+  assert.deepEqual(
+    sent.files.map((f) => f.name),
+    ['values.csv', 'paste.png', 'source.cir'],
+  );
+  assert.equal(sent.files[0].text, addFile.buffer.toString());
+  assert.match(sent.files[1].image.dataUrl, /^data:image\/png;base64,/);
+  assert.equal(await pendingFiles.count(), 0);
+  await page.evaluate(() => window.ready(9));
+  await picker.setInputFiles(photo);
+  await pendingFiles.first().waitFor();
+  await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+  await chat.locator('.composer-stack').screenshot({ path: 'test-results/agent-files/queue.png' });
+  assert.equal(
+    await chat.locator('.composer-bottom').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    true,
+  );
+  await button('Queue message').click();
+  assert.equal(await queue.getByRole('button', { name: 'Steer', exact: true }).isDisabled(), true);
+  await queue.getByRole('button', { name: 'Preview queued message' }).click();
+  await page
+    .getByRole('dialog', { name: 'Queued message' })
+    .getByRole('button', { name: 'Preview board.jpg' })
+    .click();
+  await fileDialog.locator('img').waitFor();
+  await page.keyboard.press('Escape');
+  await fileDialog.waitFor({ state: 'hidden' });
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.complete(9));
+  await waitRequests(11);
+  const queuedFile = await page.evaluate(() => window.requests[10].body);
+  assert.equal(queuedFile.files[0].name, 'board.jpg');
+  assert.doesNotMatch(JSON.stringify(queuedFile.history), /data:image|V1 1 0 12|<script>literal/);
+  await page.evaluate(() => window.complete(10));
+  await button('Send message').waitFor();
+  await chat
+    .locator('.message.user')
+    .last()
+    .getByRole('button', { name: 'Edit', exact: true })
+    .click();
+  await pendingFiles.getByRole('button', { name: 'Preview board.jpg' }).waitFor();
+  assert.equal(await input.inputValue(), '');
   await page.setViewportSize({ width: 500, height: 900 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []);

@@ -3,15 +3,19 @@ import { onWire, samePoint } from './wiring';
 import { fieldId, objectPosition, selectedField } from './schematic-edit';
 import { schematicTexts } from './schematic-text';
 import { extraSymbolAnnotations } from './library';
-import type { SchematicLayers } from './schematic-layers';
+import type { SchematicDisplayLayers } from './schematic-layers';
 import { isOwnedCircuit } from './immutable-project';
-import { schematicSectionIds, type SchematicSectionView } from './schematic-section';
 import { child, val, type SExpr } from './sexpr';
+import {
+  schematicInterfaceAnchors,
+  schematicSheetBlocks,
+  schematicSheetPorts,
+} from './schematic-hierarchy';
 
 export const schematicWireWidth = 0.28;
 export const schematicJunctionRadius = 0.6;
 
-export function schematicLabelPose(label: Label) {
+export function schematicLabelPose(label: Pick<Label, 'scope' | 'rotation'>) {
   const global = label.scope === 'global';
   const facesLeft = localLabelFacesLeft(label);
   return {
@@ -22,7 +26,7 @@ export function schematicLabelPose(label: Label) {
   } as const;
 }
 
-export function globalLabelPath(label: Label) {
+export function globalLabelPath(label: Pick<Label, 'text' | 'shape'>) {
   const end = Math.max(9, label.text.length * 1.4 + 5),
     shape = label.shape || 'input';
   const left = ['input', 'bidirectional'].includes(shape),
@@ -35,7 +39,10 @@ export function visibleJunctions(doc: Circuit) {
   const owned = isOwnedCircuit(doc);
   const cached = owned ? ownedVisibleJunctions.get(doc) : undefined;
   if (cached) return cached.map((junction) => ({ ...junction }));
-  const pins = doc.parts.flatMap((part) => pinPositions(part, doc.libraries[part.libId]));
+  const pins = [
+    ...doc.parts.flatMap((part) => pinPositions(part, doc.libraries[part.libId])),
+    ...schematicInterfaceAnchors(doc),
+  ];
   const visible = doc.junctions.filter((junction) => {
     const branches = doc.wires.reduce((count, wire) => {
       if (!onWire(junction, wire)) return count;
@@ -61,22 +68,20 @@ const visibilityLayerKeys = [
   'noConnects',
 ] as const;
 
-/** Electrical targets use active section membership independently of emphasis,
- * retaining the same junction filtering as selection and drawing. */
+/** Electrical targets follow layer visibility and hidden connections. */
 export function visibleSchematicWireTargetIds(
   doc: Circuit,
-  layers: Pick<SchematicLayers, 'symbols' | 'wires' | 'labels'>,
-  sectionView: SchematicSectionView = 'all',
+  layers: Pick<SchematicDisplayLayers, 'symbols' | 'wires' | 'labels' | 'hiddenConnections'>,
 ): Set<string> {
   const ids = new Set([
     ...(layers.symbols ? doc.parts.map((part) => part.id) : []),
     ...(layers.wires ? [...doc.wires, ...visibleJunctions(doc)].map((item) => item.id) : []),
     ...(layers.labels ? doc.labels.map((label) => label.id) : []),
   ]);
-  if (sectionView !== 'all') {
-    const section = schematicSectionIds(doc, sectionView);
-    for (const id of ids) if (!section.has(id)) ids.delete(id);
-  }
+  if (layers.symbols)
+    for (const block of schematicSheetBlocks(doc)) for (const pin of block.pins) ids.add(pin.id);
+  if (layers.labels) for (const port of schematicSheetPorts(doc)) ids.add(port.id);
+  layers.hiddenConnections?.forEach((id) => ids.delete(id));
   return ids;
 }
 
@@ -94,22 +99,16 @@ export function schematicOutlineIds(original?: SExpr): Set<string> {
   return ids;
 }
 
-/** Layer-visible interaction IDs. A section limits eligible targets; geometry in
- * other sections remains displayed dimmed by the renderer. Omit it for display bounds. */
+/** Layer-visible interaction IDs. */
 export function visibleSchematicIds(
   doc: Circuit,
-  layers: SchematicLayers,
-  sectionView: SchematicSectionView = 'all',
+  layers: SchematicDisplayLayers,
 ): Set<string> {
-  const owned = isOwnedCircuit(doc);
-  const layerKey = visibilityLayerKeys.reduce(
+  const owned = !layers.hiddenConnections?.size && isOwnedCircuit(doc);
+  const key = visibilityLayerKeys.reduce(
     (value, name, index) => value | (layers[name] ? 1 << index : 0),
     0,
   );
-  const key =
-    layerKey |
-    ((sectionView === 'hardware' ? 1 : sectionView === 'simulation' ? 2 : 0) <<
-      visibilityLayerKeys.length);
   const variants = owned ? ownedVisibleIds.get(doc) : undefined;
   const cached = variants?.get(key);
   if (cached) return new Set(cached);
@@ -127,11 +126,7 @@ export function visibleSchematicIds(
     ...(layers.notes ? schematicTexts(doc.original) : []),
     ...(layers.noConnects ? doc.noConnects || [] : []),
   ])
-    ids.add(item.id);
-  if (sectionView !== 'all') {
-    const section = schematicSectionIds(doc, sectionView);
-    for (const id of ids) if (!section.has(id)) ids.delete(id);
-  }
+    if (!layers.hiddenConnections?.has(item.id)) ids.add(item.id);
   if (owned) {
     const next = variants ?? new Map<number, Set<string>>();
     next.set(key, ids);
@@ -146,11 +141,11 @@ export function visibleSchematicIds(
 export function fieldDragLinks(doc: Circuit, ids: string[], offset: (id: string) => Point) {
   return ids.flatMap((id) => {
     const field = selectedField(id);
-    if (!field) return [];
+    if (!field || field.field === 'Sheetname') return [];
     const owner = doc.parts.find((part) => part.id === field.id);
     const at = objectPosition(doc, id);
     if (!owner || !at) return [];
-    const ownerOffset = offset(owner.id),
+    const ownerOffset = offset(field.id),
       textOffset = offset(id);
     return [
       {

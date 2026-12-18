@@ -7,6 +7,7 @@ import { readChatEvents, type AgentQuestionRequest, type ReasoningEffort } from 
 import { exceedsUtf8ByteLimit } from '@/lib/utf8-byte-limit';
 import { selectAgentProvider, type AgentPreferences } from '@/lib/workspace-state';
 import AgentComposer from './AgentComposer';
+import AgentLogo from './AgentLogo';
 import AgentPicker from './AgentPicker';
 import AgentQuestions from './AgentQuestions';
 import { ToggleSetting } from './AppearanceSettings';
@@ -361,7 +362,7 @@ export default function RawKiCadChat({
             const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
             following.current =
               !event.currentTarget.querySelector(
-                '.agent-questions textarea:focus, .agent-question-answers:focus',
+                '.agent-questions textarea:focus, .agent-question-answers:focus, .agent-question-archive-body:focus',
               ) && scrollHeight - scrollTop - clientHeight < 24;
           }}
         >
@@ -374,7 +375,12 @@ export default function RawKiCadChat({
                 </div>
                 {reply && (
                   <div className={styles.message}>
-                    <strong>{agentName(provider)}</strong>
+                    <div className={styles.replyAuthor}>
+                      <span className="tiny-agent">
+                        <AgentLogo provider={provider} size={14} />
+                      </span>
+                      <strong>{agentName(provider)}</strong>
+                    </div>
                     <div>{reply}</div>
                   </div>
                 )}
@@ -393,12 +399,7 @@ export default function RawKiCadChat({
                   ))}
               </div>
             ))}
-            {busy && (
-              <ChatProgress
-                status={`${agentName(provider)} is responding…`}
-                questionState={questionState}
-              />
-            )}
+            {busy && <ChatProgress status="Responding…" questionState={questionState} />}
           </div>
         </div>
         <div className={styles.composer}>

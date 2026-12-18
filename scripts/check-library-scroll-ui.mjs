@@ -33,9 +33,9 @@ const bundle = await build({
       };
       window.showModelChooser = () => {
         window.modelChosen = false;
-        root.render(<LibraryChooser kind="footprints" initialPreview="3d" requireModel onClose={()=>{}} onChoose={()=>{window.modelChosen=true;}}/>);
+        root.render(<LibraryChooser kind="footprints" requireModel onClose={()=>{}} onChoose={()=>{window.modelChosen=true;}}/>);
       };
-      root.render(<LibraryChooser kind="footprints" onClose={()=>{}} onChoose={detail=>window.chosen=detail.id}/>);
+      root.render(<LibraryChooser kind="footprints" onClose={()=>{}} onChoose={detail=>{window.chosen=detail.id;}}/>);
     `,
     resolveDir: process.cwd(),
     loader: 'tsx',
@@ -98,6 +98,19 @@ try {
         return route.fulfill({ status: 503, json: { error: 'Fixture loading failure' } });
       }
       const matches = query ? entries.filter((entry) => entry.id.includes(query)) : entries;
+      if (route.request().headers().accept === 'application/x-ndjson') {
+        const page = matches.slice(offset, offset + 16);
+        const result = {
+          entries: [],
+          nextOffset: offset + page.length < matches.length ? offset + page.length : null,
+          libraries: libraryNames,
+          total: matches.length,
+        };
+        return route.fulfill({
+          contentType: 'application/x-ndjson',
+          body: JSON.stringify({ type: 'result', result }) + '\n',
+        });
+      }
       return route.fulfill({
         json: {
           entries: matches.slice(offset, offset + 100),
@@ -117,6 +130,7 @@ try {
   const search = page.getByRole('textbox', { name: 'Search footprints' });
   const assign = page.getByRole('button', { name: 'Assign', exact: true });
   const submit = page.getByRole('button', { name: 'Search', exact: true });
+  assert.deepEqual(await page.locator('.library-search-row > button').allTextContents(), ['Search']);
   await page.waitForFunction(
     () =>
       document.querySelectorAll('.library-results button').length === 100 &&
@@ -143,12 +157,16 @@ try {
   assert.equal(await library.getAttribute('aria-expanded'), 'false');
   assert.equal(await library.evaluate((element) => element === document.activeElement), true);
   assert.equal(
-    await page.getByText(/numbered pads|linked 3D model|No 3D model assigned/).count(),
+    await page.getByText(/numbered pads|linked 3D model|No model assigned/).count(),
     0,
   );
-  await list.evaluate((element) => {
-    element.scrollTop = element.scrollHeight;
+  const remaining = await list.evaluate((element) => {
+    element.scrollTop = element.scrollHeight - element.clientHeight - 200;
+    element.dispatchEvent(new Event('scroll'));
+    element.dispatchEvent(new Event('scroll'));
+    return element.scrollHeight - element.clientHeight - element.scrollTop;
   });
+  assert.ok(remaining >= 199, 'Prefetch starts before reaching the bottom.');
   await page.getByRole('alert').filter({ hasText: 'Fixture loading failure' }).waitFor();
   assert.equal(await rows.count(), 100, 'A failed next page retains loaded entries.');
   await page.getByRole('button', { name: 'Retry loading results' }).click();
@@ -183,6 +201,16 @@ try {
   assert.equal(await page.evaluate(() => window.chosen), entries.at(-1).id);
   const beforeDraftSearches = offsets.length;
   await search.fill('Footprint_002');
+  const clear = page.getByRole('button', { name: 'Clear library search', exact: true });
+  assert.equal(await submit.getAttribute('data-pending'), 'true');
+  await clear.click();
+  assert.equal(await search.inputValue(), '');
+  assert.equal(await search.evaluate((element) => element === document.activeElement), true);
+  assert.equal(await submit.getAttribute('data-pending'), null);
+  assert.equal(await clear.count(), 0);
+  assert.equal(await rows.count(), 205);
+  assert.equal(await rows.last().getAttribute('aria-pressed'), 'true');
+  await search.fill('Footprint_002');
   assert.equal(await rows.count(), 205, 'Editing the draft retains the loaded rows.');
   assert.equal(await page.locator('.library-detail-id').textContent(), entries.at(-1).id);
   assert.equal(offsets.length, beforeDraftSearches, 'Draft edits do not search.');
@@ -199,7 +227,8 @@ try {
   await page.getByText('No matching footprints.', { exact: true }).waitFor();
   assert.equal(await page.locator('.library-detail').isVisible(), false);
   assert.equal(await assign.isEnabled(), false);
-  await search.fill('');
+  await clear.press('Enter');
+  assert.equal(await submit.getAttribute('data-pending'), 'true');
   assert.equal(await rows.count(), 0, 'Clearing the draft retains the committed empty results.');
   await submit.click();
   await page.waitForFunction(
@@ -384,16 +413,15 @@ try {
     );
   }
   await page.evaluate(() => window.showModelChooser());
-  await page.getByText('This footprint has no 3D model.', { exact: true }).waitFor();
+  const modelSearch = page.getByRole('textbox', { name: 'Search models', exact: true });
+  await modelSearch.fill('Footprint_002');
+  await modelSearch.press('Enter');
+  await page.getByText('No matching models.', { exact: true }).waitFor();
   assert.equal(
     await page.getByRole('button', { name: 'Update', exact: true }).isDisabled(),
     true,
   );
-  assert.equal(
-    await page.getByRole('button', { name: '3D model', exact: true }).isDisabled(),
-    true,
-  );
-  await page.getByRole('textbox', { name: 'Search footprints', exact: true }).press('Enter');
+  assert.equal(await page.locator('.preview-tabs').count(), 0);
   assert.equal(
     await page.evaluate(() => window.modelChosen),
     false,

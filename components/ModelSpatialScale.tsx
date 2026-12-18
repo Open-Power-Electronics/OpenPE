@@ -3,11 +3,13 @@ import { useLayoutEffect, useState, type RefObject } from 'react';
 import * as THREE from 'three';
 import { modelScaleLength } from './model-scale';
 
-export function modelScaleAxes(camera: THREE.Camera) {
+export function modelScaleAxes(camera: THREE.Camera, localFrame?: THREE.Quaternion) {
   const inverse = camera.quaternion.clone().invert();
+  if (localFrame) inverse.multiply(localFrame);
   return [
     [1, 0, 0],
-    [0, -1, 0],
+    // Board coordinates flip Y in the scene. The component frame uses its own positive Y.
+    [0, localFrame ? 1 : -1, 0],
     [0, 0, 1],
   ].map((axis) => {
     const point = new THREE.Vector3(...axis).applyQuaternion(inverse);
@@ -20,7 +22,7 @@ export default function ModelSpatialScale({
   read,
 }: {
   update: RefObject<() => void>;
-  read: RefObject<() => { spacing: number; axes: { x: number; y: number }[] }>;
+  read: RefObject<() => { spacing: number; axes: { x: number; y: number }[] } | undefined>;
 }) {
   const [view, setView] = useState({
     length: 1,
@@ -33,7 +35,9 @@ export default function ModelSpatialScale({
   });
   useLayoutEffect(() => {
     const refresh = () => {
-      const { spacing, axes } = read.current();
+      const current = read.current();
+      if (!current) return;
+      const { spacing, axes } = current;
       if (!(spacing > 0) || !Number.isFinite(spacing)) return;
       const length = modelScaleLength(spacing);
       if (!length) return;

@@ -10,9 +10,9 @@ import {
 
 test('Model Find searches eligible scene labels literally once per object and bounds results', () => {
   const targets: ModelFindTarget[] = [
-    { kind: 'footprint', id: 'r1', label: 'R1 · 10k · Fixture:R[1]' },
-    { kind: 'footprint', id: 'r2', label: 'R2 · 10k · Fixture:R[2]' },
-    { kind: 'solid', id: 'body', label: 'Heat spreader · box' },
+    { kind: 'footprint', id: 'r1', label: 'R1', details: ['10k', 'Fixture:R[1]'] },
+    { kind: 'footprint', id: 'r2', label: 'R2', details: ['10k', 'Fixture:R[2]'] },
+    { kind: 'solid', id: 'body', label: 'Heat spreader', details: ['box'] },
   ];
   assert.deepEqual(
     modelPanelMatches(targets, 'r1').matches.map((item) => item.id),
@@ -35,7 +35,33 @@ test('Model Find searches eligible scene labels literally once per object and bo
   );
   assert.equal(bounded.matches.length, panelFindLimit);
   assert.equal(bounded.truncated, true);
-  assert.deepEqual(targets[0], { kind: 'footprint', id: 'r1', label: 'R1 · 10k · Fixture:R[1]' });
+  assert.deepEqual(targets[0], {
+    kind: 'footprint',
+    id: 'r1',
+    label: 'R1',
+    details: ['10k', 'Fixture:R[1]'],
+  });
+});
+
+test('Assembly Find prioritizes a full FreeCAD name or reference over partial matches', () => {
+  const partial: ModelFindTarget = {
+    kind: 'footprint',
+    id: 'u2',
+    label: 'U2',
+    details: ['UA78L12ACUTR'],
+  };
+  const solid: ModelFindTarget = { kind: 'solid', id: 'cover', label: 'Cut', details: ['boolean'] };
+  const opening: ModelFindTarget = { kind: 'solid', id: 'window', label: 'U2 · Cut' };
+  assert.deepEqual(modelPanelMatches([partial, opening, solid], 'cut').matches, [
+    solid,
+    partial,
+    opening,
+  ]);
+  assert.deepEqual(modelPanelMatches([opening, partial], 'U2').matches, [partial, opening]);
+  const many = Array.from({ length: panelFindLimit }, (_, i) => ({ ...partial, id: String(i) }));
+  const result = modelPanelMatches([...many, solid], 'CUT');
+  assert.equal(result.truncated, true);
+  assert.deepEqual(result.matches, [solid, ...many.slice(0, -1)]);
 });
 
 const agent = { left: 0, right: 360, top: 40, bottom: 800 };

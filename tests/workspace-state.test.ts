@@ -4,12 +4,13 @@ import { createRequire } from 'node:module';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { createProject, serializeProject } from '../lib/project';
+import { createProject, parseProject, serializeProject } from '../lib/project';
 import { createPart, emptyCircuit } from '../lib/circuit';
 import { restoreWorkspace as restoreServiceWorkspace } from '../server/workspace-format.mjs';
 import { createSession } from '../lib/chat-sessions';
 import {
   defaultAgentPreferences,
+  encodeWorkspaceRecovery,
   restoreWorkspace,
   type DocumentState,
 } from '../lib/workspace-state';
@@ -61,6 +62,35 @@ test('workspace recovery keeps independent projects, invalid pending source and 
     () => restoreWorkspace({ ...a, messages: [], provider: 'claude' }),
     /Unsupported workspace version/,
   );
+});
+
+test('dirty recovery retains the accepted baseline without sacrificing unsaved drafts at the byte limit', () => {
+  const saved = document('Saved circuit');
+  const edited = parseProject(saved.source);
+  edited.schematic.title = 'Edited circuit';
+  const drafts = {
+    ...saved,
+    source: serializeProject(edited),
+    sourceDraft: '未完成',
+    dirty: true,
+  };
+  const state = {
+    version: 2 as const,
+    documents: [{ ...drafts, saveBaseline: saved.source }],
+    activeDocumentId: saved.id,
+    ...defaultAgentPreferences,
+  };
+  const roundTrip = JSON.parse(encodeWorkspaceRecovery(state));
+  assert.deepEqual(restoreWorkspace(roundTrip), state);
+  assert.deepEqual(restoreServiceWorkspace(roundTrip), state);
+  const required = { ...state, documents: [drafts] };
+  const maxBytes = Buffer.byteLength(JSON.stringify(required), 'utf8');
+  assert.deepEqual(JSON.parse(encodeWorkspaceRecovery(state, maxBytes)), required);
+  for (const invalid of [{ dirty: false }, { saveBaseline: '{invalid' }, { saveBaseline: null }]) {
+    const corrupt = { ...state, documents: [{ ...state.documents[0], ...invalid }] };
+    assert.throws(() => restoreWorkspace(corrupt));
+    assert.throws(() => restoreServiceWorkspace(corrupt));
+  }
 });
 
 test('workspace recovery preserves an explicit DeepSeek provider default for its exact model', () => {

@@ -1,3 +1,4 @@
+import { projectSchematicSymbols } from '../../../lib/kicad-project';
 import type { CapabilityHost } from '../../../api/capabilities';
 import type { Project } from '../../../lib/project';
 import type { PluginManifest } from '../../../api/plugins';
@@ -114,7 +115,7 @@ export function registerLayoutParasiticsCapability(
       return {
         boardId,
         revision,
-        ...extractLayoutParasiticsNetwork(board, project.schematic, input),
+        ...extractLayoutParasiticsNetwork(board, projectSchematicSymbols(project), input),
       };
     },
   });
@@ -130,8 +131,8 @@ export function registerLayoutParasiticsCapability(
     handler: ({ boardId, ...input }, { expectedRevision, signal }) => {
       const { board, project, revision } = currentProject(boardId, expectedRevision, signal);
       const measurement = measureLayoutParasitics(board, input);
-      const start = describeTerminal(board, project.schematic, input.startId);
-      const end = describeTerminal(board, project.schematic, input.endId);
+      const start = describeTerminal(board, projectSchematicSymbols(project), input.startId);
+      const end = describeTerminal(board, projectSchematicSymbols(project), input.endId);
       if (start === undefined || end === undefined)
         throw new Error('The selected terminal no longer exists on the PCB.');
       const result: ParasiticsTerminalResult = {
@@ -150,14 +151,20 @@ export function registerLayoutParasiticsCapability(
     mutation: 'document',
     review: 'optional',
     description:
-      'Add reduced copper branches between pads and physical routed junctions for netId, or the shortest copper route between startId and endId, beside the existing schematic drawing. Each editable virtual series R/L pair uses values evaluated at frequencyHz (default DC) and rounded to two significant digits. The dashed native block is one undoable project edit.',
-    inputSchema: { type: 'object', oneOf: [netSchema, terminalSchema] },
+      'Import reduced copper branches for netId, or the shortest copper route between startId and endId, as a new native child sheet. Specify parentSchematicId to choose its parent. The root is the default parent. Each editable virtual series R/L pair uses values at frequencyHz (default DC), rounded to two significant digits. The child and parent block share one undo edit.',
+    inputSchema: {
+      type: 'object',
+      oneOf: [netSchema, terminalSchema].map((schema) => ({
+        ...schema,
+        properties: { ...schema.properties, parentSchematicId: identity },
+      })),
+    },
     available: () => available(),
     handler: (input, { expectedRevision, signal }) => {
       const { project } = currentProject(input.boardId, expectedRevision, signal);
       const { project: next, ...result } = prepareParasiticsSchematicImport(project, input);
       signal.throwIfAborted();
-      if (!commit(next)) throw new Error('The copper R/L block could not be added.');
+      if (!commit(next)) throw new Error('The copper R/L sheet could not be added.');
       return { ...result, revision: read().revision };
     },
   });
