@@ -70,16 +70,19 @@ jobs:
           node-version: 24
           cache: npm
       - run: node scripts/release-artifacts.mjs --check
-      - name: Use the runner's canonical Windows temp directory
+      - name: Use a canonical NTFS directory for Windows lock tests
         if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          node --input-type=module <<'NODE'
-          import { appendFileSync, realpathSync } from 'node:fs';
-          import { tmpdir } from 'node:os';
-          const directory = realpathSync.native(process.env.RUNNER_TEMP);
-          console.log('Default temp uses a path alias:', tmpdir().toLowerCase() !== realpathSync.native(tmpdir()).toLowerCase());
-          appendFileSync(process.env.GITHUB_ENV, `TEMP=${directory}\nTMP=${directory}\n`);
-          NODE
+          # The hosted runner's workspace and RUNNER_TEMP can both be on ReFS.
+          $local = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Temp'
+          $directory = node -p "require('node:fs').realpathSync.native(process.argv[1])" $local
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the local temp directory.' }
+          $volume = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($directory))
+          if ($volume.DriveFormat -ne 'NTFS') { throw 'Windows lock tests require NTFS.' }
+          Write-Host "Windows test files use $directory on $($volume.DriveFormat)."
+          "TEMP=$directory" >> $env:GITHUB_ENV
+          "TMP=$directory" >> $env:GITHUB_ENV
       - uses: actions/download-artifact@v7
         with:
           name: pcb-geometry

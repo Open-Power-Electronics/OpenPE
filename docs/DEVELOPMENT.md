@@ -162,7 +162,9 @@ Tagging and publication are separate maintainer actions.
    reviewed ref. Record the run's commit SHA. The workflow shares one Rust
    geometry build across Windows x64, macOS arm64 and the pinned Debian 13
    x64 container. Each host checks the version, documentation, types and
-   full test suite before packaging.
+   full test suite before packaging. The Windows job uses the canonical local
+   NTFS temp directory for [file ownership tests](FORMAT.md#editing-in-one-application-at-a-time).
+   The runner workspace and `RUNNER_TEMP` can be on [ReFS](https://github.com/actions/runner-images/issues/15315).
 3. Check the shared geometry job and all three packaging jobs. Download one
    `OpenPE-<version>-<platform>` artifact per platform. Each includes
    `SHA256SUMS`. Verify the four installers against their respective checksum

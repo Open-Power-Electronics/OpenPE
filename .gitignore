@@ -33,7 +33,8 @@ node_modules/
 /resources/third-party-source/*
 !/resources/third-party-source/newstroke-10.0.0/
 /resources/example-catalog/simulation/models/
-/resources/example-catalog/footprints/emc-flyback/models/
+/resources/example-catalog/footprints/emc-flyback/models/*
+!/resources/example-catalog/footprints/emc-flyback/models/M3_8mm_StandOff_Assembly.step
 
 # Prepared project assets; EMC's four authored SPICE libraries stay tracked
 /examples/**/models/

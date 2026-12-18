@@ -780,8 +780,8 @@ OpenPE analytical solids, so no third-party license applies to them. L1 has a ma
 alignment, retaining topology/colours. The 30 component models serve all 88 EMC
 footprints, including the [five supports](EMC-FLYBACK.md#enclosure-cad). Preparation
 verifies fixed hashes and notices. `npm run examples:prepare` first runs
-`scripts/prepare-emc-analytical-models.ts`, which generates the two analytical
-models and the mounting assembly when missing and rejects differing files, then
+`scripts/prepare-emc-analytical-models.ts`, which prepares the two analytical
+models and verifies the [tracked mounting assembly](EXAMPLES.md#regeneration-and-resource-preparation), then
 `scripts/download-manufacturer-models.mjs`, which fetches only the WE-CMB
 manifest URL, follows redirects solely to that entry's `approvedHosts`, and
 rejects every other host. The WE-CMB file stored for the project is the pinned

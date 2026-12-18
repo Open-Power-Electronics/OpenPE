@@ -177,7 +177,7 @@ npm run simulation:download-examples
 ```
 
 `npm run examples:prepare` generates the two OpenPE analytical STEP bodies
-for EMC Flyback L2 and T1 and the [mounting assembly](EMC-FLYBACK.md#enclosure-cad),
+for EMC Flyback L2 and T1, verifies the [mounting assembly](EMC-FLYBACK.md#enclosure-cad),
 downloads the WE-CMB manufacturer model and shared
 simulation libraries, generates service formats, prepares simulation and
 portable model sidecars, and verifies the original native file sets, pinned
@@ -192,6 +192,14 @@ STEP path. A missing file is generated and must match the pinned SHA-256 and
 size. An existing different file is preserved and preparation fails. No
 third-party license applies to these two files. The published placement is Z-up,
 with model +Y opposite footprint +Y.
+
+All five mounting footprints use the same [M3 assembly](../resources/example-catalog/footprints/emc-flyback/MOUNTING-HARDWARE.md).
+The repository includes its pinned STEP file because native OpenCASCADE
+exports can differ between hosts. Preparation checks its size, SHA-256 and
+vertical placement on every platform. If the file is missing, generation
+must reproduce the exact pin. Restore the tracked file if the local writer
+produces different bytes.
+
 `scripts/download-manufacturer-models.mjs` fetches only Würth WE-CMB, the
 pinned rigid alignment of the official KiCad-library source produced by
 `scripts/prepare-emc-cmb-model.mjs`. That download allows only the recorded

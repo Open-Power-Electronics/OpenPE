@@ -15,6 +15,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { createBlankProject } from '../lib/create-blank-project';
@@ -40,9 +41,8 @@ const marker = (name: string) => path.join(path.dirname(name), `~${path.basename
 const win = process.platform === 'win32';
 
 async function fixture(t: TestContext) {
-  const parent = path.resolve('test-results');
-  await mkdir(parent, { recursive: true });
-  const dir = await mkdtemp(path.join(parent, 'project-locks-'));
+  const parent = await realpath(tmpdir());
+  const dir = await mkdtemp(path.join(parent, 'openpe-project-locks-'));
   const grants = new FileGrants();
   t.after(async () => {
     grants.clear();
