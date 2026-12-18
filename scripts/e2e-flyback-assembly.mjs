@@ -3,7 +3,7 @@
 // Or pass --from-freecad <file> [emc-redraw-*] for a recomputed cover from
 // the bundled example or that redraw. Only the isolated copy is overwritten.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, copyFile, open, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, copyFile, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { _electron as electron } from 'playwright';
@@ -13,6 +13,7 @@ import { assemblyDocument, assemblyModel, readAssemblyArchive } from '../server/
 import { readFreeCadDocument } from '../server/freecad-reader.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 import { fileMenuAction } from './file-menu-test-helpers.mjs';
+import { assertWindowsWriteBlocked } from './native-file-test-helpers.mjs';
 import { readSource, selectSourceFile } from './source-editor-test-helpers.mjs';
 import { flybackInspector } from './flyback-edit-helpers.mjs';
 
@@ -74,13 +75,7 @@ const protectedNames = files.filter((name) => /\.(?:kicad_(?:pro|sch|pcb)|fcstd)
 async function locked() {
   for (const name of protectedNames) {
     const target = path.join(project, name);
-    if (process.platform === 'win32') {
-      await assert.rejects(readFile(target), { code: 'EBUSY' });
-      await assert.rejects(
-        open(target, 'r+').then((handle) => handle.close()),
-        { code: 'EBUSY' },
-      );
-    }
+    await assertWindowsWriteBlocked(target);
     if (name !== document) {
       const marker = path.join(path.dirname(target), '~' + path.basename(target) + '.lck');
       assert.equal(JSON.parse(await readFile(marker, 'utf8')).username, 'OpenPE');

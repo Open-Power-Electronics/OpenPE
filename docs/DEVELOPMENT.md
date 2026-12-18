@@ -162,10 +162,11 @@ Tagging and publication are separate maintainer actions.
    reviewed ref. Record the run's commit SHA. The workflow shares one Rust
    geometry build across Windows x64, macOS arm64 and the pinned Debian 13
    x64 container. Each host checks the version, documentation, types and
-   full test suite before packaging. The Windows Server 2022 x64 job checks
-   synchronous reads, asynchronous reads and write access against a held
-   [project lock](FORMAT.md#editing-in-one-application-at-a-time) before
-   installing dependencies. Windows tests use the canonical local NTFS temp directory.
+   full test suite before packaging. Before installing dependencies, the
+   Windows Server 2022 x64 job checks that a held
+   [project lock](FORMAT.md#editing-in-one-application-at-a-time) blocks
+   a separate request for write access. Windows tests use the canonical
+   local NTFS temp directory.
    The runner workspace and `RUNNER_TEMP` can be on [ReFS](https://github.com/actions/runner-images/issues/15315).
 3. Check the shared geometry job and all three packaging jobs. Download one
    `OpenPE-<version>-<platform>` artifact per platform. Each includes

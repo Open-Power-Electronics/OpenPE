@@ -14,6 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { assertWindowsWriteBlocked } from '../scripts/native-file-test-helpers.mjs';
 import { ExampleProjects } from '../server/example-projects.mjs';
 import { ProjectHistory } from '../server/project-history.mjs';
 import {
@@ -374,7 +375,7 @@ test('reopening an example reads current disk edits instead of restoring a templ
   const first = await examples.openDefault(recentKey);
   const schematic = files.get(recentKey)!.replace(/\.kicad_pro$/, '.kicad_sch');
   assert.equal((await examples.openDefault(recentKey)).fileId, first.fileId);
-  if (process.platform === 'win32') await assert.rejects(readFile(schematic), { code: 'EBUSY' });
+  await assertWindowsWriteBlocked(schematic);
   grants.release(first.fileId);
   const original = await readFile(schematic, 'utf8');
   await writeFile(schematic, original + '\n');

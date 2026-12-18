@@ -345,7 +345,7 @@ Undo and Redo and reopens the result in a fresh profile.
 To verify the [desktop handoff](FORMAT.md#editing-in-one-application-at-a-time)
 on Windows, use an isolated copy with independent application profiles.
 While OpenPE holds the project, try the matching file in FreeCAD and each
-KiCad 10 editor. Check that the originals cannot be read or replaced. Close
+KiCad 10 editor. Check that the originals cannot be modified or replaced. Close
 the OpenPE project and compare the file hashes with the starting set.
 Then open the schematic and board separately in KiCad. For each one, confirm
 that OpenPE reports the occupied file. Edit **Page Settings → Comment 9**,

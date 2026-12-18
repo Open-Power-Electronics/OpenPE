@@ -25,6 +25,7 @@ import {
   replaceNativeProjectFile,
 } from '../lib/kicad-project';
 import { parseProject, serializeProject } from '../lib/project';
+import { assertWindowsWriteBlocked } from '../scripts/native-file-test-helpers.mjs';
 import { atomicWrite } from '../server/atomic-write.mjs';
 
 const require = createRequire(import.meta.url);
@@ -70,16 +71,10 @@ async function checkLocked(file: string) {
     assert.equal(lock.username, 'OpenPE');
     assert.ok(lock.hostname);
   }
-  if (win) {
-    await assert.rejects(readFile(file), { code: 'EBUSY' });
-    await assert.rejects(
-      open(file, 'r+').then((h) => h.close()),
-      { code: 'EBUSY' },
-    );
-  }
+  await assertWindowsWriteBlocked(file);
 }
 
-test('accepted EMC designs are exclusive to the host until project release, including .FCStd', async (t) => {
+test('accepted EMC designs keep their write protection until project release, including .FCStd', async (t) => {
   const { dir, grants, blank } = await fixture(t);
   const emc = path.resolve('examples/project/emc-flyback');
   const files = ['kicad_pro', 'kicad_pcb', 'kicad_sch', 'FCStd'].map((ext) =>
@@ -122,7 +117,7 @@ test('accepted EMC designs are exclusive to the host until project release, incl
         `
       const fs = require('node:fs');
       for (const file of process.argv.slice(1)) {
-        for (const op of [() => fs.readFileSync(file), () => fs.openSync(file, 'r+'),
+        for (const op of [() => fs.openSync(file, fs.constants.O_WRONLY),
               () => fs.renameSync(file, file + '.old'), () => fs.unlinkSync(file)]) {
           try { op(); process.exit(1); } catch (e) {
             if (!['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) throw e;
@@ -244,7 +239,7 @@ test('Save restores missing warnings, refuses replacements and never removes a f
   await rename(marker(file), marker(file) + '.previous');
   await writeFile(marker(file), 'another application');
   await assert.rejects(save({ source, fileId }), /in use/);
-  if (win) await assert.rejects(readFile(file), { code: 'EBUSY' });
+  await assertWindowsWriteBlocked(file);
   grants.release(fileId);
   assert.equal(await readFile(marker(file), 'utf8'), 'another application');
   await readFile(file);
@@ -291,7 +286,7 @@ test('Save as keeps the original locked through rollback, then hands off only on
       await assert.rejects(save({ source, fileId, saveAs: true }), { code: 'EBUSY' });
       assert.equal(grants.get(fileId), file);
       assert.deepEqual(await readdir(destDir), []);
-      await assert.rejects(readFile(file), { code: 'EBUSY' });
+      await assertWindowsWriteBlocked(file);
     } finally {
       await handle.close();
     }

@@ -83,18 +83,20 @@ jobs:
           Write-Host "Windows test files use $directory on $($volume.DriveFormat)."
           "TEMP=$directory" >> $env:GITHUB_ENV
           "TMP=$directory" >> $env:GITHUB_ENV
-      - name: Verify Windows project locks before downloading dependencies
+      - name: Verify Windows project write protection before downloading dependencies
         if: runner.os == 'Windows'
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { randomUUID } from 'node:crypto';
-          import { lstatSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-          import { open, readFile } from 'node:fs/promises';
+          import { lstatSync, unlinkSync, writeFileSync } from 'node:fs';
           import { release, tmpdir } from 'node:os';
           import { join } from 'node:path';
           import { ProjectLocks } from './electron/project-locks.cjs';
+          import { assertWindowsWriteBlocked } from './scripts/native-file-test-helpers.mjs';
 
+          assert.equal(process.platform, 'win32');
+          console.log({ windows: release(), node: process.version, libuv: process.versions.uv });
           const file = join(tmpdir(), 'openpe-lock-' + randomUUID() + '.kicad_pro');
           const locks = new ProjectLocks();
           writeFileSync(file, '{}', { flag: 'wx' });
@@ -103,14 +105,7 @@ jobs:
             locks.claim(file, lstatSync(file));
             locks.commit([file]);
             assert.equal(locks.read(file, lstatSync(file)).toString(), '{}');
-            const results = await Promise.allSettled([
-              Promise.resolve().then(() => readFileSync(file)),
-              readFile(file),
-              open(file, 'r+').then(handle => handle.close()),
-            ]);
-            const access = results.map(result => result.status === 'rejected' ? result.reason.code : 'allowed');
-            console.log({ windows: release(), node: process.version, libuv: process.versions.uv, access });
-            assert.deepEqual(access, ['EBUSY', 'EBUSY', 'EBUSY']);
+            await assertWindowsWriteBlocked(file);
           } finally {
             locks.close();
             unlinkSync(file);

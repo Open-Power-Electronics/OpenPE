@@ -572,15 +572,17 @@ admission. OpenPE removes only its own markers. If another editor removes a
 warning, the next Save can restore it. After an abnormal exit a stale marker
 may remain. Verify that all editors are closed before resolving it.
 
-On Windows, OpenPE requests [exclusive file handles](https://docs.libuv.org/en/v1.x/fs.html#c.UV_FS_O_EXLOCK)
-to deny other opens for reading, writing and replacement. The release tests
-verify this behavior on NTFS. Do not rely on the same protection on other
-file systems. The KiCad warning
-can be overridden without releasing those handles. FreeCAD may already have
-a copy in memory with no open file handle. OpenPE cannot detect or close that
-window. While OpenPE holds the file, FreeCAD can still edit its in-memory
-copy but cannot save over the original. Check for changes in both editors
-before saving a previously loaded copy after release.
+On Windows, OpenPE requests [exclusive file handles](https://docs.libuv.org/en/v1.x/fs.html#c.UV_FS_O_EXLOCK).
+The release tests verify that other processes cannot open the files for
+writing, rename them or delete them on NTFS. Read-only access can vary
+between systems. Do not rely on the same write protection on other file
+systems. Overriding a KiCad warning does not release the handles.
+
+FreeCAD may already have a copy in memory with no open file handle. OpenPE
+cannot detect or close that window. While OpenPE holds the file, FreeCAD
+can still edit its in-memory copy but cannot save over the original.
+Check for changes in both editors before saving a previously loaded copy
+after release.
 
 During Save the host keeps each handle until the synchronous file replacement
 or removal, then immediately opens the replacement exclusively. There is no

@@ -1,4 +1,5 @@
-import { lstat } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import { constants, lstat, open } from 'node:fs/promises';
 import path from 'node:path';
 
 // Use the same small native fixture in the Save, history and workspace checks.
@@ -18,8 +19,18 @@ export async function nativeFilterFiles(entry) {
   );
 }
 
-// A second process cannot read an exclusively held design. Check identity
-// and write times during the session, then compare bytes after release.
+// Request write access without creating, truncating or changing the file.
+export async function assertWindowsWriteBlocked(file) {
+  if (process.platform !== 'win32') return;
+  await assert.rejects(
+    open(file, constants.O_WRONLY).then((handle) => handle.close()),
+    { code: 'EBUSY' },
+    file,
+  );
+}
+
+// Check identity and write times while the host holds the design. Compare
+// bytes after release because a separate read may be denied.
 export function nativeFileState(directory, names) {
   return Promise.all(
     names.map(async (name) => {

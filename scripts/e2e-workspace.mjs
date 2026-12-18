@@ -1,5 +1,9 @@
 import { fileMenuAction } from './file-menu-test-helpers.mjs';
-import { nativeFileState, nativeFilterFiles } from './native-file-test-helpers.mjs';
+import {
+  assertWindowsWriteBlocked,
+  nativeFileState,
+  nativeFilterFiles,
+} from './native-file-test-helpers.mjs';
 // Explicit opt-in desktop coverage; never part of npm test.
 import { _electron as electron } from 'playwright';
 import { electronTestLaunch } from './electron-test-launch.mjs';
@@ -484,8 +488,7 @@ try {
   // project's confirmation available for another picker choice.
   await confirmation.getByRole('button', { name: 'Save', exact: true }).click();
   await confirmation.getByRole('alert').filter({ hasText: 'open in another project' }).waitFor();
-  if (process.platform === 'win32')
-    await assert.rejects(readFile(recoveredBFile), { code: 'EBUSY' });
+  await assertWindowsWriteBlocked(recoveredBFile);
   await chooseQuitFile(quitFile);
   const beforeWrite = await recoveryObserver.armValidationFailure();
   await confirmation.getByRole('button', { name: 'Save', exact: true }).click();
@@ -493,10 +496,8 @@ try {
     .getByRole('alert')
     .filter({ hasText: 'Test recovery write failure' })
     .waitFor();
-  if (process.platform === 'win32') {
-    await assert.rejects(readFile(recoveredBFile), { code: 'EBUSY' });
-    await assert.rejects(readFile(quitFile), { code: 'EBUSY' });
-  }
+  await assertWindowsWriteBlocked(recoveredBFile);
+  await assertWindowsWriteBlocked(quitFile);
   const failedWrite = await recoveryObserver.snapshot();
   assert.equal(failedWrite.validationFaultRejected, true);
   assert.equal(failedWrite.unexpectedValidationSuccess, false);
