@@ -84,10 +84,10 @@ catalogLimit(
   'The astable test used a 5 µs supply rise. Applying the final supply at time zero failed to converge.',
 );
 catalogLimit(
-  ['INA293A1', 'INA293A2', 'INA293A3'],
-  'startup',
-  'SETTLED_GAIN_ONLY',
-  'Gain was checked after a 1 µs supply rise and settling. Early startup samples can depend on the time step.',
+  ['INA180A1', 'INA181A1'],
+  'convergence',
+  'ZERO_CROSSING_SENSITIVITY',
+  'A return-to-zero shunt test at 12 V common mode failed to converge at a 200 ns maximum step. At 50 ns the same test completed.',
 );
 catalogLimit(
   ['TPS25940A', 'TPS25940L'],

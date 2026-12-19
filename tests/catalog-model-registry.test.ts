@@ -151,10 +151,11 @@ test('a common model does not authorize another order code, pad or package', () 
   assert.equal(checkedCatalogBinding(product, { '1': 'K', '2': 'A' }).code, 'PIN_MAP_MISMATCH');
   assert(!catalogModelFor('TPD1E10B06DPYT', manufacturer));
   assert(!catalogModelFor('IRFP460PBF', 'Infineon'));
-  const shunt = catalogModelFor('INA293A1IDBVR', manufacturer)!;
+  assert(!catalogModelFor('INA293A1IDBVR', manufacturer));
+  const shunt = catalogModelFor('INA199A1DCKR', manufacturer)!;
   const symbol = Object.fromEntries(shunt.pins.map((p) => [p, shunt.pinNames[p]![0]]));
   assert(catalogPinsMatch(shunt, symbol));
-  [symbol['3'], symbol['4']] = [symbol['4'], symbol['3']];
+  [symbol['4'], symbol['5']] = [symbol['5'], symbol['4']];
   assert(!catalogPinsMatch(shunt, symbol));
 });
 
