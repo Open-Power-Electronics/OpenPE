@@ -989,6 +989,20 @@ Catalog bindings also cover individual gate drivers, differential and isolated a
 
 The trusted headless adapter can request one text page from the PDF associated with an exact NextPCB identity. Catalog winding-resistance fields such as `79.2MOHM` in uppercase inductor descriptions use milliohms. Other SI quantities retain their own prefix interpretation. Ceramic descriptors include CAP CER and X7S.
 
-Discovery and resolution share a guard for generic two-pin passive templates. Explicit multi-terminal or Kelvin descriptions and known four-terminal families such as Vishay WSL3637 and Ohmite 13FPR are excluded. A shunt or resistor below 1 Ω requires a reviewed manufacturer, series and package in [the headless component resolver](../scripts/headless-components.mjs). The supported constructions include Vishay WSL/WSLP 2512, Bourns CRA2512-FZ, the two-terminal variants of [Ohmite 10 Series](https://www.ohmite.com/10-series/), PSA FMF06 and selected Milliohm parts. Two pads with separate PCB sensing traces still constitute two physical terminals. This check establishes only the covered terminal topology. It does not characterize parasitics, PCB layout or pulse capacity.
+Discovery and resolution share a guard for generic two-pin passive templates. Explicit multi-terminal or Kelvin descriptions and four-terminal families such as [Vishay WSL3637](https://www.vishay.com/docs/30099/wsl3637.pdf), Ohmite 13FPR and [LVK](https://www.ohmite.com/lvk-series/) are excluded. A shunt or resistor below 1 Ω requires a reviewed manufacturer, order-code pattern and package in [the headless component resolver](../scripts/headless-components.mjs). An unknown construction gets a separate unverified status. Package names alone cannot establish a terminal count.
+
+The table records construction evidence for selected subsets. Only the exact patterns and package mappings in the resolver apply. Check the physical case code even if it differs from the numeric series suffix.
+
+| Manufacturer and series | Construction or numbering reference |
+| --- | --- |
+| Vishay WSL, WSLP and WSR5 | Documents 30100, [30122](https://www.vishay.com/docs/30122/wslp.pdf) and [31059](https://www.vishay.com/docs/31059/wsrhighpower.pdf), dimension and solder-pad drawings |
+| RALEC LR and RTT | IE-SP-060 pp. 1, 4 and IE-SP-007 pp. 1, 5–6. LR explicitly encodes two terminals immediately after the hyphen. |
+| Ever Ohms CR and MA | S-10-12-01-04 p. 10 and S-10-12-05-11 p. 8 |
+| Uniroyal thick film and MS | Thick Film Chip Resistors v3 and MS series drawings, p. 4 |
+| Yageo RL, PE and PA | [RL](https://yageogroup.com/content/Resource%20Library/Datasheet/PYU-RL_GROUP_521_ROHS_L.pdf) and [PE](https://yageogroup.com/content/Resource%20Library/Datasheet/PYU-PE_521_ROHS_L.pdf) p. 4, PA_E pp. 3–4 |
+| TA-I RLP25 and RLM | [RLP25](https://www.tai.com.tw/files/uploads/Prod_spec/RLP25.pdf) pp. 1–2 and [RLM](https://www.tai.com.tw/files/uploads/Prod_spec/RLM.pdf) pp. 1–9 |
+| Walsin WWxxW, Stackpole CSNL and PSA FMF | WW25W–WW06W approval sheet p. 2, CSNL p. 3 and FMF pp. 3, 5 |
+
+Other supported constructions include Bourns CRA2512-FZ, the two-terminal variants of [Ohmite 10 Series](https://www.ohmite.com/10-series/) and selected Milliohm parts. Two pads with separate PCB sensing traces still constitute two physical terminals. This check establishes only the covered terminal topology. It does not establish the applicability of an ordering table, determine power limits or characterize parasitics, PCB layout or pulse capacity.
 
 The ordinary working-voltage limit for reviewed resistor families applies both the manufacturer package limit and the power at the actual resistance. The catalog returns the source for supported KOA RN73H sizes and Stackpole RSMF power classes. [KOA RN73H](https://www.koaspeer.com/pdfs/RN73H.pdf) · [Stackpole RSF/RSMF](https://www.seielect.com/catalog/sei-rsf_rsmf.pdf)

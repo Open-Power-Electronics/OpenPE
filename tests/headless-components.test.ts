@@ -96,6 +96,9 @@ test('a two-pin template cannot certify its own physical terminal count', async 
   for (const patch of [
     { mpn: 'WSL3637R0100FEA', package: '3637', description: '10mΩ 3W Chip Resistor' },
     { mpn: '13FPR020E', manufacturer: 'Ohmite', package: 'Axial' },
+    { mpn: 'LVK12R020DER', manufacturer: 'Ohmite', package: '1206' },
+    { mpn: 'PBV-R010-F1-0.5', manufacturer: 'Isabellenhuette', package: 'SIP-4' },
+    { package: 'SMD-10P,6x4mm' },
     { description: 'Kelvin resistor 10mΩ' },
     { description: '3-terminal 10µF ceramic capacitor' },
     { description: '四端电阻器 10mΩ' },
@@ -111,6 +114,10 @@ test('a two-pin template cannot certify its own physical terminal count', async 
     { package: '3637' },
     { manufacturer: 'Other' },
     { mpn: 'WSL2512R0100FEA-SPECIAL' },
+    { mpn: 'LR2512-43R010F4', manufacturer: 'RALEC' },
+    { mpn: 'LR2512H-23R010F4', manufacturer: 'RALEC' },
+    { mpn: 'FMF25FPHR010-LL', manufacturer: 'Prosperity Dielectrics' },
+    { mpn: '73WL7R010J', manufacturer: 'CTS Electronic Components' },
   ]) {
     const p = { ...resistor, ...patch };
     assert.equal(transientSupportHint(p).status, 'no_registered_binding');
@@ -128,6 +135,54 @@ test('a two-pin template cannot certify its own physical terminal count', async 
     const component = await resolve(p);
     assert.equal(component.value, '0.01');
     assert.deepEqual(Object.keys(component.pins), ['1', '2']);
+  }
+});
+
+test('reviewed shunts require the complete series code and the corresponding physical case', async () => {
+  for (const [manufacturer, mpn, pkg, milliohms] of [
+    ['Vishay Intertech', 'WSL25121L000FEA18', '2512', 1],
+    ['Vishay Dale', 'WSLP2010R0100FEA', '2010', 10],
+    ['Vishay', 'WSR5R0100FEA', '4527', 10],
+    ['RALEC', 'LR2512-23R010F4', '2512', 10],
+    ['RALEC', 'RTT05R010FTP', '0805', 10],
+    ['Ever Ohms Tech', 'CR2512FR200E04R', '2512', 200],
+    ['Ever Ohms Tech', 'MA452750FR010FZ', '4527', 10],
+    ['YAGEO', 'RL2512FK-070R2L', '2512', 200],
+    ['YAGEO', 'PE0603FRF070R05L', '0603', 50],
+    ['YAGEO', 'PA2512FKE7T0R01E', '2512', 10],
+    ['TA-I Tech', 'RLP25FEGR010', '2512', 10],
+    ['TA-I Tech', 'RLM10FTSMR010', '0805', 10],
+    ['UNI-ROYAL(Uniroyal Elec)', '25121WF100LT4E', '2512', 100],
+    ['UNI-ROYAL(Uniroyal Elec)', 'MS05W2F200MT5E', '0805', 20],
+    ['Walsin Tech Corp', 'WW08WR010FTL', '0805', 10],
+    ['SEI(Stackpole Elec)', 'CSNL2512FT10L0', '2512', 10],
+    ['PSA(Prosperity Dielectrics)', 'FMF06FTHR003-BHL', '1206', 3],
+  ] as const) {
+    const product = {
+      id: 'JLCPCB:C123',
+      manufacturer,
+      mpn,
+      package: pkg,
+      description: `${milliohms}mΩ Resistor`,
+    };
+    const resolve = (p: Record<keyof typeof product, string>) =>
+      resolveHeadlessComponent(
+        p,
+        async () => assert.fail('Unexpected CAD lookup'),
+        AbortSignal.timeout(5000),
+      );
+    assert.equal(transientSupportHint(product).status, 'binding_candidate', mpn);
+    const component = await resolve(product);
+    assert.equal(Number(component.value), milliohms / 1000);
+    assert.deepEqual(Object.keys(component.pins), ['1', '2']);
+    for (const patch of [{ manufacturer: 'Other' }, { mpn: mpn + '-X' }, { package: '1218' }]) {
+      const candidate = { ...product, ...patch };
+      assert.equal(transientSupportHint(candidate).status, 'no_registered_binding', mpn);
+      await assert.rejects(resolve(candidate), { code: 'UNVERIFIED_SHUNT_TERMINALS' });
+    }
+    await assert.rejects(resolve({ ...product, description: product.description + ' Kelvin' }), {
+      code: 'UNSUPPORTED_PASSIVE_TERMINALS',
+    });
   }
 });
 

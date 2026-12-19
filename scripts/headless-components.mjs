@@ -89,14 +89,79 @@ function readUnit(text, units) {
 // The contacts on a generated R symbol cannot establish the number of
 // terminals on a physical shunt. Restrict high-risk parts to reviewed
 // two-terminal constructions. Package codes alone (even 2512) are insufficient.
+// Series construction and package codes are documented in LIBRARIES.md.
+// The first capture, when present, is the physical case or the maker's
+// case code. Resolve it against the supplier package before using an R.
+const rttSizes = {
+  '02': '0402',
+  '03': '0603',
+  '05': '0805',
+  '06': '1206',
+  12: '1210',
+  20: '2010',
+  25: '2512',
+};
 const twoTerminalShunts = [
-  [/^Vishay(?: Intertech| Dale)?$/i, /^WSLP?2512(?:R\d{4}|\dL\d{3})[A-Z]{3}$/, /^2512$/],
+  [
+    /^Vishay(?: Intertech| Dale)?$/i,
+    /^WSL(0603|0805|1206|2010|2512|2816)(?:R\d{4}|\dL\d{3})[FGJ]E[AH](?:18)?$/,
+  ],
+  [
+    /^Vishay(?: Intertech| Dale)?$/i,
+    /^WSLP(0603|0805|1206|2010|2512)(?:R\d{4}|\dL\d{3})[FGJ]E[AH]$/,
+  ],
+  [/^Vishay(?: Intertech| Dale)?$/i, /^WSR5R\d{4}FEA$/, /^4527$/],
   [/^Bourns$/i, /^CRA2512-FZ-R\d{3}ELF$/, /^2512$/],
   [/^Ohmite$/i, /^1[235]FR\d{3}E?T?$/, /^(?:Plugin,D[\d.]+xL[\d.]+mm|Axial)$/i],
+  // RALEC LR explicitly encodes the terminal count after the hyphen.
+  [/^RALEC$/i, /^LR(1206|2010|2512|2725|2728)-2[1-5ABC]R\d{3,5}[DFGJ][124A]$/],
+  [/^RALEC$/i, /^RTT(02|03|05|06|12|20|25)R\d{2,3}[DFGJ]T[HPE]$/, rttSizes],
+  [/^Ever Ohms Tech$/i, /^CR(0603|0805|1206|1210|1812|2010|2512)[FJ]R\d{3}(?:P05|E04)[RZ]$/],
+  [/^Ever Ohms Tech$/i, /^MA(1206|2512|2725|2728|4527)\d{2}[FJ]R\d{3}FZ$/],
+  [/^Yageo$/i, /^RL(0603|0805|1206|1210|2010|2512)[FJ][RK]-(?:07|7W)0R\d{1,3}L$/],
+  [/^Yageo$/i, /^PE(0603|0805|1206|2010|2512)F[RK][EFM](?:07|47|7W|7T)0R\d{1,3}[LZ]$/],
+  [/^Yageo$/i, /^PA2512FK[EF]7[TW]0R\d{1,3}E$/, /^2512$/],
+  [/^TA-I Tech$/i, /^RLP25[FGJ]E[CDEG]M?R\d{3}$/, /^2512$/],
+  [
+    /^TA-I Tech$/i,
+    /^RLM(10|12|20|25)[FJ][TE][CDEGS]M?R\d{3}$/,
+    {
+      10: '0805',
+      12: '1206',
+      20: '2010',
+      25: '2512',
+    },
+  ],
+  [
+    /^UNI-ROYAL\(Uniroyal Elec\)$/i,
+    /^(0603|0805|1206|1210|1812|2010|2512)(?:W[A2348]|1W|07)[FJ]\d{3}[KLMN]T[45]E$/,
+  ],
+  [
+    /^UNI-ROYAL\(Uniroyal Elec\)$/i,
+    /^MS(05|06|12)(?:W2|[12]W)[FJ]\d{3}[LMN]T[45]E$/,
+    {
+      '05': '0805',
+      '06': '1206',
+      12: '2512',
+    },
+  ],
+  [
+    /^Walsin Tech Corp$/i,
+    /^WW(06|08|10|12|20|25)WR\d{3}[FJ]TL$/,
+    {
+      '06': '0603',
+      '08': '0805',
+      10: '1210',
+      12: '1206',
+      20: '2010',
+      25: '2512',
+    },
+  ],
+  [/^SEI\(Stackpole Elec\)$/i, /^CSNL(1206|2010|2512)FT\d{1,2}L\d{1,2}$/],
   [
     /^(?:PSA\(Prosperity Dielectrics\)|Prosperity Dielectrics)$/i,
-    /^FMF06[FGJ]T[FH]R\d{3}-LH?$/,
-    /^1206$/,
+    /^FMF(05|06|25)[FGJ][TP][DFHJ]R\d{3}-(?:L(?:HL?)?|BHL)$/,
+    rttSizes,
   ],
   [/^Milliohm$/i, /^HoLLR2512-[23]W-[\d.]+mR-[125]%$/i, /^2512$/],
   [/^Milliohm$/i, /^HoRS3812-3W-[\d.]+mR-[125]%$/i, /^SMD,3\.1x4\.2mm$/i],
@@ -106,10 +171,12 @@ const twoTerminalShunts = [
 function passiveTerminals(product, passive) {
   const text = [product.description, product.category, product.package].join(' ');
   if (
-    /\b(?:kelvin|(?:three|four|[3-9])[\s-]*(?:terminal|pin|wire|lead|pad)s?)\b|(?:^|[\s,-])[3-9]P\b|(?:三|四|[3-9])(?:端|脚|线)|开尔文/i.test(
+    /\b(?:kelvin|(?:three|four|[3-9]|[1-9]\d+)[\s-]*(?:terminal|pin|wire|lead|pad)s?)\b|(?:^|[\s,-])(?:[3-9]|[1-9]\d+)P\b|(?:三|四|[3-9])(?:端|脚|线)|开尔文/i.test(
       text,
     ) ||
-    /^(?:WSL3637|1[347]FPR)/i.test(product.mpn)
+    /\b(?:SIP|DIP)[ -]?(?:[3-9]|[1-9]\d+)\b/i.test(product.package) ||
+    /^(?:WSL3637|1[347]FPR)/i.test(product.mpn) ||
+    (/^Ohmite$/i.test(product.manufacturer) && /^LVK/i.test(product.mpn))
   )
     return {
       code: 'UNSUPPORTED_PASSIVE_TERMINALS',
@@ -118,10 +185,14 @@ function passiveTerminals(product, passive) {
   if (
     passive.ref === 'R1' &&
     (passive.value < 1 || /current[\s-]*sense|shunt|采样|分流|检流/i.test(text)) &&
-    !twoTerminalShunts.some(
-      ([maker, part, pkg]) =>
-        maker.test(product.manufacturer) && part.test(product.mpn) && pkg.test(product.package),
-    )
+    !twoTerminalShunts.some(([maker, part, packages]) => {
+      if (!maker.test(product.manufacturer)) return false;
+      const match = part.exec(product.mpn);
+      if (!match) return false;
+      if (packages instanceof RegExp) return packages.test(product.package);
+      const size = packages ? packages[match[1]] : match[1];
+      return Boolean(size) && product.package === size;
+    })
   )
     return {
       code: 'UNVERIFIED_SHUNT_TERMINALS',
