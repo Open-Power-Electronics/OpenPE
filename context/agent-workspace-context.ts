@@ -1,4 +1,9 @@
-import { findSchematic, parseProject, projectSchematicFingerprint } from '../lib/project';
+import {
+  findSchematic,
+  parseProject,
+  projectSchematicFingerprint,
+  projectSchematicPages,
+} from '../lib/project';
 import { isAgentWorkspaceDesignFile } from '../lib/agent-project-access';
 import { projectDatasheetContext, type ProjectDatasheetContext } from '../lib/example-datasheets';
 import type { AgentSimulationContext } from './agent-simulation-context';
@@ -7,6 +12,7 @@ import {
   validateAgentPadPlacementContext,
   type AgentPadPlacementContext,
 } from './agent-pad-placement-context';
+import { validateReferenceContext, type ReferenceContext } from './agent-reference-context';
 export { agentPromptContext } from './agent-prompt-context';
 
 const sourceError = 'Source edits are invalid. Review them in Source.';
@@ -27,6 +33,7 @@ export type AgentWorkspaceContext = {
   project: unknown;
   source: ReturnType<typeof agentSource>;
   ui: Record<string, unknown>;
+  references?: ReferenceContext[];
   padPlacementRules?: AgentPadPlacementContext;
   icDatasheet?: ProjectDatasheetContext;
   simulation: AgentSimulationContext | { status: 'disabled' | 'not-opened' };
@@ -82,6 +89,8 @@ export function validateAgentWorkspaceContext(value: unknown, circuitId?: string
       fail();
   }
   const project = parseProject(JSON.stringify(context.project));
+  if (context.references !== undefined)
+    validateReferenceContext(projectSchematicPages(project), context.references);
   if (context.padPlacementRules !== undefined)
     validateAgentPadPlacementContext(context.padPlacementRules, project.pcb?.id);
   if (

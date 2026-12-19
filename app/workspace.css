@@ -1123,6 +1123,63 @@ body[data-workspace-resizing='true'] * {
   background: var(--profile-accent-soft);
 }
 
+.composer-completions {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: var(--space-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-floating);
+  background: var(--surface);
+  color: var(--text-strong);
+  font-size: var(--font-small);
+}
+
+.composer-completions > div {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 8px;
+  min-height: var(--control-height);
+  border-radius: calc(var(--radius) - 4px);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.composer-completions :is(svg, small) {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.composer-completions span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.composer-completions small {
+  font-size: var(--font-caption);
+  margin-left: auto;
+  text-align: right;
+  max-width: 66%;
+}
+
+.composer-completions [role='option']:hover {
+  background: var(--panel);
+}
+
+.composer-completions [aria-selected='true'] {
+  background: var(--profile-accent-soft);
+}
+
+.composer-completions :is([aria-disabled='true'], [role='status']) {
+  color: var(--muted);
+  cursor: default;
+}
+
 .composer .agent-add-files {
   flex: none;
   width: 32px;
@@ -2127,6 +2184,21 @@ body[data-workspace-resizing='true'] * {
 .agent-user-preview:not([data-expanded]) {
   max-height: 6lh;
   overflow: hidden;
+}
+
+.agent-user-reference {
+  display: inline;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+.agent-user-reference:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--on-accent) 18%, transparent);
 }
 
 .agent-user-toggle {

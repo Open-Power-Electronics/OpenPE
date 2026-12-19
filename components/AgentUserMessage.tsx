@@ -1,8 +1,19 @@
 'use client';
-import { memo, useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
+import type { DesignReference, DraftReference } from '@/lib/agent-references';
 
-export default memo(function AgentUserMessage({ text, active }: { text: string; active: boolean }) {
+export default memo(function AgentUserMessage({
+  text,
+  active,
+  references,
+  onLocate,
+}: {
+  text: string;
+  active: boolean;
+  references?: readonly DraftReference[];
+  onLocate?: (ref: DesignReference) => void;
+}) {
   const id = useId();
   const content = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement | null>(null);
@@ -57,7 +68,29 @@ export default memo(function AgentUserMessage({ text, active }: { text: string; 
     <div className="message-text agent-user-message">
       <div className="agent-user-preview" data-expanded={expanded || undefined}>
         <div ref={content} id={id} className="agent-user-content" tabIndex={-1}>
-          {text}
+          {references?.length && onLocate ? (
+            <>
+              {text.slice(0, references[0].start)}
+              {references.map((ref, index) => (
+                <Fragment key={ref.start}>
+                  <button
+                    className="agent-user-reference"
+                    type="button"
+                    aria-label={`Locate ${ref.kind} ${ref.label}`}
+                    onClick={() => active && onLocate(ref)}
+                    onFocus={() => {
+                      if (active && overflow) setExpanded(true);
+                    }}
+                  >
+                    @{ref.label}
+                  </button>
+                  {text.slice(ref.start + 1 + ref.label.length, references[index + 1]?.start)}
+                </Fragment>
+              ))}
+            </>
+          ) : (
+            text
+          )}
         </div>
       </div>
       {overflow && (

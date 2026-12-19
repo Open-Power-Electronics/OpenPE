@@ -1,0 +1,90 @@
+export const maxAgentReferences = 8;
+
+export type DesignReference = {
+  kind: 'component' | 'net' | 'sheet';
+  sheetId: string;
+  id: string;
+  label: string;
+};
+
+export type DraftReference = DesignReference & { start: number };
+
+function bounded(value: string, limit: number) {
+  return (
+    typeof value === 'string' &&
+    !!value &&
+    value.length <= limit &&
+    value.trim() === value &&
+    !/[\x00-\x1f\x7f]/.test(value)
+  );
+}
+
+export function validReference(ref: DesignReference) {
+  return (
+    ref &&
+    ['component', 'net', 'sheet'].includes(ref.kind) &&
+    bounded(ref.sheetId, 128) &&
+    bounded(ref.id, 128) &&
+    bounded(ref.label, 256) &&
+    (ref.kind !== 'sheet' || ref.id === ref.sheetId)
+  );
+}
+
+function matchesToken(text: string, ref: DraftReference) {
+  const end = ref.start + 1 + ref.label.length;
+  return text.startsWith('@' + ref.label, ref.start) && !/[a-zA-Z0-9_]/.test(text[end] ?? '');
+}
+
+/** A recovered binding may be stale, but it must still identify its exact literal span. */
+export function validateDraftReferences(text: string, refs?: readonly DraftReference[]) {
+  if (refs === undefined) return;
+  let end = 0;
+  if (
+    !Array.isArray(refs) ||
+    refs.length > maxAgentReferences ||
+    refs.some((ref) => {
+      if (
+        !validReference(ref) ||
+        Object.keys(ref).some(
+          (key) => !['kind', 'sheetId', 'id', 'label', 'start'].includes(key),
+        ) ||
+        !Number.isSafeInteger(ref.start) ||
+        ref.start < end ||
+        !matchesToken(text, ref)
+      )
+        return true;
+      end = ref.start + 1 + ref.label.length;
+      return false;
+    })
+  )
+    throw new Error('Invalid design references in the message.');
+}
+
+/** Keep bindings outside the edited range. The post-edit caret distinguishes equal adjacent tokens. */
+export function editReferences(
+  refs: readonly DraftReference[],
+  before: string,
+  after: string,
+  caret: number,
+) {
+  if (!refs.length || before === after) return refs;
+  const delta = after.length - before.length;
+  let end = before.length;
+  while (end > 0 && end + delta > caret && before[end - 1] === after[end + delta - 1]) end--;
+  let start = 0;
+  while (start < end && start < caret && before[start] === after[start]) start++;
+  return refs
+    .flatMap((ref) => {
+      if (ref.start + 1 + ref.label.length <= start) return [ref];
+      if (ref.start >= end) return [{ ...ref, start: ref.start + delta }];
+      return [];
+    })
+    .filter((ref) => matchesToken(after, ref));
+}
+
+export function submittedReferences(text: string, refs: readonly DraftReference[]) {
+  const leading = text.length - text.trimStart().length;
+  const result = refs.map((ref) => ({ ...ref, start: ref.start - leading }));
+  validateDraftReferences(text.trim(), result);
+  return result;
+}

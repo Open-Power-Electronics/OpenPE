@@ -31,6 +31,7 @@ import ModelSelect, { useAgentModelCatalog } from './ModelSelect';
 import useRetiringConversationControl from './useRetiringConversationControl';
 import { imageExtensions, textExtensions } from '@/lib/agent-files';
 import { guardButtonActivation } from './button-activation';
+import useAgentCompletions, { type CompletionProps } from './useAgentCompletions';
 import {
   agentName,
   defaultReasoningEffort,
@@ -109,7 +110,7 @@ function ContextIndicator({
   );
 }
 
-export type AgentComposerProps = {
+export type AgentComposerProps = CompletionProps & {
   provider: string;
   available: boolean;
   active?: boolean;
@@ -124,7 +125,6 @@ export type AgentComposerProps = {
   model: string;
   setModel: (value: string) => void;
   input: string;
-  setInput: (value: string) => void;
   onSubmit: (
     effort: ReasoningEffort | undefined,
     model?: string,
@@ -238,6 +238,9 @@ export function AgentComposerControls({
   setModel,
   input,
   setInput,
+  references,
+  getReferencePages,
+  onNewSession,
   onSubmit,
   onStop,
   onAgentSettings,
@@ -283,6 +286,19 @@ export function AgentComposerControls({
   const field = inputRef ?? ownInput;
   const inputId = useId();
   const composing = useRef(false);
+  const composingKey = useRef(false);
+  const completions = useAgentCompletions({
+    field,
+    composing,
+    active,
+    input,
+    setInput,
+    references,
+    getReferencePages,
+    maxLength,
+    onNewSession,
+    stop: busy && onStop ? stop : undefined,
+  });
   const [draftExpanded, setDraftExpanded] = useState(false);
   const [draftOverflows, setDraftOverflows] = useState(false);
   const focusDraft = useCallback(() => field.current?.focus({ preventScroll: true }), [field]);
@@ -423,8 +439,10 @@ export function AgentComposerControls({
     >
       {attachments}
       <div className="composer" data-draft-expanded={draftExpanded || undefined}>
+        {completions.popup}
         <textarea
           ref={field}
+          {...completions.attributes}
           onPaste={
             onFiles
               ? (event) => {
@@ -449,9 +467,11 @@ export function AgentComposerControls({
           value={input}
           onCompositionStart={() => {
             composing.current = true;
+            completions.close();
           }}
           onCompositionEnd={() => {
             composing.current = false;
+            composingKey.current = false;
           }}
           onChange={(e) => {
             const input = e.currentTarget;
@@ -461,10 +481,11 @@ export function AgentComposerControls({
               document.documentElement.dataset.smartPunctuation === 'true' &&
               event.inputType === 'insertText' &&
               !composing.current &&
+              !composingKey.current &&
               !event.isComposing
             ) {
               const edit = smartPunctuationEdit(input.value, input.selectionStart);
-              setInput(edit.value);
+              completions.change(edit.value, edit.caret, false);
               if (edit.value !== input.value)
                 requestAnimationFrame(() => {
                   if (
@@ -474,13 +495,23 @@ export function AgentComposerControls({
                   )
                     input.setSelectionRange(edit.caret, edit.caret);
                 });
-            } else setInput(input.value);
+            } else
+              completions.change(
+                input.value,
+                input.selectionStart,
+                composing.current || composingKey.current || event.isComposing,
+              );
+          }}
+          onKeyUp={() => {
+            composingKey.current = false;
           }}
           onKeyDown={(e) => {
-            if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+            composingKey.current = e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229;
+            if (!active || composing.current || composingKey.current) {
               e.stopPropagation();
               return;
             }
+            if (completions.keyDown(e)) return;
             const plainKey = !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
             const { selectionStart, selectionEnd, value } = e.currentTarget;
             if (plainKey && onRecall && selectionStart === selectionEnd) {
