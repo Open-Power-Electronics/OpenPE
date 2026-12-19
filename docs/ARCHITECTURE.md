@@ -934,6 +934,7 @@ include `tests/model-resource-capabilities.test.ts`,
 | Markdown, user messages, code, tables and formulas | `tests/agent-markdown.test.ts`, `check-agent-message-ui.mjs`, `check-agent-code-ui.mjs`, `check-agent-table-ui.mjs`, `check-agent-math-ui.mjs` |
 | Tool reviews, history and diagnostics | `check-agent-tools-ui.mjs`, `check-agent-history-ui.mjs`, `check-agent-review-navigation-ui.mjs` |
 | Queued messages and attachments | `check-agent-queue-preview-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-attachments-ui.mjs`, `check-agent-files-ui.mjs`, `check-annotations.mjs` |
+| Native continuation after steering and full history replay | `tests/chat-sessions.test.ts`, `tests/agent-native-continuation.test.ts`, `tests/agent-follow-ups.test.ts`, `check-agent-steer-continuation-ui.mjs` |
 | Component drawing | `tests/component-drawing-parity.test.ts`, `tests/component-drawing-geometry.test.ts`, `tests/symbol-drawing.test.ts`, `tests/footprint-drawing.test.ts`, `check-component-drawing-ui.mjs` |
 | Component STEP | `tests/component-cad.test.ts`, `tests/component-step-scene.test.ts`, `check-component-drawing-ui.mjs --model-cad`, `tests/model-resource-capabilities.test.ts`, `tests/component-model-service.test.ts`, opt-in `tests/model-cad-kernel-native.test.ts` |
 | [Panel Find](../DESIGN.md#panel-find) | `tests/panel-find.test.ts`, `check-panel-find-ui.mjs`, `check-model-checks-ui.mjs` |

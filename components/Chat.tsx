@@ -13,7 +13,7 @@ import { circuitFingerprint, type Circuit } from '@/lib/circuit';
 import type { PCB } from '@/lib/pcb';
 import { layoutAnnotationContext } from '@/lib/pcb-annotations';
 import type { AgentWorkspaceContext } from '@/context/agent-workspace-context';
-import { chatRequestHistory, type Message } from '@/lib/chat-sessions';
+import { chatRequestHistory, sameChatHistory, type Message } from '@/lib/chat-sessions';
 import type { DeepSeekReasoningPreference } from '@/lib/workspace-state';
 import { suggestedSessionTitle, withoutSessionTitle } from '@/lib/session-title';
 import { agentName } from '@/lib/agent-providers';
@@ -91,6 +91,12 @@ type NativeContinuation = {
   nativeSessionOwner: string;
   continuation: string;
   lastMessageId: string;
+  steered?: {
+    provider: string;
+    model: string;
+    messages?: readonly Message[];
+    editing?: boolean;
+  };
 };
 
 function releaseNativeContinuation(record: NativeContinuation | undefined) {
@@ -567,7 +573,11 @@ export default function Chat({
   const editMessage = useCallback(
     (messageId: string) => {
       const message = messages.find((item) => item.id === messageId && item.role === 'user');
-      if (message && canRestoreDraft() && emptyDraft()) restoreMessageDraft(message);
+      if (message && canRestoreDraft() && emptyDraft()) {
+        const steered = nativeContinuation.current?.steered;
+        if (steered) steered.editing = true;
+        restoreMessageDraft(message);
+      }
     },
     [messages, canRestoreDraft, emptyDraft, restoreMessageDraft],
   );
@@ -720,6 +730,12 @@ export default function Chat({
   }
   const sendLatest = useRef(send);
   sendLatest.current = send;
+  useLayoutEffect(() => {
+    // Keep the committed transcript by reference before a queued Send can run.
+    const record = nativeContinuation.current;
+    if (!busy && record?.steered && messages.at(-1)?.id === record.lastMessageId)
+      record.steered.messages ??= messages;
+  }, [busy, messages]);
   useEffect(() => {
     if (!workbenchSuspended) return;
     releaseNativeContinuation(nativeContinuation.current);
@@ -955,15 +971,25 @@ export default function Chat({
     const nativeSessionOwner = (nativeOwner.current ??= crypto.randomUUID());
     let priorContinuation = nativeContinuation.current;
     nativeContinuation.current = undefined;
+    const steered = priorContinuation?.steered;
+    const changedAfterSteering =
+      steered &&
+      (steered.editing ||
+        steered.provider !== turnProvider ||
+        steered.model !== turnModel ||
+        !steered.messages ||
+        !sameChatHistory(steered.messages, messages));
     if (
       priorContinuation &&
       (priorContinuation.sessionId !== sessionId ||
-        messages.at(-1)?.id !== priorContinuation.lastMessageId)
+        messages.at(-1)?.id !== priorContinuation.lastMessageId ||
+        changedAfterSteering)
     ) {
       releaseNativeContinuation(priorContinuation);
       priorContinuation = undefined;
     }
     let receivedContinuation: NativeContinuation | undefined;
+    const acceptedInputIds: string[] = [];
     let timings: ChatTimings = {};
     let responseModel = '';
     let flushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1160,6 +1186,9 @@ export default function Chat({
         (e) => {
           if (e.type === 'input-ready' && e.sessionId === sessionId) setInputTarget(e);
           if (e.type === 'input-accepted' && e.sessionId === sessionId) {
+            // Acknowledgments and completion can arrive together, before React renders.
+            if (acceptedInputIds.includes(e.requestId)) return;
+            acceptedInputIds.push(e.requestId);
             setMessages((items) => {
               if (items.some((item) => item.id === e.requestId)) return items;
               // Keep accepted steering after the response that was already in progress.
@@ -1240,7 +1269,10 @@ export default function Chat({
                 sessionId,
                 nativeSessionOwner,
                 continuation: e.continuation,
-                lastMessageId: id,
+                lastMessageId: acceptedInputIds.at(-1) ?? id,
+                ...(acceptedInputIds.length && {
+                  steered: { provider: turnProvider, model: turnModel },
+                }),
               };
           }
         },
@@ -1920,6 +1952,8 @@ export default function Chat({
           input={input}
           setInput={(value) => {
             recalledDraft.current = null;
+            if (!value && !hasAttachments && nativeContinuation.current?.steered)
+              nativeContinuation.current.steered.editing = false;
             setInput(value);
           }}
           busy={busy}
