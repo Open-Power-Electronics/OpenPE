@@ -20,7 +20,8 @@ const { createProject, projectSchematicPages, serializeProject } = await tsImpor
   '../lib/project.ts',
   import.meta.url,
 );
-const { createPart } = await tsImport('../lib/circuit.ts', import.meta.url);
+const { createPart, emptyCircuit } = await tsImport('../lib/circuit.ts', import.meta.url);
+const { children, quote, val } = await tsImport('../lib/sexpr.ts', import.meta.url);
 const { ProjectCore } = await tsImport('../core/project-core.ts', import.meta.url);
 const { defaultAgentPreferences } = await tsImport('../lib/workspace-state.ts', import.meta.url);
 const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
@@ -30,6 +31,10 @@ const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
 const stage = switchingStageFixture();
 stage.title = 'Power stage';
 const part = stage.parts.find(({ ref }) => ref === 'Q1');
+const q2 = createPart(stage, 'NMOS', 50.8, 25.4);
+stage.parts.push(q2);
+const q3 = createPart(stage, 'NMOS', 76.2, 25.4);
+stage.parts.push(q3);
 const core = new ProjectCore(createProject(stage));
 const [, child] = [1, 2].map((number) =>
   core.execute('schematic.sheet.create', {
@@ -287,7 +292,7 @@ try {
   ];
   assert.deepEqual(context.workspace.references, expected);
   assert.deepEqual(agentPromptContext(context, true, validated).workspace.references, expected);
-  const link = button('Locate component Q1');
+  const link = button('Locate component Q1 · Power stage');
   for (const phase of ['keydown', 'keyup']) {
     assert.equal(
       await link.evaluate(
@@ -372,6 +377,7 @@ try {
   );
   assert.equal(second.workspace.references[1].id, child.schematicId);
   const sheetLink = button('Locate sheet Feedback · Home › Feedback · fb2.kicad_sch');
+  assert.equal(await sheetLink.getAttribute('title'), 'Home › Feedback · fb2.kicad_sch');
   await sheetLink.press('Enter');
   await page.locator('.sheet-path [aria-current=page]').filter({ hasText: 'Feedback' }).waitFor();
   // The target lies outside a fresh canvas's default camera. Verify its real bounds
@@ -415,7 +421,7 @@ try {
   await canvas.getByTestId('part-Q1').waitFor();
   await sheetLink.click();
   await waitForSense(true);
-  await button('Locate net SW').click();
+  await button('Locate net SW · Power stage').click();
   await canvas.locator('[data-testid="label-SW"].is-selected').waitFor();
   await page.evaluate(() => window.complete());
   await button('Send message').waitFor();
@@ -428,12 +434,12 @@ try {
   await input.press('Escape');
   await input.press('Backspace');
   const retained = await input.inputValue();
-  const removePart = () =>
+  const removePart = (id = part.id) =>
     page.evaluate(
       ({ schematicId, id }) => {
         window.core.execute('schematic.delete', { schematicId, ids: [id] });
       },
-      { schematicId: stage.id, id: part.id },
+      { schematicId: stage.id, id },
     );
   await removePart();
   await input.press('Enter');
@@ -657,9 +663,9 @@ try {
   assert.equal(net[0].id, output.selection[0]);
   assert.equal(net[0].label, 'SW-OUT');
   validateAgentWorkspaceContext(reselected.context.workspace, stage.id, reselected.context.basis);
-  await button('Locate net SW-OUT').click();
+  await button('Locate net SW-OUT · Power stage').click();
   await canvas.locator('[data-testid="label-SW-OUT"].is-selected').waitFor();
-  assert.equal(await button('Locate net SW').count(), 0);
+  assert.equal(await button('Locate net SW · Power stage').count(), 0);
 
   // A new label precedes the original GND junction in the connectivity index.
   await input.fill('Check ');
@@ -680,7 +686,7 @@ try {
   const junction = stage.junctions.find(({ y }) => y === 96.52);
   assert.equal(ground.workspace.references[0].id, junction.id);
   assert.equal(ground.workspace.references[0].wireCount, 7);
-  await button('Locate net GND').click();
+  await button('Locate net GND · Power stage').click();
   await canvas.locator('[data-testid="label-GND"].is-selected').waitFor();
   await page.evaluate(() => window.complete());
   await button('Send message').waitFor();
@@ -698,6 +704,193 @@ try {
     .waitFor();
   assert.equal(await input.inputValue(), 'Check @GND');
   assert.equal((await requests()).length, 10);
+
+  const submitted = async (count) => {
+    await waitForRequests(count);
+    const { prompt, context } = (await requests()).at(-1);
+    const checked = validateAgentWorkspaceContext(context.workspace, context.id, context.basis);
+    const { references } = agentPromptContext(context, true, checked).workspace;
+    assert.deepEqual(references, context.workspace.references);
+    await page.evaluate(() => window.complete());
+    await button('Send message').waitFor();
+    return { prompt, references, ids: references?.map((ref) => ref.id) };
+  };
+
+  // Return to the original junction and label order.
+  await page.evaluate(() => {
+    window.core.undo();
+    window.core.undo();
+  });
+  // Updating the project between ArrowDown and Enter cannot change the chosen symbol.
+  await input.fill('');
+  await type('@Q');
+  await input.press('ArrowDown');
+  assert.match(await selected.innerText(), /^Q2\b/);
+  await removePart();
+  await list.getByRole('option', { name: /^Q1 Component/ }).waitFor({ state: 'detached' });
+  assert.equal(await selected.count(), 1);
+  assert.match(await selected.innerText(), /^Q2\b/);
+  await input.press('Enter');
+  assert.equal(await input.inputValue(), '@Q2 ');
+  await input.press('Enter');
+  assert.deepEqual((await submitted(11)).ids, [q2.id]);
+  await page.evaluate(() => window.core.undo());
+  await type('@Q');
+  await input.press('ArrowDown');
+  assert.match(await selected.innerText(), /^Q2\b/);
+  await removePart(q2.id);
+  await list.getByRole('option', { name: /^Q2 Component/ }).waitFor({ state: 'detached' });
+  assert.equal(await selected.count(), 0);
+  assert.match(await list.innerText(), /choose again/i);
+  await input.press('Enter');
+  assert.equal(await input.inputValue(), '@Q');
+  assert.ok(await list.isVisible());
+  assert.equal((await requests()).length, 11);
+  await input.press('ArrowUp');
+  assert.match(await selected.innerText(), /^Q3\b/);
+  await input.press('Enter');
+  await input.press('Enter');
+  assert.deepEqual((await submitted(12)).ids, [q3.id]);
+
+  // Copy from a plain field and paste through Chromium's native selection and input events.
+  const paste = async (text, start, end) => {
+    await page.evaluate((value) => {
+      const source = document.createElement('textarea');
+      source.id = 'copy-source';
+      source.value = value;
+      document.body.append(source);
+      source.select();
+    }, text);
+    await page.keyboard.press('ControlOrMeta+c');
+    await page.locator('#copy-source').evaluate((source) => source.remove());
+    await input.focus();
+    if (start === undefined) await input.selectText();
+    else await input.evaluate((el, range) => el.setSelectionRange(...range), [start, end]);
+    await input.press('ControlOrMeta+v');
+  };
+  await type('@Feed');
+  assert.match(await selected.innerText(), /fb1\.kicad_sch/);
+  await input.press('Enter');
+  await type('check fb1');
+  assert.equal(await input.inputValue(), '@Feedback check fb1');
+  await paste('@Feedback check fb2');
+  assert.equal(await input.inputValue(), '@Feedback check fb2');
+  await input.press('Enter');
+  const pasted = await submitted(13);
+  assert.equal(pasted.prompt, '@Feedback check fb2');
+  assert.equal(pasted.references, undefined);
+  assert.equal(await sent.getByRole('button').count(), 0);
+  await input.press('ArrowUp');
+  await input.evaluate((el) => el.setSelectionRange(0, '@Feedback'.length));
+  await type('@Feed');
+  await input.press('ArrowDown');
+  assert.match(await selected.innerText(), /fb2\.kicad_sch/);
+  await input.press('Enter');
+  assert.equal(await input.inputValue(), pasted.prompt);
+  await input.press('Enter');
+  assert.deepEqual((await submitted(14)).ids, [child.schematicId]);
+  for (const token of ['@Q3', '@Feed', '@SW']) {
+    await type(token);
+    await input.press('Enter');
+  }
+  const repeated = '@Q3 @Feedback @SW ';
+  assert.equal(await input.inputValue(), repeated);
+  await paste('@Feedback', 4, 13);
+  assert.equal(await input.inputValue(), repeated);
+  await button('Send message').click();
+  assert.deepEqual((await submitted(15)).ids, [q3.id, stage.labels[0].id]);
+
+  // A new first member must not replace the highlighted net's original member.
+  await type('@GND');
+  assert.match(await selected.innerText(), /^GND\b/);
+  await page.evaluate((schematicId) => {
+    window.core.execute('schematic.label', {
+      schematicId,
+      text: 'GND',
+      position: { x: 40.64, y: 96.52 },
+    });
+  }, stage.id);
+  await canvas.getByTestId('label-GND').waitFor();
+  assert.match(await selected.innerText(), /^GND\b/);
+  await input.press('Enter');
+  await input.press('Enter');
+  assert.deepEqual((await submitted(16)).ids, [junction.id]);
+
+  // Two units share a reference and library. Two sheet occurrences share a global net name.
+  const board = emptyCircuit();
+  board.title = 'Board';
+  const a = { ...createPart(board, 'R', 25.4, 25.4), ref: 'U1' };
+  const b = { ...a, id: crypto.randomUUID(), unit: 2, x: 50.8 };
+  const library = board.libraries[a.libId];
+  const extra = structuredClone(children(library, 'symbol').find((s) => /_1_1$/.test(val(s))));
+  extra[1] = quote(val(extra).replace(/_1_1$/, '_2_1'));
+  library.push(extra);
+  board.parts.push(a, b);
+  const shared = new ProjectCore(createProject(board));
+  const feedback = shared.execute('schematic.sheet.create', {
+    schematicId: board.id,
+    name: 'Feedback',
+    fileName: 'feedback.kicad_sch',
+    pins: [],
+    position: { x: 101.6, y: 50.8 },
+  });
+  const sheets = [board.id, feedback.schematicId];
+  const grounds = sheets.map(
+    (schematicId) =>
+      shared.execute('schematic.label', {
+        schematicId,
+        text: 'GND',
+        scope: 'global',
+        position: { x: 25.4, y: 50.8 },
+      }).selection[0],
+  );
+  state.documents = [
+    { ...state.documents[0], source: serializeProject(shared.getSnapshot().project) },
+  ];
+  await openWorkspace();
+  const annotations = canvas.getByTestId('annotation-ref-U1');
+  await annotations.first().waitFor();
+  assert.deepEqual(await annotations.allTextContents(), ['U1A', 'U1B']);
+  await type('@U1');
+  assert.deepEqual(await list.locator('[role=option] span').allTextContents(), ['U1A', 'U1B']);
+  await shots('component-units');
+  await type('B');
+  assert.equal(await list.getByRole('option').count(), 1);
+  assert.match(await selected.innerText(), /^U1B\b/);
+  await input.press('Enter');
+  assert.equal(await input.inputValue(), '@U1B ');
+  await input.press('Enter');
+  const unit = await submitted(1);
+  assert.deepEqual(unit.ids, [b.id]);
+  assert.equal(unit.references[0].label, 'U1B');
+  const unitLink = button('Locate component U1B · Board');
+  assert.equal(await unitLink.textContent(), '@U1B');
+  await unitLink.click();
+  await canvas.locator(`.part.is-selected[data-selection-id="${b.id}"]`).waitFor();
+  assert.equal(await canvas.locator(`.part.is-selected[data-selection-id="${a.id}"]`).count(), 0);
+  for (const name of ['Board', 'Feedback']) {
+    await type('@GND');
+    const option = list.getByRole('option', { name: 'GND Net · ' + name, exact: true });
+    assert.ok(await option.isVisible());
+    if (name === 'Feedback') await shots('net-sheets');
+    await option.click();
+  }
+  await input.press('Enter');
+  const namesakes = await submitted(2);
+  assert.deepEqual(
+    namesakes.references.map((r) => r.sheetId),
+    sheets,
+  );
+  assert.deepEqual(namesakes.ids, grounds);
+  for (const [i, name] of [
+    [1, 'Feedback'],
+    [0, 'Board'],
+  ]) {
+    const link = button('Locate net GND · ' + name);
+    assert.equal(await link.getAttribute('title'), name);
+    await link.click();
+    await canvas.locator(`[data-selection-id="${grounds[i]}"].is-selected`).waitFor();
+  }
 
   // The project is accepted, but its two sheets exceed the shared connectivity limit.
   state.documents = [{ ...state.documents[0], source: resistorBanks() }];

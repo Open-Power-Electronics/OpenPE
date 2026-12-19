@@ -69,19 +69,23 @@ export function validateDraftReferences(text: string, refs?: readonly DraftRefer
     throw new Error('Invalid design references in the message.');
 }
 
-/** Keep bindings outside the edited range. The post-edit caret distinguishes equal adjacent tokens. */
+/** The selection was replaced even if the resulting text shares a prefix or
+ * is identical. The caret disambiguates adjacent tokens for unselected edits. */
 export function editReferences(
   refs: readonly DraftReference[],
   before: string,
   after: string,
   caret: number,
+  replaced?: { start: number; end: number },
 ) {
-  if (!refs.length || before === after) return refs;
+  if (!refs.length || (!replaced && before === after)) return refs;
   const delta = after.length - before.length;
   let end = before.length;
-  while (end > 0 && end + delta > caret && before[end - 1] === after[end + delta - 1]) end--;
+  const suffix = Math.max(replaced?.end ?? 0, caret - delta);
+  while (end > suffix && before[end - 1] === after[end + delta - 1]) end--;
   let start = 0;
-  while (start < end && start < caret && before[start] === after[start]) start++;
+  const prefix = Math.min(replaced?.start ?? caret, caret, end);
+  while (start < prefix && before[start] === after[start]) start++;
   return refs
     .flatMap((ref) => {
       if (ref.start + 1 + ref.label.length <= start) return [ref];

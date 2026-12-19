@@ -13,7 +13,7 @@ export default memo(function AgentUserMessage({
   text: string;
   active: boolean;
   references?: readonly DraftReference[];
-  sheetDetails?: ReadonlyMap<string, string>;
+  sheetDetails?: (ref: DesignReference) => string | undefined;
   onLocate?: (ref: DesignReference) => void;
 }) {
   const id = useId();
@@ -74,7 +74,7 @@ export default memo(function AgentUserMessage({
             <>
               {text.slice(0, references[0].start)}
               {references.map((ref, index) => {
-                const sheet = sheetDetails?.get(ref.sheetId);
+                const sheet = sheetDetails?.(ref);
                 return (
                   <Fragment key={ref.start}>
                     <button

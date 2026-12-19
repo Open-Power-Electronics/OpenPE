@@ -1,4 +1,5 @@
 import { maxAgentReferences, validReference, type DesignReference } from '../lib/agent-references';
+import { displayPartReference } from '../lib/library';
 import type { SheetPage } from '../lib/schematic-hierarchy';
 import { schematicNetIndex } from '../lib/schematic-net-highlight';
 
@@ -37,7 +38,7 @@ export function designTargets(pages: readonly SheetPage[], includeNets = true) {
           sheetId,
           sheetName,
           id: part.id,
-          label: part.ref,
+          label: displayPartReference(part, circuit.libraries[part.libId]),
           value: part.value.slice(0, 256),
         },
         objectIds: [part.id],
@@ -93,6 +94,19 @@ export function designTargets(pages: readonly SheetPage[], includeNets = true) {
   return { targets: targets.filter((target) => validReference(target.reference)), netError };
 }
 
+export function matchesDesignReference(
+  ref: DesignReference,
+  current: DesignReference,
+  memberIds?: readonly string[],
+) {
+  return (
+    ref.kind === current.kind &&
+    ref.sheetId === current.sheetId &&
+    ref.label === current.label &&
+    (memberIds ? memberIds.includes(ref.id) : ref.id === current.id)
+  );
+}
+
 export function resolveDesignTargets(
   pages: readonly SheetPage[],
   refs: readonly DesignReference[],
@@ -105,12 +119,8 @@ export function resolveDesignTargets(
   );
   if (netError) throw new Error(netError);
   return refs.map((ref) => {
-    const matches = targets.filter(
-      ({ reference: item, memberIds }) =>
-        ref.kind === item.kind &&
-        ref.sheetId === item.sheetId &&
-        ref.label === item.label &&
-        (memberIds ? memberIds.includes(ref.id) : ref.id === item.id),
+    const matches = targets.filter(({ reference, memberIds }) =>
+      matchesDesignReference(ref, reference, memberIds),
     );
     if (matches.length !== 1)
       throw new Error(

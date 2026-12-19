@@ -8977,6 +8977,12 @@ for (const [relative, entry] of records) {
 }
 
 // lib/library.ts
+function symbolUnits(library) {
+  return Math.max(
+    1,
+    ...children(library, "symbol").map((s) => Number(val(s).match(/_(\d+)_\d+$/)?.[1] || 0))
+  );
+}
 var ownedUnitGraphics = /* @__PURE__ */ new WeakMap();
 function unitGraphics(library, unit = 1) {
   const owned = isOwnedProjectNode(library);
@@ -9015,6 +9021,9 @@ function partFields(part) {
 }
 function partFootprint(part) {
   return (partFields(part).Footprint ?? "").trim();
+}
+function displayPartReference(part, library) {
+  return part.ref + (symbolUnits(library) > 1 ? String.fromCharCode(64 + (part.unit || 1)) : "");
 }
 
 // lib/example-datasheets.ts
@@ -10508,7 +10517,7 @@ function designTargets(pages, includeNets = true) {
           sheetId,
           sheetName,
           id: part.id,
-          label: part.ref,
+          label: displayPartReference(part, circuit.libraries[part.libId]),
           value: part.value.slice(0, 256)
         },
         objectIds: [part.id]
@@ -10563,6 +10572,9 @@ function designTargets(pages, includeNets = true) {
   }
   return { targets: targets.filter((target) => validReference(target.reference)), netError };
 }
+function matchesDesignReference(ref, current, memberIds) {
+  return ref.kind === current.kind && ref.sheetId === current.sheetId && ref.label === current.label && (memberIds ? memberIds.includes(ref.id) : ref.id === current.id);
+}
 function resolveDesignTargets(pages, refs) {
   if (!Array.isArray(refs) || refs.length > maxAgentReferences || !refs.every(validReference))
     throw new Error("Invalid design references in the message.");
@@ -10573,7 +10585,7 @@ function resolveDesignTargets(pages, refs) {
   if (netError) throw new Error(netError);
   return refs.map((ref) => {
     const matches = targets.filter(
-      ({ reference: item, memberIds }) => ref.kind === item.kind && ref.sheetId === item.sheetId && ref.label === item.label && (memberIds ? memberIds.includes(ref.id) : ref.id === item.id)
+      ({ reference, memberIds }) => matchesDesignReference(ref, reference, memberIds)
     );
     if (matches.length !== 1)
       throw new Error(

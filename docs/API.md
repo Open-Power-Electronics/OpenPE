@@ -1979,11 +1979,11 @@ Workbench can include up to eight explicit design references in `context.workspa
 
 | `kind` | Identity and label | Additional field |
 | --- | --- | --- |
-| `component` | Symbol ID and reference designator | `value` |
+| `component` | Symbol ID and displayed reference designator, including the unit suffix for multi-unit symbols | `value` |
 | `net` | A member ID on the indicated sheet and the connectivity index's display name | `wireCount` on that sheet |
 | `sheet` | Sheet ID and name | `componentCount` |
 
-A net must match exactly one network by sheet, display name and the originally selected member ID. A new label can change the order of members. Preserve the chosen ID and refresh the wire count at submission. If connectivity cannot be indexed, reject net references while still accepting valid component and sheet references.
+A net must match exactly one network by sheet, display name and the originally selected member ID. Adding a label preserves the binding only if the displayed name stays the same and the original member remains on that net. Preserve the chosen ID and refresh the wire count at submission. If connectivity cannot be indexed, reject net references while still accepting valid component and sheet references.
 
 The service checks every field against the submitted project before including these records in either provider overview. Extra fields, mismatched records and stale targets fail admission. References grant no tool access. A full history replay retains earlier literal message text without resubmitting these records.
 

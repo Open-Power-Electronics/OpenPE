@@ -16,7 +16,7 @@ import {
   Waypoints,
   type LucideIcon,
 } from 'lucide-react';
-import { designTargets } from '@/context/agent-reference-context';
+import { designTargets, matchesDesignReference } from '@/context/agent-reference-context';
 import {
   editReferences,
   extendsReference,
@@ -30,7 +30,7 @@ import type { SheetPage } from '@/lib/schematic-hierarchy';
 export type CompletionProps = {
   references?: readonly DraftReference[];
   getReferencePages?: () => readonly SheetPage[];
-  sheetDetails?: ReadonlyMap<string, string>;
+  sheetDetails?: (ref: DesignReference) => string | undefined;
   onNewSession?: () => boolean;
   projectClosing?: boolean;
   setInput: (value: string, references?: readonly DraftReference[]) => void;
@@ -41,6 +41,7 @@ type Option = {
   detail: string;
   icon: LucideIcon;
   ref?: DesignReference;
+  memberIds?: readonly string[];
   run?: () => boolean | void;
   disabled?: string;
 };
@@ -49,15 +50,18 @@ const icons = { component: CircuitBoard, net: Waypoints, sheet: FileText };
 const order = new Intl.Collator(undefined, { numeric: true });
 const maxOptions = 64;
 
-function referenceOptions(pages: readonly SheetPage[], sheetDetails?: ReadonlyMap<string, string>) {
+function referenceOptions(
+  pages: readonly SheetPage[],
+  sheetDetails: CompletionProps['sheetDetails'],
+) {
   const { targets, netError } = designTargets(pages);
   const options = targets
-    .map(({ reference }): Option => {
-      const { kind, sheetId, id, label, sheetName } = reference;
-      const sheet = sheetDetails?.get(sheetId) ?? (kind === 'sheet' ? '' : sheetName);
+    .map(({ reference, memberIds }): Option => {
+      const { kind, sheetId, id, label } = reference;
+      const sheet = sheetDetails?.(reference);
       const type = kind === 'sheet' ? 'Sheet' : kind === 'net' ? 'Net' : 'Component';
       const detail = sheet ? type + ' · ' + sheet : type;
-      return { label, detail, icon: icons[kind], ref: { kind, sheetId, id, label } };
+      return { label, detail, icon: icons[kind], ref: { kind, sheetId, id, label }, memberIds };
     })
     .sort((a, b) => order.compare(a.label, b.label));
   return { options, netError };
@@ -88,7 +92,7 @@ export default function useAgentCompletions({
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
   const [trigger, setTrigger] = useState<{ text: string; start: number; end: number } | null>(null);
-  const [index, setIndex] = useState(0);
+  const [highlight, setHighlight] = useState<DesignReference | string | null>();
   const pending = useRef<{ text: string; caret: number } | null>(null);
   const open = active && trigger?.text === input;
   const slash = open && input[trigger.start] === '/';
@@ -131,13 +135,32 @@ export default function useAgentCompletions({
     ? commands.filter((item) => item.label.startsWith('/' + query))
     : matches.slice(0, maxOptions);
   const limit = !slash && references.length >= maxAgentReferences;
-  const selected = limit ? -1 : Math.min(index, choices.length - 1);
+  const selected = limit
+    ? -1
+    : choices.findIndex(({ label, ref, memberIds }) => {
+        if (highlight === undefined) return true;
+        if (typeof highlight === 'string') return label === highlight;
+        return highlight && ref && matchesDesignReference(highlight, ref, memberIds);
+      });
+  const current = choices[selected];
+  // Pin even the initial highlight. After a refresh, a missing choice stays
+  // unselected until the user navigates, clicks a row or edits the query.
+  useLayoutEffect(() => {
+    if (!open || limit) return;
+    if (current && highlight === undefined) setHighlight(current.ref ?? current.label);
+    if (!current && highlight) setHighlight(null);
+  }, [open, limit, current, highlight]);
   function close() {
     setTrigger(null);
   }
-  function change(value: string, caret: number, ime: boolean) {
+  function change(
+    value: string,
+    caret: number,
+    ime: boolean,
+    range?: { start: number; end: number },
+  ) {
     if (!getReferencePages && !onNewSession) return setInput(value);
-    const refs = editReferences(references, input, value, caret);
+    const refs = editReferences(references, input, value, caret, range);
     setInput(value, refs);
     if (!active || ime || document.activeElement !== field.current) return close();
     const before = value.slice(0, caret);
@@ -155,7 +178,7 @@ export default function useAgentCompletions({
     if (refs.some((ref) => ref.start <= start && start <= ref.start + ref.label.length))
       return close();
     setTrigger({ text: value, start, end: caret });
-    setIndex(0);
+    setHighlight(undefined);
   }
 
   useLayoutEffect(() => {
@@ -214,7 +237,11 @@ export default function useAgentCompletions({
   useLayoutEffect(() => {
     const menu = list.current;
     const row = menu?.querySelector<HTMLElement>('[aria-selected=true]');
-    if (!menu || !row) return;
+    if (!menu) return;
+    if (!row) {
+      menu.scrollTop = 0;
+      return;
+    }
     if (row.offsetTop < menu.scrollTop) menu.scrollTop = row.offsetTop;
     else if (row.offsetTop + row.offsetHeight > menu.scrollTop + menu.clientHeight)
       menu.scrollTop = row.offsetTop + row.offsetHeight - menu.clientHeight;
@@ -254,8 +281,13 @@ export default function useAgentCompletions({
       replacement += ' ';
     const text = input.slice(0, start) + replacement + tail;
     const caret = start + replacement.length;
-    const refs = [...editReferences(references, input, text, caret)];
-    if (option.ref) refs.push({ ...option.ref, start });
+    const refs = [...editReferences(references, input, text, caret, trigger)];
+    if (option.ref) {
+      // A net may now list a different member first. Keep the highlighted member.
+      const ref =
+        option === current && highlight && typeof highlight !== 'string' ? highlight : option.ref;
+      refs.push({ ...ref, start });
+    }
     pending.current = { text, caret };
     setInput(
       text,
@@ -277,9 +309,13 @@ export default function useAgentCompletions({
     event.stopPropagation();
     if (event.key === 'Escape') close();
     else if (event.key === 'Enter') {
-      if (!event.repeat && choices[selected]) choose(choices[selected]);
-    } else if (choices.length)
-      setIndex((selected + (event.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length);
+      if (!event.repeat && current) choose(current);
+    } else if (choices.length && !limit) {
+      const down = event.key === 'ArrowDown';
+      const next = down ? selected + 1 : (selected < 0 ? 0 : selected) - 1;
+      const option = choices[(next + choices.length) % choices.length];
+      setHighlight(option.ref ?? option.label);
+    }
     return true;
   }
   return {
@@ -312,6 +348,9 @@ export default function useAgentCompletions({
         onMouseDown={(event) => event.preventDefault()}
       >
         {catalog.netError && !limit && <div role="status">{catalog.netError}</div>}
+        {!limit && selected < 0 && choices.length > 0 && (
+          <div role="status">The selected match is no longer listed. Choose again.</div>
+        )}
         {limit ? (
           <div role="status">A message can reference up to {maxAgentReferences} objects.</div>
         ) : !choices.length ? (
@@ -322,7 +361,7 @@ export default function useAgentCompletions({
             const reason = disabledReason(option);
             return (
               <div
-                key={i}
+                key={option.ref ? JSON.stringify(option.ref) : option.label}
                 id={id + '-' + i}
                 role="option"
                 aria-selected={i === selected}

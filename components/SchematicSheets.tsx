@@ -16,6 +16,7 @@ import {
   type SheetPinShape,
 } from '@/lib/schematic-hierarchy';
 import type { SchematicSheetUpdate } from '@/lib/kicad-project';
+import type { DesignReference } from '@/lib/agent-references';
 import { isCommandModifier } from '@/lib/command-modifier';
 import { SheetIcon } from './EditorIcons';
 import { PropertyTab, PropertyTabs } from './PropertyTabs';
@@ -328,12 +329,13 @@ export function schematicPagePath(pages: readonly SheetPage[], id: string) {
   return path;
 }
 
-/** Give equally named sheets the same description in the picker and in sent messages. */
+/** Use the same owning sheet in the picker and sent links. A sheet's own
+ * label needs a description only when it would be ambiguous. */
 export function referenceSheetDetails(pages: readonly SheetPage[]) {
+  const names = new Map(pages.map(({ circuit, name }) => [circuit.id, name.slice(0, 256)]));
   const duplicates = pages.filter((page) =>
     pages.some((other) => other !== page && other.name === page.name),
   );
-  if (!duplicates.length) return;
   const paths = duplicates.map(({ circuit }) => {
     const path = schematicPagePath(pages, circuit.id);
     return { id: circuit.id, path, title: path.map(sheetName).join(' › ') };
@@ -352,7 +354,8 @@ export function referenceSheetDetails(pages: readonly SheetPage[]) {
       );
     details.set(id, title + ' · ' + files.join(' › '));
   }
-  return details;
+  return ({ kind, sheetId }: DesignReference) =>
+    details.get(sheetId) ?? (kind === 'sheet' ? undefined : names.get(sheetId));
 }
 
 function blockComposingKey(event: KeyboardEvent, composing: RefObject<boolean>) {

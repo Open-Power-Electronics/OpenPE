@@ -54,6 +54,31 @@ test('Composer keeps selected occurrences through edits, trims offsets and never
   assert.throws(() => submittedReferences('Other text', [binding]), /Invalid design references/);
 });
 
+test('Replacing a selection clears only the bindings it covers, even for identical text', () => {
+  const sheet: DraftReference = {
+    kind: 'sheet',
+    label: 'Feedback',
+    sheetId: 'fb1',
+    id: 'fb1',
+    start: 0,
+  };
+  const before = '@Feedback check fb1';
+  const after = '@Feedback check fb2';
+  assert.deepEqual(
+    editReferences([sheet], before, after, after.length, { start: 0, end: before.length }),
+    [],
+  );
+  const text = '@Q1 @Feedback @Q1';
+  const last = { ...binding, start: 14 };
+  const refs = [binding, { ...sheet, start: 4 }, last];
+  assert.deepEqual(editReferences(refs, text, text, 13, { start: 4, end: 13 }), [binding, last]);
+  assert.deepEqual(editReferences(refs, text, text, 7, { start: 6, end: 7 }), [binding, last]);
+  assert.deepEqual(
+    editReferences(refs, text, '@Q1 @Feedback check @Q1', 19, { start: 4, end: 13 }),
+    [binding, { ...last, start: 20 }],
+  );
+});
+
 test('Extending a net name drops its old identity, while sentence punctuation keeps it', () => {
   const net: DraftReference = { ...binding, kind: 'net', label: 'SW' };
   for (const suffix of ['-OUT', '+', '/OUT', '.OUT', '[0]', 'Ω']) {
@@ -117,6 +142,21 @@ test('A net binding survives a new leading label but cannot follow the name afte
   assert.throws(() => resolveDesignTargets(pages(), [original]), /@GND is no longer available/);
   for (const validate of [validateAgentWorkspaceContext, validateServiceContext])
     assert.throws(() => validate(workspace(), doc.id), /@GND is no longer available/);
+});
+
+test('A new label that changes the displayed net name invalidates the original reference', () => {
+  const doc = switchingStageFixture();
+  const core = new ProjectCore(createProject(doc));
+  const pages = () => projectSchematicPages(core.getSnapshot().project!);
+  const sw = designTargets(pages()).targets.find(({ reference }) => reference.label === 'SW')!;
+  core.execute('schematic.label', {
+    schematicId: doc.id,
+    text: 'OUT',
+    position: { x: 88.9, y: 55.88 },
+  });
+  const out = designTargets(pages()).targets.find(({ reference }) => reference.label === 'OUT')!;
+  assert.ok(out.memberIds?.includes(sw.reference.id));
+  assert.throws(() => resolveDesignTargets(pages(), [sw.reference]), /@SW is no longer available/);
 });
 
 test('Agent references use the accepted objects and geometry, including across a net index change', () => {

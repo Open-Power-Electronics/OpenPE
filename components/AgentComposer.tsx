@@ -289,6 +289,23 @@ export function AgentComposerControls({
   const inputId = useId();
   const composing = useRef(false);
   const composingKey = useRef(false);
+  const replacement = useRef<{ start: number; end: number } | undefined>(undefined);
+  const hasReferences = Boolean(references?.length);
+  useLayoutEffect(() => {
+    const element = field.current;
+    if (!element || !hasReferences) return;
+    // Native beforeinput sees the original selection, including clipboard and IME edits.
+    const capture = (event: InputEvent) => {
+      const { selectionStart: start, selectionEnd: end } = element;
+      replacement.current =
+        start < end && !event.inputType.startsWith('history') ? { start, end } : undefined;
+    };
+    element.addEventListener('beforeinput', capture);
+    return () => {
+      element.removeEventListener('beforeinput', capture);
+      replacement.current = undefined;
+    };
+  }, [field, hasReferences]);
   const completions = useAgentCompletions({
     field,
     composing,
@@ -477,9 +494,20 @@ export function AgentComposerControls({
             composing.current = false;
             composingKey.current = false;
           }}
-          onChange={(e) => {
-            const input = e.currentTarget;
+          onInput={(e) => {
+            // React's change event skips replacements with identical text.
+            const element = e.currentTarget;
             const event = e.nativeEvent as InputEvent;
+            let range = replacement.current;
+            replacement.current = undefined;
+            const { value, selectionStart: caret } = element;
+            // The Edit menu's insertText command can deliver input without beforeinput.
+            if (!range && hasReferences && event.inputType === 'insertText' && event.data) {
+              const start = caret - event.data.length;
+              const end = caret + input.length - value.length;
+              if (start >= 0 && start < end && value.slice(start, caret) === event.data)
+                range = { start, end };
+            }
             if (
               allowSmartPunctuation &&
               document.documentElement.dataset.smartPunctuation === 'true' &&
@@ -488,22 +516,23 @@ export function AgentComposerControls({
               !composingKey.current &&
               !event.isComposing
             ) {
-              const edit = smartPunctuationEdit(input.value, input.selectionStart);
-              completions.change(edit.value, edit.caret, false);
-              if (edit.value !== input.value)
+              const edit = smartPunctuationEdit(value, caret);
+              completions.change(edit.value, edit.caret, false, range);
+              if (edit.value !== value)
                 requestAnimationFrame(() => {
                   if (
                     !composing.current &&
-                    document.activeElement === input &&
-                    input.value === edit.value
+                    document.activeElement === element &&
+                    element.value === edit.value
                   )
-                    input.setSelectionRange(edit.caret, edit.caret);
+                    element.setSelectionRange(edit.caret, edit.caret);
                 });
             } else
               completions.change(
-                input.value,
-                input.selectionStart,
+                value,
+                caret,
                 composing.current || composingKey.current || event.isComposing,
+                range,
               );
           }}
           onKeyUp={() => {
