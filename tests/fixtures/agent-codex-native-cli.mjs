@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import readline from 'node:readline';
 
 const [, , fixture] = process.argv;
+const earlyContext = fixture === 'old-early' || fixture === 'old-started';
+const old = fixture === 'old' || earlyContext;
 const input = readline.createInterface({ input: process.stdin });
 const send = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
 const threadId = 'codex-fixture-thread';
@@ -42,7 +44,7 @@ input.on('line', (line) => {
     send({
       id: request.id,
       result: {
-        userAgent: `${fixture === 'native' ? 'openpe' : 'Codex Desktop'}/${fixture === 'old' ? '0.169.0' : '0.170.0'} (fixture)`,
+        userAgent: `${fixture === 'native' ? 'openpe' : 'Codex Desktop'}/${old ? '0.169.0' : '0.170.0'} (fixture)`,
       },
     });
   }
@@ -50,7 +52,7 @@ input.on('line', (line) => {
     assert.equal(turns, 0);
     assert.equal(request.params.ephemeral, true);
     assert.equal(request.params.sandbox, 'read-only');
-    assert.equal(request.params.approvalPolicy, fixture === 'old' ? 'untrusted' : 'never');
+    assert.equal(request.params.approvalPolicy, old ? 'untrusted' : 'never');
     send({
       id: request.id,
       result: {
@@ -80,10 +82,23 @@ input.on('line', (line) => {
     }
     previousTurnRequest = request.id;
     // App-server may stream events after core starts a turn but before the RPC replies.
-    if (turns > 1) {
+    if (turns > 1 || earlyContext) {
       const item = { type: 'contextCompaction', id: 'compaction' };
       notify('item/started', turnId, { item });
       notify('item/completed', turnId, { item });
+      if (earlyContext) {
+        notify('item/completed', turnId, { threadId: 'other-thread', item });
+        notify('thread/tokenUsage/updated', 'other-turn', {
+          tokenUsage: { last: { totalTokens: 99999 } },
+        });
+        notify('thread/tokenUsage/updated', turnId, { tokenUsage: { last: { totalTokens: 123 } } });
+        if (fixture === 'old-started') {
+          notify('turn/started', turnId, { turn: { id: turnId } });
+          notify('thread/tokenUsage/updated', turnId, {
+            tokenUsage: { last: { totalTokens: 456 } },
+          });
+        }
+      }
     }
     send({ id: request.id, result: { turn: { id: turnId } } });
     if (fixture !== 'no-window')

@@ -2083,7 +2083,12 @@ The service uses the following provider data and excludes cumulative billing
 totals, local estimates and compaction summaries.
 
 - Codex supplies `tokenUsage.last.totalTokens` and `modelContextWindow` on
-  `thread/tokenUsage/updated` for the active thread and turn.
+  `thread/tokenUsage/updated` for the active thread and turn. Usage and
+  compaction notifications that arrive before the turn ID share the pending
+  event limit of 256 records and 2,000,000 UTF-16 code units in total.
+  Replay matching notifications in order once the `turn/start` response
+  identifies the turn. On full-history submissions without native continuation,
+  `turn/started` can also identify it first.
 - Claude Code supplies main-message usage on streamed `message_start` and
   `assistant`. Add `input_tokens`, `cache_read_input_tokens` and
   `cache_creation_input_tokens` when all three are valid. Either event can

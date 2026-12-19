@@ -105,6 +105,25 @@ test('Codex leaves unsupported runtimes and sessions without a native token wind
   }
 });
 
+for (const mode of ['old-early', 'old-started']) {
+  test(`Codex keeps early context reports in turn order on full-history transport (${mode})`, async () => {
+    const holder: NativeSession = { continuing: false };
+    const events: { type: string }[] = [];
+    const result = await runTurn(holder, fixture(mode), (event) => events.push(event));
+    assert.equal(result.outcome, 'completed');
+    assert.equal(holder.session, undefined);
+    assert.deepEqual(
+      events.filter((event) => event.type.startsWith('context-')),
+      [
+        { type: 'context-compacted' },
+        { type: 'context-usage', usedTokens: 123 },
+        ...(mode === 'old-started' ? [{ type: 'context-usage', usedTokens: 456 }] : []),
+        { type: 'context-usage', usedTokens: 32000, windowTokens: 128000 },
+      ],
+    );
+  });
+}
+
 test('Codex closes a continued process when its originating turn is cancelled', async (t) => {
   const first: NativeSession = { continuing: false };
   assert.equal((await runTurn(first, fixture('cancel'), () => {})).outcome, 'completed');

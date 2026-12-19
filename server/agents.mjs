@@ -881,6 +881,12 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
         else sendClaudePrompt();
       }
     };
+    const activateCodexTurn = (id) => {
+      activeTurnId = id;
+      if (!activeTurnId) return;
+      registerInput();
+      for (const pending of beforeTurnAcknowledgement.splice(0)) consume(pending);
+    };
     const consume = (line) => {
       if (finished || !line.trim()) return;
       let event;
@@ -942,8 +948,13 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
       }
       if (provider === 'codex') {
         const notificationTurn = event.params?.turnId ?? event.params?.turn?.id;
+        const turnScoped =
+          codex.native ||
+          (event.id === undefined &&
+            (event.method === 'thread/tokenUsage/updated' ||
+              event.params?.item?.type === 'contextCompaction'));
         if (
-          codex.native &&
+          turnScoped &&
           turnStartId !== undefined &&
           !activeTurnId &&
           event.method &&
@@ -951,8 +962,8 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
           notificationTurn &&
           notificationTurn !== codex.lastTurnId
         ) {
-          // Core starts the turn before the app-server sends the RPC response. Scope
-          // those events using the exact reply ID before they can reach this run.
+          // Notifications can precede the turn ID. Replay them through the same
+          // thread and turn checks once the app-server identifies this turn.
           beforeTurnSize += line.length;
           if (beforeTurnSize > agentEventLimit || beforeTurnAcknowledgement.length >= 256)
             return fail('Codex sent too many events before acknowledging the turn.');
@@ -1072,10 +1083,8 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
             return fail('Codex did not acknowledge a new conversation turn.');
           if (activeTurnId && activeTurnId !== id)
             return fail('Codex returned conflicting turn IDs.');
-          activeTurnId = id;
           clearTimeout(startupTimer);
-          registerInput();
-          for (const pending of beforeTurnAcknowledgement.splice(0)) consume(pending);
+          activateCodexTurn(id);
           return;
         }
         if (
@@ -1086,11 +1095,9 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
           !activeTurnId &&
           notificationTurn !== codex.lastTurnId
         )
-          activeTurnId = notificationTurn;
+          activateCodexTurn(notificationTurn);
         if (
-          (codex.native ||
-            event.method === 'thread/tokenUsage/updated' ||
-            event.params?.item?.type === 'contextCompaction') &&
+          turnScoped &&
           event.method !== undefined &&
           (event.params?.threadId !== threadId ||
             !activeTurnId ||
