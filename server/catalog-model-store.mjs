@@ -5,33 +5,83 @@ import { fetchModelResponse } from './model-download.mjs';
 import models from '../resources/catalog-models-lock.json' with { type: 'json' };
 import { decodeTiModel, downloadTiModelArchive } from './ti-models.mjs';
 
-export async function readCatalogModel(id, directory, signal, fetcher = fetch, download = true) {
-  const model = models.find((m) => m.id === id);
-  if (!model) throw new Error('Unknown catalog model ' + id);
-  if (model.bundled) {
-    const bytes = await readFile(
-      new URL('../resources/catalog-compact-models/' + model.file, import.meta.url),
-      { signal },
+const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+// Library recipes are code, never directives from a project or a network page.
+// Retain the supplier's original parameters, comments and notices. The resulting
+// sidecar has its own pinned digest and works without a runtime source lookup.
+function adaptMember(model, bytes) {
+  if (!model.recipe) return bytes;
+  const original = bytes.toString('latin1');
+  if (model.recipe === 'ti-param-v1') {
+    // These three-terminal TI macros omit the equals sign on six local parameters.
+    let count = 0;
+    const normalized = original.replace(
+      /^([ \t]*\.param[ \t]+(?:ptrc[12]|pwidthP?|perimP?))([ \t]+)(?=[^\s=])/gim,
+      (_match, name, spaces) => {
+        count++;
+        return name + '=' + spaces;
+      },
     );
-    if (createHash('sha256').update(bytes).digest('hex') !== model.modelSha256)
-      throw new Error('Bundled catalog model integrity failure at ' + id);
-    return bytes;
+    if (count !== 6) throw new Error('Unexpected TI parameter declarations.');
+    return Buffer.from(normalized, 'latin1');
   }
-  if (!directory) return null;
-  const filename = path.join(directory, 'catalog-models', model.modelSha256 + '.lib');
-  const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
-  try {
-    const bytes = await readFile(filename, { signal });
-    if (hash(bytes) !== model.modelSha256) throw new Error('Invalid cached catalog model ' + id);
-    return bytes;
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  if (!download) return null;
+
+  const label = model.subcircuit;
+  let ports, body;
+  if (model.recipe === 'discrete-v1') {
+    const declarations = [
+      ...original.matchAll(/^[ \t]*\.model[ \t]+([a-z_][\w.-]*)[ \t]+(D|NPN|PNP)\b/gim),
+    ];
+    if (declarations.length !== 1) throw new Error('Expected one discrete device.');
+    const [, device, type] = declarations[0];
+    const diode = type.toUpperCase() === 'D';
+    ports = diode ? 'a k' : 'c b e';
+    body = (diode ? 'D1 ' : 'Q1 ') + ports + ' ' + device;
+  } else if (model.recipe === 'lmx58-dual-v1') {
+    // One vendor amplifier per channel, common power, no inferred cross-coupling.
+    ports = 'oa ma pa vn pb mb ob vp';
+    body = 'XA pa ma vp vn oa LMX58_LM2904\nXB pb mb vp vn ob LMX58_LM2904';
+  } else throw new Error('Unknown catalog library recipe.');
+  const wrapper = [
+    '',
+    '* OpenPE terminal adapter for ' + model.recipe,
+    '.subckt ' + label + ' ' + ports,
+    body,
+    '.ends ' + label,
+    '',
+  ].join('\n');
+  return Buffer.concat([bytes, Buffer.from(wrapper, 'ascii')]);
+}
+
+// Accept only a registry ID and the exact supplier file. In particular, never
+// use remote filenames as paths. Both source and result are authenticated.
+export function prepareCatalogLibrary(id, source) {
+  const model = models.find((m) => m.id === id);
+  if (
+    !model ||
+    model.bundled ||
+    !Buffer.isBuffer(source) ||
+    source.length > 128 * 1024 ||
+    hash(source) !== model.sha256
+  )
+    throw new Error('Manufacturer source digest differs for ' + id);
+  const member = model.archive
+    ? decodeTiModel(source, { ...model, modelSha256: model.memberSha256 ?? model.modelSha256 })
+    : source;
+  const bytes = adaptMember(model, member);
+  if (bytes.length > 128 * 1024 || hash(bytes) !== model.modelSha256)
+    throw new Error('Manufacturer model digest differs for ' + id);
+  return bytes;
+}
+
+// Host-only access to the original file, for repeatable offline preparation.
+export async function downloadCatalogSource(id, signal, fetcher = fetch) {
+  const model = models.find((m) => m.id === id);
+  if (!model || model.bundled) throw new Error('Unknown manufacturer model ' + id);
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
   let bytes;
-  if (model.archive)
-    bytes = decodeTiModel(await downloadTiModelArchive(model.archive, bounded, fetcher), model);
+  if (model.archive) bytes = await downloadTiModelArchive(model.archive, bounded, fetcher);
   else {
     const source = new URL(model.source);
     let target = source,
@@ -74,14 +124,41 @@ export async function readCatalogModel(id, directory, signal, fetcher = fetch, d
     }
     bytes = Buffer.concat(chunks);
   }
-  if (hash(bytes) !== model.modelSha256)
-    throw new Error('Manufacturer model digest differs for ' + id);
   bounded.throwIfAborted();
+  if (hash(bytes) !== model.sha256) throw new Error('Manufacturer source digest differs for ' + id);
+  return bytes;
+}
+
+export async function readCatalogModel(id, directory, signal, fetcher = fetch, download = true) {
+  const model = models.find((m) => m.id === id);
+  if (!model) throw new Error('Unknown catalog model ' + id);
+  if (model.bundled) {
+    const bytes = await readFile(
+      new URL('../resources/catalog-compact-models/' + model.file, import.meta.url),
+      { signal },
+    );
+    if (hash(bytes) !== model.modelSha256)
+      throw new Error('Bundled catalog model integrity failure at ' + id);
+    return bytes;
+  }
+  if (!directory) return null;
+  const filename = path.join(directory, 'catalog-models', model.modelSha256 + '.lib');
+  try {
+    const bytes = await readFile(filename, { signal });
+    if (hash(bytes) !== model.modelSha256) throw new Error('Invalid cached catalog model ' + id);
+    return bytes;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  if (!download) return null;
+  const source = await downloadCatalogSource(id, signal, fetcher);
+  const bytes = prepareCatalogLibrary(id, source);
+  signal.throwIfAborted();
   await mkdir(path.dirname(filename), { recursive: true });
   const temporary = filename + '.' + randomUUID();
   try {
     await writeFile(temporary, bytes, { flag: 'wx' });
-    bounded.throwIfAborted();
+    signal.throwIfAborted();
     await rename(temporary, filename);
   } finally {
     await unlink(temporary).catch(() => {});
