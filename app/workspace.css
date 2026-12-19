@@ -1559,6 +1559,7 @@ body[data-workspace-resizing='true'] * {
   display: flex;
   align-items: center;
   flex-direction: row-reverse;
+  gap: 4px;
   min-height: var(--control-height);
   opacity: 0;
 }
@@ -1574,10 +1575,11 @@ body[data-workspace-resizing='true'] * {
   }
 
   > .message-actions {
-    flex: 1 0 var(--control-height);
+    flex: 1 0 auto;
   }
 }
 
+.message-actions:has(> .agent-message-retry),
 .message:hover .message-actions,
 .message:focus-within .message-actions {
   opacity: 1;
