@@ -7197,5 +7197,299 @@
       ]
     },
     "voltage": 200
+  },
+  {
+    "id": "catalog-sn74lvc1g11",
+    "family": "SN74LVC1G11",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "SN74LVC1G11DBVR"
+    ],
+    "packages": [
+      "SOT-23-6"
+    ],
+    "source": "https://www.ti.com/lit/zip/SCEM640",
+    "archive": "SCEM640",
+    "file": "SN74LVC1G11.cir",
+    "sha256": "8d6e1e3a44e781911ea7122990b5adfb60f0c8e7641a9c6833fd7106f0e9cba4",
+    "modelSha256": "799e008a1266fe795e3c56cc0305893dde8de3d8e3c23b98c9d78a5e1ebc0c7e",
+    "subcircuit": "SN74LVC1G11",
+    "pins": [
+      "4",
+      "1",
+      "3",
+      "6",
+      "5",
+      "2"
+    ],
+    "pinNames": {
+      "1": [
+        "A"
+      ],
+      "2": [
+        "GND"
+      ],
+      "3": [
+        "B"
+      ],
+      "4": [
+        "Y"
+      ],
+      "5": [
+        "VCC"
+      ],
+      "6": [
+        "C"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "1",
+        "3",
+        "6"
+      ],
+      "output": "4",
+      "inputSupply": "5",
+      "ground": "2"
+    },
+    "voltage": 5.5
+  },
+  {
+    "id": "catalog-sn74lvc1g11-dck",
+    "family": "SN74LVC1G11",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "SN74LVC1G11DCKR"
+    ],
+    "packages": [
+      "SC-70-6"
+    ],
+    "source": "https://www.ti.com/lit/zip/SCEM640",
+    "archive": "SCEM640",
+    "file": "SN74LVC1G11.cir",
+    "sha256": "8d6e1e3a44e781911ea7122990b5adfb60f0c8e7641a9c6833fd7106f0e9cba4",
+    "modelSha256": "799e008a1266fe795e3c56cc0305893dde8de3d8e3c23b98c9d78a5e1ebc0c7e",
+    "subcircuit": "SN74LVC1G11",
+    "pins": [
+      "4",
+      "1",
+      "3",
+      "6",
+      "5",
+      "2"
+    ],
+    "pinNames": {
+      "1": [
+        "A"
+      ],
+      "2": [
+        "GND"
+      ],
+      "3": [
+        "B"
+      ],
+      "4": [
+        "Y"
+      ],
+      "5": [
+        "VCC"
+      ],
+      "6": [
+        "C"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "1",
+        "3",
+        "6"
+      ],
+      "output": "4",
+      "inputSupply": "5",
+      "ground": "2"
+    },
+    "voltage": 5.5
+  },
+  {
+    "id": "catalog-opa320-q1",
+    "family": "OPA320-Q1",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "OPA320AQDBVRQ1",
+      "OPA320AQDBVTQ1"
+    ],
+    "packages": [
+      "SOT-23-5"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOM437G",
+    "archive": "SBOM437G",
+    "file": "OPAx320-Q1.LIB",
+    "sha256": "04060dbd12c8a07601290ad22b6de2865132619860741c5577956c2f79232bd6",
+    "modelSha256": "a272838427e8988bdc662887238d2698d23feb0d39400a2c4c4a929f10c29460",
+    "subcircuit": "OPAx320-Q1",
+    "pins": [
+      "3",
+      "4",
+      "5",
+      "2",
+      "1"
+    ],
+    "pinNames": {
+      "1": [
+        "OUT"
+      ],
+      "2": [
+        "V-"
+      ],
+      "3": [
+        "+IN"
+      ],
+      "4": [
+        "-IN"
+      ],
+      "5": [
+        "V+"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "3",
+        "4"
+      ],
+      "output": "1",
+      "inputSupply": "5",
+      "ground": "2"
+    },
+    "voltage": 5.5
+  },
+  {
+    "id": "catalog-opa388",
+    "family": "OPA388",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "OPA388IDBVR",
+      "OPA388IDBVT"
+    ],
+    "packages": [
+      "SOT-23-5"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOMAB3D",
+    "archive": "SBOMAB3D",
+    "file": "OPAx388.LIB",
+    "sha256": "14de8e547579764770304c6f973b9a698f84d723d042962ff4522e5290e2d116",
+    "modelSha256": "bb9c6c7ac80dc7ff1ac5b698c05c53f0a8d55babb1ab210150d9bd910a6bf8e4",
+    "subcircuit": "OPAx388",
+    "pins": [
+      "3",
+      "4",
+      "5",
+      "2",
+      "1"
+    ],
+    "pinNames": {
+      "1": [
+        "OUTA"
+      ],
+      "2": [
+        "V-"
+      ],
+      "3": [
+        "+INA"
+      ],
+      "4": [
+        "-INA"
+      ],
+      "5": [
+        "V+"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "3",
+        "4"
+      ],
+      "output": "1",
+      "inputSupply": "5",
+      "ground": "2"
+    },
+    "voltage": 5.5
+  },
+  {
+    "id": "catalog-lm4040c50",
+    "family": "LM4040-N C 5 V",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "LM4040CIM3-5.0/NOPB",
+      "LM4040CIM3X-5.0/NOPB"
+    ],
+    "packages": [
+      "SOT-23",
+      "SOT-23-3"
+    ],
+    "source": "https://www.ti.com/lit/zip/SNOM501",
+    "archive": "SNOM501",
+    "file": "LM4040-NC5P0_PSPICE_TRANS/LM4040_NC5P0_TRANS.lib",
+    "sha256": "c0040a513258dfae8086219e23d306da67149e3be4b973782db5327bd66a15b6",
+    "modelSha256": "dc4d35f7fcc985745d1c58869765b4d53bce7a88741f66d821b342608f51d385",
+    "subcircuit": "LM4040_NC5P0",
+    "pins": [
+      "1",
+      "2"
+    ],
+    "pinNames": {
+      "1": [
+        "+V"
+      ],
+      "2": [
+        "-V"
+      ]
+    },
+    "roles": {},
+    "voltage": null,
+    "unusedPins": {
+      "3": [
+        "NC"
+      ]
+    }
+  },
+  {
+    "id": "catalog-lm4040c25",
+    "family": "LM4040-N C 2.5 V",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "LM4040CIM3-2.5/NOPB",
+      "LM4040CIM3X-2.5/NOPB"
+    ],
+    "packages": [
+      "SOT-23",
+      "SOT-23-3"
+    ],
+    "source": "https://www.ti.com/lit/zip/SNOM541",
+    "archive": "SNOM541",
+    "file": "LM4040_NC2P5_PSPICE_TRANS/LM4040_NC2P5_TRANS.lib",
+    "sha256": "36bf9e5218af7c17b42f939ebbdbeac64978d88549fca372f03009a48e602ab5",
+    "modelSha256": "2bf3079630170b07bc3b942ef64af54270ba568d42325de21fb90cd926a4f553",
+    "subcircuit": "LM4040_NC2P5",
+    "pins": [
+      "1",
+      "2"
+    ],
+    "pinNames": {
+      "1": [
+        "+",
+        "CAT"
+      ],
+      "2": [
+        "-",
+        "AN"
+      ]
+    },
+    "roles": {},
+    "voltage": null,
+    "unusedPins": {
+      "3": [
+        "NC"
+      ]
+    }
   }
 ]

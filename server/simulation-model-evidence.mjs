@@ -60,6 +60,18 @@ catalogLimit(
   'The transient model checks signal transfer between domains. It cannot establish isolation withstand voltage, insulation distances or safety certification.',
 );
 catalogLimit(
+  ['LM358'],
+  'channel_interaction',
+  'SEPARATE_CHANNEL_MODELS',
+  'The channels use separate manufacturer instances on shared supply pins. Package crosstalk, self-heating and total supply current are unqualified.',
+);
+catalogLimit(
+  ['LM4040-N A 2.5 V', 'LM4040-N C 2.5 V', 'LM4040-N C 5 V'],
+  'package',
+  'UNMODELED_THIRD_PAD',
+  'The model checks the two active terminals. SOT-23 pin 3 is outside the model. Simulation cannot verify its datasheet wiring restriction.',
+);
+catalogLimit(
   ['INA148', 'AMC1300', 'AMC1311'],
   'accuracy',
   'COMMON_MODE_SENSITIVITY',

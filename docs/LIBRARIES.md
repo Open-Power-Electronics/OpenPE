@@ -1005,4 +1005,8 @@ The table records construction evidence for selected subsets. Only the exact pat
 
 Other supported constructions include Bourns CRA2512-FZ, the two-terminal variants of [Ohmite 10 Series](https://www.ohmite.com/10-series/) and selected Milliohm parts. Two pads with separate PCB sensing traces still constitute two physical terminals. This check establishes only the covered terminal topology. It does not establish the applicability of an ordering table, determine power limits or characterize parasitics, PCB layout or pulse capacity.
 
+The [catalog power reader](../scripts/catalog-power.mjs) treats fractional watts as one quantity. For instance, `3/4 W` and `750 mW` agree. Conflicting values and invalid fractions give no usable rating. This is a catalog interpretation. Board temperature, pad area, pulse duration and other derating conditions still require separate evidence.
+
+For signal conditioning the registry distinguishes OPA320-Q1 from OPA320, and the SOT-23 and SC-70 variants of [SN74LVC1G11](https://www.ti.com/lit/ds/symlink/sn74lvc1g11.pdf#page=3). The [LM4040-N](https://www.ti.com/lit/ds/symlink/lm4040-n.pdf#page=4) references use separate files for A 2.5 V, C 2.5 V and C 5 V. Each has a model-specific notice about the third pad. The LM358 notice describes channel interactions outside its dual-channel adapter.
+
 The ordinary working-voltage limit for reviewed resistor families applies both the manufacturer package limit and the power at the actual resistance. The catalog returns the source for supported KOA RN73H sizes and Stackpole RSMF power classes. [KOA RN73H](https://www.koaspeer.com/pdfs/RN73H.pdf) · [Stackpole RSF/RSMF](https://www.seielect.com/catalog/sei-rsf_rsmf.pdf)

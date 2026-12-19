@@ -152,6 +152,20 @@ test('a common model does not authorize another order code, pad or package', () 
   assert(!catalogModelFor('TPD1E10B06DPYT', manufacturer));
   assert(!catalogModelFor('IRFP460PBF', 'Infineon'));
   assert(!catalogModelFor('INA293A1IDBVR', manufacturer));
+  assert(!catalogModelFor('LM358BIDR', manufacturer));
+  assert(!catalogModelFor('LM339DR', manufacturer));
+  assert(!catalogModelFor('OPA320AIDBVR', manufacturer));
+  assert(catalogModelFor('OPA320AQDBVRQ1', manufacturer));
+  const and = catalogModelFor('SN74LVC1G11DBVR', manufacturer)!;
+  const sc70 = catalogModelFor('SN74LVC1G11DCKR', manufacturer)!;
+  assert.equal(and.modelSha256, sc70.modelSha256);
+  assert.equal(
+    checkedCatalogBinding(
+      { mpn: and.mpns[0], manufacturer, package: 'SC-70-6' },
+      { 1: 'A', 2: 'GND', 3: 'B', 4: 'Y', 5: 'VCC', 6: 'C' },
+    ).code,
+    'PACKAGE_UNVERIFIED',
+  );
   const shunt = catalogModelFor('INA199A1DCKR', manufacturer)!;
   const symbol = Object.fromEntries(shunt.pins.map((p) => [p, shunt.pinNames[p]![0]]));
   assert(catalogPinsMatch(shunt, symbol));
@@ -167,6 +181,14 @@ test('model limitations follow exact catalog identity and file bytes', () => {
   assert.deepEqual(limits.map((l) => l.metric).sort(), ['accuracy', 'dielectric_strength']);
   assert.deepEqual(familyMeasurementEvidence(device.family, device.id).measurementLimits, limits);
   assert.deepEqual(pick({ ...device, modelSha256: 'changed' }), []);
+  const manufacturer = 'Texas Instruments (TI)';
+  const high = catalogModelFor('LM4040CIM3-5.0/NOPB', manufacturer)!;
+  const low = catalogModelFor('LM4040CIM3-2.5/NOPB', manufacturer)!;
+  const a = catalogModelFor('LM4040AIM3-2.5/NOPB', manufacturer)!;
+  assert.equal(new Set([high, low, a].map((r) => r.modelSha256)).size, 3);
+  assert(!catalogModelFor('LM4040A25IDBZR', manufacturer));
+  for (const m of [high, low, a]) assert.equal(pick(m)[0].code, 'UNMODELED_THIRD_PAD');
+  assert.equal(pick(catalogModelFor('LM358DR', manufacturer)!)[0].code, 'SEPARATE_CHANNEL_MODELS');
   for (const m of catalogModels.filter((m) => m.family === 'TPD1E10B06')) {
     assert.equal(pick(m)[0].modelId, m.id);
     assert.deepEqual(familyMeasurementEvidence(m.family, m.id).measurementLimits, pick(m));

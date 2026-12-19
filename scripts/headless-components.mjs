@@ -340,7 +340,7 @@ export function manufacturerProduct(product) {
     [/^INA180A[1-4]IDBV[RT]$/, 'INA180'],
     [/^INA181A[1-4]IDBV[RT]$/, 'INA181'],
     [/^LM5146RGY[RT]$/, 'LM5146'],
-    [/^LM4040AIM3X?-2\.5\/NOPB$/, 'LM4040-N'],
+    [/^LM4040(?:[AC]IM3X?-2\.5|CIM3X?-5\.0)\/NOPB$/, 'LM4040-N'],
     [/^LM2596T-5\.0\/NOPB$/, 'LM2596'],
     [/^TPS7A16(?:50|01)DGN[RT]?$/, 'TPS7A16'],
     [/^TPS7A4901DGN[RT]?$/, 'TPS7A49'],
