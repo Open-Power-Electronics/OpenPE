@@ -2,11 +2,11 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 
 export default function useRetiringConversationControl(active: boolean, onFocusInput: () => void) {
-  const button = useRef<HTMLButtonElement | null>(null);
+  const control = useRef<HTMLElement | null>(null);
   const restoreFocus = useRef(false);
-  const retain = useCallback((element: HTMLButtonElement | null) => {
-    if (!element) restoreFocus.current = document.activeElement === button.current;
-    button.current = element;
+  const retain = useCallback((element: HTMLElement | null) => {
+    if (!element) restoreFocus.current = document.activeElement === control.current;
+    control.current = element;
   }, []);
   useLayoutEffect(() => {
     if (!restoreFocus.current) return;

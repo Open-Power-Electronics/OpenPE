@@ -140,6 +140,24 @@ try {
   const compacted = { type: 'context-compacted' };
   const done = { type: 'done', outcome: 'completed' };
   const idle = () => button('Send message').waitFor();
+  const focused = (target) => target.evaluate((element) => document.activeElement === element);
+  const focusUsage = async () => {
+    await button('Attach files').focus();
+    await page.keyboard.press('Tab');
+    assert.ok(await focused(usage));
+  };
+  const checkDraftFocus = async (reason) => {
+    assert.ok(await focused(input), reason);
+    assert.deepEqual(
+      await input.evaluate((field) => [
+        field.value,
+        field.selectionStart,
+        field.selectionEnd,
+        field.selectionDirection,
+      ]),
+      ['Keep this draft', 5, 9, 'backward'],
+    );
+  };
 
   const first = await send('Check the gate drive.');
   await deliver(first, start, reply('The driver uses a 12 V supply.'), done, null);
@@ -156,32 +174,43 @@ try {
   assert.equal(await detail.innerText(), '32,000 of 128,000 context tokens used');
   await page.mouse.move(0, 0);
   await detail.waitFor({ state: 'hidden' });
-  await button('Attach files').focus();
-  await page.keyboard.press('Tab');
-  assert.ok(await usage.evaluate((element) => document.activeElement === element));
+  await input.fill('Keep this draft');
+  await input.evaluate((field) => field.setSelectionRange(5, 9, 'backward'));
+  await focusUsage();
   await detail.waitFor();
   await usage.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
   await usage.dispatchEvent('keyup', { key: 'Enter', keyCode: 229 });
-  assert.ok(await usage.evaluate((element) => document.activeElement === element));
+  assert.ok(await focused(usage));
   await deliver(run, tokens(40000, 128000), tokens(48000));
   await usage.getByText('48,000', { exact: true }).waitFor();
   assert.doesNotMatch(await usage.innerText(), /%|128,000/);
   assert.equal(await detail.innerText(), '48,000 context tokens used');
-  await input.fill('Keep this draft');
+  assert.ok(await focused(usage), 'Updating the count keeps the indicator focused.');
+  await deliver(run, { type: 'context-usage-cleared' });
+  await usage.waitFor({ state: 'detached' });
+  await checkDraftFocus('Clearing focused usage returns to the current draft.');
+  await deliver(run, tokens(48000));
+  await usage.waitFor();
   await input.dispatchEvent('compositionstart');
   await usage.click();
   await input.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
   await input.dispatchEvent('compositionend');
-  assert.ok(await input.evaluate((element) => document.activeElement === element));
-  assert.equal(await input.inputValue(), 'Keep this draft');
+  await checkDraftFocus('Composition keeps the current draft focused.');
   assert.equal(await panel.locator('.agent-message-queue').count(), 0);
-  await input.fill('');
 
+  await focusUsage();
   await deliver(run, tokens(49000), start, compacted, reply(' Measure ringing too.'));
   await panel.getByText(/Measure ringing too/).waitFor();
   assert.equal(await marker.count(), 0, 'The turn has not succeeded yet.');
   assert.equal(await usage.count(), 0, 'Pre-compaction usage is stale.');
-  await button('Inverter · Second').click();
+  await checkDraftFocus('Confirmed compaction returns to the current draft.');
+  await input.fill('');
+  await deliver(run, tokens(50000));
+  await usage.waitFor();
+  await focusUsage();
+  // Hide the conversation while the indicator still owns focus.
+  await button('Inverter · Second').evaluate((element) => element.click());
+  await panel.getByRole('heading', { name: 'Inverter · Second' }).waitFor();
   assert.equal(await usage.count(), 0);
   const other = await send('Check L1.');
   await deliver(other, tokens(1800), reply('L1 is 10 µH.'), done, null);
@@ -193,12 +222,12 @@ try {
   await deliver(charger, tokens(15000, 50000), reply('Check C1.'), done, null);
   await idle();
   await input.fill('Charger draft');
-  await deliver(run, tokens(51200, 128000), done, null);
+  await deliver(run, { type: 'context-usage-cleared' }, tokens(51200, 128000), done, null);
   await page
     .locator('.chat-panel[hidden]')
     .getByText('Earlier context compacted')
     .waitFor({ state: 'attached' });
-  assert.ok(await input.evaluate((element) => document.activeElement === element));
+  assert.ok(await focused(input));
   assert.equal(await input.inputValue(), 'Charger draft');
   assert.equal(await marker.count(), 0);
   await usage.getByText('30%', { exact: true }).waitFor();
@@ -206,6 +235,7 @@ try {
   await usage.getByText('1,800', { exact: true }).waitFor();
   await button('Inverter · First').click();
   await usage.getByText('40%', { exact: true }).waitFor();
+  assert.ok(await focused(button('Inverter · First')), 'Reveal cannot replay focus restoration.');
   assert.equal(await marker.count(), 1);
   const markedTurn = panel
     .locator('article.message.assistant')
@@ -280,10 +310,15 @@ try {
         : outcome === 'error'
           ? [{ type: 'error', text: 'Interrupted' }, done]
           : [{ type: 'done', outcome }];
-    await deliver(attempt, compacted, tokens(1000), reply('Partial.'), ...end, null);
+    await deliver(attempt, compacted, tokens(1000), reply('Partial.'));
+    await usage.waitFor();
+    await focusUsage();
+    if (outcome === 'cancelled') await page.keyboard.press('Shift+Tab');
+    await deliver(attempt, ...end, null);
     await idle();
     assert.equal(await marker.count(), 1, outcome);
     assert.equal(await usage.count(), 0, outcome);
+    assert.ok(await focused(outcome === 'cancelled' ? button('Attach files') : input), outcome);
   }
   assert.match(await markedTurn.innerText(), /Measure ringing too/);
 

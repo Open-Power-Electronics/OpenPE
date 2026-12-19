@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
   type KeyboardEvent,
+  type Ref,
   type RefObject,
 } from 'react';
 import {
@@ -49,9 +50,11 @@ const effortLabels: Record<ReasoningEffort, string> = {
 };
 
 function ContextIndicator({
+  ref,
   usage: { usedTokens, windowTokens },
   composing,
 }: {
+  ref: Ref<HTMLSpanElement>;
   usage: ContextUsage;
   composing: RefObject<boolean>;
 }) {
@@ -60,6 +63,7 @@ function ContextIndicator({
   const percent = windowTokens ? (usedTokens / windowTokens) * 100 : undefined;
   return (
     <span
+      ref={ref}
       className="composer-context"
       role="group"
       aria-label="Context usage"
@@ -206,6 +210,7 @@ export default function AgentComposer({
     if (element?.clientWidth) setDraftOverflows(element.scrollHeight > element.clientHeight + 1);
   }, [field]);
   const retainExpandControl = useRetiringConversationControl(expandableDraft, focusDraft);
+  const retainUsageControl = useRetiringConversationControl(active, focusDraft);
   useLayoutEffect(() => {
     const element = field.current;
     if (!expandableDraft || !element) return;
@@ -577,7 +582,11 @@ export default function AgentComposer({
           {active &&
             contextUsage?.provider === provider &&
             contextUsage.model === (selected?.id ?? '') && (
-              <ContextIndicator usage={contextUsage} composing={composing} />
+              <ContextIndicator
+                ref={retainUsageControl}
+                usage={contextUsage}
+                composing={composing}
+              />
             )}
           <ModelSelect
             key={provider}

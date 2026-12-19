@@ -373,7 +373,10 @@ current conversation has a report for the selected Agent and model. Show the
 percentage of the reported window used, or the used token count alone when the
 window is unknown. Hover and keyboard focus reveal exact counts in tokens.
 Keep this read-only indicator separate from the draft character limit. Clear
-it on Send, confirmed compaction, Stop or failure.
+it on Send, confirmed compaction, Stop or failure. Updating the count preserves
+focus. If the focused indicator disappears, return focus to the same visible
+composer without scrolling or changing its draft or selection. Respect newer
+focus choices and never replay the return when a conversation becomes visible.
 
 After a tool call, show usage for the new Claude Code or Pi response only
 when it has its own count. Incomplete blocks of the same Claude Code message
