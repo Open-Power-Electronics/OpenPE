@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import AgentMarkdown from '../components/AgentMarkdown';
 import AgentResponse from '../components/AgentResponse';
-import { normalizeAgentMath } from '../lib/agent-math';
+import { normalizeAgentMath, streamingAgentMath } from '../lib/agent-math';
 
 const render = (text: string) => renderToStaticMarkup(createElement(AgentMarkdown, { text }));
 
@@ -134,6 +134,21 @@ test('math normalization preserves code, links, existing math and ordinary paren
     assert.equal(normalizeAgentMath(source), source);
   const html = render('`' + String.raw`\(V_\text{OUT}\)` + '`');
   assert.doesNotMatch(html, /class="katex"/);
+});
+
+test('stream boundaries map normalized math back to the exact original text', () => {
+  const text = 'Measure \\( I_L \\) and (V_\\text{OUT}).\r\n\r\n\\[ D V_{in} \\]\r\n\r\nNext.';
+  const { source, originalOffset } = streamingAgentMath(text);
+  assert.equal(source, normalizeAgentMath(text));
+  assert.equal(originalOffset(source.indexOf('$$')), text.indexOf('\\['));
+  assert.equal(originalOffset(source.indexOf('Next.')), text.indexOf('Next.'));
+  for (const open of ['\\[', '\\(']) {
+    const pending = streamingAgentMath('Earlier.\n\n' + open + 'Q_1\n\n= D');
+    assert.equal(pending.originalOffset(pending.source.indexOf('= D')), 0);
+    const literal = streamingAgentMath('```text\n' + open + '\n```\n\nNext.');
+    const end = literal.source.indexOf('Next.');
+    assert.equal(literal.originalOffset(end), end);
+  }
 });
 
 test('partial, malformed and untrusted formulas cannot break or inject into a response', () => {

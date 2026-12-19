@@ -8,7 +8,12 @@ import rehypeKatex from 'rehype-katex';
 import type { Element, Root, RootContent } from 'hast';
 import type { PluggableList } from 'unified';
 import { responseText } from '@/lib/chat-stream';
-import { normalizeAgentMath } from '@/lib/agent-math';
+import {
+  MarkdownBody,
+  MarkdownFrame,
+  useMarkdownStream,
+  wrapMarkdown,
+} from './agent-markdown-stream';
 import AgentCodeBlock from './AgentCodeBlock';
 import AgentMathBlock from './AgentMathBlock';
 import { followAgentFootnote, isAgentFootnote, scopeAgentFootnotes } from './agent-footnotes';
@@ -33,6 +38,7 @@ function accessibleDescriptions() {
 }
 
 const mathPlugins: PluggableList = [
+  wrapMarkdown,
   [
     rehypeKatex,
     {
@@ -46,6 +52,7 @@ const mathPlugins: PluggableList = [
   accessibleDescriptions,
 ];
 const components: Components = {
+  article: MarkdownBody,
   a: ({ href, children, node, ...props }) =>
     href ? (
       node && isAgentFootnote(node) ? (
@@ -96,24 +103,33 @@ function safeUrl(url: string, key: string, node: Element) {
     : '';
 }
 
-export default memo(function AgentMarkdown({ text }: { text: string }) {
+export default memo(function AgentMarkdown({
+  text,
+  streaming = false,
+}: {
+  text: string;
+  streaming?: boolean;
+}) {
   const id = useId();
   const scopedPlugins = useMemo<PluggableList>(
     () => [...mathPlugins, [scopeAgentFootnotes, { prefix: `openpe-${id}-` }]],
     [id],
   );
-  const source = normalizeAgentMath(responseText(text));
+  const { source, frame, options } = useMarkdownStream(responseText(text), streaming);
   return (
     <div className="message-text agent-markdown">
-      <Markdown
-        remarkPlugins={plugins}
-        rehypePlugins={scopedPlugins}
-        components={components}
-        urlTransform={safeUrl}
-        skipHtml
-      >
-        {source}
-      </Markdown>
+      <MarkdownFrame value={frame}>
+        <Markdown
+          remarkPlugins={plugins}
+          remarkRehypeOptions={options}
+          rehypePlugins={scopedPlugins}
+          components={components}
+          urlTransform={safeUrl}
+          skipHtml
+        >
+          {source}
+        </Markdown>
+      </MarkdownFrame>
     </div>
   );
 });
