@@ -1642,6 +1642,8 @@ A trusted headless transport can set `capabilities.catalogOnly` when the host su
 
 Reviewed family, part and datasheet lookups can include `measurementLimits` describing known limitations for a metric. A completed headless transient returns the applicable entries for its verified model IDs and source hashes. A limitation carries its metric, code, physical reason and reference. Native time samples remain available for independent review.
 
+One file can have several limitations. An isolated amplifier can transfer a signal while lacking evidence for dielectric strength and high common-mode accuracy. Numerical shunts on internal nodes can shift that result. Other notices cover startup dependence, nominal clamp behavior, fault timing and unqualified input losses. The reference link identifies the model or manufacturer specification. An absent notice gives no guarantee for an untested metric. Use `readHeadlessBenchSamples` on the executed deck and native raw file to measure switching frequency. A trace reduced for display can omit cycles.
+
 Use Node.js 24 with the project's `tsx` loader. Import the following modules from a trusted host.
 
 | Module under `scripts/` | Contract |

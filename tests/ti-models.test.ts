@@ -1,10 +1,40 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { deflateRawSync } from 'node:zlib';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createTiModelStore, decodeTiModel } from '../server/ti-models.mjs';
+import { createTiModelStore, decodeTiModel, tiCatalogArchiveLimit } from '../server/ti-models.mjs';
+import { catalogSourceLimit } from '../server/catalog-model-store.mjs';
+
+test('a larger catalog ZIP cannot enlarge the stored or inflated model or a direct download', () => {
+  const hash = (v: Buffer) => createHash('sha256').update(v).digest('hex');
+  const memberLimit = 128 * 1024;
+  assert.equal(catalogSourceLimit('catalog-tlv1701'), tiCatalogArchiveLimit);
+  assert.equal(catalogSourceLimit('catalog-mbrs340t3'), memberLimit);
+  assert.equal(catalogSourceLimit('lm2596-5'), memberLimit);
+  function zip(file: string, data: Buffer, method = 0) {
+    const name = Buffer.from(file);
+    const stored = method === 8 ? deflateRawSync(data) : data;
+    const header = Buffer.alloc(30);
+    header.writeUInt32LE(0x04034b50);
+    header.writeUInt16LE(method, 8);
+    header.writeUInt32LE(stored.length, 18);
+    header.writeUInt32LE(data.length, 22);
+    header.writeUInt16LE(name.length, 26);
+    return Buffer.concat([header, name, stored]);
+  }
+  const file = 'test.lib';
+  const small = Buffer.from('test');
+  const big = Buffer.alloc(memberLimit + 1);
+  const read = (archive: Buffer, bytes: Buffer) =>
+    decodeTiModel(archive, { file, sha256: hash(archive), modelSha256: hash(bytes) });
+  const ok = Buffer.concat([zip('diagram', big), zip(file, small)]);
+  assert.deepEqual(read(ok, small), small);
+  assert.throws(() => read(Buffer.concat([ok, big]), small), /integrity/);
+  for (const method of [0, 8]) assert.throws(() => read(zip(file, big, method), big));
+});
 
 test('TI ZIP decoder verifies the archive and model bytes before returning any content', () => {
   const bytes = Buffer.from('test model fixture');

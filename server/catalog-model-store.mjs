@@ -3,9 +3,13 @@ import { readFile, writeFile, mkdir, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { fetchModelResponse } from './model-download.mjs';
 import models from '../resources/catalog-models-lock.json' with { type: 'json' };
-import { decodeTiModel, downloadTiModelArchive } from './ti-models.mjs';
+import { decodeTiModel, downloadTiModelArchive, tiCatalogArchiveLimit } from './ti-models.mjs';
 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+export function catalogSourceLimit(id) {
+  return models.find((m) => m.id === id)?.archive ? tiCatalogArchiveLimit : 128 * 1024;
+}
 
 // Library recipes are code, never directives from a project or a network page.
 // Retain the supplier's original parameters, comments and notices. The resulting
@@ -13,6 +17,24 @@ const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 function adaptMember(model, bytes) {
   if (!model.recipe) return bytes;
   const original = bytes.toString('latin1');
+  if (model.recipe === 'vishay-title-v1') {
+    // A PSpice title is a statement inside an ngspice .include. Preserve
+    // the text as comments, leaving the entire subcircuit byte-identical.
+    const start = original.search(/^\.subckt[ \t]/im);
+    if (start < 0) throw new Error('Missing Vishay subcircuit.');
+    const title = original.slice(0, start).replace(/^[^\r\n]+/gm, (line) => {
+      const text = line.trim();
+      if (!text || text.startsWith('*')) return line;
+      if (
+        text !== model.family &&
+        text !== 'PSpice Model of Zener Diode ' + model.family &&
+        text !== '-Model is valid for room temperature-'
+      )
+        throw new Error('Unexpected Vishay header.');
+      return '* ' + line;
+    });
+    return Buffer.from(title + original.slice(start), 'latin1');
+  }
   if (model.recipe === 'ti-param-v1') {
     // These three-terminal TI macros omit the equals sign on six local parameters.
     let count = 0;
@@ -62,7 +84,7 @@ export function prepareCatalogLibrary(id, source) {
     !model ||
     model.bundled ||
     !Buffer.isBuffer(source) ||
-    source.length > 128 * 1024 ||
+    source.length > catalogSourceLimit(id) ||
     hash(source) !== model.sha256
   )
     throw new Error('Manufacturer source digest differs for ' + id);
@@ -81,7 +103,8 @@ export async function downloadCatalogSource(id, signal, fetcher = fetch) {
   if (!model || model.bundled) throw new Error('Unknown manufacturer model ' + id);
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
   let bytes;
-  if (model.archive) bytes = await downloadTiModelArchive(model.archive, bounded, fetcher);
+  if (model.archive)
+    bytes = await downloadTiModelArchive(model.archive, bounded, fetcher, catalogSourceLimit(id));
   else {
     const source = new URL(model.source);
     let target = source,

@@ -3292,5 +3292,4063 @@
       "feedback": "4"
     },
     "voltage": 40
+  },
+  {
+    "id": "catalog-ucc27517",
+    "family": "UCC27517",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "UCC27517DBVR",
+      "UCC27517DBVT"
+    ],
+    "packages": [
+      "SOT-23-5"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLUM491",
+    "archive": "SLUM491",
+    "file": "UCC27517_TRANS.LIB",
+    "sha256": "00d5d7ea01f1247126eaa0040824085ad6da76fdd05900621b43e64ac9881003",
+    "modelSha256": "de6eb16646d140c62b3db8cab45611da6c45cf85c96d5f93da5069eacee6a827",
+    "subcircuit": "UCC27517_TRANS",
+    "pins": [
+      "3",
+      "4",
+      "2",
+      "5",
+      "1"
+    ],
+    "pinNames": {
+      "1": [
+        "VDD"
+      ],
+      "2": [
+        "GND"
+      ],
+      "3": [
+        "IN+"
+      ],
+      "4": [
+        "IN-"
+      ],
+      "5": [
+        "OUT"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "3",
+        "4"
+      ],
+      "output": "5",
+      "inputSupply": "1",
+      "ground": "2"
+    },
+    "voltage": 18
+  },
+  {
+    "id": "catalog-ucc27511",
+    "family": "UCC27511",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "UCC27511DBVR",
+      "UCC27511DBVT"
+    ],
+    "packages": [
+      "SOT-23-6"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLUM488",
+    "archive": "SLUM488",
+    "file": "UCC27511_TRANS.LIB",
+    "sha256": "c8d98ceb27b482e9c280a1e48d521521e8804f01220f4ebc1e8cefe65b129c30",
+    "modelSha256": "8e17d92edd68786189ad99439f4db06b8726fbf911c1282a85027e998c36e9f6",
+    "subcircuit": "UCC27511_TRANS",
+    "pins": [
+      "6",
+      "5",
+      "4",
+      "1",
+      "2",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "VDD"
+      ],
+      "2": [
+        "OUTH"
+      ],
+      "3": [
+        "OUTL"
+      ],
+      "4": [
+        "GND"
+      ],
+      "5": [
+        "IN-"
+      ],
+      "6": [
+        "IN+"
+      ]
+    },
+    "roles": {
+      "channels": [
+        {
+          "inputs": [
+            "6",
+            "5"
+          ],
+          "output": "2"
+        },
+        {
+          "inputs": [
+            "6",
+            "5"
+          ],
+          "output": "3"
+        }
+      ],
+      "inputSupply": "1",
+      "ground": "4"
+    },
+    "voltage": 18
+  },
+  {
+    "id": "catalog-ucc27524",
+    "family": "UCC27524",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "UCC27524DR",
+      "UCC27524D"
+    ],
+    "packages": [
+      "SOIC-8"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLUM510",
+    "archive": "SLUM510",
+    "file": "UCC27524_PSPICE_TRANS/UCC27524.LIB",
+    "sha256": "9c46593a841647293f45118417a8d6923e54132807c06f77d300bc0212c1598e",
+    "modelSha256": "e34088366aaaaa124f3c39d9a5dcbedbf432114187017fa4f18d4d72ea1d2665",
+    "subcircuit": "UCC27524",
+    "pins": [
+      "2",
+      "4",
+      "7",
+      "5",
+      "6",
+      "1",
+      "8",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "ENA"
+      ],
+      "2": [
+        "INA"
+      ],
+      "3": [
+        "GND"
+      ],
+      "4": [
+        "INB"
+      ],
+      "5": [
+        "OUTB"
+      ],
+      "6": [
+        "VDD"
+      ],
+      "7": [
+        "OUTA"
+      ],
+      "8": [
+        "ENB"
+      ]
+    },
+    "roles": {
+      "channels": [
+        {
+          "inputs": [
+            "2",
+            "1"
+          ],
+          "output": "7"
+        },
+        {
+          "inputs": [
+            "4",
+            "8"
+          ],
+          "output": "5"
+        }
+      ],
+      "inputSupply": "6",
+      "ground": "3"
+    },
+    "voltage": 18
+  },
+  {
+    "id": "catalog-ucc27531",
+    "family": "UCC27531",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "UCC27531DBVR"
+    ],
+    "packages": [
+      "SOT-23-6"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLUM481A",
+    "archive": "SLUM481A",
+    "file": "UCC27531_PSPICE_TRANS/UCC27531_TRANS.LIB",
+    "sha256": "4ade2b20774b7f0aee8e7337becd94397223db5920e83eb78bac2c34667de4b7",
+    "modelSha256": "9f15f0e3a77d0000a794afd983c228ae7dd361fcb5e7436adf5b3b331c9ab85a",
+    "subcircuit": "UCC27531_TRANS",
+    "pins": [
+      "2",
+      "1",
+      "4",
+      "5",
+      "6",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "EN"
+      ],
+      "2": [
+        "IN"
+      ],
+      "3": [
+        "VDD"
+      ],
+      "4": [
+        "GND"
+      ],
+      "5": [
+        "OUTL"
+      ],
+      "6": [
+        "OUTH"
+      ]
+    },
+    "roles": {
+      "channels": [
+        {
+          "inputs": [
+            "2",
+            "1"
+          ],
+          "output": "6"
+        },
+        {
+          "inputs": [
+            "2",
+            "1"
+          ],
+          "output": "5"
+        }
+      ],
+      "inputSupply": "3",
+      "ground": "4"
+    },
+    "voltage": 32
+  },
+  {
+    "id": "catalog-lm5114b",
+    "family": "LM5114B",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "LM5114BMF/NOPB"
+    ],
+    "packages": [
+      "SOT-23-6"
+    ],
+    "source": "https://www.ti.com/lit/zip/SNVMAD8",
+    "archive": "SNVMAD8",
+    "file": "LM5114B_PSPICE_TRANS/LM5114B_TRANS.lib",
+    "sha256": "ba64d1314b7b41f2c0a79f2c7865827f2a6f04adfe536ac048bad911d46a1720",
+    "modelSha256": "76d7f16cfaa94efe653988f957dabb2c4f4e824ad4bef136976357bc374ef08d",
+    "subcircuit": "LM5114B",
+    "pins": [
+      "6",
+      "5",
+      "1",
+      "2",
+      "3",
+      "4"
+    ],
+    "pinNames": {
+      "1": [
+        "VDD"
+      ],
+      "2": [
+        "P_OUT"
+      ],
+      "3": [
+        "N_OUT"
+      ],
+      "4": [
+        "VSS"
+      ],
+      "5": [
+        "INB"
+      ],
+      "6": [
+        "IN"
+      ]
+    },
+    "roles": {
+      "channels": [
+        {
+          "inputs": [
+            "6",
+            "5"
+          ],
+          "output": "2"
+        },
+        {
+          "inputs": [
+            "6",
+            "5"
+          ],
+          "output": "3"
+        }
+      ],
+      "inputSupply": "1",
+      "ground": "4"
+    },
+    "voltage": 12.6
+  },
+  {
+    "id": "catalog-ucc27211",
+    "family": "UCC27211",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "UCC27211DR",
+      "UCC27211D"
+    ],
+    "packages": [
+      "SOIC-8"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLUM504",
+    "archive": "SLUM504",
+    "file": "UCC27211_PSPICE_TRANS/UCC27211.LIB",
+    "sha256": "8caf323ed601cb20dc71e3baa86e65623d869b5f474d47710db6d65adc42cfa6",
+    "modelSha256": "9d2ca62193b486f3d049a971461972e95eaa3aaee7025fc9babe0c75a2fb93f4",
+    "subcircuit": "UCC27211",
+    "pins": [
+      "2",
+      "5",
+      "3",
+      "4",
+      "6",
+      "8",
+      "1",
+      "7"
+    ],
+    "pinNames": {
+      "1": [
+        "VDD"
+      ],
+      "2": [
+        "HB"
+      ],
+      "3": [
+        "HO"
+      ],
+      "4": [
+        "HS"
+      ],
+      "5": [
+        "HI"
+      ],
+      "6": [
+        "LI"
+      ],
+      "7": [
+        "VSS"
+      ],
+      "8": [
+        "LO"
+      ]
+    },
+    "roles": {
+      "channels": [
+        {
+          "inputs": [
+            "5"
+          ],
+          "output": "3"
+        },
+        {
+          "inputs": [
+            "6"
+          ],
+          "output": "8"
+        }
+      ],
+      "inputSupply": "1",
+      "ground": "7"
+    },
+    "voltage": 17
+  },
+  {
+    "id": "catalog-lm5109b",
+    "family": "LM5109B",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "LM5109BMA/NOPB",
+      "LM5109BMAX/NOPB"
+    ],
+    "packages": [
+      "SOIC-8"
+    ],
+    "source": "https://www.ti.com/lit/zip/SNVMAM8",
+    "archive": "SNVMAM8",
+    "file": "LM5109B_TRANS.LIB",
+    "sha256": "bb465fb46685be3153b6de2cfb135eaf15c9bac830b18de9d48bacb0f4750007",
+    "modelSha256": "7e163d6421c478085e571665cd6625ba4759977087d8104cbb7b3936947c34af",
+    "subcircuit": "LM5109B_TRANS",
+    "pins": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "8",
+      "7",
+      "6",
+      "5"
+    ],
+    "pinNames": {
+      "1": [
+        "VDD"
+      ],
+      "2": [
+        "HI"
+      ],
+      "3": [
+        "LI"
+      ],
+      "4": [
+        "VSS"
+      ],
+      "5": [
+        "LO"
+      ],
+      "6": [
+        "HS"
+      ],
+      "7": [
+        "HO"
+      ],
+      "8": [
+        "HB"
+      ]
+    },
+    "roles": {
+      "channels": [
+        {
+          "inputs": [
+            "2"
+          ],
+          "output": "7"
+        },
+        {
+          "inputs": [
+            "3"
+          ],
+          "output": "5"
+        }
+      ],
+      "inputSupply": "1",
+      "ground": "4"
+    },
+    "voltage": 14
+  },
+  {
+    "id": "catalog-lm5106",
+    "family": "LM5106",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "LM5106MM/NOPB",
+      "LM5106MMX/NOPB"
+    ],
+    "packages": [
+      "VSSOP-10-0.5MM"
+    ],
+    "source": "https://www.ti.com/lit/zip/SNVMAC8A",
+    "archive": "SNVMAC8A",
+    "file": "LM5106_TRANS.LIB",
+    "sha256": "73de280e652b444af1eb50264c6ac133f3dbf9738224a08c76135fa4fb4ef89e",
+    "modelSha256": "00381a66a4f02f5d384cddc0ce7b4a65a3af5c50784e59c200be60831e067a76",
+    "subcircuit": "LM5106_TRANS",
+    "pins": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "6",
+      "7",
+      "8",
+      "9",
+      "10"
+    ],
+    "pinNames": {
+      "1": [
+        "VDD"
+      ],
+      "2": [
+        "HB"
+      ],
+      "3": [
+        "HO"
+      ],
+      "4": [
+        "HS"
+      ],
+      "6": [
+        "RDT"
+      ],
+      "7": [
+        "EN"
+      ],
+      "8": [
+        "IN"
+      ],
+      "9": [
+        "VSS"
+      ],
+      "10": [
+        "LO"
+      ]
+    },
+    "roles": {
+      "channels": [
+        {
+          "inputs": [
+            "8",
+            "7"
+          ],
+          "output": "3"
+        },
+        {
+          "inputs": [
+            "8",
+            "7"
+          ],
+          "output": "10"
+        }
+      ],
+      "inputSupply": "1",
+      "ground": "9"
+    },
+    "voltage": 14,
+    "unusedPins": {
+      "5": [
+        "NC"
+      ]
+    }
+  },
+  {
+    "id": "catalog-ucc21520",
+    "family": "UCC21520",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "UCC21520DWR",
+      "UCC21520DW"
+    ],
+    "packages": [
+      "SOIC-16-300MIL"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLUM543",
+    "archive": "SLUM543",
+    "file": "UCC21520_PSPICE_TRANS/UCC21520_TRANS.lib",
+    "sha256": "4f8f41c4fbe46585374a9dcefa9ad6b3eb738929e54b79469efa035cf69ed424",
+    "modelSha256": "5ead9d9bb9ea7b86376e2ccad13dd7a18fb58bc353d7e3ad660393b81d6c0276",
+    "subcircuit": "UCC21520_TRANS",
+    "pins": [
+      "5",
+      "6",
+      "4",
+      "1",
+      "2",
+      "15",
+      "10",
+      "3",
+      "8",
+      "16",
+      "11",
+      "14",
+      "9",
+      "7",
+      "12",
+      "13"
+    ],
+    "pinNames": {
+      "1": [
+        "INA"
+      ],
+      "2": [
+        "INB"
+      ],
+      "3": [
+        "VCCI"
+      ],
+      "4": [
+        "GND"
+      ],
+      "5": [
+        "DISABLE"
+      ],
+      "6": [
+        "DT"
+      ],
+      "7": [
+        "NC"
+      ],
+      "8": [
+        "VCCI"
+      ],
+      "9": [
+        "VSSB"
+      ],
+      "10": [
+        "OUTB"
+      ],
+      "11": [
+        "VDDB"
+      ],
+      "12": [
+        "NC"
+      ],
+      "13": [
+        "NC"
+      ],
+      "14": [
+        "VSSA"
+      ],
+      "15": [
+        "OUTA"
+      ],
+      "16": [
+        "VDDA"
+      ]
+    },
+    "roles": {
+      "channels": [
+        {
+          "inputs": [
+            "1",
+            "5"
+          ],
+          "output": "15"
+        },
+        {
+          "inputs": [
+            "2",
+            "5"
+          ],
+          "output": "10"
+        }
+      ],
+      "inputSupply": "3",
+      "ground": "4"
+    },
+    "voltage": 18,
+    "openCircuitPins": [
+      "7",
+      "12",
+      "13"
+    ]
+  },
+  {
+    "id": "catalog-ina333",
+    "family": "INA333",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "INA333AIDGKR",
+      "INA333AIDGKT"
+    ],
+    "packages": [
+      "MSOP-8",
+      "VSSOP-8"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOM382G",
+    "archive": "SBOM382G",
+    "file": "INA333.LIB",
+    "sha256": "d50ed9931be7cf4d5232f5818582c10289467e424779c42c025c369244ca7b60",
+    "modelSha256": "5278b100fa813bd54e23f6e123d9d9f7edc44fa3504eccd0533fa5a5c153d9f7",
+    "subcircuit": "INA333",
+    "pins": [
+      "3",
+      "2",
+      "7",
+      "4",
+      "6",
+      "5",
+      "8",
+      "1"
+    ],
+    "pinNames": {
+      "1": [
+        "RG"
+      ],
+      "2": [
+        "VIN-"
+      ],
+      "3": [
+        "VIN+"
+      ],
+      "4": [
+        "V-"
+      ],
+      "5": [
+        "REF"
+      ],
+      "6": [
+        "VOUT"
+      ],
+      "7": [
+        "V+"
+      ],
+      "8": [
+        "RG"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "3",
+        "2"
+      ],
+      "output": "6",
+      "inputSupply": "7",
+      "ground": "4"
+    },
+    "voltage": 5.5
+  },
+  {
+    "id": "catalog-ina826",
+    "family": "INA826",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "INA826AIDR",
+      "INA826AID"
+    ],
+    "packages": [
+      "SOIC-8"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOMC48",
+    "archive": "SBOMC48",
+    "file": "ina826.lib",
+    "sha256": "b8d327020255934b669ae904567f17bde30f9753451d39fb1d89ba8aeff5cbe3",
+    "modelSha256": "350ea59e977e5749f7ae614d84c79647f21584b8e0019e9e98b292c34e36851f",
+    "subcircuit": "INA826",
+    "pins": [
+      "4",
+      "1",
+      "3",
+      "2",
+      "8",
+      "5",
+      "7",
+      "6"
+    ],
+    "pinNames": {
+      "1": [
+        "-IN",
+        "IN-"
+      ],
+      "2": [
+        "RG"
+      ],
+      "3": [
+        "RG"
+      ],
+      "4": [
+        "+IN",
+        "IN+"
+      ],
+      "5": [
+        "-VS",
+        "VS-"
+      ],
+      "6": [
+        "REF"
+      ],
+      "7": [
+        "VOUT"
+      ],
+      "8": [
+        "+VS",
+        "VS+"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "4",
+        "1"
+      ],
+      "output": "7",
+      "inputSupply": "8",
+      "ground": "5"
+    },
+    "voltage": 36
+  },
+  {
+    "id": "catalog-ina826-dgk",
+    "family": "INA826",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "INA826AIDGKR"
+    ],
+    "packages": [
+      "VSSOP-8"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOMC48",
+    "archive": "SBOMC48",
+    "file": "ina826.lib",
+    "sha256": "b8d327020255934b669ae904567f17bde30f9753451d39fb1d89ba8aeff5cbe3",
+    "modelSha256": "350ea59e977e5749f7ae614d84c79647f21584b8e0019e9e98b292c34e36851f",
+    "subcircuit": "INA826",
+    "pins": [
+      "4",
+      "1",
+      "3",
+      "2",
+      "8",
+      "5",
+      "7",
+      "6"
+    ],
+    "pinNames": {
+      "1": [
+        "IN-"
+      ],
+      "2": [
+        "RG"
+      ],
+      "3": [
+        "RG"
+      ],
+      "4": [
+        "IN+"
+      ],
+      "5": [
+        "VS-"
+      ],
+      "6": [
+        "REF"
+      ],
+      "7": [
+        "VOUT"
+      ],
+      "8": [
+        "VS+"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "4",
+        "1"
+      ],
+      "output": "7",
+      "inputSupply": "8",
+      "ground": "5"
+    },
+    "voltage": 36
+  },
+  {
+    "id": "catalog-ina149",
+    "family": "INA149",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "INA149AIDR",
+      "INA149AID"
+    ],
+    "packages": [
+      "SOIC-8"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOMC47",
+    "archive": "SBOMC47",
+    "file": "ina149.lib",
+    "sha256": "a782346e9a67ae6b195a3fd4a9f6e5e973c3cb677aa2d96a779c5c802a268d4e",
+    "modelSha256": "7adccaf61abbb093980aa6fe6604bea72068541cf4112141e22aaaa79a463c8b",
+    "subcircuit": "INA149",
+    "pins": [
+      "3",
+      "2",
+      "5",
+      "1",
+      "7",
+      "4",
+      "6"
+    ],
+    "pinNames": {
+      "1": [
+        "REFB"
+      ],
+      "2": [
+        "-IN",
+        "IN-"
+      ],
+      "3": [
+        "+IN",
+        "IN+"
+      ],
+      "4": [
+        "V-"
+      ],
+      "5": [
+        "REFA"
+      ],
+      "6": [
+        "VOUT"
+      ],
+      "7": [
+        "V+"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "3",
+        "2"
+      ],
+      "output": "6",
+      "inputSupply": "7",
+      "ground": "4"
+    },
+    "voltage": 36,
+    "unusedPins": {
+      "8": [
+        "NC"
+      ]
+    }
+  },
+  {
+    "id": "catalog-ina148",
+    "family": "INA148",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "INA148UA",
+      "INA148UA/2K5"
+    ],
+    "packages": [
+      "SOIC-8",
+      "SOP-8"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOC019B",
+    "archive": "SBOC019B",
+    "file": "INA148.LIB",
+    "sha256": "e64afaf677c757c58f0f99073d767990bb0b52221adc79e9ba7f5f3f1d13c2a6",
+    "modelSha256": "43b9ee90e80692f3ace5334a1c5d97a6f2d0a1f918335ce66ef7f6bb9c1b5dbf",
+    "subcircuit": "INA148",
+    "pins": [
+      "3",
+      "2",
+      "7",
+      "4",
+      "6",
+      "1"
+    ],
+    "pinNames": {
+      "1": [
+        "REF"
+      ],
+      "2": [
+        "-IN",
+        "–IN"
+      ],
+      "3": [
+        "+IN"
+      ],
+      "4": [
+        "V-",
+        "V–"
+      ],
+      "6": [
+        "OUT"
+      ],
+      "7": [
+        "V+"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "3",
+        "2"
+      ],
+      "output": "6",
+      "inputSupply": "7",
+      "ground": "4"
+    },
+    "voltage": 36,
+    "unusedPins": {
+      "5": [
+        "NC"
+      ],
+      "8": [
+        "NC"
+      ]
+    }
+  },
+  {
+    "id": "catalog-ina293a1",
+    "family": "INA293A1",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "INA293A1IDBVR"
+    ],
+    "packages": [
+      "SOT-23-5"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOMBG6",
+    "archive": "SBOMBG6",
+    "file": "ina293a1.lib",
+    "sha256": "602d5c173fc4db070009dcc1c6d01bda0045372974cfcf9f6e09bb6d745d8c2f",
+    "modelSha256": "73d0697fed7beddda29d9dcf799eff05bcd2fe8875307a2d0c2accead5dd8476",
+    "subcircuit": "INA293A1",
+    "pins": [
+      "3",
+      "4",
+      "5",
+      "2",
+      "1"
+    ],
+    "pinNames": {
+      "1": [
+        "OUT"
+      ],
+      "2": [
+        "GND"
+      ],
+      "3": [
+        "IN+"
+      ],
+      "4": [
+        "IN-"
+      ],
+      "5": [
+        "VS"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "3",
+        "4"
+      ],
+      "output": "1",
+      "inputSupply": "5",
+      "ground": "2"
+    },
+    "voltage": 20
+  },
+  {
+    "id": "catalog-ina293a2",
+    "family": "INA293A2",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "INA293A2IDBVR"
+    ],
+    "packages": [
+      "SOT-23-5"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOMBG7",
+    "archive": "SBOMBG7",
+    "file": "ina293a2.lib",
+    "sha256": "c8c0b93c05070e739c7e9032ae8703e9263fbb83d37a8aa8a202425755596b5d",
+    "modelSha256": "c3f7bfe49443e4a3a1eda197a76370c2e1f421eed27fbda66d5b3c3542cae847",
+    "subcircuit": "INA293A2",
+    "pins": [
+      "3",
+      "4",
+      "5",
+      "2",
+      "1"
+    ],
+    "pinNames": {
+      "1": [
+        "OUT"
+      ],
+      "2": [
+        "GND"
+      ],
+      "3": [
+        "IN+"
+      ],
+      "4": [
+        "IN-"
+      ],
+      "5": [
+        "VS"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "3",
+        "4"
+      ],
+      "output": "1",
+      "inputSupply": "5",
+      "ground": "2"
+    },
+    "voltage": 20
+  },
+  {
+    "id": "catalog-ina293a3",
+    "family": "INA293A3",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "INA293A3IDBVR"
+    ],
+    "packages": [
+      "SOT-23-5"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOMBG8",
+    "archive": "SBOMBG8",
+    "file": "ina293a3.lib",
+    "sha256": "885721676e928947b32103e6a3046d87c94ea2aa35818363ee51c5568aa88636",
+    "modelSha256": "49e361e5133b43adb676b92bdc12fb55c827a099d1f1a257dcc179923c093ffd",
+    "subcircuit": "INA293A3",
+    "pins": [
+      "3",
+      "4",
+      "5",
+      "2",
+      "1"
+    ],
+    "pinNames": {
+      "1": [
+        "OUT"
+      ],
+      "2": [
+        "VEE"
+      ],
+      "3": [
+        "IN+"
+      ],
+      "4": [
+        "IN-"
+      ],
+      "5": [
+        "VCC"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "3",
+        "4"
+      ],
+      "output": "1",
+      "inputSupply": "5",
+      "ground": "2"
+    },
+    "voltage": 20
+  },
+  {
+    "id": "catalog-ina186a1",
+    "family": "INA186A1",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "INA186A1IDDFR"
+    ],
+    "packages": [
+      "TSOT-23-8"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOMBE8",
+    "archive": "SBOMBE8",
+    "file": "ina186a1.lib",
+    "sha256": "d9110e30f0d1b5f8b9ebbb745eee8f79bf6d71be46cf743c102a9460c5363b92",
+    "modelSha256": "10eab540e14f4b99d0bc2678627c416750999f5fc1eeba5f03058708ae21a906",
+    "subcircuit": "INA186A1",
+    "pins": [
+      "7",
+      "8",
+      "5",
+      "3",
+      "2",
+      "1",
+      "4"
+    ],
+    "pinNames": {
+      "1": [
+        "VS"
+      ],
+      "2": [
+        "ENABLE"
+      ],
+      "3": [
+        "REF"
+      ],
+      "4": [
+        "GND"
+      ],
+      "5": [
+        "OUT"
+      ],
+      "7": [
+        "IN+"
+      ],
+      "8": [
+        "IN-"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "7",
+        "8"
+      ],
+      "output": "5",
+      "inputSupply": "1",
+      "ground": "4"
+    },
+    "voltage": 5.5,
+    "unusedPins": {
+      "6": [
+        "NC"
+      ]
+    }
+  },
+  {
+    "id": "catalog-tlv1701",
+    "family": "TLV1701",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "TLV1701AIDBVR",
+      "TLV1701AIDBVT"
+    ],
+    "packages": [
+      "SOT-23-5"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOM859C",
+    "archive": "SBOM859C",
+    "file": "tlv1701.lib",
+    "sha256": "805c667bd40c289dfc7599cd554db50e2e4f79a1eae71d4a4cd6275db8c567b5",
+    "modelSha256": "e606ad9020c40cbbf23feacfa512a3c32954bedc4a8bcf34c9b420f4566aeca7",
+    "subcircuit": "TLV1701",
+    "pins": [
+      "1",
+      "3",
+      "5",
+      "2",
+      "4"
+    ],
+    "pinNames": {
+      "1": [
+        "+IN",
+        "IN+"
+      ],
+      "2": [
+        "-V",
+        "V-"
+      ],
+      "3": [
+        "-IN",
+        "IN-"
+      ],
+      "4": [
+        "OUT"
+      ],
+      "5": [
+        "+V",
+        "V+"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "1",
+        "3"
+      ],
+      "output": "4",
+      "inputSupply": "5",
+      "ground": "2"
+    },
+    "voltage": 36
+  },
+  {
+    "id": "catalog-tps7a3001",
+    "family": "TPS7A3001",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "TPS7A3001DGNR",
+      "TPS7A3001DGNT"
+    ],
+    "packages": [
+      "HVSSOP-8"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBVM664",
+    "archive": "SBVM664",
+    "file": "TPS7A3001_TRANS.LIB",
+    "sha256": "68515515a49cef9beb0dd9087198929f9724677ebfa81236c51f6997805efa2e",
+    "modelSha256": "2f94fe21a65147480b54908033387856dac0ec0784cc6d701aa67c707b9d4b0b",
+    "subcircuit": "TPS7A3001_TRANS",
+    "pins": [
+      "9",
+      "5",
+      "2",
+      "8",
+      "3",
+      "6",
+      "7",
+      "1",
+      "4"
+    ],
+    "pinNames": {
+      "1": [
+        "OUT"
+      ],
+      "2": [
+        "FB"
+      ],
+      "3": [
+        "NC"
+      ],
+      "4": [
+        "GND"
+      ],
+      "5": [
+        "EN"
+      ],
+      "6": [
+        "NR/SS",
+        "NRSS"
+      ],
+      "7": [
+        "DNC"
+      ],
+      "8": [
+        "IN"
+      ],
+      "9": [
+        "EP"
+      ]
+    },
+    "roles": {
+      "inputSupply": "8",
+      "ground": "4",
+      "feedback": "2"
+    },
+    "voltage": 35,
+    "openCircuitPins": [
+      "3",
+      "6",
+      "7"
+    ]
+  },
+  {
+    "id": "catalog-amc1300",
+    "family": "AMC1300",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "AMC1300DWVR",
+      "AMC1300DWV"
+    ],
+    "packages": [
+      "SOIC-8-300MIL"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBAM460A",
+    "archive": "SBAM460A",
+    "file": "AMC1300.lib",
+    "sha256": "2da581c8d3d7e24ca376cbe407780a6457c40fca8e4ddfe852c3e82790951173",
+    "modelSha256": "0a245bb5490f644b0245e41f7b927a594245b9419236a5469081d5aa6d60bf31",
+    "subcircuit": "AMC1300",
+    "pins": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8"
+    ],
+    "pinNames": {
+      "1": [
+        "VDD1"
+      ],
+      "2": [
+        "INP"
+      ],
+      "3": [
+        "INN"
+      ],
+      "4": [
+        "GND1"
+      ],
+      "5": [
+        "GND2"
+      ],
+      "6": [
+        "OUTN"
+      ],
+      "7": [
+        "OUTP"
+      ],
+      "8": [
+        "VDD2"
+      ]
+    },
+    "roles": {
+      "channels": [
+        {
+          "inputs": [
+            "2",
+            "3"
+          ],
+          "output": "7"
+        },
+        {
+          "inputs": [
+            "3",
+            "2"
+          ],
+          "output": "6"
+        }
+      ],
+      "inputSupply": "1",
+      "ground": "4"
+    },
+    "voltage": 5.5
+  },
+  {
+    "id": "catalog-amc1311",
+    "family": "AMC1311",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "AMC1311DWVR"
+    ],
+    "packages": [
+      "SOP-8-300MIL"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBAM385A",
+    "archive": "SBAM385A",
+    "file": "AMC1311.lib",
+    "sha256": "6516eb40ad57be9a36ac50e1316c918c4f20e717affc18ba4c00281d0f787878",
+    "modelSha256": "39c7ec7b74760d8366a4b310f040db32641f92a838402a6a4cfef70b27799512",
+    "subcircuit": "AMC1311",
+    "pins": [
+      "7",
+      "6",
+      "1",
+      "2",
+      "3",
+      "5",
+      "4",
+      "8"
+    ],
+    "pinNames": {
+      "1": [
+        "VDD1"
+      ],
+      "2": [
+        "VIN"
+      ],
+      "3": [
+        "SHTDN"
+      ],
+      "4": [
+        "GND1"
+      ],
+      "5": [
+        "GND2"
+      ],
+      "6": [
+        "VOUTN"
+      ],
+      "7": [
+        "VOUTP"
+      ],
+      "8": [
+        "VDD2"
+      ]
+    },
+    "roles": {
+      "channels": [
+        {
+          "inputs": [
+            "2"
+          ],
+          "output": "7"
+        },
+        {
+          "inputs": [
+            "2"
+          ],
+          "output": "6"
+        }
+      ],
+      "inputSupply": "1",
+      "ground": "4"
+    },
+    "voltage": 5.5
+  },
+  {
+    "id": "catalog-tmux1101",
+    "family": "TMUX1101",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "TMUX1101DBVR"
+    ],
+    "packages": [
+      "SOT-23-5"
+    ],
+    "source": "https://www.ti.com/lit/zip/SCDM242",
+    "archive": "SCDM242",
+    "file": "TMUX1101-PSpiceFiles/tmux1101.lib",
+    "sha256": "01681e9e7fd582f4762c6805c920bda461dc0497e090e3a75c15295233d7d643",
+    "modelSha256": "26d32d9b3d15ef1b59c3418b38931a51a523bb0bfacfea2aac721c6314b6ef14",
+    "subcircuit": "TMUX1101",
+    "pins": [
+      "2",
+      "1",
+      "4",
+      "5",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "D"
+      ],
+      "2": [
+        "S"
+      ],
+      "3": [
+        "GND"
+      ],
+      "4": [
+        "SEL"
+      ],
+      "5": [
+        "VDD"
+      ]
+    },
+    "roles": {
+      "inputSupply": "5",
+      "ground": "3"
+    },
+    "voltage": 5.5
+  },
+  {
+    "id": "catalog-tmux1208",
+    "family": "TMUX1208",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "TMUX1208PWR"
+    ],
+    "packages": [
+      "TSSOP-16"
+    ],
+    "source": "https://www.ti.com/lit/zip/SCDM214",
+    "archive": "SCDM214",
+    "file": "tmux1208.lib",
+    "sha256": "ee2f3a5fa24077d04011af45d3e5c17b4c3a12b81c53b427776ec6338041cc3f",
+    "modelSha256": "ae1908b4065b1bd48bd3f87ac3b5c7c7c627c5b750747a9a7c88d40b8c93b6e8",
+    "subcircuit": "TMUX1208",
+    "pins": [
+      "15",
+      "16",
+      "1",
+      "2",
+      "4",
+      "5",
+      "6",
+      "7",
+      "12",
+      "11",
+      "10",
+      "9",
+      "8",
+      "13",
+      "14"
+    ],
+    "pinNames": {
+      "1": [
+        "A0"
+      ],
+      "2": [
+        "EN"
+      ],
+      "4": [
+        "S1"
+      ],
+      "5": [
+        "S2"
+      ],
+      "6": [
+        "S3"
+      ],
+      "7": [
+        "S4"
+      ],
+      "8": [
+        "D"
+      ],
+      "9": [
+        "S8"
+      ],
+      "10": [
+        "S7"
+      ],
+      "11": [
+        "S6"
+      ],
+      "12": [
+        "S5"
+      ],
+      "13": [
+        "VDD"
+      ],
+      "14": [
+        "GND"
+      ],
+      "15": [
+        "A2"
+      ],
+      "16": [
+        "A1"
+      ]
+    },
+    "roles": {
+      "inputSupply": "13",
+      "ground": "14"
+    },
+    "voltage": 5.5,
+    "unusedPins": {
+      "3": [
+        "NC"
+      ]
+    }
+  },
+  {
+    "id": "catalog-sn74lvc1g08",
+    "family": "SN74LVC1G08",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "SN74LVC1G08DBVR"
+    ],
+    "packages": [
+      "SOT-23-5"
+    ],
+    "source": "https://www.ti.com/lit/zip/SCEM642",
+    "archive": "SCEM642",
+    "file": "SN74LVC1G08.cir",
+    "sha256": "0a808a3374b04d433c1cd33cfa2d52daec602157df040d8ebb1ee45c610fbe7d",
+    "modelSha256": "6cee61202391502ad5b8fe2a3ac2150255f4713bc99c029d526890026695b282",
+    "subcircuit": "SN74LVC1G08",
+    "pins": [
+      "4",
+      "1",
+      "2",
+      "5",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "A"
+      ],
+      "2": [
+        "B"
+      ],
+      "3": [
+        "GND"
+      ],
+      "4": [
+        "Y"
+      ],
+      "5": [
+        "VCC"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "1",
+        "2"
+      ],
+      "output": "4",
+      "inputSupply": "5",
+      "ground": "3"
+    },
+    "voltage": 5.5
+  },
+  {
+    "id": "catalog-sn74lvc1g32",
+    "family": "SN74LVC1G32",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "SN74LVC1G32DBVR"
+    ],
+    "packages": [
+      "SOT-23-5"
+    ],
+    "source": "https://www.ti.com/lit/zip/SCEM632",
+    "archive": "SCEM632",
+    "file": "SN74LVC1G32.cir",
+    "sha256": "09a2bd0736189efcdb093ef8e831ebbdedb481025206ac5f7ae35a1ae34751a1",
+    "modelSha256": "58946a66a51528d5db9caf4f7e74b8cde6cda8543e6d1e438637c7193d39a876",
+    "subcircuit": "SN74LVC1G32",
+    "pins": [
+      "4",
+      "1",
+      "2",
+      "5",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "A"
+      ],
+      "2": [
+        "B"
+      ],
+      "3": [
+        "GND"
+      ],
+      "4": [
+        "Y"
+      ],
+      "5": [
+        "VCC"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "1",
+        "2"
+      ],
+      "output": "4",
+      "inputSupply": "5",
+      "ground": "3"
+    },
+    "voltage": 5.5
+  },
+  {
+    "id": "catalog-sn74lvc1g00",
+    "family": "SN74LVC1G00",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "SN74LVC1G00DBVR"
+    ],
+    "packages": [
+      "SOT-23-5"
+    ],
+    "source": "https://www.ti.com/lit/zip/SCEM646",
+    "archive": "SCEM646",
+    "file": "SN74LVC1G00.cir",
+    "sha256": "4c5598634afc5f585dd4dee6922927f1624ee17859bfddafb62ffb50d911bc68",
+    "modelSha256": "41de8245536d732937a3da4e6e0dd403e0f80a04baae6d237f1a5b834bcf00a4",
+    "subcircuit": "SN74LVC1G00",
+    "pins": [
+      "4",
+      "1",
+      "2",
+      "5",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "A"
+      ],
+      "2": [
+        "B"
+      ],
+      "3": [
+        "GND"
+      ],
+      "4": [
+        "Y"
+      ],
+      "5": [
+        "VCC"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "1",
+        "2"
+      ],
+      "output": "4",
+      "inputSupply": "5",
+      "ground": "3"
+    },
+    "voltage": 5.5
+  },
+  {
+    "id": "catalog-sn74lvc1g86",
+    "family": "SN74LVC1G86",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "SN74LVC1G86DBVR"
+    ],
+    "packages": [
+      "SOT-23-5"
+    ],
+    "source": "https://www.ti.com/lit/zip/SCEM627",
+    "archive": "SCEM627",
+    "file": "SN74LVC1G86.cir",
+    "sha256": "56ac078a386fd3dd245269490fc6d354a7e97cc5d847378a4f82dbc9fd33b9d7",
+    "modelSha256": "93f61175cc737a1c7f54b3676220522b4449002644f36cff104485496c838c20",
+    "subcircuit": "SN74LVC1G86",
+    "pins": [
+      "4",
+      "1",
+      "2",
+      "5",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "A"
+      ],
+      "2": [
+        "B"
+      ],
+      "3": [
+        "GND"
+      ],
+      "4": [
+        "Y"
+      ],
+      "5": [
+        "VCC"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "1",
+        "2"
+      ],
+      "output": "4",
+      "inputSupply": "5",
+      "ground": "3"
+    },
+    "voltage": 5.5
+  },
+  {
+    "id": "catalog-sn74lvc1g04",
+    "family": "SN74LVC1G04",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "SN74LVC1G04DBVR"
+    ],
+    "packages": [
+      "SOT-23-5"
+    ],
+    "source": "https://www.ti.com/lit/zip/SCEM644",
+    "archive": "SCEM644",
+    "file": "SN74LVC1G04.cir",
+    "sha256": "5776308f0a905597e90e567f08d8148fa2601c759ecbf9be7d2feef03ce5fb10",
+    "modelSha256": "280a3b92f2bbc042e90ab7b099e5704b6165c477173974e61edd25592e08a1c1",
+    "subcircuit": "SN74LVC1G04",
+    "pins": [
+      "4",
+      "2",
+      "5",
+      "3"
+    ],
+    "pinNames": {
+      "2": [
+        "A"
+      ],
+      "3": [
+        "GND"
+      ],
+      "4": [
+        "Y"
+      ],
+      "5": [
+        "VCC"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "2"
+      ],
+      "output": "4",
+      "inputSupply": "5",
+      "ground": "3"
+    },
+    "voltage": 5.5,
+    "unusedPins": {
+      "1": [
+        "N.C"
+      ]
+    }
+  },
+  {
+    "id": "catalog-sn74lvc1g14",
+    "family": "SN74LVC1G14",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "SN74LVC1G14DBVT"
+    ],
+    "packages": [
+      "SOT-23-5"
+    ],
+    "source": "https://www.ti.com/lit/zip/SCEM637",
+    "archive": "SCEM637",
+    "file": "SN74LVC1G14.cir",
+    "sha256": "46af30287a87443ddc8d83a39cf1d360daad193ebbb6f447e829327eca801196",
+    "modelSha256": "232f88d991596fff3183910b341ecf4619c0edc262910410f7febb170241cb51",
+    "subcircuit": "SN74LVC1G14",
+    "pins": [
+      "4",
+      "2",
+      "5",
+      "3"
+    ],
+    "pinNames": {
+      "2": [
+        "A"
+      ],
+      "3": [
+        "GND"
+      ],
+      "4": [
+        "Y"
+      ],
+      "5": [
+        "VCC"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "2"
+      ],
+      "output": "4",
+      "inputSupply": "5",
+      "ground": "3"
+    },
+    "voltage": 5.5,
+    "unusedPins": {
+      "1": [
+        "NC"
+      ]
+    }
+  },
+  {
+    "id": "catalog-sn74lvc1g17",
+    "family": "SN74LVC1G17",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "SN74LVC1G17DBVR"
+    ],
+    "packages": [
+      "SOT-23-5"
+    ],
+    "source": "https://www.ti.com/lit/zip/SCEM635",
+    "archive": "SCEM635",
+    "file": "SN74LVC1G17.cir",
+    "sha256": "c7717704b2ea55999027535d06984f7d612e2ed565f37107c1195087f242d4c5",
+    "modelSha256": "9dcc25401f58b9da05ce0ee94a6f2892b31bf175e4d2aae658ed27db6a4deb63",
+    "subcircuit": "SN74LVC1G17",
+    "pins": [
+      "4",
+      "2",
+      "5",
+      "3"
+    ],
+    "pinNames": {
+      "2": [
+        "A"
+      ],
+      "3": [
+        "GND"
+      ],
+      "4": [
+        "Y"
+      ],
+      "5": [
+        "VCC"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "2"
+      ],
+      "output": "4",
+      "inputSupply": "5",
+      "ground": "3"
+    },
+    "voltage": 5.5,
+    "unusedPins": {
+      "1": [
+        "N.C"
+      ]
+    }
+  },
+  {
+    "id": "catalog-tlc555",
+    "family": "TLC555",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "TLC555CDR",
+      "TLC555IDR"
+    ],
+    "packages": [
+      "SOIC-8"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLFJ002E",
+    "archive": "SLFJ002E",
+    "file": "TLC555_6.LIB",
+    "sha256": "b29dcfcdc0464374d87b036a913dbbdbf1defad7818eba7e8ab754d46b37f986",
+    "modelSha256": "7c091782cc4931dda4febf25605083f47161c5e1592c076689b04b70dd749034",
+    "subcircuit": "TLC555_6",
+    "pins": [
+      "6",
+      "5",
+      "2",
+      "4",
+      "3",
+      "7",
+      "8",
+      "1"
+    ],
+    "pinNames": {
+      "1": [
+        "GND"
+      ],
+      "2": [
+        "TRIG"
+      ],
+      "3": [
+        "OUT"
+      ],
+      "4": [
+        "RESET"
+      ],
+      "5": [
+        "CONT"
+      ],
+      "6": [
+        "THRES"
+      ],
+      "7": [
+        "DISCH"
+      ],
+      "8": [
+        "VDD"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "2",
+        "4",
+        "6"
+      ],
+      "output": "3",
+      "inputSupply": "8",
+      "ground": "1"
+    },
+    "voltage": 15
+  },
+  {
+    "id": "catalog-tps3700",
+    "family": "TPS3700",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "TPS3700DDCR"
+    ],
+    "packages": [
+      "SOT-23-6"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBVM552B",
+    "archive": "SBVM552B",
+    "file": "TPS3700_TRANS.LIB",
+    "sha256": "f144f693b28f1b8d5fa80043a81cce3f7054dc77d9f8bb08535a9849856a6d1c",
+    "modelSha256": "70146a8d6ef83cd116a204446bbe89a730292237c747dac7eda1a55575865952",
+    "subcircuit": "TPS3700_TRANS",
+    "pins": [
+      "5",
+      "3",
+      "4",
+      "1",
+      "6",
+      "2"
+    ],
+    "pinNames": {
+      "1": [
+        "OUTA"
+      ],
+      "2": [
+        "GND"
+      ],
+      "3": [
+        "INA+"
+      ],
+      "4": [
+        "INB-"
+      ],
+      "5": [
+        "VDD"
+      ],
+      "6": [
+        "OUTB"
+      ]
+    },
+    "roles": {
+      "channels": [
+        {
+          "inputs": [
+            "3"
+          ],
+          "output": "1"
+        },
+        {
+          "inputs": [
+            "4"
+          ],
+          "output": "6"
+        }
+      ],
+      "inputSupply": "5",
+      "ground": "2"
+    },
+    "voltage": 18
+  },
+  {
+    "id": "catalog-tlv3701",
+    "family": "TLV3701",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "TLV3701IDBVR",
+      "TLV3701CDBVR"
+    ],
+    "packages": [
+      "SOT-23-5"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOM415A",
+    "archive": "SBOM415A",
+    "file": "TLV3701_PSPICE_AIO/TLV3701.LIB",
+    "sha256": "961a277e1f7e034294da54e6229c7f3bc7bb1c91e98390140c16078c7460799e",
+    "modelSha256": "3fc1341a77970c623b70425a7fe60cedaff10241e69706099c34e626b71486f3",
+    "subcircuit": "TLV3701",
+    "pins": [
+      "3",
+      "4",
+      "5",
+      "2",
+      "1"
+    ],
+    "pinNames": {
+      "1": [
+        "OUT"
+      ],
+      "2": [
+        "GND"
+      ],
+      "3": [
+        "IN+"
+      ],
+      "4": [
+        "IN-"
+      ],
+      "5": [
+        "VCC"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "3",
+        "4"
+      ],
+      "output": "1",
+      "inputSupply": "5",
+      "ground": "2"
+    },
+    "voltage": 16
+  },
+  {
+    "id": "catalog-tps3701",
+    "family": "TPS3701",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "TPS3701DDCR"
+    ],
+    "packages": [
+      "SOT-23-THIN-6"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBVM551C",
+    "archive": "SBVM551C",
+    "file": "TPS3701_TRANS.LIB",
+    "sha256": "2ffbd485ec4ff17f268cf180098332b871c3e5053edb94db7a61ca76a1f42ec9",
+    "modelSha256": "68b25f23f61fbafb9cab1a5e3b2f981ec06fba1888ffc7f6f04339c52c63806f",
+    "subcircuit": "TPS3701_TRANS",
+    "pins": [
+      "2",
+      "3",
+      "4",
+      "1",
+      "6",
+      "5"
+    ],
+    "pinNames": {
+      "1": [
+        "OUTA"
+      ],
+      "2": [
+        "GND"
+      ],
+      "3": [
+        "INA"
+      ],
+      "4": [
+        "INB"
+      ],
+      "5": [
+        "VDD"
+      ],
+      "6": [
+        "OUTB"
+      ]
+    },
+    "roles": {
+      "channels": [
+        {
+          "inputs": [
+            "3"
+          ],
+          "output": "1"
+        },
+        {
+          "inputs": [
+            "4"
+          ],
+          "output": "6"
+        }
+      ],
+      "inputSupply": "5",
+      "ground": "2"
+    },
+    "voltage": 36
+  },
+  {
+    "id": "catalog-1n4148wt",
+    "family": "1N4148WT",
+    "manufacturer": "ON Semiconductor",
+    "mpns": [
+      "1N4148WT"
+    ],
+    "packages": [
+      "SOD-523F"
+    ],
+    "source": "https://www.onsemi.com/pub/Collateral/1N4148.LIB",
+    "archive": null,
+    "file": "1N4148.LIB",
+    "sha256": "f96cb71a2bb9de8848f4069cd9f14754b5182ffb39a5c4f05a25d5113784e68c",
+    "modelSha256": "f96cb71a2bb9de8848f4069cd9f14754b5182ffb39a5c4f05a25d5113784e68c",
+    "subcircuit": "1N4148WT",
+    "pins": [
+      "2",
+      "1"
+    ],
+    "pinNames": {
+      "1": [
+        "C"
+      ],
+      "2": [
+        "A"
+      ]
+    },
+    "roles": {
+      "ratedPair": [
+        "1",
+        "2"
+      ]
+    },
+    "voltage": 75
+  },
+  {
+    "id": "catalog-bzx55c18",
+    "family": "BZX55C18",
+    "manufacturer": "Vishay Intertech",
+    "mpns": [
+      "BZX55C18-TAP"
+    ],
+    "packages": [
+      "DO-35(DO-204AH)"
+    ],
+    "source": "https://www.vishay.com/docs/85281/bzx55c18.txt",
+    "archive": null,
+    "file": "bzx55c18.txt",
+    "sha256": "f4f5ec44308083cd7c89db82ee300cb1ec09f9fe4bff71d817281e0067461d23",
+    "modelSha256": "79035bcb3a18884f7c91ffa196bdea9826b502c33a1cbb5b638e5cf0d0a03a76",
+    "subcircuit": "BZX18",
+    "pins": [
+      "2",
+      "1"
+    ],
+    "pinNames": {
+      "1": [
+        "C"
+      ],
+      "2": [
+        "A"
+      ]
+    },
+    "roles": {},
+    "voltage": 18,
+    "recipe": "vishay-title-v1"
+  },
+  {
+    "id": "catalog-bzx55c5v1",
+    "family": "BZX55C5V1",
+    "manufacturer": "Vishay Intertech",
+    "mpns": [
+      "BZX55C5V1-TR"
+    ],
+    "packages": [
+      "DO-35(DO-204AH)"
+    ],
+    "source": "https://www.vishay.com/docs/85285/bzx55c5v1.txt",
+    "archive": null,
+    "file": "bzx55c5v1.txt",
+    "sha256": "6ec1126a4644cb8024f34cd0b51e57bef2228dfbb4896dd4512e1c723ec878b2",
+    "modelSha256": "ffaa149455bee59f99a79f1acdf60b8ec09101ef3c900c39d64766f89bde2fae",
+    "subcircuit": "BZX5V1",
+    "pins": [
+      "2",
+      "1"
+    ],
+    "pinNames": {
+      "1": [
+        "K"
+      ],
+      "2": [
+        "A"
+      ]
+    },
+    "roles": {},
+    "voltage": 5.1,
+    "recipe": "vishay-title-v1"
+  },
+  {
+    "id": "catalog-bzm55c2v4",
+    "family": "BZM55C2V4",
+    "manufacturer": "Vishay Intertech",
+    "mpns": [
+      "BZM55C2V4-TR"
+    ],
+    "packages": [
+      "SOD-80"
+    ],
+    "source": "https://www.vishay.com/docs/85278/bzm55c2v4.txt",
+    "archive": null,
+    "file": "bzm55c2v4.txt",
+    "sha256": "4455bc0127dbccbe3f070f7b3cf5d97b3916700a23421460f7e7621ca2251ef4",
+    "modelSha256": "dd642ed1591e71a79bc79553db0b93f43da5f1dd48a3318b2e28012b6805e0a1",
+    "subcircuit": "BZM55C2V4",
+    "pins": [
+      "2",
+      "1"
+    ],
+    "pinNames": {
+      "1": [
+        "C"
+      ],
+      "2": [
+        "A"
+      ]
+    },
+    "roles": {},
+    "voltage": 2.4,
+    "recipe": "vishay-title-v1"
+  },
+  {
+    "id": "catalog-zmy7v5",
+    "family": "ZMY7V5",
+    "manufacturer": "Vishay Intertech",
+    "mpns": [
+      "ZMY7V5-GS08"
+    ],
+    "packages": [
+      "DO-213AB"
+    ],
+    "source": "https://www.vishay.com/docs/85256/zmy7v5.txt",
+    "archive": null,
+    "file": "zmy7v5.txt",
+    "sha256": "f365ef3bd795c7c2c2e9c597c5a1ca4810eb9ae76c14c2d6b4f639da19d50ac4",
+    "modelSha256": "de9758e50737f25888e9562a6e515f34c9e2bef92b4ab9a5527fb6a85e761b18",
+    "subcircuit": "ZMY7V5",
+    "pins": [
+      "2",
+      "1"
+    ],
+    "pinNames": {
+      "1": [
+        "C"
+      ],
+      "2": [
+        "A"
+      ]
+    },
+    "roles": {},
+    "voltage": 7.5,
+    "recipe": "vishay-title-v1"
+  },
+  {
+    "id": "catalog-ucc27201",
+    "family": "UCC27201",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "UCC27201DR",
+      "UCC27201D"
+    ],
+    "packages": [
+      "SOIC-8"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLUM502",
+    "archive": "SLUM502",
+    "file": "UCC27201_TRANS.LIB",
+    "sha256": "b334b7134322f7ef6cf2612bac283e9521bc920f96ad5ee4f34d38d8741bf560",
+    "modelSha256": "1a7ceb4314aa329b88b8633902062306227cb55042fb2f23e1f1765bf76e6ba0",
+    "subcircuit": "UCC27201_TRANS",
+    "pins": [
+      "5",
+      "1",
+      "6",
+      "2",
+      "3",
+      "4",
+      "8",
+      "7"
+    ],
+    "pinNames": {
+      "1": [
+        "VDD"
+      ],
+      "2": [
+        "HB"
+      ],
+      "3": [
+        "HO"
+      ],
+      "4": [
+        "HS"
+      ],
+      "5": [
+        "HI"
+      ],
+      "6": [
+        "LI"
+      ],
+      "7": [
+        "VSS"
+      ],
+      "8": [
+        "LO"
+      ]
+    },
+    "roles": {
+      "channels": [
+        {
+          "inputs": [
+            "5"
+          ],
+          "output": "3"
+        },
+        {
+          "inputs": [
+            "6"
+          ],
+          "output": "8"
+        }
+      ],
+      "inputSupply": "1",
+      "ground": "7"
+    },
+    "voltage": 17
+  },
+  {
+    "id": "catalog-ucc5320",
+    "family": "UCC5320",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "UCC5320ECDR",
+      "UCC5320ECD"
+    ],
+    "packages": [
+      "SOIC-8"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLLM355",
+    "archive": "SLLM355",
+    "file": "UCC5320ECD_PSPICE_TRANS/UCC5320ECD_TRANS.LIB",
+    "sha256": "f41f10a4eb2bb223f41ea3e7c49496a8fc3d9d50d89ed99837d0a7359063ece3",
+    "modelSha256": "e5be20f5aba0f128035f196dd4f59d5e8b0ac28e382a40939f924a2a01261d6a",
+    "subcircuit": "UCC5320ECD_TRANS",
+    "pins": [
+      "4",
+      "7",
+      "2",
+      "3",
+      "6",
+      "1",
+      "5",
+      "8"
+    ],
+    "pinNames": {
+      "1": [
+        "VCC1"
+      ],
+      "2": [
+        "IN+"
+      ],
+      "3": [
+        "IN-"
+      ],
+      "4": [
+        "GND1"
+      ],
+      "5": [
+        "VCC2"
+      ],
+      "6": [
+        "OUT"
+      ],
+      "7": [
+        "GND2"
+      ],
+      "8": [
+        "VEE2"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "2",
+        "3"
+      ],
+      "output": "6",
+      "inputSupply": "1",
+      "ground": "4"
+    },
+    "voltage": 15
+  },
+  {
+    "id": "catalog-ucc23513",
+    "family": "UCC23513",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "UCC23513DWYR"
+    ],
+    "packages": [
+      "SOIC-6-300MIL"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLUM667",
+    "archive": "SLUM667",
+    "file": "UCC23513_PSPICE_TRANS/UCC23513_TRANS.lib",
+    "sha256": "8ce88f8eb3395422e4ba17902c607f4489dff2d84eeb510c393b7a50a8708006",
+    "modelSha256": "3f075639183773df55f3ab17f7cbd2986264ce44937da93d9910d97e50e5944a",
+    "subcircuit": "UCC23513_TRANS",
+    "pins": [
+      "1",
+      "3",
+      "2",
+      "6",
+      "4",
+      "5"
+    ],
+    "pinNames": {
+      "1": [
+        "ANODE"
+      ],
+      "2": [
+        "NC"
+      ],
+      "3": [
+        "CATHODE"
+      ],
+      "4": [
+        "VEE"
+      ],
+      "5": [
+        "VOUT"
+      ],
+      "6": [
+        "VCC"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "1",
+        "3"
+      ],
+      "output": "5",
+      "inputSupply": "6",
+      "ground": "4"
+    },
+    "voltage": 33,
+    "openCircuitPins": [
+      "2"
+    ]
+  },
+  {
+    "id": "catalog-ucc21521",
+    "family": "UCC21521",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "UCC21521DWR"
+    ],
+    "packages": [
+      "SOIC-16-7.4MM"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLUM565",
+    "archive": "SLUM565",
+    "file": "UCC21521_PSPICE_TRANS/UCC21521_TRANS.LIB",
+    "sha256": "11d31e6cb83bb1d163556cb39b8f7e63c2bdb8fa2e86218caca4cf6e79123242",
+    "modelSha256": "41e5f7700c3ecdf1dbceb269ebf21cd51a40a185b7201f85beb2af04baf84b3e",
+    "subcircuit": "UCC21521_TRANS",
+    "pins": [
+      "6",
+      "5",
+      "4",
+      "1",
+      "2",
+      "7",
+      "12",
+      "13",
+      "15",
+      "10",
+      "3",
+      "8",
+      "16",
+      "11",
+      "14",
+      "9"
+    ],
+    "pinNames": {
+      "1": [
+        "INA"
+      ],
+      "2": [
+        "INB"
+      ],
+      "3": [
+        "VCCI"
+      ],
+      "4": [
+        "GND"
+      ],
+      "5": [
+        "EN"
+      ],
+      "6": [
+        "DT"
+      ],
+      "7": [
+        "NC"
+      ],
+      "8": [
+        "VCCI"
+      ],
+      "9": [
+        "VSSB"
+      ],
+      "10": [
+        "OUTB"
+      ],
+      "11": [
+        "VDDB"
+      ],
+      "12": [
+        "NC"
+      ],
+      "13": [
+        "NC"
+      ],
+      "14": [
+        "VSSA"
+      ],
+      "15": [
+        "OUTA"
+      ],
+      "16": [
+        "VDDA"
+      ]
+    },
+    "roles": {
+      "channels": [
+        {
+          "inputs": [
+            "1",
+            "5"
+          ],
+          "output": "15"
+        },
+        {
+          "inputs": [
+            "2",
+            "5"
+          ],
+          "output": "10"
+        }
+      ],
+      "inputSupply": "3",
+      "ground": "4"
+    },
+    "voltage": 18,
+    "openCircuitPins": [
+      "7",
+      "12",
+      "13"
+    ]
+  },
+  {
+    "id": "catalog-tps389001",
+    "family": "TPS389001",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "TPS389001DSER",
+      "TPS389001DSET"
+    ],
+    "packages": [
+      "WSON-6(1.5X1.5)"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLVMBN4",
+    "archive": "SLVMBN4",
+    "file": "TPS389001_TRANS.LIB",
+    "sha256": "ddce0f259f8632c22e5079987590e4693e4adb228b16305415716919401a4561",
+    "modelSha256": "0d2f974f84e65ffdad0f69f1381d6a0bd4a3767f96137cab6875ecdc45e2a18e",
+    "subcircuit": "TPS389001_TRANS",
+    "pins": [
+      "6",
+      "5",
+      "4",
+      "3",
+      "1",
+      "2"
+    ],
+    "pinNames": {
+      "1": [
+        "SENSE"
+      ],
+      "2": [
+        "GND"
+      ],
+      "3": [
+        "MR#"
+      ],
+      "4": [
+        "VDD"
+      ],
+      "5": [
+        "CT"
+      ],
+      "6": [
+        "RESET#"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "1",
+        "3"
+      ],
+      "output": "6",
+      "inputSupply": "4",
+      "ground": "2"
+    },
+    "voltage": 5.5,
+    "openCircuitPins": [
+      "5"
+    ]
+  },
+  {
+    "id": "catalog-tps54360",
+    "family": "TPS54360",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "TPS54360DDAR"
+    ],
+    "packages": [
+      "SOIC-8-EP"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLVMCT7",
+    "archive": "SLVMCT7",
+    "file": "TPS54360_PSPICE_TRANS/TPS54360_TRANS.LIB",
+    "sha256": "1ee0c24bacdf18ef241fc062dba526ed162c2464efb0b71f4dde0fe2a3e6c492",
+    "modelSha256": "84de74e80f9abcc6cce316de4c7532187e23d198bc988612993136cb38dbec77",
+    "subcircuit": "TPS54360_TRANS",
+    "pins": [
+      "1",
+      "6",
+      "3",
+      "7",
+      "8",
+      "4",
+      "2",
+      "5",
+      "9"
+    ],
+    "pinNames": {
+      "1": [
+        "BOOT"
+      ],
+      "2": [
+        "VIN"
+      ],
+      "3": [
+        "EN"
+      ],
+      "4": [
+        "RT/CLK"
+      ],
+      "5": [
+        "FB"
+      ],
+      "6": [
+        "COMP"
+      ],
+      "7": [
+        "GND"
+      ],
+      "8": [
+        "SW"
+      ],
+      "9": [
+        "EP"
+      ]
+    },
+    "roles": {
+      "inputSupply": "2",
+      "ground": "7",
+      "feedback": "5"
+    },
+    "voltage": 60
+  },
+  {
+    "id": "catalog-lm317-n",
+    "family": "LM317-N",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "LM317T/NOPB"
+    ],
+    "packages": [
+      "TO-220"
+    ],
+    "source": "https://www.ti.com/lit/zip/SNVMAP2",
+    "archive": "SNVMAP2",
+    "file": "LM317-N_TRANS.LIB",
+    "sha256": "e611ae1de212759604da0b7f8757ecce3bca4100c7292d0e31bf7630fdf7c754",
+    "modelSha256": "69eeb6096e79cebc722dcdb182e7c98d5ef51c4dd75ac7ed04e34040e60d9a94",
+    "subcircuit": "LM317-N_TRANS",
+    "pins": [
+      "3",
+      "1",
+      "2"
+    ],
+    "pinNames": {
+      "1": [
+        "ADJ"
+      ],
+      "2": [
+        "OUT"
+      ],
+      "3": [
+        "IN"
+      ]
+    },
+    "roles": {
+      "ratedPair": [
+        "3",
+        "2"
+      ],
+      "feedback": "1"
+    },
+    "voltage": 40
+  },
+  {
+    "id": "catalog-ina199a1",
+    "family": "INA199A1",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "INA199A1DCKR"
+    ],
+    "packages": [
+      "SOT-363(SC-70-6)"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOMBC8",
+    "archive": "SBOMBC8",
+    "file": "ina199a1.lib",
+    "sha256": "afba6d34e0ef2eb351affdd62b7f81104bee7815e9cc824d1b7469f4493bfb6f",
+    "modelSha256": "dfa60f74b21af06d5d53e477854e3fc2e761d641787be4a90c1d46393efc7a43",
+    "subcircuit": "INA199A1",
+    "pins": [
+      "4",
+      "5",
+      "3",
+      "2",
+      "6",
+      "1"
+    ],
+    "pinNames": {
+      "1": [
+        "REF"
+      ],
+      "2": [
+        "GND"
+      ],
+      "3": [
+        "V+"
+      ],
+      "4": [
+        "IN+"
+      ],
+      "5": [
+        "IN-"
+      ],
+      "6": [
+        "OUT"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "4",
+        "5"
+      ],
+      "output": "6",
+      "inputSupply": "3",
+      "ground": "2"
+    },
+    "voltage": 26
+  },
+  {
+    "id": "catalog-ina199a2",
+    "family": "INA199A2",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "INA199A2DCKR"
+    ],
+    "packages": [
+      "SOT-363-6"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOMBC1",
+    "archive": "SBOMBC1",
+    "file": "ina199a2.lib",
+    "sha256": "483d0c55733080f53f1c621a78e40bdbc09f64a79d1161a8e0c7de7fb677c0a8",
+    "modelSha256": "e8f9999c6a49d23c718824a985d3e84e51b34f433c095c15bf4a0540ea6741f7",
+    "subcircuit": "INA199A2",
+    "pins": [
+      "4",
+      "5",
+      "3",
+      "2",
+      "6",
+      "1"
+    ],
+    "pinNames": {
+      "1": [
+        "REF"
+      ],
+      "2": [
+        "GND"
+      ],
+      "3": [
+        "V+"
+      ],
+      "4": [
+        "IN+"
+      ],
+      "5": [
+        "IN-"
+      ],
+      "6": [
+        "OUT"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "4",
+        "5"
+      ],
+      "output": "6",
+      "inputSupply": "3",
+      "ground": "2"
+    },
+    "voltage": 26
+  },
+  {
+    "id": "catalog-ina199a3",
+    "family": "INA199A3",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "INA199A3DCKR"
+    ],
+    "packages": [
+      "SC-70-6"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOMBD0",
+    "archive": "SBOMBD0",
+    "file": "ina199a3.lib",
+    "sha256": "5a977a8e95ff17aa3b3b3c3639fcffbab769d0028efe805be3c23157279a14c3",
+    "modelSha256": "722a2f20ba046ae62ca9c7c79a769497a9b740678cbb414bc431f0290996f992",
+    "subcircuit": "INA199A3",
+    "pins": [
+      "4",
+      "5",
+      "3",
+      "2",
+      "6",
+      "1"
+    ],
+    "pinNames": {
+      "1": [
+        "REF"
+      ],
+      "2": [
+        "GND"
+      ],
+      "3": [
+        "V+"
+      ],
+      "4": [
+        "IN+"
+      ],
+      "5": [
+        "IN-"
+      ],
+      "6": [
+        "OUT"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "4",
+        "5"
+      ],
+      "output": "6",
+      "inputSupply": "3",
+      "ground": "2"
+    },
+    "voltage": 26
+  },
+  {
+    "id": "catalog-ina128",
+    "family": "INA128",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "INA128UA/2K5"
+    ],
+    "packages": [
+      "SOIC-8-150MIL"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOM764A",
+    "archive": "SBOM764A",
+    "file": "INA12x.LIB",
+    "sha256": "ee1d4b5ea1298716e5aa260135fb041d7813fcc68ed35a83847afaf0d5751419",
+    "modelSha256": "1fbcd4a2fff9eba158e86131ae6060d74e47bd450e865d5c6d9ac59c0a7ab336",
+    "subcircuit": "INA12x",
+    "pins": [
+      "3",
+      "2",
+      "7",
+      "4",
+      "6",
+      "5",
+      "1",
+      "8"
+    ],
+    "pinNames": {
+      "1": [
+        "RG"
+      ],
+      "2": [
+        "V–IN"
+      ],
+      "3": [
+        "V+IN"
+      ],
+      "4": [
+        "V–"
+      ],
+      "5": [
+        "REF"
+      ],
+      "6": [
+        "VO"
+      ],
+      "7": [
+        "V+"
+      ],
+      "8": [
+        "RG"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "3",
+        "2"
+      ],
+      "output": "6",
+      "inputSupply": "7",
+      "ground": "4"
+    },
+    "voltage": 36
+  },
+  {
+    "id": "catalog-ina126",
+    "family": "INA126",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "INA126UA/2K5"
+    ],
+    "packages": [
+      "SOIC-8"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOM021B",
+    "archive": "SBOM021B",
+    "file": "INAx126.LIB",
+    "sha256": "ed6d029b512e012bf887e6c616aa944f49d3779cdfbc18a3cf3f69d58340c700",
+    "modelSha256": "6715074c781a2f2ad4f24d8c40aefdc2a7b57b88da0477d9ac63521f2119ac22",
+    "subcircuit": "INAx126",
+    "pins": [
+      "3",
+      "2",
+      "7",
+      "4",
+      "6",
+      "5",
+      "1",
+      "8"
+    ],
+    "pinNames": {
+      "1": [
+        "RG"
+      ],
+      "2": [
+        "V–IN"
+      ],
+      "3": [
+        "V+IN"
+      ],
+      "4": [
+        "V–"
+      ],
+      "5": [
+        "REF"
+      ],
+      "6": [
+        "VO"
+      ],
+      "7": [
+        "V+"
+      ],
+      "8": [
+        "RG"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "3",
+        "2"
+      ],
+      "output": "6",
+      "inputSupply": "7",
+      "ground": "4"
+    },
+    "voltage": 36
+  },
+  {
+    "id": "catalog-ina159",
+    "family": "INA159",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "INA159AIDGKR"
+    ],
+    "packages": [
+      "VSSOP-8"
+    ],
+    "source": "https://www.ti.com/lit/zip/SBOC074B",
+    "archive": "SBOC074B",
+    "file": "INA159.LIB",
+    "sha256": "1c42e6875f9391239b594d67c0f8b5890fc986720a4076ecd883e43b072591ca",
+    "modelSha256": "9486acb66e222ae097958b57c8fe15d119a3bf458a5460b05171cc1539847b01",
+    "subcircuit": "INA159",
+    "pins": [
+      "3",
+      "2",
+      "7",
+      "4",
+      "6",
+      "1",
+      "8",
+      "5"
+    ],
+    "pinNames": {
+      "1": [
+        "REF1"
+      ],
+      "2": [
+        "-IN"
+      ],
+      "3": [
+        "+IN"
+      ],
+      "4": [
+        "V-"
+      ],
+      "5": [
+        "SENSE"
+      ],
+      "6": [
+        "OUT"
+      ],
+      "7": [
+        "V+"
+      ],
+      "8": [
+        "REF2"
+      ]
+    },
+    "roles": {
+      "inputs": [
+        "3",
+        "2"
+      ],
+      "output": "6",
+      "inputSupply": "7",
+      "ground": "4"
+    },
+    "voltage": 5.5
+  },
+  {
+    "id": "catalog-tps25940a",
+    "family": "TPS25940A",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "TPS25940ARVCR"
+    ],
+    "packages": [
+      "WQFN-20-EP(3X4)"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLVMAB0C",
+    "archive": "SLVMAB0C",
+    "file": "SLVMAB0B/TPS25940A_TRANS.LIB",
+    "sha256": "5d3afce078aadb647540f1737f60686a852c2aea4a73d53b1453a322fa2ec4e2",
+    "modelSha256": "f46c2bb00ba7dd47233dece92faae936af90a5f1127863ba590ffdb08fbec8d2",
+    "subcircuit": "TPS25940A_TRANS",
+    "pins": [
+      "1",
+      "2",
+      "3",
+      "8",
+      "4",
+      "5",
+      "6",
+      "7",
+      "13",
+      "9",
+      "10",
+      "11",
+      "12",
+      "14",
+      "15",
+      "16",
+      "17",
+      "18",
+      "19",
+      "20",
+      "21"
+    ],
+    "pinNames": {
+      "1": [
+        "DEVSLP"
+      ],
+      "2": [
+        "PGOOD"
+      ],
+      "3": [
+        "PGTH"
+      ],
+      "4": [
+        "OUT"
+      ],
+      "5": [
+        "OUT"
+      ],
+      "6": [
+        "OUT"
+      ],
+      "7": [
+        "OUT"
+      ],
+      "8": [
+        "OUT"
+      ],
+      "9": [
+        "IN"
+      ],
+      "10": [
+        "IN"
+      ],
+      "11": [
+        "IN"
+      ],
+      "12": [
+        "IN"
+      ],
+      "13": [
+        "IN"
+      ],
+      "14": [
+        "EN"
+      ],
+      "15": [
+        "OVP"
+      ],
+      "16": [
+        "GND"
+      ],
+      "17": [
+        "ILIM"
+      ],
+      "18": [
+        "DVDT"
+      ],
+      "19": [
+        "IMON"
+      ],
+      "20": [
+        "FLT#"
+      ],
+      "21": [
+        "EP"
+      ]
+    },
+    "roles": {
+      "inputSupply": "9",
+      "ground": "16"
+    },
+    "voltage": 18,
+    "openCircuitPins": [
+      "2",
+      "18",
+      "19",
+      "20"
+    ]
+  },
+  {
+    "id": "catalog-tps25940l",
+    "family": "TPS25940L",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "TPS25940LRVCR"
+    ],
+    "packages": [
+      "WQFN-20-EP(3X4)"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLVMAB1C",
+    "archive": "SLVMAB1C",
+    "file": "SLVMAB1B/TPS25940L_TRANS.LIB",
+    "sha256": "2486af1f486a9a8341bc593d7fb89d5a1484c6af9992efc874658bb6408c29ce",
+    "modelSha256": "9b403fad508d758cfe68909b22e6287b89ca6ed1ee762b47b91905b86cfbf272",
+    "subcircuit": "TPS25940L_TRANS",
+    "pins": [
+      "1",
+      "2",
+      "3",
+      "8",
+      "4",
+      "5",
+      "6",
+      "7",
+      "13",
+      "9",
+      "10",
+      "11",
+      "12",
+      "14",
+      "15",
+      "16",
+      "17",
+      "18",
+      "19",
+      "20",
+      "21"
+    ],
+    "pinNames": {
+      "1": [
+        "DEVSLP"
+      ],
+      "2": [
+        "PGOOD"
+      ],
+      "3": [
+        "PGTH"
+      ],
+      "4": [
+        "OUT"
+      ],
+      "5": [
+        "OUT"
+      ],
+      "6": [
+        "OUT"
+      ],
+      "7": [
+        "OUT"
+      ],
+      "8": [
+        "OUT"
+      ],
+      "9": [
+        "IN"
+      ],
+      "10": [
+        "IN"
+      ],
+      "11": [
+        "IN"
+      ],
+      "12": [
+        "IN"
+      ],
+      "13": [
+        "IN"
+      ],
+      "14": [
+        "EN"
+      ],
+      "15": [
+        "OVP"
+      ],
+      "16": [
+        "GND"
+      ],
+      "17": [
+        "ILIM"
+      ],
+      "18": [
+        "DVDT"
+      ],
+      "19": [
+        "IMON"
+      ],
+      "20": [
+        "FLT#"
+      ],
+      "21": [
+        "EP"
+      ]
+    },
+    "roles": {
+      "inputSupply": "9",
+      "ground": "16"
+    },
+    "voltage": 18,
+    "openCircuitPins": [
+      "2",
+      "18",
+      "19",
+      "20"
+    ]
+  },
+  {
+    "id": "catalog-tpd1e10b06",
+    "family": "TPD1E10B06",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "TPD1E10B06DPYR"
+    ],
+    "packages": [
+      "X1-SON-2(0.6X1)"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLVMEA8",
+    "archive": "SLVMEA8",
+    "file": "TPD1E10B06/TPD1E10B06.lib",
+    "sha256": "3da71be14e4a1c596ee45f2723e794d3541e9a2eaf8c914f8d2cd5c7c1529ecf",
+    "modelSha256": "39f3d83b0ab362cbbce2af1d16e268db33f8d1355fa4ef32c70f87d04d6e0519",
+    "subcircuit": "TPD1E10B06",
+    "pins": [
+      "1",
+      "2"
+    ],
+    "pinNames": {
+      "1": [
+        "1"
+      ],
+      "2": [
+        "2"
+      ]
+    },
+    "roles": {
+      "ratedPair": [
+        "1",
+        "2"
+      ]
+    },
+    "voltage": 5.5
+  },
+  {
+    "id": "catalog-tpd2e001",
+    "family": "TPD2E001",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "TPD2E001DRLR"
+    ],
+    "packages": [
+      "SOT-553-5"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLLM290A",
+    "archive": "SLLM290A",
+    "file": "SLLM290/TPD2E001.lib",
+    "sha256": "a5e1b59e1936809f8407b19c8e0f1b9fe45ebb9a3ea53fa6e2b364bee4b508b1",
+    "modelSha256": "109d04ded66b47977d6f13d6ba874b15d6105b57f445bc1137e5c35a72514f5b",
+    "subcircuit": "TPD2E001",
+    "pins": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+    ],
+    "pinNames": {
+      "1": [
+        "VCC"
+      ],
+      "2": [
+        "NC"
+      ],
+      "3": [
+        "IO1"
+      ],
+      "4": [
+        "GND"
+      ],
+      "5": [
+        "IO2"
+      ]
+    },
+    "roles": {
+      "inputSupply": "1",
+      "ground": "4"
+    },
+    "voltage": 5.5,
+    "openCircuitPins": [
+      "2"
+    ]
+  },
+  {
+    "id": "catalog-tpd1e10b06-dya",
+    "family": "TPD1E10B06",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "TPD1E10B06DYAR"
+    ],
+    "packages": [
+      "SOT-5X3"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLVMEA8",
+    "archive": "SLVMEA8",
+    "file": "TPD1E10B06/TPD1E10B06.lib",
+    "sha256": "3da71be14e4a1c596ee45f2723e794d3541e9a2eaf8c914f8d2cd5c7c1529ecf",
+    "modelSha256": "39f3d83b0ab362cbbce2af1d16e268db33f8d1355fa4ef32c70f87d04d6e0519",
+    "subcircuit": "TPD1E10B06",
+    "pins": [
+      "1",
+      "2"
+    ],
+    "pinNames": {
+      "1": [
+        "1"
+      ],
+      "2": [
+        "2"
+      ]
+    },
+    "roles": {
+      "ratedPair": [
+        "1",
+        "2"
+      ]
+    },
+    "voltage": 5.5
+  },
+  {
+    "id": "catalog-tpd2e001-dry",
+    "family": "TPD2E001",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "TPD2E001DRYR"
+    ],
+    "packages": [
+      "SON-6(1X1.4)"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLLM290A",
+    "archive": "SLLM290A",
+    "file": "SLLM290/TPD2E001.lib",
+    "sha256": "a5e1b59e1936809f8407b19c8e0f1b9fe45ebb9a3ea53fa6e2b364bee4b508b1",
+    "modelSha256": "109d04ded66b47977d6f13d6ba874b15d6105b57f445bc1137e5c35a72514f5b",
+    "subcircuit": "TPD2E001",
+    "pins": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "6"
+    ],
+    "pinNames": {
+      "1": [
+        "VCC"
+      ],
+      "2": [
+        "NC"
+      ],
+      "3": [
+        "IO1"
+      ],
+      "4": [
+        "GND"
+      ],
+      "6": [
+        "IO2"
+      ]
+    },
+    "roles": {
+      "inputSupply": "1",
+      "ground": "4"
+    },
+    "voltage": 5.5,
+    "unusedPins": {
+      "5": [
+        "NC"
+      ]
+    },
+    "openCircuitPins": [
+      "2"
+    ]
+  },
+  {
+    "id": "catalog-tpd2e2u06",
+    "family": "TPD2E2U06",
+    "manufacturer": "Texas Instruments (TI)",
+    "mpns": [
+      "TPD2E2U06DCKR"
+    ],
+    "packages": [
+      "SC-70-3"
+    ],
+    "source": "https://www.ti.com/lit/zip/SLLM485",
+    "archive": "SLLM485",
+    "file": "TPD2E2U06DCK/tpd2e2u06dck.lib",
+    "sha256": "77ff374c2b1ba22b7150ffc8828885a05934598d393cf81a72c6bc5fa3bd624f",
+    "modelSha256": "7638aa2ba6e462874f4c1ab82e0f734bbd65e5c52ca9dc1aa39329b87fc769ec",
+    "subcircuit": "TPD2E2U06DCK",
+    "pins": [
+      "1",
+      "2",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "IO1"
+      ],
+      "2": [
+        "IO2"
+      ],
+      "3": [
+        "GND"
+      ]
+    },
+    "roles": {
+      "ground": "3"
+    },
+    "voltage": 5.5
+  },
+  {
+    "id": "catalog-irfp250n",
+    "family": "IRFP250N",
+    "manufacturer": "Infineon",
+    "mpns": [
+      "IRFP250NPBF"
+    ],
+    "packages": [
+      "TO-247AC"
+    ],
+    "source": "https://www.infineon.com/assets/row/public/documents/24/50/irfp250n.spi",
+    "archive": null,
+    "file": "IRFP250N.spi",
+    "sha256": "fecb03ed74ab7e7be7f519e082a834193f8e7b4f18a315b56ca1068f415f0e0d",
+    "modelSha256": "fecb03ed74ab7e7be7f519e082a834193f8e7b4f18a315b56ca1068f415f0e0d",
+    "subcircuit": "irfp250n",
+    "pins": [
+      "2",
+      "1",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "G"
+      ],
+      "2": [
+        "D"
+      ],
+      "3": [
+        "S"
+      ]
+    },
+    "roles": {
+      "ratedPair": [
+        "2",
+        "3"
+      ]
+    },
+    "voltage": 200
+  },
+  {
+    "id": "catalog-irfp260n",
+    "family": "IRFP260N",
+    "manufacturer": "Infineon",
+    "mpns": [
+      "IRFP260NPBF"
+    ],
+    "packages": [
+      "TO-247AC-3"
+    ],
+    "source": "https://www.infineon.com/assets/row/public/documents/24/50/irfp260n.spi",
+    "archive": null,
+    "file": "IRFP260N.spi",
+    "sha256": "024ef1780b873b159840935dd6f79fcc1fbb4f41083758904d47a5a0c4663831",
+    "modelSha256": "024ef1780b873b159840935dd6f79fcc1fbb4f41083758904d47a5a0c4663831",
+    "subcircuit": "irfp260n",
+    "pins": [
+      "2",
+      "1",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "G"
+      ],
+      "2": [
+        "D"
+      ],
+      "3": [
+        "S"
+      ]
+    },
+    "roles": {
+      "ratedPair": [
+        "2",
+        "3"
+      ]
+    },
+    "voltage": 200
+  },
+  {
+    "id": "catalog-irfb4115",
+    "family": "IRFB4115",
+    "manufacturer": "Infineon",
+    "mpns": [
+      "IRFB4115PBF"
+    ],
+    "packages": [
+      "TO-220"
+    ],
+    "source": "https://www.infineon.com/assets/row/public/documents/24/50/irfb4115pbf.spi",
+    "archive": null,
+    "file": "IRFB4115.spi",
+    "sha256": "b68f4f30943f2b67f2d7e2433aa357f10c4c97e2185c9f2868cb2a3991398d7e",
+    "modelSha256": "b68f4f30943f2b67f2d7e2433aa357f10c4c97e2185c9f2868cb2a3991398d7e",
+    "subcircuit": "irfb4115pbf",
+    "pins": [
+      "2",
+      "1",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "G"
+      ],
+      "2": [
+        "D"
+      ],
+      "3": [
+        "S"
+      ]
+    },
+    "roles": {
+      "ratedPair": [
+        "2",
+        "3"
+      ]
+    },
+    "voltage": 150
+  },
+  {
+    "id": "catalog-irfp460",
+    "family": "IRFP460",
+    "manufacturer": "Vishay Intertech",
+    "mpns": [
+      "IRFP460PBF"
+    ],
+    "packages": [
+      "TO-247AC-3"
+    ],
+    "source": "https://www.vishay.com/docs/90123/irfp460n.lib",
+    "archive": null,
+    "file": "irfp460n.lib",
+    "sha256": "9c3962fd325c8c30cc00f3e2bb9ee8ee18776fba78e071c94ccaf050943b231a",
+    "modelSha256": "9c3962fd325c8c30cc00f3e2bb9ee8ee18776fba78e071c94ccaf050943b231a",
+    "subcircuit": "irfp460n",
+    "pins": [
+      "2",
+      "1",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "G"
+      ],
+      "2": [
+        "D"
+      ],
+      "3": [
+        "S"
+      ]
+    },
+    "roles": {
+      "ratedPair": [
+        "2",
+        "3"
+      ]
+    },
+    "voltage": 500
+  },
+  {
+    "id": "catalog-irfp450",
+    "family": "IRFP450",
+    "manufacturer": "Vishay Intertech",
+    "mpns": [
+      "IRFP450PBF"
+    ],
+    "packages": [
+      "TO-247AC-3"
+    ],
+    "source": "https://www.vishay.com/docs/90151/irfp450.lib",
+    "archive": null,
+    "file": "irfp450.lib",
+    "sha256": "ff2769f3f0176daae8dfc9877f4ced68657df27f2c693d2b63cb8abeb8adcb5e",
+    "modelSha256": "ff2769f3f0176daae8dfc9877f4ced68657df27f2c693d2b63cb8abeb8adcb5e",
+    "subcircuit": "irfp450",
+    "pins": [
+      "2",
+      "1",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "G"
+      ],
+      "2": [
+        "D"
+      ],
+      "3": [
+        "S"
+      ]
+    },
+    "roles": {
+      "ratedPair": [
+        "2",
+        "3"
+      ]
+    },
+    "voltage": 500
+  },
+  {
+    "id": "catalog-irf830",
+    "family": "IRF830",
+    "manufacturer": "Vishay Intertech",
+    "mpns": [
+      "IRF830PbF"
+    ],
+    "packages": [
+      "TO-220AB"
+    ],
+    "source": "https://www.vishay.com/docs/90225/sihf830.lib",
+    "archive": null,
+    "file": "sihf830.lib",
+    "sha256": "ad670371178c0ca5b926158bda5054888df9fadbcc3649c84285232451f6f4f8",
+    "modelSha256": "ad670371178c0ca5b926158bda5054888df9fadbcc3649c84285232451f6f4f8",
+    "subcircuit": "irf830",
+    "pins": [
+      "2",
+      "1",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "G"
+      ],
+      "2": [
+        "D"
+      ],
+      "3": [
+        "S"
+      ]
+    },
+    "roles": {
+      "ratedPair": [
+        "2",
+        "3"
+      ]
+    },
+    "voltage": 500
+  },
+  {
+    "id": "catalog-irf9640",
+    "family": "IRF9640",
+    "manufacturer": "Vishay Intertech",
+    "mpns": [
+      "IRF9640PBF"
+    ],
+    "packages": [
+      "TO-220AB"
+    ],
+    "source": "https://www.vishay.com/docs/90302/sihf9640.lib",
+    "archive": null,
+    "file": "sihf9640.lib",
+    "sha256": "a72a2e6d443704057d0b8ad82749936c57b714a696a1e89f49aba41e01d4ee71",
+    "modelSha256": "a72a2e6d443704057d0b8ad82749936c57b714a696a1e89f49aba41e01d4ee71",
+    "subcircuit": "irf9640",
+    "pins": [
+      "2",
+      "1",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "G"
+      ],
+      "2": [
+        "D"
+      ],
+      "3": [
+        "S"
+      ]
+    },
+    "roles": {
+      "ratedPair": [
+        "2",
+        "3"
+      ]
+    },
+    "voltage": 200
+  },
+  {
+    "id": "catalog-irfp350",
+    "family": "IRFP350",
+    "manufacturer": "Vishay Intertech",
+    "mpns": [
+      "IRFP350PBF"
+    ],
+    "packages": [
+      "TO-247AC"
+    ],
+    "source": "https://www.vishay.com/docs/90156/irfp350.lib",
+    "archive": null,
+    "file": "irfp350.lib",
+    "sha256": "e998616795f0be7019ce9237df638f7fb0daa88803b48dd4c6a941a42ac977e2",
+    "modelSha256": "e998616795f0be7019ce9237df638f7fb0daa88803b48dd4c6a941a42ac977e2",
+    "subcircuit": "irfp350",
+    "pins": [
+      "2",
+      "1",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "G"
+      ],
+      "2": [
+        "D"
+      ],
+      "3": [
+        "S"
+      ]
+    },
+    "roles": {
+      "ratedPair": [
+        "2",
+        "3"
+      ]
+    },
+    "voltage": 400
+  },
+  {
+    "id": "catalog-irf640",
+    "family": "IRF640",
+    "manufacturer": "Vishay Intertech",
+    "mpns": [
+      "IRF640PBF"
+    ],
+    "packages": [
+      "ITO-220AB-3"
+    ],
+    "source": "https://www.vishay.com/docs/90201/sihf640.lib",
+    "archive": null,
+    "file": "sihf640.lib",
+    "sha256": "1b5b14b60a2e377a0ab0db1a6cf1bba2de87ab3f94078cb2b64581028afc779d",
+    "modelSha256": "1b5b14b60a2e377a0ab0db1a6cf1bba2de87ab3f94078cb2b64581028afc779d",
+    "subcircuit": "irf640",
+    "pins": [
+      "2",
+      "1",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "G"
+      ],
+      "2": [
+        "D"
+      ],
+      "3": [
+        "S"
+      ]
+    },
+    "roles": {
+      "ratedPair": [
+        "2",
+        "3"
+      ]
+    },
+    "voltage": 200
+  },
+  {
+    "id": "catalog-irf630",
+    "family": "IRF630",
+    "manufacturer": "Vishay Intertech",
+    "mpns": [
+      "IRF630PBF"
+    ],
+    "packages": [
+      "TO-220AB"
+    ],
+    "source": "https://www.vishay.com/docs/90199/sihf630.lib",
+    "archive": null,
+    "file": "sihf630.lib",
+    "sha256": "7f042efc5702c15e4f4e937466aa820558b5b2d7c5296fbb9a009385546e6e55",
+    "modelSha256": "7f042efc5702c15e4f4e937466aa820558b5b2d7c5296fbb9a009385546e6e55",
+    "subcircuit": "irf630",
+    "pins": [
+      "2",
+      "1",
+      "3"
+    ],
+    "pinNames": {
+      "1": [
+        "G"
+      ],
+      "2": [
+        "D"
+      ],
+      "3": [
+        "S"
+      ]
+    },
+    "roles": {
+      "ratedPair": [
+        "2",
+        "3"
+      ]
+    },
+    "voltage": 200
   }
 ]

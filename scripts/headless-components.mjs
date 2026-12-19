@@ -54,7 +54,7 @@ export function reviewedFamilies(query = '') {
         variant: m.mpns.join(', '),
         source: m.source,
         modelSha256: m.modelSha256,
-        ...familyMeasurementEvidence(m.family),
+        ...familyMeasurementEvidence(m.family, m.id),
       })),
   ];
 }
@@ -447,7 +447,7 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
     stackedPins,
     ...(qualified.code && { modelIssue: qualified.code }),
     model,
-    ...familyMeasurementEvidence(known?.ic.family ?? binding?.family),
+    ...familyMeasurementEvidence(known?.ic.family ?? binding?.family, binding?.id),
     value,
     series,
     voltageRatingV,

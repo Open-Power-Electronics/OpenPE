@@ -7,12 +7,15 @@ import { fetchModelResponse } from './model-download.mjs';
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const limit = 128 * 1024;
+// Some reviewed TI products ship small libraries alongside project examples.
+// Keep the member limit separate, including for stored (uncompressed) members.
+export const tiCatalogArchiveLimit = 256 * 1024;
 const cacheFile = (dataDir, model) =>
   path.join(dataDir, 'ti-models', `${model.archive}-${model.sha256}.zip`);
 
 // Only decode our hash-pinned TI archives. Never extract archive paths to disk.
 export function decodeTiModel(archive, model) {
-  if (archive.length > limit || digest(archive) !== model.sha256)
+  if (archive.length > tiCatalogArchiveLimit || digest(archive) !== model.sha256)
     throw new Error(
       'TI model archive changed or failed its integrity check. Update OpenPE before using this model.',
     );
@@ -34,7 +37,7 @@ export function decodeTiModel(archive, model) {
           : method === 8
             ? inflateRawSync(compressed, { maxOutputLength: limit })
             : null;
-      if (!bytes || digest(bytes) !== model.modelSha256) break;
+      if (!bytes || bytes.length > limit || digest(bytes) !== model.modelSha256) break;
       return bytes;
     }
     offset = start + size;

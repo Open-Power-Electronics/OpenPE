@@ -14,7 +14,10 @@ import {
   transientSupportHint,
 } from '../scripts/headless-components.mjs';
 import { downloadCatalogSource, prepareCatalogLibrary } from '../server/catalog-model-store.mjs';
-import { measurementLimitsForModels } from '../server/simulation-model-evidence.mjs';
+import {
+  familyMeasurementEvidence,
+  measurementLimitsForModels,
+} from '../server/simulation-model-evidence.mjs';
 
 test('each order code has one reviewed terminal mapping and a portable file', () => {
   const keys = new Set();
@@ -108,7 +111,13 @@ test('NC aliases and independent channels do not authorize additional connection
 
 test('host rejects tampered inputs and cross-origin redirects before model preparation', async () => {
   const id = 'catalog-mbrs340t3';
-  for (const name of [id, 'catalog-lm358-pw', 'catalog-csd19536kcs', 'unknown'])
+  for (const name of [
+    id,
+    'catalog-lm358-pw',
+    'catalog-csd19536kcs',
+    'catalog-bzx55c5v1',
+    'unknown',
+  ])
     assert.throws(() => prepareCatalogLibrary(name, Buffer.from('test')), /digest differs/);
   const signal = new AbortController().signal;
   let requests = 0;
@@ -124,6 +133,43 @@ test('host rejects tampered inputs and cross-origin redirects before model prepa
     downloadCatalogSource(id, signal, async () => new Response(new Uint8Array(128 * 1024 + 1))),
     /Oversized/,
   );
+});
+
+test('a common model does not authorize another order code, pad or package', () => {
+  const manufacturer = 'Texas Instruments (TI)';
+  const a = catalogModelFor('TPD1E10B06DPYR', manufacturer)!;
+  const b = catalogModelFor('TPD1E10B06DYAR', manufacturer)!;
+  assert.equal(a.modelSha256, b.modelSha256);
+  assert.notEqual(a.id, b.id);
+  const pins = { '1': '1', '2': '2' };
+  const product = { mpn: a.mpns[0], manufacturer, package: a.packages[0] };
+  assert.equal(checkedCatalogBinding(product, pins).model, a);
+  assert.equal(
+    checkedCatalogBinding({ ...product, package: b.packages[0] }, pins).code,
+    'PACKAGE_UNVERIFIED',
+  );
+  assert.equal(checkedCatalogBinding(product, { '1': 'K', '2': 'A' }).code, 'PIN_MAP_MISMATCH');
+  assert(!catalogModelFor('TPD1E10B06DPYT', manufacturer));
+  assert(!catalogModelFor('IRFP460PBF', 'Infineon'));
+  const shunt = catalogModelFor('INA293A1IDBVR', manufacturer)!;
+  const symbol = Object.fromEntries(shunt.pins.map((p) => [p, shunt.pinNames[p]![0]]));
+  assert(catalogPinsMatch(shunt, symbol));
+  [symbol['3'], symbol['4']] = [symbol['4'], symbol['3']];
+  assert(!catalogPinsMatch(shunt, symbol));
+});
+
+test('model limitations follow exact catalog identity and file bytes', () => {
+  const device = catalogModels.find((m) => m.family === 'AMC1300')!;
+  const pick = (m: typeof device) =>
+    measurementLimitsForModels([{ id: m.id, sha256: m.modelSha256 }]);
+  const limits = pick(device);
+  assert.deepEqual(limits.map((l) => l.metric).sort(), ['accuracy', 'dielectric_strength']);
+  assert.deepEqual(familyMeasurementEvidence(device.family, device.id).measurementLimits, limits);
+  assert.deepEqual(pick({ ...device, modelSha256: 'changed' }), []);
+  for (const m of catalogModels.filter((m) => m.family === 'TPD1E10B06')) {
+    assert.equal(pick(m)[0].modelId, m.id);
+    assert.deepEqual(familyMeasurementEvidence(m.family, m.id).measurementLimits, pick(m));
+  }
 });
 
 test('fixed-voltage buck keeps its own identity and the input power restriction', () => {
