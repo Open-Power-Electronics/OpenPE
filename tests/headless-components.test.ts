@@ -186,6 +186,31 @@ test('reviewed shunts require the complete series code and the corresponding phy
   }
 });
 
+test('resistor power fractions retain the numerator and reject conflicting ratings', async () => {
+  for (const [power, expected] of [
+    ['1/3 W', 1 / 3],
+    ['3 / 4 W', 0.75],
+    ['¾W', 0.75],
+    ['1/16W 62.5mW', 0.0625],
+    ['1/4 Watt (250mW)', 0.25],
+    ['1/0W', null],
+    ['1/4W and 0.5W', null],
+  ] as const) {
+    const component = await resolveHeadlessComponent(
+      {
+        id: 'JLCPCB:C123',
+        manufacturer: 'Maker',
+        mpn: 'R10K',
+        package: '1206',
+        description: '10kΩ ' + power + ' Chip Resistor',
+      },
+      async () => assert.fail('Unexpected CAD lookup'),
+      AbortSignal.timeout(5000),
+    );
+    assert.equal(component.powerRatingW, expected, power);
+  }
+});
+
 test('uppercase supplier MH and MOHM give a millihenry choke and its winding resistance', async () => {
   const p = await resolveHeadlessComponent(
     {

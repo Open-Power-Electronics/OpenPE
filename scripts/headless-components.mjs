@@ -11,6 +11,7 @@ import { datasheetRecord } from '../lib/example-datasheets.ts';
 import { partFields } from '../lib/library.ts';
 import { simulationModelDefinitions } from '../server/simulation-model-format.mjs';
 import { familyMeasurementEvidence } from '../server/simulation-model-evidence.mjs';
+import { catalogPowerWatts } from './catalog-power.mjs';
 
 const sheets = new Map();
 const records = referenceExamples.map(({ id }) => datasheetRecord(id)).filter(Boolean);
@@ -488,8 +489,7 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
   const cap = Boolean(model?.toLowerCase().includes('capacitor'));
   const listedV = readUnit(product.description ?? '', '(?:V|[Vv]olts?)');
   const desc = product.description ?? '';
-  const fraction = /(?:^|[ ,])1\/(2|4|8|10|16|20|32)\s*W\b/i.exec(desc);
-  const powerRatingW = fraction ? 1 / Number(fraction[1]) : readUnit(desc, '(?:W|[Ww]atts?)');
+  const powerRatingW = catalogPowerWatts(desc);
   // Yageo RC-series maximum working voltages from the manufacturer's RC_L data sheet.
   const rc = /^RC(0603|0805|1206)FR-/.exec(product.mpn);
   const working =
