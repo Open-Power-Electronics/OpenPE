@@ -91,7 +91,7 @@ try {
           defaultModel: 'model',
         },
       });
-    if (path === '/agents/codex.svg' || path === '/agents/pi.svg')
+    if (['/agents/codex.svg', '/agents/claude-code.svg', '/agents/pi.svg'].includes(path))
       return route.fulfill({ body: await readFile('public' + path), contentType: 'image/svg+xml' });
     assert.equal(path, '/');
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
@@ -287,16 +287,14 @@ try {
   }
   assert.match(await markedTurn.innerText(), /Measure ringing too/);
 
-  // Replay the adapter's own events, pausing at the abandoned reply and at retry.
-  await button('Use Pi').click();
-  const retryUsage = {};
-  for (const mode of ['retry-recovered', 'retry-zero', 'retry-same']) {
+  const runFixture = async (provider, mode) => {
     const index = await send('Explain ripple.');
     const request = await page.evaluate((i) => window.runs[i].request, index);
-    assert.equal(request.provider, 'pi');
+    assert.equal(request.provider, provider);
+    const fixture = provider === 'pi' ? 'agent-pi-cli' : 'agent-claude-native-cli';
     const events = [];
     const result = await runAgent(
-      'pi',
+      provider,
       request,
       process.cwd(),
       (event) => events.push(event),
@@ -304,12 +302,56 @@ try {
       {
         resolve: async () => ({
           file: process.execPath,
-          args: ['tests/fixtures/agent-pi-cli.mjs', mode],
+          args: [`tests/fixtures/${fixture}.mjs`, mode],
           env: process.env,
         }),
       },
     );
     assert.equal(result.outcome, 'completed', JSON.stringify(events));
+    return { index, events };
+  };
+
+  // Pause after the tool call, during the next reply and after successful completion.
+  const toolUsage = {};
+  for (const [provider, action, modes] of [
+    ['claude', 'Switch agent', ['tool-stream', 'tool-snapshot']],
+    ['pi', 'Use Pi', ['tool-missing', 'tool-zero', 'tool-same']],
+  ]) {
+    await button(action).click();
+    for (const mode of modes) {
+      const { index, events } = await runFixture(provider, mode);
+      const first = events.findIndex((event) => event.type === 'context-usage');
+      const next = events.findLastIndex((event) => event.type === 'text-delta');
+      assert.ok(first >= 0 && next > first);
+      await deliver(index, ...events.slice(0, first + 1));
+      await usage.getByText(provider === 'pi' ? '25%' : '12,000', { exact: true }).waitFor();
+      await deliver(index, ...events.slice(first + 1, next + 1));
+      await panel
+        .locator('article.message.assistant')
+        .last()
+        .getByText(/ripple/i)
+        .waitFor();
+      const during = await usage.allInnerTexts();
+      await deliver(index, ...events.slice(next + 1), done, null);
+      await idle();
+      toolUsage[mode] = { during, after: await usage.allInnerTexts() };
+      assert.equal(await marker.count(), 1);
+    }
+  }
+  assert.deepEqual(toolUsage, {
+    'tool-stream': { during: [], after: [] },
+    'tool-snapshot': { during: [], after: [] },
+    'tool-missing': { during: [], after: [] },
+    'tool-zero': { during: [], after: [] },
+    'tool-same': { during: [], after: ['25%'] },
+  });
+  await usage.hover();
+  assert.equal(await detail.innerText(), '16,000 of 64,000 context tokens used');
+
+  // Replay the adapter's own events, pausing at the abandoned reply and at retry.
+  const retryUsage = {};
+  for (const mode of ['retry-recovered', 'retry-zero', 'retry-same']) {
+    const { index, events } = await runFixture('pi', mode);
     const partial = events.findIndex((event) => event.type === 'text-delta');
     const retry = events.findIndex((event) => event.stage === 'retrying');
     assert.ok(partial >= 0 && retry > partial);
@@ -337,7 +379,7 @@ try {
   assert.equal(await detail.innerText(), '16,000 of 64,000 context tokens used');
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: live context usage, Pi retries, keyboard and composition, project and session isolation, successful compaction only, clean history replay.',
+    'PASS: live context usage, Claude and Pi tool calls, Pi retries, keyboard and composition, project and session isolation, successful compaction only, clean history replay.',
   );
 } finally {
   await browser.close();

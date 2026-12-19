@@ -4,6 +4,7 @@ import { createEventNormalizer } from '../server/agent-events.mjs';
 
 const used = { type: 'context-usage', usedTokens: 12000 };
 const full = { ...used, windowTokens: 48000 };
+const cleared = { type: 'context-usage-cleared' };
 const compacted = { type: 'context-compacted' };
 const invalidCounts = [undefined, null, -1, 1.5, '12000', NaN, Infinity, 2 ** 53];
 
@@ -77,6 +78,52 @@ test('Claude counts the main request including cache reads and writes and matche
   assert.deepEqual(other(result), [{ type: 'complete' }]);
 });
 
+const incomplete = {
+  id: 'b',
+  model: 'main',
+  usage: { input_tokens: 30000, cache_read_input_tokens: null, cache_creation_input_tokens: null },
+};
+const startClaude = (message: object) => ({
+  type: 'stream_event',
+  event: { type: 'message_start', message },
+});
+
+for (const firstEvent of ['message_start', 'assistant']) {
+  test(`Claude retracts the tool call's usage when ${firstEvent} starts an uncounted reply`, () => {
+    const decode = createEventNormalizer('claude');
+    assert.deepEqual(decode(startClaude(message)).at(-1), used);
+    assert.deepEqual(
+      decode({
+        type: 'assistant',
+        message: { id: 'a', content: [{ type: 'tool_use', id: 'call' }] },
+      }),
+      [],
+    );
+    const snapshot = { type: 'assistant', message: incomplete };
+    if (firstEvent === 'message_start') {
+      assert.deepEqual(decode(startClaude(incomplete)).at(-1), cleared);
+      assert.deepEqual(decode(snapshot), []);
+    } else assert.deepEqual(decode(snapshot), [cleared]);
+    assert.deepEqual(decode(result), [{ type: 'complete' }]);
+  });
+}
+
+test('Claude keeps a complete count across partial blocks of the same main message', () => {
+  const decode = createEventNormalizer('claude');
+  assert.deepEqual(decode({ type: 'assistant', message }), [used]);
+  assert.deepEqual(
+    decode({ type: 'assistant', parent_tool_use_id: 'child', message: incomplete }),
+    [],
+  );
+  const partial = { ...incomplete, id: message.id };
+  assert.deepEqual(
+    decode(startClaude(partial)).map((e) => e.type),
+    ['status'],
+  );
+  assert.deepEqual(decode({ type: 'assistant', message: partial }), []);
+  assert.deepEqual(decode(result), [full, { type: 'complete' }]);
+});
+
 test('Claude compaction is confirmed only by the main boundary and invalidates preceding usage', () => {
   const decode = createEventNormalizer('claude');
   decode({ type: 'assistant', message });
@@ -120,6 +167,45 @@ test('Pi reports assistant usage against the initialized model and ignores faile
   assert.deepEqual(decode(event), [compacted]);
 });
 
+test('Pi counts each assistant response separately across a tool call without a retry', () => {
+  const start = { type: 'message_start', message: { role: 'assistant' } };
+  const tool = { role: 'toolResult', toolCallId: 'call' };
+  const usage = { totalTokens: 16000 };
+  const report = { type: 'context-usage', usedTokens: 16000, windowTokens: 64000 };
+  for (const next of [undefined, { totalTokens: 0 }, usage]) {
+    const decode = createEventNormalizer('pi', 64000);
+    assert.deepEqual(decode(start), []);
+    const call = { role: 'assistant', stopReason: 'toolUse', usage };
+    assert.deepEqual(decode({ type: 'message_end', message: call }), [report]);
+    assert.deepEqual(decode({ type: 'message_start', message: tool }), []);
+    assert.deepEqual(decode({ type: 'message_end', message: tool }), []);
+    assert.deepEqual(decode({ type: 'turn_end', message: call, toolResults: [tool] }), []);
+    assert.deepEqual(
+      decode({ type: 'turn_start' }).map((e) => e.type),
+      [cleared.type, 'status'],
+    );
+    assert.deepEqual(decode(start), []);
+    assert.deepEqual(decode({ type: 'message_update', usage: { totalTokens: 0 } }), []);
+    assert.deepEqual(
+      decode({
+        type: 'message_end',
+        message: { role: 'assistant', stopReason: 'stop', usage: next },
+      }),
+      next === usage ? [report] : [],
+    );
+    assert.deepEqual(decode({ type: 'agent_settled' }), [{ type: 'complete' }]);
+  }
+});
+
+test('Pi also resets duplicate detection at an assistant message start without a turn event', () => {
+  const decode = createEventNormalizer('pi', 48000);
+  const report = { type: 'message_update', usage: { totalTokens: 12000 } };
+  assert.deepEqual(decode(report), [full]);
+  assert.deepEqual(decode({ type: 'message_start', message: { role: 'assistant' } }), [cleared]);
+  assert.deepEqual(decode(report), [full]);
+  assert.deepEqual(decode(report), []);
+});
+
 test('Pi retracts streamed usage on retry and accepts the same count from the next attempt', () => {
   const decode = createEventNormalizer('pi', 48000);
   const report = { type: 'message_update', usage: { totalTokens: 12000 } };
@@ -130,7 +216,7 @@ test('Pi retracts streamed usage on retry and accepts the same count from the ne
     [],
   );
   assert.deepEqual(decode({ type: 'auto_retry_start' }), [
-    { type: 'context-usage-cleared' },
+    cleared,
     { type: 'status', stage: 'retrying', text: 'Retrying the Pi model request…' },
   ]);
   assert.deepEqual(decode({ type: 'message_update' }), []);

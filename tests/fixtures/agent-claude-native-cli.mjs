@@ -67,6 +67,52 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   }
   assert.equal(event.type, 'user');
   const text = event.message.content.find((item) => item.type === 'text').text;
+  if (args[0] === 'tool-stream' || args[0] === 'tool-snapshot') {
+    const model = args[args.indexOf('--model') + 1];
+    const start = (message) =>
+      send({ type: 'stream_event', session_id, event: { type: 'message_start', message } });
+    send({ type: 'system', subtype: 'init', session_id, model });
+    start({
+      id: 'a',
+      model,
+      usage: {
+        input_tokens: 2000,
+        cache_read_input_tokens: 9000,
+        cache_creation_input_tokens: 1000,
+      },
+    });
+    send({
+      type: 'assistant',
+      session_id,
+      message: {
+        id: 'a',
+        model,
+        content: [{ type: 'tool_use', id: 'call', name: 'openpe_query' }],
+      },
+    });
+    const next = {
+      id: 'b',
+      model,
+      usage: {
+        input_tokens: 30000,
+        cache_read_input_tokens: null,
+        cache_creation_input_tokens: null,
+      },
+    };
+    if (args[0] === 'tool-stream') start(next);
+    send({
+      type: 'assistant',
+      session_id,
+      message: { ...next, content: [{ type: 'text', text: 'Ripple checked.' }] },
+    });
+    return send({
+      type: 'result',
+      subtype: 'success',
+      session_id,
+      modelUsage: { [model]: { contextWindow: 48000 } },
+      result: 'Ripple checked.',
+    });
+  }
   if (!native) {
     assert.equal(mcp.openpe.env.OPENPE_AGENT_BRIDGE_TOKEN, 'turn-1');
     assert.match(text, /fixture previous turn/);

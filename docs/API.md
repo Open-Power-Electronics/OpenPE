@@ -2086,16 +2086,22 @@ totals, local estimates and compaction summaries.
   `thread/tokenUsage/updated` for the active thread and turn.
 - Claude Code supplies main-message usage on streamed `message_start` and
   `assistant`. Add `input_tokens`, `cache_read_input_tokens` and
-  `cache_creation_input_tokens` when all three are present. A successful
-  result can supply `modelUsage[model].contextWindow` for that exact model.
+  `cache_creation_input_tokens` when all three are valid. Either event can
+  introduce the next message after a tool call. An incomplete report keeps
+  the count only for the same message ID. Otherwise the adapter retracts the
+  previous count with `context-usage-cleared`. A successful result can add
+  `modelUsage[model].contextWindow` only to the current message's count for
+  that exact model.
 - DeepSeek Harness and Antigravity supply `used` and `size` on the active
   ACP session's `usage_update`.
 - Pi supplies `usage.totalTokens` on `message_update` and the assistant
   message in `message_end`, with `model.contextWindow` from `get_state`.
-  Ignore zero placeholders and failed or aborted message endings. On
-  `auto_retry_start`, Pi's adapter retracts any outstanding report with
-  `context-usage-cleared` before the retry status and resets duplicate
-  detection. An identical count from the next attempt is a fresh report.
+  Ignore zero placeholders and failed or aborted message endings. Pi's
+  adapter retracts any outstanding count with `context-usage-cleared` at
+  `agent_start`, `turn_start`, assistant `message_start` or `auto_retry_start`,
+  before any waiting or retry status. A tool result leaves usage intact
+  until the next request starts. Suppress duplicates within one assistant
+  response and accept an identical count from the next response.
 
 A `compacting` status only signals work in progress. Codex confirms a
 `contextCompaction` item through `item/completed`, Claude Code sends a

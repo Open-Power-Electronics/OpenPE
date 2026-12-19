@@ -39,14 +39,25 @@ export function createEventNormalizer(provider, modelContextWindow) {
     piTokens,
     piFailure;
   const claudeInput = (message) => {
-    const usage = message?.usage;
-    if (!usage) return [];
-    const { input_tokens, cache_read_input_tokens, cache_creation_input_tokens } = usage;
-    if (![input_tokens, cache_read_input_tokens, cache_creation_input_tokens].every(tokenCount))
-      return [];
-    const used = input_tokens + cache_read_input_tokens + cache_creation_input_tokens;
-    claudeUsage = { used, model: message.model };
-    return contextUsage(used);
+    const { input_tokens, cache_read_input_tokens, cache_creation_input_tokens } =
+      message?.usage ?? {};
+    const counts = [input_tokens, cache_read_input_tokens, cache_creation_input_tokens];
+    const used = counts.every(tokenCount)
+      ? input_tokens + cache_read_input_tokens + cache_creation_input_tokens
+      : undefined;
+    if (tokenCount(used)) {
+      claudeUsage = { id: message.id, used, model: message.model };
+      return contextUsage(used);
+    }
+    // Claude can send several content blocks with the same main message ID.
+    if (!claudeUsage || (message?.id && message.id === claudeUsage.id)) return [];
+    claudeUsage = undefined;
+    return [{ type: 'context-usage-cleared' }];
+  };
+  const clearPiUsage = () => {
+    if (piTokens === undefined) return [];
+    piTokens = undefined;
+    return [{ type: 'context-usage-cleared' }];
   };
   const piUsage = (usage) => {
     // Pi initializes streaming usage with zeroes before the model reports a count.
@@ -135,10 +146,11 @@ export function createEventNormalizer(provider, modelContextWindow) {
         return [{ type: 'context-compacted' }];
       }
       if (event.type === 'agent_start' || event.type === 'turn_start')
-        return status('waiting', 'Waiting for the model…');
+        return [...clearPiUsage(), ...status('waiting', 'Waiting for the model…')];
       if (event.type === 'message_start' && event.message?.role === 'assistant') {
         piId = `assistant-${++piSequence}`;
         blocks.set(piId, new Map());
+        return clearPiUsage();
       }
       if (event.type === 'message_update') {
         const item = event.assistantMessageEvent || {};
@@ -206,12 +218,11 @@ export function createEventNormalizer(provider, modelContextWindow) {
       // Pi publishes assistant errors before deciding whether to retry this model step.
       if (event.type === 'auto_retry_start') {
         blocks.delete(piId);
-        const events = update(piId, '');
-        if (piTokens !== undefined) {
-          piTokens = undefined;
-          events.push({ type: 'context-usage-cleared' });
-        }
-        return [...events, ...status('retrying', 'Retrying the Pi model request…')];
+        return [
+          ...update(piId, ''),
+          ...clearPiUsage(),
+          ...status('retrying', 'Retrying the Pi model request…'),
+        ];
       }
       if (event.type === 'auto_retry_end' && event.success === false)
         piFailure = event.finalError || piFailure || 'Pi model response failed.';
@@ -235,7 +246,6 @@ export function createEventNormalizer(provider, modelContextWindow) {
         if (e.type === 'message_start') {
           claudeId = e.message?.id || `assistant-${messages.size}`;
           blocks.set(claudeId, new Map());
-          claudeUsage = undefined;
           return [...status('waiting', 'Model response started…'), ...claudeInput(e.message)];
         }
         if (e.type === 'content_block_delta' && e.delta?.type === 'thinking_delta')
