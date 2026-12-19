@@ -79,7 +79,7 @@
                 <mxCell id="native-io" parent="host" style="rounded=1;html=0;whiteSpace=wrap;fontFamily=Arial;fontSize=15;fontColor=#202020;fillColor=#ffffff;strokeColor=#bdbdbd;strokeWidth=1;shadow=0;arcSize=8;fontStyle=0;align=center;verticalAlign=middle;spacing=6;" value="Native / Directory / Export I/O&#xa;Grants · Drafts · CLI picker · Fixed links&#xa;Verified update · Restart · Home notice&#xa;Agent: no model contents / logs" vertex="1">
                     <mxGeometry height="77" width="260" x="20" y="55" as="geometry"/>
                 </mxCell>
-                <mxCell id="persistence" parent="host" style="rounded=1;html=0;whiteSpace=wrap;fontFamily=Arial;fontSize=15;fontColor=#202020;fillColor=#ffffff;strokeColor=#bdbdbd;strokeWidth=1;shadow=0;arcSize=8;fontStyle=0;align=center;verticalAlign=middle;spacing=6;" value="Persistence&#xa;Destination Git · Recovery · Recent pins&#xa;Appearance / Layout preferences&#xa;Results · Publication queue" vertex="1">
+                <mxCell id="persistence" parent="host" style="rounded=1;html=0;whiteSpace=wrap;fontFamily=Arial;fontSize=15;fontColor=#202020;fillColor=#ffffff;strokeColor=#bdbdbd;strokeWidth=1;shadow=0;arcSize=8;fontStyle=0;align=center;verticalAlign=middle;spacing=6;" value="Persistence&#xa;Destination Git · Recovery · Recent pins&#xa;Appearance / Layout / Agent preferences&#xa;Results · Publication queue" vertex="1">
                     <mxGeometry height="77" width="260" x="300" y="55" as="geometry"/>
                 </mxCell>
                 <mxCell id="resources" parent="host" style="rounded=1;html=0;whiteSpace=wrap;fontFamily=Arial;fontSize=15;fontColor=#202020;fillColor=#ffffff;strokeColor=#bdbdbd;strokeWidth=1;shadow=0;arcSize=8;fontStyle=0;align=center;verticalAlign=middle;spacing=6;" value="KiCad · STEP / pinned display meshes&#xa;HQ Online · NextPCB index → CAD&#xa;JLCPCB → EasyEDA · TI SPICE ZIP&#xa;Reviewed, maker and supplier PDFs" vertex="1">
@@ -180,7 +180,7 @@
                         </Array>
                     </mxGeometry>
                 </mxCell>
-                <mxCell id="gui-project-files" edge="1" parent="1" source="gui" target="native-io" value="Files · Home previews · Agent CLI picker IPC" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;strokeColor=#848484;strokeWidth=1.5;endArrow=block;endFill=1;exitX=0;exitY=0.5;entryX=0;entryY=0.5;fontFamily=Arial;fontSize=12;fontColor=#5c5c5c;labelBackgroundColor=#fafafa;">
+                <mxCell id="gui-project-files" edge="1" parent="1" source="gui" target="native-io" value="Files · Home previews · Agent CLI picker&#xa;Turn notifications and clicks via IPC" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;strokeColor=#848484;strokeWidth=1.5;endArrow=block;endFill=1;exitX=0;exitY=0.5;entryX=0;entryY=0.5;fontFamily=Arial;fontSize=12;fontColor=#5c5c5c;labelBackgroundColor=#fafafa;">
                     <mxGeometry relative="1" as="geometry">
                         <Array as="points">
                             <mxPoint x="55" y="235"/>

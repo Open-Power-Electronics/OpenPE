@@ -19,6 +19,8 @@ import type { ProjectAction, ProjectFileAction, ProjectNavigationItem } from './
 import { useAppearance } from './AppearanceSettings';
 import DesktopTitlebar from './DesktopTitlebar';
 import { watchDesktopUpdates } from './DesktopUpdateButton';
+import { useAgentSettings } from './AgentSettings';
+import { PrepareAgentNotification } from './useAgentNotifications';
 import WorkspaceLoading, { type LoadingStatus } from './WorkspaceLoading';
 import RawKiCadChat from './RawKiCadChat';
 import { loadAgentModelCatalog, resetAgentModelCatalogs } from './ModelSelect';
@@ -291,6 +293,47 @@ export default function DesktopWorkspace() {
       .then(() => writeWorkspaceRecovery(items.length ? encodeWorkspaceRecovery(state) : null));
     return writes.current;
   }, []);
+  const { settings } = useAgentSettings();
+  useEffect(() => {
+    if (!settings.turnNotifications || rawMode) return;
+    return window.openpe?.onAgentNotification((id) => {
+      if (quit.current || pauseWorkspace.current) return;
+      const project = documentsRef.current.find(({ state }) =>
+        state.sessions.some((session) => session.id === id && !session.archived),
+      );
+      if (project) selectDocument(project.state.id, id);
+    });
+  }, [settings.turnNotifications, rawMode, selectDocument]);
+  const prepareNotification = useCallback(
+    async (id: string, turn: string) => {
+      function currentSession() {
+        if (!ready.current || closing.current || quit.current || pauseWorkspace.current) return;
+        for (const { state } of documentsRef.current) {
+          const session = state.sessions.find((item) => item.id === id && !item.archived);
+          if (
+            session?.messages.some(
+              (message) =>
+                message.role === 'assistant' &&
+                message.id === turn &&
+                message.outcome !== 'cancelled',
+            )
+          )
+            return session;
+        }
+      }
+      // Flush through the existing ordered, validated port instead of relying on
+      // the last debounced draft. A rename during the write needs a fresh title.
+      let session = currentSession();
+      while (session) {
+        const title = sessionTitle(session);
+        await persist();
+        session = currentSession();
+        if (session && sessionTitle(session) === title) return true;
+      }
+      return false;
+    },
+    [persist],
+  );
   useEffect(() => {
     let alive = true;
     const queue = restoration.current;
@@ -813,7 +856,7 @@ export default function DesktopWorkspace() {
   );
 
   if (!loaded) return <WorkspaceStartup {...startupLoading} />;
-  return (
+  const workspace = (
     <WorkspacePresentationContext.Provider value={presentation}>
       {[null, ...documents].map((item) => {
         const id = item?.state.id ?? 'home';
@@ -865,5 +908,10 @@ export default function DesktopWorkspace() {
         />
       )}
     </WorkspacePresentationContext.Provider>
+  );
+  return (
+    <PrepareAgentNotification.Provider value={prepareNotification}>
+      {workspace}
+    </PrepareAgentNotification.Provider>
   );
 }

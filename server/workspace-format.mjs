@@ -297,7 +297,24 @@ function validateAgentFiles(value) {
   }
 }
 
+// lib/session-title.ts
+function compactSessionTitle(value) {
+  const characters = Array.from(value);
+  if (characters.length <= 24) return value;
+  let prefix = characters.slice(0, 23).join("");
+  const boundary = prefix.lastIndexOf(" ");
+  if (characters[23] !== " " && !prefix.endsWith(" ") && boundary >= 12)
+    prefix = prefix.slice(0, boundary);
+  return prefix.trimEnd() + "\u2026";
+}
+
 // lib/chat-sessions.ts
+function sessionTitle(session) {
+  if (session.name !== void 0) return session.name;
+  const message = session.messages.find((message2) => message2.role === "user");
+  const prompt = message?.text || message?.annotations?.[0]?.comment || message?.files?.[0]?.name;
+  return compactSessionTitle(prompt?.trim().replace(/\s+/g, " ") || "New session");
+}
 function restoreSessions(state) {
   const sessions = state.sessions;
   const ids = /* @__PURE__ */ new Set();
@@ -741,5 +758,6 @@ export {
   maxOpenProjects,
   maxWorkspaceRecoveryBytes,
   restoreWorkspace,
-  selectAgentProvider
+  selectAgentProvider,
+  sessionTitle
 };

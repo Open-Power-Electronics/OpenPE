@@ -1,0 +1,348 @@
+// Real workspace, chat and settings. All streams, persistence and native calls are controlled.
+import assert from 'node:assert/strict';
+import { mkdir, readFile } from 'node:fs/promises';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+import { tsImport } from 'tsx/esm/api';
+import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
+import { waitForAsync } from './async-browser-test-helpers.mjs';
+
+const { createProject, serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
+const { defaultAgentPreferences } = await tsImport('../lib/workspace-state.ts', import.meta.url);
+const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
+  '../lib/appearance.ts',
+  import.meta.url,
+);
+const documents = ['first', 'second'].map((id) => ({
+  id: crypto.randomUUID(),
+  source: serializeProject(createProject()),
+  sourceDraft: null,
+  filename: id + '.kicad_pro',
+  dirty: false,
+  activeSessionId: id,
+  sessions: [{ id, messages: [], draft: '' }],
+}));
+const state = {
+  version: 2,
+  documents,
+  activeDocumentId: documents[0].id,
+  ...defaultAgentPreferences,
+};
+const shots = process.env.OPENPE_SCREENSHOT_DIR || 'test-results/agent-notifications';
+const bundle = await build({
+  stdin: {
+    contents: `import React from 'react'; import {createRoot} from 'react-dom/client';
+      import Workspace from './components/DesktopWorkspace';
+      createRoot(document.getElementById('root')).render(<React.StrictMode><Workspace/></React.StrictMode>);`,
+    resolveDir: process.cwd(),
+    loader: 'tsx',
+  },
+  bundle: true,
+  write: false,
+  outdir: 'test-results/agent-notifications-ui-bundle',
+  platform: 'browser',
+  define: { 'process.env.NODE_ENV': '"development"' },
+});
+const browser = await chromium.launch({
+  channel:
+    process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
+  headless: true,
+});
+try {
+  const page = await browser.newPage({ viewport: { width: 1320, height: 900 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    window.requests = [];
+    window.notices = [];
+    window.notificationStatus = 'unknown';
+    window.statusChecks = 0;
+    Object.defineProperty(Notification, 'permission', { value: 'default' });
+    Notification.requestPermission = () => {
+      throw Error('Unexpected permission prompt');
+    };
+    window.openpe = {
+      titleBarOverlay: false,
+      connection: async () => ({ base: location.origin, token: 'fixture' }),
+      newFile: async () => crypto.randomUUID(),
+      listExamples: async () => ({ entries: [], warnings: [] }),
+      listRecent: async () => ({ initialized: true, entries: [], warnings: [] }),
+      onRecentChanged: () => () => {},
+      onCloseRequested: () => () => {},
+      releaseFile: async () => {},
+      setDirty: async () => {},
+      projectDirectory: async () => ({ entries: [], truncated: false }),
+      writeWorkspaceRecovery: async (content) => {
+        if (window.hold)
+          await new Promise((resolve) => {
+            window.release = resolve;
+          });
+        window.recovery = JSON.parse(content);
+      },
+      agentNotificationStatus: async () => {
+        window.statusChecks++;
+        return window.notificationStatus;
+      },
+      setPresentedAgentSession: async (id) => {
+        window.presented = id;
+      },
+      notifyAgentTurn: async (...args) => {
+        window.notices.push(args);
+      },
+      onAgentNotification: (listener) => {
+        window.activate = listener;
+        return () => {
+          window.activate = null;
+        };
+      },
+    };
+    const nativeFetch = fetch;
+    window.fetch = async (url, options = {}) => {
+      const path = new URL(url, location.href).pathname;
+      if (path === '/api/agent-settings') {
+        if (options.method === 'POST') localStorage.setItem('settings', options.body);
+        return Response.json(
+          JSON.parse(localStorage.getItem('settings')) ?? { followUpMode: 'steer' },
+        );
+      }
+      if (path === '/api/chat') {
+        const { sessionId } = JSON.parse(options.body);
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              window.requests.push((event) => {
+                const encoded = JSON.stringify({ sessionId, ...event });
+                controller.enqueue(new TextEncoder().encode('data: ' + encoded + '\n\n'));
+                if (event.type === 'done') controller.close();
+              });
+            },
+          }),
+          { headers: { 'Content-Type': 'text/event-stream' } },
+        );
+      }
+      if (path === '/api/chat/tool-result') return Response.json({ ok: true });
+      return nativeFetch(url, options);
+    };
+  });
+  let theme = 'light';
+  await page.route('http://localhost/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/state') return route.fulfill({ json: state });
+    if (path === '/api/appearance') return route.fulfill({ json: { ...defaultAppearance, theme } });
+    if (path === '/api/layout-preferences')
+      return route.fulfill({ json: defaultLayoutPreferences });
+    if (path === '/api/workbench-plugins')
+      return route.fulfill({ json: bundledWorkbenchCatalog() });
+    if (path === '/api/agents')
+      return route.fulfill({ json: [{ id: 'codex', available: true, supportsEffort: true }] });
+    if (path === '/api/models')
+      return route.fulfill({
+        json: {
+          models: [{ id: 'fixture', label: 'Fixture', efforts: ['low', 'medium'] }],
+          defaultModel: 'fixture',
+        },
+      });
+    if (/^\/(brand|agents|cursors)\/[\w.-]+\.(svg|png)$/.test(path))
+      return route.fulfill({
+        body: await readFile('public' + path),
+        contentType: path.endsWith('.svg') ? 'image/svg+xml' : 'image/png',
+      });
+    if (path.startsWith('/api/')) throw Error('Unexpected request: ' + path);
+    return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
+  });
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  const toggle = dialog.getByRole('switch', { name: 'Agent notifications' });
+  const input = page.getByRole('textbox', { name: 'Message your agent' });
+  const settings = async () => {
+    await button('Settings').click();
+    await dialog.getByRole('tab', { name: 'Workspace' }).click();
+    assert.equal(await toggle.count(), 1, 'Workspace must expose the Agent notifications switch.');
+    await waitForAsync(
+      page,
+      () => !document.querySelector('[aria-label="Agent notifications"]').disabled,
+    );
+  };
+  const mount = async () => {
+    await page.goto('http://localhost');
+    for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
+      await page.addStyleTag({ content: await readFile(file, 'utf8') });
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    await input.waitFor();
+  };
+  const session = async (id) => {
+    await page.locator(`button[data-session-id="${id}"]:visible`).click();
+    await waitForAsync(page, (id) => window.presented === id, id);
+  };
+  const send = async (text) => {
+    const index = await page.evaluate(() => window.requests.length);
+    await input.fill(text);
+    await button('Send message').click();
+    await waitForAsync(page, (index) => window.requests.length > index, index);
+  };
+  const emit = (event) => page.evaluate((event) => window.requests.at(-1)(event), event);
+  const finish = async (outcome = 'completed', text = 'Private reply') => {
+    await emit({ type: 'text', text });
+    await emit({ type: 'done', outcome });
+  };
+  const expectNotices = async (expected) => {
+    await waitForAsync(page, (count) => window.notices.length >= count, expected.length);
+    assert.deepEqual(await page.evaluate(() => window.notices), expected);
+  };
+  await mount();
+  await settings();
+  assert.equal(await toggle.isChecked(), false);
+  assert.equal(await page.evaluate(() => window.statusChecks), 0);
+  await toggle.focus();
+  await toggle.dispatchEvent('compositionstart');
+  await toggle.press('Space');
+  await toggle.click();
+  await toggle.dispatchEvent('compositionend');
+  for (const fields of [{ isComposing: true }, { keyCode: 229 }])
+    assert.equal(
+      await toggle.evaluate(
+        (el, fields) =>
+          el.dispatchEvent(
+            new KeyboardEvent('keydown', {
+              bubbles: true,
+              cancelable: true,
+              key: 'Enter',
+              ...fields,
+            }),
+          ),
+        fields,
+      ),
+      false,
+    );
+  assert.equal(await toggle.isChecked(), false);
+  await toggle.press('Space');
+  await waitForAsync(page, () => JSON.parse(localStorage.getItem('settings'))?.turnNotifications);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('settings'))), {
+    followUpMode: 'steer',
+    turnNotifications: true,
+  });
+  await mkdir(shots, { recursive: true });
+  for (theme of ['light', 'dark']) {
+    if (theme === 'dark') {
+      await mount();
+      await settings();
+    }
+    assert.equal(await toggle.isChecked(), true);
+    await dialog.getByText(/confirm notification access/).waitFor();
+    await toggle.focus();
+    await dialog.screenshot({ path: `${shots}/agent-notifications-enabled-${theme}.png` });
+  }
+  await page.keyboard.press('Escape');
+  await send('Check gain');
+  await finish();
+  await button('Send message').waitFor();
+  await session('second');
+  await send('Check voltage');
+  await session('first');
+  await input.fill('Keep this draft Ω');
+  await finish('completed', '```openpe_session\n{"title":"Output voltage"}\n```\nPrivate reply');
+  const notices = [['second', 'completed']];
+  await expectNotices(notices);
+  assert.ok(await input.evaluate((el) => el === document.activeElement));
+  assert.equal(await input.inputValue(), 'Keep this draft Ω');
+  assert.equal(
+    await page.evaluate(() => window.recovery.documents[1].sessions[0].name),
+    'Output voltage',
+  );
+  await page.evaluate(() => window.activate('second'));
+  await page.getByRole('heading', { name: 'Output voltage' }).waitFor();
+  await send('Ask me');
+  await session('first');
+  await emit({
+    type: 'question-request',
+    runId: 'run',
+    requestId: 'ask',
+    token: 'token',
+    questions: [
+      { id: 'q', header: 'Load', question: 'Load current?', options: [], multiSelect: false },
+    ],
+  });
+  notices.push(['second', 'question']);
+  await expectNotices(notices);
+  await finish();
+  await session('second');
+  await send('Review an edit');
+  await button('Toggle sidebar').click();
+  await emit({
+    type: 'capability-request',
+    tool: 'openpe_execute',
+    runId: 'run',
+    requestId: 'edit',
+    token: 'token',
+    arguments: { name: 'part.properties', input: { ref: 'R1', value: '10k' } },
+  });
+  notices.push(['second', 'review']);
+  await expectNotices(notices);
+  await finish();
+  await page.evaluate(() => window.activate('second'));
+  await input.waitFor();
+  await send('Failed turn');
+  await session('first');
+  await finish('failed');
+  notices.push(['second', 'failed']);
+  await expectNotices(notices);
+  await send('Return before delivery');
+  await session('second');
+  await page.evaluate(() => {
+    window.hold = true;
+  });
+  await finish();
+  await waitForAsync(page, () => !!window.release);
+  await session('first');
+  await page.evaluate(() => {
+    window.hold = false;
+    window.release();
+  });
+  await button('Send message').waitFor();
+  await session('second');
+  await expectNotices(notices);
+  await send('Analyze the first stage');
+  await input.fill('Analyze the next stage');
+  await button('Queue message').click();
+  const queued = await page.evaluate(() => window.requests.length);
+  await session('first');
+  await finish();
+  await waitForAsync(page, (count) => window.requests.length > count, queued);
+  notices.push(['second', 'completed']);
+  await expectNotices(notices);
+  await finish('completed', '```openpe\n[{"type":"removePart","ref":"R1"}]\n```');
+  notices.push(['second', 'review']);
+  await expectNotices(notices);
+  await session('second');
+  await page.evaluate(() => {
+    window.notificationStatus = 'denied';
+  });
+  await settings();
+  await dialog.getByText(/blocked.*system settings/i).waitFor();
+  await dialog.screenshot({ path: `${shots}/agent-notifications-blocked-dark.png` });
+  await toggle.press('Enter');
+  await waitForAsync(page, () => !JSON.parse(localStorage.getItem('settings')).turnNotifications);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    window.notificationStatus = 'unknown';
+  });
+  await send('Disabled in this session');
+  await page.locator('button[data-session-id="first"]:visible').click();
+  await finish('completed', 'Completed while disabled');
+  await waitForAsync(
+    page,
+    () =>
+      window.recovery.documents[1].sessions[0].messages.at(-1)?.text === 'Completed while disabled',
+  );
+  await settings();
+  await toggle.click();
+  await dialog.getByText(/confirm notification access/).waitFor();
+  await page.keyboard.press('Escape');
+  await expectNotices(notices);
+  assert.deepEqual(errors, []);
+  console.log(
+    'Agent notification settings, session visibility, turn outcomes, questions, reviews, activation and IME passed.',
+  );
+} finally {
+  await browser.close();
+}

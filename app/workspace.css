@@ -7184,6 +7184,14 @@ pre.tool-preview-reader,
   margin-top: 0;
 }
 
+.agent-notification-status {
+  margin-top: var(--space-1);
+  color: var(--muted);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.appearance-group .agent-notification-status + .appearance-row,
 .appearance-group .appearance-row + .appearance-row {
   margin-top: 8px;
   padding-top: 8px;

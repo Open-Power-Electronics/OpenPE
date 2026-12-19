@@ -11,6 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { atomicWrite } from './atomic-write.mjs';
 import { createWorkspaceRecoveryStore } from './workspace-storage.mjs';
+export { sessionTitle } from './workspace-format.mjs';
 import { MAX_PROJECT_REQUEST_BYTES } from './project-format.mjs';
 import { validateAnnotations, validateLayoutAnnotationContext } from './annotation-format.mjs';
 import { validateAgentFiles } from './agent-file-format.mjs';
@@ -277,7 +278,7 @@ export async function startServer({
     thermalRoot,
   );
   registerAppearance(app, dataDir, atomicWrite);
-  registerAgentSettings(app, dataDir, atomicWrite);
+  const agentNotificationsEnabled = registerAgentSettings(app, dataDir, atomicWrite);
   const datasheets = datasheetServiceFactory({ request: datasheetFetcher, roots: datasheetRoots });
   registerDatasheets(app, datasheets);
   const cli = await createAgentCliSettings(dataDir);
@@ -896,8 +897,9 @@ export async function startServer({
     installPluginPackage: (pkg) => runtimePlugins.install(pkg),
     previewPluginPackage: readPluginPackage,
     token,
-    writeWorkspaceRecovery: (content) =>
-      content === null ? recovery.clear() : recovery.writeEncoded(content),
+    agentNotificationsEnabled,
+    writeWorkspaceRecovery: (content, onValidated) =>
+      content === null ? recovery.clear() : recovery.writeEncoded(content, onValidated),
     rawKiCadExtensions,
     selectRawKiCadFiles: rawKiCad.select,
     resetAgentSessions,

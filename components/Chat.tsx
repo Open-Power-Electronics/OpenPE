@@ -23,6 +23,7 @@ import AgentLogo from './AgentLogo';
 import { AgentComposerControls, type AgentComposerProps, useComposerModel } from './AgentComposer';
 import AgentSuggestions from './AgentSuggestions';
 import { useAgentSettings } from './AgentSettings';
+import { useAgentNotifications } from './useAgentNotifications';
 import AgentMessageQueue from './AgentMessageQueue';
 import AgentMessageActions from './AgentMessageActions';
 import { panelFindRevealEvent } from './panel-find';
@@ -456,6 +457,31 @@ export default function Chat({
     ).split(' · ')[0],
   });
   const presentationActive = active && sidebarVisible !== false;
+  // Only a turn started in this mounted session can notify. Restored messages
+  // and unresolved reviews from earlier turns must never trigger delivery.
+  const [turnId, setTurnId] = useState<string>();
+  const settled = !activeId && turnId ? messages.findLast((item) => item.id === turnId) : undefined;
+  const pendingProposal = useMemo(() => {
+    if (settled?.outcome !== 'completed' || settled.applied) return false;
+    try {
+      return Boolean(extractProposal(settled.text));
+    } catch {
+      return false;
+    }
+  }, [settled]);
+  useAgentNotifications(
+    sessionId,
+    Boolean(agentSettings.settings.turnNotifications && !workbenchSuspended),
+    presentationActive,
+    turnId,
+    settled?.outcome === 'cancelled'
+      ? undefined
+      : questionState === 'waiting'
+        ? 'question'
+        : pendingProposal || pendingReviews.some((review) => review.messageId === turnId)
+          ? 'review'
+          : settled?.outcome,
+  );
   const [readingFiles, setReadingFiles] = useState(false);
   const submitting = steering || readingFiles || !agentSettings.ready;
   const showRetry =
@@ -1008,6 +1034,7 @@ export default function Chat({
     else if (submission.source === 'draft') clearSubmittedDraft();
     setBusy(true);
     const id = crypto.randomUUID();
+    setTurnId(id);
     const basis = circuitFingerprint(submittedDoc);
     setMessages((m) => [
       ...m,

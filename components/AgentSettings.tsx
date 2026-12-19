@@ -75,3 +75,10 @@ export function useAgentSettings() {
   }, []);
   return { ...snapshot, update };
 }
+
+// Native notification support can initialize an OS permission prompt. Wait
+// for the explicit opt-in to reach the host before probing or sending.
+export async function agentNotificationsEnabled() {
+  await saves;
+  return state.settings.turnNotifications === true && !state.error;
+}
