@@ -973,10 +973,15 @@ export default function Chat({
     let receivedContinuation: NativeContinuation | undefined;
     let timings: ChatTimings = {};
     let responseModel = '';
+    let latestUsage: AgentComposerProps['contextUsage'];
     let flushTimer: ReturnType<typeof setTimeout> | undefined;
-    const flush = () => {
-      flushTimer = undefined;
-      setStreamedText(text);
+    // Paint only the latest text and usage in each batch, including usage-only updates.
+    const scheduleFlush = () => {
+      flushTimer ??= setTimeout(() => {
+        flushTimer = undefined;
+        setStreamedText(text);
+        setContextUsage(latestUsage);
+      }, 40);
     };
     const runtime = capabilities;
     const handledRequests = new Set<string>();
@@ -1171,7 +1176,7 @@ export default function Chat({
             Number.isSafeInteger(e.usedTokens) &&
             e.usedTokens >= 0
           ) {
-            setContextUsage({
+            latestUsage = {
               provider: turnProvider,
               model: turnModel,
               usedTokens: e.usedTokens,
@@ -1179,12 +1184,16 @@ export default function Chat({
                 e.windowTokens && Number.isSafeInteger(e.windowTokens) && e.windowTokens > 0
                   ? e.windowTokens
                   : undefined,
-            });
+            };
+            scheduleFlush();
           }
-          if (!done && e.type === 'context-compacted') {
-            compacted = true;
-            setTurnStatus(undefined);
+          if (!done && (e.type === 'context-usage-cleared' || e.type === 'context-compacted')) {
+            latestUsage = undefined;
             setContextUsage(undefined);
+            if (e.type === 'context-compacted') {
+              compacted = true;
+              setTurnStatus(undefined);
+            }
           }
           if (e.type === 'input-ready' && e.sessionId === sessionId) setInputTarget(e);
           if (e.type === 'input-accepted' && e.sessionId === sessionId) {
@@ -1256,8 +1265,7 @@ export default function Chat({
             if (text && timings.clientFirstTextMs === undefined) {
               timings.clientFirstTextMs = Math.round(performance.now() - started);
             }
-            // Keep token updates local and batch paints; persist only the finished response.
-            flushTimer ??= setTimeout(flush, 40);
+            scheduleFlush();
           }
           if (e.type === 'error') failure = e.text;
           if (e.type === 'done') {
@@ -1313,8 +1321,9 @@ export default function Chat({
         }
       }
       timings.clientTotalMs = Math.round(performance.now() - started);
-      if (outcome !== 'completed') setContextUsage(undefined);
-      else if (compacted) setCompactedTurns((turns) => new Set(turns).add(id));
+      setContextUsage(outcome === 'completed' ? latestUsage : undefined);
+      if (outcome === 'completed' && compacted)
+        setCompactedTurns((turns) => new Set(turns).add(id));
       setMessages((m) =>
         m.map((x) =>
           x.id === id

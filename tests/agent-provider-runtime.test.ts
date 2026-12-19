@@ -405,6 +405,8 @@ test('Pi receives validated annotation images directly in its prompt without tem
 test('Pi leaves its native retry in control until settlement and replaces abandoned text', async () => {
   for (const { mode, text, error } of [
     { mode: 'retry-recovered', text: '电感 ripple.' },
+    { mode: 'retry-zero', text: '电感 ripple.' },
+    { mode: 'retry-same', text: '电感 ripple.' },
     {
       mode: 'retry-exhausted',
       text: 'Last partial.',
@@ -432,6 +434,12 @@ test('Pi leaves its native retry in control until settlement and replaces abando
       error ? [error] : [],
     );
     assert.equal(events.filter((event) => event.stage === 'retrying').length, 1);
+    const report = { type: 'context-usage', usedTokens: 16000, windowTokens: 64000 };
+    assert.deepEqual(
+      events.filter((event) => event.type.startsWith('context-')),
+      [report, { type: 'context-usage-cleared' }, ...(mode === 'retry-same' ? [report] : [])],
+      mode,
+    );
     const changes = events.filter((event) => ['text-delta', 'text-replace'].includes(event.type));
     assert.deepEqual(changes.slice(0, 2), [
       { type: 'text-delta', delta: 'Abandoned partial' },

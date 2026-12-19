@@ -206,7 +206,12 @@ export function createEventNormalizer(provider, modelContextWindow) {
       // Pi publishes assistant errors before deciding whether to retry this model step.
       if (event.type === 'auto_retry_start') {
         blocks.delete(piId);
-        return [...update(piId, ''), ...status('retrying', 'Retrying the Pi model request…')];
+        const events = update(piId, '');
+        if (piTokens !== undefined) {
+          piTokens = undefined;
+          events.push({ type: 'context-usage-cleared' });
+        }
+        return [...events, ...status('retrying', 'Retrying the Pi model request…')];
       }
       if (event.type === 'auto_retry_end' && event.success === false)
         piFailure = event.finalError || piFailure || 'Pi model response failed.';

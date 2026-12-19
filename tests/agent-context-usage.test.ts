@@ -120,6 +120,25 @@ test('Pi reports assistant usage against the initialized model and ignores faile
   assert.deepEqual(decode(event), [compacted]);
 });
 
+test('Pi retracts streamed usage on retry and accepts the same count from the next attempt', () => {
+  const decode = createEventNormalizer('pi', 48000);
+  const report = { type: 'message_update', usage: { totalTokens: 12000 } };
+  assert.deepEqual(decode(report), [full]);
+  assert.deepEqual(decode(report), []);
+  assert.deepEqual(
+    decode({ type: 'message_end', message: { role: 'assistant', stopReason: 'error' } }),
+    [],
+  );
+  assert.deepEqual(decode({ type: 'auto_retry_start' }), [
+    { type: 'context-usage-cleared' },
+    { type: 'status', stage: 'retrying', text: 'Retrying the Pi model request…' },
+  ]);
+  assert.deepEqual(decode({ type: 'message_update' }), []);
+  assert.deepEqual(decode({ type: 'message_update', usage: { totalTokens: 0 } }), []);
+  assert.deepEqual(decode(report), [full]);
+  assert.deepEqual(decode(report), []);
+});
+
 for (const provider of ['deepseek', 'antigravity']) {
   test(`${provider} reads only ACP session usage and omits missing or invalid counts`, () => {
     const decode = createEventNormalizer(provider);

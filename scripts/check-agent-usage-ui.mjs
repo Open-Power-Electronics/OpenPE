@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { runAgent } from '../server/agents.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 
 const bundle = await build({
@@ -13,7 +14,7 @@ const bundle = await build({
       import {createRoot} from 'react-dom/client';
       import ConversationSession from './components/ConversationSession';
       import {emptyCircuit} from './lib/circuit';
-      const agents = [{id:'codex', available:true}, {id:'claude', available:true}];
+      const agents = ['codex', 'claude', 'pi'].map(id => ({id, available:true}));
       const ignore = () => {};
       function Project({name, active, provider, model}) {
         const [doc] = useState(emptyCircuit);
@@ -34,6 +35,7 @@ const bundle = await build({
         return <><nav>{['Inverter · First','Inverter · Second','Charger · First'].map(name =>
           <button key={name} onClick={()=>setActive(name)}>{name}</button>)}
           <button onClick={()=>setProvider(provider==='codex'?'claude':'codex')}>Switch agent</button>
+          <button onClick={()=>setProvider('pi')}>Use Pi</button>
           <button onClick={()=>setModel(model?'':'other')}>Switch model</button></nav>
           <main><Project name="Inverter" {...preferences}/><Project name="Charger" {...preferences}/></main></>;
       }
@@ -73,8 +75,12 @@ try {
     };
   });
   await page.route('http://localhost/**', async (route) => {
-    const path = new URL(route.request().url()).pathname;
+    const { pathname: path, searchParams } = new URL(route.request().url());
     if (path === '/api/agent-settings') return route.fulfill({ json: { followUpMode: 'queue' } });
+    if (path === '/api/models' && searchParams.get('provider') === 'pi') {
+      const id = 'fixture/fixture-model';
+      return route.fulfill({ json: { models: [{ id, label: 'Fixture' }], defaultModel: id } });
+    }
     if (path === '/api/models')
       return route.fulfill({
         json: {
@@ -85,7 +91,7 @@ try {
           defaultModel: 'model',
         },
       });
-    if (path === '/agents/codex.svg')
+    if (path === '/agents/codex.svg' || path === '/agents/pi.svg')
       return route.fulfill({ body: await readFile('public' + path), contentType: 'image/svg+xml' });
     assert.equal(path, '/');
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
@@ -157,7 +163,7 @@ try {
   await usage.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
   await usage.dispatchEvent('keyup', { key: 'Enter', keyCode: 229 });
   assert.ok(await usage.evaluate((element) => document.activeElement === element));
-  await deliver(run, tokens(48000));
+  await deliver(run, tokens(40000, 128000), tokens(48000));
   await usage.getByText('48,000', { exact: true }).waitFor();
   assert.doesNotMatch(await usage.innerText(), /%|128,000/);
   assert.equal(await detail.innerText(), '48,000 context tokens used');
@@ -171,7 +177,7 @@ try {
   assert.equal(await panel.locator('.agent-message-queue').count(), 0);
   await input.fill('');
 
-  await deliver(run, start, compacted, reply(' Measure ringing too.'));
+  await deliver(run, tokens(49000), start, compacted, reply(' Measure ringing too.'));
   await panel.getByText(/Measure ringing too/).waitFor();
   assert.equal(await marker.count(), 0, 'The turn has not succeeded yet.');
   assert.equal(await usage.count(), 0, 'Pre-compaction usage is stale.');
@@ -274,14 +280,64 @@ try {
         : outcome === 'error'
           ? [{ type: 'error', text: 'Interrupted' }, done]
           : [{ type: 'done', outcome }];
-    await deliver(attempt, compacted, reply('Partial.'), ...end, null);
+    await deliver(attempt, compacted, tokens(1000), reply('Partial.'), ...end, null);
     await idle();
     assert.equal(await marker.count(), 1, outcome);
+    assert.equal(await usage.count(), 0, outcome);
   }
   assert.match(await markedTurn.innerText(), /Measure ringing too/);
+
+  // Replay the adapter's own events, pausing at the abandoned reply and at retry.
+  await button('Use Pi').click();
+  const retryUsage = {};
+  for (const mode of ['retry-recovered', 'retry-zero', 'retry-same']) {
+    const index = await send('Explain ripple.');
+    const request = await page.evaluate((i) => window.runs[i].request, index);
+    assert.equal(request.provider, 'pi');
+    const events = [];
+    const result = await runAgent(
+      'pi',
+      request,
+      process.cwd(),
+      (event) => events.push(event),
+      new AbortController().signal,
+      {
+        resolve: async () => ({
+          file: process.execPath,
+          args: ['tests/fixtures/agent-pi-cli.mjs', mode],
+          env: process.env,
+        }),
+      },
+    );
+    assert.equal(result.outcome, 'completed', JSON.stringify(events));
+    const partial = events.findIndex((event) => event.type === 'text-delta');
+    const retry = events.findIndex((event) => event.stage === 'retrying');
+    assert.ok(partial >= 0 && retry > partial);
+    await deliver(index, ...events.slice(0, partial + 1));
+    await panel.getByText('Abandoned partial', { exact: true }).waitFor();
+    await usage.getByText('25%', { exact: true }).waitFor();
+    await deliver(index, ...events.slice(partial + 1, retry + 1));
+    await panel.getByText('Retrying the Pi model request', { exact: true }).waitFor();
+    const during = await usage.count();
+    await deliver(index, ...events.slice(retry + 1), done, null);
+    await idle();
+    assert.match(
+      await panel.locator('article.message.assistant').last().innerText(),
+      /电感 ripple\./,
+    );
+    retryUsage[mode] = { during, after: await usage.count() };
+    assert.equal(await marker.count(), 1, 'Retry is separate from compaction.');
+  }
+  assert.deepEqual(retryUsage, {
+    'retry-recovered': { during: 0, after: 0 },
+    'retry-zero': { during: 0, after: 0 },
+    'retry-same': { during: 0, after: 1 },
+  });
+  await usage.hover();
+  assert.equal(await detail.innerText(), '16,000 of 64,000 context tokens used');
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: live context usage, keyboard and composition, project and session isolation, successful compaction only, clean history replay.',
+    'PASS: live context usage, Pi retries, keyboard and composition, project and session isolation, successful compaction only, clean history replay.',
   );
 } finally {
   await browser.close();

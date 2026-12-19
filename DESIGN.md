@@ -372,8 +372,11 @@ The Workbench composer shows Context usage beside the model picker when the
 current conversation has a report for the selected Agent and model. Show the
 percentage of the reported window used, or the used token count alone when the
 window is unknown. Hover and keyboard focus reveal exact counts in tokens.
-Keep this read-only indicator separate from the draft character limit. Hide it
-until a new report after Send or compaction, and clear it on Stop or failure.
+Keep this read-only indicator separate from the draft character limit. Clear
+it on Send, confirmed compaction, Stop or failure. When Pi starts an automatic
+retry, hide the abandoned attempt's count until Pi reports a new one. The
+new count can equal the previous one. A missing count or zero placeholder
+leaves the indicator hidden.
 
 Compaction in progress is a temporary status. After a successful turn with
 confirmed compaction, show one quiet Earlier context compacted divider above

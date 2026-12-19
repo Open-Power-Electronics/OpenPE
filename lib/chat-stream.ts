@@ -133,6 +133,7 @@ export type ChatEvent =
   | { type: 'question-closed'; requestId: string; sessionId: string }
   | { type: 'status'; stage?: string; text: string }
   | ({ type: 'context-usage' } & ContextUsage)
+  | { type: 'context-usage-cleared' }
   | { type: 'context-compacted' }
   | { type: 'text'; text: string }
   | { type: 'text-delta'; delta: string }

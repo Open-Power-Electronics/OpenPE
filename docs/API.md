@@ -2055,24 +2055,25 @@ retry settings.
 
 Chat frames use `data: <JSON>\n\n`, with comment heartbeats every 15 seconds. The public event union in [`lib/chat-stream.ts`](../lib/chat-stream.ts) includes:
 
-| `type`               | Payload fields                                                                                                 |
-| -------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `status`             | `stage?`, `text`                                                                                               |
-| `input-ready`        | `runId`, `sessionId`, `token`; active same-turn text steering is available.                                    |
-| `input-accepted`     | `requestId`, `sessionId`, `prompt`; native acknowledgment, emitted before subsequent streamed text/completion. |
-| `text`               | `text`                                                                                                         |
-| `text-delta`         | `delta`                                                                                                        |
-| `text-replace`       | `text`                                                                                                         |
-| `error`              | `text`                                                                                                         |
-| `timing`             | `timings`                                                                                                      |
-| `agent-info`         | `model?`, `reasoningEffort?`                                                                                   |
-| `context-usage`      | `usedTokens`, `windowTokens?` for the current model context.                                                   |
-| `context-compacted`  | No payload. The provider confirmed a compaction during this turn.                                              |
-| `process`            | `id`, `text`, `append?`; provider-supplied progress, separate from final response text.                        |
-| `question-request`   | `runId`, `sessionId`, `requestId`, `token`, `questions:AgentQuestion[]`.                                       |
-| `question-closed`    | `requestId`, `sessionId`; invalidates an unanswered native request.                                            |
-| `capability-request` | `runId`, `sessionId`, `requestId`, `token`, `tool`, `arguments`                                                |
-| `done`               | `outcome?: 'completed'/'failed'/'cancelled'`, `continuation?` for a qualifying completed Workbench turn      |
+| `type`                  | Payload fields                                                                                                 |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `status`                | `stage?`, `text`                                                                                               |
+| `input-ready`           | `runId`, `sessionId`, `token`; active same-turn text steering is available.                                    |
+| `input-accepted`        | `requestId`, `sessionId`, `prompt`; native acknowledgment, emitted before subsequent streamed text/completion. |
+| `text`                  | `text`                                                                                                         |
+| `text-delta`            | `delta`                                                                                                        |
+| `text-replace`          | `text`                                                                                                         |
+| `error`                 | `text`                                                                                                         |
+| `timing`                | `timings`                                                                                                      |
+| `agent-info`            | `model?`, `reasoningEffort?`                                                                                   |
+| `context-usage`         | `usedTokens`, `windowTokens?` for the current model context.                                                   |
+| `context-usage-cleared` | No payload. Discard the previous usage report and any pending display update.                                  |
+| `context-compacted`     | No payload. The provider confirmed a compaction during this turn.                                              |
+| `process`               | `id`, `text`, `append?`; provider-supplied progress, separate from final response text.                        |
+| `question-request`      | `runId`, `sessionId`, `requestId`, `token`, `questions:AgentQuestion[]`.                                       |
+| `question-closed`       | `requestId`, `sessionId`; invalidates an unanswered native request.                                            |
+| `capability-request`    | `runId`, `sessionId`, `requestId`, `token`, `tool`, `arguments`                                                |
+| `done`                  | `outcome?: 'completed'/'failed'/'cancelled'`, `continuation?` for a qualifying completed Workbench turn        |
 
 Both counts are integers in tokens. The range is 0 to 9,007,199,254,740,991
 for `usedTokens` and 1 to 9,007,199,254,740,991 for `windowTokens`.
@@ -2091,7 +2092,10 @@ totals, local estimates and compaction summaries.
   ACP session's `usage_update`.
 - Pi supplies `usage.totalTokens` on `message_update` and the assistant
   message in `message_end`, with `model.contextWindow` from `get_state`.
-  Ignore zero placeholders and failed or aborted message endings.
+  Ignore zero placeholders and failed or aborted message endings. On
+  `auto_retry_start`, Pi's adapter retracts any outstanding report with
+  `context-usage-cleared` before the retry status and resets duplicate
+  detection. An identical count from the next attempt is a fresh report.
 
 A `compacting` status only signals work in progress. Codex confirms a
 `contextCompaction` item through `item/completed`, Claude Code sends a

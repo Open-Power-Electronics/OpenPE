@@ -255,9 +255,10 @@ if (process.argv.includes('--help')) {
           toolName: 'bash',
           args: { command: 'blocked' },
         });
-      const textDelta = (delta) =>
+      const textDelta = (delta, totalTokens) =>
         send({
           type: 'message_update',
+          ...(totalTokens !== undefined && { usage: { totalTokens } }),
           assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta },
         });
       const modelFailure = (errorMessage, willRetry) => {
@@ -281,7 +282,7 @@ if (process.argv.includes('--help')) {
       }
       const retrying = mode.startsWith('retry-');
       if (retrying) {
-        textDelta('Abandoned partial');
+        textDelta('Abandoned partial', 16000);
         modelFailure('Connection error.: read ECONNRESET', true);
         send({ type: 'auto_retry_start', attempt: 1 });
         send({ type: 'agent_start' });
@@ -302,6 +303,8 @@ if (process.argv.includes('--help')) {
           role: 'assistant',
           stopReason: 'stop',
           ...(mode === 'normal' && { usage: { totalTokens: 8000 } }),
+          ...(mode === 'retry-zero' && { usage: { totalTokens: 0 } }),
+          ...(mode === 'retry-same' && { usage: { totalTokens: 16000 } }),
           content: deltas.length ? [{ type: 'text', text: deltas.join('') }] : [],
         },
       });
