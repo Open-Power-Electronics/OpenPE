@@ -312,7 +312,7 @@ test('unconnected resistor, connector and unspecified pins error unless marked n
   assert.ok(unconnected.every((issue) => issue.severity === 'error'));
   const resistorIssue = unconnected.find((issue) => issue.objectIds.includes(resistor.id));
   assert.ok(resistorIssue);
-  assert.match(resistorIssue.message, /R1 pin 2 \(passive\)/);
+  assert.equal(resistorIssue.message, 'R1 pin 2 (passive) is unconnected.');
   assert.deepEqual(resistorIssue.schematicContext, {
     components: [{ reference: 'R1', pin: '2' }],
     nets: [],

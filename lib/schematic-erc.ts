@@ -484,7 +484,7 @@ export function runSchematicERC(
       )
         report(
           'erc.pin-unconnected',
-          `${pin.part.ref} pin ${pin.number} (${pin.type}) is unconnected. Wire it or place a no-connect marker.`,
+          `${pin.part.ref} pin ${pin.number} (${pin.type}) is unconnected.`,
           [pin.part.id],
           pin.point,
           { token: pin.number, components: [pin] },
