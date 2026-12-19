@@ -131,6 +131,13 @@ test('Pi uses isolated RPC with context-only instructions, reconciles snapshots 
     '电感 ripple.',
   );
   assert.equal(events.filter((event) => event.type === 'text-replace').length, 0);
+  assert.deepEqual(
+    events.filter((event) => event.type.startsWith('context-')),
+    [
+      { type: 'context-compacted' },
+      { type: 'context-usage', usedTokens: 8000, windowTokens: 64000 },
+    ],
+  );
   assert.equal(
     events.some((event) => event.type === 'agent-info' && event.model === 'fixture/fixture-model'),
     true,

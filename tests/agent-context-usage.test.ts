@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createEventNormalizer } from '../server/agent-events.mjs';
+
+const used = { type: 'context-usage', usedTokens: 12000 };
+const full = { ...used, windowTokens: 48000 };
+const compacted = { type: 'context-compacted' };
+const invalidCounts = [undefined, null, -1, 1.5, '12000', NaN, Infinity, 2 ** 53];
+
+test('Codex reports the latest model input and output, never the running thread total', () => {
+  const decode = createEventNormalizer('codex');
+  const report = (totalTokens: unknown, modelContextWindow?: unknown) =>
+    decode({
+      method: 'thread/tokenUsage/updated',
+      params: {
+        tokenUsage: { total: { totalTokens: 94000 }, last: { totalTokens }, modelContextWindow },
+      },
+    });
+  assert.deepEqual(report(12000, 48000), [full]);
+  for (const value of invalidCounts) {
+    assert.deepEqual(report(value, 48000), []);
+    assert.deepEqual(report(12000, value), [used]);
+  }
+  assert.deepEqual(report(0, 0), [{ ...used, usedTokens: 0 }]);
+  assert.deepEqual(decode({ method: 'thread/tokenUsage/updated', params: {} }), []);
+  const item = { type: 'contextCompaction', id: 'private' };
+  assert.deepEqual(decode({ method: 'item/started', params: { item } }), [
+    { type: 'status', stage: 'compacting', text: 'Compacting Codex context…' },
+  ]);
+  assert.deepEqual(decode({ method: 'item/completed', params: { item } }), [compacted]);
+});
+
+const message = {
+  id: 'a',
+  model: 'main',
+  usage: {
+    input_tokens: 2000,
+    cache_read_input_tokens: 9000,
+    cache_creation_input_tokens: 1000,
+    output_tokens: 500,
+  },
+};
+const result = {
+  type: 'result',
+  subtype: 'success',
+  usage: { input_tokens: 95000 },
+  modelUsage: {
+    other: { contextWindow: 90000 },
+    main: { inputTokens: 92000, contextWindow: 48000 },
+  },
+};
+
+test('Claude counts the main request including cache reads and writes and matches its exact model window', () => {
+  const decode = createEventNormalizer('claude');
+  assert.deepEqual(
+    decode({ type: 'stream_event', event: { type: 'message_start', message } }).at(-1),
+    used,
+  );
+  assert.deepEqual(decode({ type: 'assistant', message, parent_tool_use_id: 'child' }), []);
+  assert.deepEqual(
+    decode({
+      type: 'assistant',
+      message: { ...message, id: 'b', usage: { ...message.usage, input_tokens: 3000 } },
+    }),
+    [{ ...used, usedTokens: 13000 }],
+  );
+  assert.deepEqual(decode(result), [{ ...full, usedTokens: 13000 }, { type: 'complete' }]);
+
+  for (const value of invalidCounts) {
+    const fresh = createEventNormalizer('claude');
+    const usage = { ...message.usage, cache_read_input_tokens: value };
+    assert.deepEqual(fresh({ type: 'assistant', message: { ...message, usage } }), []);
+    assert.deepEqual(fresh(result), [{ type: 'complete' }]);
+  }
+  const other = createEventNormalizer('claude');
+  assert.deepEqual(other({ type: 'assistant', message: { ...message, model: 'unknown' } }), [used]);
+  assert.deepEqual(other(result), [{ type: 'complete' }]);
+});
+
+test('Claude compaction is confirmed only by the main boundary and invalidates preceding usage', () => {
+  const decode = createEventNormalizer('claude');
+  decode({ type: 'assistant', message });
+  const boundary = {
+    type: 'system',
+    subtype: 'compact_boundary',
+    compact_metadata: { pre_tokens: 92000 },
+  };
+  assert.equal(
+    decode({ type: 'system', subtype: 'status', status: 'compacting' })[0].type,
+    'status',
+  );
+  assert.deepEqual(decode({ ...boundary, parent_tool_use_id: 'child' }), []);
+  assert.deepEqual(decode(boundary), [compacted]);
+  assert.deepEqual(decode(result), [{ type: 'complete' }]);
+});
+
+test('Pi reports assistant usage against the initialized model and ignores failed attempts and compaction estimates', () => {
+  const decode = createEventNormalizer('pi', 48000);
+  const end = (totalTokens: unknown, stopReason = 'stop') => ({
+    type: 'message_end',
+    message: { role: 'assistant', stopReason, usage: { totalTokens } },
+  });
+  assert.deepEqual(decode({ type: 'message_update', usage: { totalTokens: 10000 } }), [
+    { ...full, usedTokens: 10000 },
+  ]);
+  assert.deepEqual(decode(end(12000)), [full]);
+  assert.deepEqual(createEventNormalizer('pi')(end(12000)), [used]);
+  for (const value of [...invalidCounts, 0]) assert.deepEqual(decode(end(value)), []);
+  assert.deepEqual(decode(end(34000, 'error')), []);
+  assert.deepEqual(decode(end(34000, 'aborted')), []);
+  assert.equal(decode({ type: 'compaction_start', reason: 'threshold' })[0].type, 'status');
+  const event = {
+    type: 'compaction_end',
+    aborted: false,
+    result: { summary: 'private', estimatedTokensAfter: 100, usage: { totalTokens: 100 } },
+  };
+  assert.deepEqual(decode({ ...event, aborted: true }), []);
+  assert.deepEqual(decode({ ...event, errorMessage: 'failed' }), []);
+  assert.deepEqual(decode({ ...event, result: undefined }), []);
+  assert.deepEqual(decode(event), [compacted]);
+});
+
+for (const provider of ['deepseek', 'antigravity']) {
+  test(`${provider} reads only ACP session usage and omits missing or invalid counts`, () => {
+    const decode = createEventNormalizer(provider);
+    const report = (used: unknown, size?: unknown) =>
+      decode({
+        method: 'session/update',
+        params: { update: { sessionUpdate: 'usage_update', used, size, cost: { amount: 99 } } },
+      });
+    assert.deepEqual(report(12000, 48000), [full]);
+    assert.deepEqual(report(12000), [used]);
+    for (const value of invalidCounts) assert.deepEqual(report(value, 48000), []);
+    assert.deepEqual(
+      decode({ result: { usage: { totalTokens: 12000 }, stopReason: 'end_turn' } }),
+      [],
+    );
+  });
+}

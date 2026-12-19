@@ -1,5 +1,31 @@
+const tokenCount = (value) => Number.isSafeInteger(value) && value >= 0;
+
+function contextUsage(usedTokens, windowTokens) {
+  if (!tokenCount(usedTokens)) return [];
+  return [
+    {
+      type: 'context-usage',
+      usedTokens,
+      ...(tokenCount(windowTokens) && windowTokens > 0 && { windowTokens }),
+    },
+  ];
+}
+
 // One decoder per run: final snapshots reconcile streamed text without duplication.
-export function createEventNormalizer(provider) {
+export function createEventNormalizer(provider, modelContextWindow) {
+  if (provider === 'deepseek' || provider === 'antigravity')
+    return (event) => {
+      if (event.method !== 'session/update') return [];
+      const update = event.params?.update;
+      if (update?.sessionUpdate === 'usage_update') return contextUsage(update.used, update.size);
+      const content = update?.content;
+      if (content?.type !== 'text' || typeof content.text !== 'string') return [];
+      if (update.sessionUpdate === 'agent_thought_chunk')
+        return [{ type: 'process', id: `${provider}-thought`, text: content.text, append: true }];
+      if (update.sessionUpdate === 'agent_message_chunk')
+        return [{ type: 'text-delta', delta: content.text }];
+      return [];
+    };
   if (!['codex', 'claude', 'pi'].includes(provider))
     throw new Error('Unknown agent event protocol.');
   const messages = new Map();
@@ -7,9 +33,28 @@ export function createEventNormalizer(provider) {
   const phases = new Map();
   let text = '',
     claudeId = 'assistant',
+    claudeUsage,
     piId = 'assistant',
     piSequence = 0,
+    piTokens,
     piFailure;
+  const claudeInput = (message) => {
+    const usage = message?.usage;
+    if (!usage) return [];
+    const { input_tokens, cache_read_input_tokens, cache_creation_input_tokens } = usage;
+    if (![input_tokens, cache_read_input_tokens, cache_creation_input_tokens].every(tokenCount))
+      return [];
+    const used = input_tokens + cache_read_input_tokens + cache_creation_input_tokens;
+    claudeUsage = { used, model: message.model };
+    return contextUsage(used);
+  };
+  const piUsage = (usage) => {
+    // Pi initializes streaming usage with zeroes before the model reports a count.
+    const used = usage?.totalTokens;
+    if (!tokenCount(used) || !used || used === piTokens) return [];
+    piTokens = used;
+    return contextUsage(used, modelContextWindow);
+  };
   const update = (id, value, append = false) => {
     messages.set(id, append ? (messages.get(id) || '') + value : value);
     const next = [...messages.values()].filter(Boolean).join('\n\n');
@@ -27,6 +72,13 @@ export function createEventNormalizer(provider) {
   return (event) => {
     if (provider === 'codex') {
       const p = event.params || {};
+      if (event.method === 'thread/tokenUsage/updated')
+        return contextUsage(p.tokenUsage?.last?.totalTokens, p.tokenUsage?.modelContextWindow);
+      if (p.item?.type === 'contextCompaction') {
+        if (event.method === 'item/started')
+          return status('compacting', 'Compacting Codex context…');
+        if (event.method === 'item/completed') return [{ type: 'context-compacted' }];
+      }
       if (
         (event.method === 'item/started' || event.method === 'item/completed') &&
         p.item?.type === 'agentMessage'
@@ -71,6 +123,17 @@ export function createEventNormalizer(provider) {
             ];
       }
     } else if (provider === 'pi') {
+      if (event.type === 'compaction_start') return status('compacting', 'Compacting Pi context…');
+      if (event.type === 'compaction_end') {
+        if (
+          event.aborted !== false ||
+          event.errorMessage ||
+          typeof event.result?.summary !== 'string'
+        )
+          return [];
+        piTokens = undefined;
+        return [{ type: 'context-compacted' }];
+      }
       if (event.type === 'agent_start' || event.type === 'turn_start')
         return status('waiting', 'Waiting for the model…');
       if (event.type === 'message_start' && event.message?.role === 'assistant') {
@@ -79,8 +142,10 @@ export function createEventNormalizer(provider) {
       }
       if (event.type === 'message_update') {
         const item = event.assistantMessageEvent || {};
+        const usage = item.type === 'error' ? [] : piUsage(event.usage);
         if (item.type === 'thinking_delta' || item.type === 'thinking_start')
           return [
+            ...usage,
             ...status('thinking', 'Model is reasoning…'),
             ...process(`${piId}-thinking-${item.contentIndex}`, item.delta, true),
           ];
@@ -104,14 +169,18 @@ export function createEventNormalizer(provider) {
               : (parts.get(item.contentIndex) || '') + item.delta,
           );
           blocks.set(piId, parts);
-          return update(
-            piId,
-            [...parts.entries()]
-              .sort(([a], [b]) => a - b)
-              .map(([, value]) => value)
-              .join('\n'),
-          );
+          return [
+            ...usage,
+            ...update(
+              piId,
+              [...parts.entries()]
+                .sort(([a], [b]) => a - b)
+                .map(([, value]) => value)
+                .join('\n'),
+            ),
+          ];
         }
+        return usage;
       }
       if (event.type === 'message_end' && event.message?.role === 'assistant') {
         const message = event.message;
@@ -120,14 +189,19 @@ export function createEventNormalizer(provider) {
           return [];
         }
         piFailure = undefined;
+        const usage = piUsage(message.usage);
         if (Array.isArray(message.content))
-          return update(
-            piId,
-            message.content
-              .filter((item) => item.type === 'text')
-              .map((item) => item.text || '')
-              .join('\n'),
-          );
+          return [
+            ...usage,
+            ...update(
+              piId,
+              message.content
+                .filter((item) => item.type === 'text')
+                .map((item) => item.text || '')
+                .join('\n'),
+            ),
+          ];
+        return usage;
       }
       // Pi publishes assistant errors before deciding whether to retry this model step.
       if (event.type === 'auto_retry_start') {
@@ -143,6 +217,12 @@ export function createEventNormalizer(provider) {
     } else {
       // Subagent events are not part of the displayed main response.
       if (event.parent_tool_use_id) return [];
+      if (event.type === 'system' && event.subtype === 'status' && event.status === 'compacting')
+        return status('compacting', 'Compacting Claude Code context…');
+      if (event.type === 'system' && event.subtype === 'compact_boundary') {
+        claudeUsage = undefined;
+        return [{ type: 'context-compacted' }];
+      }
       if (event.type === 'system' && event.subtype === 'init')
         return status('waiting', 'Waiting for the model…');
       if (event.type === 'stream_event') {
@@ -150,7 +230,8 @@ export function createEventNormalizer(provider) {
         if (e.type === 'message_start') {
           claudeId = e.message?.id || `assistant-${messages.size}`;
           blocks.set(claudeId, new Map());
-          return status('waiting', 'Model response started…');
+          claudeUsage = undefined;
+          return [...status('waiting', 'Model response started…'), ...claudeInput(e.message)];
         }
         if (e.type === 'content_block_delta' && e.delta?.type === 'thinking_delta')
           return [
@@ -173,11 +254,14 @@ export function createEventNormalizer(provider) {
         }
       }
       if (event.type === 'assistant') {
+        const usage = claudeInput(event.message);
         const value = event.message?.content
           ?.filter((b) => b.type === 'text')
           .map((b) => b.text)
           .join('\n');
-        if (typeof value === 'string') return update(event.message.id || claudeId, value);
+        return typeof value === 'string'
+          ? [...usage, ...update(event.message.id || claudeId, value)]
+          : usage;
       }
       if (event.type === 'result') {
         if (event.is_error || (event.subtype && event.subtype !== 'success'))
@@ -188,7 +272,13 @@ export function createEventNormalizer(provider) {
             },
           ];
         const final = !text && event.result ? update(claudeId, event.result) : [];
-        return [...final, { type: 'complete' }];
+        // Result usage accumulates across calls. Only the exact model's window applies.
+        const model = claudeUsage?.model;
+        const window =
+          typeof model === 'string' && model && event.modelUsage?.[model]?.contextWindow;
+        const usage =
+          tokenCount(window) && window > 0 ? contextUsage(claudeUsage.used, window) : [];
+        return [...usage, ...final, { type: 'complete' }];
       }
     }
     return [];

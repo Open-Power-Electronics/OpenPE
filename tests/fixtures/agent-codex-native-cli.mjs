@@ -71,16 +71,26 @@ input.on('line', (line) => {
       assert.ok(request.id > previousTurnRequest);
       // Late records from the previous turn arrive while the next RPC is pending.
       text('codex-fixture-turn-1', 'stale assistant text');
+      notify('thread/tokenUsage/updated', 'codex-fixture-turn-1', {
+        tokenUsage: { last: { totalTokens: 99999 } },
+      });
       complete('codex-fixture-turn-1');
       send({ id: previousTurnRequest, error: { message: 'stale RPC reply' } });
       if (fixture === 'native') toolCall(200, 'codex-fixture-turn-1');
     }
     previousTurnRequest = request.id;
     // App-server may stream events after core starts a turn but before the RPC replies.
-    if (turns > 1) notify('item/started', turnId, { item: { type: 'contextCompaction' } });
+    if (turns > 1) {
+      const item = { type: 'contextCompaction', id: 'compaction' };
+      notify('item/started', turnId, { item });
+      notify('item/completed', turnId, { item });
+    }
     send({ id: request.id, result: { turn: { id: turnId } } });
     if (fixture !== 'no-window')
-      notify('thread/tokenUsage/updated', turnId, { tokenUsage: { modelContextWindow: 128000 } });
+      notify('thread/tokenUsage/updated', turnId, {
+        tokenUsage: { last: { totalTokens: 32000 }, modelContextWindow: 128000 },
+      });
+    if (fixture === 'usage-only') return complete(turnId);
     text(turnId, `reply ${turns}`);
     if (fixture === 'native') return toolCall(300 + turns, turnId);
     if (turns > 1 && fixture === 'cancel') return;

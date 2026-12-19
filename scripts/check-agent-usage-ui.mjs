@@ -1,0 +1,288 @@
+// Mounted Workbench conversations with controlled chat streams. No Electron or live agents.
+import assert from 'node:assert/strict';
+import { mkdir, readFile } from 'node:fs/promises';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+import { waitForAsync } from './async-browser-test-helpers.mjs';
+
+const bundle = await build({
+  stdin: {
+    resolveDir: process.cwd(),
+    loader: 'tsx',
+    contents: `import React, {useState} from 'react';
+      import {createRoot} from 'react-dom/client';
+      import ConversationSession from './components/ConversationSession';
+      import {emptyCircuit} from './lib/circuit';
+      const agents = [{id:'codex', available:true}, {id:'claude', available:true}];
+      const ignore = () => {};
+      function Project({name, active, provider, model}) {
+        const [doc] = useState(emptyCircuit);
+        const [sessions, setSessions] = useState(() => ['First', 'Second'].map(id =>
+          ({id, name: name + ' · ' + id, messages: [], draft:''})));
+        return sessions.map(session =>
+          <ConversationSession key={session.id} session={session} setSessions={setSessions}
+            active={active===session.name} getDesign={()=>({doc})} agents={agents}
+            provider={provider} effort="medium" setEffort={ignore} model={model} setModel={ignore}
+            approvalMode="review" setApprovalMode={ignore} onApply={()=>false}
+            onRunningChange={ignore} onSettings={ignore} />);
+      }
+      function Fixture() {
+        const [active, setActive] = useState('Inverter · First');
+        const [provider, setProvider] = useState('codex');
+        const [model, setModel] = useState('');
+        const preferences = {active, provider, model};
+        return <><nav>{['Inverter · First','Inverter · Second','Charger · First'].map(name =>
+          <button key={name} onClick={()=>setActive(name)}>{name}</button>)}
+          <button onClick={()=>setProvider(provider==='codex'?'claude':'codex')}>Switch agent</button>
+          <button onClick={()=>setModel(model?'':'other')}>Switch model</button></nav>
+          <main><Project name="Inverter" {...preferences}/><Project name="Charger" {...preferences}/></main></>;
+      }
+      createRoot(document.getElementById('root')).render(<React.StrictMode><Fixture/></React.StrictMode>);`,
+  },
+  bundle: true,
+  write: false,
+  platform: 'browser',
+  define: { 'process.env.NODE_ENV': '"development"' },
+});
+
+const shots = 'test-results/agent-usage';
+await mkdir(shots, { recursive: true });
+const browser = await chromium.launch({
+  channel:
+    process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
+  headless: true,
+});
+try {
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    window.openpe = { connection: async () => ({ base: 'http://localhost', token: 'fixture' }) };
+    window.runs = [];
+    const original = window.fetch;
+    window.fetch = async (url, options) => {
+      if (new URL(url, location.href).pathname !== '/api/chat') return original(url, options);
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            window.runs.push({ controller, request: JSON.parse(options.body) });
+          },
+        }),
+        { headers: { 'Content-Type': 'text/event-stream' } },
+      );
+    };
+  });
+  await page.route('http://localhost/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/agent-settings') return route.fulfill({ json: { followUpMode: 'queue' } });
+    if (path === '/api/models')
+      return route.fulfill({
+        json: {
+          models: [
+            { id: 'model', label: 'Model', efforts: ['medium'] },
+            { id: 'other', label: 'Other' },
+          ],
+          defaultModel: 'model',
+        },
+      });
+    if (path === '/agents/codex.svg')
+      return route.fulfill({ body: await readFile('public' + path), contentType: 'image/svg+xml' });
+    assert.equal(path, '/');
+    return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
+  });
+  await page.goto('http://localhost/');
+  for (const file of ['app/globals.css', 'app/workspace.css'])
+    await page.addStyleTag({ content: await readFile(file, 'utf8') });
+  await page.addStyleTag({
+    content:
+      'main{width:440px;height:550px;padding:8px;background:var(--shell)}main>.chat-panel{height:100%}nav{display:flex;gap:16px;padding:8px}',
+  });
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+
+  const panel = page.locator('.chat-panel:visible');
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const input = panel.getByRole('textbox', { name: 'Message your agent' });
+  const usage = panel.getByRole('group', { name: 'Context usage', exact: true });
+  const detail = usage.getByRole('tooltip');
+  const marker = panel.getByText('Earlier context compacted', { exact: true });
+  const send = async (prompt) => {
+    const index = await page.evaluate(() => window.runs.length);
+    await input.fill(prompt);
+    await button('Send message').click();
+    await waitForAsync(page, (i) => window.runs.length > i, index);
+    return index;
+  };
+  const deliver = (index, ...events) =>
+    page.evaluate(
+      ({ index, events }) => {
+        const { controller } = window.runs[index];
+        for (const event of events) {
+          if (event === null) controller.close();
+          else
+            controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'));
+        }
+      },
+      { index, events },
+    );
+  const tokens = (usedTokens, windowTokens) => ({
+    type: 'context-usage',
+    usedTokens,
+    windowTokens,
+  });
+  const reply = (delta) => ({ type: 'text-delta', delta });
+  const start = { type: 'status', stage: 'compacting', text: 'Compacting Codex context…' };
+  const compacted = { type: 'context-compacted' };
+  const done = { type: 'done', outcome: 'completed' };
+  const idle = () => button('Send message').waitFor();
+
+  const first = await send('Check the gate drive.');
+  await deliver(first, start, reply('The driver uses a 12 V supply.'), done, null);
+  await idle();
+  assert.equal(await usage.count(), 0);
+  assert.equal(await marker.count(), 0, 'Starting compaction does not confirm it.');
+
+  const run = await send('What should I check at the switch node?');
+  await deliver(run, tokens(32000, 128000), reply('Check the peak voltage.'));
+  await panel.getByText('Check the peak voltage.', { exact: true }).waitFor();
+  assert.equal(await usage.count(), 1, 'A context report must reach the active composer.');
+  await usage.getByText('25%', { exact: true }).waitFor();
+  await usage.hover();
+  assert.equal(await detail.innerText(), '32,000 of 128,000 context tokens used');
+  await page.mouse.move(0, 0);
+  await detail.waitFor({ state: 'hidden' });
+  await button('Attach files').focus();
+  await page.keyboard.press('Tab');
+  assert.ok(await usage.evaluate((element) => document.activeElement === element));
+  await detail.waitFor();
+  await usage.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+  await usage.dispatchEvent('keyup', { key: 'Enter', keyCode: 229 });
+  assert.ok(await usage.evaluate((element) => document.activeElement === element));
+  await deliver(run, tokens(48000));
+  await usage.getByText('48,000', { exact: true }).waitFor();
+  assert.doesNotMatch(await usage.innerText(), /%|128,000/);
+  assert.equal(await detail.innerText(), '48,000 context tokens used');
+  await input.fill('Keep this draft');
+  await input.dispatchEvent('compositionstart');
+  await usage.click();
+  await input.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+  await input.dispatchEvent('compositionend');
+  assert.ok(await input.evaluate((element) => document.activeElement === element));
+  assert.equal(await input.inputValue(), 'Keep this draft');
+  assert.equal(await panel.locator('.agent-message-queue').count(), 0);
+  await input.fill('');
+
+  await deliver(run, start, compacted, reply(' Measure ringing too.'));
+  await panel.getByText(/Measure ringing too/).waitFor();
+  assert.equal(await marker.count(), 0, 'The turn has not succeeded yet.');
+  assert.equal(await usage.count(), 0, 'Pre-compaction usage is stale.');
+  await button('Inverter · Second').click();
+  assert.equal(await usage.count(), 0);
+  const other = await send('Check L1.');
+  await deliver(other, tokens(1800), reply('L1 is 10 µH.'), done, null);
+  await idle();
+  await usage.getByText('1,800', { exact: true }).waitFor();
+  await button('Charger · First').click();
+  assert.equal(await usage.count(), 0);
+  const charger = await send('Review C1.');
+  await deliver(charger, tokens(15000, 50000), reply('Check C1.'), done, null);
+  await idle();
+  await input.fill('Charger draft');
+  await deliver(run, tokens(51200, 128000), done, null);
+  await page
+    .locator('.chat-panel[hidden]')
+    .getByText('Earlier context compacted')
+    .waitFor({ state: 'attached' });
+  assert.ok(await input.evaluate((element) => document.activeElement === element));
+  assert.equal(await input.inputValue(), 'Charger draft');
+  assert.equal(await marker.count(), 0);
+  await usage.getByText('30%', { exact: true }).waitFor();
+  await button('Inverter · Second').click();
+  await usage.getByText('1,800', { exact: true }).waitFor();
+  await button('Inverter · First').click();
+  await usage.getByText('40%', { exact: true }).waitFor();
+  assert.equal(await marker.count(), 1);
+  const markedTurn = panel
+    .locator('article.message.assistant')
+    .filter({ hasText: 'Earlier context compacted' });
+  assert.match(await markedTurn.innerText(), /Measure ringing too/);
+  await usage.hover();
+  assert.equal(await detail.innerText(), '51,200 of 128,000 context tokens used');
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme);
+    await page
+      .locator('main')
+      .screenshot({ path: `${shots}/context-usage-and-compaction-${theme}.png` });
+  }
+
+  for (const action of ['Switch model', 'Switch agent']) {
+    await button(action).click();
+    assert.equal(await usage.count(), 0);
+    await button(action).click();
+    await usage.getByText('40%', { exact: true }).waitFor();
+  }
+
+  const replay = await send('Continue.');
+  assert.deepEqual(await page.evaluate((i) => window.runs[i].request.history, replay), [
+    { role: 'user', text: 'Check the gate drive.' },
+    { role: 'assistant', text: 'The driver uses a 12 V supply.' },
+    { role: 'user', text: 'What should I check at the switch node?' },
+    { role: 'assistant', text: 'Check the peak voltage. Measure ringing too.' },
+  ]);
+  assert.equal(await usage.count(), 0, 'A new run needs its own report.');
+  await deliver(replay, tokens(10000, 20000));
+  await usage.getByText('50%', { exact: true }).waitFor();
+  await page.locator('main').evaluate((element) => (element.style.width = '344px'));
+  await input.fill('x'.repeat(15990));
+  await panel.getByText('10 characters left', { exact: true }).waitFor();
+  await button('Queue message').waitFor();
+  for (const [report, label] of [
+    [tokens(10000, 20000), '50%'],
+    [tokens(123456), '123,456'],
+  ]) {
+    await deliver(replay, report);
+    const number = usage.getByText(label, { exact: true });
+    await number.waitFor();
+    for (const size of ['extra-large', 'normal']) {
+      await page.evaluate((value) => (document.documentElement.dataset.textSize = value), size);
+      assert.ok(
+        await panel
+          .locator('.composer-bottom')
+          .evaluate((row) => row.scrollWidth <= row.clientWidth),
+      );
+      assert.equal(
+        await number.evaluate((span) => {
+          const range = document.createRange();
+          range.selectNodeContents(span);
+          return range.getClientRects().length;
+        }),
+        1,
+        'The count fits on one line beside Queue and Stop.',
+      );
+    }
+  }
+  await input.fill('');
+  await deliver(replay, compacted, reply('Keep this partial response.'));
+  await panel.getByText('Keep this partial response.', { exact: true }).waitFor();
+  await button('Stop generation').click();
+  await idle();
+  assert.equal(await marker.count(), 1);
+  for (const outcome of ['failed', 'cancelled', 'disconnected', 'error']) {
+    const attempt = await send('Try again.');
+    const end =
+      outcome === 'disconnected'
+        ? []
+        : outcome === 'error'
+          ? [{ type: 'error', text: 'Interrupted' }, done]
+          : [{ type: 'done', outcome }];
+    await deliver(attempt, compacted, reply('Partial.'), ...end, null);
+    await idle();
+    assert.equal(await marker.count(), 1, outcome);
+  }
+  assert.match(await markedTurn.innerText(), /Measure ringing too/);
+  assert.deepEqual(errors, []);
+  console.log(
+    'PASS: live context usage, keyboard and composition, project and session isolation, successful compaction only, clean history replay.',
+  );
+} finally {
+  await browser.close();
+}

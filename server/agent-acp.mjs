@@ -18,6 +18,7 @@ import {
 } from './agent-capabilities.mjs';
 import { assertCanonicalParent, assertContainedPath, canonicalDirectory } from './host-path.cjs';
 import { stopOwnedProcess } from './owned-process.mjs';
+import { createEventNormalizer } from './agent-events.mjs';
 import { verifyAntigravity } from './agent-provider-runtime.mjs';
 import {
   antigravityServers,
@@ -702,30 +703,13 @@ export async function runACPAgent(provider, request, emit, signal, options) {
           throw new Error(
             `${agentName(provider)} does not advertise image support. Remove the attachments or choose another Agent.`,
           );
+        const normalize = createEventNormalizer(provider);
         let hasText = false;
         listen((message) => {
-          if (signal.aborted) return;
-          if (message.method !== 'session/update' || message.params?.sessionId !== sessionId)
-            return;
-          const update = message.params.update;
-          if (
-            update?.sessionUpdate === 'agent_thought_chunk' &&
-            update.content?.type === 'text' &&
-            typeof update.content.text === 'string'
-          )
-            emit({
-              type: 'process',
-              id: `${provider}-thought`,
-              text: update.content.text,
-              append: true,
-            });
-          if (
-            update?.sessionUpdate === 'agent_message_chunk' &&
-            update.content?.type === 'text' &&
-            typeof update.content.text === 'string'
-          ) {
-            if (update.content.text.trim()) hasText = true;
-            emit({ type: 'text-delta', delta: update.content.text });
+          if (signal.aborted || message.params?.sessionId !== sessionId) return;
+          for (const event of normalize(message)) {
+            if (event.type === 'text-delta' && event.delta.trim()) hasText = true;
+            emit(event);
           }
           // Only the private tool registration can call the OpenPE bridge.
         });

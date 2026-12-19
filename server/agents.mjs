@@ -1088,7 +1088,9 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
         )
           activeTurnId = notificationTurn;
         if (
-          codex.native &&
+          (codex.native ||
+            event.method === 'thread/tokenUsage/updated' ||
+            event.params?.item?.type === 'contextCompaction') &&
           event.method !== undefined &&
           (event.params?.threadId !== threadId ||
             !activeTurnId ||
@@ -1100,12 +1102,6 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
           codex.modelContextWindow =
             Number.isSafeInteger(window) && window > 0 ? window : undefined;
         }
-        if (
-          codex.native &&
-          event.method === 'item/started' &&
-          event.params?.item?.type === 'contextCompaction'
-        )
-          status('compacting', 'Compacting Codex context…');
         registerInput();
       } else if (event.type === 'system' && event.subtype === 'init') {
         mark('readyMs');
@@ -1125,13 +1121,12 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
               for (const control of questionControls.values()) control.abort();
               claudeNative.complete(event.session_id);
             } else finish('completed');
-          } else if (e.type === 'process') emit(e);
-          else {
+          } else if (e.type === 'text-delta' || e.type === 'text-replace') {
             hasText = true;
             mark('firstTextMs');
             status('receiving', 'Receiving response…');
             emit(e);
-          }
+          } else emit(e);
         }
       } catch (e) {
         fail(e.message);

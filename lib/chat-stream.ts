@@ -14,6 +14,7 @@ export type ChatTimings = {
   completedMs?: number;
 };
 export type ChatOutcome = 'completed' | 'failed' | 'cancelled';
+export type ContextUsage = { usedTokens: number; windowTokens?: number };
 export type { ReasoningEffort } from './agent-providers';
 export type AgentCapabilities = {
   query(
@@ -131,6 +132,8 @@ export type ChatEvent =
   | AgentQuestionRequest
   | { type: 'question-closed'; requestId: string; sessionId: string }
   | { type: 'status'; stage?: string; text: string }
+  | ({ type: 'context-usage' } & ContextUsage)
+  | { type: 'context-compacted' }
   | { type: 'text'; text: string }
   | { type: 'text-delta'; delta: string }
   | { type: 'text-replace'; text: string }

@@ -54,7 +54,7 @@ if (process.argv.includes('--help')) {
   if (mode.startsWith('effort-')) assert.equal(requestedEffort, mode.slice('effort-'.length));
   const send = (record) => process.stdout.write(JSON.stringify(record) + '\n');
   const state = {
-    model: { provider: 'fixture', id: 'fixture-model' },
+    model: { provider: 'fixture', id: 'fixture-model', contextWindow: 64000 },
     thinkingLevel: mode === 'clamped-effort' ? 'high' : requestedEffort || 'medium',
     ...(native &&
       mode !== 'native-session-no-metadata' && {
@@ -244,6 +244,10 @@ if (process.argv.includes('--help')) {
         data: { disposition: 'started' },
       });
       send({ type: 'agent_start' });
+      if (mode === 'normal') {
+        send({ type: 'compaction_start', reason: 'threshold' });
+        send({ type: 'compaction_end', aborted: false, result: { summary: 'private' } });
+      }
       send({ type: 'message_start', message: { role: 'assistant', content: [] } });
       if (mode === 'tool')
         return send({
@@ -297,6 +301,7 @@ if (process.argv.includes('--help')) {
         message: {
           role: 'assistant',
           stopReason: 'stop',
+          ...(mode === 'normal' && { usage: { totalTokens: 8000 } }),
           content: deltas.length ? [{ type: 'text', text: deltas.join('') }] : [],
         },
       });

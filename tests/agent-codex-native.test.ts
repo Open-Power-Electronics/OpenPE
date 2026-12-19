@@ -75,10 +75,26 @@ test('Codex carries a completed ephemeral conversation forward with native compa
   assert.equal(second.session, session);
   assert.ok(events.some((event) => event.type === 'status' && event.stage === 'compacting'));
   assert.deepEqual(
+    events.filter((event) => event.type.startsWith('context-')),
+    [
+      { type: 'context-compacted' },
+      { type: 'context-usage', usedTokens: 32000, windowTokens: 128000 },
+    ],
+  );
+  assert.deepEqual(
     events.filter((event) => event.type === 'text-delta').map((event) => event.delta),
     ['reply 2'],
   );
   assert.deepEqual(calls, [1, 2]);
+});
+
+test('Codex context usage alone cannot complete an empty reply or retain a session', async () => {
+  const holder: NativeSession = { continuing: false };
+  const events: { type: string }[] = [];
+  const result = await runTurn(holder, fixture('usage-only'), (event) => events.push(event));
+  assert.equal(result.outcome, 'failed');
+  assert.ok(events.some((event) => event.type === 'context-usage'));
+  assert.equal(holder.session, undefined);
 });
 
 test('Codex leaves unsupported runtimes and sessions without a native token window on full-history transport', async () => {

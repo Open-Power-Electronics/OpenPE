@@ -20,7 +20,7 @@ import { agentName } from '@/lib/agent-providers';
 import { api } from '@/lib/bridge';
 import { extractProposal, type Operation } from '@/lib/proposals';
 import AgentLogo from './AgentLogo';
-import AgentComposer from './AgentComposer';
+import AgentComposer, { type AgentComposerProps } from './AgentComposer';
 import AgentSuggestions from './AgentSuggestions';
 import { useAgentSettings } from './AgentSettings';
 import AgentMessageQueue from './AgentMessageQueue';
@@ -254,6 +254,8 @@ export default function Chat({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [streamedText, setStreamedText] = useState('');
   const [turnStatus, setTurnStatus] = useState<string>();
+  const [contextUsage, setContextUsage] = useState<AgentComposerProps['contextUsage']>();
+  const [compactedTurns, setCompactedTurns] = useState<Set<string>>(() => new Set());
   const [liveModel, setLiveModel] = useState('');
   const [startedAt, setStartedAt] = useState(0);
   const [sendError, setSendError] = useState('');
@@ -696,6 +698,9 @@ export default function Chat({
   }, []);
   useEffect(() => {
     const ids = new Set(messages.map((message) => message.id));
+    setCompactedTurns((turns) =>
+      turns.size ? new Set([...turns].filter((id) => ids.has(id))) : turns,
+    );
     setToolCalls((items) => items.filter((item) => ids.has(item.messageId)));
     setProcessEntries((items) => items.filter((item) => ids.has(item.messageId)));
     setQuestions((items) => items.filter((item) => ids.has(item.messageId)));
@@ -941,6 +946,7 @@ export default function Chat({
     setStartedAt(started);
     setActiveId(id);
     setStreamedText('');
+    setContextUsage(undefined);
     setTurnStatus('Preparing context…');
     questionRequests.current.clear();
     setLiveModel('');
@@ -950,6 +956,7 @@ export default function Chat({
     setShowLatest(false);
     let text = '',
       failure = '',
+      compacted = false,
       done = false;
     let outcome = 'failed' as ChatOutcome;
     const nativeSessionOwner = (nativeOwner.current ??= crypto.randomUUID());
@@ -1158,6 +1165,27 @@ export default function Chat({
       await readChatEvents(
         res.body,
         (e) => {
+          if (
+            !done &&
+            e.type === 'context-usage' &&
+            Number.isSafeInteger(e.usedTokens) &&
+            e.usedTokens >= 0
+          ) {
+            setContextUsage({
+              provider: turnProvider,
+              model: turnModel,
+              usedTokens: e.usedTokens,
+              windowTokens:
+                e.windowTokens && Number.isSafeInteger(e.windowTokens) && e.windowTokens > 0
+                  ? e.windowTokens
+                  : undefined,
+            });
+          }
+          if (!done && e.type === 'context-compacted') {
+            compacted = true;
+            setTurnStatus(undefined);
+            setContextUsage(undefined);
+          }
           if (e.type === 'input-ready' && e.sessionId === sessionId) setInputTarget(e);
           if (e.type === 'input-accepted' && e.sessionId === sessionId) {
             setMessages((items) => {
@@ -1285,6 +1313,8 @@ export default function Chat({
         }
       }
       timings.clientTotalMs = Math.round(performance.now() - started);
+      if (outcome !== 'completed') setContextUsage(undefined);
+      else if (compacted) setCompactedTurns((turns) => new Set(turns).add(id));
       setMessages((m) =>
         m.map((x) =>
           x.id === id
@@ -1627,6 +1657,9 @@ export default function Chat({
                   className={`message ${m.role} ${m.error ? 'error' : ''}`}
                   tabIndex={-1}
                 >
+                  {m.role === 'assistant' && compactedTurns.has(m.id) && (
+                    <div className="agent-compaction">Earlier context compacted</div>
+                  )}
                   {m.role === 'assistant' && (
                     <AgentTurn
                       visible={presentationActive}
@@ -1844,6 +1877,7 @@ export default function Chat({
         <div className="agent-question-dock" ref={setQuestionDock} />
         <AgentComposer
           active={presentationActive}
+          contextUsage={contextUsage}
           inputRef={composerInput}
           expandableDraft={presentationActive}
           onAgentSettings={onSettings}

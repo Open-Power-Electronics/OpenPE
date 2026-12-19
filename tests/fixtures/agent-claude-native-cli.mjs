@@ -33,6 +33,7 @@ const result = (text) =>
     type: 'result',
     subtype: 'success',
     session_id,
+    modelUsage: { fixture: { contextWindow: 200000 } },
     result: text,
   });
 
@@ -83,6 +84,26 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     assert.doesNotMatch(text, /fixture previous turn/);
   }
   sessionState('running');
+  if (turn > 1) {
+    send({ type: 'system', subtype: 'status', status: 'compacting', session_id });
+    send({ type: 'system', subtype: 'compact_boundary', session_id });
+    send({
+      type: 'stream_event',
+      session_id,
+      event: {
+        type: 'message_start',
+        message: {
+          id: 'reply',
+          model: 'fixture',
+          usage: {
+            input_tokens: 3500,
+            cache_read_input_tokens: 500,
+            cache_creation_input_tokens: 0,
+          },
+        },
+      },
+    });
+  }
   if (turn === 1) sessionState('idle');
   result(`Claude native fixture, turn ${turn}`);
   if (turn > 1) sessionState('idle');

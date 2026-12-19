@@ -39,6 +39,14 @@ test('Claude rebinds each live grant and retains the same native session after r
     assert.ok(handle?.isAvailable?.());
     const second: Session = { continuing: true, session: handle };
     const secondEvents = await turn(2, second);
+    assert.deepEqual(
+      secondEvents.filter((event) => event.type.startsWith('context-')),
+      [
+        { type: 'context-compacted' },
+        { type: 'context-usage', usedTokens: 4000 },
+        { type: 'context-usage', usedTokens: 4000, windowTokens: 200000 },
+      ],
+    );
     assert.ok(secondEvents.some(({ delta }) => delta === 'Claude native fixture, turn 2'));
     assert.equal(second.session, handle);
     assert.ok(handle?.isAvailable?.());

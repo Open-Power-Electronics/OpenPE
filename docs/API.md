@@ -2066,11 +2066,40 @@ Chat frames use `data: <JSON>\n\n`, with comment heartbeats every 15 seconds. Th
 | `error`              | `text`                                                                                                         |
 | `timing`             | `timings`                                                                                                      |
 | `agent-info`         | `model?`, `reasoningEffort?`                                                                                   |
+| `context-usage`      | `usedTokens`, `windowTokens?` for the current model context.                                                   |
+| `context-compacted`  | No payload. The provider confirmed a compaction during this turn.                                              |
 | `process`            | `id`, `text`, `append?`; provider-supplied progress, separate from final response text.                        |
 | `question-request`   | `runId`, `sessionId`, `requestId`, `token`, `questions:AgentQuestion[]`.                                       |
 | `question-closed`    | `requestId`, `sessionId`; invalidates an unanswered native request.                                            |
 | `capability-request` | `runId`, `sessionId`, `requestId`, `token`, `tool`, `arguments`                                                |
 | `done`               | `outcome?: 'completed'/'failed'/'cancelled'`, `continuation?` for a qualifying completed Workbench turn      |
+
+Both counts are integers in tokens. The range is 0 to 9,007,199,254,740,991
+for `usedTokens` and 1 to 9,007,199,254,740,991 for `windowTokens`.
+A missing or invalid used count suppresses the report. A missing or invalid
+window leaves only the used count. Each report replaces both values.
+The service uses the following provider data and excludes cumulative billing
+totals, local estimates and compaction summaries.
+
+- Codex supplies `tokenUsage.last.totalTokens` and `modelContextWindow` on
+  `thread/tokenUsage/updated` for the active thread and turn.
+- Claude Code supplies main-message usage on streamed `message_start` and
+  `assistant`. Add `input_tokens`, `cache_read_input_tokens` and
+  `cache_creation_input_tokens` when all three are present. A successful
+  result can supply `modelUsage[model].contextWindow` for that exact model.
+- DeepSeek Harness and Antigravity supply `used` and `size` on the active
+  ACP session's `usage_update`.
+- Pi supplies `usage.totalTokens` on `message_update` and the assistant
+  message in `message_end`, with `model.contextWindow` from `get_state`.
+  Ignore zero placeholders and failed or aborted message endings.
+
+A `compacting` status only signals work in progress. Codex confirms a
+`contextCompaction` item through `item/completed`, Claude Code sends a
+`compact_boundary` system message and Pi returns a successful
+`compaction_end` with a result. The current ACP sessions have no negotiated
+compaction notifications. A change in usage cannot establish compaction.
+Confirmation invalidates earlier counts. [Agent conversation](../DESIGN.md#agent-conversation)
+owns the successful-turn display rule.
 
 User questions use the shared `AgentQuestion` shape in `lib/chat-stream.ts`: `{id,header,question,detail?,options:{label,description}[],multiSelect}`. Codex enables `features.default_mode_request_user_input` only in the ephemeral thread configuration, leaving user configuration unchanged. Its `item/tool/requestUserInput` answers preserve question IDs and native `{answers:{[id]:{answers:string[]}}}`. Claude runs bidirectional stream-JSON with only `AskUserQuestion` enabled as a built-in tool; its `can_use_tool` control response passes the original questions plus answers keyed by question text. Every other control permission request is denied. DeepSeek uses its native `userQuestions` seam and canonical selected/custom answer items. Pi uses `openpe_ask_user` from the fixed extension. Antigravity uses the same question schema via the OpenPE MCP helper. These transports grant no document, file, shell or arbitrary network authority.
 
