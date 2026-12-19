@@ -14,6 +14,7 @@ import {
 import { validateAgentWorkspaceContext as validateServiceContext } from '../server/agent-context-format.mjs';
 import { restoreWorkspace as restoreServiceWorkspace } from '../server/workspace-format.mjs';
 import { makePrompt } from '../server/agents.mjs';
+import { ProjectCore } from '../core/project-core';
 import { createProject, projectSchematicPages, serializeProject } from '../lib/project';
 import {
   editReferences,
@@ -53,10 +54,75 @@ test('Composer keeps selected occurrences through edits, trims offsets and never
   assert.throws(() => submittedReferences('Other text', [binding]), /Invalid design references/);
 });
 
+test('Extending a net name drops its old identity, while sentence punctuation keeps it', () => {
+  const net: DraftReference = { ...binding, kind: 'net', label: 'SW' };
+  for (const suffix of ['-OUT', '+', '/OUT', '.OUT', '[0]', 'Ω']) {
+    const text = '@SW' + suffix;
+    assert.deepEqual(editReferences([net], '@SW', text, text.length), [], suffix);
+    assert.throws(() => submittedReferences(text, [net]), /Invalid design references/);
+  }
+  for (const suffix of ['.', ', then', '?', '!', '。', '，', ')']) {
+    const text = '@SW' + suffix;
+    assert.deepEqual(editReferences([net], '@SW', text, text.length), [net], suffix);
+  }
+});
+
+test('A net binding survives a new leading label but cannot follow the name after its member is deleted', () => {
+  const doc = switchingStageFixture();
+  const core = new ProjectCore(createProject(doc));
+  const pages = () => projectSchematicPages(core.getSnapshot().project!);
+  const original = designTargets(pages()).targets.find(
+    ({ reference }) => reference.label === 'GND',
+  )!.reference;
+  const workspace = (): AgentWorkspaceContext => ({
+    version: 1,
+    capturedAt: new Date().toISOString(),
+    project: JSON.parse(serializeProject(core.getSnapshot().project!)),
+    source: agentSource(null, ''),
+    ui: { activeSchematicId: doc.id, view: 'canvas' },
+    simulation: { status: 'not-opened' },
+    references: [original],
+  });
+  core.execute('schematic.label', {
+    schematicId: doc.id,
+    text: 'GND',
+    position: { x: 40.64, y: 96.52 },
+  });
+  const current = designTargets(pages()).targets.find(
+    ({ reference }) => reference.label === 'GND',
+  )!;
+  assert.notEqual(current.reference.id, original.id);
+  const [resolved] = resolveDesignTargets(pages(), [original]);
+  assert.deepEqual(resolved.reference, original);
+  assert.deepEqual(resolved.objectIds, current.objectIds);
+  for (const validate of [validateAgentWorkspaceContext, validateServiceContext])
+    assert.ok(validate(workspace(), doc.id));
+
+  core.execute('schematic.wire', {
+    schematicId: doc.id,
+    points: [
+      { x: 40.64, y: 96.52 },
+      { x: 25.4, y: 96.52 },
+    ],
+  });
+  const [extended] = resolveDesignTargets(pages(), [original]);
+  assert.deepEqual(extended.reference, { ...original, wireCount: 8 });
+  for (const validate of [validateAgentWorkspaceContext, validateServiceContext]) {
+    assert.throws(() => validate(workspace(), doc.id), /Invalid design reference context/);
+    assert.ok(validate({ ...workspace(), references: [extended.reference] }, doc.id));
+  }
+
+  core.execute('schematic.delete', { schematicId: doc.id, ids: [original.id] });
+  assert.ok(resolveDesignTargets(pages(), [current.reference]));
+  assert.throws(() => resolveDesignTargets(pages(), [original]), /@GND is no longer available/);
+  for (const validate of [validateAgentWorkspaceContext, validateServiceContext])
+    assert.throws(() => validate(workspace(), doc.id), /@GND is no longer available/);
+});
+
 test('Agent references use the accepted objects and geometry, including across a net index change', () => {
   const doc = switchingStageFixture();
   const pages = projectSchematicPages(createProject(doc));
-  const targets = designTargets(pages);
+  const { targets } = designTargets(pages);
   const component = targets.find(({ reference }) => reference.label === 'Q1')!.reference;
   const net = targets.find(({ reference }) => reference.label === 'SW')!.reference;
   const sheet = targets.find(({ reference }) => reference.kind === 'sheet')!.reference;
@@ -79,7 +145,7 @@ test('Both Agent projections and service admission bound references to exact dat
   const doc = switchingStageFixture();
   const project = createProject(doc);
   const references = designTargets(projectSchematicPages(project))
-    .map((target) => target.reference)
+    .targets.map((target) => target.reference)
     .filter((ref) => ['SW', 'Q1'].includes(ref.label) || ref.kind === 'sheet');
   const workspace: AgentWorkspaceContext = {
     version: 1,
@@ -124,7 +190,7 @@ test('Both Agent projections and service admission bound references to exact dat
   }
   const long = switchingStageFixture();
   long.parts[0].value = 'V'.repeat(512);
-  const [target] = designTargets([{ circuit: long, name: 'a'.repeat(500) }]);
+  const [target] = designTargets([{ circuit: long, name: 'a'.repeat(500) }]).targets;
   const { sheetName, value } = target.reference as ReferenceContext & { value: string };
   assert.equal(value.length, 256);
   assert.equal(sheetName.length, 256);
@@ -148,6 +214,9 @@ test('Recovery retains stale design bindings in drafts and sent text and rejects
   assert.deepEqual(chatRequestHistory(session.messages), [{ role: 'user', text: '@Q1' }]);
   for (const restore of [restoreWorkspace, restoreServiceWorkspace]) {
     assert.deepEqual(restore(structuredClone(state)).documents[0].sessions, [session]);
+    const extended = structuredClone(state);
+    extended.documents[0].sessions[0].draft = '@Q1-OUT';
+    assert.throws(() => restore(extended), /Invalid design references/);
     for (const refs of [
       [binding, binding],
       [{ ...binding, start: 1 }],

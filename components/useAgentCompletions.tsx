@@ -19,6 +19,7 @@ import {
 import { designTargets } from '@/context/agent-reference-context';
 import {
   editReferences,
+  extendsReference,
   maxAgentReferences,
   type DesignReference,
   type DraftReference,
@@ -29,7 +30,9 @@ import type { SheetPage } from '@/lib/schematic-hierarchy';
 export type CompletionProps = {
   references?: readonly DraftReference[];
   getReferencePages?: () => readonly SheetPage[];
-  onNewSession?: () => void;
+  sheetDetails?: ReadonlyMap<string, string>;
+  onNewSession?: () => boolean;
+  projectClosing?: boolean;
   setInput: (value: string, references?: readonly DraftReference[]) => void;
 };
 
@@ -38,7 +41,7 @@ type Option = {
   detail: string;
   icon: LucideIcon;
   ref?: DesignReference;
-  run?: () => void;
+  run?: () => boolean | void;
   disabled?: string;
 };
 
@@ -46,15 +49,18 @@ const icons = { component: CircuitBoard, net: Waypoints, sheet: FileText };
 const order = new Intl.Collator(undefined, { numeric: true });
 const maxOptions = 64;
 
-function referenceOptions(pages: readonly SheetPage[]) {
-  return designTargets(pages)
+function referenceOptions(pages: readonly SheetPage[], sheetDetails?: ReadonlyMap<string, string>) {
+  const { targets, netError } = designTargets(pages);
+  const options = targets
     .map(({ reference }): Option => {
       const { kind, sheetId, id, label, sheetName } = reference;
-      const detail =
-        kind === 'sheet' ? 'Sheet' : (kind === 'net' ? 'Net' : 'Component') + ' · ' + sheetName;
+      const sheet = sheetDetails?.get(sheetId) ?? (kind === 'sheet' ? '' : sheetName);
+      const type = kind === 'sheet' ? 'Sheet' : kind === 'net' ? 'Net' : 'Component';
+      const detail = sheet ? type + ' · ' + sheet : type;
       return { label, detail, icon: icons[kind], ref: { kind, sheetId, id, label } };
     })
     .sort((a, b) => order.compare(a.label, b.label));
+  return { options, netError };
 }
 
 /** Only input edits open the picker. Restoring a draft or moving the caret never runs a choice. */
@@ -66,8 +72,10 @@ export default function useAgentCompletions({
   setInput,
   references = [],
   getReferencePages,
+  sheetDetails,
   maxLength,
   onNewSession,
+  projectClosing,
   stop,
 }: CompletionProps & {
   field: RefObject<HTMLTextAreaElement | null>;
@@ -85,17 +93,19 @@ export default function useAgentCompletions({
   const open = active && trigger?.text === input;
   const slash = open && input[trigger.start] === '/';
   const pages = open && !slash && getReferencePages?.();
-  const catalog = useMemo(() => {
-    if (!pages) return { options: [] };
-    try {
-      return { options: referenceOptions(pages) };
-    } catch (error) {
-      return { options: [], error: (error as Error).message };
-    }
-  }, [pages]);
+  const catalog = useMemo(
+    () => (pages ? referenceOptions(pages, sheetDetails) : { options: [], netError: undefined }),
+    [pages, sheetDetails],
+  );
   const query = open ? input.slice(trigger.start + 1, trigger.end).toLowerCase() : '';
   const commands: Option[] = [
-    { label: '/new', detail: 'New session', icon: MessageSquarePlus, run: onNewSession },
+    {
+      label: '/new',
+      detail: 'New session',
+      icon: MessageSquarePlus,
+      run: onNewSession,
+      disabled: projectClosing ? 'Wait for the project to finish closing' : undefined,
+    },
     {
       label: '/stop',
       detail: 'Stop generation',
@@ -212,7 +222,7 @@ export default function useAgentCompletions({
 
   function disabledReason(option: Option) {
     if (!open || !option.ref) return option.disabled;
-    const separator = /[a-zA-Z0-9_]/.test(input[trigger.end] ?? '') ? 1 : 0;
+    const separator = extendsReference(input, trigger.end) ? 1 : 0;
     const length =
       input.length - (trigger.end - trigger.start) + option.label.length + 1 + separator;
     return maxLength && length > maxLength ? 'Not enough space in the draft' : undefined;
@@ -231,6 +241,8 @@ export default function useAgentCompletions({
       disabledReason(option)
     )
       return;
+    // The workspace rechecks its live close gate before consuming a command.
+    if (option.run?.() === false) return;
     const { start, end } = trigger;
     const tail = input.slice(end);
     let replacement = option.ref ? '@' + option.label : '';
@@ -250,7 +262,6 @@ export default function useAgentCompletions({
       refs.sort((a, b) => a.start - b.start),
     );
     close();
-    option.run?.();
   }
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (
@@ -300,12 +311,11 @@ export default function useAgentCompletions({
         aria-label={slash ? 'Conversation commands' : 'Design references'}
         onMouseDown={(event) => event.preventDefault()}
       >
+        {catalog.netError && !limit && <div role="status">{catalog.netError}</div>}
         {limit ? (
           <div role="status">A message can reference up to {maxAgentReferences} objects.</div>
         ) : !choices.length ? (
-          <div role="status">
-            {slash ? 'No matching commands' : catalog.error || 'No matching design objects'}
-          </div>
+          <div role="status">{slash ? 'No matching commands' : 'No matching design objects'}</div>
         ) : (
           choices.map((option, i) => {
             const Icon = option.icon;

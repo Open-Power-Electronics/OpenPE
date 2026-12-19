@@ -9,6 +9,7 @@ import {
 import { Check, ChevronRight, Plus, SlidersHorizontal } from 'lucide-react';
 import {
   maxSheetPins,
+  schematicSheetBlocks,
   sheetPinShapes,
   type SheetBlock,
   type SheetPage,
@@ -325,6 +326,33 @@ export function schematicPagePath(pages: readonly SheetPage[], id: string) {
     page = pages.find(({ circuit }) => circuit.id === parentId);
   }
   return path;
+}
+
+/** Give equally named sheets the same description in the picker and in sent messages. */
+export function referenceSheetDetails(pages: readonly SheetPage[]) {
+  const duplicates = pages.filter((page) =>
+    pages.some((other) => other !== page && other.name === page.name),
+  );
+  if (!duplicates.length) return;
+  const paths = duplicates.map(({ circuit }) => {
+    const path = schematicPagePath(pages, circuit.id);
+    return { id: circuit.id, path, title: path.map(sheetName).join(' › ') };
+  });
+  const details = new Map<string, string>();
+  for (const { id, path, title } of paths) {
+    if (!paths.some((other) => other.id !== id && other.title === title)) {
+      details.set(id, title);
+      continue;
+    }
+    const files = path
+      .slice(1)
+      .map(
+        ({ blockId }, i) =>
+          schematicSheetBlocks(path[i].circuit).find((block) => block.id === blockId)!.file,
+      );
+    details.set(id, title + ' · ' + files.join(' › '));
+  }
+  return details;
 }
 
 function blockComposingKey(event: KeyboardEvent, composing: RefObject<boolean>) {

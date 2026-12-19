@@ -208,6 +208,7 @@ export default function DesktopWorkspace() {
   }, [presentation, projects, draftStatus]);
   const ready = useRef(false),
     closing = useRef(false);
+  const [projectClosing, setProjectClosing] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const writes = useRef<Promise<unknown>>(Promise.resolve());
   const controllers = useRef(new Map<string, DocumentController>());
@@ -257,9 +258,16 @@ export default function DesktopWorkspace() {
   }, []);
   const newProjectConversation = useCallback(
     (id: string) => {
-      if (closing.current || !documentsRef.current.some((item) => item.state.id === id)) return;
+      const controller = controllers.current.get(id);
+      if (
+        closing.current ||
+        !controller ||
+        !documentsRef.current.some((item) => item.state.id === id)
+      )
+        return false;
       selectDocument(id);
-      controllers.current.get(id)?.newConversation();
+      controller.newConversation();
+      return true;
     },
     [selectDocument],
   );
@@ -564,6 +572,7 @@ export default function DesktopWorkspace() {
     async (id: string) => {
       if (closing.current || finalizingUpdate.current) return false;
       closing.current = true;
+      setProjectClosing(true);
       if (timer.current) clearTimeout(timer.current);
       try {
         const items = documentsRef.current;
@@ -583,6 +592,7 @@ export default function DesktopWorkspace() {
         return true;
       } finally {
         closing.current = false;
+        setProjectClosing(false);
       }
     },
     [persist, updateDocuments],
@@ -832,6 +842,7 @@ export default function DesktopWorkspace() {
               getProjects={getProjects}
               onSelectProject={selectDocument}
               onNewProjectSession={newProjectConversation}
+              projectClosing={active && projectClosing}
               onProjectSessionAction={projectSessionAction}
               onSelectExample={selectExample}
               onSelectFile={selectFile}

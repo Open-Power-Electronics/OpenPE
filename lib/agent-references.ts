@@ -30,9 +30,18 @@ export function validReference(ref: DesignReference) {
   );
 }
 
+/** Keep ordinary prose punctuation outside a reference, but treat a suffix such
+ * as -OUT, /EN or .1 as part of the name. The picker uses the same boundary. */
+export function extendsReference(text: string, end: number) {
+  const next = text[end];
+  if (!next || /[\s,;!?。，、；：！？)\]}）"'”’]/.test(next)) return false;
+  if (next === '.' || next === ':') return /^[\p{L}\p{N}_]/u.test(text.slice(end + 1));
+  return true;
+}
+
 function matchesToken(text: string, ref: DraftReference) {
   const end = ref.start + 1 + ref.label.length;
-  return text.startsWith('@' + ref.label, ref.start) && !/[a-zA-Z0-9_]/.test(text[end] ?? '');
+  return text.startsWith('@' + ref.label, ref.start) && !extendsReference(text, end);
 }
 
 /** A recovered binding may be stale, but it must still identify its exact literal span. */

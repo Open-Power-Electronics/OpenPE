@@ -1983,6 +1983,8 @@ Workbench can include up to eight explicit design references in `context.workspa
 | `net` | A member ID on the indicated sheet and the connectivity index's display name | `wireCount` on that sheet |
 | `sheet` | Sheet ID and name | `componentCount` |
 
+A net must match exactly one network by sheet, display name and the originally selected member ID. A new label can change the order of members. Preserve the chosen ID and refresh the wire count at submission. If connectivity cannot be indexed, reject net references while still accepting valid component and sheet references.
+
 The service checks every field against the submitted project before including these records in either provider overview. Extra fields, mismatched records and stale targets fail admission. References grant no tool access. A full history replay retains earlier literal message text without resubmitting these records.
 
 Exactly one of `history` and `continuation` is required. A full submission includes the entire eligible history in order. The 32 MiB HTTP body and 1,048,576-character assembled text limits apply before model execution. A continuation submits only the current message, explicit attachments and bounded project context. The Workbench transcript stays complete while the original runtime manages and compacts the context it has already received.

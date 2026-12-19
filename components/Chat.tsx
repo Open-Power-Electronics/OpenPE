@@ -19,7 +19,6 @@ import {
   type DesignReference,
   type DraftReference,
 } from '@/lib/agent-references';
-import type { SheetPage } from '@/lib/schematic-hierarchy';
 import { chatRequestHistory, sameChatHistory, type Message } from '@/lib/chat-sessions';
 import type { DeepSeekReasoningPreference } from '@/lib/workspace-state';
 import { suggestedSessionTitle, withoutSessionTitle } from '@/lib/session-title';
@@ -28,6 +27,7 @@ import { api } from '@/lib/bridge';
 import { extractProposal, type Operation } from '@/lib/proposals';
 import AgentLogo from './AgentLogo';
 import { AgentComposerControls, type AgentComposerProps, useComposerModel } from './AgentComposer';
+import type { CompletionProps } from './useAgentCompletions';
 import AgentSuggestions from './AgentSuggestions';
 import { useAgentSettings } from './AgentSettings';
 import AgentMessageQueue from './AgentMessageQueue';
@@ -233,8 +233,10 @@ export default function Chat({
   input,
   references = [],
   getReferencePages,
+  sheetDetails,
   onLocateReference,
   onNewSession,
+  projectClosing,
   setInput,
   onRunningChange,
   annotations,
@@ -244,7 +246,7 @@ export default function Chat({
   getWorkspaceContext,
   capabilities,
   onFind,
-}: {
+}: CompletionProps & {
   doc: Circuit;
   pcb?: PCB | null;
   pcbSchematic?: Circuit;
@@ -272,11 +274,7 @@ export default function Chat({
   onSuggestedTitle?: (title: string, messageId: string) => void;
   sidebarVisible?: boolean;
   input: string;
-  references?: readonly DraftReference[];
-  getReferencePages?: () => readonly SheetPage[];
   onLocateReference?: (reference: DesignReference) => void;
-  onNewSession?: () => void;
-  setInput: (value: string, references?: readonly DraftReference[]) => void;
   onRunningChange: (id: string, running: boolean) => void;
   files?: AgentFile[];
   setFiles?: (files: AgentFile[]) => void;
@@ -2003,6 +2001,7 @@ export default function Chat({
                       text={m.text}
                       active={presentationActive}
                       references={m.references}
+                      sheetDetails={sheetDetails}
                       onLocate={onLocateReference}
                     />
                   )}
@@ -2148,7 +2147,9 @@ export default function Chat({
           input={input}
           references={references}
           getReferencePages={getReferencePages}
+          sheetDetails={sheetDetails}
           onNewSession={onNewSession}
+          projectClosing={projectClosing}
           setInput={(value, refs) => {
             recalledDraft.current = null;
             setInput(value, refs);

@@ -305,9 +305,15 @@ function bounded(value, limit) {
 function validReference(ref) {
   return ref && ["component", "net", "sheet"].includes(ref.kind) && bounded(ref.sheetId, 128) && bounded(ref.id, 128) && bounded(ref.label, 256) && (ref.kind !== "sheet" || ref.id === ref.sheetId);
 }
+function extendsReference(text2, end) {
+  const next = text2[end];
+  if (!next || /[\s,;!?。，、；：！？)\]}）"'”’]/.test(next)) return false;
+  if (next === "." || next === ":") return /^[\p{L}\p{N}_]/u.test(text2.slice(end + 1));
+  return true;
+}
 function matchesToken(text2, ref) {
   const end = ref.start + 1 + ref.label.length;
-  return text2.startsWith("@" + ref.label, ref.start) && !/[a-zA-Z0-9_]/.test(text2[end] ?? "");
+  return text2.startsWith("@" + ref.label, ref.start) && !extendsReference(text2, end);
 }
 function validateDraftReferences(text2, refs) {
   if (refs === void 0) return;

@@ -240,7 +240,9 @@ export function AgentComposerControls({
   setInput,
   references,
   getReferencePages,
+  sheetDetails,
   onNewSession,
+  projectClosing,
   onSubmit,
   onStop,
   onAgentSettings,
@@ -295,8 +297,10 @@ export function AgentComposerControls({
     setInput,
     references,
     getReferencePages,
+    sheetDetails,
     maxLength,
     onNewSession,
+    projectClosing,
     stop: busy && onStop ? stop : undefined,
   });
   const [draftExpanded, setDraftExpanded] = useState(false);

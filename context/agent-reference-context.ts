@@ -9,12 +9,22 @@ export type ReferenceContext = DesignReference & {
 type Target = {
   reference: ReferenceContext;
   objectIds: string[];
+  memberIds?: string[];
 };
 
 /** The net index's numeric keys change with drawing order. Bind each sheet occurrence
  * to its name and an actual member, never to a transient connectivity index. */
 export function designTargets(pages: readonly SheetPage[], includeNets = true) {
   const targets: Target[] = [];
+  let index;
+  let netError: string | undefined;
+  if (includeNets) {
+    try {
+      index = schematicNetIndex(pages);
+    } catch (error) {
+      netError = 'Net references unavailable. ' + (error as Error).message;
+    }
+  }
   const owners = new Map<string, SheetPage>();
   for (const page of pages) {
     const { circuit, name } = page;
@@ -44,7 +54,7 @@ export function designTargets(pages: readonly SheetPage[], includeNets = true) {
       },
       objectIds: [],
     });
-    if (includeNets)
+    if (index)
       for (const item of [
         ...circuit.labels,
         ...circuit.wires,
@@ -53,8 +63,7 @@ export function designTargets(pages: readonly SheetPage[], includeNets = true) {
       ])
         owners.set(item.id, page);
   }
-  if (includeNets) {
-    const index = schematicNetIndex(pages);
+  if (index) {
     for (const net of index.nets) {
       const { markers, wires, symbols } = index.whole(net.id);
       const members = new Map<SheetPage, string[]>();
@@ -76,11 +85,12 @@ export function designTargets(pages: readonly SheetPage[], includeNets = true) {
             wireCount: ids.filter((id) => wires.has(id)).length,
           },
           objectIds: geometry.length ? geometry : ids,
+          memberIds: ids,
         });
       }
     }
   }
-  return targets.filter((target) => validReference(target.reference));
+  return { targets: targets.filter((target) => validReference(target.reference)), netError };
 }
 
 export function resolveDesignTargets(
@@ -89,23 +99,26 @@ export function resolveDesignTargets(
 ) {
   if (!Array.isArray(refs) || refs.length > maxAgentReferences || !refs.every(validReference))
     throw new Error('Invalid design references in the message.');
-  const targets = designTargets(
+  const { targets, netError } = designTargets(
     pages,
     refs.some((ref) => ref.kind === 'net'),
   );
+  if (netError) throw new Error(netError);
   return refs.map((ref) => {
     const matches = targets.filter(
-      ({ reference: item }) =>
+      ({ reference: item, memberIds }) =>
         ref.kind === item.kind &&
         ref.sheetId === item.sheetId &&
-        ref.id === item.id &&
-        ref.label === item.label,
+        ref.label === item.label &&
+        (memberIds ? memberIds.includes(ref.id) : ref.id === item.id),
     );
     if (matches.length !== 1)
       throw new Error(
         `@${ref.label} is no longer available on this sheet. Remove or reselect the reference.`,
       );
-    return matches[0];
+    const [target] = matches;
+    // Refresh the description and selection without replacing the chosen member.
+    return { ...target, reference: { ...target.reference, id: ref.id } };
   });
 }
 

@@ -7,11 +7,13 @@ export default memo(function AgentUserMessage({
   text,
   active,
   references,
+  sheetDetails,
   onLocate,
 }: {
   text: string;
   active: boolean;
   references?: readonly DraftReference[];
+  sheetDetails?: ReadonlyMap<string, string>;
   onLocate?: (ref: DesignReference) => void;
 }) {
   const id = useId();
@@ -71,22 +73,26 @@ export default memo(function AgentUserMessage({
           {references?.length && onLocate ? (
             <>
               {text.slice(0, references[0].start)}
-              {references.map((ref, index) => (
-                <Fragment key={ref.start}>
-                  <button
-                    className="agent-user-reference"
-                    type="button"
-                    aria-label={`Locate ${ref.kind} ${ref.label}`}
-                    onClick={() => active && onLocate(ref)}
-                    onFocus={() => {
-                      if (active && overflow) setExpanded(true);
-                    }}
-                  >
-                    @{ref.label}
-                  </button>
-                  {text.slice(ref.start + 1 + ref.label.length, references[index + 1]?.start)}
-                </Fragment>
-              ))}
+              {references.map((ref, index) => {
+                const sheet = sheetDetails?.get(ref.sheetId);
+                return (
+                  <Fragment key={ref.start}>
+                    <button
+                      className="agent-user-reference"
+                      type="button"
+                      aria-label={`Locate ${ref.kind} ${ref.label}${sheet ? ' · ' + sheet : ''}`}
+                      title={sheet}
+                      onClick={() => active && onLocate(ref)}
+                      onFocus={() => {
+                        if (active && overflow) setExpanded(true);
+                      }}
+                    >
+                      @{ref.label}
+                    </button>
+                    {text.slice(ref.start + 1 + ref.label.length, references[index + 1]?.start)}
+                  </Fragment>
+                );
+              })}
             </>
           ) : (
             text

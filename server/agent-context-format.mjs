@@ -10487,6 +10487,15 @@ function schematicNetIndex(pages) {
 // context/agent-reference-context.ts
 function designTargets(pages, includeNets = true) {
   const targets = [];
+  let index;
+  let netError;
+  if (includeNets) {
+    try {
+      index = schematicNetIndex(pages);
+    } catch (error) {
+      netError = "Net references unavailable. " + error.message;
+    }
+  }
   const owners = /* @__PURE__ */ new Map();
   for (const page of pages) {
     const { circuit, name } = page;
@@ -10516,7 +10525,7 @@ function designTargets(pages, includeNets = true) {
       },
       objectIds: []
     });
-    if (includeNets)
+    if (index)
       for (const item of [
         ...circuit.labels,
         ...circuit.wires,
@@ -10525,8 +10534,7 @@ function designTargets(pages, includeNets = true) {
       ])
         owners.set(item.id, page);
   }
-  if (includeNets) {
-    const index = schematicNetIndex(pages);
+  if (index) {
     for (const net of index.nets) {
       const { markers, wires, symbols } = index.whole(net.id);
       const members = /* @__PURE__ */ new Map();
@@ -10547,29 +10555,32 @@ function designTargets(pages, includeNets = true) {
             sheetName: name.slice(0, 256),
             wireCount: ids.filter((id) => wires.has(id)).length
           },
-          objectIds: geometry2.length ? geometry2 : ids
+          objectIds: geometry2.length ? geometry2 : ids,
+          memberIds: ids
         });
       }
     }
   }
-  return targets.filter((target) => validReference(target.reference));
+  return { targets: targets.filter((target) => validReference(target.reference)), netError };
 }
 function resolveDesignTargets(pages, refs) {
   if (!Array.isArray(refs) || refs.length > maxAgentReferences || !refs.every(validReference))
     throw new Error("Invalid design references in the message.");
-  const targets = designTargets(
+  const { targets, netError } = designTargets(
     pages,
     refs.some((ref) => ref.kind === "net")
   );
+  if (netError) throw new Error(netError);
   return refs.map((ref) => {
     const matches = targets.filter(
-      ({ reference: item }) => ref.kind === item.kind && ref.sheetId === item.sheetId && ref.id === item.id && ref.label === item.label
+      ({ reference: item, memberIds }) => ref.kind === item.kind && ref.sheetId === item.sheetId && ref.label === item.label && (memberIds ? memberIds.includes(ref.id) : ref.id === item.id)
     );
     if (matches.length !== 1)
       throw new Error(
         `@${ref.label} is no longer available on this sheet. Remove or reselect the reference.`
       );
-    return matches[0];
+    const [target] = matches;
+    return { ...target, reference: { ...target.reference, id: ref.id } };
   });
 }
 function validateReferenceContext(pages, refs) {

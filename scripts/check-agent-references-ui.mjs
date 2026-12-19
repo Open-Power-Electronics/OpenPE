@@ -16,7 +16,11 @@ const { switchingStageFixture } = await tsImport(
   '../tests/fixtures/switching-stage.ts',
   import.meta.url,
 );
-const { createProject, serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
+const { createProject, projectSchematicPages, serializeProject } = await tsImport(
+  '../lib/project.ts',
+  import.meta.url,
+);
+const { createPart } = await tsImport('../lib/circuit.ts', import.meta.url);
 const { ProjectCore } = await tsImport('../core/project-core.ts', import.meta.url);
 const { defaultAgentPreferences } = await tsImport('../lib/workspace-state.ts', import.meta.url);
 const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
@@ -27,14 +31,27 @@ const stage = switchingStageFixture();
 stage.title = 'Power stage';
 const part = stage.parts.find(({ ref }) => ref === 'Q1');
 const core = new ProjectCore(createProject(stage));
-const child = core.execute('schematic.sheet.create', {
+const [, child] = [1, 2].map((number) =>
+  core.execute('schematic.sheet.create', {
+    schematicId: stage.id,
+    name: 'Feedback',
+    fileName: 'fb' + number + '.kicad_sch',
+    pins: [],
+    position: { x: 180, y: 40 * number },
+  }),
+);
+const sense = core.execute('schematic.label', {
+  schematicId: child.schematicId,
+  text: 'SENSE',
+  position: { x: 330.2, y: 152.4 },
+});
+const output = core.execute('schematic.label', {
   schematicId: stage.id,
-  name: 'Feedback',
-  fileName: 'feedback.kicad_sch',
-  pins: [],
-  position: { x: 180, y: 40 },
+  text: 'SW-OUT',
+  position: { x: 124.46, y: 55.88 },
 });
 const projectId = crypto.randomUUID();
+const backgroundId = crypto.randomUUID();
 const state = {
   version: 2,
   documents: [
@@ -47,6 +64,15 @@ const state = {
       sessions: [{ id: 'first', name: 'Gate drive', messages: [], draft: '' }],
       activeSessionId: 'first',
     },
+    {
+      id: backgroundId,
+      source: serializeProject(createProject()),
+      sourceDraft: null,
+      dirty: false,
+      filename: 'background.kicad_pro',
+      sessions: [{ id: 'other', messages: [], draft: '' }],
+      activeSessionId: 'other',
+    },
   ],
   activeDocumentId: projectId,
   provider: 'codex',
@@ -54,6 +80,35 @@ const state = {
   approvalMode: 'review',
   models: defaultAgentPreferences.models,
 };
+
+function resistorBanks() {
+  const project = createProject();
+  const banks = new ProjectCore(project);
+  for (const number of [1, 2]) {
+    const { schematicId } = banks.execute('schematic.sheet.create', {
+      schematicId: project.schematic.id,
+      name: 'Bank ' + number,
+      fileName: 'bank' + number + '.kicad_sch',
+      pins: [],
+      position: { x: 50 * number, y: 50 },
+    });
+    const page = projectSchematicPages(banks.getSnapshot().project).find(
+      ({ circuit }) => circuit.id === schematicId,
+    );
+    const circuit = structuredClone(page.circuit);
+    const resistor = createPart(circuit, 'R', 25.4, 25.4);
+    circuit.parts = Array.from({ length: 1001 }, (_, i) => ({
+      ...resistor,
+      id: crypto.randomUUID(),
+      ref: 'R' + ((number - 1) * 1001 + i + 1),
+      x: 12.7 * (1 + (i % 50)),
+      y: 12.7 * (1 + Math.floor(i / 50)),
+    }));
+    assert.ok(banks.replaceSchematic(circuit));
+  }
+  return serializeProject(banks.getSnapshot().project);
+}
+
 const bundle = await build({
   stdin: {
     contents: `
@@ -63,7 +118,8 @@ const bundle = await build({
       import {ProjectCore} from './core/project-core';
       const query = ProjectCore.prototype.query;
       ProjectCore.prototype.query = function(...args) {
-        if (args[0] === 'project.get') window.core = this;
+        if (args[0] === 'project.get' && this.getSnapshot().project?.schematic.id === '${stage.id}')
+          window.core = this;
         return query.apply(this,args);
       };
       createRoot(document.getElementById('root')).render(<React.StrictMode><Workspace/></React.StrictMode>);
@@ -92,6 +148,8 @@ try {
       titleBarOverlay: false,
       writeWorkspaceRecovery: async (content) => {
         window.recovery = JSON.parse(content);
+        if (window.delayClose && window.recovery.documents.length === 1)
+          await new Promise((resolve) => (window.finishClose = resolve));
       },
       connection: async () => ({ base: 'http://localhost', token: 'fixture' }),
       newFile: async () => crypto.randomUUID(),
@@ -160,18 +218,22 @@ try {
       });
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
-  await page.goto('http://localhost');
-  for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
-    await page.addStyleTag({ content: await readFile(file, 'utf8') });
-  for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
-    await page.addStyleTag({ content: file.text });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const openWorkspace = async () => {
+    await page.goto('http://localhost');
+    for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
+      await page.addStyleTag({ content: await readFile(file, 'utf8') });
+    for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
+      await page.addStyleTag({ content: file.text });
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  };
+  await openWorkspace();
   const chat = page.locator('.chat-panel:visible');
   const input = chat.getByRole('textbox', { name: 'Message your agent' });
   const button = (name) => chat.getByRole('button', { name, exact: true });
   const list = page.getByRole('listbox', { name: 'Design references' });
   const commands = page.getByRole('listbox', { name: 'Conversation commands' });
   const canvas = page.getByTestId('schematic-canvas');
+  const focused = (locator) => locator.evaluate((element) => element === document.activeElement);
   const type = (text) => input.pressSequentially(text);
   const requests = () => page.evaluate(() => window.requests);
   const waitForRequests = (count) => waitForAsync(page, (n) => window.requests.length === n, count);
@@ -226,9 +288,30 @@ try {
   assert.deepEqual(context.workspace.references, expected);
   assert.deepEqual(agentPromptContext(context, true, validated).workspace.references, expected);
   const link = button('Locate component Q1');
-  await link.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
-  assert.equal(await canvas.locator('.part.is-selected').count(), 0);
+  for (const phase of ['keydown', 'keyup']) {
+    assert.equal(
+      await link.evaluate(
+        (element, type) =>
+          element.dispatchEvent(
+            new KeyboardEvent(type, {
+              key: 'Enter',
+              keyCode: 229,
+              bubbles: true,
+              cancelable: true,
+            }),
+          ),
+        phase,
+      ),
+      false,
+    );
+  }
+  await input.focus();
+  await input.dispatchEvent('compositionstart');
   await link.click();
+  assert.ok(await focused(input));
+  assert.equal(await canvas.locator('.part.is-selected').count(), 0);
+  await input.dispatchEvent('compositionend');
+  await link.press('Enter');
   await canvas.locator('[data-testid="part-Q1"].is-selected').waitFor();
   assert.equal(await page.evaluate(() => window.core.getSnapshot().undoDepth), 0);
   for (const symbol of ['@', '/']) {
@@ -259,9 +342,18 @@ try {
   await input.fill('Trace ');
   await button('Steer current run').waitFor();
   await type('@SW');
-  await list.getByRole('option', { name: /SW.*Net/ }).click();
+  await list.getByRole('option', { name: /^SW Net/ }).click();
   assert.equal(await input.inputValue(), 'Trace @SW ');
-  await type('on @Fee');
+  await type('on @Feed');
+  assert.equal(await list.getByRole('option', { name: /^Feedback Sheet/ }).count(), 2);
+  assert.ok(
+    await list
+      .getByRole('option', { name: /^Feedback Sheet · Home › Feedback · fb1\.kicad_sch/ })
+      .isVisible(),
+  );
+  await shots('matching-sheet-names');
+  await input.press('ArrowDown');
+  assert.match(await selected.innerText(), /Home › Feedback · fb2\.kicad_sch/);
   await input.press('Enter');
   assert.equal(await input.inputValue(), 'Trace @SW on @Feedback ');
   await button('Queue message').click();
@@ -278,8 +370,51 @@ try {
       ['sheet', 'Feedback', child.schematicId],
     ],
   );
-  await button('Locate sheet Feedback').press('Enter');
+  assert.equal(second.workspace.references[1].id, child.schematicId);
+  const sheetLink = button('Locate sheet Feedback · Home › Feedback · fb2.kicad_sch');
+  await sheetLink.press('Enter');
   await page.locator('.sheet-path [aria-current=page]').filter({ hasText: 'Feedback' }).waitFor();
+  // The target lies outside a fresh canvas's default camera. Verify its real bounds
+  // on the chosen sheet, excluding miniatures shown in the parent sheet.
+  const waitForSense = (visible) =>
+    waitForAsync(
+      page,
+      ({ id, visible }) => {
+        const svg = document.querySelector('[data-testid="schematic-canvas"]');
+        const label = svg?.querySelector(
+          `[data-selection-id="${id}"]:not([data-schematic-sheet-preview] *)`,
+        );
+        if (!label || document.activeElement !== svg) return false;
+        const bounds = svg.getBoundingClientRect();
+        const rect = label.getBoundingClientRect();
+        const inside =
+          rect.left >= bounds.left &&
+          rect.right <= bounds.right &&
+          rect.top >= bounds.top &&
+          rect.bottom <= bounds.bottom;
+        const pannedRight =
+          rect.left >= bounds.right && rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+        return visible ? inside : pannedRight;
+      },
+      { id: sense.selection[0], visible },
+    );
+  await waitForSense(true);
+  const box = await canvas.boundingBox();
+  await page.mouse.move(box.x + box.width * 0.1, box.y + box.height / 2);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(box.x + box.width * 0.95, box.y + box.height / 2);
+  await page.mouse.up({ button: 'middle' });
+  await waitForSense(false);
+  const home = page
+    .getByRole('navigation', { name: 'Sheet path' })
+    .getByRole('button', { name: 'Home' });
+  await home.click();
+  await canvas.locator(`[data-schematic-sheet-block="${child.blockId}"]`).press('Enter');
+  await waitForSense(false);
+  await home.click();
+  await canvas.getByTestId('part-Q1').waitFor();
+  await sheetLink.click();
+  await waitForSense(true);
   await button('Locate net SW').click();
   await canvas.locator('[data-testid="label-SW"].is-selected').waitFor();
   await page.evaluate(() => window.complete());
@@ -307,8 +442,11 @@ try {
   assert.equal((await requests()).length, 2);
   assert.equal(await input.inputValue(), retained);
   await page.evaluate(() => window.core.undo());
+  await sheetLink.click();
+  await waitForSense(true);
   await input.press('Enter');
   await waitForRequests(3);
+  assert.equal((await requests())[2].context.workspace.ui.activeSchematicId, child.schematicId);
   await type('@Q1');
   await input.press('Enter');
   await button('Queue message').click();
@@ -357,9 +495,31 @@ try {
   await input.press('Enter');
   assert.equal(await input.inputValue(), 'Keep this draft\n/');
   await input.press('ArrowUp');
+  assert.equal(await command('/new').getAttribute('aria-selected'), 'true');
+  const folder = (id) => page.locator(`[data-project-id="${id}"] .project-folder`);
+  await page.evaluate(() => (window.delayClose = true));
+  await folder(backgroundId).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Close project', exact: true }).click();
+  await waitForAsync(page, () => Boolean(window.finishClose));
+  await input.press('End');
+  await type('new');
+  assert.ok(await command('/new').isDisabled());
+  assert.match(await command('/new').innerText(), /Wait for the project to finish closing/);
+  await input.press('Enter');
+  assert.equal(await input.inputValue(), 'Keep this draft\n/new');
+  assert.ok(await commands.isVisible());
+  assert.equal((await requests()).length, 5);
+  await page.evaluate(() => {
+    window.delayClose = false;
+    window.finishClose();
+  });
+  await folder(backgroundId).waitFor({ state: 'detached' });
+  assert.ok(await command('/new').isEnabled());
   await input.press('Enter');
   await chat.getByRole('heading', { name: 'New session' }).waitFor();
   assert.equal(await input.inputValue(), '');
+  await page.keyboard.type('Ready');
+  assert.equal(await input.inputValue(), 'Ready');
   const sessions = page.locator('.project-session');
   assert.equal(await sessions.count(), 2);
   const original = page.locator('[data-session-id="first"]');
@@ -395,12 +555,14 @@ try {
     2,
     'Reuse the vacant session just like New session from the project menu.',
   );
+  assert.ok(await focused(input));
+  assert.equal(await input.inputValue(), 'Ready');
   await input.fill('Check the gate voltage');
   await input.press('Enter');
   await waitForRequests(6);
   await button('Stop generation').click();
   await chat.getByText('Generation stopped', { exact: true }).waitFor();
-  await page.locator('.project-folder').click({ button: 'right' });
+  await folder(projectId).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'New session', exact: true }).click();
   await chat.getByRole('heading', { name: 'New session' }).waitFor();
   assert.equal(await sessions.count(), 3);
@@ -453,6 +615,117 @@ try {
   await stale.waitFor();
   assert.equal((await requests()).length, 7);
   assert.equal(await input.inputValue(), last.prompt);
+  await page.evaluate(() => window.core.undo());
+  await link.click();
+  await canvas.locator('[data-testid="part-Q1"].is-selected').waitFor();
+
+  // Editing a selected net must not silently send the original or the newly typed net.
+  const extendNet = async () => {
+    await input.fill('Trace ');
+    await type('@SW');
+    await input.press('Enter');
+    assert.equal(await input.inputValue(), 'Trace @SW ');
+    await input.press('Backspace');
+    await type('-OUT');
+    assert.equal(await input.inputValue(), 'Trace @SW-OUT');
+    assert.ok(await list.isVisible());
+    assert.match(await selected.innerText(), /^SW-OUT/);
+  };
+  await extendNet();
+  await input.press('Escape');
+  await input.press('Enter');
+  await waitForRequests(8);
+  const plain = (await requests()).at(-1);
+  assert.equal(plain.prompt, 'Trace @SW-OUT');
+  assert.equal(plain.context.workspace.references, undefined);
+  const sent = chat.locator('.agent-user-content').last();
+  assert.equal(await sent.textContent(), plain.prompt);
+  assert.equal(await sent.getByRole('button').count(), 0);
+  await page.evaluate(() => window.complete());
+  await button('Send message').waitFor();
+  await extendNet();
+  await input.press('Enter');
+  await input.press('Backspace');
+  await type('.');
+  assert.ok(await list.isHidden());
+  await input.press('Enter');
+  await waitForRequests(9);
+  const reselected = (await requests()).at(-1);
+  assert.equal(reselected.prompt, 'Trace @SW-OUT.');
+  const net = reselected.context.workspace.references;
+  assert.equal(net.length, 1);
+  assert.equal(net[0].id, output.selection[0]);
+  assert.equal(net[0].label, 'SW-OUT');
+  validateAgentWorkspaceContext(reselected.context.workspace, stage.id, reselected.context.basis);
+  await button('Locate net SW-OUT').click();
+  await canvas.locator('[data-testid="label-SW-OUT"].is-selected').waitFor();
+  assert.equal(await button('Locate net SW').count(), 0);
+
+  // A new label precedes the original GND junction in the connectivity index.
+  await input.fill('Check ');
+  await type('@GND');
+  await input.press('Enter');
+  await button('Queue message').click();
+  await page.evaluate((schematicId) => {
+    window.core.execute('schematic.label', {
+      schematicId,
+      text: 'GND',
+      position: { x: 40.64, y: 96.52 },
+    });
+    window.complete();
+  }, stage.id);
+  await waitForRequests(10);
+  const ground = (await requests()).at(-1).context;
+  validateAgentWorkspaceContext(ground.workspace, ground.id, ground.basis);
+  const junction = stage.junctions.find(({ y }) => y === 96.52);
+  assert.equal(ground.workspace.references[0].id, junction.id);
+  assert.equal(ground.workspace.references[0].wireCount, 7);
+  await button('Locate net GND').click();
+  await canvas.locator('[data-testid="label-GND"].is-selected').waitFor();
+  await page.evaluate(() => window.complete());
+  await button('Send message').waitFor();
+  await input.press('ArrowUp');
+  await page.evaluate(
+    ({ schematicId, id }) => {
+      window.core.execute('schematic.delete', { schematicId, ids: [id] });
+    },
+    { schematicId: stage.id, id: junction.id },
+  );
+  await input.press('Enter');
+  await chat
+    .getByRole('alert')
+    .filter({ hasText: /@GND.*no longer available/ })
+    .waitFor();
+  assert.equal(await input.inputValue(), 'Check @GND');
+  assert.equal((await requests()).length, 10);
+
+  // The project is accepted, but its two sheets exceed the shared connectivity limit.
+  state.documents = [{ ...state.documents[0], source: resistorBanks() }];
+  await openWorkspace();
+  await input.fill('Check ');
+  await type('@R1');
+  assert.match(
+    await list.innerText(),
+    /Net references unavailable.*2,000 symbols and 10,000 wires/,
+  );
+  assert.match(await selected.innerText(), /^R1\b/);
+  await input.press('Enter');
+  await type('on @Bank 1');
+  assert.match(await selected.innerText(), /^Bank 1\b/);
+  await input.press('Enter');
+  await input.press('Enter');
+  await waitForRequests(1);
+  const large = (await requests())[0].context;
+  validateAgentWorkspaceContext(large.workspace, large.id, large.basis);
+  assert.deepEqual(
+    large.workspace.references.map(({ kind, label }) => [kind, label]),
+    [
+      ['component', 'R1'],
+      ['sheet', 'Bank 1'],
+    ],
+  );
+  await page.evaluate(() => window.complete());
+  await button('Send message').waitFor();
   assert.deepEqual(errors, []);
   console.log('Agent design references and conversation commands passed.');
 } finally {
