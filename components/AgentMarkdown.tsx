@@ -8,12 +8,7 @@ import rehypeKatex from 'rehype-katex';
 import type { Element, Root, RootContent } from 'hast';
 import type { PluggableList } from 'unified';
 import { responseText } from '@/lib/chat-stream';
-import {
-  MarkdownBody,
-  MarkdownFrame,
-  useMarkdownStream,
-  wrapMarkdown,
-} from './agent-markdown-stream';
+import { MarkdownBody, useMarkdownStream, wrapMarkdown } from './agent-markdown-stream';
 import AgentCodeBlock from './AgentCodeBlock';
 import AgentMathBlock from './AgentMathBlock';
 import { followAgentFootnote, isAgentFootnote, scopeAgentFootnotes } from './agent-footnotes';
@@ -38,7 +33,6 @@ function accessibleDescriptions() {
 }
 
 const mathPlugins: PluggableList = [
-  wrapMarkdown,
   [
     rehypeKatex,
     {
@@ -118,18 +112,16 @@ export default memo(function AgentMarkdown({
   const { source, frame, options } = useMarkdownStream(responseText(text), streaming);
   return (
     <div className="message-text agent-markdown">
-      <MarkdownFrame value={frame}>
-        <Markdown
-          remarkPlugins={plugins}
-          remarkRehypeOptions={options}
-          rehypePlugins={scopedPlugins}
-          components={components}
-          urlTransform={safeUrl}
-          skipHtml
-        >
-          {source}
-        </Markdown>
-      </MarkdownFrame>
+      <Markdown
+        remarkPlugins={plugins}
+        remarkRehypeOptions={options}
+        rehypePlugins={[wrapMarkdown(frame), ...scopedPlugins]}
+        components={components}
+        urlTransform={safeUrl}
+        skipHtml
+      >
+        {source}
+      </Markdown>
     </div>
   );
 });

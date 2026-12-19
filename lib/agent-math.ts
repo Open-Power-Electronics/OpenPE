@@ -30,7 +30,10 @@ export function streamingAgentMath(text: string) {
   function originalOffset(offset: number) {
     for (const edit of offsets.edits) {
       if (edit.start >= offset) break;
-      if (offset < edit.end) return edit.start;
+      if (offset < edit.end) {
+        offset = edit.start;
+        break;
+      }
       offset += edit.delta;
     }
     return offsets.pending !== undefined && offset > offsets.pending ? 0 : offset;
@@ -90,14 +93,19 @@ export function normalizeAgentMath(text: string, offsets?: MathOffsets): string 
   }
   const tail = text.slice(cursor);
   if (offsets) {
-    for (const [open, close] of [
-      ['\\[', '\\]'],
-      ['\\(', '\\)'],
-    ]) {
-      const start = tail.lastIndexOf(open);
-      if (start > tail.lastIndexOf(close) && tail[start - 1] !== '\\')
-        offsets.pending = Math.min(offsets.pending ?? text.length, cursor + start);
+    // A line break with spacing (\\[1ex]) must not hide an earlier opening
+    // delimiter. Only the final prose range can still acquire a closing one.
+    let display: number | undefined;
+    let inline: number | undefined;
+    for (const match of tail.matchAll(/\\[[\]()]/g)) {
+      if (tail[match.index - 1] === '\\') continue;
+      if (match[0] === '\\[') display ??= match.index;
+      if (match[0] === '\\]') display = undefined;
+      if (match[0] === '\\(') inline ??= match.index;
+      if (match[0] === '\\)') inline = undefined;
     }
+    if (display !== undefined || inline !== undefined)
+      offsets.pending = cursor + Math.min(display ?? Infinity, inline ?? Infinity);
   }
   return result + convert(tail);
 }

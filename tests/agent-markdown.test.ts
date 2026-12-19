@@ -151,6 +151,25 @@ test('stream boundaries map normalized math back to the exact original text', ()
   }
 });
 
+test('a TeX line break with spacing leaves the earlier display delimiter open', () => {
+  const partial = 'Voltage:\n\n\\[\n\\begin{aligned}a&=b \\\\[1ex]\n\nc&=';
+  const pending = streamingAgentMath(partial);
+  const start = partial.indexOf('\\[');
+  assert.equal(pending.originalOffset(start), start);
+  assert.equal(pending.originalOffset(partial.indexOf('c&=')), 0);
+  const closed = partial + 'd \\end{aligned}\n\\]';
+  const { source, originalOffset } = streamingAgentMath(closed + '\n\nNext.');
+  assert.equal(originalOffset(source.indexOf('Next.')), closed.length + 2);
+  const html = renderToStaticMarkup(
+    createElement(AgentMarkdown, { text: closed, streaming: true }),
+  );
+  assert.match(html, /class="katex-display"/);
+  assert.ok(html.includes('\\begin{aligned}a&amp;=b \\\\[1ex]\n\nc&amp;=d \\end{aligned}'));
+  const literal = streamingAgentMath('Literal \\\\[1ex]\n\nNext.');
+  const next = literal.source.indexOf('Next.');
+  assert.equal(literal.originalOffset(next), next);
+});
+
 test('partial, malformed and untrusted formulas cannot break or inject into a response', () => {
   const source = String.raw`Output: \(\frac{V_{OUT}}{V_{IN}}\).`;
   for (let end = 1; end <= source.length; end++)

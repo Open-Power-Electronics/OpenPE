@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { createEventNormalizer } from '../server/agent-events.mjs';
 
 function section(index) {
   const code = Array.from({ length: 32 }, (_, i) => `R${i + 1} out tap_${i + 1} ${i + 10}k`).join(
@@ -285,7 +286,20 @@ try {
   }
   const wrap = page.getByRole('button', { name: 'Wrap code', exact: true });
   await wrap.focus();
-  await wrap.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
+  for (const init of [{ isComposing: true, keyCode: 13 }, { keyCode: 229 }]) {
+    assert.ok(
+      await wrap.evaluate((button, init) => {
+        const event = new KeyboardEvent('keydown', {
+          key: 'Enter',
+          bubbles: true,
+          cancelable: true,
+          ...init,
+        });
+        button.dispatchEvent(event);
+        return event.defaultPrevented;
+      }, init),
+    );
+  }
   assert.equal(await wrap.getAttribute('aria-pressed'), 'false');
   await wrap.press('Enter');
   assert.equal(await wrap.getAttribute('aria-pressed'), 'true');
@@ -331,8 +345,7 @@ try {
     ),
   );
   assert.deepEqual(errors, []);
-  // A replacement can discard the entire cached prefix. Exercise a display
-  // formula whose opening delimiter spans a blank line and a changing tail.
+  // Type a display formula across a blank line one character at a time.
   const replacement = 'Replacement.\r\n\r\n\\[Q_1\n\n= D\\]';
   for (let i = 1; i <= replacement.length; i++) await update(replacement.slice(0, i));
   assert.equal(await page.locator('.agent-math-scroll annotation').textContent(), 'Q_1\n\n= D');
@@ -351,8 +364,152 @@ try {
       return final.isEqualNode(window.snapshot());
     }, complete),
   );
+  await checkStreamBoundaries(page, wrap);
   assert.deepEqual(errors, []);
   console.log(`Streaming Markdown passed. Median batch cost ratio ${ratio.toFixed(2)}x.`);
 } finally {
   await browser.close();
+}
+
+async function checkStreamBoundaries(page, wrap) {
+  const second = await page.evaluate(() => {
+    const start = '1. Check L1.\n\n1';
+    window.reply(start);
+    const text =
+      start +
+      '. Check L2.\n\n   | Part | Value |\n   | --- | --- |\n   | L2 | 5 uH |\n\n   ~~~spice\n   L2 out 0 5u\n   ~~~';
+    window.reply(text);
+    return text;
+  });
+  await wrap.press('Enter');
+  const list = await page.evaluate((second) => {
+    const table = document.querySelector('table');
+    const reader = document.querySelector('pre');
+    const states = [];
+    function record() {
+      states.push({
+        numbering: [...document.querySelectorAll('.agent-markdown > ol')].map((ol) => [
+          ol.start,
+          ol.children.length,
+        ]),
+        retained:
+          table &&
+          reader &&
+          table === document.querySelector('table') &&
+          reader === document.querySelector('pre'),
+        wrap: document.querySelector('[aria-label="Wrap code"]').getAttribute('aria-pressed'),
+      });
+    }
+    record();
+    const third = second + '\n\n1. Check L3.';
+    window.reply(third);
+    record();
+    const summary = third + '\n\nSummary.';
+    window.reply(summary);
+    record();
+    window.reply(summary, false);
+    record();
+    return states;
+  }, second);
+
+  const aligned = '\\begin{aligned}a&=b \\\\[1ex]\n\nc&=d \\end{aligned}';
+  const formulas = await page.evaluate(() => {
+    const start = 'Voltage:\n\n\\[\n\\begin{aligned}a&=b \\\\[1ex]\n\nc&=';
+    window.reply(start);
+    const closed = start + 'd \\end{aligned}\n\\]';
+    return [closed, closed + '\n\nNext.'].map((text) => {
+      window.reply(text);
+      return [...document.querySelectorAll('.agent-math-scroll annotation')].map(
+        (node) => node.textContent,
+      );
+    });
+  });
+
+  const prefix = '~~~spice\nL1 out 0 5u\n~~~\n\n|Part|Value|\n|---|---|\n|L1|5uH|\n\n';
+  const normalize = createEventNormalizer('codex');
+  const [delta] = normalize({
+    method: 'item/agentMessage/delta',
+    params: { itemId: 'reply', delta: prefix + 'Voltage is 6 V.' },
+  });
+  const [corrected] = normalize({
+    method: 'item/completed',
+    params: { item: { type: 'agentMessage', id: 'reply', text: prefix + 'Voltage is 7 V.' } },
+  });
+  assert.equal(delta.type, 'text-delta');
+  assert.equal(corrected.type, 'text-replace');
+  const parsing = await page.evaluate(
+    ({ prefix, delta, corrected }) => {
+      function update(text, key) {
+        window.parsed = [];
+        window.reply(text, true, true, key);
+        if (!window.parsed.length) throw new Error('Expected the changing text to be parsed.');
+        return window.parsed.filter(
+          (source) => source.includes('L1 out') || source.includes('|Part|'),
+        ).length;
+      }
+      function append(tail) {
+        // The first visible frame may already contain a complete table and code block.
+        const text = prefix + tail;
+        window.reply(text, true, true, tail);
+        return ['2', '23', '234'].map((digits) => update(text + digits, tail));
+      }
+      const prose = append('Voltage.');
+      const note = append('Voltage.[^a]\n\n[^a]: 20 MHz.');
+      const updatedNote = window
+        .snapshot()
+        .querySelector('.footnotes li')
+        .textContent.includes('20 MHz.234');
+      const definitionFirst = append('[^a]: 20 MHz.\n\nVoltage.[^a]');
+      const citations = window.snapshot().querySelectorAll('[data-footnote-ref]').length;
+      const math = append('\\[x\n\n= 1');
+      const code = prefix.split('\n\n')[0] + '\n\n';
+      window.reply(code + 'Voltage is 6 V.', true, true, 'code');
+      const codeCorrection = update(code + 'Voltage is 7 V.', 'code');
+      // Keep this mount streaming across both replacements, including the first block rewrite.
+      window.reply(delta, true, true, 'snapshot');
+      const snapshot = update(corrected, 'snapshot');
+      const voltage = document.querySelector('p').textContent;
+      window.reply('Corrected from the start.', true, true, 'snapshot');
+      const rewritten = document.querySelector('.agent-markdown').textContent;
+      const readers = document.querySelectorAll('pre, table').length;
+      window.reply('1. Check L1.\n\nSummary.', true, true, 'snapshot');
+      window.reply('1. Check L1.\n\n1. Check L2.', true, true, 'snapshot');
+      const merged = document.querySelector('ol').children.length;
+      return {
+        prose,
+        note,
+        updatedNote,
+        definitionFirst,
+        citations,
+        math,
+        codeCorrection,
+        snapshot,
+        voltage,
+        rewritten,
+        readers,
+        merged,
+      };
+    },
+    { prefix, delta: delta.delta, corrected: corrected.text },
+  );
+  console.log(JSON.stringify({ list, formulas, parsing }));
+  assert.deepEqual(
+    list,
+    [2, 3, 3, 3].map((count) => ({ numbering: [[1, count]], retained: true, wrap: 'true' })),
+  );
+  assert.deepEqual(formulas, [[aligned], [aligned]]);
+  assert.deepEqual(parsing, {
+    prose: [0, 0, 0],
+    note: [0, 0, 0],
+    updatedNote: true,
+    definitionFirst: [0, 0, 0],
+    citations: 1,
+    math: [0, 0, 0],
+    codeCorrection: 0,
+    snapshot: 0,
+    voltage: 'Voltage is 7 V.',
+    rewritten: 'Corrected from the start.',
+    readers: 0,
+    merged: 2,
+  });
 }
