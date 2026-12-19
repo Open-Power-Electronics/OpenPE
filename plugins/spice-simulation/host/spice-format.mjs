@@ -6857,8 +6857,8 @@ function catalogModelFor(mpn, manufacturer) {
   );
 }
 function catalogPinsMatch(model, pins) {
-  return Object.entries(model.pinNames).every(
-    ([n, names]) => names?.includes((pins[n] ?? "").toUpperCase())
+  return model.pins.every((n) => model.pinNames[n]?.includes((pins[n] ?? "").toUpperCase())) && Object.entries(pins).every(
+    ([n, name]) => model.pins.includes(n) || model.unusedPins?.[n]?.includes(name.toUpperCase())
   );
 }
 function catalogSimulationFields(model) {

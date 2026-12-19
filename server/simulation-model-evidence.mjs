@@ -17,6 +17,11 @@ const limits = [
     reference: `https://www.ti.com/lit/ds/symlink/${family.toLowerCase()}.pdf#page=${page}`,
   }),
 );
+const fixedBuck = catalogModels.find((m) => m.id === 'catalog-lm2596-5');
+const buckLimit = limits.find((l) => l.modelId === 'lm2596-5');
+if (fixedBuck?.modelSha256 !== buckLimit.sha256)
+  throw new Error('Expected the same TI 5 V library in the fixed and reference bindings.');
+limits.push(Object.freeze({ ...buckLimit, modelId: fixedBuck.id, family: fixedBuck.family }));
 const mc = catalogModels.find((m) => m.id === 'catalog-mc33063a');
 limits.push(
   Object.freeze({

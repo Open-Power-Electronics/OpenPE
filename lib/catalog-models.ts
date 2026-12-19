@@ -5,6 +5,12 @@ export type CatalogModel = {
   family: string;
   manufacturer: string;
   mpns: string[];
+  packages: string[];
+  /** Optional mapping of physically present pads intentionally outside the model. */
+  unusedPins?: Partial<Record<string, string[]>>;
+  /** Versioned, host-owned derivation. Native files always use the resulting modelSha256. */
+  recipe?: string;
+  memberSha256?: string;
   source: string;
   archive: string | null;
   file: string;
@@ -17,6 +23,7 @@ export type CatalogModel = {
   roles: {
     inputs?: string[];
     output?: string;
+    channels?: { inputs: string[]; output: string }[];
     inputSupply?: string;
     ground?: string;
     feedback?: string;
@@ -33,8 +40,11 @@ export function catalogModelFor(mpn: string, manufacturer: string) {
   );
 }
 export function catalogPinsMatch(model: CatalogModel, pins: Record<string, string>) {
-  return Object.entries(model.pinNames).every(([n, names]) =>
-    names?.includes((pins[n] ?? '').toUpperCase()),
+  return (
+    model.pins.every((n) => model.pinNames[n]?.includes((pins[n] ?? '').toUpperCase())) &&
+    Object.entries(pins).every(
+      ([n, name]) => model.pins.includes(n) || model.unusedPins?.[n]?.includes(name.toUpperCase()),
+    )
   );
 }
 export function catalogSimulationFields(model: CatalogModel) {

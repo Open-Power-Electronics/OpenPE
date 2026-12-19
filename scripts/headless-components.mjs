@@ -165,6 +165,19 @@ function controllerBinding(product) {
   });
 }
 
+// Reference symbols already carry the reviewed package pin map. A supplier
+// spelling must describe that same package before we reuse the symbol.
+const controllerPackages = {
+  LM2596: ['TO220-5', 'TO-220-5(T)'],
+  LM2598: ['TO220-7'],
+  LMR12010: ['TSOT-23-6', 'SOT-23-THIN-6'],
+  LM25017: ['WSON-8-EP(4X4)'],
+  LM27761: ['WFDFN-8-EP(2X2)', 'WSON-8-EP(2X2)'],
+  TPS61046: ['DSBGA-6'],
+  LMR70503: ['DSBGA-8'],
+  LM2735: ['MSOP-8-EP'],
+};
+
 // Manufacturer family tables apply to any live part with the matching identity.
 // The electrical working limit is bounded by both the package and rated power.
 export function reviewedResistorRating(product, resistanceOhms, listedPowerW) {
@@ -192,26 +205,12 @@ export function reviewedResistorRating(product, resistanceOhms, listedPowerW) {
   };
 }
 
-// Package envelopes for the exact orderable variants in the shared model registry.
-const packagePatterns = {
-  'catalog-opa197': /^(?:SOT5|SOT-?23-?5|DBV)$/i,
-  'catalog-ina240a1': /^(?:SOP8|SOIC-?8|SO-?8)$/i,
-  'catalog-mc33063a': /^(?:SOP8|SOIC-?8|SO-?8)$/i,
-  'catalog-tps7a1650':
-    /^(?:MSOP-?8(?:-?EP)?|HVSSOP-?8|VSSOP-?8|DGN(?:8)?|SOP9|SOP8(?:-?EP)?|SOP-?8-?EP)$/i,
-  'catalog-lm4040a25': /^(?:SOT3|SOT-?23(?:-?3)?)$/i,
-  'catalog-mmbt5551': /^(?:SOT3|SOT-?23(?:-?3)?)$/i,
-  'catalog-irf5210': /^(?:TO[-_ ]?220(?:AB|-?3)?|TO_THD3,10\.4X4\.4)$/i,
-  'catalog-tip122': /^(?:TO[-_ ]?220(?:AB|-?3)?|TO_THD3,10\.4X4\.4)$/i,
-  'catalog-tip127': /^(?:TO[-_ ]?220(?:AB|-?3)?|TO_THD3,10\.4X4\.4)$/i,
-};
 export function checkedCatalogBinding(product, pins) {
   const candidate = catalogModelFor(product.mpn, product.manufacturer);
   if (!candidate) return { model: null };
-  if (!packagePatterns[candidate.id]?.test(product.package ?? ''))
+  if (!candidate.packages.includes(product.package?.trim().toUpperCase()))
     return { model: null, code: 'PACKAGE_UNVERIFIED' };
-  if (!catalogPinsMatch(candidate, pins) || candidate.pins.some((n) => !Object.hasOwn(pins, n)))
-    return { model: null, code: 'PIN_MAP_MISMATCH' };
+  if (!catalogPinsMatch(candidate, pins)) return { model: null, code: 'PIN_MAP_MISMATCH' };
   return { model: candidate };
 }
 // This is a discovery hint. Only resolveHeadlessComponent verifies physical pins.
@@ -221,9 +220,15 @@ export function manufacturerProduct(product) {
     known = controllerBinding(product);
   const groups = [
     [/^INA240A[1-4](?:D|PW)[RT]?$/, 'INA240'],
+    [/^INA180A[1-4]IDBV[RT]$/, 'INA180'],
+    [/^INA181A[1-4]IDBV[RT]$/, 'INA181'],
     [/^LM5146RGY[RT]$/, 'LM5146'],
     [/^LM4040AIM3X?-2\.5\/NOPB$/, 'LM4040-N'],
-    [/^TPS7A1650DGN[RT]?$/, 'TPS7A16'],
+    [/^LM2596T-5\.0\/NOPB$/, 'LM2596'],
+    [/^TPS7A16(?:50|01)DGN[RT]?$/, 'TPS7A16'],
+    [/^TPS7A4901DGN[RT]?$/, 'TPS7A49'],
+    [/^TPS76301DBV[RT]$/, 'TPS763'],
+    [/^TPS73201DBV[RT]$/, 'TPS732'],
   ];
   return (
     groups.find(([pattern]) => pattern.test(sku))?.[1] ??
@@ -270,13 +275,25 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
   const known = controllerBinding(product);
   let template, value, model, series;
   if (known) {
+    const pkg = product.package?.trim().toUpperCase();
+    if (pkg !== known.ic.package && !controllerPackages[known.ic.family]?.includes(pkg))
+      throw Object.assign(
+        new Error('The listed package does not match the reviewed controller symbol.'),
+        {
+          code: 'PACKAGE_MISMATCH',
+        },
+      );
     template = referenceTemplate(known.example.id, known.ic.reference, id);
     model =
       known.ic.family === 'LM2596'
         ? 'OpenPE adjustable derivative of the verified fixed 5 V TI model'
         : 'Reviewed OpenPE controller binding for ' + known.ic.schematic_value;
   } else {
-    const passive = passiveBinding(product);
+    // A specific model always needs the supplier symbol. Never downgrade an
+    // incompatible package/pinout to a generic diode or passive template.
+    const passive = catalogModelFor(product.mpn, product.manufacturer)
+      ? null
+      : passiveBinding(product);
     if (passive) {
       if (passive.kind === 'C') {
         const circuit = emptyCircuit();
@@ -325,6 +342,13 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
   }
   const stackedPins = [...anchors.values()].filter((p) => p.size > 1).map((p) => [...p]);
   const qualified = checkedCatalogBinding(product, pins);
+  if (
+    qualified.model &&
+    definitions.some((pin) => pins[val(child(pin, 'number'))] !== val(child(pin, 'name')))
+  )
+    throw Object.assign(new Error('The same physical pin has conflicting terminal names.'), {
+      code: 'PIN_MAP_MISMATCH',
+    });
   const binding = qualified.model;
   if (binding) {
     template.part.fields = {
@@ -335,7 +359,9 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
     model =
       (binding.bundled
         ? 'OpenPE nominal datasheet approximation '
-        : 'Pinned manufacturer SPICE model ') + binding.subcircuit;
+        : binding.recipe
+          ? 'Adapted manufacturer SPICE model '
+          : 'Pinned manufacturer SPICE model ') + binding.subcircuit;
   }
   const cap = Boolean(model?.toLowerCase().includes('capacitor'));
   const listedV = readUnit(product.description ?? '', '(?:V|[Vv]olts?)');
@@ -389,6 +415,10 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
           sha256: binding.modelSha256,
           pinOrder: binding.pins,
           roles: binding.roles,
+          ...(binding.recipe && {
+            recipe: binding.recipe,
+            inputSha256: binding.memberSha256 ?? binding.sha256,
+          }),
         }
       : null,
     capacitanceF: cap ? Number(value) : null,

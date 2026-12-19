@@ -62,15 +62,19 @@ function translatedLibrary(id, bytes) {
 export function adaptTiBuckRuntime(deck, modelBytes) {
   const files = (deck.modelIds ?? []).map((id, i) => [id, `example-model-${i}.lib`]);
   if (deck.modelId) files.push([deck.modelId, 'ti-model.lib']);
-  const selected = files.filter(([id]) => translations.has(id));
+  // The orderable fixed-voltage part and the reference project have the
+  // identical TI source. Only the explicit adjustable call gets the FB edit.
+  const selected = files
+    .map(([id, file]) => [id, file, id === 'catalog-lm2596-5' ? 'lm2596-5' : id])
+    .filter(([, , sourceId]) => translations.has(sourceId));
   if (!selected.length) return deck;
   const lines = deck.netlist.split('\n');
-  for (const [id, file] of selected) {
+  for (const [id, file, sourceId] of selected) {
     const include = '.include ' + file;
     const index = lines.findIndex((line) => line.trim() === include);
     if (index < 0 || lines.slice(index + 1).some((line) => line.trim() === include))
       throw new Error(`Missing or duplicated ${id} supplier include.`);
-    lines[index] = translatedLibrary(id, modelBytes.get(id));
+    lines[index] = translatedLibrary(sourceId, modelBytes.get(id));
   }
   return {
     ...deck,
@@ -80,9 +84,9 @@ export function adaptTiBuckRuntime(deck, modelBytes) {
       ...deck.assumptions,
       'The pinned TI buck model uses an explicit ampere literal and the PSpice voltage-controlled switch resistance law in ngspice.',
       ...measurementLimitsForModels(
-        selected.map(([id]) => ({
+        selected.map(([id, , sourceId]) => ({
           id,
-          sha256: controllerModelSources.find((m) => m.id === id).modelSha256,
+          sha256: controllerModelSources.find((m) => m.id === sourceId).modelSha256,
         })),
       ).map((limit) => limit.reason),
     ],
