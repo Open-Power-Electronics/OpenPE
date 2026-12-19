@@ -4,193 +4,213 @@ import {
   isValidElement,
   useLayoutEffect,
   useRef,
+  type ReactElement,
   type ReactNode,
 } from 'react';
 import type { Element, ElementContent, Root } from 'hast';
-import type { Options } from 'react-markdown';
+import type { Root as Markdown, RootContent } from 'mdast';
+import type { Plugin } from 'unified';
 import { normalizeAgentMath, streamingAgentMath } from '@/lib/agent-math';
 
-type Prefix = {
-  checkedText: string;
-  end: number;
-  children: ReactNode[];
-  counts: Map<string, number>;
-  footnotes?: ReactNode;
-};
+type Rendered = { tag: string; element: ReactElement };
+type Block = Rendered | RootContent;
+type Break = { end: number; checked: number; count: number };
+type Prefix = { text: string; breaks: Break[]; blocks: Block[] };
+type Frame = Prefix & { commit: (prefix: Prefix) => void };
+type Article = Element & { data?: { frame?: Frame } };
 
-type Frame = {
-  prefix?: Prefix;
-  text: string;
-  originalOffset: (offset: number) => number;
-  commit: (prefix?: Prefix) => void;
-};
-
-type Article = Element & {
-  data?: { frame?: Frame | null; boundary?: ReturnType<typeof streamBoundary> };
-};
-
-// Once a footer is mounted, defer further notes to the final document pass.
-// Two independently numbered footers would share IDs and navigation targets.
-const deferFootnotes: Options['remarkRehypeOptions'] = {
-  handlers: {
-    footnoteReference: (_, node) => ({ type: 'text', value: '[^' + node.label + ']' }),
-  },
-};
-
-export function useMarkdownStream(text: string, streaming: boolean) {
-  const cache = useRef<Prefix | undefined>(undefined);
-  const prefix =
-    streaming && cache.current && text.startsWith(cache.current.checkedText)
-      ? cache.current
-      : undefined;
-  useLayoutEffect(() => {
-    if (!streaming) cache.current = undefined;
-  }, [streaming]);
-  if (!streaming) return { source: normalizeAgentMath(text), frame: null };
-  const { source, originalOffset } = streamingAgentMath(text.slice(prefix?.end));
-  const frame: Frame = {
+// Each break records how much lookahead proved it safe. A replacement can
+// invalidate several breaks without invalidating the rest of the reply.
+function matchingPrefix(previous: Prefix | undefined, text: string): Prefix {
+  const last = previous?.breaks.at(-1);
+  if (!previous || !last) return { text, blocks: [], breaks: [] };
+  if (text.startsWith(previous.text.slice(0, last.checked))) return { ...previous, text };
+  let common = 0;
+  while (common < text.length && text[common] === previous.text[common]) common++;
+  const index = previous.breaks.findLastIndex((point) => point.checked <= common);
+  return {
     text,
-    prefix,
-    originalOffset,
-    commit: (next) => {
-      cache.current = next;
-    },
+    breaks: previous.breaks.slice(0, index + 1),
+    blocks: previous.blocks.slice(0, previous.breaks[index]?.count ?? 0),
   };
-  return { source, frame, options: prefix?.footnotes ? deferFootnotes : undefined };
 }
 
-function referencesNote(node: Element): boolean {
+function streamBreaks(
+  prefix: Prefix,
+  tree: Markdown,
+  { source, originalOffset }: ReturnType<typeof streamingAgentMath>,
+) {
+  const breaks = prefix.breaks.slice();
+  const base = breaks.at(-1)?.end ?? 0;
+  for (let i = 1; i < tree.children.length; i++) {
+    const previous = tree.children[i - 1];
+    const current = tree.children[i];
+    const start = current.position?.start;
+    const prior = previous.position?.start.offset;
+    if (!previous.position || prior === undefined || start?.offset === undefined) continue;
+    const line = start.offset - start.column + 1;
+    const relative = originalOffset(line);
+    // A single LaTeX conversion can span multiple apparent Markdown blocks.
+    if (!relative) continue;
+    const end = base + relative;
+    const adjacent = previous.position.end.line === start.line - 1;
+    const unfinished = start.line === tree.position?.end.line;
+    const indented = previous.type === 'code' && /[ \t]/.test(source[prior]);
+    const fenced = previous.type === 'code' && !indented;
+    const continuation = indented || previous.type === 'list';
+    const letter = continuation && !adjacent && prefix.text.slice(end).match(/^\p{L}/u)?.[0];
+    // An interrupting line can still rejoin a paragraph. Even across a blank
+    // line, a number or a provisional rule ("* **") can continue a list.
+    if (unfinished && !fenced && (adjacent || (previous.type === 'list' && !letter))) continue;
+    // Indented code can suppress a list start even after a blank line. A
+    // paragraph starting with that marker cannot be parsed in isolation.
+    if (
+      indented &&
+      current.type === 'paragraph' &&
+      /^[ \t]*(?:\d{1,9}(?:[.)](?=\s|$)|$)|[*+-](?=\s|$))/.test(source.slice(line))
+    )
+      continue;
+    // A footnote can continue across blank lines. Keep a link definition
+    // with an adjacent line or a reference that needs it during tokenization.
+    if (previous.type === 'footnoteDefinition') continue;
+    if (
+      previous.type === 'definition' &&
+      (adjacent || ('children' in current && current.children.some(dependsOnDocument)))
+    )
+      continue;
+    let checked = end;
+    if (letter) checked += letter.length;
+    else if (!fenced && (adjacent || continuation)) {
+      const newline = prefix.text.indexOf('\n', end);
+      checked = newline < 0 ? prefix.text.length : newline + 1;
+    }
+    breaks.push({ end, checked, count: prefix.blocks.length + i });
+  }
+  return breaks;
+}
+
+function dependsOnDocument(node: RootContent): boolean {
   return (
-    Boolean(node.properties.dataFootnoteRef) ||
-    node.children.some((child) => child.type === 'element' && referencesNote(child))
+    node.type === 'definition' ||
+    node.type === 'linkReference' ||
+    node.type === 'imageReference' ||
+    node.type === 'footnoteDefinition' ||
+    node.type === 'footnoteReference' ||
+    ('children' in node && node.children.some(dependsOnDocument))
   );
 }
 
-function lineOffset(block: Element) {
-  const start = block.position?.start;
-  return start?.offset === undefined ? 0 : start.offset - start.column + 1;
-}
-
-function checkedText(frame: Frame, end: number, previous: Element) {
-  const { text, prefix } = frame;
-  // An adjacent line can change the previous block. Require the original
-  // lookahead unless the source itself proves a break before the new tail.
-  if (!/\n[ \t]*\r?\n$/.test(text.slice(prefix?.end ?? 0, end))) return text;
-  // Lists and indented code can continue across blank lines. An unindented
-  // letter rules that out, so a correction later in the sentence is safe.
-  if (['ol', 'ul', 'pre'].includes(previous.tagName)) {
-    const letter = text.slice(end).match(/^\p{L}/u)?.[0];
-    if (!letter) return text;
-    return text.slice(0, end + letter.length);
-  }
-  return text.slice(0, end);
-}
-
-// Read parser boundaries before KaTeX replaces positioned nodes. Never cut a
-// list, table or open fence on a blank line, or detach a still-changing note.
-function streamBoundary(tree: Root, frame: Frame) {
-  const blocks = tree.children.filter((node) => node.type === 'element');
-  const footer = blocks.at(-1)?.properties.dataFootnotes ? blocks.pop() : undefined;
-  const last = blocks.at(-1);
-  const previous = blocks.at(-2);
-  if (!last || !previous) return;
-  // A partial interrupting line (e.g. "#") can still rejoin the preceding paragraph.
-  // The digits of a list marker can continue a list even after a blank line.
-  const startLine = last.position?.start.line;
-  const marker = last.children[0];
-  const partial =
-    startLine &&
-    startLine === tree.position?.end.line &&
-    ((previous.position?.end.line === startLine - 1 && previous.tagName !== 'pre') ||
-      (previous.tagName === 'ol' &&
-        last.tagName === 'p' &&
-        marker?.type === 'text' &&
-        /^\d{1,9}$/.test(marker.value)));
-  let index = blocks.length - (partial ? 2 : 1);
-  // An unclosed LaTeX delimiter can span several apparent Markdown blocks.
-  while (index > 0 && !frame.originalOffset(lineOffset(blocks[index]))) index--;
-  if (!index) return;
-  let offset = lineOffset(blocks[index]);
-  let keepFooter = false;
-  if (footer) {
-    const list = footer.children.find(
-      (child) => child.type === 'element' && child.tagName === 'ol',
-    );
-    if (list?.type !== 'element') return;
-    const notes = list.children.filter((child) => child.type === 'element');
-    keepFooter =
-      notes.every((note) => (note.position?.end.offset ?? Infinity) <= offset) &&
-      !blocks.slice(index).some(referencesNote);
-    if (!keepFooter) {
-      // Keep all references and definitions of a changing footer in one parse.
-      // A definition can precede its reference and has no body element.
-      const first = blocks.find(referencesNote);
-      if (!first) return;
-      offset = Math.min(offset, lineOffset(first));
-      for (const note of notes) offset = Math.min(offset, lineOffset(note));
-      while (index > 0 && (blocks[index - 1].position?.end.offset ?? Infinity) > offset) {
-        index--;
-        offset = Math.min(offset, lineOffset(blocks[index]));
-      }
+// The normal link handler already reverts missing definitions to literal text.
+// Do the same for footnotes whose definition disappeared in a replacement.
+function resolveNotes(nodes: RootContent[]) {
+  const defined = new Set<string>();
+  const collect = (node: RootContent) => {
+    if (node.type === 'footnoteDefinition') defined.add(node.identifier);
+    if ('children' in node) node.children.forEach(collect);
+  };
+  nodes.forEach(collect);
+  function resolve(node: RootContent) {
+    if (!('children' in node)) return;
+    for (const [index, child] of node.children.entries()) {
+      if (child.type === 'footnoteReference' && !defined.has(child.identifier))
+        node.children[index] = { type: 'text', value: '[^' + child.label + ']' };
+      else resolve(child);
     }
   }
-  const relative = frame.originalOffset(offset);
-  if (!index || !relative) return;
-  const end = (frame.prefix?.end ?? 0) + relative;
-  return { end, checkedText: checkedText(frame, end, blocks[index - 1]), index, keepFooter };
+  nodes.forEach(resolve);
 }
 
-// The synthetic article gives MarkdownBody the sanitized React children without
-// adding a DOM wrapper. Both streaming and complete renders use the same keys.
-export function wrapMarkdown(frame: Frame | null) {
-  return () => (tree: Root) => {
-    const article: Article = {
-      type: 'element',
-      tagName: 'article',
-      properties: {},
-      data: { frame, boundary: frame ? streamBoundary(tree, frame) : undefined },
-      children: tree.children as ElementContent[],
-    };
-    tree.children = [article];
+export function useMarkdownStream(text: string, streaming: boolean) {
+  const cache = useRef<Prefix | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!streaming) cache.current = undefined;
+  }, [streaming]);
+  if (!streaming) return { source: normalizeAgentMath(text) };
+  const prefix = matchingPrefix(cache.current, text);
+  const math = streamingAgentMath(text.slice(prefix.breaks.at(-1)?.end));
+  const prepare: Plugin<[], Markdown> = () => (tree, file) => {
+    const breaks = streamBreaks(prefix, tree, math);
+    const blocks = prefix.blocks.concat(tree.children);
+    // Feed only document-dependent syntax back through reference resolution.
+    // Keep the saved syntax immutable when a definition is changed or removed.
+    const references = prefix.blocks.filter(
+      (block): block is RootContent => !('element' in block) && block.type !== 'html',
+    );
+    if (references.length) {
+      tree.children = structuredClone(references).concat(tree.children);
+      resolveNotes(tree.children);
+    }
+    file.data.frame = {
+      text,
+      breaks,
+      blocks,
+      commit: (next) => {
+        cache.current = next;
+      },
+    } satisfies Frame;
   };
+  return { source: math.source, prepare };
+}
+
+// Expose the sanitized React children to MarkdownBody without a DOM wrapper.
+export const wrapMarkdown: Plugin<[], Root> = () => (tree, file) => {
+  const article: Article = {
+    type: 'element',
+    tagName: 'article',
+    properties: {},
+    data: { frame: file.data.frame as Frame | undefined },
+    children: tree.children as ElementContent[],
+  };
+  tree.children = [article];
+};
+
+function assemble(frame: Frame, node: Article, children: ReactNode) {
+  const fresh: Rendered[] = [];
+  Children.forEach(children, (child, index) => {
+    const block = node.children[index];
+    if (block?.type === 'element' && isValidElement(child))
+      fresh.push({ tag: block.tagName, element: child });
+  });
+  const nodes: ReactNode[] = [];
+  const counts = new Map<string, number>();
+  const blocks = frame.blocks.slice(0, frame.breaks.at(-1)?.count ?? 0);
+  let next = 0;
+  // Rebuild the root's newline separators and per-tag keys in document order.
+  // Definitions have no body, skipped HTML leaves a gap and footnotes come last.
+  function append(child: ReactNode) {
+    if (nodes.length) nodes.push('\n');
+    nodes.push(child);
+  }
+  function emit(block: Rendered) {
+    const count = counts.get(block.tag) ?? 0;
+    counts.set(block.tag, count + 1);
+    const key = block.tag + '-' + count;
+    if (block.element.key !== key)
+      block = { tag: block.tag, element: cloneElement(block.element, { key }) };
+    append(block.element);
+    return block;
+  }
+  for (const [index, block] of frame.blocks.entries()) {
+    if ('element' in block) {
+      emit(block);
+    } else if (block.type === 'html') {
+      append(null);
+    } else if (block.type !== 'definition' && block.type !== 'footnoteDefinition') {
+      const rendered = emit(fresh[next++]);
+      if (index < blocks.length && !dependsOnDocument(block)) blocks[index] = rendered;
+    }
+  }
+  while (next < fresh.length) emit(fresh[next++]);
+  return { nodes, blocks };
 }
 
 export function MarkdownBody({ children, node }: { children?: ReactNode; node?: Article }) {
-  const { frame, boundary } = node?.data ?? {};
-  const prefix = frame?.prefix;
-  const nodes = prefix?.children.slice() ?? [];
-  const counts = new Map(prefix?.counts);
-  let remaining = boundary?.index ?? 0;
-  let stable: Prefix | undefined;
-  Children.forEach(children, (child, index) => {
-    const block = node?.children[index];
-    if (block?.type !== 'element' || !isValidElement(child)) {
-      nodes.push(child);
-      return;
-    }
-    // Include the parser's inter-block whitespace in the cached children.
-    if (boundary && remaining === 0) {
-      stable = {
-        checkedText: boundary.checkedText,
-        end: boundary.end,
-        children: nodes.slice(),
-        counts: new Map(counts),
-        footnotes: prefix?.footnotes,
-      };
-    }
-    remaining--;
-    // Number each tag across the whole reply, including the retained siblings.
-    const count = counts.get(block.tagName) ?? 0;
-    counts.set(block.tagName, count + 1);
-    const element = cloneElement(child, { key: block.tagName + '-' + count });
-    if (block.properties.dataFootnotes && stable && boundary?.keepFooter)
-      stable.footnotes = element;
-    nodes.push(element);
-  });
-  if (prefix?.footnotes) nodes.push('\n', prefix.footnotes);
+  const frame = node?.data?.frame;
+  const result = frame && node && assemble(frame, node, children);
   // A discarded render must never advance the next update's starting point.
   useLayoutEffect(() => {
-    frame?.commit(stable ?? prefix);
-  }, [frame, stable, prefix]);
-  return nodes;
+    if (frame && result)
+      frame.commit({ text: frame.text, breaks: frame.breaks, blocks: result.blocks });
+  }, [frame, result]);
+  return result?.nodes ?? children;
 }

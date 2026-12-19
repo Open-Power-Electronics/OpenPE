@@ -371,46 +371,88 @@ try {
   await browser.close();
 }
 
+async function checkList(page, wrap, start, item, indent, tail) {
+  const text = await page.evaluate(
+    ({ start, item, indent }) => {
+      window.reply(start, true, true, start);
+      const blocks = '| Part | Value |\n| --- | --- |\n| L2 | 5 uH |\n\n~~~spice\nL2 out 0 5u\n~~~';
+      const text = start + item + '\n\n' + blocks.replace(/^./gm, indent + '$&');
+      window.reply(text, true, true, start);
+      return text;
+    },
+    { start, item, indent },
+  );
+  await wrap.last().press('Enter');
+  return page.evaluate(
+    ({ start, text, tail }) => {
+      const root = document.querySelector('.agent-markdown');
+      const table = root.querySelector('table');
+      const reader = [...root.querySelectorAll('pre')].at(-1);
+      const states = [];
+      function record() {
+        const lists = [...root.querySelectorAll(':scope > ol, :scope > ul')];
+        states.push({
+          lists: lists.map((list) => [list.localName, list.start ?? null, list.children.length]),
+          parent: root.querySelector('table').parentElement.localName,
+          retained:
+            table === root.querySelector('table') &&
+            reader === [...root.querySelectorAll('pre')].at(-1),
+          wrap: [...root.querySelectorAll('[aria-label="Wrap code"]')]
+            .at(-1)
+            .getAttribute('aria-pressed'),
+        });
+      }
+      record();
+      if (tail) {
+        text += tail;
+        window.reply(text, true, true, start);
+        record();
+      }
+      const summary = text + '\n\nSummary.';
+      window.reply(summary, true, true, start);
+      record();
+      window.reply(summary, false, true, start);
+      record();
+      return states;
+    },
+    { start, text, tail },
+  );
+}
+
 async function checkStreamBoundaries(page, wrap) {
-  const second = await page.evaluate(() => {
-    const start = '1. Check L1.\n\n1';
-    window.reply(start);
-    const text =
-      start +
-      '. Check L2.\n\n   | Part | Value |\n   | --- | --- |\n   | L2 | 5 uH |\n\n   ~~~spice\n   L2 out 0 5u\n   ~~~';
-    window.reply(text);
-    return text;
+  const ordered = await checkList(
+    page,
+    wrap,
+    '1. Check L1.\n\n1',
+    '. Check L2.',
+    '   ',
+    '\n\n1. Check L3.',
+  );
+  const unordered = await checkList(page, wrap, '* Check L1.\n\n* **', 'Check L2.**', '  ');
+  const indented = await checkList(
+    page,
+    wrap,
+    'Output.\n\n    R1 out 0 5k\n\n2',
+    '. Check L2.',
+    '   ',
+  );
+
+  const links = await page.evaluate(() => {
+    const prefix = 'See [manual][m].\n\nNotes.';
+    const definition = '\n\n[m]: https://example.org/';
+    return ['A', 'AB.pdf', 'NEW.pdf', '', 'final.pdf'].map((target, index) => {
+      window.reply(prefix + (target && definition + target), index < 4, true, 'links');
+      return document.querySelector('.agent-markdown a')?.getAttribute('href') ?? null;
+    });
   });
-  await wrap.press('Enter');
-  const list = await page.evaluate((second) => {
-    const table = document.querySelector('table');
-    const reader = document.querySelector('pre');
-    const states = [];
-    function record() {
-      states.push({
-        numbering: [...document.querySelectorAll('.agent-markdown > ol')].map((ol) => [
-          ol.start,
-          ol.children.length,
-        ]),
-        retained:
-          table &&
-          reader &&
-          table === document.querySelector('table') &&
-          reader === document.querySelector('pre'),
-        wrap: document.querySelector('[aria-label="Wrap code"]').getAttribute('aria-pressed'),
-      });
-    }
-    record();
-    const third = second + '\n\n1. Check L3.';
-    window.reply(third);
-    record();
-    const summary = third + '\n\nSummary.';
-    window.reply(summary);
-    record();
-    window.reply(summary, false);
-    record();
-    return states;
-  }, second);
+
+  const paragraphs = await page.evaluate(() => {
+    const text = 'Voltage: \\(V_1\n\n= D\\)';
+    return [text, text + ' V', text + ' V\n\nNext.'].map((source) => {
+      window.reply(source, true, true, 'inline');
+      return [...document.querySelectorAll('.agent-markdown p')].map((node) => node.textContent);
+    });
+  });
 
   const aligned = '\\begin{aligned}a&=b \\\\[1ex]\n\nc&=d \\end{aligned}';
   const formulas = await page.evaluate(() => {
@@ -425,18 +467,93 @@ async function checkStreamBoundaries(page, wrap) {
     });
   });
 
+  const shaped = await page.evaluate(() => {
+    const text = '$$\nV_d=D\n$$';
+    window.reply('$$\nV', true, true, 'glyphs');
+    const viewport = document.querySelector('.agent-math-scroll');
+    window.reply(text, true, true, 'glyphs');
+    window.reply(text, false, true, 'glyphs');
+    const retained = viewport && viewport === document.querySelector('.agent-math-scroll');
+    const final = window.snapshot();
+    window.reply(text, false, true, 'glyphs-once');
+    return { retained, equivalent: final.isEqualNode(window.snapshot()) };
+  });
+
+  const resume = await page.evaluate(
+    (text) => {
+      const key = 'resume';
+      window.reply('', true, true, key);
+      window.parsed = [];
+      window.reply(text, true, false, key);
+      const hidden = window.parsed.length;
+      window.reply(text, true, true, key);
+      const readers = [...document.querySelectorAll('pre, table')];
+      const updates = ['0', '0 M', '0 MHz'].map((suffix) => {
+        window.parsed = [];
+        window.reply(text + suffix, true, true, key);
+        const note = window.snapshot().querySelector('.footnotes li');
+        return {
+          lengths: window.parsed.map((source) => source.length),
+          repeated: window.parsed.some(
+            (source) => source.includes('tap_1') || source.includes('| Part |'),
+          ),
+          current: note
+            ? note.textContent.includes('2' + suffix)
+            : !document.querySelector('[data-footnote-ref]'),
+          retained: readers.length === 4 && readers.every((node) => node.isConnected),
+        };
+      });
+      window.reply(text.slice(0, text.indexOf('[^scope]:')), true, true, key);
+      const removed = window.snapshot().querySelectorAll('.footnotes, [data-footnote-ref]').length;
+      window.reply(text + '0 MHz', true, true, key);
+      const restored = window.snapshot().querySelector('.footnotes li')?.textContent;
+      window.reply(text + '0 MHz', false, true, key);
+      return {
+        hidden,
+        updates,
+        removed,
+        restored,
+        final: window.snapshot().querySelector('.footnotes li').textContent,
+      };
+    },
+    corpus[0].slice(0, corpus[0].indexOf('20 MHz') + 1),
+  );
+
+  function correction(prefix, tail = '') {
+    const normalize = createEventNormalizer('codex');
+    const [delta] = normalize({
+      method: 'item/agentMessage/delta',
+      params: { itemId: 'reply', delta: prefix + 'Voltage is 6 V.' + tail },
+    });
+    const [corrected] = normalize({
+      method: 'item/completed',
+      params: {
+        item: { type: 'agentMessage', id: 'reply', text: prefix + 'Voltage is 7 V.' + tail },
+      },
+    });
+    assert.equal(delta.type, 'text-delta');
+    assert.equal(corrected.type, 'text-replace');
+    return { delta: delta.delta, corrected: corrected.text };
+  }
+  const penultimate = await page.evaluate(
+    ({ delta, corrected }) => {
+      window.reply(delta, true, true, 'correction');
+      const readers = [...document.querySelectorAll('pre, table')];
+      window.parsed = [];
+      window.reply(corrected, true, true, 'correction');
+      return {
+        lengths: window.parsed.map((source) => source.length),
+        repeated: window.parsed.some(
+          (source) => source.includes('tap_1') || source.includes('| Part |'),
+        ),
+        end: [...document.querySelectorAll('p')].slice(-2).map((node) => node.textContent),
+        retained: readers.length === 4 && readers.every((node) => node.isConnected),
+      };
+    },
+    correction(section(1) + '\n\n', '\n\nSummary.'),
+  );
+
   const prefix = '~~~spice\nL1 out 0 5u\n~~~\n\n|Part|Value|\n|---|---|\n|L1|5uH|\n\n';
-  const normalize = createEventNormalizer('codex');
-  const [delta] = normalize({
-    method: 'item/agentMessage/delta',
-    params: { itemId: 'reply', delta: prefix + 'Voltage is 6 V.' },
-  });
-  const [corrected] = normalize({
-    method: 'item/completed',
-    params: { item: { type: 'agentMessage', id: 'reply', text: prefix + 'Voltage is 7 V.' } },
-  });
-  assert.equal(delta.type, 'text-delta');
-  assert.equal(corrected.type, 'text-replace');
   const parsing = await page.evaluate(
     ({ prefix, delta, corrected }) => {
       function update(text, key) {
@@ -490,13 +607,54 @@ async function checkStreamBoundaries(page, wrap) {
         merged,
       };
     },
-    { prefix, delta: delta.delta, corrected: corrected.text },
+    { prefix, ...correction(prefix) },
   );
-  console.log(JSON.stringify({ list, formulas, parsing }));
+  console.log(
+    JSON.stringify({
+      ordered,
+      unordered,
+      indented,
+      links,
+      paragraphs,
+      formulas,
+      shaped,
+      resume,
+      penultimate,
+      parsing,
+    }),
+  );
+  const retained = { retained: true, wrap: 'true' };
   assert.deepEqual(
-    list,
-    [2, 3, 3, 3].map((count) => ({ numbering: [[1, count]], retained: true, wrap: 'true' })),
+    ordered,
+    [2, 3, 3, 3].map((count) => ({ lists: [['ol', 1, count]], parent: 'li', ...retained })),
   );
+  assert.deepEqual(
+    unordered,
+    Array(3).fill({ lists: [['ul', null, 2]], parent: 'li', ...retained }),
+  );
+  assert.deepEqual(indented, Array(3).fill({ lists: [], parent: 'div', ...retained }));
+  for (const [index, expected] of ['A', 'AB.pdf', 'NEW.pdf', null].entries()) {
+    const href = expected && 'https://example.org/' + expected;
+    assert.ok(links[index] === null || links[index] === href, 'Stale link: ' + links[index]);
+  }
+  assert.equal(links.at(-1), 'https://example.org/final.pdf');
+  assert.deepEqual(paragraphs, [
+    ['Voltage: $V_1', '= D$'],
+    ['Voltage: $V_1', '= D$ V'],
+    ['Voltage: $V_1', '= D$ V', 'Next.'],
+  ]);
+  assert.equal(resume.hidden, 0);
+  for (const update of [...resume.updates, penultimate]) {
+    assert.ok(update.lengths.length > 0);
+    assert.equal(update.repeated, false);
+    assert.equal(update.retained, true);
+  }
+  assert.ok(resume.updates.every((update) => update.current));
+  assert.equal(resume.removed, 0);
+  assert.match(resume.restored, /20 MHz/);
+  assert.match(resume.final, /20 MHz/);
+  assert.deepEqual(shaped, { retained: true, equivalent: true });
+  assert.deepEqual(penultimate.end, ['Voltage is 7 V.', 'Summary.']);
   assert.deepEqual(formulas, [[aligned], [aligned]]);
   assert.deepEqual(parsing, {
     prose: [0, 0, 0],

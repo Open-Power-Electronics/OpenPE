@@ -18,7 +18,7 @@ const literalNodes = new Set([
 ]);
 
 type MathOffsets = {
-  edits: { start: number; end: number; delta: number }[];
+  edits: { start: number; end: number; delta: number; display: boolean }[];
   pending?: number;
 };
 
@@ -30,7 +30,10 @@ export function streamingAgentMath(text: string) {
   function originalOffset(offset: number) {
     for (const edit of offsets.edits) {
       if (edit.start >= offset) break;
+      // Only the generated newline before a display fence can be discarded.
+      // Rewinding through visible text would also keep it in the earlier block.
       if (offset < edit.end) {
+        if (!edit.display || offset !== edit.start + 1) return 0;
         offset = edit.start;
         break;
       }
@@ -81,6 +84,7 @@ export function normalizeAgentMath(text: string, offsets?: MathOffsets): string 
           start,
           end: start + replacement.length,
           delta: match.length - replacement.length,
+          display: block !== undefined,
         });
         return replacement;
       },

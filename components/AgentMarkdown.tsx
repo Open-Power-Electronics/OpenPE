@@ -77,8 +77,10 @@ const components: Components = {
     </table>
   ),
   span: ({ className, children, node: _node, ...props }) => {
+    // When a partial formula changes shape, React otherwise leaves style=""
+    // on a formerly styled glyph. Keep the surrounding formula reader mounted.
     const content = (
-      <span className={className} {...props}>
+      <span key={props.style ? 'styled' : 'plain'} className={className} {...props}>
         {children}
       </span>
     );
@@ -106,16 +108,15 @@ export default memo(function AgentMarkdown({
 }) {
   const id = useId();
   const scopedPlugins = useMemo<PluggableList>(
-    () => [...mathPlugins, [scopeAgentFootnotes, { prefix: `openpe-${id}-` }]],
+    () => [wrapMarkdown, ...mathPlugins, [scopeAgentFootnotes, { prefix: `openpe-${id}-` }]],
     [id],
   );
-  const { source, frame, options } = useMarkdownStream(responseText(text), streaming);
+  const { source, prepare } = useMarkdownStream(responseText(text), streaming);
   return (
     <div className="message-text agent-markdown">
       <Markdown
-        remarkPlugins={plugins}
-        remarkRehypeOptions={options}
-        rehypePlugins={[wrapMarkdown(frame), ...scopedPlugins]}
+        remarkPlugins={prepare ? [...plugins, prepare] : plugins}
+        rehypePlugins={scopedPlugins}
         components={components}
         urlTransform={safeUrl}
         skipHtml

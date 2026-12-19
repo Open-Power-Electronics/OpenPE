@@ -170,6 +170,19 @@ test('a TeX line break with spacing leaves the earlier display delimiter open', 
   assert.equal(literal.originalOffset(next), next);
 });
 
+test('a paragraph inside a normalized inline formula cannot start a new parse', () => {
+  const prefix = 'Earlier \\( I_L \\).\n\n';
+  const closed = prefix + 'Voltage: \\(V_1\n\n= D\\)';
+  for (const text of [closed, closed + ' V', closed + ' V\n\nNext.']) {
+    const { source, originalOffset } = streamingAgentMath(text);
+    assert.equal(originalOffset(source.indexOf('Voltage:')), prefix.length);
+    assert.equal(originalOffset(source.indexOf('= D')), 0);
+    if (text.includes('Next.'))
+      assert.equal(originalOffset(source.indexOf('Next.')), text.indexOf('Next.'));
+    assert.equal(render(text).match(/V_1/g)?.length, 1);
+  }
+});
+
 test('partial, malformed and untrusted formulas cannot break or inject into a response', () => {
   const source = String.raw`Output: \(\frac{V_{OUT}}{V_{IN}}\).`;
   for (let end = 1; end <= source.length; end++)
