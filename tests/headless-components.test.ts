@@ -1,8 +1,64 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { child, children, unitGraphics } from '../lib/library';
-import { referenceTemplate, resolveHeadlessComponent } from '../scripts/headless-components.mjs';
+import {
+  referenceTemplate,
+  resolveHeadlessComponent,
+  transientSupportHint,
+} from '../scripts/headless-components.mjs';
 import { createHeadlessProject } from '../scripts/headless-project.mjs';
+
+test('a two-pin template cannot certify its own physical terminal count', async () => {
+  const resistor = {
+    id: 'JLCPCB:C123',
+    mpn: 'WSL2512R0100FEA',
+    manufacturer: 'Vishay Intertech',
+    package: '2512',
+    description: '10mΩ 1W Current Sense Resistor',
+  };
+  const resolve = (p: typeof resistor) =>
+    resolveHeadlessComponent(
+      p,
+      async () => assert.fail('Unexpected CAD lookup'),
+      AbortSignal.timeout(5000),
+    );
+  for (const patch of [
+    { mpn: 'WSL3637R0100FEA', package: '3637', description: '10mΩ 3W Chip Resistor' },
+    { mpn: '13FPR020E', manufacturer: 'Ohmite', package: 'Axial' },
+    { description: 'Kelvin resistor 10mΩ' },
+    { description: '3-terminal 10µF ceramic capacitor' },
+    { description: '四端电阻器 10mΩ' },
+    { description: '22µH power inductor', package: 'SMD-3P,27.9x19.8mm' },
+  ]) {
+    const p = { ...resistor, ...patch };
+    assert.equal(transientSupportHint(p).status, 'no_registered_binding');
+    await assert.rejects(resolve(p), { code: 'UNSUPPORTED_PASSIVE_TERMINALS' });
+  }
+  for (const patch of [
+    { mpn: 'UNKNOWN', description: '10mΩ 1W Chip Resistor' },
+    { mpn: 'UNKNOWN', description: '2Ω 4W Shunt Resistor' },
+    { package: '3637' },
+    { manufacturer: 'Other' },
+    { mpn: 'WSL2512R0100FEA-SPECIAL' },
+  ]) {
+    const p = { ...resistor, ...patch };
+    assert.equal(transientSupportHint(p).status, 'no_registered_binding');
+    await assert.rejects(resolve(p), { code: 'UNVERIFIED_SHUNT_TERMINALS' });
+  }
+  for (const patch of [
+    {},
+    { mpn: '13FR010E', manufacturer: 'Ohmite', package: 'Plugin,D5.2xL14.5mm' },
+    { mpn: 'CRA2512-FZ-R010ELF', manufacturer: 'BOURNS' },
+    { mpn: 'FMF06FTHR010-LH', manufacturer: 'PSA(Prosperity Dielectrics)', package: '1206' },
+    { mpn: 'HORS3824-5W-10mR-1%', manufacturer: 'Milliohm', package: 'SMD,4.2x6.1mm' },
+  ]) {
+    const p = { ...resistor, ...patch };
+    assert.equal(transientSupportHint(p).status, 'binding_candidate');
+    const component = await resolve(p);
+    assert.equal(component.value, '0.01');
+    assert.deepEqual(Object.keys(component.pins), ['1', '2']);
+  }
+});
 
 test('uppercase supplier MH and MOHM give a millihenry choke and its winding resistance', async () => {
   const p = await resolveHeadlessComponent(

@@ -86,6 +86,51 @@ function readUnit(text, units) {
   return values.length && values.every((v) => v === values[0]) ? values[0] : null;
 }
 
+// The contacts on a generated R symbol cannot establish the number of
+// terminals on a physical shunt. Restrict high-risk parts to reviewed
+// two-terminal constructions. Package codes alone (even 2512) are insufficient.
+const twoTerminalShunts = [
+  [/^Vishay(?: Intertech| Dale)?$/i, /^WSLP?2512(?:R\d{4}|\dL\d{3})[A-Z]{3}$/, /^2512$/],
+  [/^Bourns$/i, /^CRA2512-FZ-R\d{3}ELF$/, /^2512$/],
+  [/^Ohmite$/i, /^1[235]FR\d{3}E?T?$/, /^(?:Plugin,D[\d.]+xL[\d.]+mm|Axial)$/i],
+  [
+    /^(?:PSA\(Prosperity Dielectrics\)|Prosperity Dielectrics)$/i,
+    /^FMF06[FGJ]T[FH]R\d{3}-LH?$/,
+    /^1206$/,
+  ],
+  [/^Milliohm$/i, /^HoLLR2512-[23]W-[\d.]+mR-[125]%$/i, /^2512$/],
+  [/^Milliohm$/i, /^HoRS3812-3W-[\d.]+mR-[125]%$/i, /^SMD,3\.1x4\.2mm$/i],
+  [/^Milliohm$/i, /^HoRS3824-5W-[\d.]+mR-[125]%$/i, /^SMD,4\.2x6\.1mm$/i],
+];
+
+function passiveTerminals(product, passive) {
+  const text = [product.description, product.category, product.package].join(' ');
+  if (
+    /\b(?:kelvin|(?:three|four|[3-9])[\s-]*(?:terminal|pin|wire|lead|pad)s?)\b|(?:^|[\s,-])[3-9]P\b|(?:三|四|[3-9])(?:端|脚|线)|开尔文/i.test(
+      text,
+    ) ||
+    /^(?:WSL3637|1[347]FPR)/i.test(product.mpn)
+  )
+    return {
+      code: 'UNSUPPORTED_PASSIVE_TERMINALS',
+      reason: 'The terminal configuration conflicts with a two-pin passive model.',
+    };
+  if (
+    passive.ref === 'R1' &&
+    (passive.value < 1 || /current[\s-]*sense|shunt|采样|分流|检流/i.test(text)) &&
+    !twoTerminalShunts.some(
+      ([maker, part, pkg]) =>
+        maker.test(product.manufacturer) && part.test(product.mpn) && pkg.test(product.package),
+    )
+  )
+    return {
+      code: 'UNVERIFIED_SHUNT_TERMINALS',
+      reason:
+        'No reviewed two-terminal mapping for this low-resistance or current-sense part and package.',
+    };
+  return null;
+}
+
 function passiveBinding(product) {
   const d = product.description ?? '';
   if (
@@ -240,7 +285,11 @@ export function manufacturerProduct(product) {
 export function transientSupportHint(product) {
   const binding = catalogModelFor(product.mpn, product.manufacturer);
   const controller = controllerBinding(product);
-  const primitive = passiveBinding(product);
+  const primitive = !binding && !controller && passiveBinding(product);
+  if (primitive) {
+    const issue = passiveTerminals(product, primitive);
+    if (issue) return { status: 'no_registered_binding', ...issue };
+  }
   if (binding || controller || primitive)
     return {
       status: 'binding_candidate',
@@ -295,6 +344,8 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
       ? null
       : passiveBinding(product);
     if (passive) {
+      const issue = passiveTerminals(product, passive);
+      if (issue) throw Object.assign(new Error(issue.reason), { code: issue.code });
       if (passive.kind === 'C') {
         const circuit = emptyCircuit();
         const part = createPart(circuit, 'C', 0, 0);
