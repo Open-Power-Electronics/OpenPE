@@ -7,6 +7,77 @@ import {
   transientSupportHint,
 } from '../scripts/headless-components.mjs';
 import { createHeadlessProject } from '../scripts/headless-project.mjs';
+import { compileInstrumentBench } from '../scripts/headless-instruments.mjs';
+
+test('only a requested two-terminal catalog current inserts one signed series meter', async () => {
+  const base = 'reference-lm2596-to220-5-buck';
+  const device = {
+    id: 'JLCPCB:C12345',
+    mpn: 'BZX55C5V1-TR',
+    manufacturer: 'Vishay Intertech',
+    package: 'DO-35(DO-204AH)',
+    description: 'Zener diode 5.1V 500mW',
+  };
+  // Test the 1=K, 2=A pin order with an in-memory two-terminal symbol.
+  const { template } = await resolveHeadlessComponent(
+    device,
+    async () => ({ units: 1, symbol: referenceTemplate(base, 'D1', 'test').library }),
+    AbortSignal.timeout(5000),
+  );
+  const session = createHeadlessProject({
+    templates: [referenceTemplate(base, 'V1', 'src'), { kind: 'R' }, { kind: 'GND' }, template],
+  });
+  session.applyDesign([
+    { ref: 'V1', template: 'src', x: 25.4, y: 50.8, value: '10.1', nets: { 1: 'VIN', 2: 'GND' } },
+    { ref: 'R1', template: 'R', x: 50.8, y: 50.8, value: '1k', nets: { 1: 'VIN', 2: 'NODE' } },
+    {
+      ref: 'D1',
+      template: device.id,
+      x: 76.2,
+      y: 50.8,
+      value: device.mpn,
+      nets: { 1: 'NODE', 2: 'GND' },
+      fields: { MPN: device.mpn, Manufacturer: device.manufacturer },
+    },
+    { ref: '#PWR1', template: 'GND', x: 101.6, y: 50.8, nets: { 1: 'GND' } },
+  ]);
+  const bench = {
+    stop: 0.0001,
+    step: 5e-8,
+    instruments: [{ kind: 'voltage', name: 'supply', ref: 'V1', value: 10.1 }],
+  };
+  const probe = { kind: 'current', ref: 'D1', name: 'stressI1' };
+  const project = session.project();
+  const initial = compileInstrumentBench(project, bench).deck.netlist;
+  assert.doesNotMatch(initial, /vbranch/);
+  const { deck, measurement } = compileInstrumentBench(project, {
+    ...bench,
+    stressProbes: [
+      probe,
+      { ...probe, name: 'stressI2', pin: '1', directed: true },
+      { ...probe, name: 'stressI3', pin: '2', directed: true },
+    ],
+  });
+  assert.equal(deck.netlist.match(/^vbranch/gm)?.length, 1);
+  assert.match(deck.netlist, /^vbranch3 (n\d+) branch3 0\nX3 0 branch3 BZX5V1$/m);
+  const currents = (fields: object) =>
+    Object.fromEntries(Object.entries(fields).filter(([name]) => name.startsWith('stressI')));
+  assert.deepEqual(currents(measurement.vectors), {
+    stressI1: 'i(vbranch3)',
+    stressI2: 'i(vbranch3)',
+    stressI3: 'i(vbranch3)',
+  });
+  assert.deepEqual(currents(measurement.signs), { stressI1: 1, stressI2: 1, stressI3: -1 });
+  assert.throws(
+    () =>
+      compileInstrumentBench(project, {
+        ...bench,
+        stressProbes: [{ ...probe, pin: '3', directed: true }],
+      }),
+    /No verified signed branch/,
+  );
+  assert.equal(compileInstrumentBench(project, bench).deck.netlist, initial);
+});
 
 test('a two-pin template cannot certify its own physical terminal count', async () => {
   const resistor = {

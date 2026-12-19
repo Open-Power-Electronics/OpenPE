@@ -1,6 +1,7 @@
 import { simulationSpiceNets } from '../plugins/spice-simulation/host/spice-format.mjs';
 import { headlessTransientDeck } from './headless-transient-deck.mjs';
 import { partFields } from '../lib/library.ts';
+import { catalogModelFor } from '../lib/catalog-models.ts';
 
 function finite(v) {
   if (!Number.isFinite(v)) throw new Error('Non-finite instrument parameter.');
@@ -17,6 +18,35 @@ function source(spec, stop) {
     previous = t;
   }
   return 'PWL(' + spec.pwl.flat().join(' ') + ')';
+}
+
+// SPICE has no single current vector for a subcircuit. Only instrument an
+// exact two-contact catalog stamp, once, and only in the requested bench.
+// Keep the meter positive into physical pin 1 even when port order is 2,1.
+function measureCatalogBranch(part, index, deck, nets, lines) {
+  const fields = partFields(part);
+  const model = catalogModelFor(fields.MPN, fields.Manufacturer);
+  if (!model || model.pins.length !== 2 || Object.keys(model.unusedPins ?? {}).length) return;
+  const port = model.pins.indexOf('1');
+  if (port < 0 || model.pins[1 - port] !== '2') return;
+  const element = 'X' + index;
+  const instance = deck.modelInstances?.find((row) => row.element === element);
+  if (instance?.id !== model.id || instance.ports !== 2) return;
+  const at = lines.findIndex((line) => line.startsWith(element + ' '));
+  const stamp = lines[at]?.trim().split(/\s+/);
+  if (
+    stamp?.length !== 4 ||
+    stamp[3] !== model.subcircuit ||
+    stamp[1] === stamp[2] ||
+    model.pins.some((pin, i) => nets.node(part, pin) !== stamp[i + 1])
+  )
+    throw new Error('Cannot verify the two-terminal model stamp at ' + part.ref);
+  const node = 'branch' + index;
+  const meter = 'v' + node;
+  const positive = stamp[port + 1];
+  stamp[port + 1] = node;
+  lines.splice(at, 1, meter + ' ' + positive + ' ' + node + ' 0', stamp.join(' '));
+  return 'i(' + meter + ')';
 }
 
 // The trusted host selects native fixture references and numeric stimuli. The compiler owns
@@ -169,6 +199,7 @@ export function compileInstrumentBench(project, bench) {
     }
     lines.splice(at, 1, ...stamp);
   }
+  const branches = new Map();
   for (const probe of bench.stressProbes ?? []) {
     if (!/^stress[VI][0-9]+$/.test(probe.name)) throw new Error('Invalid stress probe');
     const p = circuit.parts.find((p) => p.ref === probe.ref);
@@ -181,6 +212,17 @@ export function compileInstrumentBench(project, bench) {
       const trace = deck.traces.find(
         (t) => t.unit === 'A' && t.targets?.some((x) => x.kind === 'current' && x.id === p.id),
       );
+      if (!trace) {
+        if (!branches.has(p))
+          branches.set(p, measureCatalogBranch(p, circuit.parts.indexOf(p) + 1, deck, nets, lines));
+        const vector = branches.get(p);
+        if (vector) {
+          if (probe.directed && !['1', '2'].includes(probe.pin))
+            throw new Error('No verified signed branch current at ' + p.ref + '.' + probe.pin);
+          channel(probe.name, vector, 'A', probe.directed && probe.pin === '2' ? -1 : 1);
+          continue;
+        }
+      }
       if (probe.directed) {
         // A branch sign can only be assigned to a specified physical terminal
         // when the verified compiler stamp identifies the corresponding node.

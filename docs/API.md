@@ -1664,6 +1664,8 @@ A standalone host can resolve an observed supplier identity with `describeNextPc
 
 An instrument bench specifies a stop time, maximum timestep and a list of native fixture references, unique measurement names and numeric stimuli. Supported kinds are voltage (constant or PWL), probe, series sense, resistance, current and power. Current loads derate linearly below their voltage floor. Power loads use a resistive low-voltage region. Optional host-selected stress probes measure physical pin voltages and available device currents on the same time axis. One native time axis serves every channel. Voltage-source current is positive out of the source. Other branch currents are positive from native pin 1 to pin 2. Loading a project for evidence replay uses only its verified bundled external models. A trusted host may set `packedSamples:true` to return exact-sized Float64Array columns for the native time axis and signals. The default returns ordinary arrays. Both validate the complete file, endpoint, units and sample order. `readHeadlessBenchSamples(file, executedDeck, measurement, options)` reads completed native output using host-owned trace vectors and the same validation.
 
+For a registered subcircuit with exactly two physical contacts, a requested branch measurement inserts one zero-volt series meter at physical pin 1 in the private bench. The compiler checks the instance, port order and node identities. Multiple observations share the same meter. A directed measurement into pin 2 reverses its sign. Without a request the circuit gains no extra meter. This does not assign a single current to multi-terminal devices.
+
 ## Power Integrity capability
 
 `powerIntegrity.solveDc` is a read-only query from `power-integrity@openpe`.
