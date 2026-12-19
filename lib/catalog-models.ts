@@ -1,4 +1,4 @@
-import lock from '../resources/catalog-models-lock.json';
+import lock from '../resources/catalog-models-lock.json' with { type: 'json' };
 
 export type CatalogModel = {
   id: string;

@@ -1177,6 +1177,8 @@ const service = (entry, outfile, plugins = []) =>
     bundle: true,
     platform: 'node',
     format: 'esm',
+    // All host validators and the model store use the same packaged registry.
+    external: ['./resources/catalog-models-lock.json'],
     outfile,
     plugins,
     banner,
