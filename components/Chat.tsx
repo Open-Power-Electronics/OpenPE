@@ -77,6 +77,7 @@ export type ChatDesign = { doc: Circuit; pcb?: PCB | null; pcbSchematic?: Circui
 type QueuedMessage = {
   id: string;
   text: string;
+  fromEdit: boolean;
   annotations: AgentAnnotation[];
   files: AgentFile[];
   provider: string;
@@ -95,7 +96,6 @@ type NativeContinuation = {
     provider: string;
     model: string;
     messages?: readonly Message[];
-    editing?: boolean;
   };
 };
 
@@ -413,6 +413,8 @@ export default function Chat({
     retiredReviewFocus.current = messageId;
   }, []);
   const restoreDraftFocus = useRef<'draft' | 'focused-draft' | 'focused-draft-start' | null>(null);
+  // Edit can precede the turn's continuation and survive clearing and undoing text.
+  const draftFromEdit = useRef(false);
   const recalledDraft = useRef<{
     id: string;
     text: string;
@@ -545,16 +547,17 @@ export default function Chat({
     [presentationActive],
   );
   const restoreMessageDraft = useCallback(
-    (message: Message | undefined, historyStep?: 'older' | 'newer' | 'first') => {
+    (message: Message | undefined, source: 'edit' | 'older' | 'newer' | 'first') => {
       const text = message?.text ?? '';
       const restoredAnnotations = structuredClone(message?.annotations ?? []);
       const restoredFiles = structuredClone(message?.files ?? []);
+      draftFromEdit.current = source === 'edit';
       recalledDraft.current =
-        historyStep && message
+        source !== 'edit' && message
           ? { id: message.id, text, annotations: restoredAnnotations, files: restoredFiles }
           : null;
       composerInput.current?.focus({ preventScroll: true });
-      restoreDraftFocus.current = historyStep === 'older' ? 'focused-draft-start' : 'focused-draft';
+      restoreDraftFocus.current = source === 'older' ? 'focused-draft-start' : 'focused-draft';
       setInput(text);
       setAnnotations(restoredAnnotations);
       setFiles?.(restoredFiles);
@@ -573,11 +576,7 @@ export default function Chat({
   const editMessage = useCallback(
     (messageId: string) => {
       const message = messages.find((item) => item.id === messageId && item.role === 'user');
-      if (message && canRestoreDraft() && emptyDraft()) {
-        const steered = nativeContinuation.current?.steered;
-        if (steered) steered.editing = true;
-        restoreMessageDraft(message);
-      }
+      if (message && canRestoreDraft() && emptyDraft()) restoreMessageDraft(message, 'edit');
     },
     [messages, canRestoreDraft, emptyDraft, restoreMessageDraft],
   );
@@ -825,6 +824,13 @@ export default function Chat({
     );
   }
 
+  function clearSubmittedDraft() {
+    draftFromEdit.current = false;
+    setInput('');
+    setAnnotations([]);
+    setFiles?.([]);
+  }
+
   async function submit(
     resolvedEffort: ReasoningEffort | undefined,
     resolvedModel = '',
@@ -855,6 +861,7 @@ export default function Chat({
       {
         id: crypto.randomUUID(),
         text: input.trim(),
+        fromEdit: draftFromEdit.current,
         annotations: structuredClone(annotations),
         files: structuredClone(files),
         provider,
@@ -864,9 +871,7 @@ export default function Chat({
         approvalMode,
       },
     ]);
-    setInput('');
-    setAnnotations([]);
-    setFiles?.([]);
+    clearSubmittedDraft();
     setSendError('');
   }
 
@@ -928,12 +933,9 @@ export default function Chat({
       (sentFiles.length
         ? 'Review the attached files and any design annotations.'
         : 'Review the attached design annotations.');
+    const fromEdit = pending?.fromEdit ?? draftFromEdit.current;
     if (pending) updateQueue(queue.current.filter((item) => item.id !== pending.id));
-    else {
-      setInput('');
-      setAnnotations([]);
-      setFiles?.([]);
-    }
+    else clearSubmittedDraft();
     setBusy(true);
     const id = crypto.randomUUID();
     const basis = circuitFingerprint(submittedDoc);
@@ -974,7 +976,7 @@ export default function Chat({
     const steered = priorContinuation?.steered;
     const changedAfterSteering =
       steered &&
-      (steered.editing ||
+      (fromEdit ||
         steered.provider !== turnProvider ||
         steered.model !== turnModel ||
         !steered.messages ||
@@ -1201,7 +1203,10 @@ export default function Chat({
             }
             const request = steeringRequest.current;
             if (request?.requestId === e.requestId) {
-              if (!request.queuedId && inputLatest.current.trim() === e.prompt) setInput('');
+              if (!request.queuedId && inputLatest.current.trim() === e.prompt) {
+                draftFromEdit.current = false;
+                setInput('');
+              }
               steeringRequest.current = null;
               setSendError('');
             }
@@ -1916,6 +1921,7 @@ export default function Chat({
                   )
                     return;
                   restoreDraftFocus.current = 'draft';
+                  draftFromEdit.current = item.fromEdit;
                   setInput(item.text);
                   setAnnotations(item.annotations);
                   setFiles?.(item.files);
@@ -1952,8 +1958,6 @@ export default function Chat({
           input={input}
           setInput={(value) => {
             recalledDraft.current = null;
-            if (!value && !hasAttachments && nativeContinuation.current?.steered)
-              nativeContinuation.current.steered.editing = false;
             setInput(value);
           }}
           busy={busy}

@@ -1984,8 +1984,11 @@ against the last distinct `input-accepted` request ID. Repeated acknowledgments
 do not move that boundary. Inputs without acknowledgment stay out of the
 transcript. Before the next submission, Workbench releases that continuation
 if the conversation, provider, model or recorded messages changed, or if the
-user sends a draft restored with Edit. A full submission includes accepted
-inputs in their [display order](../DESIGN.md#agent-conversation).
+submitted draft came from Edit on a sent message. The mounted conversation
+tracks the draft's origin independently of turn completion. Each queued
+message keeps its own origin through dispatch or restoration to the composer.
+A full submission includes accepted inputs in their
+[display order](../DESIGN.md#agent-conversation).
 
 Codex requires a supported stable 0.x app-server from 0.170.0, a confirmed ephemeral thread and a reported positive model context window. Claude Code requires 2.1.332 or later and an enabled native auto-compaction state, checked each turn. It keeps the runtime in memory and rotates the scoped MCP connection between turns. Pi requires private session-file support and an enabled automatic-compaction state from RPC. DeepSeek Harness requires ACP session resume and proof of enabled compaction for the exact isolated session. Pi and DeepSeek reopen the private session with a fresh scoped child per turn. These checks do not change provider settings on disk.
 

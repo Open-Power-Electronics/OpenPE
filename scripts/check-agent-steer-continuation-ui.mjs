@@ -174,13 +174,23 @@ try {
       { sessionId: first.sessionId, nativeSessionOwner: first.nativeSessionOwner, continuation },
     ]);
   }
-  async function completedSteer() {
+  async function completedSteer(beforeDone) {
     const first = await start();
     await emit(ready, { type: 'text-delta', delta: 'The duty cycle' });
     await steer(correction);
+    await beforeDone?.();
     await emit({ type: 'text-replace', text: answer }, done);
     await idle();
     return first;
+  }
+  async function captureChat(state) {
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme);
+      await chat.screenshot({
+        path: `test-results/agent-steer-continuation/${state}-${theme}.png`,
+        animations: 'disabled',
+      });
+    }
   }
 
   const first = await completedSteer();
@@ -190,13 +200,7 @@ try {
   await emit({ type: 'text', text: followUp }, { type: 'done', outcome: 'completed' });
   await idle();
   await chat.getByText(followUp, { exact: true }).waitFor();
-  for (const theme of ['light', 'dark']) {
-    await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme);
-    await chat.screenshot({
-      path: `test-results/agent-steer-continuation/resumed-after-steer-${theme}.png`,
-      animations: 'disabled',
-    });
-  }
+  await captureChat('resumed-after-steer');
 
   // Steer before any text and again in the last stream frame. A repeated earlier
   // acknowledgment must neither append a duplicate nor move the continuation back.
@@ -240,11 +244,13 @@ try {
   // Promoting a queued input can finish the turn and dispatch its successor immediately.
   const queued = await start();
   const queue = chat.getByRole('region', { name: 'Queued messages' });
-  for (const prompt of [correction, next]) {
+  async function enqueue(prompt) {
     await input.fill(prompt);
     await input.press('Enter');
     await queue.getByText(prompt, { exact: true }).waitFor();
   }
+  await enqueue(correction);
+  await enqueue(next);
   await page.evaluate(
     ({ answer, done }) => {
       window.afterSteer = [{ type: 'text', text: answer }, done];
@@ -284,13 +290,79 @@ try {
     assertReplay(await send(next), outcome === 'failed' ? [history[0], history[2]] : history);
   }
 
-  // Edit restores a draft without rewriting the original transcript.
+  // The same Edit draft must replay whether it was restored before or after completion.
+  async function editOpening() {
+    await button('Edit').first().press('Enter');
+    assert.equal(await input.inputValue(), opening);
+    assert.equal(await page.evaluate(() => window.requests.length), 1);
+  }
+  const editedPrompt = 'Estimate the duty cycle including losses.';
+  async function sendEdit(edited) {
+    assert.equal(await input.inputValue(), opening);
+    assert.deepEqual(await page.evaluate(() => window.releases), []);
+    assertReplay(await send(editedPrompt), history);
+    await assertReleased(edited);
+  }
   const edited = await completedSteer();
-  await button('Edit').first().press('Enter');
+  await editOpening();
+  await sendEdit(edited);
+
+  const editingDuringReply = await completedSteer(editOpening);
+  await chat.getByText(answer, { exact: true }).waitFor();
+  await captureChat('edit-retained-after-steer');
+  await sendEdit(editingDuringReply);
+
+  const restored = await completedSteer();
+  await editOpening();
+  await input.selectText();
+  await input.press('Backspace');
+  assert.equal(await input.inputValue(), '');
+  await input.press('ControlOrMeta+z');
+  await sendEdit(restored);
+
+  // An automatic dispatch uses the queued message's origin, even with a different live draft.
+  const waiting = await start();
+  await enqueue(next);
+  await emit(ready);
+  await steer(correction);
+  await editOpening();
+  await emit({ type: 'text', text: answer }, done);
+  const automatic = await requestAt(1);
+  assert.equal(automatic.prompt, next);
+  assertContinued(automatic, waiting);
   assert.equal(await input.inputValue(), opening);
-  assert.equal(await page.evaluate(() => window.requests.length), 1);
-  assertReplay(await send('Estimate the duty cycle including losses.'), history);
-  await assertReleased(edited);
+  assert.deepEqual(await page.evaluate(() => window.releases), []);
+
+  const queuedEdit = await start();
+  await editOpening();
+  await enqueue(editedPrompt);
+  await queue.getByRole('combobox', { name: 'Queued message actions' }).press('Enter');
+  await page.getByRole('option', { name: 'Edit message', exact: true }).press('Enter');
+  assert.equal(await input.inputValue(), editedPrompt);
+  await enqueue(editedPrompt);
+  await emit(ready);
+  await steer(correction);
+  await emit({ type: 'text', text: answer }, done);
+  const replayed = await requestAt(1);
+  assert.equal(replayed.prompt, editedPrompt);
+  assertReplay(replayed, history);
+  await assertReleased(queuedEdit);
+
+  // Acknowledging the edited draft as Steer consumes it. The next draft is unrelated.
+  const acceptedEdit = await start();
+  await emit(ready);
+  await editOpening();
+  await steer(correction);
+  await emit({ type: 'text', text: answer }, done);
+  await idle();
+  assertContinued(await send(next), acceptedEdit);
+
+  const recalled = await completedSteer();
+  await editOpening();
+  await input.fill('');
+  await input.press('ArrowUp');
+  assert.equal(await input.inputValue(), correction);
+  assertContinued(await send(next), recalled);
 
   // An immutable history replacement can keep the same last message ID.
   const replaced = await completedSteer();
