@@ -88,6 +88,10 @@ try {
       }
       if (path === '/api/chat/steer') {
         window.steers.push(body);
+        if (window.holdSteer)
+          return new Promise((_, reject) =>
+            options.signal.addEventListener('abort', () => reject(options.signal.reason)),
+          );
         if (window.steerError) return Response.json(window.steerError, { status: 409 });
         const { requestId, sessionId, prompt } = body;
         window.emit(
@@ -263,21 +267,100 @@ try {
   assert.equal(dispatched.prompt, next);
   assertContinued(dispatched, queued);
 
-  for (const error of [
-    { error: 'Steering rejected', code: 'OPENPE_STEER_REJECTED' },
-    { error: 'Steering delivery uncertain' },
-  ]) {
-    const original = await start();
+  const rejected = { error: 'Steering rejected', code: 'OPENPE_STEER_REJECTED' };
+  const uncertain = { error: 'Steering delivery uncertain' };
+  async function failSteer(error, control) {
     await page.evaluate((value) => (window.steerError = value), error);
+    await control.click();
+    await chat.getByRole('alert').filter({ hasText: error.error }).waitFor();
+    await page.evaluate(() => (window.steerError = null));
+  }
+  for (const error of [rejected, uncertain]) {
+    const original = await start();
     await emit(ready);
     await input.fill(correction);
-    await button('Steer current run').click();
-    await chat.getByRole('alert').filter({ hasText: error.error }).waitFor();
+    await failSteer(error, button('Steer current run'));
     await emit({ type: 'text', text: 'Use the output to input voltage ratio.' }, done);
     await idle();
     assert.equal(await input.inputValue(), correction);
     assert.deepEqual(await chat.locator('.message.user').allInnerTexts(), [opening]);
     assertContinued(await send(correction), original);
+    assert.deepEqual(await page.evaluate(() => window.releases), []);
+  }
+
+  // Only the first of two instructions was acknowledged. Resending the retained
+  // draft or resuming its queue must not submit it to a thread that may have seen it.
+  async function failSecond(error) {
+    await input.fill(last);
+    await failSteer(error, button('Steer current run'));
+  }
+  for (const error of [rejected, uncertain]) {
+    const mixed = await completedSteer(() => failSecond(error));
+    assert.equal(await input.inputValue(), last);
+    assert.deepEqual(await chat.locator('.message.user').allInnerTexts(), [opening, correction]);
+    if (error === uncertain) await captureChat('uncertain-steer-retained');
+    await input.press('Enter');
+    const resent = await requestAt(1);
+    assert.equal(resent.prompt, last);
+    assertReplay(resent, history);
+    await assertReleased(mixed);
+
+    const paused = await start();
+    await enqueue(last);
+    await emit(ready);
+    await steer(correction);
+    await failSteer(error, queue.getByRole('button', { name: 'Steer', exact: true }));
+    await emit({ type: 'text', text: answer }, done);
+    await button('Resume queue').waitFor();
+    assert.equal(await page.evaluate(() => window.requests.length), 1);
+    await button('Resume queue').press('Enter');
+    const resumed = await requestAt(1);
+    assert.equal(resumed.prompt, last);
+    assertReplay(resumed, history);
+    await assertReleased(paused);
+  }
+
+  // Completion can race the steering request itself, before any error is reported.
+  const pending = await completedSteer(async () => {
+    await page.evaluate(() => (window.holdSteer = true));
+    await input.fill(last);
+    await button('Steer current run').click();
+    await waitForAsync(page, () => window.steers.length === 2);
+  });
+  assert.equal(await input.inputValue(), last);
+  assertReplay(await send(last), history);
+  await assertReleased(pending);
+
+  // An actual receipt for the uncertain request before completion resolves it.
+  const acknowledged = await completedSteer(async () => {
+    await failSecond(uncertain);
+    const { sessionId, requestId, prompt } = await page.evaluate(() => window.steers[1]);
+    await emit({ type: 'input-accepted', sessionId, requestId, prompt });
+  });
+  assert.equal(await input.inputValue(), '');
+  assert.deepEqual(await chat.locator('.message.user').allInnerTexts(), [
+    opening,
+    correction,
+    last,
+  ]);
+  assertContinued(await send(next), acknowledged);
+  assert.deepEqual(await page.evaluate(() => window.releases), []);
+
+  // Retrying uncertain delivery reuses its ID. Retrying rejection gets a new one.
+  for (const error of [rejected, uncertain]) {
+    const retried = await completedSteer(async () => {
+      await failSecond(error);
+      await steer(last);
+    });
+    const [, failedId, retryId] = await page.evaluate(() => window.steers.map((s) => s.requestId));
+    assert.equal(failedId === retryId, error === uncertain);
+    if (error === uncertain) {
+      assertContinued(await send(next), retried);
+      assert.deepEqual(await page.evaluate(() => window.releases), []);
+    } else {
+      assertReplay(await send(next), [...history, { role: 'user', text: last }]);
+      await assertReleased(retried);
+    }
   }
 
   for (const outcome of ['failed', 'stopped']) {

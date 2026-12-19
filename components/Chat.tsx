@@ -95,6 +95,7 @@ type NativeContinuation = {
   steered?: {
     provider: string;
     model: string;
+    allAccepted: boolean;
     messages?: readonly Message[];
   };
 };
@@ -131,6 +132,7 @@ const attentionActions = [
 ].join(', ');
 
 const maxDraftLength = 16000;
+const maxSteeringInputs = 32;
 const latestRevealDistance = 160;
 const transcriptEndTolerance = 2;
 const generationStoppedText = 'Generation stopped';
@@ -281,6 +283,7 @@ export default function Chat({
     queuedId?: string;
   } | null>(null);
   const steeringItems = useRef(new Map<string, string>());
+  const unacknowledgedInputs = useRef(new Set<string>());
   const steeringPending = useRef(false);
   const turnSettings = useRef<Pick<QueuedMessage, 'provider' | 'model' | 'effort'> | null>(null);
   const nativeOwner = useRef<string | undefined>(undefined);
@@ -732,7 +735,7 @@ export default function Chat({
   useLayoutEffect(() => {
     // Keep the committed transcript by reference before a queued Send can run.
     const record = nativeContinuation.current;
-    if (!busy && record?.steered && messages.at(-1)?.id === record.lastMessageId)
+    if (!busy && record?.steered?.allAccepted && messages.at(-1)?.id === record.lastMessageId)
       record.steered.messages ??= messages;
   }, [busy, messages]);
   useEffect(() => {
@@ -778,11 +781,15 @@ export default function Chat({
     if (
       queuedId &&
       !steeringItems.current.has(request.requestId) &&
-      steeringItems.current.size >= 32
+      steeringItems.current.size >= maxSteeringInputs
     )
       return setSendError('The steering limit for this run has been reached.');
     steeringRequest.current = request;
     if (queuedId) steeringItems.current.set(request.requestId, queuedId);
+    // Track drafts and queued inputs before delivery can race completion. One
+    // more ID than the bridge can accept already rules out full acknowledgment.
+    if (unacknowledgedInputs.current.size <= maxSteeringInputs)
+      unacknowledgedInputs.current.add(request.requestId);
     steeringPending.current = true;
     setSteering(true);
     setSendError('');
@@ -953,6 +960,7 @@ export default function Chat({
     const control = new AbortController();
     controller.current = control;
     steeringItems.current.clear();
+    unacknowledgedInputs.current.clear();
     steeringRequest.current = null;
     turnSettings.current = { provider: turnProvider, model: turnModel, effort: resolvedEffort };
     const started = performance.now();
@@ -974,9 +982,10 @@ export default function Chat({
     let priorContinuation = nativeContinuation.current;
     nativeContinuation.current = undefined;
     const steered = priorContinuation?.steered;
-    const changedAfterSteering =
+    const replayAfterSteering =
       steered &&
-      (fromEdit ||
+      (!steered.allAccepted ||
+        fromEdit ||
         steered.provider !== turnProvider ||
         steered.model !== turnModel ||
         !steered.messages ||
@@ -985,7 +994,7 @@ export default function Chat({
       priorContinuation &&
       (priorContinuation.sessionId !== sessionId ||
         messages.at(-1)?.id !== priorContinuation.lastMessageId ||
-        changedAfterSteering)
+        replayAfterSteering)
     ) {
       releaseNativeContinuation(priorContinuation);
       priorContinuation = undefined;
@@ -1191,6 +1200,7 @@ export default function Chat({
             // Acknowledgments and completion can arrive together, before React renders.
             if (acceptedInputIds.includes(e.requestId)) return;
             acceptedInputIds.push(e.requestId);
+            unacknowledgedInputs.current.delete(e.requestId);
             setMessages((items) => {
               if (items.some((item) => item.id === e.requestId)) return items;
               // Keep accepted steering after the response that was already in progress.
@@ -1276,7 +1286,11 @@ export default function Chat({
                 continuation: e.continuation,
                 lastMessageId: acceptedInputIds.at(-1) ?? id,
                 ...(acceptedInputIds.length && {
-                  steered: { provider: turnProvider, model: turnModel },
+                  steered: {
+                    provider: turnProvider,
+                    model: turnModel,
+                    allAccepted: unacknowledgedInputs.current.size === 0,
+                  },
                 }),
               };
           }
@@ -1359,6 +1373,7 @@ export default function Chat({
       control.abort();
       controller.current = null;
       steeringItems.current.clear();
+      unacknowledgedInputs.current.clear();
       steeringRequest.current = null;
       turnSettings.current = null;
     }
