@@ -488,6 +488,7 @@ export function AgentComposerControls({
           value={input}
           onCompositionStart={() => {
             composing.current = true;
+            completions.cancelPendingHyphen();
             completions.close();
           }}
           onCompositionEnd={() => {
@@ -517,7 +518,11 @@ export function AgentComposerControls({
               !event.isComposing
             ) {
               const edit = smartPunctuationEdit(value, caret);
-              completions.change(edit.value, edit.caret, false, range);
+              const typedHyphen =
+                event.data === '-' &&
+                caret === element.selectionEnd &&
+                value === input.slice(0, caret - 1) + '-' + input.slice(caret - 1);
+              completions.change(edit.value, edit.caret, false, range, typedHyphen);
               if (edit.value !== value)
                 requestAnimationFrame(() => {
                   if (
@@ -535,12 +540,15 @@ export function AgentComposerControls({
                 range,
               );
           }}
-          onKeyUp={() => {
+          onKeyUp={(e) => {
+            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
+              completions.cancelPendingHyphen();
             composingKey.current = false;
           }}
           onKeyDown={(e) => {
             composingKey.current = e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229;
             if (!active || composing.current || composingKey.current) {
+              completions.cancelPendingHyphen();
               e.stopPropagation();
               return;
             }

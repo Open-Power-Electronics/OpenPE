@@ -94,6 +94,7 @@ export default function useAgentCompletions({
   const [trigger, setTrigger] = useState<{ text: string; start: number; end: number } | null>(null);
   const [highlight, setHighlight] = useState<DesignReference | string | null>();
   const pending = useRef<{ text: string; caret: number } | null>(null);
+  const pendingHyphen = useRef<{ text: string; caret: number; ref: DraftReference } | null>(null);
   const open = active && trigger?.text === input;
   const slash = open && input[trigger.start] === '/';
   const pages = open && !slash && getReferencePages?.();
@@ -153,16 +154,36 @@ export default function useAgentCompletions({
   function close() {
     setTrigger(null);
   }
+  function cancelPendingHyphen() {
+    pendingHyphen.current = null;
+  }
   function change(
     value: string,
     caret: number,
     ime: boolean,
     range?: { start: number; end: number },
+    typedHyphen = false,
   ) {
+    const previousHyphen = pendingHyphen.current;
+    cancelPendingHyphen();
     if (!getReferencePages && !onNewSession) return setInput(value);
-    const refs = editReferences(references, input, value, caret, range);
+    const focused = active && !ime && document.activeElement === field.current;
+    let source = references;
+    if (focused && typedHyphen && !range) {
+      if (value[caret - 1] === '-') {
+        const ref = references.find((ref) => ref.start + 1 + ref.label.length === caret - 1);
+        if (ref) pendingHyphen.current = { text: value, caret, ref };
+      } else if (
+        value[caret - 1] === '—' &&
+        previousHyphen?.text === input &&
+        previousHyphen.caret === caret
+      ) {
+        source = [...references, previousHyphen.ref].sort((a, b) => a.start - b.start);
+      }
+    }
+    const refs = editReferences(source, input, value, caret, range);
     setInput(value, refs);
-    if (!active || ime || document.activeElement !== field.current) return close();
+    if (!focused) return close();
     const before = value.slice(0, caret);
     const command = onNewSession && /(?:^|\n)[ \t]*\/([a-z]*)$/.exec(before);
     const match =
@@ -182,6 +203,7 @@ export default function useAgentCompletions({
   }
 
   useLayoutEffect(() => {
+    if (!active || pendingHyphen.current?.text !== input) cancelPendingHyphen();
     const request = pending.current;
     pending.current = null;
     const element = field.current;
@@ -321,22 +343,27 @@ export default function useAgentCompletions({
   return {
     change,
     close,
+    cancelPendingHyphen,
     keyDown,
-    attributes: open
-      ? {
-          'aria-controls': id,
-          'aria-autocomplete': 'list' as const,
-          'aria-activedescendant': selected >= 0 ? id + '-' + selected : undefined,
-          onSelect: () => {
-            if (
-              field.current?.selectionStart !== trigger.end ||
-              field.current.selectionEnd !== trigger.end
-            )
-              close();
-          },
-          onBlur: close,
-        }
-      : {},
+    attributes: {
+      ...(open && {
+        'aria-controls': id,
+        'aria-autocomplete': 'list' as const,
+        'aria-activedescendant': selected >= 0 ? id + '-' + selected : undefined,
+      }),
+      onSelect: () => {
+        const element = field.current;
+        if (!element) return;
+        const caret =
+          element.selectionStart === element.selectionEnd ? element.selectionStart : undefined;
+        if (caret !== pendingHyphen.current?.caret) cancelPendingHyphen();
+        if (open && caret !== trigger.end) close();
+      },
+      onBlur: () => {
+        cancelPendingHyphen();
+        if (open) close();
+      },
+    },
     popup: open && (
       <div
         ref={list}

@@ -817,40 +817,121 @@ try {
   await input.press('Enter');
   assert.deepEqual((await submitted(16)).ids, [junction.id]);
 
-  // Smart punctuation replaces three periods next to a chosen reference.
+  const startGateVoltageRequest = async () => {
+    await openWorkspace();
+    await canvas.getByTestId('part-Q1').waitFor();
+    await input.fill('Check the gate voltage');
+    await input.press('Enter');
+    await waitForRequests(1);
+  };
+  const chooseQ1WithoutSpace = async () => {
+    await input.fill('Check ');
+    await type('@Q1');
+    await input.press('Enter');
+    assert.equal(await input.inputValue(), 'Check @Q1 ');
+    await input.press('Backspace');
+  };
+  const checkPunctuation = async (keys, text, shot, queued = false) => {
+    await chooseQ1WithoutSpace();
+    await type(keys);
+    assert.equal(await input.inputValue(), text);
+    await removePart();
+    await input.press('Enter');
+    await waitForAsync(
+      page,
+      () =>
+        window.requests.length > 1 ||
+        !!document.querySelector('.agent-message-queue, .chat-panel [role=alert]'),
+    );
+    assert.equal((await requests()).length, 1, text);
+    assert.equal(await queue.count(), 0, text);
+    assert.ok(await stale.isVisible());
+    assert.equal(await input.inputValue(), text);
+    await shots(shot);
+    await page.evaluate(() => window.core.undo());
+    await input.press('Enter');
+    if (queued) {
+      assert.equal(await queue.getByRole('listitem').count(), 1);
+      assert.equal(await button('Preview queued message').innerText(), text);
+      assert.equal((await requests()).length, 1);
+      await page.evaluate(() => window.complete());
+    }
+    const originalRequest = await submitted(2, { stop: !queued });
+    assert.equal(originalRequest.prompt, text);
+    assert.deepEqual(originalRequest.references, expected);
+    assert.equal(await link.textContent(), '@Q1');
+    await link.click();
+    await canvas.locator(`.part.is-selected[data-selection-id="${part.id}"]`).waitFor();
+  };
+
+  await startGateVoltageRequest();
+  await submitted(1);
+  const dashText = 'Check @Q1—please explain';
+  await checkPunctuation('—please explain', dashText, 'dash-stale');
+
   responses.appearance = { ...defaultAppearance, smartPunctuation: true };
-  await openWorkspace();
-  await canvas.getByTestId('part-Q1').waitFor();
-  await input.fill('Check the gate voltage');
-  await input.press('Enter');
+  responses['agent-settings'] = { followUpMode: 'queue' };
+  await startGateVoltageRequest();
+  await checkPunctuation('--please explain', dashText, 'smart-dash-queue', true);
+  responses['agent-settings'] = { followUpMode: 'steer' };
+
+  const interruptions = [
+    () => paste('Check @Q1-'),
+    async () => {
+      await type('x');
+      await input.press('Backspace');
+    },
+    async () => {
+      await input.press('ArrowLeft');
+      await input.press('ArrowRight');
+    },
+    async () => {
+      await input.blur();
+      await input.focus();
+    },
+    async () => {
+      await folder(projectId).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'New session', exact: true }).click();
+      await chat.getByRole('heading', { name: 'New session' }).waitFor();
+      await returnToOriginal();
+      await input.focus();
+    },
+    async () => {
+      await input.dispatchEvent('compositionstart');
+      await input.dispatchEvent('compositionend');
+    },
+    async () => {
+      await input.dispatchEvent('keydown', { key: 'Process', keyCode: 229 });
+      await input.dispatchEvent('keyup', { key: 'Process', keyCode: 229 });
+    },
+  ];
+  for (const interrupt of interruptions) {
+    await chooseQ1WithoutSpace();
+    await type('-');
+    assert.equal(await input.inputValue(), 'Check @Q1-');
+    await interrupt();
+    await type('-please explain');
+    assert.equal(await input.inputValue(), dashText);
+    const count = (await requests()).length;
+    await input.press('Enter');
+    const plain = await submitted(count + 1);
+    assert.equal(plain.prompt, dashText);
+    assert.equal(plain.references, undefined);
+    assert.equal(await sent.getByRole('button').count(), 0);
+  }
+  await chooseQ1WithoutSpace();
+  await type('-');
+  await button('Send message').click();
+  const single = await submitted(3 + interruptions.length);
+  assert.equal(single.prompt, 'Check @Q1-');
+  assert.equal(single.references, undefined);
+
+  // Smart punctuation replaces three periods next to a chosen reference.
+  await startGateVoltageRequest();
   const unbound = await submitted(1, { stop: true });
   assert.equal(unbound.references, undefined);
-  await input.fill('Check ');
-  await type('@Q1');
-  await input.press('Enter');
-  assert.equal(await input.inputValue(), 'Check @Q1 ');
-  await input.press('Backspace');
-  await type('... please');
   const punctuated = 'Check @Q1… please';
-  assert.equal(await input.inputValue(), punctuated);
-  await removePart();
-  await input.press('Enter');
-  await waitForAsync(
-    page,
-    () => window.requests.length > 1 || !!document.querySelector('.chat-panel [role=alert]'),
-  );
-  assert.equal((await requests()).length, 1);
-  assert.ok(await stale.isVisible());
-  assert.equal(await input.inputValue(), punctuated);
-  await shots('ellipsis-stale');
-  await page.evaluate(() => window.core.undo());
-  await input.press('Enter');
-  const originalRequest = await submitted(2, { stop: true });
-  assert.equal(originalRequest.prompt, punctuated);
-  assert.deepEqual(originalRequest.references, expected);
-  assert.equal(await link.textContent(), '@Q1');
-  await link.click();
-  await canvas.locator(`.part.is-selected[data-selection-id="${part.id}"]`).waitFor();
+  await checkPunctuation('... please', punctuated, 'ellipsis-stale');
 
   // Retry checks the original selection against the current project and leaves the draft alone.
   await type('@Q2');

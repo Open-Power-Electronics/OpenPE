@@ -34,7 +34,7 @@ export function validReference(ref: DesignReference) {
  * as -OUT, /EN or .1 as part of the name. The picker uses the same boundary. */
 export function extendsReference(text: string, end: number) {
   const next = text[end];
-  if (!next || /[\s,;!?…。，、；：！？)\]}）"'”’]/.test(next)) return false;
+  if (!next || /[\s,;!?…—–。，、；：！？)\]}）"'”’]/.test(next)) return false;
   if (next === '.' || next === ':') return /^[\p{L}\p{N}_]/u.test(text.slice(end + 1));
   return true;
 }

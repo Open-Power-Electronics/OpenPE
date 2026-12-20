@@ -81,12 +81,24 @@ test('Replacing a selection clears only the bindings it covers, even for identic
 
 test('Extending a net name drops its old identity, while sentence punctuation keeps it', () => {
   const net: DraftReference = { ...binding, kind: 'net', label: 'SW' };
-  for (const suffix of ['-OUT', '+', '/OUT', '.OUT', '[0]', 'Ω']) {
+  for (const suffix of ['-', '-OUT', '+', '/OUT', '.OUT', '[0]', 'Ω']) {
     const text = '@SW' + suffix;
     assert.deepEqual(editReferences([net], '@SW', text, text.length), [], suffix);
     assert.throws(() => submittedReferences(text, [net]), /Invalid design references/);
   }
-  for (const suffix of ['.', '…', '… please', ', then', '?', '!', '。', '，', ')']) {
+  for (const suffix of [
+    '.',
+    '…',
+    '… please',
+    '—please explain',
+    '– check',
+    ', then',
+    '?',
+    '!',
+    '。',
+    '，',
+    ')',
+  ]) {
     const text = '@SW' + suffix;
     assert.deepEqual(editReferences([net], '@SW', text, text.length), [net], suffix);
     assert.deepEqual(submittedReferences(text, [net]), [net], suffix);
@@ -255,16 +267,20 @@ test('Recovery retains stale design bindings in drafts and sent text and rejects
   assert.deepEqual(chatRequestHistory(session.messages), [{ role: 'user', text: '@Q1' }]);
   for (const restore of [restoreWorkspace, restoreServiceWorkspace]) {
     assert.deepEqual(restore(structuredClone(state)).documents[0].sessions, [session]);
-    const punctuated = structuredClone(state);
-    const punctuatedSession = punctuated.documents[0].sessions[0];
-    punctuatedSession.draft = '@Q1… please';
-    punctuatedSession.messages[0].text = '@Q1…';
-    assert.deepEqual(restore(structuredClone(punctuated)).documents[0].sessions, [
-      punctuatedSession,
-    ]);
-    const extended = structuredClone(state);
-    extended.documents[0].sessions[0].draft = '@Q1-OUT';
-    assert.throws(() => restore(extended), /Invalid design references/);
+    for (const mark of ['…', '—', '–']) {
+      const punctuated = structuredClone(state);
+      const punctuatedSession = punctuated.documents[0].sessions[0];
+      punctuatedSession.draft = '@Q1' + mark + ' please';
+      punctuatedSession.messages[0].text = '@Q1' + mark;
+      assert.deepEqual(restore(structuredClone(punctuated)).documents[0].sessions, [
+        punctuatedSession,
+      ]);
+    }
+    for (const suffix of ['-', '-OUT', '.OUT']) {
+      const extended = structuredClone(state);
+      extended.documents[0].sessions[0].draft = '@Q1' + suffix;
+      assert.throws(() => restore(extended), /Invalid design references/);
+    }
     for (const refs of [
       [binding, binding],
       [{ ...binding, start: 1 }],
