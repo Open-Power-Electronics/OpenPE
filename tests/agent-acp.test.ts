@@ -330,6 +330,10 @@ test('DeepSeek ACP selected-model and image requests use explicit protocols with
     false,
   );
   assert.ok(events.some((event) => event.type === 'agent-info' && event.model === secondModel));
+  assert.deepEqual(
+    events.filter((event) => event.type === 'context-usage'),
+    [{ type: 'context-usage', usedTokens: 36000, windowTokens: 128000 }],
+  );
   const records = await mock.records();
   const methods = records.filter((entry) => entry.type === 'request').map((entry) => entry.method);
   assert.ok(methods.indexOf('session/new') < methods.indexOf('session/prompt'));

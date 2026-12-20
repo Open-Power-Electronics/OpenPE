@@ -928,10 +928,11 @@ include `tests/model-resource-capabilities.test.ts`,
 | Agent or renderer concern | Focused checks |
 | --- | --- |
 | Agent adapters | `tests/agent-acp.test.ts` (DeepSeek), `tests/antigravity.test.ts`, `tests/agent-provider-runtime.test.ts` |
+| Context usage by model, Codex rerouting, Claude Code model changes, tool calls, Pi retries, compaction and focus when usage clears | `tests/agent-context-usage.test.ts`, `tests/agent-codex-native.test.ts`, `tests/agent-claude-native.test.ts`, `tests/agent-provider-runtime.test.ts`, `check-agent-usage-ui.mjs`, `check-agent-tools-ui.mjs` |
 | Agent CLI discovery and selection | `tests/agent-discovery.test.ts`, `tests/agent-cli-settings.test.ts`, `scripts/check-agent-providers-ui.mjs` (mocked browser) |
 | Questions and answer delivery | `tests/agent-questions.test.ts`, `check-agent-questions-ui.mjs`, `check-agent-reading-ui.mjs` |
 | Transcript reading, search, Edit, prompt history and focus | `check-agent-reading-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-stop-ui.mjs` |
-| Retry after failure or Stop | `tests/agent-retry.test.ts`, `check-agent-retry-ui.mjs` |
+| Retry after failure or Stop, including context usage and compaction | `tests/agent-retry.test.ts`, `check-agent-retry-ui.mjs`, `check-agent-usage-ui.mjs` |
 | Markdown, user messages, code, tables and formulas | `tests/agent-markdown.test.ts`, `check-agent-message-ui.mjs`, `check-agent-code-ui.mjs`, `check-agent-table-ui.mjs`, `check-agent-math-ui.mjs` |
 | Tool reviews, history and diagnostics | `check-agent-tools-ui.mjs`, `check-agent-history-ui.mjs`, `check-agent-review-navigation-ui.mjs` |
 | Queued messages and attachments | `check-agent-queue-preview-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-attachments-ui.mjs`, `check-agent-files-ui.mjs`, `check-annotations.mjs` |

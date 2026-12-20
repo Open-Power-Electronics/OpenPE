@@ -128,6 +128,7 @@ async function runChecks() {
       const step = remaining.shift();
       if (!step) {
         if (window.pauseToolCompletion) {
+          window.emitToolEvent = emit;
           window.resumeToolCompletion = () => {
             window.pauseToolCompletion = false;
             next();
@@ -1259,6 +1260,31 @@ async function runChecks() {
   await wrapCode.press('Control+z');
   current = await snapshot();
   assert.equal(current.undoDepth, 1, 'Code controls cannot invoke circuit undo shortcuts.');
+
+  // Route the shortcut through the browser's actual focus after an asynchronous removal.
+  await page.evaluate(() => {
+    window.toolPlan = [
+      { type: 'context-usage', usedTokens: 32000, windowTokens: 128000 },
+      { type: 'text-delta', delta: 'Checking the new resistance.' },
+    ];
+    window.pauseToolCompletion = true;
+  });
+  await page.getByRole('textbox', { name: 'Message your agent' }).fill('Check R1.');
+  await button('Send message').click();
+  await page.getByText('Checking the new resistance.', { exact: true }).waitFor();
+  const usage = page.getByRole('group', { name: 'Context usage', exact: true });
+  assert.ok(await usage.isVisible(), 'The live reply must show the reported context usage.');
+  await button('Attach files').focus();
+  await page.keyboard.press('Tab');
+  assert.ok(await usage.evaluate((element) => document.activeElement === element));
+  await page.evaluate(() => window.emitToolEvent({ type: 'context-usage-cleared' }));
+  await usage.waitFor({ state: 'detached' });
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.evaluate(() => window.resumeToolCompletion());
+  await button('Send message').waitFor();
+  current = await snapshot();
+  assert.equal(current.undoDepth, 1, 'Clearing focused context usage cannot undo the circuit.');
+  assert.equal(readPart(current).value, '47k');
   await button('Undo').click();
   current = await snapshot();
   assert.equal(readPart(current).value, target.value);

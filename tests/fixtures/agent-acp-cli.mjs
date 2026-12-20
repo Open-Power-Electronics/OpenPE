@@ -272,6 +272,11 @@ async function runLiveTools() {
   }
 }
 const finishPrompt = () => {
+  if (mode === 'images') {
+    const update = { sessionUpdate: 'usage_update', used: 36000, size: 128000 };
+    send({ method: 'session/update', params: { sessionId: 'another-session', update } });
+    send({ method: 'session/update', params: { sessionId, update } });
+  }
   send({
     method: 'session/update',
     params: {

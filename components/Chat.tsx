@@ -16,11 +16,11 @@ import type { AgentWorkspaceContext } from '@/context/agent-workspace-context';
 import { chatRequestHistory, type Message } from '@/lib/chat-sessions';
 import type { DeepSeekReasoningPreference } from '@/lib/workspace-state';
 import { suggestedSessionTitle, withoutSessionTitle } from '@/lib/session-title';
-import { agentName } from '@/lib/agent-providers';
+import { agentName, validAgentModelId } from '@/lib/agent-providers';
 import { api } from '@/lib/bridge';
 import { extractProposal, type Operation } from '@/lib/proposals';
 import AgentLogo from './AgentLogo';
-import { AgentComposerControls, useComposerModel } from './AgentComposer';
+import { AgentComposerControls, type AgentComposerProps, useComposerModel } from './AgentComposer';
 import AgentSuggestions from './AgentSuggestions';
 import { useAgentSettings } from './AgentSettings';
 import AgentMessageQueue from './AgentMessageQueue';
@@ -268,6 +268,8 @@ export default function Chat({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [streamedText, setStreamedText] = useState('');
   const [turnStatus, setTurnStatus] = useState<string>();
+  const [contextUsage, setContextUsage] = useState<AgentComposerProps['contextUsage']>();
+  const [compactedTurns, setCompactedTurns] = useState<Set<string>>(() => new Set());
   const [liveModel, setLiveModel] = useState('');
   const [startedAt, setStartedAt] = useState(0);
   const [sendError, setSendError] = useState('');
@@ -725,6 +727,9 @@ export default function Chat({
   }, []);
   useEffect(() => {
     const ids = new Set(messages.map((message) => message.id));
+    setCompactedTurns((turns) =>
+      turns.size ? new Set([...turns].filter((id) => ids.has(id))) : turns,
+    );
     setToolCalls((items) => items.filter((item) => ids.has(item.messageId)));
     setProcessEntries((items) => items.filter((item) => ids.has(item.messageId)));
     setQuestions((items) => items.filter((item) => ids.has(item.messageId)));
@@ -999,6 +1004,7 @@ export default function Chat({
     setStartedAt(started);
     setActiveId(id);
     setStreamedText('');
+    setContextUsage(undefined);
     setTurnStatus('Preparing context…');
     questionRequests.current.clear();
     setLiveModel('');
@@ -1008,6 +1014,7 @@ export default function Chat({
     setShowLatest(false);
     let text = '',
       failure = '',
+      compacted = false,
       done = false;
     let outcome = 'failed' as ChatOutcome;
     const nativeSessionOwner = (nativeOwner.current ??= crypto.randomUUID());
@@ -1024,10 +1031,20 @@ export default function Chat({
     let receivedContinuation: NativeContinuation | undefined;
     let timings: ChatTimings = {};
     let responseModel = '';
+    let usageModel = turnModel;
+    let latestUsage: AgentComposerProps['contextUsage'];
+    const clearUsage = () => {
+      latestUsage = undefined;
+      setContextUsage(undefined);
+    };
     let flushTimer: ReturnType<typeof setTimeout> | undefined;
-    const flush = () => {
-      flushTimer = undefined;
-      setStreamedText(text);
+    // Paint only the latest text and usage in each batch, including usage-only updates.
+    const scheduleFlush = () => {
+      flushTimer ??= setTimeout(() => {
+        flushTimer = undefined;
+        setStreamedText(text);
+        setContextUsage(latestUsage);
+      }, 40);
     };
     const runtime = capabilities;
     const handledRequests = new Set<string>();
@@ -1214,6 +1231,30 @@ export default function Chat({
       await readChatEvents(
         res.body,
         (e) => {
+          if (
+            !done &&
+            e.type === 'context-usage' &&
+            Number.isSafeInteger(e.usedTokens) &&
+            e.usedTokens >= 0
+          ) {
+            latestUsage = {
+              provider: turnProvider,
+              model: usageModel,
+              usedTokens: e.usedTokens,
+              windowTokens:
+                e.windowTokens && Number.isSafeInteger(e.windowTokens) && e.windowTokens > 0
+                  ? e.windowTokens
+                  : undefined,
+            };
+            scheduleFlush();
+          }
+          if (!done && (e.type === 'context-usage-cleared' || e.type === 'context-compacted')) {
+            clearUsage();
+            if (e.type === 'context-compacted') {
+              compacted = true;
+              setTurnStatus(undefined);
+            }
+          }
           if (e.type === 'input-ready' && e.sessionId === sessionId) setInputTarget(e);
           if (e.type === 'input-accepted' && e.sessionId === sessionId) {
             setMessages((items) => {
@@ -1271,6 +1312,10 @@ export default function Chat({
             void capabilityRequest(e);
           }
           if (e.type === 'agent-info') {
+            if (!done && validAgentModelId(turnProvider, e.model) && e.model !== usageModel) {
+              usageModel = e.model;
+              clearUsage();
+            }
             responseModel = [e.model, e.reasoningEffort].filter(Boolean).join(' · ');
             setLiveModel(responseModel);
           }
@@ -1284,8 +1329,7 @@ export default function Chat({
             if (text && timings.clientFirstTextMs === undefined) {
               timings.clientFirstTextMs = Math.round(performance.now() - started);
             }
-            // Keep token updates local and batch paints; persist only the finished response.
-            flushTimer ??= setTimeout(flush, 40);
+            scheduleFlush();
           }
           if (e.type === 'error') failure = e.text;
           if (e.type === 'done') {
@@ -1341,6 +1385,9 @@ export default function Chat({
         }
       }
       timings.clientTotalMs = Math.round(performance.now() - started);
+      setContextUsage(outcome === 'completed' ? latestUsage : undefined);
+      if (outcome === 'completed' && compacted)
+        setCompactedTurns((turns) => new Set(turns).add(id));
       setMessages((m) =>
         m.map((x) =>
           x.id === id
@@ -1704,6 +1751,9 @@ export default function Chat({
                   className={`message ${m.role} ${m.error ? 'error' : ''}`}
                   tabIndex={-1}
                 >
+                  {m.role === 'assistant' && compactedTurns.has(m.id) && (
+                    <div className="agent-compaction">Earlier context compacted</div>
+                  )}
                   {m.role === 'assistant' && (
                     <AgentTurn
                       visible={presentationActive}
@@ -1915,6 +1965,7 @@ export default function Chat({
         <AgentComposerControls
           selection={composerModel}
           active={presentationActive}
+          contextUsage={contextUsage}
           inputRef={composerInput}
           expandableDraft={presentationActive}
           onAgentSettings={onSettings}

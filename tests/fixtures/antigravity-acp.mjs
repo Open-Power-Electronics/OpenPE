@@ -125,6 +125,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     assert.equal(result.outcome.outcome, 'cancelled');
   } else if (id === 'deny') {
     assert.equal(result.outcome.outcome, 'cancelled');
+    if (mode === 'bridged') {
+      const update = { sessionUpdate: 'usage_update', used: 16000, size: 256000 };
+      send({ method: 'session/update', params: { sessionId: 'other', update } });
+      send({ method: 'session/update', params: { sessionId, update } });
+    }
     delta('other', 'foreign');
     delta(sessionId, 'one');
     if (mode === 'cancel') continue;
