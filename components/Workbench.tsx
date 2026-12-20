@@ -4595,6 +4595,8 @@ export default function Workbench({
         return report('The editor changed. Try locating this change again.');
       const afterOpening = changeNavigationBlock(sessionId);
       if (afterOpening) return report(afterOpening);
+      // Hiding this conversation must not replay the previous Rule location.
+      setRuleFocus(null);
       setModelCheckFocus(null);
       const request = ++ruleFocusSequence.current;
       if (target.view === '3d') {

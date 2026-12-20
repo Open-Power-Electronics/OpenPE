@@ -147,6 +147,8 @@ async function runChecks(browser, changesOnly, scenario) {
       scenario?.project ?? { ...project, pcb: createEmptyPCB() },
     );
     if (scenario) state.approvalMode = 'auto';
+    if (scenario?.otherSession)
+      state.documents[0].sessions.push({ id: 'other-session', messages: [], draft: '' });
   }
   const page = await browser.newPage({
     viewport: { width: 1480, height: 920 },
@@ -303,6 +305,10 @@ async function runChecks(browser, changesOnly, scenario) {
     });
   for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
+  if (scenario?.rulePanel) {
+    for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
+      await page.addStyleTag({ content: file.text });
+  }
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   await page
     .getByTestId('schematic-canvas')
@@ -2120,6 +2126,100 @@ async function captureChanges(page, name) {
   }
 }
 
+async function checkRuleNavigation(page, { pcb }, tools, switchSession) {
+  const { button, apply, execute, readLayout } = tools;
+  const boardId = pcb.id;
+  const {
+    results: [vin],
+  } = await apply(execute('layout.net', { boardId, name: 'VIN' }));
+  const route = (width, y) =>
+    execute('layout.route', {
+      boardId,
+      netId: vin.netId,
+      width,
+      clearance: 0.25,
+      legs: [
+        {
+          layer: 'F.Cu',
+          points: [
+            { x: 20, y },
+            { x: 40, y },
+          ],
+        },
+      ],
+    });
+  const { list, results } = await apply(route(0.1, 10), route(0.25, 30));
+  const [narrow, normal] = results.map(({ trackIds }) => ({ kind: 'track', id: trackIds[0] }));
+  const layout = page.getByTestId('layout-canvas');
+  const marker = layout.locator('[data-rule-check-marker]');
+  const issue = page.getByRole('dialog', { name: 'Rule' }).getByRole('button', {
+    name: 'Locate issue: Track width 0.1 mm is below 0.2 mm.',
+    exact: true,
+  });
+  await button('Layout').click();
+  await layout.waitFor();
+  await button('Rule').click();
+  await issue.click();
+  await marker.waitFor();
+  const before = await readLayout();
+  assert.deepEqual(before.selection, [narrow]);
+  assert.equal(before.undoDepth, 3);
+
+  await list.getByRole('button', { name: 'Locate Track (30, 30 mm), Routed', exact: true }).click();
+  assert.deepEqual((await readLayout()).selection, [normal]);
+  assert.equal(await marker.count(), 0);
+  assert.ok(await issue.isVisible());
+  await layout.press('e');
+  const width = page.locator('.layout-inspector input[aria-label="Width (mm)"]');
+  await width.fill('-1');
+  await width.blur();
+  assert.equal(await width.getAttribute('aria-invalid'), 'true');
+
+  const sidebar = button('Toggle sidebar');
+  const action = switchSession ? 'switching conversations' : 'hiding the sidebar';
+  if (switchSession) {
+    const other = page.locator('.project-session[data-session-id="other-session"]');
+    await other.click();
+    assert.equal(await other.getAttribute('aria-current'), 'true');
+  } else {
+    await sidebar.click();
+    assert.equal(await sidebar.getAttribute('aria-pressed'), 'false');
+  }
+  // Inspect the draft before reopening Chat to query the selection and history.
+  assert.deepEqual(
+    {
+      visible: await width.isVisible(),
+      width: await width.inputValue(),
+      invalid: await width.getAttribute('aria-invalid'),
+      markers: await marker.count(),
+    },
+    { visible: true, width: '-1', invalid: 'true', markers: 0 },
+    `Keep the Layout draft after ${action}.`,
+  );
+  assert.ok(await issue.isVisible());
+  if (!switchSession) {
+    await captureChanges(page, 'layout-draft');
+    await sidebar.click();
+  }
+  const after = await readLayout();
+  assert.deepEqual(after.selection, [normal]);
+  assert.ok(after.inspector);
+  assert.equal(after.undoDepth, before.undoDepth);
+  assert.equal(await marker.count(), 0);
+
+  await width.press('Escape');
+  assert.equal(Number(await width.inputValue()), 0.25);
+  assert.equal(await width.getAttribute('aria-invalid'), null);
+  await issue.click();
+  await marker.waitFor();
+  const restored = await readLayout();
+  assert.deepEqual(restored.selection, [narrow]);
+  assert.equal(restored.undoDepth, before.undoDepth);
+  console.log(
+    `Layout retained the invalid width and selection after ${action}. DRC located the original track again.`,
+  );
+}
+
 async function checkBoardChanges(page, { pcb }, tools) {
   await tools.button('Layout').click();
   await page.getByTestId('layout-canvas').waitFor();
@@ -2505,6 +2605,14 @@ async function checkInBrowser(changesOnly) {
         '../lib/create-blank-project.ts',
         import.meta.url,
       );
+      for (const switchSession of [false, true]) {
+        await runChecks(browser, true, {
+          project: createBlankProject(),
+          rulePanel: true,
+          otherSession: switchSession,
+          check: (page, project, tools) => checkRuleNavigation(page, project, tools, switchSession),
+        });
+      }
       await runChecks(browser, true, { project: createBlankProject(), check: checkBoardChanges });
       const { createReferenceExample } = await tsImport(
         '../lib/reference-examples.ts',

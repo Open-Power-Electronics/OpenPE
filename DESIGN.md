@@ -473,6 +473,10 @@ Check Layout and Assembly Properties before switching views and again when
 the destination handles the request. Include retained fields in collapsed
 or hidden panels. If switching views would interrupt a pending Layout edit,
 keep the current view and let the user wait or cancel the edit in Layout.
+Once the editor accepts a change link, clear the previous Rule marker.
+In the same view, keep the report open so the user can select the finding
+again. Hiding the conversation or switching sessions preserves the current
+selection and any Properties draft started after following the link.
 Hidden conversations and composition, including key code 229, cannot activate
 rows or toggle the list. See [Core](docs/CORE.md#agent-transport-and-review)
 for attribution and retention.
