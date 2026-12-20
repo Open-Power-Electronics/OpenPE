@@ -14,6 +14,7 @@ const bodies = {
   failed: 'Turn failed.',
   question: 'Waiting for your answer.',
   review: 'Waiting for your approval.',
+  'completed-review': 'Waiting for your approval.',
 } as const;
 
 for (const state of Object.keys(bodies) as (keyof typeof bodies)[]) {
@@ -139,7 +140,9 @@ test('the main frame can only request fixed bodies by current validated conversa
   assert.equal(shown.length, 0);
   for (const [state, body] of Object.entries(bodies)) {
     session.messages[1].id = 'turn-' + state;
-    session.messages[1].outcome = state === 'completed' || state === 'failed' ? state : undefined;
+    const outcome = state === 'completed-review' ? 'completed' : state;
+    session.messages[1].outcome =
+      outcome === 'completed' || outcome === 'failed' ? outcome : undefined;
     await capture();
     session.name = 'Current title Ω ' + state;
     await capture();
@@ -149,7 +152,7 @@ test('the main frame can only request fixed bodies by current validated conversa
     await capture();
     notify(event, id, 'completed');
   }
-  assert.equal(shown.length, 4);
+  assert.equal(shown.length, Object.keys(bodies).length);
   controls.minimized = true;
   shown.at(-1)!.emit('close', { reason: 'timedOut' });
   shown.at(-1)!.emit('click');
@@ -170,6 +173,25 @@ test('a queued prompt starting before delivery retains separate turn identities'
     [
       { title: 'Check output voltage', body: bodies.completed },
       { title: 'Check output voltage', body: bodies.question },
+    ],
+  );
+});
+
+test('a delayed proposal alert leaves the next queued turn eligible', async () => {
+  const { event, session, capture, shown, notify } = desktop();
+  session.messages.push({ id: 'queued', role: 'assistant', text: '' });
+  await capture();
+  notify(event, session.id, 'completed-review');
+  notify(event, session.id, 'completed');
+  assert.equal(shown.length, 1);
+  session.messages.at(-1)!.outcome = 'completed';
+  await capture();
+  notify(event, session.id, 'completed');
+  assert.deepEqual(
+    shown.map((item) => item.options),
+    [
+      { title: 'Check output voltage', body: bodies.review },
+      { title: 'Check output voltage', body: bodies.completed },
     ],
   );
 });

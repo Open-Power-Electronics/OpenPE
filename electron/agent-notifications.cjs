@@ -3,6 +3,7 @@ const bodies = new Map([
   ['failed', 'Turn failed.'],
   ['question', 'Waiting for your answer.'],
   ['review', 'Waiting for your approval.'],
+  ['completed-review', 'Waiting for your approval.'],
 ]);
 const validId = (id) => typeof id === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(id);
 
@@ -92,7 +93,8 @@ function registerAgentNotifications({
     const session = sessions.get(id);
     if (!session || !bodies.has(state) || extra.length)
       throw new Error('Invalid Agent notification.');
-    const turn = state === 'completed' || state === 'failed' ? session.settled : session.turn;
+    // A completed turn can still need approval while its follow-up is running.
+    const turn = state === 'question' || state === 'review' ? session.turn : session.settled;
     if (!turn || !enabled() || session.sent.has(turn) || status() !== 'unknown') return;
     if (id === presented && win.isFocused() && win.isVisible() && !win.isMinimized()) return;
     session.sent.add(turn);

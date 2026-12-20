@@ -469,6 +469,9 @@ export default function Chat({
       return false;
     }
   }, [settled]);
+  const needsReview =
+    pendingProposal || pendingReviews.some((review) => review.messageId === turnId);
+  const reviewNotice = settled?.outcome ? 'completed-review' : 'review';
   useAgentNotifications(
     sessionId,
     Boolean(agentSettings.settings.turnNotifications && !workbenchSuspended),
@@ -478,8 +481,8 @@ export default function Chat({
       ? undefined
       : questionState === 'waiting'
         ? 'question'
-        : pendingProposal || pendingReviews.some((review) => review.messageId === turnId)
-          ? 'review'
+        : needsReview
+          ? reviewNotice
           : settled?.outcome,
   );
   const [readingFiles, setReadingFiles] = useState(false);

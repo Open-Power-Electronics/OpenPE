@@ -1,4 +1,4 @@
-export type AgentTurnNotice = 'completed' | 'failed' | 'question' | 'review';
+export type AgentTurnNotice = 'completed' | 'failed' | 'question' | 'review' | 'completed-review';
 
 export function shouldNotifyAgentTurn(
   status: AgentTurnNotice | undefined,

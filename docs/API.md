@@ -2244,7 +2244,7 @@ The host frames the original text with filenames and byte lengths. The mode admi
 | `configureAgentCli(provider, action)` | A supported Agent ID and `choose` or `automatic` | Desktop Workbench only. `openpe:configure-agent-cli` opens a native single-file picker or clears the override. Returns `false` on cancellation and `true` after a successful change. The host checks the main frame and document generation, validates the CLI and its version and capability probes before saving a choice, and rejects extra arguments. No path is accepted from the renderer. |
 | `agentNotificationStatus()` | None | `unknown`, `unsupported`, `denied` or `failed`. Support alone cannot establish system permission. |
 | `setPresentedAgentSession(id)` | Chat session ID or `null` | `void`. Tracks the presented conversation for the final native focus check. |
-| `notifyAgentTurn(id, state)` | Chat session ID and `completed`, `failed`, `question` or `review` | `void`. Electron looks up the current title and selects the fixed body. |
+| `notifyAgentTurn(id, state)` | Chat session ID and `completed`, `failed`, `question`, `review` or `completed-review` | `void`. Electron looks up the current title and selects the fixed body. |
 | `onAgentNotification(callback)` | Callback receiving a session ID | Unsubscribe function for `openpe:agent-notification` clicks. |
 | `writeWorkspaceRecovery(content)`           | Serialized `WorkspaceState` v2 string, or `null` to clear                                | `void` after validated, queued atomic recovery persistence.                                                                                                                                                                                                                                     |
 | `open(onProgress?)`                         | Optional project opening progress callback                                               | Native file picker; `{source,name,native:true,openId}`, an already-open `{fileId}`, or cancellation `null`.                                                                                                                                                                                     |
@@ -2283,6 +2283,9 @@ and a single-line limit of 120 UTF-16 code units. No on-disk title lookup
 or additional title setter is available.
 
 The host checks the saved opt-in and window focus before showing an alert.
+Questions and live reviews refer to the running turn. A `completed-review`
+uses the same approval message as `review` but belongs to the most recently
+finished turn, even if a queued follow-up has started.
 Only the latest notification per conversation remains live. Raw KiCad mode,
 renderer replacement or loss, workspace clearing and window close revoke
 targets. The renderer rechecks that a clicked session is still open.

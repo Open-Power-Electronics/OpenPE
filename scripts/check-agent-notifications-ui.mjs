@@ -81,6 +81,10 @@ try {
       },
       agentNotificationStatus: async () => {
         window.statusChecks++;
+        if (window.holdStatus)
+          await new Promise((resolve) => {
+            window.releaseStatus = resolve;
+          });
         return window.notificationStatus;
       },
       setPresentedAgentSession: async (id) => {
@@ -304,14 +308,32 @@ try {
   await send('Analyze the first stage');
   await input.fill('Analyze the next stage');
   await button('Queue message').click();
+  await input.fill('Check the final stage');
+  await button('Queue message').click();
   const queued = await page.evaluate(() => window.requests.length);
   await session('first');
   await finish();
   await waitForAsync(page, (count) => window.requests.length > count, queued);
   notices.push(['second', 'completed']);
   await expectNotices(notices);
+  // Let the next queued request start before the proposal alert can reach the host.
+  await page.evaluate(() => {
+    window.holdStatus = true;
+  });
   await finish('completed', '```openpe\n[{"type":"removePart","ref":"R1"}]\n```');
-  notices.push(['second', 'review']);
+  await waitForAsync(
+    page,
+    (count) => window.requests.length > count && !!window.releaseStatus,
+    queued + 1,
+  );
+  await page.evaluate(() => {
+    window.holdStatus = false;
+    window.releaseStatus();
+  });
+  notices.push(['second', 'completed-review']);
+  await expectNotices(notices);
+  await finish();
+  notices.push(['second', 'completed']);
   await expectNotices(notices);
   await session('second');
   await page.evaluate(() => {
