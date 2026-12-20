@@ -174,6 +174,26 @@ test('the main frame can only request fixed bodies by current validated conversa
   assert.deepEqual(calls, ['restore', 'show', 'focus', ['openpe:agent-notification', id]]);
 });
 
+test('notification titles require valid design references in drafts and sent messages', async () => {
+  const { event, session, capture, shown, notify } = desktop();
+  const ref = { kind: 'component', id: 'part', sheetId: 'sheet', label: 'Q1', start: 0 } as const;
+  session.references = [ref];
+  session.draft = '@Q10';
+  assert.throws(capture, /Invalid design references/);
+  session.draft = '@Q1';
+  session.messages[0].references = [ref];
+  assert.throws(capture, /Invalid design references/);
+  assert.throws(() => notify(event, session.id, 'completed'), /Invalid Agent notification/);
+
+  session.messages[0].text = '@Q1… check gate voltage';
+  await capture();
+  notify(event, session.id, 'completed');
+  assert.deepEqual(
+    shown.map((item) => item.options),
+    [{ title: '@Q1… check gate voltage', body: bodies.completed }],
+  );
+});
+
 test('a queued prompt starting before delivery retains separate turn identities', async () => {
   const { event, session, capture, shown, notify } = desktop();
   session.messages.push({ id: 'queued', role: 'assistant', text: '' });

@@ -9,7 +9,10 @@ import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 import { createWorkspaceRecoveryStore } from '../server/workspace-storage.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 
-const { createProject, serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
+const { createProject, parseProject, serializeProject } = await tsImport(
+  '../lib/project.ts',
+  import.meta.url,
+);
 const { defaultAgentPreferences } = await tsImport('../lib/workspace-state.ts', import.meta.url);
 const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
   '../lib/appearance.ts',
@@ -207,13 +210,21 @@ try {
   const presented = (id) => waitForAsync(page, (id) => window.presented === id, id);
   const session = async (id) => {
     await page.locator(`button[data-session-id="${id}"]:visible`).click();
-    await presented(id);
+    // The rail restores focus on the next frame after switching projects.
+    await waitForAsync(
+      page,
+      (id) => window.presented === id && document.activeElement?.dataset.sessionId === id,
+      id,
+    );
   };
-  const send = async (text) => {
+  const sendDraft = async () => {
     const index = await page.evaluate(() => window.requests.length);
-    await input.fill(text);
     await button('Send message').click();
     await waitForAsync(page, (index) => window.requests.length > index, index);
+  };
+  const send = async (text) => {
+    await input.fill(text);
+    await sendDraft();
   };
   const emit = (event) => page.evaluate((event) => window.requests.at(-1)(event), event);
   const clickAlert = (id) =>
@@ -307,6 +318,7 @@ try {
   await send('Check voltage');
   await session('first');
   await input.fill('Keep this draft Ω');
+  assert.ok(await input.evaluate((el) => el === document.activeElement));
   await finish('completed', '```openpe_session\n{"title":"Output voltage"}\n```\nPrivate reply');
   const notices = [['second', 'completed']];
   await expectNotices(notices);
@@ -351,7 +363,21 @@ try {
   await input.waitFor();
   // Keep the original review live while the first project owns a separate rename dialog.
   await send('Review while renaming another project');
-  await session('other');
+  // Leave a linked draft behind when /new reuses the idle conversation.
+  const { id: sheetId, title: label } = parseProject(documents[1].source).schematic;
+  const sheet = { kind: 'sheet', id: sheetId, sheetId, label, start: 'Check '.length };
+  await input.fill('Check ');
+  await input.pressSequentially('@');
+  const picker = page.getByRole('listbox', { name: 'Design references' });
+  assert.equal(await picker.getByRole('option').count(), 1, 'Choose the project sheet.');
+  await input.press('Enter');
+  const draft = `Check @${label} \n`;
+  await input.press('Shift+Enter');
+  await input.pressSequentially('/new');
+  await input.press('Enter');
+  await presented('other');
+  assert.equal(await input.inputValue(), '');
+  assert.ok(await input.evaluate((el) => el === document.activeElement));
   await button('Toggle sidebar').click();
   await session('first');
   await emit({
@@ -364,6 +390,10 @@ try {
   });
   notices.push(['second', 'review']);
   await expectNotices(notices);
+  assert.deepEqual(shown.at(-1), { title: 'Output voltage', body: 'Waiting for your approval.' });
+  const saved = await page.evaluate(() => window.recovery.documents[1].sessions[0]);
+  assert.equal(saved.draft, draft);
+  assert.deepEqual(saved.references, [sheet]);
   const toolResult = (requestId) =>
     waitForAsync(
       page,
@@ -411,14 +441,17 @@ try {
   await rename.getByRole('button', { name: 'Cancel' }).click();
   await presented('second');
   await page.getByRole('heading', { name: 'Output voltage' }).waitFor();
+  assert.equal(await input.inputValue(), draft);
   await finish();
   await expectNotices(notices);
-  await send('Failed turn');
+  await sendDraft();
   await session('first');
   await finish('failed');
   notices.push(['second', 'failed']);
   await expectNotices(notices);
-  await session('second');
+  await clickAlert('second');
+  await presented('second');
+  await button(`Locate sheet ${label}`).waitFor();
   const beforeRetry = await page.evaluate(() => window.requests.length);
   await button('Retry').click();
   await waitForAsync(page, (count) => window.requests.length > count, beforeRetry);
@@ -426,6 +459,10 @@ try {
   await finish();
   notices.push(['second', 'completed']);
   await expectNotices(notices);
+  const messages = await page.evaluate(() => window.recovery.documents[1].sessions[0].messages);
+  const attempts = messages.filter((m) => m.role === 'user' && m.text === draft.trim());
+  assert.equal(attempts.length, 2);
+  for (const attempt of attempts) assert.deepEqual(attempt.references, [sheet]);
   await send('Return before delivery');
   await session('second');
   await page.evaluate(() => {
@@ -624,7 +661,7 @@ try {
   await expectNotices(notices);
   assert.deepEqual(errors, []);
   console.log(
-    'Agent notifications passed for settings, visibility, outcomes, questions, reviews, Retry, queued turns, activation, modal drafts, project isolation, cancellation and IME.',
+    'Agent notifications passed for settings, visibility, outcomes, questions, reviews, /new, design references, Retry, queued turns, activation, modal drafts, project isolation, cancellation and IME.',
   );
 } finally {
   await browser.close();

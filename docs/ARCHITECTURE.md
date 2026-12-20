@@ -937,7 +937,7 @@ include `tests/model-resource-capabilities.test.ts`,
 | Agent adapters | `tests/agent-acp.test.ts` (DeepSeek), `tests/antigravity.test.ts`, `tests/agent-provider-runtime.test.ts` |
 | Context usage by model, Codex rerouting, Claude Code model changes, tool calls, Pi retries, compaction and focus when usage clears | `tests/agent-context-usage.test.ts`, `tests/agent-codex-native.test.ts`, `tests/agent-claude-native.test.ts`, `tests/agent-provider-runtime.test.ts`, `check-agent-usage-ui.mjs`, `check-agent-tools-ui.mjs` |
 | Agent CLI discovery and selection | `tests/agent-discovery.test.ts`, `tests/agent-cli-settings.test.ts`, `scripts/check-agent-providers-ui.mjs` (mocked browser) |
-| Agent turn notifications and settings | `tests/agent-notifications.test.ts`, `tests/agent-follow-ups.test.ts`, `tests/desktop-identity.test.ts`, `tests/desktop-startup.test.ts`, `scripts/check-agent-notifications-ui.mjs` (Retry, queued turns, recovery validation, host delivery, modal drafts and project isolation with simulated streams and native notifications) |
+| Agent turn notifications and settings | `tests/agent-notifications.test.ts`, `tests/agent-follow-ups.test.ts`, `tests/desktop-identity.test.ts`, `tests/desktop-startup.test.ts`, `scripts/check-agent-notifications-ui.mjs` (design references across `/new` and Retry, queued turns, recovery validation, host delivery, modal drafts and project isolation with simulated streams and native notifications) |
 | Questions and answer delivery | `tests/agent-questions.test.ts`, `check-agent-questions-ui.mjs`, `check-agent-reading-ui.mjs` |
 | Transcript reading, search, Edit, prompt history and focus | `check-agent-reading-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-stop-ui.mjs` |
 | Retry after failure or Stop, including context usage and compaction | `tests/agent-retry.test.ts`, `check-agent-retry-ui.mjs`, `check-agent-usage-ui.mjs` |
@@ -946,6 +946,7 @@ include `tests/model-resource-capabilities.test.ts`,
 | Tool reviews, history and diagnostics | `check-agent-tools-ui.mjs`, `check-agent-history-ui.mjs`, `check-agent-review-navigation-ui.mjs` |
 | Queued messages and attachments | `check-agent-queue-preview-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-attachments-ui.mjs`, `check-agent-files-ui.mjs`, `check-annotations.mjs` |
 | Native continuation after steering and full history replay | `tests/chat-sessions.test.ts`, `tests/agent-native-continuation.test.ts`, `tests/agent-follow-ups.test.ts`, `check-agent-steer-continuation-ui.mjs` |
+| Design references and conversation commands | `tests/agent-references.test.ts`, `scripts/check-agent-references-ui.mjs` (mocked browser) |
 | Component drawing | `tests/component-drawing-parity.test.ts`, `tests/component-drawing-geometry.test.ts`, `tests/symbol-drawing.test.ts`, `tests/footprint-drawing.test.ts`, `check-component-drawing-ui.mjs` |
 | Component STEP | `tests/component-cad.test.ts`, `tests/component-step-scene.test.ts`, `check-component-drawing-ui.mjs --model-cad`, `tests/model-resource-capabilities.test.ts`, `tests/component-model-service.test.ts`, opt-in `tests/model-cad-kernel-native.test.ts` |
 | [Panel Find](../DESIGN.md#panel-find) | `tests/panel-find.test.ts`, `check-panel-find-ui.mjs`, `check-model-checks-ui.mjs` |

@@ -297,6 +297,38 @@ function validateAgentFiles(value) {
   }
 }
 
+// lib/agent-references.ts
+var maxAgentReferences = 8;
+function bounded(value, limit) {
+  return typeof value === "string" && !!value && value.length <= limit && value.trim() === value && !/[\x00-\x1f\x7f]/.test(value);
+}
+function validReference(ref) {
+  return ref && ["component", "net", "sheet"].includes(ref.kind) && bounded(ref.sheetId, 128) && bounded(ref.id, 128) && bounded(ref.label, 256) && (ref.kind !== "sheet" || ref.id === ref.sheetId);
+}
+function extendsReference(text2, end) {
+  const next = text2[end];
+  if (!next || /[\s,;!?…—–。，、；：！？)\]}）"'”’]/.test(next)) return false;
+  if (next === "." || next === ":") return /^[\p{L}\p{N}_]/u.test(text2.slice(end + 1));
+  return true;
+}
+function matchesToken(text2, ref) {
+  const end = ref.start + 1 + ref.label.length;
+  return text2.startsWith("@" + ref.label, ref.start) && !extendsReference(text2, end);
+}
+function validateDraftReferences(text2, refs) {
+  if (refs === void 0) return;
+  let end = 0;
+  if (!Array.isArray(refs) || refs.length > maxAgentReferences || refs.some((ref) => {
+    if (!validReference(ref) || Object.keys(ref).some(
+      (key) => !["kind", "sheetId", "id", "label", "start"].includes(key)
+    ) || !Number.isSafeInteger(ref.start) || ref.start < end || !matchesToken(text2, ref))
+      return true;
+    end = ref.start + 1 + ref.label.length;
+    return false;
+  }))
+    throw new Error("Invalid design references in the message.");
+}
+
 // lib/session-title.ts
 function compactSessionTitle(value) {
   const characters = Array.from(value);
@@ -328,9 +360,13 @@ function restoreSessions(state) {
     ids.add(session.id);
     if (session.name !== void 0 && (typeof session.name !== "string" || displayName(session.name) !== session.name))
       throw new Error("Invalid saved conversation name. The recovery file was preserved.");
+    validateDraftReferences(session.draft, session.references);
     validateAnnotations(session.annotations);
     validateAgentFiles(session.files);
     for (const message of session.messages) {
+      if (message.role !== "user" && message.references !== void 0)
+        throw new Error("Only user messages can have design references.");
+      validateDraftReferences(message.text, message.references);
       validateAnnotations(message.annotations);
       if (message.role !== "user" && message.files !== void 0)
         throw new Error("Only user messages can have file attachments.");

@@ -9,12 +9,14 @@ export default function AgentQueuedMessagePreview({
   text,
   annotations,
   files,
+  hasReferences,
   queued,
   onClose,
 }: {
   text: string;
   annotations: AgentAnnotation[];
   files: AgentFile[];
+  hasReferences: boolean;
   queued: boolean;
   onClose: () => void;
 }) {
@@ -35,6 +37,11 @@ export default function AgentQueuedMessagePreview({
     >
       {queued && annotations.length + files.length > 0 && (
         <p className="muted">Steer is unavailable for messages with attachments.</p>
+      )}
+      {queued && hasReferences && (
+        <p className="muted">
+          Design references require fresh project context and cannot use Steer.
+        </p>
       )}
       {!queued && (
         <p className="muted" role="status">
