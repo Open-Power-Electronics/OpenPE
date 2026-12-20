@@ -4,6 +4,7 @@ import { CornerUpRight, ListStart, MoreHorizontal, Paperclip, Pencil, Trash2 } f
 import Select from './Select';
 import type { AgentFile } from '@/lib/agent-files';
 import type { AgentAnnotation } from '@/lib/agent-annotations';
+import type { DraftReference } from '@/lib/agent-references';
 import AgentQueuedMessagePreview from './AgentQueuedMessagePreview';
 import { guardButtonActivation } from './button-activation';
 
@@ -25,6 +26,7 @@ export default function AgentMessageQueue({
   items: {
     id: string;
     text: string;
+    references?: readonly DraftReference[];
     annotations: readonly AgentAnnotation[];
     files?: readonly AgentFile[];
     sameAgent: boolean;
@@ -50,6 +52,7 @@ export default function AgentMessageQueue({
     text: string;
     annotations: AgentAnnotation[];
     files: AgentFile[];
+    hasReferences: boolean;
   } | null>(null);
   const restorePreviewFocus = useRef(false);
   useLayoutEffect(() => {
@@ -128,6 +131,7 @@ export default function AgentMessageQueue({
                         setPreview({
                           id: item.id,
                           text: item.text,
+                          hasReferences: !!item.references?.length,
                           annotations: structuredClone([...item.annotations]),
                           files: structuredClone([...(item.files ?? [])]),
                         });
@@ -145,7 +149,12 @@ export default function AgentMessageQueue({
                     type="button"
                     className="agent-queue-steer"
                     disabled={
-                      !busy || !canSteer || !item.sameAgent || submitting || attachmentCount > 0
+                      !busy ||
+                      !canSteer ||
+                      !item.sameAgent ||
+                      submitting ||
+                      attachmentCount > 0 ||
+                      !!item.references?.length
                     }
                     onKeyDown={guardButtonActivation}
                     onKeyUp={guardButtonActivation}
@@ -209,6 +218,7 @@ export default function AgentMessageQueue({
           text={preview.text}
           annotations={preview.annotations}
           files={preview.files}
+          hasReferences={preview.hasReferences}
           queued={items.some((item) => item.id === preview.id)}
           onClose={() => {
             restorePreviewFocus.current = !items.some((item) => item.id === preview.id);

@@ -1975,6 +1975,18 @@ type ChatRequest = {
 
 Chat requests reject unknown top-level fields. At submission the client combines the current accepted project snapshot with the sheet fingerprint and live observations in `WorkspaceContext`. [Core](CORE.md#agent-transport-and-review) owns snapshot preparation. `AgentAnnotation` is the bounded immutable screenshot/selection structure in [`lib/agent-annotations.ts`](../lib/agent-annotations.ts); up to four annotations are accepted per message. ACP images require the session's advertised image support; unsupported attachments fail visibly. ACP model discovery reads the bounded, grouped ACP session catalog. Model IDs are opaque ACP select values with a 512-code-unit bound and no control characters. OpenPE preserves them through recovery and chat admission, rechecks membership in the new session and verifies the applied choice in the returned configuration before submitting a prompt. Provider credentials, arbitrary executable paths and shell commands are not request fields.
 
+Workbench can include up to eight explicit design references in `context.workspace.references`, in message order. Each has `kind`, `id`, `label`, `sheetId` and `sheetName`. IDs are limited to 128 UTF-16 code units and labels to 256. Sheet names and component values retain at most the first 256 code units. [Reference capture](../context/agent-reference-context.ts) uses the accepted schematic hierarchy.
+
+| `kind` | Identity and label | Additional field |
+| --- | --- | --- |
+| `component` | Symbol ID and displayed reference designator, including the unit suffix for multi-unit symbols | `value` |
+| `net` | A member ID on the indicated sheet and the connectivity index's display name | `wireCount` on that sheet |
+| `sheet` | Sheet ID and name | `componentCount` |
+
+A net must match exactly one network by sheet, display name and the originally selected member ID. Adding a label preserves the binding only if the displayed name stays the same and the original member remains on that net. Preserve the chosen ID and refresh the wire count at submission. If connectivity cannot be indexed, reject net references while still accepting valid component and sheet references.
+
+The service checks every field against the submitted project before including these records in either provider overview. Extra fields, mismatched records and stale targets fail admission. References grant no tool access. A full history replay retains earlier literal message text without resubmitting these records.
+
 Exactly one of `history` and `continuation` is required. A full submission includes the entire eligible history in order. The 32 MiB HTTP body and 1,048,576-character assembled text limits apply before model execution. A continuation submits only the current message, explicit attachments and bounded project context. The Workbench transcript stays complete while the original runtime manages and compacts the context it has already received.
 
 Workbench offers native continuation when the runtime proves that continuation and automatic compaction are available and enabled. A successful qualifying turn returns an opaque `continuation` scoped to the Origin, mounted owner, conversation, project or submitted schematic identity, provider, model, reasoning effort and capability availability. The credential is single-use and renewed on each successful qualifying turn. The service retains at most eight idle native sessions for up to 30 minutes each. Native provider session identifiers stay in the service. Every admitted turn issues its own capability, question and steering credentials. A full submission replaces the prior idle session for that owner. The renderer releases idle sessions on unmount or Workbench suspension. Renderer replacement, mode changes, plugin changes and service shutdown invalidate retained state. Desktop quit waits for pending native session disposal. A failed or stopped turn cannot issue a continuation. Raw KiCad keeps its separate one-shot transport.
@@ -1990,8 +2002,9 @@ Unacknowledged inputs stay out of the transcript.
 
 After accepted steering, Workbench also releases the continuation before
 submission if the conversation, provider, model or recorded messages changed,
-or if the submitted draft came from Edit on a sent message. The mounted
-conversation tracks the draft's origin independently of turn completion.
+or if the submitted draft came from Edit on a sent message. Replacing a
+message's design references counts as a change even when its text is identical.
+The mounted conversation tracks the draft's origin independently of turn completion.
 Each queued message keeps its own origin through dispatch or restoration to
 the composer. A full submission includes accepted inputs in their
 [display order](../DESIGN.md#agent-conversation).

@@ -962,6 +962,9 @@ function singleSimulationParameter(params) {
   const match = /^(\s*[a-zA-Z][\w.]*\s*=\s*)([^\s=]+)(\s*)$/.exec(params);
   return match ? { prefix: match[1], value: match[2], suffix: match[3] } : null;
 }
+function displayPartReference(part, library) {
+  return part.ref + (symbolUnits(library) > 1 ? String.fromCharCode(64 + (part.unit || 1)) : "");
+}
 function displayPartValue(part) {
   const fields = partFields(part);
   const params = fields["Sim.Params"];
@@ -1078,6 +1081,7 @@ export {
   componentPinCount,
   createLibraryPart,
   createProject,
+  displayPartReference,
   displayPartValue,
   exampleModelPath,
   extraSymbolAnnotations,

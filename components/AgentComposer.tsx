@@ -31,6 +31,7 @@ import ModelSelect, { useAgentModelCatalog } from './ModelSelect';
 import useRetiringConversationControl from './useRetiringConversationControl';
 import { imageExtensions, textExtensions } from '@/lib/agent-files';
 import { guardButtonActivation } from './button-activation';
+import useAgentCompletions, { type CompletionProps } from './useAgentCompletions';
 import {
   agentName,
   defaultReasoningEffort,
@@ -109,7 +110,7 @@ function ContextIndicator({
   );
 }
 
-export type AgentComposerProps = {
+export type AgentComposerProps = CompletionProps & {
   provider: string;
   available: boolean;
   active?: boolean;
@@ -124,7 +125,6 @@ export type AgentComposerProps = {
   model: string;
   setModel: (value: string) => void;
   input: string;
-  setInput: (value: string) => void;
   onSubmit: (
     effort: ReasoningEffort | undefined,
     model?: string,
@@ -238,6 +238,11 @@ export function AgentComposerControls({
   setModel,
   input,
   setInput,
+  references,
+  getReferencePages,
+  sheetDetails,
+  onNewSession,
+  projectClosing,
   onSubmit,
   onStop,
   onAgentSettings,
@@ -283,6 +288,38 @@ export function AgentComposerControls({
   const field = inputRef ?? ownInput;
   const inputId = useId();
   const composing = useRef(false);
+  const composingKey = useRef(false);
+  const replacement = useRef<{ start: number; end: number } | undefined>(undefined);
+  const hasReferences = Boolean(references?.length);
+  useLayoutEffect(() => {
+    const element = field.current;
+    if (!element || !hasReferences) return;
+    // Native beforeinput sees the original selection, including clipboard and IME edits.
+    const capture = (event: InputEvent) => {
+      const { selectionStart: start, selectionEnd: end } = element;
+      replacement.current =
+        start < end && !event.inputType.startsWith('history') ? { start, end } : undefined;
+    };
+    element.addEventListener('beforeinput', capture);
+    return () => {
+      element.removeEventListener('beforeinput', capture);
+      replacement.current = undefined;
+    };
+  }, [field, hasReferences]);
+  const completions = useAgentCompletions({
+    field,
+    composing,
+    active,
+    input,
+    setInput,
+    references,
+    getReferencePages,
+    sheetDetails,
+    maxLength,
+    onNewSession,
+    projectClosing,
+    stop: busy && onStop ? stop : undefined,
+  });
   const [draftExpanded, setDraftExpanded] = useState(false);
   const [draftOverflows, setDraftOverflows] = useState(false);
   const focusDraft = useCallback(() => field.current?.focus({ preventScroll: true }), [field]);
@@ -423,8 +460,10 @@ export function AgentComposerControls({
     >
       {attachments}
       <div className="composer" data-draft-expanded={draftExpanded || undefined}>
+        {completions.popup}
         <textarea
           ref={field}
+          {...completions.attributes}
           onPaste={
             onFiles
               ? (event) => {
@@ -449,38 +488,71 @@ export function AgentComposerControls({
           value={input}
           onCompositionStart={() => {
             composing.current = true;
+            completions.cancelPendingHyphen();
+            completions.close();
           }}
           onCompositionEnd={() => {
             composing.current = false;
+            composingKey.current = false;
           }}
-          onChange={(e) => {
-            const input = e.currentTarget;
+          onInput={(e) => {
+            // React's change event skips replacements with identical text.
+            const element = e.currentTarget;
             const event = e.nativeEvent as InputEvent;
+            let range = replacement.current;
+            replacement.current = undefined;
+            const { value, selectionStart: caret } = element;
+            // The Edit menu's insertText command can deliver input without beforeinput.
+            if (!range && hasReferences && event.inputType === 'insertText' && event.data) {
+              const start = caret - event.data.length;
+              const end = caret + input.length - value.length;
+              if (start >= 0 && start < end && value.slice(start, caret) === event.data)
+                range = { start, end };
+            }
             if (
               allowSmartPunctuation &&
               document.documentElement.dataset.smartPunctuation === 'true' &&
               event.inputType === 'insertText' &&
               !composing.current &&
+              !composingKey.current &&
               !event.isComposing
             ) {
-              const edit = smartPunctuationEdit(input.value, input.selectionStart);
-              setInput(edit.value);
-              if (edit.value !== input.value)
+              const edit = smartPunctuationEdit(value, caret);
+              const typedHyphen =
+                event.data === '-' &&
+                caret === element.selectionEnd &&
+                value === input.slice(0, caret - 1) + '-' + input.slice(caret - 1);
+              completions.change(edit.value, edit.caret, false, range, typedHyphen);
+              if (edit.value !== value)
                 requestAnimationFrame(() => {
                   if (
                     !composing.current &&
-                    document.activeElement === input &&
-                    input.value === edit.value
+                    document.activeElement === element &&
+                    element.value === edit.value
                   )
-                    input.setSelectionRange(edit.caret, edit.caret);
+                    element.setSelectionRange(edit.caret, edit.caret);
                 });
-            } else setInput(input.value);
+            } else
+              completions.change(
+                value,
+                caret,
+                composing.current || composingKey.current || event.isComposing,
+                range,
+              );
+          }}
+          onKeyUp={(e) => {
+            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
+              completions.cancelPendingHyphen();
+            composingKey.current = false;
           }}
           onKeyDown={(e) => {
-            if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+            composingKey.current = e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229;
+            if (!active || composing.current || composingKey.current) {
+              completions.cancelPendingHyphen();
               e.stopPropagation();
               return;
             }
+            if (completions.keyDown(e)) return;
             const plainKey = !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
             const { selectionStart, selectionEnd, value } = e.currentTarget;
             if (plainKey && onRecall && selectionStart === selectionEnd) {

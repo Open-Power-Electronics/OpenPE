@@ -3,10 +3,10 @@ import type { Part, Point } from '@/lib/circuit';
 import type { SExpr } from '@/lib/sexpr';
 import { fieldId } from '@/lib/schematic-edit';
 import {
+  displayPartReference,
   displayPartValue,
   extraSymbolAnnotations,
   symbolAnnotation,
-  symbolUnits,
 } from '@/lib/library';
 import SchematicSelectionPaint from './SchematicSelectionPaint';
 
@@ -40,7 +40,7 @@ export default memo(function SchematicPartAnnotations({
     () => ({
       reference: symbolAnnotation(p, library, 'Reference'),
       value: symbolAnnotation(p, library, 'Value'),
-      unit: symbolUnits(library) > 1 ? String.fromCharCode(64 + (p.unit || 1)) : '',
+      label: displayPartReference(p, library),
       text: displayPartValue(p),
       fields: extraSymbolAnnotations(p),
     }),
@@ -70,8 +70,7 @@ export default memo(function SchematicPartAnnotations({
             data-selection-id={refId}
             onPointerDown={(e) => onPointerDown(e, refId)}
           >
-            {p.ref}
-            {presentation.unit}
+            {presentation.label}
           </text>
         </SchematicSelectionPaint>
       )}

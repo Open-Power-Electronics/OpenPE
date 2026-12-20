@@ -111,6 +111,7 @@ import {
 import {
   SheetProperties,
   SchematicSheetPath,
+  referenceSheetDetails,
   schematicPagePath,
   type SheetDetails,
   type SheetPropertiesDraft,
@@ -276,6 +277,8 @@ import SchematicNoteProperties, {
 import { validateAnnotations, type AgentAnnotation } from '@/lib/agent-annotations';
 import { captureAgentPresentation } from '@/context/agent-presentation';
 import { agentSource, type AgentWorkspaceContext } from '@/context/agent-workspace-context';
+import { resolveDesignTargets } from '@/context/agent-reference-context';
+import type { DesignReference } from '@/lib/agent-references';
 import { captureAgentPadPlacementRules } from '@/context/agent-pad-placement-context';
 import {
   agentProject,
@@ -496,6 +499,7 @@ export default function Workbench({
   getProjects,
   onSelectProject,
   onNewProjectSession,
+  projectClosing,
   onProjectSessionAction,
   onSelectFile,
   onSelectExample,
@@ -528,7 +532,8 @@ export default function Workbench({
   projects?: readonly ProjectNavigationItem[];
   getProjects?: () => ProjectNavigationItem[];
   onSelectProject: (id: string, sessionId?: string) => void;
-  onNewProjectSession: (id: string) => void;
+  onNewProjectSession: (id: string) => boolean;
+  projectClosing: boolean;
   onProjectSessionAction: (projectId: string, sessionId: string, action: SessionAction) => void;
   onSelectFile: (fileId: string) => void;
   onSelectExample: (key: string) => boolean;
@@ -617,6 +622,7 @@ export default function Workbench({
   originRef.current = { active, fileId };
   const [schematicFileId, setSchematicFileId] = useState<string | null>(null);
   const pages = useMemo(() => (project ? projectSchematicPages(project) : []), [project]);
+  const sheetDetails = useMemo(() => referenceSheetDetails(pages), [pages]);
   const doc =
     pages.find(({ circuit }) => circuit.id === schematicFileId)?.circuit ??
     project?.schematic ??
@@ -846,7 +852,13 @@ export default function Workbench({
     [],
   );
   const [canvasFocus, setCanvasFocus] = useState<
-    (RuleCheckFocus & { kind: 'erc' | 'drc'; revision: number; sheetId?: string }) | null
+    | (RuleCheckFocus & {
+        kind: 'erc' | 'drc';
+        revision: number;
+        sheetId?: string;
+        selectOnOpen?: boolean;
+      })
+    | null
   >(null);
   const [modelComponentFocus, setModelComponentFocus] = useState<
     (ModelComponentFocus & { revision: number }) | null
@@ -1948,7 +1960,14 @@ export default function Workbench({
     locateModelCheck,
   ]);
   useEffect(() => {
-    setSchematicSelection(emptySelection);
+    // Cross-sheet reference navigation selects on the destination, after leaving the old sheet.
+    setSchematicSelection(
+      canvasFocus?.selectOnOpen &&
+        canvasFocus.sheetId === doc?.id &&
+        canvasFocus.revision === coreSnapshot.revision
+        ? canvasFocus.objectIds
+        : emptySelection,
+    );
     setInspectedPartId(null);
     setExplicitPropertiesId(null);
     setPropertiesDismissed(false);
@@ -4229,7 +4248,9 @@ export default function Workbench({
     const timer = window.setTimeout(() => setSchematicAgentStatus(''), 2400);
     return () => window.clearTimeout(timer);
   }, [schematicAgentStatus, schematicAgentBusy]);
-  const pendingSheetFocus = useRef<string | null>(null);
+  const [pendingSheetFocus, setPendingSheetFocus] = useState<{ id: string; fit: boolean } | null>(
+    null,
+  );
   const canNavigateSheets = useEditorAction(() => {
     const live = core.getSnapshot();
     return (
@@ -4257,7 +4278,7 @@ export default function Workbench({
     setRuleFocus(null);
     setSchematicMoveRequest(null);
     if (tool === 'place-sheet') setTool('select');
-    pendingSheetFocus.current = id;
+    setPendingSheetFocus({ id, fit: false });
     setSchematicFileId(id);
   });
   const sheetNavigation = {
@@ -4268,15 +4289,17 @@ export default function Workbench({
     onNavigate: navigateSheet,
   };
   useLayoutEffect(() => {
-    const target = pendingSheetFocus.current;
-    if (target === null) return;
-    pendingSheetFocus.current = null;
-    if (doc?.id !== target || !canNavigateSheets()) return;
+    if (!pendingSheetFocus) return;
+    setPendingSheetFocus(null);
+    if (doc?.id !== pendingSheetFocus.id || !canNavigateSheets()) return;
     const canvas =
       workspaceElement.current?.querySelector<SVGSVGElement>('[data-testid="schematic-canvas"]') ??
       null;
-    if (visibleEditTarget(canvas)) canvas.focus({ preventScroll: true });
-  }, [doc?.id, canNavigateSheets]);
+    if (!visibleEditTarget(canvas)) return;
+    canvas.focus({ preventScroll: true });
+    // A remounted canvas restores its saved viewport before it receives an explicit Fit.
+    if (pendingSheetFocus.fit) setFitKey((key) => key + 1);
+  }, [pendingSheetFocus, doc?.id, canNavigateSheets]);
   const openSheetBlock = useEditorAction((blockId: string) => {
     const target = pages.find((page) => page.parentId === doc?.id && page.blockId === blockId);
     if (target) navigateSheet(target.circuit.id);
@@ -4511,6 +4534,72 @@ export default function Workbench({
       pcbSchematic: projectSchematicSymbols(project),
     };
   }, []);
+  const getReferencePages = useEditorAction(() => {
+    const accepted = core.getSnapshot().project;
+    return accepted === project ? pages : accepted ? projectSchematicPages(accepted) : [];
+  });
+  const canLocateReference = useEditorAction(
+    (sessionId: string) =>
+      active &&
+      screen === 'workspace' &&
+      sidebarVisible &&
+      activeSessionId === sessionId &&
+      !modal &&
+      !confirmation &&
+      !hasOpenOverlay() &&
+      !modelDrawingBlocked &&
+      !schematicComposing.current &&
+      !editComposing.current &&
+      !propertiesDraftPending(),
+  );
+  const locateReference = useEditorAction(async (ref: DesignReference) => {
+    const snapshot = core.getSnapshot();
+    if (snapshot.sourceDraft !== null)
+      return reportError('Apply or discard Source edits before locating a design reference.');
+    if (snapshot.editingBlocked || !canLocateReference(activeSessionId))
+      return reportError('Finish pending edits before locating a design reference.');
+    try {
+      const pages = getReferencePages();
+      const [target] = resolveDesignTargets(pages, [ref]);
+      const sheet = pages.find((page) => page.circuit.id === ref.sheetId)!.circuit;
+      const eligible = selectableSchematicIds(sheet, layers, selectionFilters);
+      const objectIds = target.objectIds.filter((id) => eligible.has(id));
+      if (ref.kind !== 'sheet' && !objectIds.length)
+        return reportError('Show the referenced object and enable its selection first.');
+      const opening = changeView('canvas');
+      const intent = navigationIntent.current;
+      if (
+        !(await opening) ||
+        intent !== navigationIntent.current ||
+        core.getSnapshot() !== snapshot ||
+        !canLocateReference(activeSessionId)
+      )
+        return;
+      setRuleFocus(null);
+      setSchematicMoveRequest(null);
+      setSchematicFileId(sheet.id);
+      setSelection(objectIds);
+      setTool('select');
+      if (ref.kind === 'sheet') {
+        setPendingSheetFocus({ id: sheet.id, fit: true });
+        return;
+      }
+      const anchor = objectIds[0];
+      const location =
+        objectPosition(sheet, anchor) ?? sheet.wires.find((wire) => wire.id === anchor)?.a;
+      setCanvasFocus({
+        request: ++ruleFocusSequence.current,
+        revision: snapshot.revision,
+        kind: 'erc',
+        sheetId: sheet.id,
+        selectOnOpen: true,
+        objectIds,
+        location,
+      });
+    } catch (error) {
+      reportError((error as Error).message);
+    }
+  });
   const chatAnnotationDesign = useMemo(
     () => (doc ? { doc, pcb: project?.pcb, pcbSchematic: boardSchematic ?? undefined } : undefined),
     [doc, project?.pcb, boardSchematic],
@@ -4536,6 +4625,30 @@ export default function Workbench({
   );
   const applyChatProposal = useEditorAction(onApply);
   const openChatSettings = useCallback(() => setModal('agent-settings'), []);
+  const newSessionOpener = useRef<Element | null>(null);
+  const requestNewSession = useEditorAction(() => {
+    const opener = document.activeElement;
+    if (!onNewProjectSession(documentId)) return false;
+    newSessionOpener.current = opener;
+    return true;
+  });
+  useLayoutEffect(() => {
+    const opener = newSessionOpener.current;
+    newSessionOpener.current = null;
+    if (
+      !opener ||
+      !active ||
+      screen !== 'workspace' ||
+      !sidebarVisible ||
+      (document.activeElement !== opener && document.activeElement !== document.body)
+    )
+      return;
+    const field =
+      workspaceElement.current?.querySelector<HTMLTextAreaElement>(
+        '.chat-panel:not([hidden]) .composer textarea',
+      ) ?? null;
+    if (visibleEditTarget(field)) field.focus({ preventScroll: true });
+  }, [sessionState, active, screen, sidebarVisible]);
   const newChatSession = useEditorAction(() => {
     const candidate = createSession();
     setSessionState((current) => openNewSession(current, candidate, runningSessions));
@@ -6126,6 +6239,11 @@ export default function Workbench({
                 onFind={toggleAgentFind}
                 setSessions={setSessions}
                 getDesign={getChatDesign}
+                getReferencePages={getReferencePages}
+                sheetDetails={sheetDetails}
+                onLocateReference={locateReference}
+                onNewSession={requestNewSession}
+                projectClosing={projectClosing}
                 hasDesign={Boolean(boardSchematic?.parts.length || project?.pcb?.footprints.length)}
                 annotationDesign={session.annotations?.length ? chatAnnotationDesign : undefined}
                 sidebarVisible={sidebarVisible}
