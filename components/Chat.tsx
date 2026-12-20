@@ -1830,7 +1830,11 @@ export default function Chat({
                       timings={m.id !== activeId ? m.timings : undefined}
                       outcome={m.outcome}
                       renderText={(text) => (
-                        <AgentResponse text={text} active={presentationActive} />
+                        <AgentResponse
+                          text={text}
+                          active={presentationActive}
+                          streaming={m.id === activeId}
+                        />
                       )}
                       renderTool={(item, animateEntry) => {
                         const review = commandReviews.find(

@@ -8,7 +8,7 @@ import rehypeKatex from 'rehype-katex';
 import type { Element, Root, RootContent } from 'hast';
 import type { PluggableList } from 'unified';
 import { responseText } from '@/lib/chat-stream';
-import { normalizeAgentMath } from '@/lib/agent-math';
+import { MarkdownBody, useMarkdownStream, wrapMarkdown } from './agent-markdown-stream';
 import AgentCodeBlock from './AgentCodeBlock';
 import AgentMathBlock from './AgentMathBlock';
 import { followAgentFootnote, isAgentFootnote, scopeAgentFootnotes } from './agent-footnotes';
@@ -46,6 +46,7 @@ const mathPlugins: PluggableList = [
   accessibleDescriptions,
 ];
 const components: Components = {
+  article: MarkdownBody,
   a: ({ href, children, node, ...props }) =>
     href ? (
       node && isAgentFootnote(node) ? (
@@ -76,8 +77,10 @@ const components: Components = {
     </table>
   ),
   span: ({ className, children, node: _node, ...props }) => {
+    // When a partial formula changes shape, React otherwise leaves style=""
+    // on a formerly styled glyph. Keep the surrounding formula reader mounted.
     const content = (
-      <span className={className} {...props}>
+      <span key={props.style ? 'styled' : 'plain'} className={className} {...props}>
         {children}
       </span>
     );
@@ -96,17 +99,23 @@ function safeUrl(url: string, key: string, node: Element) {
     : '';
 }
 
-export default memo(function AgentMarkdown({ text }: { text: string }) {
+export default memo(function AgentMarkdown({
+  text,
+  streaming = false,
+}: {
+  text: string;
+  streaming?: boolean;
+}) {
   const id = useId();
   const scopedPlugins = useMemo<PluggableList>(
-    () => [...mathPlugins, [scopeAgentFootnotes, { prefix: `openpe-${id}-` }]],
+    () => [wrapMarkdown, ...mathPlugins, [scopeAgentFootnotes, { prefix: `openpe-${id}-` }]],
     [id],
   );
-  const source = normalizeAgentMath(responseText(text));
+  const { source, prepare } = useMarkdownStream(responseText(text), streaming);
   return (
     <div className="message-text agent-markdown">
       <Markdown
-        remarkPlugins={plugins}
+        remarkPlugins={prepare ? [...plugins, prepare] : plugins}
         rehypePlugins={scopedPlugins}
         components={components}
         urlTransform={safeUrl}

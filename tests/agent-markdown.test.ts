@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import AgentMarkdown from '../components/AgentMarkdown';
 import AgentResponse from '../components/AgentResponse';
-import { normalizeAgentMath } from '../lib/agent-math';
+import { normalizeAgentMath, streamingAgentMath } from '../lib/agent-math';
 
 const render = (text: string) => renderToStaticMarkup(createElement(AgentMarkdown, { text }));
 
@@ -77,6 +77,20 @@ test('agent markup cannot inject HTML, unsafe navigation or remote image request
   assert.doesNotMatch(html, /\stitle=|<title\b|role="tooltip"/);
 });
 
+test('an unresolved reference with a URL label stays literal during streaming', () => {
+  const label = 'https://example.org/manual.pdf';
+  const other = 'https://example.org/drawing.pdf';
+  for (const suffix of ['[', '[do', '[doc].']) {
+    const reference = '[' + label + ']' + suffix;
+    const html = renderToStaticMarkup(
+      createElement(AgentMarkdown, { text: 'See ' + reference + ' or ' + other, streaming: true }),
+    );
+    assert.ok(html.includes('See ' + reference + ' or '));
+    assert.equal(html.match(/<a /g)?.length, 1);
+    assert.ok(html.includes('href="' + other + '"'));
+  }
+});
+
 test('generated footnotes retain isolated reference and return targets across replies', () => {
   const text =
     'First measurement.[^scope] Second measurement.[^scope]\n\n[^scope]: 20 kHz bandwidth.';
@@ -134,6 +148,53 @@ test('math normalization preserves code, links, existing math and ordinary paren
     assert.equal(normalizeAgentMath(source), source);
   const html = render('`' + String.raw`\(V_\text{OUT}\)` + '`');
   assert.doesNotMatch(html, /class="katex"/);
+});
+
+test('stream boundaries map normalized math back to the exact original text', () => {
+  const text = 'Measure \\( I_L \\) and (V_\\text{OUT}).\r\n\r\n\\[ D V_{in} \\]\r\n\r\nNext.';
+  const { source, originalOffset } = streamingAgentMath(text);
+  assert.equal(source, normalizeAgentMath(text));
+  assert.equal(originalOffset(source.indexOf('$$')), text.indexOf('\\['));
+  assert.equal(originalOffset(source.indexOf('Next.')), text.indexOf('Next.'));
+  for (const open of ['\\[', '\\(']) {
+    const pending = streamingAgentMath('Earlier.\n\n' + open + 'Q_1\n\n= D');
+    assert.equal(pending.originalOffset(pending.source.indexOf('= D')), 0);
+    const literal = streamingAgentMath('```text\n' + open + '\n```\n\nNext.');
+    const end = literal.source.indexOf('Next.');
+    assert.equal(literal.originalOffset(end), end);
+  }
+});
+
+test('a TeX line break with spacing leaves the earlier display delimiter open', () => {
+  const partial = 'Voltage:\n\n\\[\n\\begin{aligned}a&=b \\\\[1ex]\n\nc&=';
+  const pending = streamingAgentMath(partial);
+  const start = partial.indexOf('\\[');
+  assert.equal(pending.originalOffset(start), start);
+  assert.equal(pending.originalOffset(partial.indexOf('c&=')), 0);
+  const closed = partial + 'd \\end{aligned}\n\\]';
+  const { source, originalOffset } = streamingAgentMath(closed + '\n\nNext.');
+  assert.equal(originalOffset(source.indexOf('Next.')), closed.length + 2);
+  const html = renderToStaticMarkup(
+    createElement(AgentMarkdown, { text: closed, streaming: true }),
+  );
+  assert.match(html, /class="katex-display"/);
+  assert.ok(html.includes('\\begin{aligned}a&amp;=b \\\\[1ex]\n\nc&amp;=d \\end{aligned}'));
+  const literal = streamingAgentMath('Literal \\\\[1ex]\n\nNext.');
+  const next = literal.source.indexOf('Next.');
+  assert.equal(literal.originalOffset(next), next);
+});
+
+test('a paragraph inside a normalized inline formula cannot start a new parse', () => {
+  const prefix = 'Earlier \\( I_L \\).\n\n';
+  const closed = prefix + 'Voltage: \\(V_1\n\n= D\\)';
+  for (const text of [closed, closed + ' V', closed + ' V\n\nNext.']) {
+    const { source, originalOffset } = streamingAgentMath(text);
+    assert.equal(originalOffset(source.indexOf('Voltage:')), prefix.length);
+    assert.equal(originalOffset(source.indexOf('= D')), 0);
+    if (text.includes('Next.'))
+      assert.equal(originalOffset(source.indexOf('Next.')), text.indexOf('Next.'));
+    assert.equal(render(text).match(/V_1/g)?.length, 1);
+  }
 });
 
 test('partial, malformed and untrusted formulas cannot break or inject into a response', () => {
