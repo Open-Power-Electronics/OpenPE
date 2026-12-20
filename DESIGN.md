@@ -443,6 +443,24 @@ All runnable harnesses show pending questions in a shared panel directly above t
 
 Design edits made through Agent tools use the same project and schematic file unsaved indicators as manual edits.
 
+After a Workbench turn ends, show **Changes applied this turn** below the reply
+only if at least one tool command changed the design. Include the count and
+one row per command in application order. Each row names the operation and its
+target. Start with up to five rows expanded and longer lists folded. Keep the
+reader's disclosure choice when later approvals append to the original reply.
+The list records past applications, including edits made before Stop or failure.
+Subsequent edits and editor Undo can change the design. Keep Undo in the editor.
+
+Activate a row by click, Enter or Space to locate its current target in
+Schematic, Layout or Assembly. For a group, name the first object and count
+the others. Center the first surviving recorded target. Whole-sheet, board
+and project operations open their sheet, board or root schematic. Keep layer
+visibility and selection filters intact. Show a short message on the row
+when a target is gone or navigation is blocked. Never apply a Source draft
+by locating a change. Hidden conversations and composition, including key
+code 229, cannot activate rows or toggle the list. See [Core](docs/CORE.md#agent-transport-and-review)
+for attribution and retention.
+
 Sent user messages offer Edit, including annotation-only messages. Allow the pencil control to sit beside a plain bubble when it fits and below the message otherwise. Reveal it on hover or keyboard focus and keep it visible on touch devices. Reserve its space to keep the message in place. In the focused empty composer, an unmodified, non-repeated Up Arrow recalls the most recent sent user message in the current conversation. With the caret at the start of a recalled draft, Up Arrow moves to the previous message and places the caret at its start. With the caret at the end, Down Arrow moves to the next message and places the caret at its end, or returns to an empty composer after the newest message. The initial recall places the caret at the end. Text or attachment edits and hiding the conversation end history navigation and retain the current draft. Selections and carets away from the relevant boundary retain native navigation. Edit restores the complete literal text and independent copies of the captured annotations into an empty composer, using its current Agent/model/effort/permission choices. Existing draft characters (including whitespace), pending attachments or input delivery make the action unavailable. Composition and key code 229 cannot activate it; a pointer attempt during composition keeps the composer focused. Restored captures retain their original identity, bytes and earlier-capture status rather than being refreshed. The Edit button places the caret at the restored draft end and reveals its tail. Caret restoration only scrolls within the composer. A newer focus choice or hidden conversation cancels deferred caret restoration. Editing leaves the original transcript, design and queue intact and sends nothing until an explicit composer action.
 
 In Workbench, a failed or stopped turn shows Retry beside Edit on the original user message. Keep both icons visible while Retry is present. Retry starts a new turn with the original text and independent copies of all captured annotations and files, including attachment-only messages. It uses Send’s current Agent, resolved model, reasoning effort, permission mode, project context and conversation history. Revalidate the attachments together and report any missing or invalid capture without sending a partial message. Keep the original turn, draft, selection and pending attachments intact. Return focus to the composer before dispatch.

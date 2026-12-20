@@ -3390,6 +3390,15 @@ function PCBModelPreview({
       setExportStatus('Finish the current Assembly tool or draft before highlighting a component.');
       return;
     }
+    if ('solidId' in componentFocus) {
+      if (!cadVisible || !selectionFilters.bodies || !locateSolid.current(componentFocus.solidId)) {
+        setExportStatus('Show the solid and enable body selection to locate it.');
+        return;
+      }
+      cad.select(componentFocus.solidId);
+      host.current?.focus({ preventScroll: true });
+      return;
+    }
     const assigned = new Set(board.footprints.map(({ id }) => id));
     const ids = (componentFocus.footprintIds ?? [componentFocus.footprintId]).filter((id) =>
       assigned.has(id),
@@ -3416,6 +3425,8 @@ function PCBModelPreview({
     cad.tool,
     measuring,
     annotating,
+    cadVisible,
+    selectionFilters.bodies,
     modelsVisible,
     modelsSelectable,
   ]);

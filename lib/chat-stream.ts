@@ -1,4 +1,9 @@
 import { withoutSessionTitle } from './session-title';
+import {
+  agentDesignChange,
+  type AgentDesignChange,
+  type DesignSnapshot,
+} from './agent-design-change';
 import type { CapabilityDescription, CapabilityHost } from '../api/capabilities';
 
 export type ChatTimings = {
@@ -29,6 +34,7 @@ export type AgentCapabilities = {
       signal?: AbortSignal;
       resultDelivery?: Promise<boolean>;
       onAfterResult?: (completion: Promise<void>) => void;
+      onApplied?: (change: AgentDesignChange) => void;
     },
   ): unknown | Promise<unknown>;
   observe(after?: number): unknown | Promise<unknown>;
@@ -49,19 +55,46 @@ export type AgentCommandReview = {
 };
 
 /** One project adapter serializes document edits; each handler starts on current Core data. */
-export function agentCapabilitiesForHost(host: CapabilityHost): AgentCapabilities {
+export function agentCapabilitiesForHost(
+  host: CapabilityHost,
+  readDesign?: () => DesignSnapshot,
+): AgentCapabilities {
   let edits = Promise.resolve();
   return {
     query: (name, input, options) => host.query(name, input, { ...options, actor: 'agent' }),
     observe: (after) => host.observe(after),
-    execute(name, input, options) {
+    execute(name, input, { onApplied, ...options } = {}) {
       const commandInput = structuredClone(input);
+      const isDocumentCommand =
+        host.catalog().find((entry) => entry.id === name)?.mutation === 'document';
       const invoke = async () => {
-        options?.signal?.throwIfAborted();
-        return host.execute(name, commandInput, { ...options, actor: 'agent' });
+        options.signal?.throwIfAborted();
+        const execute = () => host.execute(name, commandInput, { ...options, actor: 'agent' });
+        if (!isDocumentCommand || !readDesign || !onApplied) return execute();
+        // Capture inside the queue, before a completion observer can undo the edit.
+        const before = readDesign();
+        let published: DesignSnapshot | undefined;
+        const unsubscribe = host.subscribe(({ type }) => {
+          if (type === 'project.changed' || type === 'source.applied' || type === 'history.changed')
+            published ??= readDesign();
+        });
+        try {
+          const result = await execute();
+          if (published) {
+            try {
+              const change = agentDesignChange(name, commandInput, result, before, published);
+              if (change) onApplied(change);
+            } catch {
+              // A display failure must never report a committed edit as a failed command.
+              console.error('Unable to display the applied Agent change.');
+            }
+          }
+          return result;
+        } finally {
+          unsubscribe();
+        }
       };
-      if (host.catalog().find((entry) => entry.id === name)?.mutation !== 'document')
-        return invoke();
+      if (!isDocumentCommand) return invoke();
       const result = edits.then(invoke);
       edits = result.then(
         () => {},

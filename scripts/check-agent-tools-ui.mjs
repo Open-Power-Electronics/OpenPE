@@ -49,7 +49,7 @@ const target = project.schematic.parts.find((part) => part.ref === 'R1');
 if (!organizeOnly) assert.ok(target);
 const source = serializeProject(project);
 const documentId = '00000000-0000-4000-8000-000000000001';
-let state = {
+const initialState = {
   version: 2,
   documents: [
     {
@@ -87,7 +87,8 @@ const browser = await chromium.launch({
     process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
   headless: true,
 });
-async function runChecks() {
+async function runChecks(changesOnly = false) {
+  let state = initialState;
   const page = await browser.newPage({
     viewport: { width: 1480, height: 920 },
     reducedMotion: 'no-preference',
@@ -145,6 +146,10 @@ async function runChecks() {
       if (step.type) {
         emit(step);
         queueMicrotask(next);
+        return;
+      }
+      if (step.pause) {
+        window.continuePlan = next;
         return;
       }
       requestId = crypto.randomUUID();
@@ -251,14 +256,12 @@ async function runChecks() {
         `${error.message}\n${errors.join('\n')}\n${await page.locator('body').innerText()}`,
       );
     });
-  async function send(plan) {
+  async function send(plan, prompt = 'Execute the controlled capability plan.') {
     const before = await page.evaluate(() => window.toolResponses.length);
     await page.evaluate((value) => {
       window.toolPlan = value;
     }, plan);
-    await page
-      .getByRole('textbox', { name: 'Message your agent' })
-      .fill('Execute the controlled capability plan.');
+    await page.getByRole('textbox', { name: 'Message your agent' }).fill(prompt);
     await button('Send message').click();
     await page.waitForFunction(
       (count) => window.toolResponses.length >= count,
@@ -309,6 +312,179 @@ async function runChecks() {
       ...(input === undefined ? {} : { input }),
     },
   });
+  if (changesOnly) {
+    const sheet = project.schematic;
+    const schematicId = sheet.id;
+    const part = (ref) => sheet.parts.find((part) => part.ref === ref).id;
+    const edit = (ref, value) =>
+      execute('part.properties', { schematicId, partId: part(ref), value });
+    const replies = page.locator('.message.assistant');
+    const permission = page.getByRole('combobox', { name: 'Agent permissions' });
+    const draft = page.getByRole('textbox', { name: 'Message your agent' });
+    const first = replies.nth(0);
+    const summary = first.locator('.agent-turn-changes');
+    const rows = summary.getByRole('button');
+    await page.evaluate(() => {
+      window.pauseToolCompletion = true;
+      window.toolReply =
+        'I adjusted the load and input capacitor and placed a copy of the inductor.';
+    });
+    const turn = send(
+      [
+        edit('Q1', 'Rejected'),
+        { pause: true },
+        edit('R1', '15 Ω'),
+        query('core.state'),
+        execute('part.properties', { schematicId, partId: 'missing', value: '1 Ω' }),
+        execute('schematic.move', { schematicId, ids: [part('C1')], delta: { x: 1.27, y: 0 } }),
+        execute('schematic.duplicate', {
+          schematicId,
+          ids: [part('L1')],
+          delta: { x: 0, y: 20.32 },
+        }),
+      ],
+      'Adjust the load, move C1 and duplicate L1.',
+    );
+    await page.waitForFunction(() => !!window.continuePlan);
+    await button('Reject part.properties').click();
+    await permission.click();
+    await page.getByRole('option', { name: /^Auto\b/ }).click();
+    await page.evaluate(() => window.continuePlan());
+    await page.waitForFunction(() => !!window.resumeToolCompletion);
+    assert.equal(await summary.count(), 0, 'Do not show a summary during execution.');
+    await page.evaluate(() => window.resumeToolCompletion());
+    const results = await turn;
+    assert.equal(results[0].result.status, 'review-required');
+    assert.ok(results[3].error);
+    for (const index of [1, 4, 5]) assert.ok(results[index].result?.revision);
+    assert.equal(await summary.count(), 1, 'A finished turn needs a design change summary.');
+    await summary.getByText('3 changes applied this turn', { exact: true }).waitFor();
+    assert.equal(await rows.count(), 3);
+    assert.match(await rows.first().innerText(), /15 Ω/);
+    await button('Source').click();
+    await page.getByRole('region', { name: 'Project source', exact: true }).waitFor();
+    for (const [index, ref] of ['R1', 'C1', 'L2'].entries()) {
+      const row = rows.nth(index);
+      assert.match(await row.innerText(), new RegExp(ref));
+      assert.match(await row.innerText(), [/properties/i, /moved/i, /duplicated/i][index]);
+      if (index === 0) await row.click();
+      else await row.press(index === 1 ? 'Enter' : 'Space');
+      await page.locator(`[data-testid="part-${ref}"].is-selected`).waitFor();
+    }
+    await mkdir('test-results/agent-tools', { recursive: true });
+    await page.mouse.move(0, 0);
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((theme) => {
+        document.documentElement.dataset.theme = theme;
+      }, theme);
+      await page.screenshot({
+        path: `test-results/agent-tools/turn-changes-${theme}.png`,
+        animations: 'disabled',
+      });
+    }
+    const disclosure = summary.locator('summary');
+    for (const control of [disclosure, rows.first()]) {
+      for (const event of [
+        { key: 'Enter', keyCode: 229 },
+        { key: ' ', isComposing: true },
+      ]) {
+        for (const type of ['keydown', 'keyup'])
+          assert.equal(
+            await control.evaluate(
+              (node, { type, event }) =>
+                node.dispatchEvent(
+                  new KeyboardEvent(type, { ...event, bubbles: true, cancelable: true }),
+                ),
+              { type, event },
+            ),
+            false,
+          );
+      }
+    }
+    await draft.fill('Keep my draft');
+    await draft.dispatchEvent('compositionstart');
+    await rows.first().click();
+    await disclosure.click();
+    assert.ok(await draft.evaluate((node) => document.activeElement === node));
+    assert.ok(await rows.first().isVisible());
+    await draft.dispatchEvent('compositionend');
+    await draft.fill('');
+    await button('Toggle sidebar').click();
+    await summary
+      .locator('button')
+      .first()
+      .evaluate((node) => node.click());
+    await button('Toggle sidebar').click();
+    assert.ok(await page.locator('[data-testid="part-L2"].is-selected').isVisible());
+    await disclosure.press('Enter');
+    assert.equal(await rows.count(), 0);
+    await disclosure.press('Space');
+    await button('Undo').click();
+    await page.getByTestId('part-L2').waitFor({ state: 'detached' });
+    await rows.last().click();
+    await summary
+      .getByRole('status')
+      .filter({ hasText: /no longer/i })
+      .waitFor();
+    assert.equal(await rows.count(), 3, 'Editor Undo keeps the original record.');
+    await button('Redo').click();
+    await rows.last().click();
+    await page.locator('[data-testid="part-L2"].is-selected').waitFor();
+    assert.equal(await summary.getByRole('status').count(), 0);
+
+    await send([
+      query('core.state'),
+      execute('schematic.move', {
+        schematicId,
+        ids: [target.id],
+        delta: { x: 0, y: 0 },
+      }),
+    ]);
+    assert.equal(await replies.last().locator('.agent-turn-changes').count(), 0);
+    await permission.click();
+    await page.getByRole('option', { name: /^Review\b/ }).click();
+    await send([edit('C2', '82 µF'), edit('L1', '33 µH')]);
+    const reviewed = replies.nth(2);
+    const reviewedChanges = reviewed.locator('.agent-turn-changes');
+    assert.equal(await reviewedChanges.count(), 0);
+    await send([query('core.state')]);
+    await button('Apply part.properties').last().click();
+    await reviewedChanges.getByText('1 change applied this turn', { exact: true }).waitFor();
+    await button('Apply part.properties').click();
+    await reviewedChanges.getByText('2 changes applied this turn', { exact: true }).waitFor();
+    const applied = await reviewedChanges.getByRole('button').allInnerTexts();
+    assert.equal(applied.length, 2);
+    assert.match(applied[0], /L1/);
+    assert.match(applied[1], /C2/);
+    assert.equal(await replies.last().locator('.agent-turn-changes').count(), 0);
+    const recovered = page.waitForRequest(
+      (request) =>
+        request.url().endsWith('/api/state') &&
+        request.method() === 'POST' &&
+        request.postDataJSON().documents[0].sessions[0].messages.length === 10,
+    );
+    const [history] = await send([query('history.get')]);
+    assert.equal(history.result.undoDepth, 5);
+    const sessions = (await recovered).postDataJSON().documents[0].sessions;
+    const replay = await page.evaluate(() => window.chatRequests.at(-1).history);
+    assert.doesNotMatch(
+      JSON.stringify([sessions, replay]),
+      /applied this turn|Duplicated|part\.properties|L2/,
+    );
+    await button('Source').click();
+    await selectSourceFile(page, 'tools.kicad_pro');
+    await fillSource(page, '{unfinished');
+    await rows.first().click();
+    await summary
+      .getByRole('status')
+      .filter({ hasText: /Source/ })
+      .waitFor();
+    assert.equal(await readSource(page), '{unfinished');
+    assert.deepEqual(errors, []);
+    console.log('Agent turn changes passed for Auto, late Apply, navigation, Undo and history.');
+    await page.close();
+    return;
+  }
   if (netDelete) {
     const { openVisualization } = await import('./visualization-test-helpers.mjs');
     const switchTo = async (name) => {
@@ -1596,7 +1772,9 @@ async function runChecks() {
   );
 }
 try {
-  await runChecks();
+  if (!netDelete && !organizeOnly && !process.argv.includes('--timeline-only'))
+    await runChecks(true);
+  if (!process.argv.includes('--changes')) await runChecks();
 } finally {
   await browser.close();
 }

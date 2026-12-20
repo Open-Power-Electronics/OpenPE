@@ -191,6 +191,7 @@ import {
   type ChatSession,
 } from '@/lib/chat-sessions';
 import { agentCapabilitiesForHost, type ReasoningEffort } from '@/lib/chat-stream';
+import { locateAgentChange, type ChangeTarget } from '@/lib/agent-design-change';
 import PartIdentity from './PartIdentity';
 import AppHeader from './AppHeader';
 import NavigationButton from './NavigationButton';
@@ -846,10 +847,16 @@ export default function Workbench({
     [],
   );
   const [canvasFocus, setCanvasFocus] = useState<
-    (RuleCheckFocus & { kind: 'erc' | 'drc'; revision: number; sheetId?: string }) | null
+    | (RuleCheckFocus & {
+        kind: 'erc' | 'drc';
+        revision: number;
+        sheetId?: string;
+        sessionId?: string;
+      })
+    | null
   >(null);
   const [modelComponentFocus, setModelComponentFocus] = useState<
-    (ModelComponentFocus & { revision: number }) | null
+    (ModelComponentFocus & { revision: number; sessionId?: string }) | null
   >(null);
   useEffect(() => {
     if (active && screen === 'workspace') return;
@@ -1604,6 +1611,12 @@ export default function Workbench({
     return { sessions, activeSessionId: initialState?.activeSessionId ?? sessions[0].id };
   });
   const { sessions, activeSessionId } = sessionState;
+  useLayoutEffect(() => {
+    const invalidate = (id?: string) =>
+      id && (id !== activeSessionId || !sidebarVisible || rawMode);
+    setCanvasFocus((focus) => (invalidate(focus?.sessionId) ? null : focus));
+    setModelComponentFocus((focus) => (invalidate(focus?.sessionId) ? null : focus));
+  }, [activeSessionId, sidebarVisible, rawMode]);
   const setSessions = useCallback((update: React.SetStateAction<ChatSession[]>) => {
     setSessionState((current) => {
       const sessions = typeof update === 'function' ? update(current.sessions) : update;
@@ -4528,9 +4541,81 @@ export default function Workbench({
     setSessionState((current) => updateSession(current, id, action));
   });
   const chatCapabilities = useMemo(
-    () => agentCapabilitiesForHost(capabilityHost),
-    [capabilityHost],
+    () => agentCapabilitiesForHost(capabilityHost, core.getSnapshot),
+    [capabilityHost, core],
   );
+  const changeNavigationBlock = useEditorAction((sessionId: string) => {
+    if (
+      !canUseEditCommands() ||
+      rawMode ||
+      !sidebarVisible ||
+      screen !== 'workspace' ||
+      activeSessionId !== sessionId ||
+      schematicComposing.current
+    )
+      return 'The editor is unavailable.';
+    if (core.getSnapshot().sourceDraft !== null)
+      return 'Apply or discard Source edits before locating this change.';
+    if (modelDrawingBlocked || propertiesDraftPending())
+      return 'Finish the current edit before locating this change.';
+    if (layoutSyncStatus.pending || layoutSyncStatus.error)
+      return 'Finish PCB synchronization before locating this change.';
+  });
+  const locateChatChange = useEditorAction(async (target: ChangeTarget, sessionId: string) => {
+    const blocked = changeNavigationBlock(sessionId);
+    if (blocked) return blocked;
+    const snapshot = core.getSnapshot();
+    const { project, revision } = snapshot;
+    const focus = project && locateAgentChange(project, target);
+    if (!project || !focus) return 'This object is no longer in the design.';
+    const opening = changeView(target.view);
+    const intent = navigationIntent.current;
+    if (
+      !(await opening) ||
+      intent !== navigationIntent.current ||
+      core.getSnapshot() !== snapshot ||
+      changeNavigationBlock(sessionId)
+    )
+      return 'The editor changed. Try locating this change again.';
+    setModelCheckFocus(null);
+    const request = ++ruleFocusSequence.current;
+    if (target.view === '3d') {
+      setModelComponentFocus({
+        request,
+        revision,
+        sessionId,
+        board: project.pcb!,
+        solidId: focus.objectIds[0],
+      });
+      return;
+    }
+    if (target.view === 'canvas') {
+      const sheet = findSchematic(project, target.documentId)!;
+      setSchematicFileId(sheet.id);
+      const eligible = selectableSchematicIds(sheet, layers, selectionFilters);
+      const outlines = selectableSchematicOutlineIds(sheet, layers, selectionFilters);
+      const pins =
+        layers.symbols && selectionFilters.labels
+          ? schematicSheetBlocks(sheet).flatMap(({ pins }) => pins.map(({ id }) => id))
+          : [];
+      setCanvasSelection(
+        focus.objectIds.filter((id) => eligible.has(id) || outlines.has(id) || pins.includes(id)),
+      );
+      setInspectedPartId(null);
+      setExplicitPropertiesId(null);
+      setPropertiesDismissed(true);
+      setTool('select');
+      if (!focus.location) setFitKey((key) => key + 1);
+    }
+    setCanvasFocus({
+      ...focus,
+      request,
+      revision,
+      sessionId,
+      kind: target.view === 'canvas' ? 'erc' : 'drc',
+      sheetId: target.view === 'canvas' ? target.documentId : undefined,
+    });
+  });
   const readChatContext = useEditorAction((signal: AbortSignal, bridged: boolean) =>
     readWorkspaceContext(signal, bridged ? 'progressive' : 'submission'),
   );
@@ -6131,6 +6216,7 @@ export default function Workbench({
                 sidebarVisible={sidebarVisible}
                 getWorkspaceContext={readChatContext}
                 capabilities={chatCapabilities}
+                onLocateChange={locateChatChange}
                 agents={agents}
                 provider={provider}
                 effort={effort}
