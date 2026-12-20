@@ -9,6 +9,7 @@ import { detectAgents, resolveAgent, runAgent } from '../server/agents.mjs';
 import { listAgentModels } from '../server/agent-models.mjs';
 import { createEventNormalizer } from '../server/agent-events.mjs';
 import {
+  disabledCodexServers,
   piIsolationFlags,
   piToolAllowlistFlag,
   windowsDeepSeekNpmLaunch,
@@ -844,3 +845,24 @@ test(
     }
   },
 );
+
+test('host isolation disables only named Codex servers, with no free-form CLI values', () => {
+  assert.deepEqual(disabledCodexServers(), []);
+  assert.deepEqual(disabledCodexServers(['reader-1', 'local_a']), [
+    '-c',
+    'mcp_servers.reader-1.enabled=false',
+    '-c',
+    'mcp_servers.local_a.enabled=false',
+  ]);
+  for (const invalid of [
+    ['same', 'same'],
+    [''],
+    ['a.b'],
+    ['a=1'],
+    ['a\nflag'],
+    ['"x"'],
+    ['a'.repeat(97)],
+  ]) {
+    assert.throws(() => disabledCodexServers(invalid), /Invalid disabled/);
+  }
+});

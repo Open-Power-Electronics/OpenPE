@@ -37,6 +37,7 @@ import {
 } from './agent-provider-format.mjs';
 import {
   codexIsolationArgs,
+  disabledCodexServers,
   rawCodexIsolationArgs,
   verifyPiIsolation,
   verifyAntigravity,
@@ -584,6 +585,7 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
             : raw
               ? rawCodexIsolationArgs
               : codexIsolationArgs),
+          ...disabledCodexServers(launch?.disabledMcpServers),
         ]
       : [
           '-p',

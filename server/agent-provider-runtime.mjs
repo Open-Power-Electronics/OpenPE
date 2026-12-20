@@ -219,6 +219,19 @@ export const codexIsolationArgs = [
   'mcp_servers={}',
 ].flatMap((setting) => ['-c', setting]);
 
+// The CLI merges named servers from the user's configuration. Apply a
+// host-only deny list *after* the empty-table override. No arbitrary CLI
+// option, URL or model-supplied server name is accepted here.
+export function disabledCodexServers(servers = []) {
+  if (
+    !Array.isArray(servers) ||
+    servers.length > 128 ||
+    servers.some((name) => typeof name !== 'string' || !/^[A-Za-z0-9_-]{1,96}$/.test(name)) ||
+    new Set(servers).size !== servers.length
+  )
+    throw new Error('Invalid disabled MCP server list.');
+  return servers.flatMap((name) => ['-c', 'mcp_servers.' + name + '.enabled=false']);
+}
 export const rawCodexIsolationArgs = [
   ...codexIsolationArgs,
   ...[
