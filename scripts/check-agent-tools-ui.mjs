@@ -138,15 +138,15 @@ async function linkedProject() {
   );
   return { project: linked, detail };
 }
-async function runChecks(browser, changesOnly, linked) {
+async function runChecks(browser, changesOnly, scenario) {
   let state = initialState;
   if (changesOnly) {
     const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
     state = structuredClone(initialState);
     state.documents[0].source = serializeProject(
-      linked?.project ?? { ...project, pcb: createEmptyPCB() },
+      scenario?.project ?? { ...project, pcb: createEmptyPCB() },
     );
-    if (linked) state.approvalMode = 'auto';
+    if (scenario) state.approvalMode = 'auto';
   }
   const page = await browser.newPage({
     viewport: { width: 1480, height: 920 },
@@ -286,8 +286,8 @@ async function runChecks(browser, changesOnly, linked) {
       return route.fulfill({ json: bundledWorkbenchCatalog() });
     if (netDelete && pathname === '/api/libraries/footprints')
       return route.fulfill({ json: { footprint: ['footprint', '"Fixture"'], models: [] } });
-    if (linked && pathname === '/api/libraries/footprints')
-      return route.fulfill({ json: { ...linked.detail, models: [] } });
+    if (scenario?.detail && pathname === '/api/libraries/footprints')
+      return route.fulfill({ json: { ...scenario.detail, models: [] } });
     if (/^\/(brand|agents|cursors)\/[\w.-]+\.(svg|png)$/.test(pathname))
       return route.fulfill({
         body: await readFile('public' + pathname),
@@ -297,7 +297,7 @@ async function runChecks(browser, changesOnly, linked) {
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
   await page.goto('http://localhost');
-  if (linked)
+  if (scenario?.holdPlacement)
     await page.evaluate(() => {
       window.boardModuleURL = location.href;
     });
@@ -377,19 +377,39 @@ async function runChecks(browser, changesOnly, linked) {
       ...(input === undefined ? {} : { input }),
     },
   });
-  if (linked) {
-    await checkLinkedChanges(page, linked.project.pcb, { send, query, execute, button });
-    assert.deepEqual(errors, []);
-    await page.close();
-    return;
-  }
   if (changesOnly) {
+    const replies = page.locator('.message.assistant');
+    async function apply(...commands) {
+      const results = await send(commands);
+      for (const result of results) assert.ok(result.result?.revision, result.error);
+      return {
+        list: replies.nth((await replies.count()) - 1).locator('.agent-turn-changes'),
+        results: results.map(({ result }) => result),
+      };
+    }
+    const readLayout = async () => {
+      const [state, history] = await send([query('workbench.state'), query('history.get')]);
+      const { selection, viewport, inspector } = state.result.ui.layoutView;
+      return { selection, viewport, inspector, undoDepth: history.result.undoDepth };
+    };
+    if (scenario) {
+      await scenario.check(page, scenario.project, {
+        send,
+        query,
+        execute,
+        button,
+        apply,
+        readLayout,
+      });
+      assert.deepEqual(errors, []);
+      await page.close();
+      return;
+    }
     const sheet = project.schematic;
     const schematicId = sheet.id;
     const part = (ref) => sheet.parts.find((part) => part.ref === ref).id;
     const edit = (ref, value) =>
       execute('part.properties', { schematicId, partId: part(ref), value });
-    const replies = page.locator('.message.assistant');
     const permission = page.getByRole('combobox', { name: 'Agent permissions' });
     const draft = page.getByRole('textbox', { name: 'Message your agent' });
     const first = replies.nth(0);
@@ -442,17 +462,7 @@ async function runChecks(browser, changesOnly, linked) {
       else await row.press(index === 1 ? 'Enter' : 'Space');
       await page.locator(`[data-testid="part-${ref}"].is-selected`).waitFor();
     }
-    await mkdir('test-results/agent-tools', { recursive: true });
-    await page.mouse.move(0, 0);
-    for (const theme of ['light', 'dark']) {
-      await page.evaluate((theme) => {
-        document.documentElement.dataset.theme = theme;
-      }, theme);
-      await page.screenshot({
-        path: `test-results/agent-tools/turn-changes-${theme}.png`,
-        animations: 'disabled',
-      });
-    }
+    await captureChanges(page, 'turn-changes');
     const disclosure = summary.locator('summary');
     for (const control of [disclosure, rows.first()]) {
       for (const event of [
@@ -546,14 +556,6 @@ async function runChecks(browser, changesOnly, linked) {
     );
     await permission.click();
     await page.getByRole('option', { name: /^Auto\b/ }).click();
-    async function apply(...commands) {
-      const results = await send(commands);
-      for (const result of results) assert.ok(result.result?.revision, result.error);
-      return {
-        list: replies.nth((await replies.count()) - 1).locator('.agent-turn-changes'),
-        results: results.map(({ result }) => result),
-      };
-    }
     const boardId = parseProject(state.documents[0].source).pcb.id;
     const {
       list: nets,
@@ -591,11 +593,6 @@ async function runChecks(browser, changesOnly, linked) {
     await width.fill('-1');
     await width.blur();
     assert.equal(await width.getAttribute('aria-invalid'), 'true');
-    const readLayout = async () => {
-      const [state, history] = await send([query('workbench.state'), query('history.get')]);
-      const { selection, viewport, inspector } = state.result.ui.layoutView;
-      return { selection, viewport, inspector, undoDepth: history.result.undoDepth };
-    };
     const before = await readLayout();
     assert.deepEqual(before.selection, [{ kind: 'track', id: route.trackIds[0] }]);
     assert.ok(before.inspector);
@@ -2109,7 +2106,217 @@ async function runChecks(browser, changesOnly, linked) {
     'Agent capability UI checks passed: live Core queries, current-state Review/Auto, undo/dirty, Auto move/wire and pending Source.',
   );
 }
-async function checkLinkedChanges(page, board, { send, query, execute, button }) {
+async function captureChanges(page, name) {
+  await mkdir('test-results/agent-tools', { recursive: true });
+  await page.mouse.move(0, 0);
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((theme) => {
+      document.documentElement.dataset.theme = theme;
+    }, theme);
+    await page.screenshot({
+      path: `test-results/agent-tools/${name}-${theme}.png`,
+      animations: 'disabled',
+    });
+  }
+}
+
+async function checkBoardChanges(page, { pcb }, tools) {
+  await tools.button('Layout').click();
+  await page.getByTestId('layout-canvas').waitFor();
+  await checkRectangleChanges(pcb.id, tools);
+  await checkGraphicChanges(pcb.id, tools);
+}
+
+async function checkRectangleChanges(boardId, { execute, apply, readLayout }) {
+  const corners = [
+    { x: 0, y: 0 },
+    { x: 40, y: 0 },
+    { x: 40, y: 30 },
+    { x: 0, y: 30 },
+  ];
+  const { results } = await apply(
+    ...corners.map((start, i) =>
+      execute('layout.graphic', {
+        boardId,
+        graphic: { start, end: corners[(i + 1) % 4], layer: 'Edge.Cuts', width: 0.1 },
+      }),
+    ),
+  );
+  const edges = results.map(({ graphicId }) => ({ kind: 'graphic', id: graphicId }));
+  const selection = [edges[0]];
+  const { list } = await apply(
+    execute('layout.rectangle.resize', {
+      boardId,
+      selection,
+      bounds: { minX: 0, minY: 0, maxX: 40, maxY: 45 },
+    }),
+    execute('layout.rectangle.properties', { boardId, selection, width: 0.3 }),
+  );
+  const rows = list.getByRole('button');
+  assert.equal(await rows.count(), 2);
+  assert.equal(
+    await rows.first().getAttribute('aria-label'),
+    'Locate Graphic (40, 22.5 mm) + 2 more, Resized rectangle',
+  );
+  assert.equal(
+    await rows.last().getAttribute('aria-label'),
+    'Locate Graphic (20, 0 mm) + 3 more, Updated properties',
+  );
+  for (const [index, edge] of [edges[1], edges[0]].entries()) {
+    await rows.nth(index).click();
+    assert.deepEqual((await readLayout()).selection, [edge]);
+  }
+  await apply(execute('layout.delete', { boardId, selection: edges.slice(0, 2) }));
+  for (const row of await rows.all()) {
+    await row.click();
+    assert.deepEqual((await readLayout()).selection, [edges[2]]);
+  }
+  await apply(execute('layout.delete', { boardId, selection: edges.slice(2) }));
+  console.log(
+    'Rectangle changes located the first surviving changed edge after resize and width edits.',
+  );
+}
+
+async function checkGraphicChanges(boardId, { execute, apply, readLayout }) {
+  const arc = {
+    kind: 'arc',
+    start: { x: 10, y: 0 },
+    mid: { x: 20, y: 0.1 },
+    end: { x: 30, y: 0 },
+    layer: 'F.SilkS',
+    width: 0.1,
+  };
+  const square = {
+    kind: 'polygon',
+    start: { x: 0, y: 0 },
+    points: [
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+    ],
+    end: { x: 0, y: 100 },
+    layer: 'Edge.Cuts',
+    width: 0.1,
+    fill: false,
+  };
+  const { list, results } = await apply(
+    ...[arc, square].map((graphic) => execute('layout.graphic', { boardId, graphic })),
+  );
+  const rows = list.getByRole('button');
+  assert.equal(await rows.count(), 2);
+  for (const [index, samples] of [
+    [arc.start, arc.mid, arc.end],
+    [square.start, ...square.points, square.end],
+  ].entries()) {
+    await rows.nth(index).click();
+    const { selection, viewport } = await readLayout();
+    assert.deepEqual(selection, [{ kind: 'graphic', id: results[index].graphicId }]);
+    const { x, y, width, height } = viewport;
+    for (const point of samples)
+      assert.ok(
+        point.x >= x && point.x <= x + width && point.y >= y && point.y <= y + height,
+        `Show the ${index ? 'outline' : 'arc'} at ${JSON.stringify(point)} in ${JSON.stringify(viewport)}`,
+      );
+  }
+  assert.match(await rows.first().innerText(), /Graphic \(20, 0\.05 mm\)/);
+  console.log('Layout framed the shallow arc and all four corners of the hollow 100 mm square.');
+}
+
+async function checkFootprintChanges(page, { schematic }, { send, query, execute }) {
+  const target = schematic.parts.find((part) => part.ref === 'R1');
+  const schematicId = schematic.id;
+  const footprint = (libraryId) =>
+    execute('part.footprint', { schematicId, partId: target.id, libraryId });
+  await page.evaluate(() => {
+    window.toolReply = 'I assigned a two-pin footprint to R1 and then cleared it.';
+  });
+  const results = await send(
+    [footprint('Test:TwoPin'), footprint('')],
+    'Assign a two-pin footprint to R1, then clear the assignment.',
+  );
+  for (const result of results) assert.ok(result.result?.revision, result.error);
+  const assignments = page.locator('.agent-turn-changes').first();
+  assert.deepEqual(
+    await assignments
+      .getByRole('button')
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label'))),
+    ['Locate R1, Assigned footprint', 'Locate R1, Cleared footprint'],
+  );
+  for (const [index, row] of (await assignments.getByRole('button').all()).entries()) {
+    await row.click();
+    await page.locator('[data-testid="part-R1"].is-selected').waitFor();
+    if (!index) await captureChanges(page, 'footprint-changes');
+    const [state] = await send([query('workbench.state')]);
+    assert.deepEqual(state.result.ui.selection, [target.id]);
+  }
+  console.log('Assignment and clearing both located R1 with distinct actions.');
+}
+
+async function checkSourceValueChanges(page, { schematic }, { send, query, execute, apply }) {
+  const source = schematic.parts.find((part) => part.ref === 'V1');
+  const set = (ref, value) => ({ type: 'setValue', ref, value });
+  const edit = (...operations) =>
+    execute('schematic.operations', { schematicId: schematic.id, operations });
+  for (const [command, label] of [
+    [edit(set('V1', '18')), 'V1'],
+    [edit(set('V1', '15'), set('R3', '120')), 'V1 + 1 more'],
+  ]) {
+    const { list } = await apply(command);
+    const row = list.getByRole('button');
+    assert.equal(await row.count(), 1);
+    assert.equal(await row.getAttribute('aria-label'), `Locate ${label}, Edited components`);
+    await row.click();
+    await page.locator('[data-testid="part-V1"].is-selected').waitFor();
+    const [state] = await send([query('workbench.state')]);
+    assert.deepEqual(state.result.ui.selection, [source.id]);
+  }
+  console.log('Voltage changes located V1 alone and in a two-component edit.');
+}
+
+async function checkParameterChanges(page, { schematic }, { send, query, execute, apply, button }) {
+  const { openSchematicPanel } = await import('./schematic-visualization-test-helpers.mjs');
+  const { partFields } = await tsImport('../lib/library.ts', import.meta.url);
+  const { fieldId } = await tsImport('../lib/schematic-edit.ts', import.meta.url);
+  const source = schematic.parts.find((part) => part.ref === 'V1');
+  const schematicId = schematic.id;
+  const id = fieldId(source.id, 'Sim.Params');
+  const { list } = await apply(
+    execute('schematic.text.position', { schematicId, id, position: { x: 40, y: 50 } }),
+  );
+  const row = list.getByRole('button', { name: 'Locate V1 · Sim.Params, Moved text' });
+  const notice = list.getByRole('status');
+  const selection = async () => (await send([query('workbench.state')]))[0].result.ui.selection;
+  await row.click();
+  assert.deepEqual(await selection(), [id]);
+  await apply(
+    execute('part.properties', {
+      schematicId,
+      partId: source.id,
+      value: '12',
+      fields: Object.entries(partFields(source))
+        .filter(([name]) => !name.startsWith('Sim.'))
+        .map(([name, value]) => ({ name, value })),
+    }),
+  );
+  await page.getByTestId('part-V1').waitFor();
+  await row.click();
+  assert.match(await notice.innerText(), /no longer in the design/);
+  await button('Undo').click();
+  await row.click();
+  assert.deepEqual(await selection(), [id]);
+  assert.equal(await notice.count(), 0);
+  const layers = await openSchematicPanel(page, 'Visualization');
+  const values = layers.getByRole('checkbox', { name: 'Values', exact: true });
+  await values.uncheck();
+  await row.click();
+  assert.match(await notice.innerText(), /visibility and selection filters/);
+  assert.deepEqual(await selection(), []);
+  assert.equal(await values.isChecked(), false);
+  console.log(
+    'Parameter links distinguished removal, Undo and hidden Values with V1 still present.',
+  );
+}
+
+async function checkLinkedChanges(page, { pcb: board }, { send, query, execute, button }) {
   const { setLayoutVisibility, toggleLayoutVisualization } =
     await import('./visualization-test-helpers.mjs');
   const { newModelCadObject } = await tsImport('../lib/model-cad.ts', import.meta.url);
@@ -2293,7 +2500,40 @@ async function checkInBrowser(changesOnly) {
   });
   try {
     await runChecks(browser, changesOnly);
-    if (changesOnly) await runChecks(browser, true, await linkedProject());
+    if (changesOnly) {
+      const { createBlankProject } = await tsImport(
+        '../lib/create-blank-project.ts',
+        import.meta.url,
+      );
+      await runChecks(browser, true, { project: createBlankProject(), check: checkBoardChanges });
+      const { createReferenceExample } = await tsImport(
+        '../lib/reference-examples.ts',
+        import.meta.url,
+      );
+      const { parameterizedHomeProject } = await tsImport(
+        '../tests/fixtures/model-parameters.ts',
+        import.meta.url,
+      );
+      await runChecks(browser, true, {
+        project: createReferenceExample('reference-lm2596-to220-5-buck'),
+        check: checkSourceValueChanges,
+      });
+      await runChecks(browser, true, {
+        project: parameterizedHomeProject('PULSE'),
+        check: checkParameterChanges,
+      });
+      const linked = await linkedProject();
+      await runChecks(browser, true, {
+        project,
+        detail: linked.detail,
+        check: checkFootprintChanges,
+      });
+      await runChecks(browser, true, {
+        ...linked,
+        check: checkLinkedChanges,
+        holdPlacement: true,
+      });
+    }
   } finally {
     await browser.close();
   }

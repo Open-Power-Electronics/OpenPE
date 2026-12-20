@@ -406,9 +406,13 @@ return a boolean, and a simulation run must add model references. A successful
 edit counts even if result delivery fails or a later edit supersedes it.
 Queries, navigation, drafts, external writes, unchanged designs and unsuccessful
 commands contribute nothing. Fenced proposals keep their separate Apply state.
-For batches, use returned identities or compare requested records in the two
-accepted designs. Count new tag members by component owner and lock edits by
-the changed lock flag. Skip missing inputs and unchanged members.
+For batches, use returned identities or compare affected records in the two
+accepted designs. Match component operations by native ID, including additions,
+removals and changes to Value or its bound `Sim.Params`. Read the committed
+Footprint field to distinguish assignment from clearing. Resolve a rectangle
+on the original board before comparing its edges, polygon or zone. Count new
+tag members by component owner and lock edits by the changed lock flag.
+Skip missing inputs and unchanged members.
 
 Chat appends the [change summary](../DESIGN.md#agent-conversation) to the
 originating assistant message's local display state, including manual Apply

@@ -5,15 +5,19 @@ import {
   projectSchematicPages,
   projectSchematicSymbols,
 } from './kicad-project';
+import { partFields, partFootprint } from './library';
 import { modelCadFromProject } from './model-cad';
-import type { PCB } from './pcb';
+import type { BoardLine, PCB } from './pcb';
+import { pcbArcBoundsPoints } from './pcb-geometry';
 import {
   findPCBGraphic,
   footprintPoint,
   padPosition,
   pcbBounds,
   type PCBBounds,
+  type PCBSelection,
 } from './pcb-layout';
+import { findPCBRectangle } from './pcb-outline-resize';
 import { findSchematic, type Project } from './project';
 import { objectPosition, selectedField } from './schematic-edit';
 import { schematicSheetBlocks, schematicSheetPorts } from './schematic-hierarchy';
@@ -35,7 +39,6 @@ const operations: Record<string, string> = {
   'part.section': 'Changed board inclusion',
   'part.rules': 'Updated placement rules',
   'part.tags': 'Updated tags',
-  'part.footprint': 'Assigned footprint',
   'part.sourceType': 'Changed source type',
   'part.spiceModel.choose': 'Selected SPICE model',
   'part.spiceModel.bind': 'Bound SPICE model',
@@ -103,7 +106,7 @@ const sharedOperations: Record<string, string> = {
   properties: 'Updated properties',
 };
 
-type Located = { label: string; location?: Point };
+type Located = { label: string; location?: Point; bounds?: PCBBounds };
 type ChangeLocation = {
   objectIds: string[];
   location?: Point;
@@ -122,11 +125,12 @@ function schematicObject(sheet: Circuit, id: string): Located | undefined {
   const field = selectedField(id);
   const owner = field?.id ?? id;
   const part = sheet.parts.find((part) => part.id === owner);
-  if (part)
-    return {
-      label: field ? `${part.ref} · ${field.field}` : part.ref,
-      location: field ? (objectPosition(sheet, id) ?? part) : part,
-    };
+  if (part) {
+    if (!field) return { label: part.ref, location: part };
+    const location = objectPosition(sheet, id);
+    if (!location) return;
+    return { label: `${part.ref} · ${field.field}`, location };
+  }
   const label = sheet.labels.find((label) => label.id === id);
   if (label) return { label: label.text, location: label };
   const block = schematicSheetBlocks(sheet).find((block) => block.id === owner);
@@ -146,6 +150,20 @@ function schematicObject(sheet: Circuit, id: string): Located | undefined {
   const point = objectPosition(sheet, id);
   if (point)
     return at(sheet.noConnects?.some((item) => item.id === id) ? 'No-connect' : 'Junction', point);
+}
+
+// Board-wide graphic bounds include the whole circle. Frame only the drawn sweep here.
+function arcBounds(arc: BoardLine): PCBBounds {
+  const points = pcbArcBoundsPoints(arc);
+  const xs = points.map(({ x }) => x);
+  const ys = points.map(({ y }) => y);
+  const radius = arc.width / 2;
+  return {
+    minX: Math.min(...xs) - radius,
+    minY: Math.min(...ys) - radius,
+    maxX: Math.max(...xs) + radius,
+    maxY: Math.max(...ys) + radius,
+  };
 }
 
 function layoutObject(project: Project, id: string): Located | undefined {
@@ -171,19 +189,18 @@ function layoutObject(project: Project, id: string): Located | undefined {
   const graphics = graphic ? [graphic.graphic] : [];
   const zones = board.zones.filter((zone) => zone.id === id);
   if (!tracks.length && !vias.length && !graphics.length && !zones.length) return;
-  const bounds = pcbBounds({
-    ...board,
-    footprints: [],
-    arcTracks: [],
-    tracks,
-    vias,
-    graphics,
-    zones,
-  });
-  return at(tracks.length ? 'Track' : vias.length ? 'Via' : graphics.length ? 'Graphic' : 'Zone', {
-    x: (bounds.minX + bounds.maxX) / 2,
-    y: (bounds.minY + bounds.maxY) / 2,
-  });
+  const bounds =
+    graphic?.graphic.kind === 'arc'
+      ? arcBounds(graphic.graphic)
+      : pcbBounds({ ...board, footprints: [], arcTracks: [], tracks, vias, graphics, zones });
+  const object = at(
+    tracks.length ? 'Track' : vias.length ? 'Via' : graphics.length ? 'Graphic' : 'Zone',
+    {
+      x: (bounds.minX + bounds.maxX) / 2,
+      y: (bounds.minY + bounds.maxY) / 2,
+    },
+  );
+  return graphic || zones.length ? { ...object, bounds } : object;
 }
 
 function locateNet(board: PCB, netId: string): ChangeLocation {
@@ -253,8 +270,15 @@ export function locateAgentChange(
       continue;
     }
     if (project.pcb.nets.some((net) => net.id === id)) return locateNet(project.pcb, id);
-    const point = layoutObject(project, id)?.location;
-    if (point) return { objectIds: [id], location: { x: point.x, y: point.y } };
+    const object = layoutObject(project, id);
+    if (object?.location) {
+      const { x, y } = object.location;
+      return {
+        objectIds: [id],
+        location: { x, y },
+        ...(object.bounds && { bounds: object.bounds }),
+      };
+    }
   }
 }
 
@@ -392,7 +416,14 @@ function schematicTargets(
     const previous = new Map(old.parts.map((part) => [part.id, part]));
     return [
       ...sheet.parts
-        .filter((part) => previous.get(part.id)?.value !== part.value)
+        .filter((part) => {
+          const prior = previous.get(part.id);
+          if (!prior || prior.value !== part.value) return true;
+          // A setValue edit can keep the native ${SIM.PARAMS} placeholder intact.
+          return (
+            prior !== part && partFields(prior)['Sim.Params'] !== partFields(part)['Sim.Params']
+          );
+        })
         .map((part) => part.id),
       ...added(sheet.parts, old.parts),
     ];
@@ -423,7 +454,10 @@ function boardTargets(name: string, args: EditFields, result: EditFields, old: P
   if (name === 'layout.route') return [...(result.trackIds ?? []), ...(result.viaIds ?? [])];
   if (name === 'layout.place' && result.id) return [result.id];
   if (result.selection) return identities(result.selection) ?? [];
-  const ids = identities(args.selection ?? args.targets) ?? args.footprintIds;
+  const ids =
+    name === 'layout.rectangle.resize' || name === 'layout.rectangle.properties'
+      ? findPCBRectangle(old, args.selection as PCBSelection[])?.ids
+      : (identities(args.selection ?? args.targets) ?? args.footprintIds);
   if (ids)
     return changedTargets(ids, boardRecords(old), boardRecords(board), name === 'layout.lock');
   const id =
@@ -557,6 +591,14 @@ export function agentDesignChange(
   const ids = args.assignments
     ? assignedTargets(old, project, args.assignments)
     : schematicTargets(name, args, result, previous, sheet);
+  if (name === 'part.footprint') {
+    const part = sheet.parts.find((part) => part.id === args.partId);
+    if (!part) return;
+    return {
+      ...change('canvas', sheet.id, ids, part.ref),
+      operation: partFootprint(part) ? 'Assigned footprint' : 'Cleared footprint',
+    };
+  }
   if (name === 'part.properties') {
     const part = sheet.parts.find((part) => part.id === args.partId);
     const prior = previous.parts.find((part) => part.id === args.partId);
