@@ -403,7 +403,7 @@ function PCBModelPreview({
   const host = useRef<HTMLDivElement>(null),
     fit = useRef(() => {});
   const locateFootprint = useRef<(_: string | readonly string[]) => void>(() => {});
-  const locateSolid = useRef<(_: string) => boolean>(() => false);
+  const locateSolid = useRef<(_: string) => boolean | 'loading'>(() => false);
   const searchableSolids = useRef<() => Set<string>>(() => new Set());
   const searchableFootprints = useRef<() => Set<string>>(() => new Set());
   const modelFindBoard = useRef<PCB | null>(null);
@@ -662,7 +662,7 @@ function PCBModelPreview({
     revertAction,
     sidebarVisible,
     onShowSidebar: showProperties,
-    onLocateSolid: (id) => locateSolid.current(id),
+    onLocateSolid: (id) => locateSolid.current(id) === true,
     onRequestSave,
     onReturnCanvasFocus: () => {
       if (activeRef.current && !hasOpenOverlay()) host.current?.focus({ preventScroll: true });
@@ -2359,13 +2359,8 @@ function PCBModelPreview({
         );
       locateSolid.current = (id) => {
         const object = cadGroup.children.find((child) => child.userData.modelCadId === id);
-        if (
-          !activeRef.current ||
-          !cadGroup.visible ||
-          !object?.visible ||
-          object.userData.modelCadPending
-        )
-          return false;
+        if (!activeRef.current || !cadGroup.visible || !object?.visible) return false;
+        if (object.userData.modelCadPending) return 'loading';
         const bounds = modelVisibleBounds(object);
         if (bounds.isEmpty()) return false;
         focusBounds(bounds);
@@ -3333,7 +3328,7 @@ function PCBModelPreview({
       if (sourcePending || !interacting || cad.selectionBlocked || previewNavigationBlocked())
         return;
       if (target.kind === 'solid') {
-        if (locateSolid.current(target.id)) cad.select(target.id);
+        if (locateSolid.current(target.id) === true) cad.select(target.id);
       } else {
         cad.select(null);
         setBoardSelected(false);
@@ -3372,11 +3367,24 @@ function PCBModelPreview({
       !componentFocus ||
       handledComponentFocus.current === componentFocus.request ||
       !active ||
-      !ready ||
-      failed ||
       componentFocus.board !== board
     )
       return;
+    const solid = 'solidId' in componentFocus ? componentFocus : undefined;
+    if (failed) {
+      if (solid) {
+        handledComponentFocus.current = solid.request;
+        solid.report('The Assembly preview is unavailable.');
+      }
+      return;
+    }
+    if (!ready) {
+      if (solid) {
+        solid.report('Loading the Assembly preview…');
+        return () => solid.report();
+      }
+      return;
+    }
     handledComponentFocus.current = componentFocus.request;
     if (
       readOnly ||
@@ -3387,15 +3395,26 @@ function PCBModelPreview({
       annotating ||
       previewNavigationBlocked()
     ) {
-      setExportStatus('Finish the current Assembly tool or draft before highlighting a component.');
+      if (solid)
+        solid.report('Finish the current Assembly tool or draft before locating this solid.');
+      else
+        setExportStatus(
+          'Finish the current Assembly tool or draft before highlighting a component.',
+        );
       return;
     }
     if ('solidId' in componentFocus) {
-      if (!cadVisible || !selectionFilters.bodies || !locateSolid.current(componentFocus.solidId)) {
-        setExportStatus('Show the solid and enable body selection to locate it.');
-        return;
+      if (!cadVisible || !selectionFilters.bodies)
+        return componentFocus.report('Show CAD solids and enable Solids selection to locate it.');
+      const located = locateSolid.current(componentFocus.solidId);
+      if (located === 'loading' && !cadGeometryErrors.document) {
+        handledComponentFocus.current = undefined;
+        componentFocus.report('Loading the solid…');
+        return () => componentFocus.report();
       }
+      if (located !== true) return componentFocus.report('The solid preview is unavailable.');
       cad.select(componentFocus.solidId);
+      componentFocus.report();
       host.current?.focus({ preventScroll: true });
       return;
     }
@@ -3427,6 +3446,8 @@ function PCBModelPreview({
     annotating,
     cadVisible,
     selectionFilters.bodies,
+    shapeVersion,
+    cadGeometryErrors.document,
     modelsVisible,
     modelsSelectable,
   ]);

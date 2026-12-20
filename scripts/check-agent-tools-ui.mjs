@@ -82,13 +82,13 @@ const bundle = await build({
   jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"development"' },
 });
-const browser = await chromium.launch({
-  channel:
-    process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
-  headless: true,
-});
-async function runChecks(changesOnly = false) {
+async function runChecks(browser, changesOnly) {
   let state = initialState;
+  if (changesOnly) {
+    const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
+    state = structuredClone(initialState);
+    state.documents[0].source = serializeProject({ ...project, pcb: createEmptyPCB() });
+  }
   const page = await browser.newPage({
     viewport: { width: 1480, height: 920 },
     reducedMotion: 'no-preference',
@@ -471,6 +471,246 @@ async function runChecks(changesOnly = false) {
       JSON.stringify([sessions, replay]),
       /applied this turn|Duplicated|part\.properties|L2/,
     );
+    await permission.click();
+    await page.getByRole('option', { name: /^Auto\b/ }).click();
+    async function apply(...commands) {
+      const results = await send(commands);
+      for (const result of results) assert.ok(result.result?.revision, result.error);
+      return {
+        list: replies.nth((await replies.count()) - 1).locator('.agent-turn-changes'),
+        results: results.map(({ result }) => result),
+      };
+    }
+    const boardId = parseProject(state.documents[0].source).pcb.id;
+    const {
+      list: nets,
+      results: [vin],
+    } = await apply(
+      execute('layout.net', { boardId, name: 'Supply' }),
+      execute('layout.net', { boardId, name: 'SW' }),
+    );
+    const {
+      list: routes,
+      results: [route],
+    } = await apply(
+      execute('layout.route', {
+        boardId,
+        netId: vin.netId,
+        width: 0.25,
+        clearance: 0.25,
+        legs: [
+          {
+            layer: 'F.Cu',
+            points: [
+              { x: 20, y: 35 },
+              { x: 40, y: 35 },
+            ],
+          },
+        ],
+      }),
+    );
+    const track = routes.getByRole('button');
+    await track.click();
+    const layout = page.getByTestId('layout-canvas');
+    await layout.waitFor();
+    await layout.press('e');
+    const width = page.locator('.layout-inspector input[aria-label="Width (mm)"]');
+    await width.fill('-1');
+    await width.blur();
+    assert.equal(await width.getAttribute('aria-invalid'), 'true');
+    const readLayout = async () => {
+      const [state, history] = await send([query('workbench.state'), query('history.get')]);
+      const { selection, viewport, inspector } = state.result.ui.layoutView;
+      return { selection, viewport, inspector, undoDepth: history.result.undoDepth };
+    };
+    const before = await readLayout();
+    assert.deepEqual(before.selection, [{ kind: 'track', id: route.trackIds[0] }]);
+    assert.ok(before.inspector);
+    const supply = nets.getByRole('button', { name: /Supply/ });
+    const switchNet = nets.getByRole('button', { name: /SW/ });
+    const blocked = async (list) => {
+      assert.equal(await width.inputValue(), '-1');
+      assert.equal(await width.getAttribute('aria-invalid'), 'true');
+      await list
+        .getByRole('status')
+        .filter({ hasText: /Layout Properties/ })
+        .waitFor();
+      const current = await readLayout();
+      assert.deepEqual(current.selection, before.selection);
+      assert.equal(current.inspector, before.inspector);
+      assert.equal(current.undoDepth, before.undoDepth);
+    };
+    await track.click();
+    await blocked(routes);
+    await button('Properties').click();
+    await switchNet.press('Enter');
+    await blocked(nets);
+    await button('Properties').click();
+    await button('Toggle right sidebar').click();
+    await rows.first().press('Space');
+    await blocked(summary);
+    await button('Toggle right sidebar').click();
+    await button('Schematic').click();
+    await page.getByTestId('schematic-canvas').waitFor();
+    assert.equal(await width.inputValue(), '-1');
+    await track.press('Enter');
+    await routes
+      .getByRole('status')
+      .filter({ hasText: /Layout Properties/ })
+      .waitFor();
+    assert.ok(await page.getByTestId('schematic-canvas').isVisible());
+    await button('Layout').click();
+    await width.waitFor();
+    await blocked(routes);
+    await width.press('Escape');
+    await button('Schematic').click();
+    await page.getByTestId('schematic-canvas').waitFor();
+    await switchNet.click();
+    const highlighted = (name) =>
+      page.locator(`.layout-sidebar .layout-net-row[data-net-name="${name}"][data-active="true"]`);
+    await highlighted('SW').waitFor();
+    assert.equal(await button('Highlight SW').getAttribute('aria-pressed'), 'true');
+    await page.getByLabel('Search nets', { exact: true }).fill('SW');
+    await supply.press('Space');
+    await highlighted('Supply').waitFor();
+    assert.equal(await highlighted('SW').count(), 0);
+    assert.equal(await button('Highlight Supply').getAttribute('aria-pressed'), 'true');
+    const { viewport } = await readLayout();
+    assert.ok(Math.abs(viewport.x + viewport.width / 2 - 30) < 1);
+    assert.ok(Math.abs(viewport.y + viewport.height / 2 - 35) < 1);
+    await apply(execute('project.net.delete', { side: 'pcb', name: 'SW' }));
+    await switchNet.click();
+    await nets
+      .getByRole('status')
+      .filter({ hasText: /no longer/ })
+      .waitFor();
+    assert.ok(await highlighted('Supply').isVisible());
+
+    const line = (x) =>
+      execute('layout.graphic', {
+        boardId,
+        graphic: { start: { x, y: 0 }, end: { x: x + 10, y: 10 }, layer: 'F.SilkS', width: 0.1 },
+      });
+    const { results: lines } = await apply(line(0), line(20));
+    const targets = lines.map(({ graphicId }) => ({ kind: 'graphic', id: graphicId }));
+    const { list: locks } = await apply(
+      execute('layout.lock', { boardId, targets: [targets[0]], locked: true }),
+      execute('layout.lock', { boardId, targets, locked: true }),
+    );
+    const secondLock = locks.getByRole('button').last();
+    assert.equal(await secondLock.getAttribute('aria-label'), 'Locate Graphic (25, 5 mm), Locked');
+    const locked = page.getByRole('checkbox', { name: 'Locked items', exact: true });
+    await secondLock.click();
+    await locks
+      .getByRole('status')
+      .filter({ hasText: /selection filters/ })
+      .waitFor();
+    assert.equal(await locked.isChecked(), false);
+    await locked.check();
+    await secondLock.press('Enter');
+    assert.deepEqual((await readLayout()).selection, [targets[1]]);
+
+    const tagId = 'loop';
+    const { list: tags } = await apply(
+      execute('part.tags', {
+        partId: part('R1'),
+        tagId,
+        assigned: true,
+        name: 'Loop',
+        color: '#113355',
+      }),
+      execute('schematic.tags.assign', {
+        schematicId,
+        assignments: [{ tagId, partIds: [part('R1'), part('C1')] }],
+      }),
+    );
+    await tags.getByRole('button', { name: 'Locate C1, Assigned tags', exact: true }).click();
+    await page.locator('[data-testid="part-C1"].is-selected').waitFor();
+    assert.equal(await page.locator('[data-testid="part-R1"].is-selected').count(), 0);
+    const {
+      results: [child],
+    } = await apply(execute('schematic.sheet.extract', { schematicId, ids: [target.id] }));
+    await page.getByTestId('part-R1').waitFor({ state: 'detached' });
+    const inChild = async () => {
+      await rows.first().click();
+      await page.locator('[data-testid="part-R1"].is-selected').waitFor();
+      const [observation] = await send([query('workbench.state')]);
+      assert.equal(observation.result.ui.activeSchematicId, child.schematicId);
+      assert.deepEqual(observation.result.ui.selection, [target.id]);
+      assert.equal(await summary.getByRole('status').count(), 0);
+    };
+    await inChild();
+    await apply(execute('schematic.delete', { schematicId: child.schematicId, ids: [target.id] }));
+    await rows.first().press('Enter');
+    await summary
+      .getByRole('status')
+      .filter({ hasText: /no longer/ })
+      .waitFor();
+    await button('Undo').click();
+    await inChild();
+
+    const { newModelCadObject } = await tsImport('../lib/model-cad.ts', import.meta.url);
+    const object = newModelCadObject(parseProject(state.documents[0].source).pcb, 'box');
+    object.name = 'Cover';
+    const { list: solids } = await apply(execute('modelCad.add', { boardId, object }));
+    const cover = solids.getByRole('button', { name: /Cover/ });
+    await cover.click();
+    await page
+      .locator('.pcb-model-canvas[data-cad-selection-count="1"]')
+      .waitFor()
+      .catch(async (error) => {
+        throw new Error(
+          [
+            error.message,
+            ...errors,
+            await solids.innerText(),
+            await page.locator('.pcb-3d-surface').allInnerTexts(),
+          ].join('\n'),
+        );
+      });
+    assert.equal(await page.getByLabel('Solid name', { exact: true }).inputValue(), object.name);
+    await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+    const eye = page.getByRole('checkbox', { name: 'Show CAD solids', exact: true });
+    await eye.uncheck();
+    await cover.press('Enter');
+    await solids
+      .getByRole('status')
+      .filter({ hasText: /Show CAD solids/ })
+      .waitFor();
+    assert.equal(await eye.isChecked(), false);
+    await eye.check();
+    await cover.click();
+    await page.locator('.pcb-model-canvas[data-cad-selection-count="1"]').waitFor();
+    assert.equal(await solids.getByRole('status').count(), 0);
+
+    const { list: drawings, results: created } = await apply(
+      ...Array.from({ length: 9 }, (_, index) => line(40 + 15 * index)),
+    );
+    assert.equal(
+      await drawings.locator('button').count(),
+      0,
+      'Fold long lists before mounting their rows.',
+    );
+    await drawings.locator('summary').press('Enter');
+    await page.keyboard.press('Tab');
+    assert.ok(
+      await drawings
+        .getByRole('button')
+        .first()
+        .evaluate((row) => row === document.activeElement),
+    );
+    const selection = created.map(({ graphicId }) => ({ kind: 'graphic', id: graphicId }));
+    const { list: moved } = await apply(
+      execute('layout.move', { boardId, selection, delta: { x: 0, y: 10 } }),
+      execute('layout.delete', { boardId, selection: selection.slice(0, 8) }),
+    );
+    await moved.getByRole('button', { name: /8 more, Moved/ }).click();
+    await moved
+      .getByRole('status')
+      .filter({ hasText: /first eight/ })
+      .waitFor();
+    await drawings.getByRole('button').last().click();
+    assert.deepEqual((await readLayout()).selection, selection.slice(-1));
     await button('Source').click();
     await selectSourceFile(page, 'tools.kicad_pro');
     await fillSource(page, '{unfinished');
@@ -481,7 +721,9 @@ async function runChecks(changesOnly = false) {
       .waitFor();
     assert.equal(await readSource(page), '{unfinished');
     assert.deepEqual(errors, []);
-    console.log('Agent turn changes passed for Auto, late Apply, navigation, Undo and history.');
+    console.log(
+      'Agent turn changes passed for Auto, late Apply, batches, sheet navigation, Layout drafts and nets, Assembly selection, Undo and history.',
+    );
     await page.close();
     return;
   }
@@ -1771,10 +2013,20 @@ async function runChecks(changesOnly = false) {
     'Agent capability UI checks passed: live Core queries, current-state Review/Auto, undo/dirty, Auto move/wire and pending Source.',
   );
 }
-try {
-  if (!netDelete && !organizeOnly && !process.argv.includes('--timeline-only'))
-    await runChecks(true);
-  if (!process.argv.includes('--changes')) await runChecks();
-} finally {
-  await browser.close();
+async function checkInBrowser(changesOnly) {
+  const browser = await chromium.launch({
+    channel:
+      process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
+    headless: true,
+    // Enable the headless browser's GPU for the Assembly selection check.
+    args: changesOnly ? ['--enable-gpu'] : [],
+  });
+  try {
+    await runChecks(browser, changesOnly);
+  } finally {
+    await browser.close();
+  }
 }
+if (!netDelete && !organizeOnly && !process.argv.includes('--timeline-only'))
+  await checkInBrowser(true);
+if (!process.argv.includes('--changes')) await checkInBrowser(false);

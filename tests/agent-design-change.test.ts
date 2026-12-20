@@ -11,10 +11,11 @@ import {
 import { agentCapabilitiesForHost } from '../lib/chat-stream';
 import { createBlankProject } from '../lib/create-blank-project';
 import { newModelCadObject } from '../lib/model-cad';
+import { createProject } from '../lib/project';
 import { schematicSheetBlocks } from '../lib/schematic-hierarchy';
+import { switchingStageFixture } from './fixtures/switching-stage';
 
-function fixture() {
-  const project = createBlankProject();
+function fixture(project = createBlankProject()) {
   const core = new ProjectCore(project);
   const host = createCapabilityHost({ revision: () => String(core.getSnapshot().revision) });
   registerProjectCapabilities(host, core);
@@ -89,9 +90,135 @@ test('parent sheet navigation distinguishes a new block from a moved pin', async
   });
   const [moved] = schematicSheetBlocks(core.getSnapshot().project!.schematic)[0].pins;
   assert.deepEqual(locate(changes[1]), {
+    sheetId: schematicId,
     objectIds: [pin.id],
     location: { x: moved.x, y: moved.y },
   });
+});
+
+test('batch captions and locations skip prior memberships and absent selections', async (t) => {
+  const sheet = switchingStageFixture();
+  const { host, changes, execute, locate } = fixture(createProject(sheet));
+  t.after(() => host.dispose());
+  const schematicId = sheet.id;
+  const [j1, c1] = sheet.parts;
+  const r1 = sheet.parts.find(({ ref }) => ref === 'R1')!;
+  const tagId = 'loop';
+  await execute('part.tags', {
+    partId: r1.id,
+    tagId,
+    assigned: true,
+    name: 'Loop',
+    color: '#113355',
+  });
+  await execute('schematic.tags.assign', {
+    schematicId,
+    assignments: [{ tagId, partIds: [r1.id, c1.id] }],
+  });
+  assert.equal(changes[1].label, 'C1');
+  assert.deepEqual(changes[1].target.ids, [c1.id]);
+  assert.deepEqual(locate(changes[1])?.location, { x: c1.x, y: c1.y });
+  await execute('schematic.delete', { schematicId, ids: [j1.id] });
+  const ids = [j1.id, c1.id];
+  await execute('schematic.move', { schematicId, ids, delta: { x: 1.27, y: 0 } });
+  assert.equal(changes[3].label, 'C1');
+  assert.deepEqual(changes[3].target.ids, [c1.id]);
+  assert.deepEqual(locate(changes[3])?.location, { x: 41.91, y: c1.y });
+  await execute('schematic.delete', { schematicId, ids });
+  assert.equal(changes[4].label, 'C1');
+  assert.deepEqual(changes[4].target.ids, [c1.id]);
+});
+
+test('an earlier change follows its symbol through sheet extraction, deletion and undo', async (t) => {
+  const sheet = switchingStageFixture();
+  const { core, host, changes, execute, locate } = fixture(createProject(sheet));
+  t.after(() => host.dispose());
+  const partId = sheet.parts.find(({ ref }) => ref === 'R1')!.id;
+  await execute('part.properties', { schematicId: sheet.id, partId, value: '33k' });
+  const { schematicId } = (await execute('schematic.sheet.extract', {
+    schematicId: sheet.id,
+    ids: [partId],
+  })) as { schematicId: string };
+  const entry = changes[0];
+  assert.equal(locate(entry)?.sheetId, schematicId);
+  assert.deepEqual(locate(entry)?.objectIds, [partId]);
+  await execute('schematic.delete', { schematicId, ids: [partId] });
+  assert.equal(locate(entry), undefined);
+  core.undo();
+  assert.equal(locate(entry)?.sheetId, schematicId);
+  core.undo();
+  assert.equal(locate(entry)?.sheetId, sheet.id);
+});
+
+test('a long group keeps its count and distinguishes missing recorded members from the entire group', async (t) => {
+  const sheet = switchingStageFixture();
+  const { core, host, changes, execute, locate } = fixture(createProject(sheet));
+  t.after(() => host.dispose());
+  const ids = sheet.parts.map(({ id }) => id);
+  const schematicId = sheet.id;
+  await execute('schematic.move', { schematicId, ids, delta: { x: 1.27, y: 0 } });
+  const entry = changes[0];
+  assert.equal(entry.label, 'J1 + 10 more');
+  assert.equal(entry.target.truncated, true);
+  assert.deepEqual(entry.target.ids, ids.slice(0, 8));
+  await execute('schematic.delete', { schematicId, ids: [ids[0]] });
+  assert.deepEqual(locate(entry)?.objectIds, [ids[1]]);
+  await execute('schematic.delete', { schematicId, ids: ids.slice(1, 8) });
+  assert.equal(locate(entry), undefined);
+  assert.equal(core.getSnapshot().project!.schematic.parts.length, 3);
+});
+
+test('batch locks locate only the objects whose lock changed', async (t) => {
+  const { project, host, changes, execute, locate } = fixture();
+  t.after(() => host.dispose());
+  const boardId = project.pcb!.id;
+  const targets = [];
+  for (const x of [0, 20]) {
+    const { graphicId } = (await execute('layout.graphic', {
+      boardId,
+      graphic: { start: { x, y: 0 }, end: { x: x + 10, y: 10 }, layer: 'Dwgs.User', width: 0.1 },
+    })) as { graphicId: string };
+    targets.push({ kind: 'graphic', id: graphicId });
+  }
+  await execute('layout.lock', { boardId, targets: [targets[0]], locked: true });
+  await execute('layout.lock', { boardId, targets, locked: true });
+  assert.equal(changes[3].label, changes[1].label);
+  assert.deepEqual(changes[3].target.ids, [targets[1].id]);
+  assert.deepEqual(locate(changes[3])?.location, { x: 25, y: 5 });
+});
+
+test('a net keeps its identity before routing, after routing and across deletion', async (t) => {
+  const { project, core, host, changes, execute, locate } = fixture();
+  t.after(() => host.dispose());
+  const boardId = project.pcb!.id;
+  const { netId } = (await execute('layout.net', { boardId, name: 'VIN' })) as { netId: string };
+  const entry = changes[0];
+  assert.deepEqual(locate(entry)?.objectIds, [netId]);
+  assert.equal(locate(entry)?.location, undefined);
+  await execute('layout.route', {
+    boardId,
+    netId,
+    width: 0.25,
+    clearance: 0.25,
+    legs: [
+      {
+        layer: 'F.Cu',
+        points: [
+          { x: 20, y: 35 },
+          { x: 40, y: 35 },
+        ],
+      },
+    ],
+  });
+  assert.deepEqual(locate(entry)?.objectIds, [netId]);
+  assert.deepEqual(locate(entry)?.location, { x: 30, y: 35 });
+  core.execute('project.net.delete', { side: 'pcb', name: 'VIN' });
+  assert.equal(locate(entry), undefined);
+  core.undo();
+  assert.deepEqual(locate(entry)?.objectIds, [netId]);
+  core.execute('project.net.delete', { side: 'pcb', name: 'VIN' });
+  await execute('layout.net', { boardId, name: 'VIN' });
+  assert.equal(locate(entry), undefined, 'A reused name cannot identify a replacement net.');
 });
 
 test('Layout and Assembly copies resolve their own targets and never reuse a missing object', async (t) => {

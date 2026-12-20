@@ -783,6 +783,7 @@ export default function Workbench({
     null,
   );
   const layoutParasiticsImportBlock = useRef<(() => string | undefined) | null>(null);
+  const layoutChangeBlock = useRef<(() => string | undefined) | null>(null);
   const closeThermal = useCallback(
     () => setLayoutAnalysis((current) => (current === 'thermal' ? null : current)),
     [],
@@ -852,6 +853,8 @@ export default function Workbench({
         revision: number;
         sheetId?: string;
         sessionId?: string;
+        netId?: string;
+        report?: (text?: string) => void;
       })
     | null
   >(null);
@@ -1961,10 +1964,15 @@ export default function Workbench({
     locateModelCheck,
   ]);
   useEffect(() => {
-    setSchematicSelection(emptySelection);
+    // A change link can install the destination selection in the same render as the sheet.
+    const located =
+      canvasFocus?.sessionId &&
+      canvasFocus.sheetId === doc?.id &&
+      canvasFocus.revision === coreSnapshot.revision;
+    if (!located) setSchematicSelection(emptySelection);
     setInspectedPartId(null);
     setExplicitPropertiesId(null);
-    setPropertiesDismissed(false);
+    setPropertiesDismissed(!!located);
     setSchematicTool('select');
     setPlacement(undefined);
     setModal(null);
@@ -4556,66 +4564,80 @@ export default function Workbench({
       return 'The editor is unavailable.';
     if (core.getSnapshot().sourceDraft !== null)
       return 'Apply or discard Source edits before locating this change.';
+    const layoutBlock = layoutChangeBlock.current?.();
+    if (layoutBlock) return layoutBlock;
     if (modelDrawingBlocked || propertiesDraftPending())
       return 'Finish the current edit before locating this change.';
     if (layoutSyncStatus.pending || layoutSyncStatus.error)
       return 'Finish PCB synchronization before locating this change.';
   });
-  const locateChatChange = useEditorAction(async (target: ChangeTarget, sessionId: string) => {
-    const blocked = changeNavigationBlock(sessionId);
-    if (blocked) return blocked;
-    const snapshot = core.getSnapshot();
-    const { project, revision } = snapshot;
-    const focus = project && locateAgentChange(project, target);
-    if (!project || !focus) return 'This object is no longer in the design.';
-    const opening = changeView(target.view);
-    const intent = navigationIntent.current;
-    if (
-      !(await opening) ||
-      intent !== navigationIntent.current ||
-      core.getSnapshot() !== snapshot ||
-      changeNavigationBlock(sessionId)
-    )
-      return 'The editor changed. Try locating this change again.';
-    setModelCheckFocus(null);
-    const request = ++ruleFocusSequence.current;
-    if (target.view === '3d') {
-      setModelComponentFocus({
+  const locateChatChange = useEditorAction(
+    async (target: ChangeTarget, sessionId: string, report: (text?: string) => void) => {
+      const blocked = changeNavigationBlock(sessionId);
+      if (blocked) return report(blocked);
+      const snapshot = core.getSnapshot();
+      const { project, revision } = snapshot;
+      const focus = project && locateAgentChange(project, target);
+      if (!project || !focus)
+        return report(
+          target.truncated
+            ? 'None of the first eight recorded objects remain. Other objects in this group may still exist.'
+            : 'This object is no longer in the design.',
+        );
+      const opening = changeView(target.view);
+      const intent = navigationIntent.current;
+      if (
+        !(await opening) ||
+        intent !== navigationIntent.current ||
+        core.getSnapshot() !== snapshot
+      )
+        return report('The editor changed. Try locating this change again.');
+      const afterOpening = changeNavigationBlock(sessionId);
+      if (afterOpening) return report(afterOpening);
+      setModelCheckFocus(null);
+      const request = ++ruleFocusSequence.current;
+      if (target.view === '3d') {
+        setModelComponentFocus({
+          request,
+          revision,
+          sessionId,
+          board: project.pcb!,
+          solidId: focus.objectIds[0],
+          report,
+        });
+        return;
+      }
+      if (target.view === 'canvas') {
+        const sheet = findSchematic(project, focus.sheetId!)!;
+        setSchematicFileId(sheet.id);
+        const eligible = selectableSchematicIds(sheet, layers, selectionFilters);
+        const outlines = selectableSchematicOutlineIds(sheet, layers, selectionFilters);
+        const pins =
+          layers.symbols && selectionFilters.labels
+            ? schematicSheetBlocks(sheet).flatMap(({ pins }) => pins.map(({ id }) => id))
+            : [];
+        const selected = focus.objectIds.filter(
+          (id) => eligible.has(id) || outlines.has(id) || pins.includes(id),
+        );
+        if (focus.objectIds.length && !selected.length)
+          report('Centered the object. Check visibility and selection filters to select it.');
+        setCanvasSelection(selected);
+        setInspectedPartId(null);
+        setExplicitPropertiesId(null);
+        setPropertiesDismissed(true);
+        setTool('select');
+        if (!focus.location) setFitKey((key) => key + 1);
+      }
+      setCanvasFocus({
+        ...focus,
         request,
         revision,
         sessionId,
-        board: project.pcb!,
-        solidId: focus.objectIds[0],
+        kind: target.view === 'canvas' ? 'erc' : 'drc',
+        report,
       });
-      return;
-    }
-    if (target.view === 'canvas') {
-      const sheet = findSchematic(project, target.documentId)!;
-      setSchematicFileId(sheet.id);
-      const eligible = selectableSchematicIds(sheet, layers, selectionFilters);
-      const outlines = selectableSchematicOutlineIds(sheet, layers, selectionFilters);
-      const pins =
-        layers.symbols && selectionFilters.labels
-          ? schematicSheetBlocks(sheet).flatMap(({ pins }) => pins.map(({ id }) => id))
-          : [];
-      setCanvasSelection(
-        focus.objectIds.filter((id) => eligible.has(id) || outlines.has(id) || pins.includes(id)),
-      );
-      setInspectedPartId(null);
-      setExplicitPropertiesId(null);
-      setPropertiesDismissed(true);
-      setTool('select');
-      if (!focus.location) setFitKey((key) => key + 1);
-    }
-    setCanvasFocus({
-      ...focus,
-      request,
-      revision,
-      sessionId,
-      kind: target.view === 'canvas' ? 'erc' : 'drc',
-      sheetId: target.view === 'canvas' ? target.documentId : undefined,
-    });
-  });
+    },
+  );
   const readChatContext = useEditorAction((signal: AbortSignal, bridged: boolean) =>
     readWorkspaceContext(signal, bridged ? 'progressive' : 'submission'),
   );
@@ -6807,6 +6829,7 @@ export default function Workbench({
                           sidebarSizing={planarSidebarSizing}
                           onShowSidebar={showRightSidebar}
                           ruleFocus={layoutViewFocus}
+                          changeBlockRef={layoutChangeBlock}
                           showRuleMarker={layoutViewFocus !== canvasFocus}
                           capabilityHost={capabilityHost}
                           agentContextRef={layoutAgentContext}

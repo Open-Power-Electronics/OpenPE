@@ -406,12 +406,18 @@ return a boolean, and a simulation run must add model references. A successful
 edit counts even if result delivery fails or a later edit supersedes it.
 Queries, navigation, drafts, external writes, unchanged designs and unsuccessful
 commands contribute nothing. Fenced proposals keep their separate Apply state.
+For batches, use returned identities or compare requested records in the two
+accepted designs. Count new tag members by component owner and lock edits by
+the changed lock flag. Skip missing inputs and unchanged members.
 
 Chat appends the [change summary](../DESIGN.md#agent-conversation) to the
 originating assistant message's local display state, including manual Apply
 after completion. Each entry retains the operation, a target caption shortened
 to 80 characters before the group count, the sheet or board identity and up to
-eight object IDs. A deleted tag also keeps its tag ID. The mounted conversation
+eight distinct object IDs with a flag for a longer group. A deleted tag also
+keeps its tag ID. Resolve current geometry by identity at activation. If an
+object has left its original sheet, require a unique match by native ID in
+this project before navigating to another sheet. The mounted conversation
 keeps these entries independently of evicted tool previews and review arguments.
 They never enter provider history, recovery, design or undo.
 

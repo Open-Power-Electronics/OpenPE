@@ -10,7 +10,7 @@ export type ComponentHighlightOrigin =
   { view: 'canvas'; sheetId: string; id: string } | { view: 'layout' | '3d'; id: string };
 export type ModelComponentFocus = { request: number; board: PCB } & (
   | { footprintId: string; footprintIds?: string[] }
-  | { solidId: string }
+  | { solidId: string; report: (text?: string) => void }
 );
 type ComponentHighlightTarget =
   | { view: 'canvas'; sheetId: string; partId: string; location: Point }

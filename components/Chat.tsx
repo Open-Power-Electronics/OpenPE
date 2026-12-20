@@ -32,8 +32,8 @@ import useRetiringConversationControl from './useRetiringConversationControl';
 import AgentUserMessage from './AgentUserMessage';
 import AgentToolCall from './AgentToolCall';
 import AgentTurn from './AgentTurn';
-import AgentTurnChanges from './AgentTurnChanges';
-import type { AgentDesignChange, ChangeTarget } from '@/lib/agent-design-change';
+import AgentTurnChanges, { type LocateChange } from './AgentTurnChanges';
+import type { AgentDesignChange } from '@/lib/agent-design-change';
 import AgentResponse from './AgentResponse';
 import AgentDiagnostic from './AgentDiagnostic';
 import type { ActivityAnchor } from './agent-turn-timeline';
@@ -274,7 +274,7 @@ export default function Chat({
     bridged: boolean,
   ) => AgentWorkspaceContext | Promise<AgentWorkspaceContext>;
   capabilities?: AgentCapabilities;
-  onLocateChange?: (target: ChangeTarget, sessionId: string) => Promise<string | undefined>;
+  onLocateChange?: LocateChange;
   onFind?: (trigger: HTMLButtonElement) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -1987,7 +1987,8 @@ export default function Chat({
                       <AgentTurnChanges
                         changes={turnChanges.get(m.id)!}
                         active={presentationActive && !workbenchSuspended}
-                        onLocate={(target) => onLocateChange(target, sessionId)}
+                        sessionId={sessionId}
+                        onLocate={onLocateChange}
                       />
                     )}
                   {m.role === 'user' && messageActions(m, messages[index + 1])}

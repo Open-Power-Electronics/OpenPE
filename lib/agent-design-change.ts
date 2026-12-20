@@ -1,10 +1,12 @@
 import { fmt, type Circuit, type Point } from './circuit';
+import { componentTagGroups } from './component-tags';
 import {
   projectComponentTags,
   projectSchematicPages,
   projectSchematicSymbols,
 } from './kicad-project';
 import { modelCadFromProject } from './model-cad';
+import type { PCB } from './pcb';
 import { findPCBGraphic, footprintPoint, padPosition, pcbBounds } from './pcb-layout';
 import { findSchematic, type Project } from './project';
 import { objectPosition, selectedField } from './schematic-edit';
@@ -17,6 +19,7 @@ export type ChangeTarget = {
   documentId: string;
   ids: string[];
   tagId?: string;
+  truncated?: true;
 };
 export type AgentDesignChange = { operation: string; label: string; target: ChangeTarget };
 
@@ -95,6 +98,12 @@ const sharedOperations: Record<string, string> = {
 };
 
 type Located = { label: string; location?: Point };
+type ChangeLocation = {
+  objectIds: string[];
+  location?: Point;
+  sheetId?: string;
+  netId?: string;
+};
 const at = (label: string, { x, y }: Point): Located => ({
   label: `${label} (${fmt(x)}, ${fmt(y)} mm)`,
   location: { x, y },
@@ -170,33 +179,78 @@ function layoutObject(project: Project, id: string): Located | undefined {
   });
 }
 
+function netLocation(board: PCB, netId: string): Point | undefined {
+  const connected = (item: { netId?: string | null }) => item.netId === netId;
+  const tracks = board.tracks.filter(connected);
+  const arcTracks = board.arcTracks?.filter(connected);
+  const vias = board.vias.filter(connected);
+  const zones = board.zones.filter(connected);
+  const graphics = board.graphics.filter(connected);
+  if (!tracks.length && !arcTracks?.length && !vias.length && !zones.length && !graphics.length) {
+    for (const footprint of board.footprints) {
+      const pad = footprint.pads.find(connected);
+      if (pad) return padPosition(footprint, pad);
+    }
+    return;
+  }
+  const bounds = pcbBounds({ ...board, tracks, arcTracks, vias, zones, footprints: [], graphics });
+  return { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
+}
+
 /** Resolve native identities again on every click. Captions and old coordinates are never links. */
-export function locateAgentChange(project: Project, target: ChangeTarget) {
+export function locateAgentChange(
+  project: Project,
+  target: ChangeTarget,
+): ChangeLocation | undefined {
   const { view, documentId, ids } = target;
-  const sheet = view === 'canvas' ? findSchematic(project, documentId) : undefined;
-  if (view === 'canvas' ? !sheet : project.pcb?.id !== documentId) return;
   if (
     target.tagId &&
     !projectComponentTags(project.nativeFiles).some((tag) => tag.id === target.tagId)
   )
     return;
-  if (!ids.length) return { objectIds: view === 'layout' ? [documentId] : [], location: undefined };
+  if (view === 'canvas') {
+    const original = findSchematic(project, documentId);
+    if (!ids.length) return original && { sheetId: original.id, objectIds: [] };
+    for (const id of ids) {
+      let sheet = original;
+      let object = sheet && schematicObject(sheet, id);
+      if (!object) {
+        // Extraction keeps the native ID. Never guess between sheets or match a reused reference.
+        for (const { circuit } of projectSchematicPages(project)) {
+          if (circuit.id === documentId) continue;
+          const match = schematicObject(circuit, id);
+          if (!match) continue;
+          if (object) {
+            object = undefined;
+            break;
+          }
+          sheet = circuit;
+          object = match;
+        }
+      }
+      if (sheet && object?.location) {
+        const { x, y } = object.location;
+        return { sheetId: sheet.id, objectIds: [id], location: { x, y } };
+      }
+    }
+    return;
+  }
+  if (project.pcb?.id !== documentId) return;
+  if (!ids.length) return { objectIds: [documentId] };
   for (const id of ids) {
     if (view === '3d') {
       if (modelCadFromProject(project)?.objects.some((solid) => solid.id === id))
         return { objectIds: [id], location: undefined };
       continue;
     }
-    const object = sheet ? schematicObject(sheet, id) : layoutObject(project, id);
-    if (object)
-      return {
-        objectIds: object.location ? ids : [documentId],
-        location: object.location && { x: object.location.x, y: object.location.y },
-      };
+    if (project.pcb.nets.some((net) => net.id === id))
+      return { netId: id, objectIds: [id], location: netLocation(project.pcb, id) };
+    const point = layoutObject(project, id)?.location;
+    if (point) return { objectIds: [id], location: { x: point.x, y: point.y } };
   }
 }
 
-type Identified = { id: string };
+type Identified = { id: string; locked?: boolean };
 function added(before: Identified[], after: Identified[]) {
   const known = new Set(before.map((item) => item.id));
   return after.filter((item) => !known.has(item.id)).map((item) => item.id);
@@ -226,8 +280,8 @@ type EditFields = {
   ids?: string[];
   selection?: (string | Identified)[];
   targets?: Identified[];
-  moves?: { ids: string[]; delta: Point }[];
-  assignments?: { partIds: string[] }[];
+  moves?: { ids: string[] }[];
+  assignments?: { tagId: string; partIds: string[] }[];
   footprintIds?: string[];
   trackIds?: string[];
   viaIds?: string[];
@@ -237,6 +291,83 @@ type EditFields = {
   status?: string;
   locked?: boolean;
 };
+
+// Compare only requested records. Skipped or missing inputs can coexist with a successful edit.
+function changedTargets(
+  ids: string[],
+  before: Iterable<Identified>,
+  after: Iterable<Identified>,
+  lockOnly = false,
+) {
+  const requested = new Set(ids);
+  const records = (items: Iterable<Identified>) => {
+    const selected = new Map<string, Identified>();
+    for (const item of items) if (requested.has(item.id)) selected.set(item.id, item);
+    return selected;
+  };
+  const old = records(before);
+  const next = records(after);
+  return [...requested].filter((id) => {
+    const a = old.get(id);
+    const b = next.get(id);
+    if (a === b) return false;
+    if (lockOnly) return a?.locked !== b?.locked;
+    return JSON.stringify(a) !== JSON.stringify(b);
+  });
+}
+
+function* schematicRecords(sheet: Circuit, ids: string[]) {
+  yield* sheet.parts;
+  yield* sheet.wires;
+  yield* sheet.labels;
+  yield* sheet.junctions;
+  yield* sheet.noConnects ?? [];
+  yield* schematicTexts(sheet.original);
+  yield* schematicSheetPorts(sheet);
+  for (const block of schematicSheetBlocks(sheet)) {
+    yield block;
+    yield* block.pins;
+  }
+  for (const id of ids) {
+    if (!selectedField(id)) continue;
+    const point = objectPosition(sheet, id);
+    if (point) yield { id, x: point.x, y: point.y };
+  }
+}
+
+function* boardRecords(board: PCB) {
+  yield* board.tracks;
+  yield* board.vias;
+  yield* board.graphics;
+  yield* board.zones;
+  for (const footprint of board.footprints) {
+    yield footprint;
+    yield* footprint.pads;
+    yield* footprint.graphics;
+  }
+}
+
+function assignedTargets(
+  before: Project,
+  after: Project,
+  assignments: NonNullable<EditFields['assignments']>,
+) {
+  const parts = projectSchematicSymbols(after).parts;
+  const { owners, tags } = componentTagGroups(parts, projectComponentTags(after.nativeFiles));
+  const previous = componentTagGroups(parts, projectComponentTags(before.nativeFiles)).tags;
+  const assigned = new Map<string, string>();
+  for (const { tagId, partIds } of assignments) {
+    const additions = new Set(tags.find((tag) => tag.id === tagId)?.componentIds);
+    for (const id of previous.find((tag) => tag.id === tagId)?.componentIds ?? [])
+      additions.delete(id);
+    for (const partId of partIds) {
+      const owner = owners.get(partId);
+      if (owner && additions.has(owner.id) && !assigned.has(owner.id))
+        assigned.set(owner.id, partId);
+    }
+  }
+  return [...assigned.values()];
+}
 
 function schematicTargets(
   name: string,
@@ -274,16 +405,19 @@ function schematicTargets(
       })
       .map(({ id }) => id);
   }
-  if (args.moves)
-    return args.moves.flatMap((move) => (move.delta.x || move.delta.y ? move.ids : []));
-  if (args.assignments) return args.assignments.flatMap((item) => item.partIds);
+  const ids = args.moves?.flatMap((move) => move.ids) ?? args.ids;
+  if (ids) return changedTargets(ids, schematicRecords(old, ids), schematicRecords(sheet, ids));
   const id = args.partId ?? args.id ?? args.blockId;
-  return id ? [id] : (args.ids ?? []);
+  return id ? [id] : [];
 }
 
-function boardTargets(name: string, args: EditFields, result: EditFields) {
+function boardTargets(name: string, args: EditFields, result: EditFields, old: PCB, board: PCB) {
   if (name === 'layout.route') return [...(result.trackIds ?? []), ...(result.viaIds ?? [])];
   if (name === 'layout.place' && result.id) return [result.id];
+  if (result.selection) return identities(result.selection) ?? [];
+  const ids = identities(args.selection ?? args.targets) ?? args.footprintIds;
+  if (ids)
+    return changedTargets(ids, boardRecords(old), boardRecords(board), name === 'layout.lock');
   const id =
     result.viaId ??
     result.zoneId ??
@@ -295,11 +429,7 @@ function boardTargets(name: string, args: EditFields, result: EditFields) {
     args.zoneId ??
     args.footprintId ??
     args.id;
-  return (
-    identities(result.selection ?? args.selection ?? args.targets) ??
-    args.footprintIds ??
-    (id ? [id] : [])
-  );
+  return id ? [id] : [];
 }
 
 /** One compact, detached receipt per changed design, independent of tool previews and delivery. */
@@ -350,7 +480,9 @@ export function agentDesignChange(
     const label =
       (text.length > 80 ? text.slice(0, 79) + '…' : text) +
       (unique.length > 1 ? ` + ${unique.length - 1} more` : '');
-    return { operation, label, target: { view, documentId, ids: unique.slice(0, 8) } };
+    const target: ChangeTarget = { view, documentId, ids: unique.slice(0, 8) };
+    if (unique.length > target.ids.length) target.truncated = true;
+    return { operation, label, target };
   }
 
   if (name.startsWith('modelCad.') && project.pcb) {
@@ -365,7 +497,7 @@ export function agentDesignChange(
     return change('3d', project.pcb.id, ids, solid?.name ?? 'Assembly');
   }
   if ((name.startsWith('layout.') || name === 'pad.rules') && project.pcb) {
-    const ids = boardTargets(name, args, result);
+    const ids = boardTargets(name, args, result, old.pcb!, project.pcb);
     const source = name === 'layout.delete' ? old : project;
     return change(
       'layout',
@@ -414,7 +546,9 @@ export function agentDesignChange(
   if (!sheetId && !args.partId && name !== 'parasitics.importSchematic')
     return change('canvas', sheet.id, [], project.name || sheet.title || 'Project');
   const previous = findSchematic(old, sheet.id)!;
-  const ids = schematicTargets(name, args, result, previous, sheet);
+  const ids = args.assignments
+    ? assignedTargets(old, project, args.assignments)
+    : schematicTargets(name, args, result, previous, sheet);
   if (name === 'part.properties') {
     const part = sheet.parts.find((part) => part.id === args.partId);
     const prior = previous.parts.find((part) => part.id === args.partId);
