@@ -173,9 +173,13 @@ try {
     assert.equal(request.continuation, undefined);
     assert.deepEqual(request.history, expected);
   }
-  async function assertReleased(first) {
+  async function assertReleased(first, token = continuation) {
     assert.deepEqual(await page.evaluate(() => window.releases), [
-      { sessionId: first.sessionId, nativeSessionOwner: first.nativeSessionOwner, continuation },
+      {
+        sessionId: first.sessionId,
+        nativeSessionOwner: first.nativeSessionOwner,
+        continuation: token,
+      },
     ]);
   }
   async function completedSteer(beforeDone) {
@@ -447,6 +451,77 @@ try {
   assert.equal(await input.inputValue(), correction);
   assertContinued(await send(next), recalled);
 
+  // Retry resends the original prompt, even when a stopped reply ends with a Steer.
+  await start();
+  await enqueue(last);
+  await emit(ready, { type: 'text', text: answer });
+  await steer(correction);
+  await button('Stop generation').click();
+  await button('Resume queue').waitFor();
+  const retry = button('Retry');
+  await chat.locator('.message.user').first().getByRole('button', { name: 'Retry' }).waitFor();
+  await captureChat('retry-after-stopped-steer');
+  await retry.press('Enter');
+  const retried = await requestAt(1);
+  assert.equal(retried.prompt, opening);
+  assertReplay(retried, history);
+  await emit({ ...ready, runId: 'retry' });
+  await steer(next);
+  await emit({ type: 'text', text: followUp }, done);
+  await button('Resume queue').waitFor();
+
+  // An unrelated Edit draft must neither force Retry to replay nor lose its own origin.
+  await button('Edit').first().press('Enter');
+  assert.equal(await input.inputValue(), opening);
+  await input.fill(editedPrompt);
+  await retry.press('Space');
+  const repeated = await requestAt(2);
+  assert.equal(repeated.prompt, opening);
+  assertContinued(repeated, retried);
+  assert.equal(await input.inputValue(), editedPrompt);
+  await emit({ ...ready, runId: 'retry-again' });
+  await queue.getByRole('button', { name: 'Steer', exact: true }).click();
+  await chat.locator('.message.user').getByText(last, { exact: true }).waitFor();
+  const renewed = 'b'.repeat(64);
+  await emit({ type: 'text', text: answer }, { ...done, continuation: renewed });
+  await idle();
+  assert.equal(await input.inputValue(), editedPrompt);
+  await input.press('Enter');
+  const submittedEdit = await requestAt(3);
+  assert.equal(submittedEdit.prompt, editedPrompt);
+  assertReplay(submittedEdit, [
+    ...history,
+    history[0],
+    { role: 'assistant', text: followUp },
+    { role: 'user', text: next },
+    history[0],
+    history[1],
+    { role: 'user', text: last },
+  ]);
+  await assertReleased(repeated, renewed);
+
+  // A partially confirmed turn must release its session even for Retry of an earlier failure.
+  await start();
+  await emit({ type: 'done', outcome: 'failed' });
+  await idle();
+  const later = await send(next);
+  await emit({ ...ready, runId: 'later' });
+  await steer(correction);
+  await failSecond(uncertain);
+  await emit({ type: 'text', text: followUp }, done);
+  await idle();
+  await retry.press('Enter');
+  const replay = await requestAt(2);
+  assert.equal(replay.prompt, opening);
+  assert.equal(await input.inputValue(), last);
+  assertReplay(replay, [
+    history[0],
+    { role: 'user', text: next },
+    { role: 'assistant', text: followUp },
+    history[2],
+  ]);
+  await assertReleased(later);
+
   // An immutable history replacement can keep the same last message ID.
   const replaced = await completedSteer();
   const revised = 'Estimate duty cycle for a nonideal buck converter.';
@@ -481,7 +556,7 @@ try {
   assertReplay(separate, []);
   assert.deepEqual(errors, []);
   console.log(
-    'Agent steering passed: continuation, replay order, edits, delivery, Stop and isolation.',
+    'Agent steering passed: continuation, replay order, edits, delivery, Retry, Stop and isolation.',
   );
 } finally {
   await browser.close();

@@ -20,7 +20,7 @@ import { agentName } from '@/lib/agent-providers';
 import { api } from '@/lib/bridge';
 import { extractProposal, type Operation } from '@/lib/proposals';
 import AgentLogo from './AgentLogo';
-import AgentComposer from './AgentComposer';
+import { AgentComposerControls, useComposerModel } from './AgentComposer';
 import AgentSuggestions from './AgentSuggestions';
 import { useAgentSettings } from './AgentSettings';
 import AgentMessageQueue from './AgentMessageQueue';
@@ -86,6 +86,9 @@ type QueuedMessage = {
   deepseekReasoningEffort?: string;
   approvalMode: 'review' | 'auto';
 };
+type RetrySubmission = { source: 'retry'; message: Message; originalCount: number };
+type Submission =
+  { source: 'draft' } | { source: 'queue'; message: QueuedMessage } | RetrySubmission;
 
 type NativeContinuation = {
   sessionId: string;
@@ -125,6 +128,7 @@ const readingScrollAreas = [
 
 const attentionActions = [
   '.agent-attention-navigation button',
+  '.agent-message-retry',
   '.chat-jump-latest',
   '.proposal-apply',
   '.agent-question-locate',
@@ -137,6 +141,16 @@ const latestRevealDistance = 160;
 const transcriptEndTolerance = 2;
 const generationStoppedText = 'Generation stopped';
 const generationStoppedMessage = `${generationStoppedText}.`;
+
+function attachmentCount(message: Message) {
+  return (message.annotations?.length ?? 0) + (message.files?.length ?? 0);
+}
+
+function canRetryReply(reply: Message | undefined) {
+  return (
+    reply?.role === 'assistant' && (reply.outcome === 'failed' || reply.outcome === 'cancelled')
+  );
+}
 
 function distanceFromTranscriptEnd(element: HTMLElement) {
   return element.scrollHeight - element.scrollTop - element.clientHeight;
@@ -427,8 +441,23 @@ export default function Chat({
   const draftComposing = useRef(false);
   const compositionTarget = useRef<EventTarget | null>(null);
   const agent = agents.find((a) => a.id === provider);
+  const composerModel = useComposerModel({
+    provider,
+    available: Boolean(agent?.available),
+    effort,
+    deepseekReasoning,
+    model,
+    observedModel: (
+      (busy ? liveModel : '') ||
+      messages.findLast((message) => message.provider === provider && message.model)?.model ||
+      ''
+    ).split(' · ')[0],
+  });
   const presentationActive = active && sidebarVisible !== false;
   const [readingFiles, setReadingFiles] = useState(false);
+  const submitting = steering || readingFiles || !agentSettings.ready;
+  const showRetry =
+    presentationActive && !workbenchSuspended && !busy && (!queued.length || queuePaused);
   const fileReadPending = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => fileReadPending.current?.abort(), []);
   const hasAttachments = !!(annotations.length || files.length);
@@ -756,7 +785,7 @@ export default function Chat({
       queued.length &&
       !controller.current
     )
-      void sendLatest.current(queued[0].effort, queued[0]);
+      void sendLatest.current({ source: 'queue', message: queued[0] });
   }, [busy, queuePaused, queued, workbenchSuspended]);
 
   async function steerMessage(prompt: string, queuedId?: string) {
@@ -838,15 +867,34 @@ export default function Chat({
     setFiles?.([]);
   }
 
-  async function submit(
-    resolvedEffort: ReasoningEffort | undefined,
-    resolvedModel = '',
-    deepseekReasoningEffort?: string,
-  ) {
-    if (steeringPending.current || fileReadPending.current) return;
-    if (!controller.current && !busy && !queue.current.length) {
-      pauseQueue(false);
-      return send(resolvedEffort, undefined, resolvedModel, deepseekReasoningEffort);
+  const currentSettings = {
+    provider,
+    approvalMode,
+    ...composerModel.request,
+    model: composerModel.request.model ?? '',
+  };
+  async function submit(retry?: RetrySubmission) {
+    if (
+      submitting ||
+      composerModel.submissionBlocked ||
+      steeringPending.current ||
+      fileReadPending.current
+    )
+      return;
+    if (retry) {
+      // Resume claims the queue synchronously, before its dispatch effect starts.
+      if (
+        !showRetry ||
+        controller.current ||
+        (queue.current.length && !paused.current) ||
+        attentionComposing()
+      )
+        return;
+      focusAttentionComposer();
+    }
+    if (retry || (!controller.current && !busy && !queue.current.length)) {
+      if (!queue.current.length) pauseQueue(false);
+      return send(retry ?? { source: 'draft' });
     }
     if (!input.trim() && !hasAttachments) return;
     if (input.length > maxDraftLength)
@@ -871,36 +919,38 @@ export default function Chat({
         fromEdit: draftFromEdit.current,
         annotations: structuredClone(annotations),
         files: structuredClone(files),
-        provider,
-        model: resolvedModel,
-        effort: resolvedEffort,
-        deepseekReasoningEffort,
-        approvalMode,
+        ...currentSettings,
       },
     ]);
     clearSubmittedDraft();
     setSendError('');
   }
 
-  async function send(
-    resolvedEffort: ReasoningEffort | undefined,
-    pending?: QueuedMessage,
-    resolvedModel = '',
-    deepseekReasoningEffort?: string,
-  ) {
-    if (workbenchSuspended) return;
-    const submittedText = pending?.text ?? input.trim();
-    const sentFiles = pending?.files ?? files;
-    const sentAnnotations = pending?.annotations ?? annotations;
-    const turnProvider = pending?.provider ?? provider;
-    const turnModel = pending?.model ?? resolvedModel;
-    const turnApproval = pending?.approvalMode ?? approvalMode;
-    if (
-      (!submittedText && !sentAnnotations.length && !sentFiles.length) ||
-      busy ||
-      controller.current
-    )
-      return;
+  async function send(submission: Submission) {
+    if (workbenchSuspended || busy || controller.current) return;
+    const pending = submission.source === 'queue' ? submission.message : undefined;
+    const {
+      provider: turnProvider,
+      model: turnModel,
+      approvalMode: turnApproval,
+      effort: resolvedEffort,
+      deepseekReasoningEffort,
+    } = pending ?? currentSettings;
+    const message =
+      submission.source === 'draft'
+        ? { text: input.trim(), annotations, files }
+        : submission.message;
+    const { text: submittedText } = message;
+    let { files: sentFiles = [], annotations: sentAnnotations = [] } = message;
+    if (submission.source === 'retry') {
+      if (
+        attachmentCount(submission.message) !== submission.originalCount ||
+        (!submittedText && !submission.originalCount)
+      )
+        return setSendError(
+          'The original attachments are unavailable. Attach them again in a new message.',
+        );
+    } else if (!submittedText && !sentAnnotations.length && !sentFiles.length) return;
     if (!agents.find((item) => item.id === turnProvider)?.available) {
       if (pending) {
         pauseQueue(true);
@@ -927,11 +977,19 @@ export default function Chat({
     try {
       validateAnnotations(sentAnnotations);
       validateAgentFiles(sentFiles);
+      if (submission.source === 'retry') {
+        sentAnnotations = structuredClone(sentAnnotations);
+        sentFiles = structuredClone(sentFiles);
+      }
       if (submittedText.length > maxDraftLength)
         throw new Error('Messages are limited to 16,000 characters.');
     } catch (e) {
       if (pending) pauseQueue(true);
-      setSendError((e as Error).message);
+      setSendError(
+        submission.source === 'retry'
+          ? `Cannot retry this message. ${(e as Error).message}`
+          : (e as Error).message,
+      );
       return;
     }
     setSendError('');
@@ -940,9 +998,9 @@ export default function Chat({
       (sentFiles.length
         ? 'Review the attached files and any design annotations.'
         : 'Review the attached design annotations.');
-    const fromEdit = pending?.fromEdit ?? draftFromEdit.current;
+    const fromEdit = pending?.fromEdit ?? (submission.source === 'draft' && draftFromEdit.current);
     if (pending) updateQueue(queue.current.filter((item) => item.id !== pending.id));
-    else clearSubmittedDraft();
+    else if (submission.source === 'draft') clearSubmittedDraft();
     setBusy(true);
     const id = crypto.randomUUID();
     const basis = circuitFingerprint(submittedDoc);
@@ -1152,9 +1210,7 @@ export default function Chat({
         annotations: sentAnnotations,
         ...(sentFiles.length ? { files: sentFiles } : {}),
         effort: resolvedEffort,
-        deepseekReasoningEffort: pending
-          ? pending.deepseekReasoningEffort
-          : deepseekReasoningEffort,
+        deepseekReasoningEffort,
         model: turnModel || undefined,
         context: {
           title: submittedDoc.title,
@@ -1440,6 +1496,27 @@ export default function Chat({
     }
   }
 
+  function messageActions(message: Message, reply: Message | undefined) {
+    // Send appends the pair together. Accepted steering follows the assistant message.
+    const count = attachmentCount(message);
+    const retryable = canRetryReply(reply);
+    if (!message.text && !count && !retryable) return null;
+    return (
+      <AgentMessageActions
+        messageId={message.id}
+        onEdit={editMessage}
+        disabled={!canEditMessage || (!message.text && !count)}
+        attachmentCount={count}
+        onRetry={
+          showRetry && retryable
+            ? (originalCount) => submit({ source: 'retry', message, originalCount })
+            : undefined
+        }
+        retryDisabled={submitting || composerModel.submissionBlocked}
+      />
+    );
+  }
+
   function proposal(message: Message) {
     let ops: Operation[] | null = null;
     try {
@@ -1672,7 +1749,7 @@ export default function Chat({
                 }}
               />
             ) : (
-              messages.map((m) => (
+              messages.map((m, index) => (
                 <article
                   key={m.id}
                   data-message-id={m.id}
@@ -1832,14 +1909,7 @@ export default function Chat({
                     <AgentDiagnostic label="Response diagnostic" text={m.errorText} compact />
                   ) : null}
                   {m.role === 'assistant' && !m.error && m.id !== activeId && proposal(m)}
-                  {m.role === 'user' &&
-                    Boolean(m.text || m.annotations?.length || m.files?.length) && (
-                      <AgentMessageActions
-                        messageId={m.id}
-                        onEdit={editMessage}
-                        disabled={!canEditMessage}
-                      />
-                    )}
+                  {m.role === 'user' && messageActions(m, messages[index + 1])}
                 </article>
               ))
             )}
@@ -1894,7 +1964,8 @@ export default function Chat({
           </p>
         )}
         <div className="agent-question-dock" ref={setQuestionDock} />
-        <AgentComposer
+        <AgentComposerControls
+          selection={composerModel}
           active={presentationActive}
           inputRef={composerInput}
           expandableDraft={presentationActive}
@@ -1960,15 +2031,10 @@ export default function Chat({
             </>
           }
           hasAttachments={hasAttachments}
-          provider={provider}
-          available={Boolean(agent?.available)}
-          effort={effort}
           setEffort={setEffort}
-          deepseekReasoning={deepseekReasoning}
           setDeepSeekReasoning={setDeepSeekReasoning}
           approvalMode={approvalMode}
           setApprovalMode={setApprovalMode}
-          model={model}
           setModel={setModel}
           input={input}
           setInput={(value) => {
@@ -1977,17 +2043,8 @@ export default function Chat({
           }}
           busy={busy}
           autoFocus={active && Boolean(input)}
-          observedModel={
-            (
-              (busy ? liveModel : '') ||
-              [...messages]
-                .reverse()
-                .find((message) => message.provider === provider && message.model)?.model ||
-              ''
-            ).split(' · ')[0]
-          }
           followUpAction={canSteerDraft() ? 'steer' : busy || queued.length ? 'queue' : undefined}
-          submitting={steering || readingFiles || !agentSettings.ready}
+          submitting={submitting}
           readingFiles={readingFiles}
           onFiles={setFiles ? attachFiles : undefined}
           maxLength={maxDraftLength}
@@ -2002,7 +2059,7 @@ export default function Chat({
               ? stepDraftHistory
               : undefined
           }
-          onSubmit={submit}
+          onSubmit={() => submit()}
           onStop={stopGeneration}
         />
       </div>
