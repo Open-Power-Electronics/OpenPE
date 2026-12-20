@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
   type KeyboardEvent,
+  type Ref,
   type RefObject,
 } from 'react';
 import {
@@ -22,7 +23,7 @@ import {
   ShieldCheck,
   ShieldAlert,
 } from 'lucide-react';
-import type { ReasoningEffort } from '@/lib/chat-stream';
+import type { ContextUsage, ReasoningEffort } from '@/lib/chat-stream';
 import type { DeepSeekReasoningPreference } from '@/lib/workspace-state';
 import { smartPunctuationEdit } from '@/lib/appearance';
 import Select from './Select';
@@ -47,6 +48,67 @@ const effortLabels: Record<ReasoningEffort, string> = {
   max: 'Max',
   ultra: 'Ultra',
 };
+
+function ContextIndicator({
+  ref,
+  usage: { usedTokens, windowTokens },
+  composing,
+}: {
+  ref: Ref<HTMLSpanElement>;
+  usage: ContextUsage;
+  composing: RefObject<boolean>;
+}) {
+  const detail = useId();
+  const used = usedTokens.toLocaleString('en-US');
+  const percent = windowTokens ? (usedTokens / windowTokens) * 100 : undefined;
+  return (
+    <span
+      ref={ref}
+      className="composer-context"
+      role="group"
+      aria-label="Context usage"
+      aria-describedby={detail}
+      tabIndex={0}
+      onPointerDown={(event) => {
+        if (composing.current) event.preventDefault();
+      }}
+    >
+      {percent !== undefined && (
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 16 16"
+          fill="none"
+          strokeWidth="2"
+          aria-hidden="true"
+        >
+          <circle cx="8" cy="8" r="6" stroke="var(--line)" />
+          <circle
+            cx="8"
+            cy="8"
+            r="6"
+            stroke="currentColor"
+            pathLength="100"
+            strokeDasharray={`${percent} 100`}
+            transform="rotate(-90 8 8)"
+          />
+        </svg>
+      )}
+      <span>
+        {percent === undefined
+          ? used
+          : percent > 0 && percent < 1
+            ? '<1%'
+            : `${Math.round(percent)}%`}
+      </span>
+      <span role="tooltip" id={detail}>
+        {used}
+        {windowTokens ? ` of ${windowTokens.toLocaleString('en-US')}` : ''} context tokens used
+      </span>
+    </span>
+  );
+}
+
 export type AgentComposerProps = {
   provider: string;
   available: boolean;
@@ -76,6 +138,7 @@ export type AgentComposerProps = {
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   expandableDraft?: boolean;
   observedModel?: string;
+  contextUsage?: ContextUsage & { provider: string; model: string };
   className?: string;
   inputLabel?: string;
   placeholder?: string;
@@ -183,6 +246,7 @@ export function AgentComposerControls({
   autoFocus = false,
   inputRef,
   expandableDraft = false,
+  contextUsage,
   className = '',
   inputLabel = 'Message your agent',
   placeholder,
@@ -227,6 +291,7 @@ export function AgentComposerControls({
     if (element?.clientWidth) setDraftOverflows(element.scrollHeight > element.clientHeight + 1);
   }, [field]);
   const retainExpandControl = useRetiringConversationControl(expandableDraft, focusDraft);
+  const retainUsageControl = useRetiringConversationControl(active, focusDraft);
   useLayoutEffect(() => {
     const element = field.current;
     if (!expandableDraft || !element) return;
@@ -565,6 +630,15 @@ export function AgentComposerControls({
               </button>
             </>
           )}
+          {active &&
+            contextUsage?.provider === provider &&
+            contextUsage.model === (selected?.id ?? '') && (
+              <ContextIndicator
+                ref={retainUsageControl}
+                usage={contextUsage}
+                composing={composing}
+              />
+            )}
           <ModelSelect
             key={provider}
             active={active}

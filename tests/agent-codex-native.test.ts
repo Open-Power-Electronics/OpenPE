@@ -75,10 +75,26 @@ test('Codex carries a completed ephemeral conversation forward with native compa
   assert.equal(second.session, session);
   assert.ok(events.some((event) => event.type === 'status' && event.stage === 'compacting'));
   assert.deepEqual(
+    events.filter((event) => event.type.startsWith('context-')),
+    [
+      { type: 'context-compacted' },
+      { type: 'context-usage', usedTokens: 32000, windowTokens: 128000 },
+    ],
+  );
+  assert.deepEqual(
     events.filter((event) => event.type === 'text-delta').map((event) => event.delta),
     ['reply 2'],
   );
   assert.deepEqual(calls, [1, 2]);
+});
+
+test('Codex context usage alone cannot complete an empty reply or retain a session', async () => {
+  const holder: NativeSession = { continuing: false };
+  const events: { type: string }[] = [];
+  const result = await runTurn(holder, fixture('usage-only'), (event) => events.push(event));
+  assert.equal(result.outcome, 'failed');
+  assert.ok(events.some((event) => event.type === 'context-usage'));
+  assert.equal(holder.session, undefined);
 });
 
 test('Codex leaves unsupported runtimes and sessions without a native token window on full-history transport', async () => {
@@ -88,6 +104,56 @@ test('Codex leaves unsupported runtimes and sessions without a native token wind
     assert.equal(holder.session, undefined);
   }
 });
+
+for (const mode of ['old-early', 'old-started']) {
+  test(`Codex keeps early context reports in turn order on full-history transport (${mode})`, async () => {
+    const holder: NativeSession = { continuing: false };
+    const events: { type: string }[] = [];
+    const result = await runTurn(holder, fixture(mode), (event) => events.push(event));
+    assert.equal(result.outcome, 'completed');
+    assert.equal(holder.session, undefined);
+    assert.deepEqual(
+      events.filter((event) => event.type.startsWith('context-')),
+      [
+        { type: 'context-compacted' },
+        { type: 'context-usage', usedTokens: 123 },
+        ...(mode === 'old-started' ? [{ type: 'context-usage', usedTokens: 456 }] : []),
+        { type: 'context-usage', usedTokens: 32000, windowTokens: 128000 },
+      ],
+    );
+  });
+}
+
+for (const mode of ['old-reroute', 'reroute']) {
+  test(`Codex reports a model change between counts only for its own turn (${mode})`, async (t) => {
+    const first: NativeSession = { continuing: false };
+    t.after(() => first.session?.close());
+    const events: { type: string }[] = [];
+    const collect = (event: { type: string }) => {
+      if (event.type === 'agent-info' || event.type === 'context-usage') events.push(event);
+    };
+    const model = { model: 'model' };
+    const initial = { type: 'agent-info', model: 'model', reasoningEffort: 'high' };
+    const usage = { type: 'context-usage', usedTokens: 32000, windowTokens: 128000 };
+    const result = await runTurn(first, fixture(mode), collect, undefined, model);
+    assert.equal(result.outcome, 'completed');
+    assert.deepEqual(events, [
+      initial,
+      { type: 'context-usage', usedTokens: 12000 },
+      { type: 'agent-info', model: 'other' },
+      usage,
+    ]);
+    if (mode === 'old-reroute') return assert.equal(first.session, undefined);
+
+    assert.ok(first.session);
+    events.length = 0;
+    const second = { continuing: true, session: first.session };
+    const noLaunch = async () => assert.fail('The original thread should still be available.');
+    const resumed = await runTurn(second, noLaunch, collect, undefined, model);
+    assert.equal(resumed.outcome, 'completed');
+    assert.deepEqual(events, [initial, usage], 'A reroute must not change the thread model.');
+  });
+}
 
 test('Codex closes a continued process when its originating turn is cancelled', async (t) => {
   const first: NativeSession = { continuing: false };

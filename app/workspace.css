@@ -1231,6 +1231,55 @@ body[data-workspace-resizing='true'] * {
   flex-wrap: nowrap;
 }
 
+.composer-bottom:has(.composer-context) {
+  position: relative;
+}
+
+.composer-context {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline-start: auto;
+  min-height: 30px;
+  max-width: 30%;
+  padding-inline: var(--space-1);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: var(--font-caption);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.composer-context + .composer-settings {
+  flex: 0 1 auto;
+  margin-inline-start: 0;
+}
+
+.composer-context:is(:hover, :focus) {
+  background: var(--surface-hover);
+  color: var(--text-strong);
+}
+
+.composer-context [role='tooltip'] {
+  display: none;
+  position: absolute;
+  bottom: calc(100% + var(--space-1));
+  inset-inline: 0;
+  margin-inline: auto;
+  width: max-content;
+  max-width: 100%;
+  padding: 6px var(--space-2);
+  border-radius: var(--radius);
+  color: var(--caption-text);
+  background: var(--caption-background);
+  pointer-events: none;
+}
+
+.composer-context:is(:hover, :focus) [role='tooltip'] {
+  display: block;
+}
+
 .composer-availability {
   display: flex;
   align-items: center;
@@ -1438,6 +1487,19 @@ body[data-workspace-resizing='true'] * {
 }
 
 @container (max-width: 360px) {
+  .composer-context svg {
+    display: none;
+  }
+
+  .composer-context + .composer-settings .agent-settings-trigger {
+    padding-inline: 2px;
+    gap: 2px;
+  }
+
+  .composer-context + .composer-settings .agent-settings-trigger:disabled > svg {
+    display: none;
+  }
+
   .send-button.text-action {
     padding-inline: var(--space-2);
   }
@@ -1481,6 +1543,21 @@ body[data-workspace-resizing='true'] * {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
+}
+
+.agent-compaction {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+  font-size: var(--font-caption);
+}
+
+.agent-compaction::before,
+.agent-compaction::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--line);
 }
 
 .message.assistant > :is(.agent-questions, .agent-question-receipt) {
