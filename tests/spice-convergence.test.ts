@@ -189,3 +189,72 @@ test('cancellation, invalid samples, syntax failures and reset failures cannot l
   );
   assert.equal(calls, 1);
 });
+
+test('reference retry only disables the numerical shunt and never retries CPU failures', async () => {
+  const input = {
+    ...deck,
+    netlist: deck.netlist
+      .replace('itl4=50', 'itl4=200 cshunt=2f')
+      .replace('.control', 'C1 1 0 2f\n.control'),
+  };
+  const plan = referenceDecks(input, referenceTransient.id);
+  assert.equal(plan[0].netlist, input.netlist);
+  assert.equal(plan.length, 4);
+  assert.equal(plan[1].netlist, input.netlist.replace('200', '1000'));
+  assert.equal(plan[3].netlist, input.netlist.replace('2f', '0').replace('200', '1000'));
+  const complete = await runSpiceAttempts(
+    plan,
+    new AbortController().signal,
+    async (_p: typeof deck, index: number) => {
+      if (index < 3) throw convergence();
+      return 'completed';
+    },
+    undefined,
+    referenceTransient.id,
+  );
+  assert.equal(complete.attempts?.length, 4);
+  assert.equal(complete.attempts?.at(-1)?.method, 'gear');
+  assert.equal(complete.attempts?.at(-1)?.numericalShuntRemoved, true);
+  for (const row of complete.attempts ?? []) assert.equal(row.planLength, 4);
+  assert.match(plan[2].netlist, /cshunt=2f/);
+  let tries = 0;
+  await assert.rejects(
+    runSpiceAttempts(
+      plan,
+      new AbortController().signal,
+      async () => {
+        tries++;
+        throw Object.assign(new Error('Transient solver exhausted its per-attempt CPU budget.'), {
+          code: 'OPENPE_SPICE_WORK_LIMIT',
+        });
+      },
+      undefined,
+      referenceTransient.id,
+    ),
+    { code: 'OPENPE_SPICE_WORK_LIMIT' },
+  );
+  assert.equal(tries, 1);
+});
+
+test('reference work blocks count native samples independent of host speed', () => {
+  for (const [n, dt] of [
+    [50000, 1e-14],
+    [1000000, 1e-10],
+  ]) {
+    const check = convergenceProgress(deck, true);
+    for (let i = 0; i < n - 1; i++) check(i * dt);
+    assert.throws(() => check((n - 1) * dt), { code: 'OPENPE_SPICE_CONVERGENCE' });
+  }
+  const normal = convergenceProgress(deck, true);
+  for (let i = 0; i < 200000; i++) normal(i * 1e-9);
+});
+
+// Dense switching events can settle after tens of thousands of native
+// samples. A progress monitor must not force a method change at 10k.
+test('reference accepts two dense but finite events separated in simulated time', () => {
+  const check = convergenceProgress(deck, true);
+  for (let j = 0; j < 2; j++) {
+    for (let i = 0; i < 35000; i++) check(j * 1e-6 + i * 1e-14);
+  }
+  check(1e-4);
+});

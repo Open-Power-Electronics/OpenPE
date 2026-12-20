@@ -3,11 +3,13 @@ import { createHash } from 'node:crypto';
 /** Ordered numerical plan for every compiled circuit; never selected by identity. */
 export const convergencePolicy = 'convergence-v2-100000-native-points-within-one-requested-step';
 
-// Opt-in measurement protocol. The desktop and historical replays retain their original plan.
+// Opt-in measurement protocol. Desktop simulations keep their own independent plan.
 export const referenceTransient = Object.freeze({
-  id: 'ngspice-gear200-gear1000-trap1000-v1',
+  id: 'ngspice-gear200-gear1000-trap1000-optional-noshunt-window4096-v2',
   maxNativePoints: 4_000_000,
-  maxPointsPerStep: 100_000,
+  maxPointsPerStep: 50_000,
+  windowPoints: 1_000_000,
+  windowSteps: 4096,
   cpuSecondsPerAttempt: 480,
 });
 
@@ -34,11 +36,20 @@ function referenceDeck(deck, method, iterations) {
 
 export function referenceDecks(deck, policy) {
   if (policy !== referenceTransient.id) throw new Error('Unknown transient solver policy');
-  return [
+  const plan = [
     referenceDeck(deck, 'gear', 200),
     referenceDeck(deck, 'gear', 1000),
     referenceDeck(deck, 'trap', 1000),
   ];
+  // Only the compiler's 2 fF convergence aid is eligible. Preserve all
+  // three original attempts in order. Do not run a duplicate fourth
+  // attempt on circuits without the aid or change any physical capacitor.
+  const normal = plan[1];
+  const netlist = normal.netlist.replace(/^\.options\b[^\r\n]*/gim, (line) =>
+    line.replace(/\bcshunt=2f(?=\s|$)/gi, 'cshunt=0'),
+  );
+  if (netlist !== normal.netlist) plan.push({ ...normal, netlist });
+  return plan;
 }
 
 /** Detect collapsed numerical steps by accepted solver work, never wall time. */
@@ -46,18 +57,32 @@ export function convergenceProgress(deck, bounded = false) {
   const step = Number(/^tran\s+(\S+)/m.exec(deck.netlist)?.[1]);
   let start = -1,
     count = 0,
-    total = 0;
+    total = 0,
+    windowStart = -1,
+    windowCount = 0;
   return (time) => {
     if (bounded && ++total > referenceTransient.maxNativePoints)
       throw Object.assign(new Error('Transient native-point budget exhausted.'), {
         code: 'OPENPE_SPICE_WORK_LIMIT',
       });
     if (!(step > 0)) return;
+    // Bound sustained chatter as well as a collapse at one instant. Use
+    // accepted points and simulated time, independent of CPU speed or I/O.
+    if (bounded) {
+      if (windowStart < 0 || time - windowStart >= step * referenceTransient.windowSteps) {
+        windowStart = time;
+        windowCount = 0;
+      }
+      if (++windowCount >= referenceTransient.windowPoints)
+        throw Object.assign(new Error('Insufficient progress over the transient work window.'), {
+          code: 'OPENPE_SPICE_CONVERGENCE',
+        });
+    }
     if (start < 0 || time - start >= step) {
       start = time;
       count = 0;
     }
-    if (++count >= referenceTransient.maxPointsPerStep)
+    if (++count >= (bounded ? referenceTransient.maxPointsPerStep : 100_000))
       throw Object.assign(new Error('The solver time step collapsed. Retrying convergence.'), {
         code: 'OPENPE_SPICE_CONVERGENCE',
       });
@@ -86,7 +111,9 @@ export async function runSpiceAttempts(decks, signal, run, reset, profile) {
     checkCancellation();
     const deck = decks[index];
     const receipt = profile && {
-      method: index < 2 ? 'gear' : 'trap',
+      method: index === 2 ? 'trap' : 'gear',
+      planLength: decks.length,
+      ...(index === 3 && { numericalShuntRemoved: true }),
       itl4: index === 0 ? 200 : 1000,
       netlistSha256: createHash('sha256').update(deck.netlist).digest('hex'),
     };
@@ -104,6 +131,18 @@ export async function runSpiceAttempts(decks, signal, run, reset, profile) {
       if (profile) {
         if (!['OPENPE_SPICE_CONVERGENCE', 'OPENPE_SPICE_WORK_LIMIT'].includes(error.code))
           throw error;
+        // Host CPU limits are infrastructure evidence. Never advance to
+        // a different numerical method in response to a slower machine.
+        if (
+          error.code === 'OPENPE_SPICE_WORK_LIMIT' &&
+          error.message !== 'Transient native-point budget exhausted.'
+        ) {
+          error.attempts = [
+            ...attempts,
+            { ...receipt, outcome: error.code, reason: error.message.split('\n')[0] },
+          ];
+          throw error;
+        }
         const diagnostic = error.message.match(/timestep too small[^\r\n]*/i)?.[0];
         attempts.push({
           ...receipt,
@@ -112,7 +151,7 @@ export async function runSpiceAttempts(decks, signal, run, reset, profile) {
         });
         if (index + 1 === decks.length)
           throw Object.assign(
-            new Error('All three published transient attempts failed to complete.'),
+            new Error('All ' + decks.length + ' published transient attempts failed to complete.'),
             {
               code: 'OPENPE_SPICE_POLICY_EXHAUSTED',
               attempts,
