@@ -1,0 +1,14 @@
+* OpenPE nominal cmp-push parameter rule. Limited transient approximation.
+.subckt OPE_RULE_CMP_PUSH pi mi hi lo o params: uvmin=2.7 ulimit=5.5 iqnom=0.0005 verror=0.001 tpd=1e-7 iol=0.01
+Bbias hi lo I={iqnom*min(1,max(0,v(hi,lo)/uvmin))}
+Rdiff pi mi 1g
+Rpi pi lo 1g
+Rmi mi lo 1g
+Bdecision logic lo V={0.5+0.5*tanh((v(pi,mi)+verror)*1000)}
+Rdelay logic qd 1k
+Cdelay qd lo {tpd/693.14718}
+Bup hi o I={min(iol,max(0,v(hi,o)/15))*min(1,max(0,v(qd,lo)))}
+Bdn o lo I={min(iol,max(0,v(o,lo)/15))*min(1,max(0,1-v(qd,lo)))*min(1,max(0,v(hi,lo)/uvmin))}
+Rout o lo 1g
+Cout o lo 1p
+.ends OPE_RULE_CMP_PUSH

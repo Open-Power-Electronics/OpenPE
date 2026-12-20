@@ -1,4 +1,4 @@
-import { catalogModels, catalogModelFile } from './catalog-models';
+import { catalogModels, catalogRules, catalogModelFile } from './catalog-models';
 import { lm2596SourceModel, referenceModels } from './reference-models';
 import emcFlybackModels from '../resources/emc-flyback-models-lock.json';
 
@@ -16,7 +16,11 @@ export const simulationModelDefinitions = [
     file: `models/${model.id.replace(/^reference-/, '').toUpperCase()}.lib`,
   })),
   ...emcFlybackModels.models,
-  ...catalogModels.map((m) => ({ id: m.id, sha256: m.modelSha256, file: catalogModelFile(m) })),
+  ...[...catalogModels, ...catalogRules].map((m) => ({
+    id: m.id,
+    sha256: m.modelSha256,
+    file: catalogModelFile(m),
+  })),
 ];
 const definitionsByFile = new Map<string, SimulationModelReference>();
 const caseInsensitiveFiles = new Set<string>();

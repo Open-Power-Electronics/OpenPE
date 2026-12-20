@@ -1,3 +1,4 @@
+import { packageSymbol } from './catalog-package-symbol.mjs';
 import { createLibraryPart, child, children, unitGraphics, val } from '../lib/library.ts';
 import {
   catalogModelFor,
@@ -11,6 +12,7 @@ import { datasheetRecord } from '../lib/example-datasheets.ts';
 import { partFields } from '../lib/library.ts';
 import { simulationModelDefinitions } from '../server/simulation-model-format.mjs';
 import { familyMeasurementEvidence } from '../server/simulation-model-evidence.mjs';
+import { parameterModels, bindParameters, parameterPackage } from '../lib/catalog-rules.ts';
 import { catalogPowerWatts } from './catalog-power.mjs';
 
 const sheets = new Map();
@@ -324,7 +326,14 @@ export function reviewedResistorRating(product, resistanceOhms, listedPowerW) {
 
 export function checkedCatalogBinding(product, pins) {
   const candidate = catalogModelFor(product.mpn, product.manufacturer);
-  if (!candidate) return { model: null };
+  if (!candidate) {
+    const rules = parameterModels(product);
+    if (!rules.length) return { model: null };
+    if (!parameterPackage(product.package, pins))
+      return { model: null, code: 'PACKAGE_UNVERIFIED' };
+    const model = bindParameters(rules, product.parameter_model.values, pins);
+    return model ? { model } : { model: null, code: 'PIN_MAP_MISMATCH' };
+  }
   if (!candidate.packages.includes(product.package?.trim().toUpperCase()))
     return { model: null, code: 'PACKAGE_UNVERIFIED' };
   if (!catalogPinsMatch(candidate, pins)) return { model: null, code: 'PIN_MAP_MISMATCH' };
@@ -357,6 +366,8 @@ export function manufacturerProduct(product) {
 export function transientSupportHint(product) {
   const binding = catalogModelFor(product.mpn, product.manufacturer);
   const controller = controllerBinding(product);
+  if (!binding && !controller && parameterModels(product).length)
+    return { status: 'binding_candidate', origin: 'parameter_rule' };
   const primitive = !binding && !controller && passiveBinding(product);
   if (primitive) {
     const issue = passiveTerminals(product, primitive);
@@ -412,9 +423,10 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
   } else {
     // A specific model always needs the supplier symbol. Never downgrade an
     // incompatible package/pinout to a generic diode or passive template.
-    const passive = catalogModelFor(product.mpn, product.manufacturer)
-      ? null
-      : passiveBinding(product);
+    const passive =
+      catalogModelFor(product.mpn, product.manufacturer) || parameterModels(product).length
+        ? null
+        : passiveBinding(product);
     if (passive) {
       const issue = passiveTerminals(product, passive);
       if (issue) throw Object.assign(new Error(issue.reason), { code: issue.code });
@@ -441,13 +453,18 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
           });
         throw error;
       }
-      if (detail.units !== 1)
+      if (
+        detail.units !== 1 &&
+        !catalogModelFor(product.mpn, product.manufacturer) &&
+        !parameterModels(product).length
+      )
         throw Object.assign(new Error('Use a supported single-unit symbol.'), {
           code: 'COMPONENT_SYMBOL_UNAVAILABLE',
           product,
         });
-      const part = createLibraryPart(emptyCircuit(), detail.symbol, 0, 0);
-      template = { id, part, library: detail.symbol };
+      const library = packageSymbol(detail, id);
+      const part = createLibraryPart(emptyCircuit(), library, 0, 0);
+      template = { id, part, library };
       model = null;
     }
   }
@@ -467,7 +484,8 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
   const qualified = checkedCatalogBinding(product, pins);
   if (
     qualified.model &&
-    definitions.some((pin) => pins[val(child(pin, 'number'))] !== val(child(pin, 'name')))
+    ((qualified.model.rule && definitions.length !== Object.keys(pins).length) ||
+      definitions.some((pin) => pins[val(child(pin, 'number'))] !== val(child(pin, 'name'))))
   )
     throw Object.assign(new Error('The same physical pin has conflicting terminal names.'), {
       code: 'PIN_MAP_MISMATCH',
@@ -480,11 +498,13 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
       'OpenPE.ModelSource': 'external',
     };
     model =
-      (binding.bundled
-        ? 'OpenPE nominal datasheet approximation '
-        : binding.recipe
-          ? 'Adapted manufacturer SPICE model '
-          : 'Pinned manufacturer SPICE model ') + binding.subcircuit;
+      (binding.rule
+        ? 'OpenPE nominal catalog-parameter approximation '
+        : binding.bundled
+          ? 'OpenPE nominal datasheet approximation '
+          : binding.recipe
+            ? 'Adapted manufacturer SPICE model '
+            : 'Pinned manufacturer SPICE model ') + binding.subcircuit;
   }
   const cap = Boolean(model?.toLowerCase().includes('capacitor'));
   const listedV = readUnit(product.description ?? '', '(?:V|[Vv]olts?)');
@@ -537,6 +557,7 @@ export async function resolveHeadlessComponent(product, readSymbol, signal) {
           sha256: binding.modelSha256,
           pinOrder: binding.pins,
           roles: binding.roles,
+          ...(binding.parameters && { parameters: binding.parameters }),
           ...(binding.recipe && {
             recipe: binding.recipe,
             inputSha256: binding.memberSha256 ?? binding.sha256,

@@ -1,0 +1,10 @@
+* OpenPE nominal nmos parameter rule. Limited transient approximation.
+.subckt OPE_RULE_NMOS d g s params: ronval=0.05 vtval=2 vgate=10 cinput=1e-9 coutp=1e-10 ulimit=40
+.model omos nmos(level=1 vto={vtval} kp={1/(ronval*(vgate-vtval))} lambda=0.001)
+.model obody d(is=1e-12 n=1.15 rs={ronval})
+Mcore d g s s omos w=1u l=1u
+Dbody s d obody
+Cin g s {cinput}
+Cout d s {coutp}
+Rgs g s 1e10
+.ends OPE_RULE_NMOS

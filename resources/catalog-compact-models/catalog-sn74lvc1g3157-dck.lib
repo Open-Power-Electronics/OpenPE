@@ -1,0 +1,17 @@
+* OpenPE nominal signal model, SN74LVC1G3157
+.subckt OPE_NOM_SN74LVC1G3157 p1 p2 p3 p4 p5 p6
+Ridle p5 p2 10meg
+.model swpath sw(ron=7 roff=1e10 vt=0.5 vh=0.02)
+Bsel0 b0 p2 V={min(1,max(0,v(p5,p2)-0.6499999999999999))*(0.5+0.5*tanh(20*(v(p6,p2)-v(p5,p2)/2)))}
+Rsel0 b0 a0 1k
+Csel0 a0 p2 5p
+S0 p1 p4 a0 p2 swpath
+Bsel1 b1 p2 V={min(1,max(0,v(p5,p2)-0.6499999999999999))*(1-(0.5+0.5*tanh(20*(v(p6,p2)-v(p5,p2)/2))))}
+Rsel1 b1 a1 1k
+Csel1 a1 p2 5p
+S1 p3 p4 a1 p2 swpath
+Cp1 p1 p2 5p
+Cp4 p4 p2 5p
+Cp3 p3 p2 5p
+Rg6 p6 p2 1g
+.ends OPE_NOM_SN74LVC1G3157

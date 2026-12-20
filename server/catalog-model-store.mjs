@@ -64,6 +64,31 @@ function adaptMember(model, bytes) {
     // One vendor amplifier per channel, common power, no inferred cross-coupling.
     ports = 'oa ma pa vn pb mb ob vp';
     body = 'XA pa ma vp vn oa LMX58_LM2904\nXB pb mb vp vn ob LMX58_LM2904';
+  } else if (model.recipe === 'ti-array-v1') {
+    // One authenticated supplier instance per channel of an orderable
+    // multi-channel package. Only the registry declares ports and polarity.
+    const { channels, inputSupply, ground } = model.roles;
+    const positions = new Set(model.pins);
+    if (
+      !['amp', 'logic'].includes(model.arrayKind) ||
+      !/^[a-z][a-z0-9_]*$/i.test(model.element) ||
+      !channels ||
+      channels.length < 2 ||
+      channels.length > 6 ||
+      !model.pins.every((n) => /^[1-9]\d?$/.test(n))
+    )
+      throw new Error('Invalid array binding.');
+    ports = model.pins.map((n) => 'p' + n).join(' ');
+    body = channels
+      .map(({ inputs, output }, i) => {
+        const args =
+          model.arrayKind === 'amp'
+            ? [...inputs, inputSupply, ground, output]
+            : [output, ...inputs, inputSupply, ground];
+        if (!args.every((n) => positions.has(n))) throw new Error('Invalid array pin.');
+        return ['X' + (i + 1), ...args.map((n) => 'p' + n), model.element].join(' ');
+      })
+      .join('\n');
   } else throw new Error('Unknown catalog library recipe.');
   const wrapper = [
     '',

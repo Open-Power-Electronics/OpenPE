@@ -60,7 +60,12 @@ catalogLimit(
   'The transient model checks signal transfer between domains. It cannot establish isolation withstand voltage, insulation distances or safety certification.',
 );
 catalogLimit(
-  ['LM358'],
+  [
+    'LM358',
+    'LM2904',
+    'LM258',
+    ...new Set(catalogModels.filter((m) => m.recipe === 'ti-array-v1').map((m) => m.family)),
+  ],
   'channel_interaction',
   'SEPARATE_CHANNEL_MODELS',
   'The channels use separate manufacturer instances on shared supply pins. Package crosstalk, self-heating and total supply current are unqualified.',
@@ -112,6 +117,19 @@ catalogLimit(
   'efficiency',
   'UNQUALIFIED_INPUT_POWER',
   'Switching and output regulation have been checked. The input power and losses are unqualified.',
+);
+
+catalogLimit(
+  catalogModels.filter((m) => m.rule || m.nominalLogic).map((m) => m.family),
+  'nominal_transfer',
+  'CATALOG_PARAMETER_APPROXIMATION',
+  'A frozen first-order model uses selected nominal catalog or datasheet values and shared family assumptions. It checks signal transfer only. Temperature, noise, production spread, protection, SOA and precise switching loss are unqualified.',
+);
+catalogLimit(
+  catalogModels.filter((m) => m.rule || m.nominalLogic).map((m) => m.family),
+  'efficiency',
+  'UNQUALIFIED_INPUT_POWER',
+  'This catalog-parameter approximation is not calibrated for input-power efficiency.',
 );
 
 export function familyMeasurementEvidence(family, modelId) {

@@ -1,0 +1,6 @@
+* OpenPE nominal ref-shunt parameter rule. Limited transient approximation.
+.subckt OPE_RULE_REF_SHUNT ca an params: vnom=2.495 imax=0.1 iknee=0.001 ulimit=36
+Bshunt ca an I={min(imax,max(0,iknee+2*(v(ca,an)-vnom)))*min(1,max(0,v(ca,an)/vnom))}
+Rleak ca an 100meg
+Cref ca an 10p
+.ends OPE_RULE_REF_SHUNT

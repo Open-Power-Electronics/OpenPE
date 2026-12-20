@@ -153,7 +153,8 @@ test('a common model does not authorize another order code, pad or package', () 
   assert(!catalogModelFor('IRFP460PBF', 'Infineon'));
   assert(!catalogModelFor('INA293A1IDBVR', manufacturer));
   assert(!catalogModelFor('LM358BIDR', manufacturer));
-  assert(!catalogModelFor('LM339DR', manufacturer));
+  assert.equal(catalogModelFor('LM339DR', manufacturer)?.id, 'catalog-lm339-d');
+  assert(!catalogModelFor('LM339BDR', manufacturer));
   assert(!catalogModelFor('OPA320AIDBVR', manufacturer));
   assert(catalogModelFor('OPA320AQDBVRQ1', manufacturer));
   const and = catalogModelFor('SN74LVC1G11DBVR', manufacturer)!;

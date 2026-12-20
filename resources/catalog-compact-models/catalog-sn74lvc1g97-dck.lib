@@ -1,0 +1,13 @@
+* OpenPE nominal signal model, SN74LVC1G97
+.subckt OPE_NOM_SN74LVC1G97 p1 p2 p3 p4 p5 p6
+Ridle p5 p2 10meg
+Ri3 p3 p2 1g
+Ri1 p1 p2 1g
+Ri6 p6 p2 1g
+Btruth value p2 V={(((0.5+0.5*tanh(20*(v(p3,p2)-v(p5,p2)/2)))*(0.5+0.5*tanh(20*(v(p6,p2)-v(p5,p2)/2))))+((0.5+0.5*tanh(20*(v(p1,p2)-v(p5,p2)/2)))*(1-(0.5+0.5*tanh(20*(v(p6,p2)-v(p5,p2)/2))))))}
+Rp value state 1k
+Cp state p2 3p
+Bup p5 p4 I={v(p5,p4)/25*min(1,max(0,v(p5,p2)-0.5))*min(1,max(0,v(state,p2)))}
+Bdown p4 p2 I={v(p4,p2)/25*min(1,max(0,v(p5,p2)-0.5))*min(1,max(0,1-v(state,p2)))}
+Cout p4 p2 3p
+.ends OPE_NOM_SN74LVC1G97

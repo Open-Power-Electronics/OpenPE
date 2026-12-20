@@ -1,0 +1,5 @@
+* OpenPE nominal npn parameter rule. Limited transient approximation.
+.subckt OPE_RULE_NPN c b e params: hfe=100 ftval=100000000 ulimit=40
+.model objt npn(is=1e-14 bf={hfe} tf={1/(6.2831853*ftval)} vaf=100 tr=10n)
+Qcore c b e objt
+.ends OPE_RULE_NPN

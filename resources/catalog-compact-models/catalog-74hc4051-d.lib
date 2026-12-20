@@ -1,0 +1,51 @@
+* OpenPE nominal signal model, 74HC4051
+.subckt OPE_NOM_74HC4051 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16
+Ridle p16 p8 10meg
+.model swpath sw(ron=90 roff=1e10 vt=0.5 vh=0.02)
+Bsel0 b0 p8 V={min(1,max(0,v(p16,p8)-1))*(1-(0.5+0.5*tanh(20*(v(p6,p8)-v(p16,p8)/2))))*(1-(0.5+0.5*tanh(20*(v(p11,p8)-v(p16,p8)/2))))*(1-(0.5+0.5*tanh(20*(v(p10,p8)-v(p16,p8)/2))))*(1-(0.5+0.5*tanh(20*(v(p9,p8)-v(p16,p8)/2))))}
+Rsel0 b0 a0 1k
+Csel0 a0 p8 5p
+S0 p13 p3 a0 p8 swpath
+Bsel1 b1 p8 V={min(1,max(0,v(p16,p8)-1))*(1-(0.5+0.5*tanh(20*(v(p6,p8)-v(p16,p8)/2))))*(0.5+0.5*tanh(20*(v(p11,p8)-v(p16,p8)/2)))*(1-(0.5+0.5*tanh(20*(v(p10,p8)-v(p16,p8)/2))))*(1-(0.5+0.5*tanh(20*(v(p9,p8)-v(p16,p8)/2))))}
+Rsel1 b1 a1 1k
+Csel1 a1 p8 5p
+S1 p14 p3 a1 p8 swpath
+Bsel2 b2 p8 V={min(1,max(0,v(p16,p8)-1))*(1-(0.5+0.5*tanh(20*(v(p6,p8)-v(p16,p8)/2))))*(1-(0.5+0.5*tanh(20*(v(p11,p8)-v(p16,p8)/2))))*(0.5+0.5*tanh(20*(v(p10,p8)-v(p16,p8)/2)))*(1-(0.5+0.5*tanh(20*(v(p9,p8)-v(p16,p8)/2))))}
+Rsel2 b2 a2 1k
+Csel2 a2 p8 5p
+S2 p15 p3 a2 p8 swpath
+Bsel3 b3 p8 V={min(1,max(0,v(p16,p8)-1))*(1-(0.5+0.5*tanh(20*(v(p6,p8)-v(p16,p8)/2))))*(0.5+0.5*tanh(20*(v(p11,p8)-v(p16,p8)/2)))*(0.5+0.5*tanh(20*(v(p10,p8)-v(p16,p8)/2)))*(1-(0.5+0.5*tanh(20*(v(p9,p8)-v(p16,p8)/2))))}
+Rsel3 b3 a3 1k
+Csel3 a3 p8 5p
+S3 p12 p3 a3 p8 swpath
+Bsel4 b4 p8 V={min(1,max(0,v(p16,p8)-1))*(1-(0.5+0.5*tanh(20*(v(p6,p8)-v(p16,p8)/2))))*(1-(0.5+0.5*tanh(20*(v(p11,p8)-v(p16,p8)/2))))*(1-(0.5+0.5*tanh(20*(v(p10,p8)-v(p16,p8)/2))))*(0.5+0.5*tanh(20*(v(p9,p8)-v(p16,p8)/2)))}
+Rsel4 b4 a4 1k
+Csel4 a4 p8 5p
+S4 p1 p3 a4 p8 swpath
+Bsel5 b5 p8 V={min(1,max(0,v(p16,p8)-1))*(1-(0.5+0.5*tanh(20*(v(p6,p8)-v(p16,p8)/2))))*(0.5+0.5*tanh(20*(v(p11,p8)-v(p16,p8)/2)))*(1-(0.5+0.5*tanh(20*(v(p10,p8)-v(p16,p8)/2))))*(0.5+0.5*tanh(20*(v(p9,p8)-v(p16,p8)/2)))}
+Rsel5 b5 a5 1k
+Csel5 a5 p8 5p
+S5 p5 p3 a5 p8 swpath
+Bsel6 b6 p8 V={min(1,max(0,v(p16,p8)-1))*(1-(0.5+0.5*tanh(20*(v(p6,p8)-v(p16,p8)/2))))*(1-(0.5+0.5*tanh(20*(v(p11,p8)-v(p16,p8)/2))))*(0.5+0.5*tanh(20*(v(p10,p8)-v(p16,p8)/2)))*(0.5+0.5*tanh(20*(v(p9,p8)-v(p16,p8)/2)))}
+Rsel6 b6 a6 1k
+Csel6 a6 p8 5p
+S6 p2 p3 a6 p8 swpath
+Bsel7 b7 p8 V={min(1,max(0,v(p16,p8)-1))*(1-(0.5+0.5*tanh(20*(v(p6,p8)-v(p16,p8)/2))))*(0.5+0.5*tanh(20*(v(p11,p8)-v(p16,p8)/2)))*(0.5+0.5*tanh(20*(v(p10,p8)-v(p16,p8)/2)))*(0.5+0.5*tanh(20*(v(p9,p8)-v(p16,p8)/2)))}
+Rsel7 b7 a7 1k
+Csel7 a7 p8 5p
+S7 p4 p3 a7 p8 swpath
+Cp13 p13 p8 5p
+Cp3 p3 p8 5p
+Cp14 p14 p8 5p
+Cp15 p15 p8 5p
+Cp12 p12 p8 5p
+Cp1 p1 p8 5p
+Cp5 p5 p8 5p
+Cp2 p2 p8 5p
+Cp4 p4 p8 5p
+Rg6 p6 p8 1g
+Rg11 p11 p8 1g
+Rg10 p10 p8 1g
+Rg9 p9 p8 1g
+Rvee p7 p8 1g
+.ends OPE_NOM_74HC4051

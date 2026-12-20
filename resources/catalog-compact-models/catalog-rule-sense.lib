@@ -1,0 +1,16 @@
+* OpenPE nominal sense parameter rule. Limited transient approximation.
+.subckt OPE_RULE_SENSE pi mi hi lo o params: uvmin=2.7 ulimit=5.5 iqnom=0.0005 imax=0.01 verror=0.000025 gbval=300000 srval=1000000 head=0.05 gainv=50
+Bbias hi lo I={iqnom*min(1,max(0,v(hi,lo)/uvmin))}
+Rdiff pi mi 1g
+Rpi pi lo 1g
+Rmi mi lo 1g
+Bsignal target0 lo V={min(max(0,v(hi,lo)),max(0,gainv*(v(pi,mi)+verror)))}
+Bgm lo state I={1n*min(srval,max(-srval,6.2831853*gbval*v(target0,state)))}
+Cg state lo 1n
+Rg state lo 1g
+Bwant target lo V={min(max(0,v(hi,lo)-head),max(head,v(state,lo)))*min(1,max(0,v(hi,lo)/uvmin))}
+Bpu hi o I={min(imax,max(0,min(v(hi,o),v(target,o))/10))}
+Bpd o lo I={min(imax,max(0,min(v(o,lo),v(o,target))/10))}
+Rout o lo 100meg
+Cout o lo 2p
+.ends OPE_RULE_SENSE

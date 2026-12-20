@@ -1,0 +1,15 @@
+* OpenPE nominal or parameter rule. Limited transient approximation.
+.subckt OPE_RULE_OR a b2 hi lo y params: uvmin=2.7 ulimit=5.5 iqnom=0.0005 tpd=5e-9 iol=0.008
+Bbias hi lo I={iqnom*min(1,max(0,v(hi,lo)/uvmin))}
+Ra a lo 1g
+Rb b2 lo 1g
+Ba ix lo V={0.5+0.5*tanh(20*(v(a,lo)-v(hi,lo)/2))}
+Bb iy lo V={0.5+0.5*tanh(20*(v(b2,lo)-v(hi,lo)/2))}
+Blogic logic lo V={max(v(ix,lo),v(iy,lo))}
+Rdelay logic qd 1k
+Cdelay qd lo {tpd/693.14718}
+Bup hi y I={min(iol,max(0,v(hi,y)/15))*min(1,max(0,v(qd,lo)))}
+Bdn y lo I={min(iol,max(0,v(y,lo)/15))*min(1,max(0,1-v(qd,lo)))*min(1,max(0,v(hi,lo)/uvmin))}
+Rout y lo 1g
+Cout y lo 1p
+.ends OPE_RULE_OR

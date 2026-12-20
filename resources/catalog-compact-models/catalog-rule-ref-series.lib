@@ -1,0 +1,9 @@
+* OpenPE nominal ref-series parameter rule. Limited transient approximation.
+.subckt OPE_RULE_REF_SERIES in lo o params: vnom=2.5 uvmin=3 ulimit=6 iqnom=0.0001 imax=0.01
+Btarget tgt lo V={min(vnom,max(0,v(in,lo)-uvmin+vnom))}
+Rloop tgt ref 1k
+Cloop ref lo 1n
+Bpass in o I={min(imax,max(0,min(v(in,o),v(ref,o))*imax/0.003))}
+Bbias in lo I={iqnom*min(1,max(0,v(in,lo)))}
+Rout o lo 10meg
+.ends OPE_RULE_REF_SERIES

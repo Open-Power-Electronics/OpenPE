@@ -1,0 +1,18 @@
+* OpenPE nominal spdt parameter rule. Limited transient approximation.
+.subckt OPE_RULE_SPDT common closedcontact opencontact control hi lo params: uvmin=1.8 ulimit=5.5 ronval=5 conval=1.5e-11 tonval=3e-8 toffval=2e-8
+.model spath sw(ron={ronval} roff=1e10 vt=0.5 vh=0.001)
+Rin control lo 1g
+Ridle hi lo 10meg
+Ccommon common lo {conval/2}
+Bsel sel lo V={0.5+0.5*tanh(20*(v(control,lo)-v(hi,lo)/2))}
+Ben0 d0 lo V={min(1,max(0,v(hi,lo)/uvmin))*(1-v(sel,lo))}
+Btim0 lo q0 I={0.69314718p*(max(0,v(d0,q0))/tonval+min(0,v(d0,q0))/toffval)}
+Ctim0 q0 lo 1p
+Cpath0 closedcontact lo {conval/2}
+Spath0 common closedcontact q0 lo spath
+Ben1 d1 lo V={min(1,max(0,v(hi,lo)/uvmin))*(v(sel,lo))}
+Btim1 lo q1 I={0.69314718p*(max(0,v(d1,q1))/tonval+min(0,v(d1,q1))/toffval)}
+Ctim1 q1 lo 1p
+Cpath1 opencontact lo {conval/2}
+Spath1 common opencontact q1 lo spath
+.ends OPE_RULE_SPDT

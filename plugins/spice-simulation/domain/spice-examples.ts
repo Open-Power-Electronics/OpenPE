@@ -3,6 +3,7 @@ import {
   catalogPinsMatch,
   catalogSimulationFields,
 } from '../../../lib/catalog-models';
+import { reopenParameterModel } from '../../../lib/catalog-rules';
 import { numericSimulationParameters as parameters } from '../../../lib/simulation-parameters';
 import {
   simulationSourceValues,
@@ -162,17 +163,27 @@ export function exampleSimulationProfile(d: Circuit) {
         value: p.value,
       };
     const binding = fields(d, p);
-    const item = catalogModelFor(binding.MPN ?? '', binding.Manufacturer ?? '');
-    if (
-      item &&
-      binding['Sim.Library'] === catalogSimulationFields(item)['Sim.Library'] &&
-      binding['Sim.Name'] === item.subcircuit
-    ) {
-      const physical = Object.fromEntries(
-        unitGraphics(spiceLibrary(d, p), p.unit || 1)
-          .flatMap((u) => children(u, 'pin'))
-          .map((pin) => [val(child(pin, 'number')), val(child(pin, 'name'))]),
+    const exact = catalogModelFor(binding.MPN ?? '', binding.Manufacturer ?? '');
+    const matched =
+      exact &&
+      binding['Sim.Library'] === catalogSimulationFields(exact)['Sim.Library'] &&
+      binding['Sim.Name'] === exact.subcircuit;
+    if (matched || binding['Sim.Library']?.startsWith('models/catalog-rule-')) {
+      const definitions = unitGraphics(spiceLibrary(d, p), p.unit || 1).flatMap((u) =>
+        children(u, 'pin'),
       );
+      const physical = Object.fromEntries(
+        definitions.map((pin) => [val(child(pin, 'number')), val(child(pin, 'name'))]),
+      );
+      const item = exact ?? reopenParameterModel(binding, physical);
+      if (
+        !item ||
+        binding['Sim.Library'] !== catalogSimulationFields(item)['Sim.Library'] ||
+        binding['Sim.Name'] !== item.subcircuit
+      )
+        throw new Error(p.ref + ': invalid registered model identity.');
+      if (item.rule && definitions.length !== Object.keys(physical).length)
+        throw new Error(p.ref + ': ambiguous nominal device pins.');
       if (!catalogPinsMatch(item, physical))
         throw new Error(
           p.ref + ': physical pin map differs from the verified ' + item.family + ' package.',

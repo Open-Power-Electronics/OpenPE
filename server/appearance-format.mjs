@@ -6543,7 +6543,9 @@ var assemblyStart = xmlHeader + "\n<!-- OpenPE Assembly -->";
 
 // lib/catalog-models.ts
 import lock from "../resources/catalog-models-lock.json" with { type: "json" };
-var catalogModels = lock;
+var registry = lock;
+var catalogModels = registry.filter((m) => !m.rule);
+var catalogRules = registry.filter((m) => m.rule);
 var catalogModelFile = (model) => "models/" + model.id + ".lib";
 
 // resources/reference-models-lock.json
@@ -6695,7 +6697,11 @@ var simulationModelDefinitions = [
     file: `models/${model.id.replace(/^reference-/, "").toUpperCase()}.lib`
   })),
   ...emc_flyback_models_lock_default.models,
-  ...catalogModels.map((m) => ({ id: m.id, sha256: m.modelSha256, file: catalogModelFile(m) }))
+  ...[...catalogModels, ...catalogRules].map((m) => ({
+    id: m.id,
+    sha256: m.modelSha256,
+    file: catalogModelFile(m)
+  }))
 ];
 var definitionsByFile = /* @__PURE__ */ new Map();
 var caseInsensitiveFiles = /* @__PURE__ */ new Set();

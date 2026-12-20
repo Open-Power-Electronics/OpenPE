@@ -1,0 +1,22 @@
+* OpenPE nominal opamp-x4 parameter rule. Limited transient approximation.
+.subckt OPE_RULE_OPAMP_X4 hi lo pa1 mb1 out1 pa2 mb2 out2 pa3 mb3 out3 pa4 mb4 out4 params: uvmin=2.7 ulimit=5.5 iqnom=0.0005 imax=0.02 verror=0.0001 gbval=1000000 srval=500000 head=0.05
+.subckt OPE_CELL_OPAMP_4 pi mi hi lo o params: uvmin=2.7 ulimit=5.5 iqnom=0.0005 imax=0.02 verror=0.0001 gbval=1000000 srval=500000 head=0.05
+Rdiff pi mi 1g
+Rpi pi lo 1g
+Rmi mi lo 1g
+Bgm lo state I={1n*min(srval,max(-srval,6.2831853*gbval*(v(pi,mi)+verror)))}
+Rg state lo {1e5/(6.2831853*gbval*1n)}
+Cg state lo 1n
+Blim state lo I={min(0,v(state,lo))+max(0,v(state,hi))}
+Bwant target lo V={min(max(0,v(hi,lo)-head),max(head,v(state,lo)))*min(1,max(0,v(hi,lo)/uvmin))}
+Bpu hi o I={min(imax,max(0,min(v(hi,o),v(target,o))/10))}
+Bpd o lo I={min(imax,max(0,min(v(o,lo),v(o,target))/10))}
+Rout o lo 100meg
+Cout o lo 2p
+.ends OPE_CELL_OPAMP_4
+Bbias hi lo I={iqnom*min(1,max(0,v(hi,lo)/uvmin))}
+X1 pa1 mb1 hi lo out1 OPE_CELL_OPAMP_4 uvmin={uvmin} ulimit={ulimit} iqnom={iqnom} imax={imax} verror={verror} gbval={gbval} srval={srval} head={head}
+X2 pa2 mb2 hi lo out2 OPE_CELL_OPAMP_4 uvmin={uvmin} ulimit={ulimit} iqnom={iqnom} imax={imax} verror={verror} gbval={gbval} srval={srval} head={head}
+X3 pa3 mb3 hi lo out3 OPE_CELL_OPAMP_4 uvmin={uvmin} ulimit={ulimit} iqnom={iqnom} imax={imax} verror={verror} gbval={gbval} srval={srval} head={head}
+X4 pa4 mb4 hi lo out4 OPE_CELL_OPAMP_4 uvmin={uvmin} ulimit={ulimit} iqnom={iqnom} imax={imax} verror={verror} gbval={gbval} srval={srval} head={head}
+.ends OPE_RULE_OPAMP_X4

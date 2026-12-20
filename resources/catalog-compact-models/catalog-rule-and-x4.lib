@@ -1,0 +1,21 @@
+* OpenPE nominal and-x4 parameter rule. Limited transient approximation.
+.subckt OPE_RULE_AND_X4 hi lo pa1 mb1 out1 pa2 mb2 out2 pa3 mb3 out3 pa4 mb4 out4 params: uvmin=2.7 ulimit=5.5 iqnom=0.0005 tpd=5e-9 iol=0.008
+.subckt OPE_CELL_AND_4 a b2 hi lo y params: uvmin=2.7 ulimit=5.5 iqnom=0.0005 tpd=5e-9 iol=0.008
+Ra a lo 1g
+Rb b2 lo 1g
+Ba ix lo V={0.5+0.5*tanh(20*(v(a,lo)-v(hi,lo)/2))}
+Bb iy lo V={0.5+0.5*tanh(20*(v(b2,lo)-v(hi,lo)/2))}
+Blogic logic lo V={min(v(ix,lo),v(iy,lo))}
+Rdelay logic qd 1k
+Cdelay qd lo {tpd/693.14718}
+Bup hi y I={min(iol,max(0,v(hi,y)/15))*min(1,max(0,v(qd,lo)))}
+Bdn y lo I={min(iol,max(0,v(y,lo)/15))*min(1,max(0,1-v(qd,lo)))*min(1,max(0,v(hi,lo)/uvmin))}
+Rout y lo 1g
+Cout y lo 1p
+.ends OPE_CELL_AND_4
+Bbias hi lo I={iqnom*min(1,max(0,v(hi,lo)/uvmin))}
+X1 pa1 mb1 hi lo out1 OPE_CELL_AND_4 uvmin={uvmin} ulimit={ulimit} iqnom={iqnom} tpd={tpd} iol={iol}
+X2 pa2 mb2 hi lo out2 OPE_CELL_AND_4 uvmin={uvmin} ulimit={ulimit} iqnom={iqnom} tpd={tpd} iol={iol}
+X3 pa3 mb3 hi lo out3 OPE_CELL_AND_4 uvmin={uvmin} ulimit={ulimit} iqnom={iqnom} tpd={tpd} iol={iol}
+X4 pa4 mb4 hi lo out4 OPE_CELL_AND_4 uvmin={uvmin} ulimit={ulimit} iqnom={iqnom} tpd={tpd} iol={iol}
+.ends OPE_RULE_AND_X4

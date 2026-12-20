@@ -143,6 +143,13 @@ export function adaptSpiceModels(deck, bytes) {
   for (const [index, id] of ids.entries()) {
     const instances = deck.modelInstances.filter((x) => x.id === id);
     if (!instances.length) throw new Error('Missing model port mapping for ' + id);
+    // Frozen OPE_RULE_ templates have globally unique subcircuit names,
+    // no top-level helpers and per-instance numeric parameters. They must
+    // stay outside the zero-parameter wrapper used for supplier macros.
+    if (id.startsWith('catalog-rule-')) {
+      definitions.push('.include example-model-' + index + '.lib');
+      continue;
+    }
     for (const instance of instances) {
       const key = id + '/' + instance.subcircuit;
       if (aliases.has(key)) continue;
@@ -183,7 +190,7 @@ export function adaptSpiceModels(deck, bytes) {
       if (/^\.save /i.test(line)) return [...definitions, line];
       const words = line.trim().split(/\s+/),
         item = byElement.get(words[0].toLowerCase());
-      if (!item) return [line];
+      if (!item || item.id.startsWith('catalog-rule-')) return [line];
       if (words[item.ports + 1]?.toUpperCase() !== item.subcircuit.toUpperCase())
         throw new Error('Invalid controller call at ' + item.element);
       words[item.ports + 1] = aliases.get(item.id + '/' + item.subcircuit);

@@ -6849,7 +6849,9 @@ var assemblyStart = xmlHeader + "\n<!-- OpenPE Assembly -->";
 
 // lib/catalog-models.ts
 import lock from "../../../resources/catalog-models-lock.json" with { type: "json" };
-var catalogModels = lock;
+var registry = lock;
+var catalogModels = registry.filter((m) => !m.rule);
+var catalogRules = registry.filter((m) => m.rule);
 var catalogModelFile = (model) => "models/" + model.id + ".lib";
 function catalogModelFor(mpn, manufacturer) {
   return catalogModels.find(
@@ -6866,6 +6868,9 @@ function catalogSimulationFields(model) {
     "Sim.Library": catalogModelFile(model),
     "Sim.Name": model.subcircuit,
     "Sim.Device": "SUBCKT",
+    ...model.parameters && {
+      "Sim.Params": Object.entries(model.parameters).map(([key2, value2]) => key2 + "=" + value2).join(" ")
+    },
     "Sim.Pins": model.pins.map((n, i) => n + "=" + (i + 1)).join(" ")
   };
 }
@@ -7019,7 +7024,11 @@ var simulationModelDefinitions = [
     file: `models/${model.id.replace(/^reference-/, "").toUpperCase()}.lib`
   })),
   ...emc_flyback_models_lock_default.models,
-  ...catalogModels.map((m) => ({ id: m.id, sha256: m.modelSha256, file: catalogModelFile(m) }))
+  ...[...catalogModels, ...catalogRules].map((m) => ({
+    id: m.id,
+    sha256: m.modelSha256,
+    file: catalogModelFile(m)
+  }))
 ];
 var definitionsByFile = /* @__PURE__ */ new Map();
 var caseInsensitiveFiles = /* @__PURE__ */ new Set();
@@ -18504,6 +18513,70 @@ function transientOutputStep({ stop, step }) {
   return Math.min(step, stop / Math.max(1, Math.ceil(ratio)));
 }
 
+// lib/catalog-rules.ts
+function validates(model, values) {
+  const bounds = model.rule?.bounds;
+  if (!bounds || Object.keys(bounds).length !== Object.keys(values).length) return false;
+  const { uvmin, ulimit, vgate, vtval, vnom, dropv, iknee, imax, head } = values;
+  return Object.entries(bounds).every(
+    ([key2, range]) => !!range && Object.hasOwn(values, key2) && Number.isFinite(values[key2]) && values[key2] >= range[0] && values[key2] <= range[1]
+  ) && (uvmin === void 0 || uvmin < ulimit) && (vtval === void 0 || vgate > vtval) && (vnom === void 0 || vnom + (dropv ?? 0) <= ulimit) && (iknee === void 0 || iknee < imax) && (head === void 0 || head * 2 < uvmin);
+}
+function bindParameters(models3, values, physical) {
+  const matches = [];
+  for (const m of models3) {
+    if (!validates(m, values)) continue;
+    const all = Object.keys(physical);
+    if (all.some((n) => !/^[1-9][0-9]{0,2}$/.test(n))) continue;
+    const map = {};
+    for (const n of m.pins) {
+      const list = all.filter((pin) => m.pinNames[n]?.includes(physical[pin].toUpperCase()));
+      if (list.length === 1) map[n] = list[0];
+    }
+    const pins = m.pins.map((n) => map[n]);
+    if (pins.some((n) => !n) || new Set(pins).size !== pins.length) continue;
+    const spare = all.filter((n) => !pins.includes(n));
+    if (spare.some((n) => !["NC", "N.C.", "N/C"].includes(physical[n].toUpperCase()))) continue;
+    const r = m.roles;
+    matches.push({
+      ...m,
+      pins,
+      pinNames: Object.fromEntries(m.pins.map((n) => [map[n], m.pinNames[n]])),
+      unusedPins: Object.fromEntries(spare.map((n) => [n, [physical[n].toUpperCase()]])),
+      voltage: values.ulimit,
+      parameters: Object.fromEntries(Object.keys(m.rule.bounds).map((k) => [k, values[k]])),
+      roles: {
+        ...r.inputs && { inputs: r.inputs.map((n) => map[n]) },
+        ...r.output && { output: map[r.output] },
+        ...r.inputSupply && { inputSupply: map[r.inputSupply] },
+        ...r.ground && { ground: map[r.ground] },
+        ...r.feedback && { feedback: map[r.feedback] },
+        ...r.ratedPair && { ratedPair: r.ratedPair.map((n) => map[n]) },
+        ...r.channels && {
+          channels: r.channels.map((c) => ({
+            inputs: c.inputs.map((n) => map[n]),
+            output: map[c.output]
+          }))
+        }
+      }
+    });
+  }
+  return matches.length === 1 ? matches[0] : void 0;
+}
+function reopenParameterModel(fields3, pins) {
+  const model = catalogRules.find(
+    (m) => m.subcircuit === fields3["Sim.Name"] && catalogModelFile(m) === fields3["Sim.Library"]
+  );
+  if (!model || !fields3.MPN || !fields3.Manufacturer) return;
+  const values = numericSimulationParameters(
+    fields3["Sim.Params"] ?? "",
+    Object.keys(model.rule.bounds)
+  );
+  const mapped = bindParameters([model], values, pins);
+  if (!mapped) throw new Error("Invalid nominal model terminals or numeric parameters.");
+  return mapped;
+}
+
 // lib/simulation-source-parameters.ts
 var sourceParameterSpecs = {
   DC: [{ key: "dc", label: "Voltage", unit: "V", required: true }],
@@ -18625,11 +18698,20 @@ function exampleSimulationProfile(d) {
         value: p.value
       };
     const binding = fields2(d, p);
-    const item = catalogModelFor(binding.MPN ?? "", binding.Manufacturer ?? "");
-    if (item && binding["Sim.Library"] === catalogSimulationFields(item)["Sim.Library"] && binding["Sim.Name"] === item.subcircuit) {
-      const physical = Object.fromEntries(
-        unitGraphics(spiceLibrary(d, p), p.unit || 1).flatMap((u) => children(u, "pin")).map((pin) => [val(child(pin, "number")), val(child(pin, "name"))])
+    const exact = catalogModelFor(binding.MPN ?? "", binding.Manufacturer ?? "");
+    const matched = exact && binding["Sim.Library"] === catalogSimulationFields(exact)["Sim.Library"] && binding["Sim.Name"] === exact.subcircuit;
+    if (matched || binding["Sim.Library"]?.startsWith("models/catalog-rule-")) {
+      const definitions2 = unitGraphics(spiceLibrary(d, p), p.unit || 1).flatMap(
+        (u) => children(u, "pin")
       );
+      const physical = Object.fromEntries(
+        definitions2.map((pin) => [val(child(pin, "number")), val(child(pin, "name"))])
+      );
+      const item = exact ?? reopenParameterModel(binding, physical);
+      if (!item || binding["Sim.Library"] !== catalogSimulationFields(item)["Sim.Library"] || binding["Sim.Name"] !== item.subcircuit)
+        throw new Error(p.ref + ": invalid registered model identity.");
+      if (item.rule && definitions2.length !== Object.keys(physical).length)
+        throw new Error(p.ref + ": ambiguous nominal device pins.");
       if (!catalogPinsMatch(item, physical))
         throw new Error(
           p.ref + ": physical pin map differs from the verified " + item.family + " package."

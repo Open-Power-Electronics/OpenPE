@@ -31,8 +31,12 @@ export type CatalogModel = {
   };
   voltage: number | null;
   bundled?: boolean;
+  rule?: { defaults: Partial<Record<string, number>>; bounds: Partial<Record<string, number[]>> };
+  parameters?: Record<string, number>;
 };
-export const catalogModels: CatalogModel[] = lock;
+const registry: CatalogModel[] = lock;
+export const catalogModels = registry.filter((m) => !m.rule);
+export const catalogRules = registry.filter((m) => m.rule);
 export const catalogModelFile = (model: CatalogModel) => 'models/' + model.id + '.lib';
 export function catalogModelFor(mpn: string, manufacturer: string) {
   return catalogModels.find(
@@ -52,6 +56,11 @@ export function catalogSimulationFields(model: CatalogModel) {
     'Sim.Library': catalogModelFile(model),
     'Sim.Name': model.subcircuit,
     'Sim.Device': 'SUBCKT',
+    ...(model.parameters && {
+      'Sim.Params': Object.entries(model.parameters)
+        .map(([key, value]) => key + '=' + value)
+        .join(' '),
+    }),
     'Sim.Pins': model.pins.map((n, i) => n + '=' + (i + 1)).join(' '),
   };
 }
