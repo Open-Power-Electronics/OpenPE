@@ -497,9 +497,52 @@ try {
   });
   await usage.hover();
   assert.equal(await detail.innerText(), '16,000 of 64,000 context tokens used');
+
+  // Retry earlier Codex prompts with Pi selected and a fresh usage report for each turn.
+  const retryPrompt = async (prompt) => {
+    const action = panel
+      .locator('article.message.user')
+      .filter({ hasText: prompt })
+      .getByRole('button', { name: 'Retry', exact: true })
+      .last();
+    assert.ok(await action.isVisible(), 'The original prompt must still offer Retry.');
+    const index = await page.evaluate(() => window.runs.length);
+    await action.press('Enter');
+    await waitForAsync(page, (i) => window.runs.length > i, index);
+    const request = await page.evaluate((i) => window.runs[i].request, index);
+    assert.deepEqual(
+      [request.prompt, request.provider, request.model],
+      [prompt, 'pi', 'fixture/fixture-model'],
+    );
+    assert.ok(request.history.some(({ text }) => text === 'Keep this partial response.'));
+    assert.doesNotMatch(
+      JSON.stringify(request.history),
+      /Earlier context compacted|context-usage|usedTokens|windowTokens/,
+    );
+    assert.equal(await usage.count(), 0, 'Retry needs its own usage report.');
+    await checkDraftFocus('Retry keeps the draft and selection when the old count disappears.');
+    return index;
+  };
+  await input.fill('Keep this draft');
+  await input.evaluate((field) => field.setSelectionRange(5, 9, 'backward'));
+  const retriedStop = await retryPrompt('Continue.');
+  await deliver(retriedStop, tokens(32000, 64000), reply('Resumed.'), done, null);
+  await idle();
+  await usage.getByText('50%', { exact: true }).waitFor();
+  assert.equal(await marker.count(), 1, 'Retry cannot inherit compaction from a stopped turn.');
+
+  const retriedFailure = await retryPrompt('Try again.');
+  await deliver(retriedFailure, compacted, tokens(8000), reply('Checked again.'));
+  await usage.getByText('8,000', { exact: true }).waitFor();
+  assert.equal(await marker.count(), 1);
+  await deliver(retriedFailure, done, null);
+  await idle();
+  assert.equal(await marker.count(), 2);
+  assert.match(await markedTurn.first().innerText(), /Measure ringing too/);
+  assert.match(await markedTurn.last().innerText(), /Checked again/);
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: live context usage, Codex rerouting, Claude model changes in streamed and direct replies, Claude and Pi tool calls, Pi retries, keyboard and composition, project and session isolation, successful compaction only, clean history replay.',
+    'PASS: live context usage, Codex rerouting, Claude model changes in streamed and direct replies, Claude and Pi tool calls, Pi retries, Retry after Stop or failure, keyboard and composition, project and session isolation, successful compaction only, clean history replay.',
   );
 } finally {
   await browser.close();

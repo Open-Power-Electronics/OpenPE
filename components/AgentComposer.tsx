@@ -153,19 +153,88 @@ export type AgentComposerProps = {
   allowSmartPunctuation?: boolean;
 };
 
-export default function AgentComposer({
+type ComposerModelProps = Pick<
+  AgentComposerProps,
+  | 'provider'
+  | 'available'
+  | 'model'
+  | 'observedModel'
+  | 'effort'
+  | 'deepseekReasoning'
+  | 'requiresAgent'
+>;
+
+export function useComposerModel({
   provider,
   available,
+  model,
+  observedModel,
+  effort,
+  deepseekReasoning,
+  requiresAgent = true,
+}: ComposerModelProps) {
+  const catalog = useAgentModelCatalog({ provider, available, value: model, observedModel });
+  const selected = catalog.selected;
+  const modelEfforts = selected?.efforts ?? null;
+  const reasoning = selected?.deepseekReasoning;
+  const reasoningOverride =
+    deepseekReasoning?.model === selected?.id
+      ? reasoning?.options.find((option) => option.value === deepseekReasoning?.value)?.value
+      : undefined;
+  const effortOptions = reasoning
+    ? reasoning.options.map(({ value, label }) => ({ value, label }))
+    : (modelEfforts ?? []).map((value) => ({ value, label: effortLabels[value] }));
+  const providerDefaultEffort = defaultReasoningEffort(provider);
+  const usesNativeModel =
+    provider === 'deepseek' && !model && !catalog.error && catalog.models.length === 0;
+  const submissionBlocked =
+    requiresAgent &&
+    (!available ||
+      catalog.loading ||
+      catalog.reasoningLoading ||
+      Boolean(catalog.reasoningError) ||
+      (!selected && !usesNativeModel) ||
+      selected?.textInput === false);
+  const effectiveEffort = modelEfforts?.length
+    ? modelEfforts.includes(effort)
+      ? effort
+      : modelEfforts.includes(providerDefaultEffort)
+        ? providerDefaultEffort
+        : modelEfforts[0]
+    : isProviderReasoningEffort(provider, effort)
+      ? effort
+      : providerDefaultEffort;
+  const effortValue = reasoning ? (reasoningOverride ?? reasoning.currentValue) : effectiveEffort;
+  return {
+    provider,
+    available,
+    requiresAgent,
+    catalog,
+    usesNativeModel,
+    submissionBlocked,
+    effortOptions,
+    effortValue,
+    request: {
+      model: selected?.id,
+      effort: modelEfforts?.length ? effectiveEffort : undefined,
+      deepseekReasoningEffort: reasoningOverride,
+    },
+  };
+}
+
+export default function AgentComposer(props: AgentComposerProps) {
+  const selection = useComposerModel(props);
+  return <AgentComposerControls {...props} selection={selection} />;
+}
+
+export function AgentComposerControls({
+  selection,
   active = true,
   agentAvailabilityKnown = true,
-  requiresAgent = true,
-  effort,
   setEffort,
-  deepseekReasoning,
   setDeepSeekReasoning,
   approvalMode,
   setApprovalMode,
-  model,
   setModel,
   input,
   setInput,
@@ -177,7 +246,6 @@ export default function AgentComposer({
   autoFocus = false,
   inputRef,
   expandableDraft = false,
-  observedModel = '',
   contextUsage,
   className = '',
   inputLabel = 'Message your agent',
@@ -191,7 +259,20 @@ export default function AgentComposer({
   followUpAction,
   submitting = false,
   allowSmartPunctuation = true,
-}: AgentComposerProps) {
+}: Omit<AgentComposerProps, keyof ComposerModelProps> & {
+  selection: ReturnType<typeof useComposerModel>;
+}) {
+  const {
+    provider,
+    available,
+    requiresAgent,
+    catalog,
+    usesNativeModel,
+    submissionBlocked,
+    effortOptions,
+    effortValue,
+    request,
+  } = selection;
   const name = agentName(provider);
   const picker = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -231,38 +312,8 @@ export default function AgentComposer({
     focusDraft();
     onStop?.();
   }
-  const catalog = useAgentModelCatalog({ provider, available, value: model, observedModel });
-  const selected = catalog.selected;
-  const modelEfforts = selected?.efforts ?? null;
+  const { selected } = catalog;
   const reasoning = selected?.deepseekReasoning;
-  const reasoningOverride =
-    deepseekReasoning?.model === selected?.id
-      ? reasoning?.options.find((option) => option.value === deepseekReasoning?.value)?.value
-      : undefined;
-  const effortOptions = reasoning
-    ? reasoning.options.map(({ value, label }) => ({ value, label }))
-    : (modelEfforts ?? []).map((value) => ({ value, label: effortLabels[value] }));
-  const providerDefaultEffort = defaultReasoningEffort(provider);
-  const usesNativeModel =
-    provider === 'deepseek' && !model && !catalog.error && catalog.models.length === 0;
-  const submissionBlocked =
-    requiresAgent &&
-    (!available ||
-      catalog.loading ||
-      catalog.reasoningLoading ||
-      Boolean(catalog.reasoningError) ||
-      (!selected && !usesNativeModel) ||
-      selected?.textInput === false);
-  const effectiveEffort = modelEfforts?.length
-    ? modelEfforts.includes(effort)
-      ? effort
-      : modelEfforts.includes(providerDefaultEffort)
-        ? providerDefaultEffort
-        : modelEfforts[0]
-    : isProviderReasoningEffort(provider, effort)
-      ? effort
-      : providerDefaultEffort;
-  const effortValue = reasoning ? (reasoningOverride ?? reasoning.currentValue) : effectiveEffort;
   const hasDraft = Boolean(input.trim() || hasAttachments);
   const followUp = hasDraft && followUpAction;
   const isStop = busy && !followUp;
@@ -328,7 +379,7 @@ export default function AgentComposer({
       return;
     // Focus before dispatch so a synchronous dialog or navigation keeps its own focus.
     focusDraft();
-    onSubmit(modelEfforts?.length ? effectiveEffort : undefined, selected?.id, reasoningOverride);
+    onSubmit(request.effort, request.model, request.deepseekReasoningEffort);
   }
   return (
     <div
