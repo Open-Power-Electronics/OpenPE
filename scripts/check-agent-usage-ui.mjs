@@ -418,8 +418,16 @@ try {
 
   // Pause after the tool call, during the next reply and after successful completion.
   const toolUsage = {};
+  const claudeModes = [
+    'tool-stream',
+    'tool-snapshot',
+    'switch-stream',
+    'switch-snapshot',
+    'switch-missing-stream',
+    'switch-missing-snapshot',
+  ];
   for (const [provider, action, modes] of [
-    ['claude', 'Switch agent', ['tool-stream', 'tool-snapshot']],
+    ['claude', 'Switch agent', claudeModes],
     ['pi', 'Use Pi', ['tool-missing', 'tool-zero', 'tool-same']],
   ]) {
     await button(action).click();
@@ -436,16 +444,23 @@ try {
         .last()
         .getByText(/ripple/i)
         .waitFor();
-      const during = await usage.allInnerTexts();
+      const readUsage = mode.startsWith('switch-') ? usageByModel : () => usage.allInnerTexts();
+      const during = await readUsage();
       await deliver(index, ...events.slice(next + 1), done, null);
       await idle();
-      toolUsage[mode] = { during, after: await usage.allInnerTexts() };
+      toolUsage[mode] = { during, after: await readUsage() };
       assert.equal(await marker.count(), 1);
     }
   }
+  const countForOther = [null, ['32,000', '32,000 context tokens used'], null];
+  const hidden = [null, null, null];
   assert.deepEqual(toolUsage, {
     'tool-stream': { during: [], after: [] },
     'tool-snapshot': { during: [], after: [] },
+    'switch-stream': { during: countForOther, after: forOther },
+    'switch-snapshot': { during: countForOther, after: forOther },
+    'switch-missing-stream': { during: hidden, after: hidden },
+    'switch-missing-snapshot': { during: hidden, after: hidden },
     'tool-missing': { during: [], after: [] },
     'tool-zero': { during: [], after: [] },
     'tool-same': { during: [], after: ['25%'] },
@@ -484,7 +499,7 @@ try {
   assert.equal(await detail.innerText(), '16,000 of 64,000 context tokens used');
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: live context usage, reported models and Codex rerouting, Claude and Pi tool calls, Pi retries, keyboard and composition, project and session isolation, successful compaction only, clean history replay.',
+    'PASS: live context usage, Codex rerouting, Claude model changes in streamed and direct replies, Claude and Pi tool calls, Pi retries, keyboard and composition, project and session isolation, successful compaction only, clean history replay.',
   );
 } finally {
   await browser.close();

@@ -2075,10 +2075,11 @@ Chat frames use `data: <JSON>\n\n`, with comment heartbeats every 15 seconds. Th
 | `capability-request`    | `runId`, `sessionId`, `requestId`, `token`, `tool`, `arguments`                                                |
 | `done`                  | `outcome?: 'completed'/'failed'/'cancelled'`, `continuation?` for a qualifying completed Workbench turn        |
 
-Each turn attributes `context-usage` to the requested model until the provider
-reports a valid `agent-info.model`. Use that exact ID for subsequent reports.
-A different ID invalidates both displayed and pending counts immediately.
-Missing, invalid or repeated IDs and effort-only updates preserve the count.
+Each turn attributes `context-usage` to the requested model until the service
+reports a valid `agent-info.model`. When that ID changes, the renderer
+immediately discards displayed and pending counts and uses the exact ID for
+subsequent reports. Missing, invalid or repeated IDs and effort-only updates
+do not invalidate a count on their own.
 Apply the [provider model ID rules](../lib/agent-providers.ts) without alias
 resolution. Codex, Claude Code and Pi IDs are bounded to 200 ASCII characters.
 DeepSeek Harness and Antigravity use the ACP limits above.
@@ -2099,14 +2100,21 @@ totals, local estimates and compaction summaries.
   Replay matching notifications in order once the `turn/start` response
   identifies the turn. On full-history submissions without native continuation,
   `turn/started` can also identify it first.
-- Claude Code supplies main-message usage on streamed `message_start` and
-  `assistant`. Add `input_tokens`, `cache_read_input_tokens` and
-  `cache_creation_input_tokens` when all three are valid. Either event can
-  introduce the next message after a tool call. An incomplete report keeps
-  the count only for the same message ID. Otherwise the adapter retracts the
-  previous count with `context-usage-cleared`. A successful result can add
-  `modelUsage[model].contextWindow` only to the current message's count for
-  that exact model.
+- The service reports the model from Claude Code's `system` initialization
+  message or the retained session on continuation.
+  For both streamed `message_start` and direct `assistant` messages, the adapter
+  reads the main reply's `message.model` and `message.usage`. It ignores subagent
+  reports. A different valid model ID clears the adapter's previous count
+  even if the message ID is unchanged. The adapter sends a model-only
+  `agent-info` before any count for the new model.
+  The model change leaves the continuation settings intact.
+  Add `input_tokens`, `cache_read_input_tokens` and `cache_creation_input_tokens`
+  only when all three are valid. Incomplete blocks of the same message keep
+  its count while the model stays the same. A new message without a count
+  after a tool call retracts any remaining count with `context-usage-cleared`.
+  A successful result can only add `modelUsage[model].contextWindow` to the
+  current count for the exact valid model ID on that report. Without a match
+  the count stands alone. A result cannot restore an invalidated count.
 - DeepSeek Harness and Antigravity supply `used` and `size` on the active
   ACP session's `usage_update`.
 - Pi supplies `usage.totalTokens` on `message_update` and the assistant

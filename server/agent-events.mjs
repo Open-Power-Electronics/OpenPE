@@ -1,3 +1,5 @@
+import { validAgentModelId } from './agent-provider-format.mjs';
+
 const tokenCount = (value) => Number.isSafeInteger(value) && value >= 0;
 
 function contextUsage(usedTokens, windowTokens) {
@@ -12,7 +14,7 @@ function contextUsage(usedTokens, windowTokens) {
 }
 
 // One decoder per run: final snapshots reconcile streamed text without duplication.
-export function createEventNormalizer(provider, modelContextWindow) {
+export function createEventNormalizer(provider, modelContextWindow, initialClaudeModel) {
   if (provider === 'deepseek' || provider === 'antigravity')
     return (event) => {
       if (event.method !== 'session/update') return [];
@@ -33,12 +35,22 @@ export function createEventNormalizer(provider, modelContextWindow) {
   const phases = new Map();
   let text = '',
     claudeId = 'assistant',
+    claudeModel = initialClaudeModel,
     claudeUsage,
     piId = 'assistant',
     piSequence = 0,
     piTokens,
     piFailure;
+  const claudeModelInfo = (model) => {
+    if (!validAgentModelId('claude', model)) return [];
+    // A fallback can reuse the message ID. The result must not revive the old count.
+    if (model !== claudeModel) claudeUsage = undefined;
+    claudeModel = model;
+    // Claude can limit the requested effort and does not report the effective level here.
+    return [{ type: 'agent-info', model }];
+  };
   const claudeInput = (message) => {
+    const events = message?.model === claudeModel ? [] : claudeModelInfo(message?.model);
     const { input_tokens, cache_read_input_tokens, cache_creation_input_tokens } =
       message?.usage ?? {};
     const counts = [input_tokens, cache_read_input_tokens, cache_creation_input_tokens];
@@ -47,10 +59,10 @@ export function createEventNormalizer(provider, modelContextWindow) {
       : undefined;
     if (tokenCount(used)) {
       claudeUsage = { id: message.id, used, model: message.model };
-      return contextUsage(used);
+      return [...events, ...contextUsage(used)];
     }
     // Claude can send several content blocks with the same main message ID.
-    if (!claudeUsage || (message?.id && message.id === claudeUsage.id)) return [];
+    if (!claudeUsage || (message?.id && message.id === claudeUsage.id)) return events;
     claudeUsage = undefined;
     return [{ type: 'context-usage-cleared' }];
   };
@@ -240,7 +252,7 @@ export function createEventNormalizer(provider, modelContextWindow) {
         return [{ type: 'context-compacted' }];
       }
       if (event.type === 'system' && event.subtype === 'init')
-        return status('waiting', 'Waiting for the model…');
+        return [...claudeModelInfo(event.model), ...status('waiting', 'Waiting for the model…')];
       if (event.type === 'stream_event') {
         const e = event.event || {};
         if (e.type === 'message_start') {
@@ -290,7 +302,7 @@ export function createEventNormalizer(provider, modelContextWindow) {
         // Result usage accumulates across calls. Only the exact model's window applies.
         const model = claudeUsage?.model;
         const window =
-          typeof model === 'string' && model && event.modelUsage?.[model]?.contextWindow;
+          validAgentModelId('claude', model) && event.modelUsage?.[model]?.contextWindow;
         const usage =
           tokenCount(window) && window > 0 ? contextUsage(claudeUsage.used, window) : [];
         return [...usage, ...final, { type: 'complete' }];

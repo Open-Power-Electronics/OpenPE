@@ -595,7 +595,10 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
           }),
       });
     const codex = retainedCodex || { transport, scope: codexScope, nextId: 0, native: false };
-    const normalize = createEventNormalizer(provider);
+    const initialClaudeModel = validAgentModelId('claude', retainedClaude?.model)
+      ? retainedClaude.model
+      : request.model;
+    const normalize = createEventNormalizer(provider, undefined, initialClaudeModel);
     let stderr = '',
       hasText = false,
       finished = false;
@@ -675,7 +678,7 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
         submit(sessionId, model) {
           clearTimeout(startupTimer);
           mark('readyMs');
-          if (model) emit({ type: 'agent-info', model });
+          if (validAgentModelId('claude', model)) emit({ type: 'agent-info', model });
           status('waiting', 'Waiting for the model…');
           sendClaudePrompt(sessionId);
         },
@@ -1120,9 +1123,6 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
       } else if (event.type === 'system' && event.subtype === 'init') {
         mark('readyMs');
         clearTimeout(startupTimer);
-        // Claude can clamp effort under managed policy and does not report the
-        // effective value in this event. A requested level is not confirmation.
-        emit({ type: 'agent-info', model: event.model });
       }
       try {
         for (const e of normalize(event)) {

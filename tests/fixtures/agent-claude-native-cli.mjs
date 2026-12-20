@@ -67,7 +67,9 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   }
   assert.equal(event.type, 'user');
   const text = event.message.content.find((item) => item.type === 'text').text;
-  if (args[0] === 'tool-stream' || args[0] === 'tool-snapshot') {
+  const toolReply = /^(tool|switch|switch-missing)-(stream|snapshot)$/.exec(args[0]);
+  if (toolReply) {
+    const [, scenario, delivery] = toolReply;
     const model = args[args.indexOf('--model') + 1];
     const start = (message) =>
       send({ type: 'stream_event', session_id, event: { type: 'message_start', message } });
@@ -91,25 +93,33 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       },
     });
     const next = {
-      id: 'b',
-      model,
-      usage: {
-        input_tokens: 30000,
-        cache_read_input_tokens: null,
-        cache_creation_input_tokens: null,
-      },
+      // Reuse the ID to distinguish a model change from an ordinary partial block.
+      id: scenario === 'switch-missing' ? 'a' : 'b',
+      model: scenario === 'tool' ? model : 'other',
     };
-    if (args[0] === 'tool-stream') start(next);
+    const usage = {
+      input_tokens: 30000,
+      cache_read_input_tokens: scenario === 'switch' ? 2000 : null,
+      cache_creation_input_tokens: scenario === 'switch' ? 0 : null,
+    };
+    if (delivery === 'stream') start({ ...next, usage });
     send({
       type: 'assistant',
       session_id,
-      message: { ...next, content: [{ type: 'text', text: 'Ripple checked.' }] },
+      message: {
+        ...next,
+        ...(delivery === 'snapshot' && { usage }),
+        content: [{ type: 'text', text: 'Ripple checked.' }],
+      },
     });
     return send({
       type: 'result',
       subtype: 'success',
       session_id,
-      modelUsage: { [model]: { contextWindow: 48000 } },
+      modelUsage: {
+        [model]: { contextWindow: 48000 },
+        ...(scenario !== 'tool' && { other: { contextWindow: 128000 } }),
+      },
       result: 'Ripple checked.',
     });
   }

@@ -69,12 +69,16 @@ test('Claude counts the main request including cache reads and writes and matche
 
   for (const value of invalidCounts) {
     const fresh = createEventNormalizer('claude');
+    fresh({ type: 'system', subtype: 'init', model: message.model });
     const usage = { ...message.usage, cache_read_input_tokens: value };
     assert.deepEqual(fresh({ type: 'assistant', message: { ...message, usage } }), []);
     assert.deepEqual(fresh(result), [{ type: 'complete' }]);
   }
   const other = createEventNormalizer('claude');
-  assert.deepEqual(other({ type: 'assistant', message: { ...message, model: 'unknown' } }), [used]);
+  assert.deepEqual(other({ type: 'assistant', message: { ...message, model: 'unknown' } }), [
+    { type: 'agent-info', model: 'unknown' },
+    used,
+  ]);
   assert.deepEqual(other(result), [{ type: 'complete' }]);
 });
 
@@ -110,6 +114,7 @@ for (const firstEvent of ['message_start', 'assistant']) {
 
 test('Claude keeps a complete count across partial blocks of the same main message', () => {
   const decode = createEventNormalizer('claude');
+  decode({ type: 'system', subtype: 'init', model: message.model });
   assert.deepEqual(decode({ type: 'assistant', message }), [used]);
   assert.deepEqual(
     decode({ type: 'assistant', parent_tool_use_id: 'child', message: incomplete }),
@@ -122,6 +127,39 @@ test('Claude keeps a complete count across partial blocks of the same main messa
   );
   assert.deepEqual(decode({ type: 'assistant', message: partial }), []);
   assert.deepEqual(decode(result), [full, { type: 'complete' }]);
+});
+
+test('Claude follows the main reply model even on the first block and ignores subagents and invalid changes', () => {
+  const decode = createEventNormalizer('claude');
+  decode({ type: 'system', subtype: 'init', model: message.model });
+  const changed = { ...message, model: 'other' };
+  assert.deepEqual(decode(startClaude(changed)).slice(-2), [
+    { type: 'agent-info', model: 'other' },
+    used,
+  ]);
+  for (const child of [startClaude(message), { type: 'assistant', message }]) {
+    assert.deepEqual(decode({ ...child, parent_tool_use_id: 'child' }), []);
+  }
+  for (const model of [undefined, null, 1, '', 'bad model', 'x'.repeat(201), 'other']) {
+    assert.deepEqual(decode({ type: 'assistant', message: { id: message.id, model } }), []);
+  }
+  assert.deepEqual(decode(result), [{ ...used, windowTokens: 90000 }, { type: 'complete' }]);
+});
+
+test('Claude never borrows a window from an earlier or invalid model ID', () => {
+  const decode = createEventNormalizer('claude');
+  decode(startClaude(message));
+  assert.deepEqual(decode({ type: 'assistant', message: { ...message, model: 'other' } }), [
+    { type: 'agent-info', model: 'other' },
+    used,
+  ]);
+  const modelUsage = { main: result.modelUsage.main, 'bad model': { contextWindow: 50000 } };
+  assert.deepEqual(decode({ ...result, modelUsage }), [{ type: 'complete' }]);
+  const invalid = createEventNormalizer('claude');
+  assert.deepEqual(invalid({ type: 'assistant', message: { ...message, model: 'bad model' } }), [
+    used,
+  ]);
+  assert.deepEqual(invalid({ ...result, modelUsage }), [{ type: 'complete' }]);
 });
 
 test('Claude compaction is confirmed only by the main boundary and invalidates preceding usage', () => {

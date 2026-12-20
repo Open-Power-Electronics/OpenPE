@@ -385,9 +385,10 @@ focus choices and never replay the return when a conversation becomes visible.
 
 After a tool call, show usage for the new Claude Code or Pi response only
 when it has its own count. Incomplete blocks of the same Claude Code message
-keep its last complete count. Pi also clears usage when an automatic retry
-starts. Hide the indicator through missing reports and Pi's zero placeholders.
-A fresh count can equal the previous one.
+keep its last complete count only while the main reply uses the same model.
+Ignore models and counts reported by Claude Code subagents. Pi also clears
+usage when an automatic retry starts. Hide the indicator through missing
+reports and Pi's zero placeholders. A fresh count can equal the previous one.
 
 Compaction in progress is a temporary status. After a successful turn with
 confirmed compaction, show one quiet Earlier context compacted divider above

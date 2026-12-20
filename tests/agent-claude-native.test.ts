@@ -61,3 +61,44 @@ test('Claude falls back to the complete history before submitting when automatic
   assert.ok(events.some(({ delta }) => delta === 'Claude stateless fixture'));
   assert.equal(owner.session, undefined);
 });
+
+async function modelReports(mode: string) {
+  const reports: { type: string }[] = [];
+  const result = await runAgent(
+    'claude',
+    { prompt: 'Explain ripple.', model: 'model', context: {}, history: [] },
+    process.cwd(),
+    (event: { type: string }) => {
+      if (event.type === 'agent-info' || event.type.startsWith('context-')) reports.push(event);
+    },
+    new AbortController().signal,
+    {
+      resolve: async () => ({
+        file: process.execPath,
+        args: [path.resolve('tests/fixtures/agent-claude-native-cli.mjs'), mode],
+        env: process.env,
+      }),
+    },
+  );
+  assert.equal(result.outcome, 'completed');
+  return reports;
+}
+
+for (const delivery of ['stream', 'snapshot']) {
+  const change = [
+    { type: 'agent-info', model: 'model' },
+    { type: 'context-usage', usedTokens: 12000 },
+    { type: 'agent-info', model: 'other' },
+  ];
+  test(`Claude reports a new main model before its count and matches its window (${delivery})`, async () => {
+    assert.deepEqual(await modelReports(`switch-${delivery}`), [
+      ...change,
+      { type: 'context-usage', usedTokens: 32000 },
+      { type: 'context-usage', usedTokens: 32000, windowTokens: 128000 },
+    ]);
+  });
+
+  test(`Claude cannot restore the old count when a new model reuses the message ID (${delivery})`, async () => {
+    assert.deepEqual(await modelReports(`switch-missing-${delivery}`), change);
+  });
+}
