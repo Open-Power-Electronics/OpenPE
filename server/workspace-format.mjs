@@ -307,7 +307,7 @@ function validReference(ref) {
 }
 function extendsReference(text2, end) {
   const next = text2[end];
-  if (!next || /[\s,;!?。，、；：！？)\]}）"'”’]/.test(next)) return false;
+  if (!next || /[\s,;!?…。，、；：！？)\]}）"'”’]/.test(next)) return false;
   if (next === "." || next === ":") return /^[\p{L}\p{N}_]/u.test(text2.slice(end + 1));
   return true;
 }

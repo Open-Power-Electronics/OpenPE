@@ -705,13 +705,14 @@ try {
   assert.equal(await input.inputValue(), 'Check @GND');
   assert.equal((await requests()).length, 10);
 
-  const submitted = async (count) => {
+  const submitted = async (count, { stop = false } = {}) => {
     await waitForRequests(count);
     const { prompt, context } = (await requests()).at(-1);
     const checked = validateAgentWorkspaceContext(context.workspace, context.id, context.basis);
     const { references } = agentPromptContext(context, true, checked).workspace;
     assert.deepEqual(references, context.workspace.references);
-    await page.evaluate(() => window.complete());
+    if (stop) await button('Stop generation').click();
+    else await page.evaluate(() => window.complete());
     await button('Send message').waitFor();
     return { prompt, references, ids: references?.map((ref) => ref.id) };
   };
@@ -815,6 +816,65 @@ try {
   await input.press('Enter');
   await input.press('Enter');
   assert.deepEqual((await submitted(16)).ids, [junction.id]);
+
+  // Smart punctuation replaces three periods next to a chosen reference.
+  responses.appearance = { ...defaultAppearance, smartPunctuation: true };
+  await openWorkspace();
+  await canvas.getByTestId('part-Q1').waitFor();
+  await input.fill('Check the gate voltage');
+  await input.press('Enter');
+  const unbound = await submitted(1, { stop: true });
+  assert.equal(unbound.references, undefined);
+  await input.fill('Check ');
+  await type('@Q1');
+  await input.press('Enter');
+  assert.equal(await input.inputValue(), 'Check @Q1 ');
+  await input.press('Backspace');
+  await type('... please');
+  const punctuated = 'Check @Q1… please';
+  assert.equal(await input.inputValue(), punctuated);
+  await removePart();
+  await input.press('Enter');
+  await waitForAsync(
+    page,
+    () => window.requests.length > 1 || !!document.querySelector('.chat-panel [role=alert]'),
+  );
+  assert.equal((await requests()).length, 1);
+  assert.ok(await stale.isVisible());
+  assert.equal(await input.inputValue(), punctuated);
+  await shots('ellipsis-stale');
+  await page.evaluate(() => window.core.undo());
+  await input.press('Enter');
+  const originalRequest = await submitted(2, { stop: true });
+  assert.equal(originalRequest.prompt, punctuated);
+  assert.deepEqual(originalRequest.references, expected);
+  assert.equal(await link.textContent(), '@Q1');
+  await link.click();
+  await canvas.locator(`.part.is-selected[data-selection-id="${part.id}"]`).waitFor();
+
+  // Retry checks the original selection against the current project and leaves the draft alone.
+  await type('@Q2');
+  await input.press('Enter');
+  assert.equal(await input.inputValue(), '@Q2 ');
+  const retry = button('Retry');
+  assert.equal(await retry.count(), 2);
+  await retry.last().click();
+  const retried = await submitted(3);
+  assert.equal(retried.prompt, punctuated);
+  assert.deepEqual(retried.references, expected);
+  assert.equal(await input.inputValue(), '@Q2 ');
+  await shots('retry-draft');
+  await removePart();
+  await retry.last().click();
+  await stale.waitFor();
+  assert.equal((await requests()).length, 3);
+  assert.equal(await input.inputValue(), '@Q2 ');
+  await retry.first().click();
+  assert.deepEqual(await submitted(4), unbound);
+  assert.equal(await input.inputValue(), '@Q2 ');
+  await input.press('Enter');
+  assert.deepEqual((await submitted(5)).ids, [q2.id]);
+  responses.appearance = defaultAppearance;
 
   // Two units share a reference and library. Two sheet occurrences share a global net name.
   const board = emptyCircuit();

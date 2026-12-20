@@ -1025,7 +1025,7 @@ export default function Chat({
       sentReferences =
         submission.source === 'draft'
           ? submittedReferences(input, references)
-          : submission.message.references ?? [];
+          : (submission.message.references ?? []);
       referenceContext = captureReferences(sentReferences);
       if (submittedText.length > maxDraftLength)
         throw new Error('Messages are limited to 16,000 characters.');
