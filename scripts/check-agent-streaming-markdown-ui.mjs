@@ -419,6 +419,46 @@ async function checkList(page, wrap, start, item, indent, tail) {
   );
 }
 
+async function checkQuotedCode(page, wrap, addFence) {
+  const key = addFence ? 'quote-fence' : 'quote-summary';
+  const start = '> ## Values\n    R2\n    C2';
+  const text = start + (addFence ? '\n\n~~~spice\nR1 out 0 100\n~~~\n\nEnd.' : '\n\nSummary.');
+  const states = await page.evaluate(
+    ({ key, start, text }) => {
+      window.reply(start, true, true, key);
+      const initial = [...document.querySelectorAll('pre')];
+      window.codeState = () => {
+        const readers = [...document.querySelectorAll('pre')];
+        return {
+          code: readers.map((node) => node.textContent),
+          retained: initial.every((node, index) => node === readers[index]),
+          wrapped: readers.map((node) => node.dataset.wrap === 'true'),
+        };
+      };
+      const first = window.codeState();
+      window.reply(text, true, true, key);
+      const next = window.codeState();
+      window.spiceReader = document.querySelector('pre[aria-label="spice code"]');
+      return [first, next];
+    },
+    { key, start, text },
+  );
+  if (addFence) await wrap.last().click();
+  const end = await page.evaluate(
+    ({ key, text, addFence }) => {
+      const before = window.codeState();
+      window.reply(text + (addFence ? ' Check.' : ''), false, true, key);
+      return {
+        before,
+        final: window.codeState(),
+        sameFence: window.spiceReader === document.querySelector('pre[aria-label="spice code"]'),
+      };
+    },
+    { key, text, addFence },
+  );
+  return { states, ...end };
+}
+
 async function checkStreamBoundaries(page, wrap) {
   const ordered = await checkList(
     page,
@@ -443,6 +483,45 @@ async function checkStreamBoundaries(page, wrap) {
     return ['A', 'AB.pdf', 'NEW.pdf', '', 'final.pdf'].map((target, index) => {
       window.reply(prefix + (target && definition + target), index < 4, true, 'links');
       return document.querySelector('.agent-markdown a')?.getAttribute('href') ?? null;
+    });
+  });
+
+  const manual = 'https://example.org/manual.pdf';
+  const targets = await page.evaluate((url) => {
+    const start = '[doc]: ' + url + '\n\nNotes.\n\nSee [' + url + '][doc].';
+    const more = start + ' More.';
+    const end = more + '\n\nDone.';
+    return [start, more, end, end].map((text, i) => {
+      window.reply(text, i < 3, true, 'manual');
+      const root = document.querySelector('.agent-markdown');
+      return {
+        links: [...root.querySelectorAll('a')].map((a) => a.getAttribute('href')),
+        prose: root.querySelectorAll('p')[1]?.textContent,
+      };
+    });
+  }, manual);
+  const summary = await checkQuotedCode(page, wrap, false);
+  const fence = await checkQuotedCode(page, wrap, true);
+  const tables = await page.evaluate(() => {
+    const start = '- | R | V |\n  |---|---|\n  | R1 | 5 |\n| L | I |\n|';
+    const end = start + '---|---|\n| L1 | 1 |\n\n| C | V |\n|---|---|\n| C1 | 6 |\n\nDone.';
+    const saved = new Map();
+    return [start, end, end].map((text, i) => {
+      window.reply(text, i < 2, true, 'list-table');
+      const root = document.querySelector('.agent-markdown');
+      return {
+        order: [...root.children].map((node) => node.localName),
+        prose: root.querySelector(':scope > p')?.textContent,
+        tables: [...root.querySelectorAll('table')].map((table) => {
+          const part = table.querySelector('td').textContent;
+          if (!saved.has(part)) saved.set(part, table);
+          return {
+            parent: table.parentElement.localName,
+            cells: [...table.querySelectorAll('th, td')].map((cell) => cell.textContent),
+            retained: saved.get(part) === table,
+          };
+        }),
+      };
     });
   });
 
@@ -578,6 +657,17 @@ async function checkStreamBoundaries(page, wrap) {
         .textContent.includes('20 MHz.234');
       const definitionFirst = append('[^a]: 20 MHz.\n\nVoltage.[^a]');
       const citations = window.snapshot().querySelectorAll('[data-footnote-ref]').length;
+      const manual = '[doc]: https://example.org/revised.pdf\n\n[^a]: 20 MHz.\n\n' + prefix;
+      // The math pass must also recognize a reference label as literal text.
+      const reference = manual + 'See [https://example.org/old.pdf][DOC] and [\\(D\\)][doc].[^a]';
+      window.reply(reference, true, true, 'references');
+      const repeated = update(reference + ' More.', 'references');
+      const references = window.snapshot();
+      const targets = [...references.querySelectorAll('a[target="_blank"]')].map((link) => [
+        link.textContent,
+        link.getAttribute('href'),
+      ]);
+      const notes = references.querySelectorAll('[data-footnote-ref]').length;
       const math = append('\\[x\n\n= 1');
       const code = prefix.split('\n\n')[0] + '\n\n';
       window.reply(code + 'Voltage is 6 V.', true, true, 'code');
@@ -598,6 +688,9 @@ async function checkStreamBoundaries(page, wrap) {
         updatedNote,
         definitionFirst,
         citations,
+        repeated,
+        targets,
+        notes,
         math,
         codeCorrection,
         snapshot,
@@ -615,6 +708,10 @@ async function checkStreamBoundaries(page, wrap) {
       unordered,
       indented,
       links,
+      targets,
+      summary,
+      fence,
+      tables,
       paragraphs,
       formulas,
       shaped,
@@ -638,6 +735,40 @@ async function checkStreamBoundaries(page, wrap) {
     assert.ok(links[index] === null || links[index] === href, 'Stale link: ' + links[index]);
   }
   assert.equal(links.at(-1), 'https://example.org/final.pdf');
+  for (const [index, target] of targets.entries()) {
+    const literal = index < 3 && !target.links.length;
+    assert.deepEqual(target.links, literal ? [] : [manual]);
+    assert.equal(
+      target.prose,
+      'See ' + (literal ? '[' + manual + '][doc]' : manual) + (index ? '. More.' : '.'),
+    );
+  }
+  const pair = { code: ['R2\n', 'C2\n'], retained: true, wrapped: [false, false] };
+  const triple = {
+    ...pair,
+    code: [...pair.code, 'R1 out 0 100\n'],
+    wrapped: [false, false, false],
+  };
+  const wrapped = { ...triple, wrapped: [false, false, true] };
+  assert.deepEqual(summary, { states: [pair, pair], before: pair, final: pair, sameFence: true });
+  assert.deepEqual(fence, {
+    states: [pair, triple],
+    before: wrapped,
+    final: wrapped,
+    sameFence: true,
+  });
+  const nested = { parent: 'li', cells: ['R', 'V', 'R1', '5'], retained: true };
+  const top = { parent: 'div', cells: ['C', 'V', 'C1', '6'], retained: true };
+  const both = {
+    order: ['ul', 'p', 'table', 'p'],
+    prose: '| L | I |\n|---|---|\n| L1 | 1 |',
+    tables: [nested, top],
+  };
+  assert.deepEqual(tables, [
+    { order: ['ul', 'p'], prose: '| L | I |\n|', tables: [nested] },
+    both,
+    both,
+  ]);
   assert.deepEqual(paragraphs, [
     ['Voltage: $V_1', '= D$'],
     ['Voltage: $V_1', '= D$ V'],
@@ -662,6 +793,12 @@ async function checkStreamBoundaries(page, wrap) {
     updatedNote: true,
     definitionFirst: [0, 0, 0],
     citations: 1,
+    repeated: 0,
+    targets: [
+      ['https://example.org/old.pdf', 'https://example.org/revised.pdf'],
+      ['(D)', 'https://example.org/revised.pdf'],
+    ],
+    notes: 1,
     math: [0, 0, 0],
     codeCorrection: 0,
     snapshot: 0,

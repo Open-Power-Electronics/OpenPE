@@ -77,6 +77,20 @@ test('agent markup cannot inject HTML, unsafe navigation or remote image request
   assert.doesNotMatch(html, /\stitle=|<title\b|role="tooltip"/);
 });
 
+test('an unresolved reference with a URL label stays literal during streaming', () => {
+  const label = 'https://example.org/manual.pdf';
+  const other = 'https://example.org/drawing.pdf';
+  for (const suffix of ['[', '[do', '[doc].']) {
+    const reference = '[' + label + ']' + suffix;
+    const html = renderToStaticMarkup(
+      createElement(AgentMarkdown, { text: 'See ' + reference + ' or ' + other, streaming: true }),
+    );
+    assert.ok(html.includes('See ' + reference + ' or '));
+    assert.equal(html.match(/<a /g)?.length, 1);
+    assert.ok(html.includes('href="' + other + '"'));
+  }
+});
+
 test('generated footnotes retain isolated reference and return targets across replies', () => {
   const text =
     'First measurement.[^scope] Second measurement.[^scope]\n\n[^scope]: 20 kHz bandwidth.';

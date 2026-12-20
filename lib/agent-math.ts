@@ -2,6 +2,7 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkMath from 'remark-math';
 import type { Root, RootContent } from 'mdast';
+import type { Extension } from 'micromark-util-types';
 
 const parser = unified().use(remarkParse).use(remarkMath);
 const literalNodes = new Set([
@@ -17,15 +18,16 @@ const literalNodes = new Set([
   'definition',
 ]);
 
-type MathOffsets = {
+type MathStream = {
+  definitions?: Extension;
   edits: { start: number; end: number; delta: number; display: boolean }[];
   pending?: number;
 };
 
 // Parser positions refer to the normalized copy. Keep an opening delimiter
 // mutable even across blank lines and never split a generated display fence.
-export function streamingAgentMath(text: string) {
-  const offsets: MathOffsets = { edits: [] };
+export function streamingAgentMath(text: string, definitions?: Extension) {
+  const offsets: MathStream = { definitions, edits: [] };
   const source = normalizeAgentMath(text, offsets);
   function originalOffset(offset: number) {
     for (const edit of offsets.edits) {
@@ -46,7 +48,7 @@ export function streamingAgentMath(text: string) {
 
 // Normalize only a display copy. Parse positions protect code, existing dollar
 // math and links, including unclosed fenced code in streamed responses.
-export function normalizeAgentMath(text: string, offsets?: MathOffsets): string {
+export function normalizeAgentMath(text: string, offsets?: MathStream): string {
   if (!/\\[([]|\([^\n]*\\[a-zA-Z]/.test(text)) return text;
   const ranges: [number, number][] = [];
   function collect(node: Root | RootContent) {
@@ -58,7 +60,12 @@ export function normalizeAgentMath(text: string, offsets?: MathOffsets): string 
       for (const child of node.children) collect(child);
     }
   }
-  collect(parser.parse(text));
+  // Protect reference labels the same way as the reply parser. Only the
+  // current suffix may see the definitions belonging to this reply.
+  const current = offsets?.definitions
+    ? parser().data('micromarkExtensions', [offsets.definitions])
+    : parser;
+  collect(current.parse(text));
   const convert = (prose: string) =>
     prose.replace(
       /\\\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\]|\(([^()\n]*\\[a-zA-Z]+[^()\n]*)\)/g,
