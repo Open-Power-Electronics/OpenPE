@@ -285,6 +285,7 @@ function PCBModelPreview({
   onModeChange,
   onSketchPointerChange,
   onEditingDraftChange,
+  changeBlockRef,
   capabilityHost,
   revision = '',
   sourcePending = false,
@@ -315,6 +316,7 @@ function PCBModelPreview({
   onModeChange?: (mode: string) => void;
   onSketchPointerChange?: (pointer: ModelSketchPointer | null) => void;
   onEditingDraftChange?: (blocked: boolean) => void;
+  changeBlockRef?: RefObject<(() => string | undefined) | null>;
   schematic?: Circuit;
   viewState?: RefObject<PCB3DViewState | null>;
   active?: boolean;
@@ -383,6 +385,11 @@ function PCBModelPreview({
     ...DEFAULT_MODEL_CAD_SELECTION_FILTERS,
   }));
   const propertiesDock = useRef<HTMLElement>(null);
+  function changeBlock() {
+    if (propertiesDock.current?.querySelector('[data-pending-edit="true"]'))
+      return 'Apply or discard Assembly Properties edits before locating this change.';
+  }
+  useImperativeHandle(changeBlockRef, () => changeBlock);
   const [localInspectorSize, setLocalInspectorSize] = useState<InspectorSize>({});
   const { size: inspectorSize, onResize: setInspectorSize } = sidebarSizing ?? {
     size: localInspectorSize,
@@ -3371,10 +3378,11 @@ function PCBModelPreview({
     )
       return;
     const solid = 'solidId' in componentFocus ? componentFocus : undefined;
-    if (failed) {
+    const blocked = solid && changeBlock();
+    if (blocked || failed) {
       if (solid) {
         handledComponentFocus.current = solid.request;
-        solid.report('The Assembly preview is unavailable.');
+        solid.report(blocked ?? 'The Assembly preview is unavailable.');
       }
       return;
     }

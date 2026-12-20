@@ -775,6 +775,8 @@ function LayoutEditor({
   const propertiesDraftPending = () =>
     !!propertiesPanel.current?.querySelector('[data-pending-edit="true"]');
   function changeBlock() {
+    if (pendingCommit.current)
+      return 'Wait for the Layout edit to finish or cancel it before locating this change.';
     if (propertiesDraftPending())
       return 'Apply or discard Layout Properties edits before locating this change.';
     if (analysisPicking) return 'Finish the Layout analysis selection before locating this change.';
@@ -948,6 +950,18 @@ function LayoutEditor({
       setAppearanceTab('nets');
       setSidebarSectionOpen('visualization', true);
       onShowSidebar?.();
+    } else if (ruleFocus.report) {
+      // The turn link resolves one surviving object, including text inside a visible footprint.
+      const [id] = ruleFocus.objectIds;
+      if (eligiblePadId(id)) selectCandidate({ id: `pad:${id}`, padId: id }, 'replace');
+      else {
+        const target = allVisibleSelections(true, layers).find((item) => item.id === id);
+        setSelection(target ? [target] : []);
+        if (ruleFocus.location && !target)
+          ruleFocus.report(
+            'Centered the object. Check visibility and selection filters to select it.',
+          );
+      }
     } else {
       const bounds = pcbBounds(pcb);
       const eligible = new Set(
@@ -979,10 +993,6 @@ function LayoutEditor({
           .filter((target) => eligible.has(`${target.kind}:${target.id}`)),
       );
       setSelection(selected);
-      if (ruleFocus.location && !selected.length)
-        ruleFocus.report?.(
-          'Centered the object. Check visibility and selection filters to select it.',
-        );
     }
     if (ruleFocus.location) {
       const { x, y } = ruleFocus.location;
@@ -2309,22 +2319,8 @@ function LayoutEditor({
       const next = current.filter((item) => eligible.has(`${item.kind}:${item.id}`));
       return next.length === current.length ? current : next;
     });
-    const retainPad = (current: string) => {
-      if (!current || !filters.pad) return '';
-      const owner = pcb.footprints.find((footprint) =>
-        footprint.pads.some((pad) => pad.id === current),
-      );
-      const pad = owner?.pads.find((item) => item.id === current);
-      return owner &&
-        pad &&
-        (!(owner.locked || pad.locked) || filters.locked !== false) &&
-        layers.footprints &&
-        pcbPadDisplayLayers(pcb, owner, pad).some((name) => layers[name])
-        ? current
-        : '';
-    };
-    if (inspectedPadId && !retainPad(inspectedPadId)) setInspector(false);
-    setInspectedPadId(retainPad);
+    if (inspectedPadId && !eligiblePadId(inspectedPadId)) setInspector(false);
+    setInspectedPadId(eligiblePadId);
   }, [layers, filters, leftButtonDrag]);
   useEffect(() => {
     if (!annotationSelectableIds) return;
@@ -3001,6 +2997,13 @@ function LayoutEditor({
       footprintTextValues,
       includeOwnedText,
     );
+  }
+  function eligiblePadId(id: string) {
+    if (!id || !filters.pad || !layers.footprints) return '';
+    const owner = pcb.footprints.find((footprint) => footprint.pads.some((pad) => pad.id === id));
+    const pad = owner?.pads.find((item) => item.id === id);
+    if (!owner || !pad || ((owner.locked || pad.locked) && filters.locked === false)) return '';
+    return pcbPadDisplayLayers(pcb, owner, pad).some((name) => layers[name]) ? id : '';
   }
   function hit(e: { target: EventTarget | null }) {
     const element = e.target as Element;

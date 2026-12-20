@@ -67,7 +67,7 @@ export default memo(function AgentTurnChanges({
                 <strong>{label}</strong>
                 <Crosshair size={14} aria-hidden="true" />
               </button>
-              {notice?.index === index && <div role="status">{notice.text}</div>}
+              {notice?.index === index && <div role="status">Last attempt · {notice.text}</div>}
             </li>
           ))}
         </ol>

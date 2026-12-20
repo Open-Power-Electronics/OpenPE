@@ -221,6 +221,34 @@ test('a net keeps its identity before routing, after routing and across deletion
   assert.equal(locate(entry), undefined, 'A reused name cannot identify a replacement net.');
 });
 
+test('locating a wide net fits the current route even when its center is empty', async (t) => {
+  const { project, core, host, changes, execute, locate } = fixture();
+  t.after(() => host.dispose());
+  const boardId = project.pcb!.id;
+  const { netId } = (await execute('layout.net', { boardId, name: 'OUT' })) as { netId: string };
+  await execute('layout.route', {
+    boardId,
+    netId,
+    width: 0.25,
+    clearance: 0.25,
+    legs: [
+      {
+        layer: 'F.Cu',
+        points: [
+          { x: 10, y: 10 },
+          { x: 110, y: 10 },
+          { x: 110, y: 110 },
+        ],
+      },
+    ],
+  });
+  const focus = locate(changes[0]);
+  assert.deepEqual(focus?.location, { x: 60, y: 60 });
+  assert.deepEqual(focus?.bounds, { minX: 9.875, minY: 9.875, maxX: 110.125, maxY: 110.125 });
+  core.undo();
+  assert.equal(locate(changes[0])?.bounds, undefined);
+});
+
 test('Layout and Assembly copies resolve their own targets and never reuse a missing object', async (t) => {
   const { project, core, host, execute, changes, locate } = fixture();
   t.after(() => host.dispose());

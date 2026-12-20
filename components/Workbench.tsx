@@ -784,6 +784,7 @@ export default function Workbench({
   );
   const layoutParasiticsImportBlock = useRef<(() => string | undefined) | null>(null);
   const layoutChangeBlock = useRef<(() => string | undefined) | null>(null);
+  const assemblyChangeBlock = useRef<(() => string | undefined) | null>(null);
   const closeThermal = useCallback(
     () => setLayoutAnalysis((current) => (current === 'thermal' ? null : current)),
     [],
@@ -4564,8 +4565,8 @@ export default function Workbench({
       return 'The editor is unavailable.';
     if (core.getSnapshot().sourceDraft !== null)
       return 'Apply or discard Source edits before locating this change.';
-    const layoutBlock = layoutChangeBlock.current?.();
-    if (layoutBlock) return layoutBlock;
+    const blocked = layoutChangeBlock.current?.() ?? assemblyChangeBlock.current?.();
+    if (blocked) return blocked;
     if (modelDrawingBlocked || propertiesDraftPending())
       return 'Finish the current edit before locating this change.';
     if (layoutSyncStatus.pending || layoutSyncStatus.error)
@@ -7095,6 +7096,7 @@ export default function Workbench({
                             onModeChange={setModelMode}
                             onSketchPointerChange={modelSketchCoordinates.update}
                             onEditingDraftChange={setModelDrawingBlocked}
+                            changeBlockRef={assemblyChangeBlock}
                             schematic={boardSchematic!}
                             grid={grid}
                             gridSpacing={modelGridSpacing}

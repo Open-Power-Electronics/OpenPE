@@ -81,13 +81,72 @@ const bundle = await build({
   platform: 'browser',
   jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"development"' },
+  plugins: [
+    {
+      name: 'hold-board-preparation',
+      setup(build) {
+        // Enable the asynchronous board port in the linked fixture's otherwise script-only bundle.
+        build.onLoad({ filter: /[\\/]pcbCommitFill\.ts$/ }, async ({ path }) => ({
+          contents: (await readFile(path, 'utf8')).replaceAll(
+            'import.meta.url',
+            'window.boardModuleURL',
+          ),
+          loader: 'ts',
+        }));
+        // Hold the Workbench scheduling port, then resume the real serialization and commit.
+        build.onResolve({ filter: /^\.\/projectPreparation$/ }, ({ importer }) =>
+          importer.endsWith('Workbench.tsx') ? { path: 'board', namespace: 'fixture' } : undefined,
+        );
+        build.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
+          resolveDir: process.cwd(),
+          contents: `
+            import { prepareBoardSource as prepare } from './components/projectPreparation';
+            export { prepareSettledPosition } from './components/projectPreparation';
+            export function prepareBoardSource(advance, signal, display) {
+              if (!display || !window.holdPlacement) return prepare(advance, signal, display);
+              window.holdPlacement = false;
+              window.placementSignal = signal;
+              return new Promise(resolve => { window.releasePlacement = resolve; })
+                .then(() => prepare(advance, signal, display));
+            }`,
+        }));
+      },
+    },
+  ],
 });
-async function runChecks(browser, changesOnly) {
+async function linkedProject() {
+  const { createPart } = await tsImport('../lib/circuit.ts', import.meta.url);
+  const { createEmptyPCB, createPCBFootprint } = await tsImport(
+    '../lib/pcb-layout.ts',
+    import.meta.url,
+  );
+  const { parseSExpr } = await tsImport('../lib/sexpr.ts', import.meta.url);
+  const linked = createProject();
+  const part = createPart(linked.schematic, 'R', 25.4, 25.4);
+  const detail = {
+    id: 'Test:TwoPin',
+    footprint: parseSExpr(`(footprint "TwoPin" (layer "F.Cu")
+      (fp_rect (start -2 -1) (end 2 1) (stroke (width 0.12) (type solid)) (fill no) (layer "F.SilkS"))
+      (pad "1" thru_hole rect (at -1.27 0) (size 1.8 1.4) (drill 0.8) (layers "*.Cu" "*.Mask"))
+      (pad "2" thru_hole oval (at 1.27 0) (size 1.8 1.4) (drill 0.8) (layers "*.Cu" "*.Mask")))`),
+  };
+  part.fields = { ...part.fields, Footprint: detail.id };
+  linked.schematic.parts.push(part);
+  linked.pcb = createEmptyPCB();
+  linked.pcb.footprints.push(
+    createPCBFootprint(detail, linked.schematic, part.id, { x: 25.4, y: 25.4 }),
+  );
+  return { project: linked, detail };
+}
+async function runChecks(browser, changesOnly, linked) {
   let state = initialState;
   if (changesOnly) {
     const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
     state = structuredClone(initialState);
-    state.documents[0].source = serializeProject({ ...project, pcb: createEmptyPCB() });
+    state.documents[0].source = serializeProject(
+      linked?.project ?? { ...project, pcb: createEmptyPCB() },
+    );
+    if (linked) state.approvalMode = 'auto';
   }
   const page = await browser.newPage({
     viewport: { width: 1480, height: 920 },
@@ -227,6 +286,8 @@ async function runChecks(browser, changesOnly) {
       return route.fulfill({ json: bundledWorkbenchCatalog() });
     if (netDelete && pathname === '/api/libraries/footprints')
       return route.fulfill({ json: { footprint: ['footprint', '"Fixture"'], models: [] } });
+    if (linked && pathname === '/api/libraries/footprints')
+      return route.fulfill({ json: { ...linked.detail, models: [] } });
     if (/^\/(brand|agents|cursors)\/[\w.-]+\.(svg|png)$/.test(pathname))
       return route.fulfill({
         body: await readFile('public' + pathname),
@@ -236,6 +297,10 @@ async function runChecks(browser, changesOnly) {
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
   await page.goto('http://localhost');
+  if (linked)
+    await page.evaluate(() => {
+      window.boardModuleURL = location.href;
+    });
   for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
@@ -312,6 +377,12 @@ async function runChecks(browser, changesOnly) {
       ...(input === undefined ? {} : { input }),
     },
   });
+  if (linked) {
+    await checkLinkedChanges(page, linked.project.pcb, { send, query, execute, button });
+    assert.deepEqual(errors, []);
+    await page.close();
+    return;
+  }
   if (changesOnly) {
     const sheet = project.schematic;
     const schematicId = sheet.id;
@@ -428,6 +499,8 @@ async function runChecks(browser, changesOnly) {
       .waitFor();
     assert.equal(await rows.count(), 3, 'Editor Undo keeps the original record.');
     await button('Redo').click();
+    await page.getByTestId('part-L2').waitFor();
+    assert.match(await summary.getByRole('status').innerText(), /Last attempt/);
     await rows.last().click();
     await page.locator('[data-testid="part-L2"].is-selected').waitFor();
     assert.equal(await summary.getByRole('status').count(), 0);
@@ -585,6 +658,29 @@ async function runChecks(browser, changesOnly) {
       .filter({ hasText: /no longer/ })
       .waitFor();
     assert.ok(await highlighted('Supply').isVisible());
+
+    await apply(
+      execute('layout.route', {
+        boardId,
+        netId: vin.netId,
+        width: 0.25,
+        clearance: 0.25,
+        legs: [
+          {
+            layer: 'F.Cu',
+            points: [
+              { x: 40, y: 35 },
+              { x: 140, y: 35 },
+              { x: 140, y: 135 },
+            ],
+          },
+        ],
+      }),
+    );
+    await supply.click();
+    const { viewport: wide } = await readLayout();
+    assert.ok(wide.x < 20 && wide.x + wide.width > 140, 'Fit the full horizontal run.');
+    assert.ok(wide.y < 35 && wide.y + wide.height > 135, 'Fit the full vertical run.');
 
     const line = (x) =>
       execute('layout.graphic', {
@@ -2013,6 +2109,180 @@ async function runChecks(browser, changesOnly) {
     'Agent capability UI checks passed: live Core queries, current-state Review/Auto, undo/dirty, Auto move/wire and pending Source.',
   );
 }
+async function checkLinkedChanges(page, board, { send, query, execute, button }) {
+  const { setLayoutVisibility, toggleLayoutVisualization } =
+    await import('./visualization-test-helpers.mjs');
+  const { newModelCadObject } = await tsImport('../lib/model-cad.ts', import.meta.url);
+  const boardId = board.id;
+  const [owner] = board.footprints;
+  const [pad, other] = owner.pads;
+  const reference = owner.graphics.find((item) => item.text?.property === 'Reference');
+  const text = { kind: 'graphic', id: reference.id };
+  const object = newModelCadObject(board, 'box');
+  object.name = 'Cover';
+  const results = await send([
+    execute('layout.move', { boardId, selection: [text], delta: { x: 1, y: 0 } }),
+    execute('layout.pad.properties', {
+      boardId,
+      padId: pad.id,
+      changes: { size: { x: 1.9, y: 1.5 } },
+    }),
+    execute('modelCad.add', { boardId, object }),
+  ]);
+  for (const result of results) assert.ok(result.result?.revision, result.error);
+  const list = page.locator('.agent-turn-changes').first();
+  const caption = list.getByRole('button', { name: /Footprint text/ });
+  const terminal = list.getByRole('button', { name: /R1 · Pad 1/ });
+  const cover = list.getByRole('button', { name: /Cover/ });
+  const notice = list.getByRole('status');
+  const layout = page.getByTestId('layout-canvas');
+  const inspect = async () => {
+    const [state, history, project] = await send([
+      query('workbench.state'),
+      query('history.get'),
+      query('project.get'),
+    ]);
+    return {
+      view: state.result.ui.layoutView,
+      depth: history.result.undoDepth,
+      footprint: parseProject(JSON.stringify(project.result)).pcb.footprints[0],
+    };
+  };
+  await page.getByTestId('part-R1').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Highlight in Assembly' }).click();
+  const component = page.getByRole('region', { name: 'Component properties', exact: true });
+  const rotation = component.getByLabel('Rotation (°)', { exact: true });
+  await rotation.fill('999');
+  await rotation.blur();
+  const error = await rotation.getAttribute('aria-description');
+  assert.match(error, /360/);
+  const assembly = page.locator('.pcb-model-canvas');
+  for (const attempt of [
+    () => cover.click(),
+    () => cover.press('Enter'),
+    () => caption.press('Space'),
+  ]) {
+    await attempt();
+    assert.ok(await component.isVisible(), 'Keep the selected component and its invalid rotation.');
+    assert.equal(await component.getByLabel('Component reference').inputValue(), 'R1');
+    assert.equal(await rotation.inputValue(), '999');
+    assert.equal(await rotation.getAttribute('aria-invalid'), 'true');
+    assert.equal(await rotation.getAttribute('aria-description'), error);
+    assert.equal(await assembly.getAttribute('data-cad-selection-count'), '0');
+    await notice.filter({ hasText: /Assembly Properties/ }).waitFor();
+    assert.equal((await inspect()).depth, 3);
+  }
+  await rotation.press('Escape');
+  await cover.press('Space');
+  await page.locator('.pcb-model-canvas[data-cad-selection-count="1"]').waitFor();
+  assert.equal(await page.getByLabel('Solid name', { exact: true }).inputValue(), 'Cover');
+  assert.equal(await notice.count(), 0);
+
+  await caption.click();
+  await layout.waitFor();
+  assert.deepEqual((await inspect()).view.selection, [text]);
+  assert.equal(await notice.count(), 0);
+  await setLayoutVisibility(page, 'F.SilkS', false);
+  await caption.press('Enter');
+  await notice.filter({ hasText: /selection filters/ }).waitFor();
+  assert.deepEqual((await inspect()).view.selection, []);
+  await setLayoutVisibility(page, 'F.SilkS', true);
+
+  const filters = page.getByRole('group', { name: 'Selection', exact: true });
+  const pads = filters.getByRole('checkbox', { name: 'Pads', exact: true });
+  const footprints = filters.getByRole('checkbox', { name: 'Footprints', exact: true });
+  const highlighted = (id) => layout.locator(`[data-pad-id="${id}"] [data-selection-only]`);
+  async function expectPad(eligible) {
+    await terminal.click();
+    const { view } = await inspect();
+    assert.deepEqual(view.selection, [], 'Pad inspection must never select the owner.');
+    assert.equal(view.inspectedPadId, eligible ? pad.id : '');
+    assert.equal((await highlighted(pad.id).count()) > 0, eligible);
+    assert.equal(await highlighted(other.id).count(), 0);
+    if (eligible) assert.equal(await notice.count(), 0);
+    else assert.match(await notice.innerText(), /selection filters/);
+  }
+  await expectPad(true);
+  await toggleLayoutVisualization(page, 'Selection');
+  await footprints.uncheck();
+  await expectPad(true);
+  await footprints.check();
+  await pads.uncheck();
+  await expectPad(false);
+  await pads.check();
+  await setLayoutVisibility(page, 'F.Cu', false);
+  await setLayoutVisibility(page, 'B.Cu', false);
+  await expectPad(false);
+  await setLayoutVisibility(page, 'F.Cu', true);
+  await setLayoutVisibility(page, 'B.Cu', true);
+  await setLayoutVisibility(page, 'Footprints', false);
+  await expectPad(false);
+  await setLayoutVisibility(page, 'Footprints', true);
+
+  // Submit a real pointer move and try to navigate before Core publishes the new position.
+  await page.evaluate(() => {
+    window.holdPlacement = true;
+  });
+  const screen = (x) =>
+    layout.evaluate(
+      (svg, at) => {
+        const point = new DOMPoint(at.x, at.y).matrixTransform(svg.getScreenCTM());
+        return { x: point.x, y: point.y };
+      },
+      { x, y: owner.y },
+    );
+  const start = await screen(owner.x + pad.x);
+  const end = await screen(owner.x + pad.x + 2);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 6 });
+  await page.locator('[data-layout-motion-active="true"]').waitFor();
+  await page.mouse.up();
+  await page.waitForFunction(() => !!window.releasePlacement);
+  await page.locator('[data-motion-pending="true"]').waitFor();
+  await caption.click();
+  assert.equal(
+    await page.evaluate(() => window.placementSignal.aborted),
+    false,
+    'Keep the submitted move.',
+  );
+  await notice.filter({ hasText: /Layout.*finish/ }).waitFor();
+  await cover.press('Enter');
+  assert.ok(await layout.isVisible());
+  assert.equal(await page.evaluate(() => window.placementSignal.aborted), false);
+  await page.evaluate(() => window.releasePlacement());
+  await page.locator('[data-motion-pending]').waitFor({ state: 'detached' });
+  const moved = await inspect();
+  assert.equal(moved.depth, 4);
+  assert.ok(Math.abs(moved.footprint.x - owner.x - 2) < 1e-6, 'Publish the submitted 2 mm move.');
+  await button('Undo').click();
+  const restored = await inspect();
+  assert.equal(restored.depth, 3);
+  assert.equal(restored.footprint.x, owner.x);
+  await caption.press('Space');
+  assert.deepEqual((await inspect()).view.selection, [text]);
+  assert.equal(await notice.count(), 0);
+
+  await toggleLayoutVisualization(page, 'Selection');
+  const locked = filters.getByRole('checkbox', { name: 'Locked items', exact: true });
+  for (const target of [
+    { kind: 'pad', id: pad.id },
+    { kind: 'footprint', id: owner.id },
+  ]) {
+    const [lock] = await send([
+      execute('layout.lock', { boardId, targets: [target], locked: true }),
+    ]);
+    assert.ok(lock.result?.revision, lock.error);
+    await expectPad(false);
+    await locked.check();
+    await expectPad(true);
+    await locked.uncheck();
+    await button('Undo').click();
+  }
+  console.log(
+    'Linked component changes passed for Assembly drafts, footprint text, pads and pending Layout moves.',
+  );
+}
 async function checkInBrowser(changesOnly) {
   const browser = await chromium.launch({
     channel:
@@ -2023,6 +2293,7 @@ async function checkInBrowser(changesOnly) {
   });
   try {
     await runChecks(browser, changesOnly);
+    if (changesOnly) await runChecks(browser, true, await linkedProject());
   } finally {
     await browser.close();
   }

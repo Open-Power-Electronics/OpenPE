@@ -7,7 +7,13 @@ import {
 } from './kicad-project';
 import { modelCadFromProject } from './model-cad';
 import type { PCB } from './pcb';
-import { findPCBGraphic, footprintPoint, padPosition, pcbBounds } from './pcb-layout';
+import {
+  findPCBGraphic,
+  footprintPoint,
+  padPosition,
+  pcbBounds,
+  type PCBBounds,
+} from './pcb-layout';
 import { findSchematic, type Project } from './project';
 import { objectPosition, selectedField } from './schematic-edit';
 import { schematicSheetBlocks, schematicSheetPorts } from './schematic-hierarchy';
@@ -101,6 +107,7 @@ type Located = { label: string; location?: Point };
 type ChangeLocation = {
   objectIds: string[];
   location?: Point;
+  bounds?: PCBBounds;
   sheetId?: string;
   netId?: string;
 };
@@ -179,7 +186,8 @@ function layoutObject(project: Project, id: string): Located | undefined {
   });
 }
 
-function netLocation(board: PCB, netId: string): Point | undefined {
+function locateNet(board: PCB, netId: string): ChangeLocation {
+  const focus = { netId, objectIds: [netId] };
   const connected = (item: { netId?: string | null }) => item.netId === netId;
   const tracks = board.tracks.filter(connected);
   const arcTracks = board.arcTracks?.filter(connected);
@@ -189,12 +197,13 @@ function netLocation(board: PCB, netId: string): Point | undefined {
   if (!tracks.length && !arcTracks?.length && !vias.length && !zones.length && !graphics.length) {
     for (const footprint of board.footprints) {
       const pad = footprint.pads.find(connected);
-      if (pad) return padPosition(footprint, pad);
+      if (pad) return { ...focus, location: padPosition(footprint, pad) };
     }
-    return;
+    return focus;
   }
   const bounds = pcbBounds({ ...board, tracks, arcTracks, vias, zones, footprints: [], graphics });
-  return { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
+  const location = { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
+  return { ...focus, location, bounds };
 }
 
 /** Resolve native identities again on every click. Captions and old coordinates are never links. */
@@ -243,8 +252,7 @@ export function locateAgentChange(
         return { objectIds: [id], location: undefined };
       continue;
     }
-    if (project.pcb.nets.some((net) => net.id === id))
-      return { netId: id, objectIds: [id], location: netLocation(project.pcb, id) };
+    if (project.pcb.nets.some((net) => net.id === id)) return locateNet(project.pcb, id);
     const point = layoutObject(project, id)?.location;
     if (point) return { objectIds: [id], location: { x: point.x, y: point.y } };
   }

@@ -456,17 +456,23 @@ or Assembly. For a group, name the first changed object and count the others.
 Locate the first surviving recorded object. If a longer group has no recorded
 match, say that other members may remain. Follow a symbol into an extracted
 sheet and retain the selection on arrival. A board net opens Nets, clears the
-search and highlights its row even without copper. Center available routing
-or a connected pad. Whole-sheet, board and project operations open their
-sheet, board or root schematic.
+search and highlights its row even without copper. Fit the net's routing in
+the viewport or center a connected pad. Select footprint text independently
+of its owner. A pad link inspects just that pad, respecting the Pads filter,
+visible layers and both pad and footprint locks. Whole-sheet, board and
+project operations open their sheet, board or root schematic.
 
-Keep visibility and selection filters intact. Report missing objects, blocked
-navigation and Assembly loading on the activated row. Never apply a Source
-draft or discard Properties edits through navigation. Check Layout Properties
-even with a collapsed section, hidden sidebar or inactive view. Hidden
-conversations and composition, including key code 229, cannot activate rows
-or toggle the list. See [Core](docs/CORE.md#agent-transport-and-review) for
-attribution and retention.
+Keep visibility and selection filters intact. The activated row reports
+missing objects, blocked navigation and Assembly loading. Label the notice
+**Last attempt** until another attempt in that list replaces or clears it.
+Never apply a Source draft or discard Properties edits through navigation.
+Check Layout and Assembly Properties before switching views and again when
+the destination handles the request. Include retained fields in collapsed
+or hidden panels. While a submitted Layout edit is pending, keep the current
+view and let the user wait or cancel the edit in Layout. Hidden conversations
+and composition, including key code 229, cannot activate rows or toggle the
+list. See [Core](docs/CORE.md#agent-transport-and-review) for attribution and
+retention.
 
 Sent user messages offer Edit, including annotation-only messages. Allow the pencil control to sit beside a plain bubble when it fits and below the message otherwise. Reveal it on hover or keyboard focus and keep it visible on touch devices. Reserve its space to keep the message in place. In the focused empty composer, an unmodified, non-repeated Up Arrow recalls the most recent sent user message in the current conversation. With the caret at the start of a recalled draft, Up Arrow moves to the previous message and places the caret at its start. With the caret at the end, Down Arrow moves to the next message and places the caret at its end, or returns to an empty composer after the newest message. The initial recall places the caret at the end. Text or attachment edits and hiding the conversation end history navigation and retain the current draft. Selections and carets away from the relevant boundary retain native navigation. Edit restores the complete literal text and independent copies of the captured annotations into an empty composer, using its current Agent/model/effort/permission choices. Existing draft characters (including whitespace), pending attachments or input delivery make the action unavailable. Composition and key code 229 cannot activate it; a pointer attempt during composition keeps the composer focused. Restored captures retain their original identity, bytes and earlier-capture status rather than being refreshed. The Edit button places the caret at the restored draft end and reveals its tail. Caret restoration only scrolls within the composer. A newer focus choice or hidden conversation cancels deferred caret restoration. Editing leaves the original transcript, design and queue intact and sends nothing until an explicit composer action.
 
