@@ -4,14 +4,8 @@ import { boardOutlineMinWidth, pcbLayerColor, type PCBDisplay } from '@/lib/pcb-
 import { footprintPoint } from '@/lib/pcb-layout';
 import type { LayoutFootprintLayerPass } from '../layoutLayerPasses';
 import { pcbDisplayInk } from '../PCBSelectionPaint';
-import {
-  drawingArcFits,
-  fade,
-  triangulateDrawing,
-  type DrawingBatch,
-  type Ink,
-  type PlanePaint,
-} from './geometry';
+import type { DrawingBatch } from './batch';
+import { drawingArcFits, fade, type Ink, type PlanePaint } from './geometry';
 
 const artworkLayers = new Set<BoardLayer>([
   'F.SilkS',
@@ -54,7 +48,7 @@ function paintGraphic(batch: DrawingBatch, { graphic: g, footprint }: Graphic, i
   }
   if (g.kind === 'polygon') {
     const points = [start, ...(g.points ?? []).map(project), end];
-    if (g.fill) batch.triangles(triangulateDrawing(points), ink);
+    if (g.fill) batch.polygon(points, ink);
     batch.path([...points, start], width, ink);
     return;
   }
@@ -104,6 +98,7 @@ export function artworkPlanes(
   for (const [layer, entries] of records) {
     const base = pcbLayerColor(layer);
     passes.set('art-' + layer, (batch) => {
+      batch.reserve(entries.length);
       for (const entry of entries) {
         const { graphic, footprint } = entry;
         const color = batch.color(

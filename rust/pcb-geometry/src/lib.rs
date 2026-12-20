@@ -9,7 +9,6 @@ mod fill;
 mod sweep;
 
 type Point = [f64; 2];
-type Ring = Vec<Point>;
 const MAX_WORDS: usize = 1_000_000;
 const MAX_WORK: u32 = 2_000_000;
 
@@ -27,9 +26,9 @@ fn charge(left: &mut u32, cost: u32) -> Result<(), Failure> {
     Ok(())
 }
 
-fn inside(point: Point, rings: &[Ring], left: &mut u32) -> Result<bool, Failure> {
+fn inside(point: Point, rings: &[&[Point]], left: &mut u32) -> Result<bool, Failure> {
     // Match the exact half-open crossing rule and short-circuit order.
-    for (index, ring) in rings.iter().enumerate() {
+    for (index, &ring) in rings.iter().enumerate() {
         charge(left, ring.len() as u32)?;
         let mut odd = false;
         let [x, y] = point;
@@ -76,11 +75,11 @@ struct Bounds {
 }
 
 impl Bounds {
-    fn new(rings: &[Ring]) -> Self {
+    fn new(rings: &[&[Point]]) -> Self {
         let mut min = rings[0][0];
         let mut max = min;
         let mut miss_work = 2 * rings[0].len();
-        for ring in rings {
+        for &ring in rings {
             miss_work += ring.len();
             for p in ring {
                 for i in 0..2 {
@@ -105,10 +104,18 @@ impl Bounds {
     }
 }
 
-fn touches(track: &[f64; 5], rings: &[Ring], left: &mut u32) -> Result<bool, Failure> {
+fn touches(track: &[f64; 5], rings: &[&[Point]], left: &mut u32) -> Result<bool, Failure> {
     let [x1, y1, x2, y2, width] = *track;
     let (a, b) = ([x1, y1], [x2, y2]);
-    if inside(a, rings, left)? || inside(b, rings, left)? {
+    let before = *left;
+    if inside(a, rings, left)? {
+        return Ok(true);
+    }
+    // Drag probes both ends with a point track. On a miss, the second
+    // containment test would visit exactly the same rings in the same order.
+    if a == b {
+        charge(left, before - *left)?;
+    } else if inside(b, rings, left)? {
         return Ok(true);
     }
     let radius = width / 2.0 + 0.000001;
@@ -149,24 +156,21 @@ fn valid_input(input: &[f64]) -> Result<(), Failure> {
     Ok(())
 }
 
-fn read_ring<'a>(input: &mut &'a [f64]) -> Result<&'a [f64], Failure> {
+fn read_ring<'a>(input: &mut &'a [f64]) -> Result<&'a [Point], Failure> {
     let count = count(input)?;
     if count < 3 || count > input.len() / 2 {
         return Err(Failure::Invalid);
     }
     let (points, tail) = input.split_at(count * 2);
     *input = tail;
-    Ok(points)
+    Ok(points.as_chunks::<2>().0)
 }
 
-fn read_polygon(input: &mut &[f64]) -> Result<Vec<Ring>, Failure> {
+// Contact tests borrow the packed coordinates. Only fill joining needs
+// writable rings for reversing winding, rotating holes and inserting bridges.
+fn read_polygon<'a, R: From<&'a [Point]>>(input: &mut &'a [f64]) -> Result<Vec<R>, Failure> {
     let n = count(input)?;
-    let mut rings = Vec::new();
-    for _ in 0..n {
-        let coords = read_ring(input)?;
-        rings.push(coords.chunks_exact(2).map(|p| [p[0], p[1]]).collect());
-    }
-    Ok(rings)
+    (0..n).map(|_| read_ring(input).map(R::from)).collect()
 }
 
 // Each group packs a ring count, then (vertex count, x, y, ...) per ring,
@@ -178,23 +182,13 @@ fn run(mut input: &[f64], mut left: u32, results: &mut Vec<i32>) -> Result<(), F
     if left > MAX_WORK {
         return Err(Failure::Invalid);
     }
-    let mut rings = Vec::new();
     while !input.is_empty() {
-        let n = count(&mut input)?;
-        for index in 0..n {
-            let coords = read_ring(&mut input)?;
-            if index == rings.len() {
-                rings.push(Ring::new());
-            }
-            let ring = &mut rings[index];
-            ring.clear();
-            ring.extend(coords.chunks_exact(2).map(|p| [p[0], p[1]]));
-        }
+        let rings = read_polygon(&mut input)?;
         let tracks = count(&mut input)?;
         if tracks > input.len() / 5 {
             return Err(Failure::Invalid);
         }
-        let bounds = Bounds::new(&rings[..n]);
+        let bounds = Bounds::new(&rings);
         for _ in 0..tracks {
             let (track, rest) = input.split_first_chunk::<5>().ok_or(Failure::Invalid)?;
             input = rest;
@@ -203,7 +197,7 @@ fn run(mut input: &[f64], mut left: u32, results: &mut Vec<i32>) -> Result<(), F
             }
             let before = left;
             let hit = if bounds.overlaps(track) {
-                touches(track, &rings[..n], &mut left)?
+                touches(track, &rings, &mut left)?
             } else {
                 charge(&mut left, bounds.miss_work)?;
                 false
@@ -338,8 +332,8 @@ mod wasm {
 mod tests {
     use super::*;
 
-    fn square() -> Ring {
-        vec![[0., 0.], [4., 0.], [4., 4.], [0., 4.]]
+    fn square() -> &'static [Point] {
+        &[[0., 0.], [4., 0.], [4., 4.], [0., 4.]]
     }
 
     #[test]
@@ -363,7 +357,7 @@ mod tests {
 
     #[test]
     fn plated_drill_and_point_tracks() {
-        let rings = [square(), vec![[1., 1.], [3., 1.], [3., 3.], [1., 3.]]];
+        let rings = [square(), &[[1., 1.], [3., 1.], [3., 3.], [1., 3.]]];
         let mut left = 24;
         assert_eq!(
             touches(&[2., 2., 2., 2., 0.2], &rings, &mut left),
@@ -389,7 +383,7 @@ mod tests {
 
     #[test]
     fn distant_tracks_pay_for_missed_holes_and_near_tangencies_use_exact_tests() {
-        let rings = [square(), vec![[1., 1.], [3., 1.], [3., 3.], [1., 3.]]];
+        let rings = [square(), &[[1., 1.], [3., 1.], [3., 3.], [1., 3.]]];
         let bounds = Bounds::new(&rings);
         for track in [[8., 1., 6., 2., 0.2], [3., -2., 2., -4., 0.2]] {
             assert!(!bounds.overlaps(&track));

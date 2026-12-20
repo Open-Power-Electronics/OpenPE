@@ -1,4 +1,5 @@
 import { validateAnnotationImage, type AnnotationImage } from './agent-annotations';
+import { utf8ByteLength } from '../api/utf8-byte-limit';
 
 export const maxAgentFiles = 4;
 export const maxAgentTextBytes = 128 * 1024;
@@ -91,7 +92,7 @@ export function validateAgentFiles(value: unknown): asserts value is AgentFile[]
         /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]/u.test(item.text)
       )
         throw new Error('Choose nonempty UTF-8 text files up to 128 KiB without binary data.');
-      bytes += new TextEncoder().encode(item.text).length;
+      bytes += utf8ByteLength(item.text);
       if (bytes > maxAgentTextBytes) throw new Error('Text attachments exceed 128 KiB in total.');
     }
   }

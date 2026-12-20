@@ -79,13 +79,13 @@ export function ownProjectData<T>(value: T, previous?: T, maxNodes = MAX_PROJECT
       throw new Error(
         'Invalid OpenPE project: document nesting or object count exceeds the supported limit.',
       );
-    if (value === null || ['string', 'boolean'].includes(typeof value)) return value;
+    if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
     if (typeof value === 'number') {
       if (!Number.isFinite(value))
         throw new Error('Invalid OpenPE project: numbers must be finite.');
       return value;
     }
-    if (!value || typeof value !== 'object')
+    if (typeof value !== 'object')
       throw new Error('Invalid OpenPE project: only JSON values are allowed.');
     if (isOwnedProjectNode(value)) return value;
     const array = Array.isArray(value);
@@ -96,22 +96,33 @@ export function ownProjectData<T>(value: T, previous?: T, maxNodes = MAX_PROJECT
       old && typeof old === 'object' && isOwnedProjectNode(old) && Array.isArray(old) === array
         ? (old as Record<string, unknown>)
         : null;
-    const entries = Object.entries(value);
+    const keys = Object.keys(value);
     const oldKeys = prior ? Object.keys(prior) : [];
-    let equal = !!prior && entries.length === oldKeys.length;
-    const result: Record<string, unknown> = array
-      ? (new Array((value as unknown[]).length) as unknown as Record<string, unknown>)
-      : Object.create(prototype);
-    if (array && prior && (value as unknown[]).length !== (old as unknown[]).length) equal = false;
-    for (let index = 0; index < entries.length; index++) {
-      const [key, nested] = entries[index];
-      if (['__proto__', 'prototype', 'constructor'].includes(key))
+    const create = (): Record<string, unknown> =>
+      array
+        ? (new Array(value.length) as unknown as Record<string, unknown>)
+        : Object.create(prototype);
+    const comparable =
+      prior &&
+      keys.length === oldKeys.length &&
+      (!array || value.length === prior.length) &&
+      Object.getPrototypeOf(prior) === prototype;
+    let result = comparable ? null : create();
+    for (let index = 0; index < keys.length; index++) {
+      const key = keys[index];
+      if (key === '__proto__' || key === 'prototype' || key === 'constructor')
         throw new Error(`Invalid OpenPE project: reserved key ${key}.`);
-      const child = copy(nested, prior?.[key], depth + 1);
+      const child = copy((value as Record<string, unknown>)[key], prior?.[key], depth + 1);
+      if (!result) {
+        // A cloned draft often matches the entire owned subtree. Only copy
+        // the checked prefix once a key, its order or a child differs.
+        if (key === oldKeys[index] && Object.is(child, prior![key])) continue;
+        result = create();
+        for (let i = 0; i < index; i++) result[keys[i]] = prior![keys[i]];
+      }
       result[key] = child;
-      if (key !== oldKeys[index] || !Object.is(child, prior?.[key])) equal = false;
     }
-    if (equal && prior && Object.getPrototypeOf(prior) === prototype) return prior;
+    if (!result) return prior;
     Object.freeze(result);
     recordOwnedProjectNode(result);
     return result;

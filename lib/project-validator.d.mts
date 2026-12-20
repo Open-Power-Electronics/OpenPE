@@ -1,5 +1,6 @@
-declare function validate(data: unknown): boolean;
-declare namespace validate {
-  let errors: { instancePath: string; message?: string; params: Record<string, unknown> }[] | null;
-}
-export default validate;
+type ProjectValidator = {
+  (data: unknown): boolean;
+  errors: { instancePath: string; message?: string; params: Record<string, unknown> }[] | null;
+};
+export const validateEditor: ProjectValidator;
+export const validateDocument: ProjectValidator;

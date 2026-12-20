@@ -23,7 +23,7 @@
   <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-OpenPE is an AI-native desktop workbench for power electronics engineers, built on [native KiCad 10 project files](docs/FORMAT.md). Work with an Agent alongside the Schematic, Layout, Assembly and Source editors. The editors share one local project and undo history.
+OpenPE is an open-source, AI-native desktop workbench for power electronics engineers, built on [native KiCad 10 project files](docs/FORMAT.md). Work with an Agent alongside the Schematic, Layout, Assembly and Source editors. The editors share one local project and undo history.
 
 ![OpenPE with the EMC Flyback layout open and transformer T1 selected](assets/readme/workspace.webp)
 
@@ -44,16 +44,16 @@ Manual editing and supported simulation also work without an Agent. OpenPE bundl
 <table>
   <tr>
     <td width="33%" valign="top">
-      <img src="assets/readme/schematic-simulation.jpg" alt="OpenPE schematic of an optocoupler and TL431 feedback loop beside a VOUT transient waveform">
+      <img src="assets/readme/primary-loop-schematic.webp" alt="OpenPE schematic with C5, C6, T1, Q1 and R4 highlighted in the primary loop">
       <p><b>Schematic and simulation.</b> Edit the circuit, draw custom symbols and run a supported ngspice transient.</p>
     </td>
     <td width="33%" valign="top">
-      <img src="assets/readme/pcb-layout.jpg" alt="OpenPE PCB layout comparison of copper around D3, D7, C18 and C19">
+      <img src="assets/readme/primary-loop-layout.webp" alt="OpenPE PCB layout with the same five components, traces and copper pours highlighted">
       <p><b>PCB layout.</b> Place and route the board manually. Draw custom footprints and their 3D STEP models in the editor or with an Agent.</p>
     </td>
     <td width="33%" valign="top">
-      <img src="assets/readme/model-cad.jpg" alt="OpenPE Assembly view of an enclosure with its lid raised over a populated board">
-      <p><b>Assembly.</b> Inspect the populated board in 3D, link solids to footprints and build the <a href="docs/EMC-FLYBACK.md#rebuild-in-assembly">EMC Flyback enclosure</a> manually or with an Agent.</p>
+      <img src="assets/readme/model-cad.jpg" alt="OpenPE Assembly render of the populated board and mounting hardware under a transparent vented cover">
+      <p><b>Assembly.</b> Inspect the populated board in 3D, link solids to footprints and <a href="docs/EMC-FLYBACK.md#rebuild-in-assembly">design an enclosure</a> manually or with an Agent.</p>
     </td>
   </tr>
 </table>
@@ -61,22 +61,23 @@ Manual editing and supported simulation also work without an Agent. OpenPE bundl
 ## Features
 
 - **Native KiCad 10 files.** Edit `.kicad_pro`, `.kicad_sch` and `.kicad_pcb` in Source and save a portable project with its supporting assets. Save retains the bytes of unchanged native files.
-- **Assembly files.** Keep the matching `.FCStd` beside the KiCad project, or export geometry as STEP. Save and close the project before switching between OpenPE, KiCad and [FreeCAD](docs/EMC-FLYBACK.md#edit-in-freecad-and-return-to-assembly).
-- **Tags and nets.** Assign tags in **Properties → Setup**, then select a tag in **Visualization → Tags** to follow wires, [PCB traces and pours](docs/LAYOUT.md#tag-connections) across all three editors. Select a net in **Visualization → Nets** to inspect all its branches. [Highlight controls](DESIGN.md#properties-visualization-and-selection)
-- **Assembly inspection.** Inspect [pads and connections](docs/LAYOUT.md#assembly-tag-inspection), adjust highlight transparency or [separate the layers and components](docs/LAYOUT.md#exploded-presentation) without moving the design.
 - **Local checks and fabrication files.** Run read-only ERC, DRC and Assembly Rule Check (ARC) and export supported Gerber X2, Excellon and board-outline DXF files without installing KiCad. See the [design rules](docs/DESIGN-RULES.md) and [export coverage](docs/FORMAT.md#manufacturing-export).
 - **Hierarchical schematics.** Connect pages with sheet pins, navigate using the sheet path or tree, and synchronize packages and nets across sheets into Layout. [Native hierarchy limits](docs/FORMAT.md#schematic-hierarchy)
 - **Draw component.** Use Symbol for the schematic symbol, Footprint for pads and artwork, and Model for the component’s STEP geometry. Model and Assembly share [2D sketching, 3D extrusion, cuts and edge treatments](docs/LAYOUT.md#model-cad). Inspect the populated board in Assembly.
+- **Tags and nets.** Assign tags in **Properties → Setup**, then select a tag in **Visualization → Tags** to follow wires, [PCB traces and pours](docs/LAYOUT.md#tag-connections) across all three editors. Select a net in **Visualization → Nets** to inspect all its branches. [Highlight controls](DESIGN.md#properties-visualization-and-selection)
+- **Assembly files.** Keep the matching `.FCStd` beside the KiCad project, or export geometry as STEP. Save and close the project before switching between OpenPE, KiCad and [FreeCAD](docs/EMC-FLYBACK.md#edit-in-freecad-and-return-to-assembly).
+- **Assembly inspection.** Inspect [pads and connections](docs/LAYOUT.md#assembly-tag-inspection), adjust highlight transparency or [separate the layers and components](docs/LAYOUT.md#exploded-presentation) without moving the design.
 - **[Assembly rendering](docs/LAYOUT.md#assembly-rendering-and-lifetime).** Turn on Render in Views to adjust samples, resolution scale and light rotation. Settings → Render also controls studio colours and light intensity. Export the finished view as a PNG.
 - **Local by default.** Manage independent projects and conversations, recover design drafts and compare local Git history.
 
 ## Built-in plugins
 
+<!-- prettier-ignore -->
 | Plugin                                                | What it does                                                                                                                               | Limits                                                        |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
 | [SPICE Simulation](docs/SIMULATION.md)                | Runs supported transients and shows waveforms                                                                                              | Bundled ngspice 47; not production validation                 |
 | [Layout Thermal](docs/THERMAL.md)                     | Estimates steady PCB temperature with Gmsh and Elmer                                                                                       | Board temperature, not junction temperature; no airflow model |
-| [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | Inspects copper networks, measures terminal pairs or [tagged routes](docs/LAYOUT.md#measuring-tagged-routes) and produces SPICE subcircuits or editable schematic R/L blocks | Ideal pads and branch self partial inductance                 |
+| [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | Inspects copper networks, measures terminal pairs or [tagged routes](docs/LAYOUT.md#measuring-tagged-routes) and produces SPICE subcircuits or editable schematic R/L blocks | Ideal pads. Pair measurements do not give loop inductance.    |
 | [EMC Analysis](docs/EMC.md)                           | Reviews PCB geometry for EMC risks and records reports                                                                                     | A design review, not an emission or compliance verdict        |
 | [Power Integrity](docs/LAYOUT.md#power-integrity)     | Solves DC voltage drop on the supply and return paths and shows load voltages, copper loss and per-layer voltage and current density maps  | One ideal source and up to 16 constant-current loads          |
 | PE Layout Skill                                       | Gives Agents power-electronics PCB design guidance                                                                                         | Guidance only; not an autorouter                              |
@@ -84,8 +85,6 @@ Manual editing and supported simulation also work without an Agent. OpenPE bundl
 You can also install a local JavaScript plugin with declared inputs and optional project read access. See the [plugin SDK](docs/PLUGINS.md#plugin-packages-and-sdk).
 
 ## Install
-
-> **Upgrading to v0.3.0?** Back up your projects first. Projects with embedded `OPENPE_MODEL_CAD` require the earlier version. Read the [release notes](docs/releases/v0.3.0.md#before-upgrading) before switching.
 
 Download the Windows x64, macOS arm64 or Linux x64 installer from [GitHub Releases](https://github.com/Open-Power-Electronics/OpenPE/releases). See the [installation guide](docs/DEVELOPMENT.md#install-the-app) for package formats, system requirements and first launch.
 
@@ -95,7 +94,7 @@ Follow the [source setup](docs/DEVELOPMENT.md#run-from-source) to install Node.j
 
 ## Documentation
 
-The [documentation index](docs/README.md) covers editing workflows, examples, analysis, native formats and architecture.
+The [documentation index](docs/README.md) covers editing workflows, [example projects](docs/EXAMPLES.md#catalog), analysis, native formats and architecture.
 
 ## Contributing
 

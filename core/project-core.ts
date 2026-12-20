@@ -18,6 +18,7 @@ import {
   prepareProjectSource,
   type Project,
   replaceSchematic,
+  sameProjectSource,
   serializeProject,
 } from '../lib/project';
 import {
@@ -1223,7 +1224,7 @@ export class ProjectCore {
     const baseline = this.saveBaseline;
     if (!baseline) throw new Error('This project has no available save baseline.');
     const previous = this.requireProject();
-    const changed = this.source !== baseline.source;
+    const changed = !sameProjectSource(previous, baseline.project);
     if (!changed && this.sourceDraft === null) return;
     if (changed) {
       this.previous = [...this.previous.slice(-59), previous];
@@ -1266,7 +1267,7 @@ export class ProjectCore {
     if (origin !== 'history') {
       const retainPCB = origin === 'sheet-structure' || origin === 'net-delete';
       const prepared = this.options.prepare?.(next, this.project, retainPCB) ?? next;
-      if (origin === 'net-delete' && prepared !== next && serializeProject(prepared) !== serializeProject(next))
+      if (origin === 'net-delete' && prepared !== next && !sameProjectSource(prepared, next))
         throw new Error('The board changed during synchronization. Review the net again.');
       next = ownProject(prepared, next);
       if (origin === 'edit') next = withReconciledPCBPlacementRules(previous, next);
@@ -1325,10 +1326,10 @@ export class ProjectCore {
     applyDraft = false,
   ): boolean {
     this.requirePreparedModelCadGeometry(next);
-    const source = serializeProject(next);
-    const changed = source !== this.source;
+    const changed = !this.project || !sameProjectSource(this.project, next);
     if (!changed && !applyDraft) return true;
     if (changed) {
+      const source = serializeProject(next);
       if (this.project) this.previous = [...this.previous.slice(-59), this.project];
       this.following = [];
       this.project = next;
@@ -1831,10 +1832,9 @@ export class ProjectCore {
       if (pcb !== next.pcb) next = ownProject({ ...next, pcb }, next);
     }
     this.requirePreparedModelCadGeometry(next);
-    const source = serializeProject(next);
-    if (source === this.source) return true;
+    if (sameProjectSource(basis, next)) return true;
     this.project = next;
-    this.source = source;
+    this.source = serializeProject(next);
     this.publish('project.materialized');
     return true;
   }

@@ -6,7 +6,8 @@ import { symbolPointOnSheet } from '@/lib/symbol-bounds';
 import { symbolRole, symbolRoles } from '@/lib/symbol-role';
 import { schematicStrokeDasharray, schematicSymbolStrokeWidth } from '../schematic-stroke';
 import { schematicSelectionTone } from '../SchematicSelectionPaint';
-import { drawingArcFits, fade, triangulateDrawing, type DrawingBatch } from './geometry';
+import type { DrawingBatch } from './batch';
+import { drawingArcFits, fade } from './geometry';
 
 export const hiddenGraphic = (node: SExpr | undefined) =>
   !!node && (node.includes('hide') || val(child(node, 'hide')) === 'yes');
@@ -176,7 +177,7 @@ export function paintSymbol(
     } else {
       points = shape.points.map(project);
     }
-    if (body && points.length >= 3) batch.triangles(triangulateDrawing(points), body);
+    if (body && points.length >= 3) batch.polygon(points, body);
     batch.path(points, width, stroke, strokeDasharray?.split(' ').map(Number));
   }
 }

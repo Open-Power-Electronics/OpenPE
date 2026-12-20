@@ -5,6 +5,7 @@ import type { PluginManifest } from '../../../api/plugins';
 import manifest from '../manifest.json';
 import {
   PARASITICS_DEFAULTS,
+  PARASITICS_PITCH_RANGE,
   PARASITICS_FREQUENCY_RANGE,
   PARASITICS_THICKNESS_RANGE,
 } from '../domain/analysis';
@@ -60,6 +61,12 @@ export function registerLayoutParasiticsCapability(
   const settings = {
     copperThicknessMm: thickness,
     viaPlatingMm: thickness,
+    meshPitchMm: {
+      type: 'number',
+      minimum: PARASITICS_PITCH_RANGE.min,
+      maximum: PARASITICS_PITCH_RANGE.max,
+      description: 'Nominal copper mesh pitch in mm. Omit for automatic sizing.',
+    },
     frequencyHz: {
       type: 'number',
       minimum: PARASITICS_FREQUENCY_RANGE.min,
@@ -107,7 +114,7 @@ export function registerLayoutParasiticsCapability(
     id: 'parasitics.extractNetwork',
     kind: 'query',
     description:
-      'Extract a selected PCB net’s saved copper fills, tracks and via barrels as series R/L branches with pad ports, disconnected islands and SPICE subcircuits. Physical routed junctions have PCB coordinates and a copper layer. The result retains numerical mesh nodes internally. A valid net with no modeled branches returns empty SPICE. Modeled L includes mutual inductance within analytic series runs. Frequency is in Hz and defaults to DC. Thicknesses are in mm. Inspect Layout for board and net IDs.',
+      'Extract a selected PCB net’s saved copper fills, tracks and via barrels as a mesh with pad ports, disconnected islands and PEEC subcircuits. Physical routed junctions have PCB coordinates and a copper layer. Planar copper uses one mesh with pad and junction boundaries. Shared areas can produce multiport equivalent connections. A valid net with no modeled branches returns empty SPICE. SPICE projects signed mutual inductances onto resistive port currents within each island. Frequency is in Hz and defaults to DC. Thicknesses are in mm. Inspect Layout for board and net IDs.',
     inputSchema: netSchema,
     available: () => available(),
     handler: ({ boardId, ...input }, { expectedRevision, signal }) => {
@@ -125,7 +132,7 @@ export function registerLayoutParasiticsCapability(
     id: 'parasitics.measure',
     kind: 'query',
     description:
-      'Measure between two assigned pads or vias on the same PCB net at the specified frequency in Hz (default DC). Returns equivalent resistance across copper paths and the shortest modeled route length, R/L and SPICE subcircuit. Route inductance includes mutual terms among its analytic tracks and via sections. Thicknesses are in mm.',
+      'Measure between two assigned pads or vias on the same PCB net at the specified frequency in Hz (default DC). Returns equivalent resistance and partial inductance from the coupled PEEC mesh and the shortest modeled route length, R/L and SPICE subcircuit. Route inductance includes mutual terms among oriented mesh and via sections. Thicknesses are in mm.',
     inputSchema: terminalSchema,
     available: () => available(),
     handler: ({ boardId, ...input }, { expectedRevision, signal }) => {
@@ -151,7 +158,7 @@ export function registerLayoutParasiticsCapability(
     mutation: 'document',
     review: 'optional',
     description:
-      'Import reduced copper branches for netId, or the shortest copper route between startId and endId, as a new native child sheet. Specify parentSchematicId to choose its parent. The root is the default parent. Each editable virtual series R/L pair uses values at frequencyHz (default DC), rounded to two significant digits. The child and parent block share one undo edit.',
+      'Import reduced copper branches for netId, or the shortest copper route between startId and endId, as a new native child sheet. Specify parentSchematicId to choose its parent. The root is the default parent. Each editable virtual series R/L pair uses values at frequencyHz (default DC), rounded to two significant digits. Mutual K elements are available only in the net SPICE export. The child and parent block share one undo edit.',
     inputSchema: {
       type: 'object',
       oneOf: [netSchema, terminalSchema].map((schema) => ({

@@ -12,7 +12,12 @@ import type { ParasiticsTerminalResult } from '../domain/measurement';
 import { padLabel } from '../domain/terminal-labels';
 
 type Result = { measurement: ParasiticsTerminalResult } | { error: string };
-type Settings = { copperThicknessMm: number; viaPlatingMm: number; frequencyHz: number };
+type Settings = {
+  copperThicknessMm: number;
+  viaPlatingMm: number;
+  frequencyHz: number;
+  meshPitchMm?: number;
+};
 type Batch = {
   host: CapabilityHost;
   board: PCB;
@@ -246,6 +251,16 @@ export function TagResults({
             <dt>Equivalent resistance</dt>
             <dd>{format.format(focused.measurement.equivalentResistanceOhm * 1e3)} mΩ</dd>
           </div>
+          <div>
+            <dt>Equivalent partial inductance</dt>
+            <dd>{format.format(focused.measurement.equivalentInductanceNh)} nH</dd>
+          </div>
+          {focused.measurement.meshPitchMm !== undefined && (
+            <div>
+              <dt>Mesh pitch</dt>
+              <dd>{format.format(focused.measurement.meshPitchMm)} mm</dd>
+            </div>
+          )}
           <div>
             <dt>Route length</dt>
             <dd>{format.format(focused.measurement.shortestLengthMm)} mm</dd>

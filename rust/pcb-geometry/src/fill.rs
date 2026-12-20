@@ -1,6 +1,6 @@
 //! Operations on the solver's closed polygon rings, in millimetres.
 //! Preserve the clipping lattice, traversal order and the stored six-decimal bridge.
-use super::{Failure, Point, Ring, read_polygon, read_ring, valid_input};
+use super::{Failure, Point, read_polygon, read_ring, valid_input};
 
 const SCALE: f64 = 10_000.;
 const RESOLUTION: f64 = 1. / SCALE;
@@ -42,7 +42,7 @@ fn bridge_x(x: f64) -> f64 {
     (rounded as f64 / 1_000_000.).copysign(x)
 }
 
-fn join(mut rings: Vec<Ring>) -> Result<Ring, Failure> {
+fn join(mut rings: Vec<Vec<Point>>) -> Result<Vec<Point>, Failure> {
     let mut contour = std::mem::take(&mut rings[0]);
     if !positive(&contour) {
         contour.reverse();
@@ -120,8 +120,7 @@ pub(super) fn contour(input: &mut Vec<f64>) -> Result<(), Failure> {
     if result.len() > MAX_CONTOUR {
         return Err(Failure::Vertices);
     }
-    input.clear();
-    input.extend(result.into_iter().flatten());
+    *input = result.into_flattened();
     Ok(())
 }
 
@@ -148,7 +147,7 @@ pub(super) fn filter(
             f64::NEG_INFINITY,
             f64::NEG_INFINITY,
         );
-        for p in points.chunks_exact(2) {
+        for p in points {
             x0 = x0.min(p[0]);
             y0 = y0.min(p[1]);
             x1 = x1.max(p[0]);

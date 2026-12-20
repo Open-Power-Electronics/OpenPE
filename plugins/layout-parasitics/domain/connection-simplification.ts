@@ -1,64 +1,42 @@
 import type { CopperJunction } from './analysis';
+import { portInductanceNh } from './peec';
 import { passiveCopperEquivalent } from './copper-equivalent';
 import type { LayoutParasiticsNetwork } from './network';
 
-export type CopperConnectionValues = {
+type ResistiveConnection = {
   resistanceOhm: number;
-  inductanceNh: number;
   parallelEquivalent: boolean;
 };
 
 type Branch = LayoutParasiticsNetwork['branches'][number];
+export type CopperConnectionValues = ResistiveConnection & { inductanceNh: number };
 export type CopperConnectionBranch = CopperConnectionValues & { from: string; to: string };
-type Connections = Map<string, Map<string, CopperConnectionValues>>;
+type Connections = Map<string, Map<string, ResistiveConnection>>;
 
-/** Sum complex power in the branches for unit total current. At DC the
- * squared current fractions also give the limiting equivalent inductance. */
-function parallel(
-  a: CopperConnectionValues,
-  b: CopperConnectionValues,
-  angularFrequencyPerNh: number,
-): CopperConnectionValues {
-  const reactanceA = angularFrequencyPerNh * a.inductanceNh;
-  const reactanceB = angularFrequencyPerNh * b.inductanceNh;
-  const total = Math.hypot(a.resistanceOhm + b.resistanceOhm, reactanceA + reactanceB);
-  const weightA = (Math.hypot(b.resistanceOhm, reactanceB) / total) ** 2;
-  const weightB = (Math.hypot(a.resistanceOhm, reactanceA) / total) ** 2;
-  return {
-    resistanceOhm: weightA * a.resistanceOhm + weightB * b.resistanceOhm,
-    inductanceNh: weightA * a.inductanceNh + weightB * b.inductanceNh,
-    parallelEquivalent: true,
-  };
+function parallel(a: ResistiveConnection, b: ResistiveConnection): ResistiveConnection {
+  const conductance = 1 / a.resistanceOhm + 1 / b.resistanceOhm;
+  if (!Number.isFinite(conductance) || conductance <= 0) throw Error('Invalid copper conductance.');
+  return { resistanceOhm: 1 / conductance, parallelEquivalent: true };
 }
 
-/** Reduce series copper runs, parallel links and open tails at the selected frequency. */
-export function simplifyCopperConnections(
+/** Conductance determines connectivity. Mutual terms never add links. */
+function simplifyCopperConnections(
   nodeIds: readonly string[],
   branches: readonly Branch[],
   padIds: readonly string[],
-  frequencyHz: number,
 ): Connections {
-  const neighbors = new Map(nodeIds.map((id) => [id, new Map<string, CopperConnectionValues>()]));
-  const named = new Set(padIds);
-  const angularFrequencyPerNh = 2 * Math.PI * frequencyHz * 1e-9;
-
-  function connect(from: string, to: string, values: CopperConnectionValues) {
-    const outgoing = neighbors.get(from);
-    const incoming = neighbors.get(to);
-    if (!outgoing || !incoming) return;
-    const existing = outgoing.get(to);
-    const connection = existing ? parallel(existing, values, angularFrequencyPerNh) : values;
-    outgoing.set(to, connection);
-    incoming.set(from, connection);
+  const neighbors = new Map(nodeIds.map((id) => [id, new Map<string, ResistiveConnection>()]));
+  for (const { from, to, resistanceOhm } of branches) {
+    const values = { resistanceOhm, parallelEquivalent: false };
+    const existing = neighbors.get(from)!.get(to);
+    const connection = existing ? parallel(existing, values) : values;
+    neighbors.get(from)!.set(to, connection);
+    neighbors.get(to)!.set(from, connection);
   }
+  return collapseRuns(neighbors, new Set(padIds));
+}
 
-  for (const { from, to, resistanceOhm, inductanceNh } of branches)
-    connect(from, to, {
-      resistanceOhm,
-      inductanceNh,
-      parallelEquivalent: false,
-    });
-
+function collapseRuns(neighbors: Connections, named: Set<string>) {
   const candidates = new Set(
     [...neighbors].filter(([id, links]) => !named.has(id) && links.size <= 2).map(([id]) => id),
   );
@@ -68,13 +46,15 @@ export function simplifyCopperConnections(
     if (links.size === 2) {
       const [[from, first], [to, second]] = links;
       const resistanceOhm = first.resistanceOhm + second.resistanceOhm;
-      const inductanceNh = first.inductanceNh + second.inductanceNh;
-      if (!Number.isFinite(resistanceOhm) || !Number.isFinite(inductanceNh)) continue;
-      connect(from, to, {
+      if (!Number.isFinite(resistanceOhm)) throw Error('Invalid copper resistance.');
+      const existing = neighbors.get(from)!.get(to);
+      const series = {
         resistanceOhm,
-        inductanceNh,
         parallelEquivalent: first.parallelEquivalent || second.parallelEquivalent,
-      });
+      };
+      const value = existing ? parallel(existing, series) : series;
+      neighbors.get(from)!.set(to, value);
+      neighbors.get(to)!.set(from, value);
     }
     neighbors.delete(id);
     for (const other of links.keys()) {
@@ -87,7 +67,7 @@ export function simplifyCopperConnections(
 }
 
 /** Native import and the dock keep pads and routed junctions shared by the
- * remaining copper paths. Full SPICE retains every raw segment. */
+ * remaining copper paths. SPICE preserves port mutual terms. */
 export function reduceCopperNetwork(network: LayoutParasiticsNetwork) {
   type Island = { ports: string[]; nodeIds: string[]; branches: Branch[] };
   const padIslands = new Map<string, number>();
@@ -111,37 +91,44 @@ export function reduceCopperNetwork(network: LayoutParasiticsNetwork) {
   }
   for (const branch of network.branches) byNode.get(branch.from)?.branches.push(branch);
 
-  const byIsland = new Map<number, Connections>();
+  const byIsland = new Map<number, Map<string, Map<string, CopperConnectionValues>>>();
   const junctions = new Map<string, CopperJunction & { name: string }>();
   const approximatedIslands = new Set<number>();
   const work = { pairs: 0 };
   const branches: CopperConnectionBranch[] = [];
   const ports: string[] = [];
   for (const [id, island] of islands) {
-    let connections = simplifyCopperConnections(
-      island.nodeIds,
-      island.branches,
-      island.ports,
-      network.frequencyHz,
-    );
+    let connections = simplifyCopperConnections(island.nodeIds, island.branches, island.ports);
     const terminals = new Set(island.ports);
     for (const node of connections.keys()) {
       const junction = routedJunctions.get(node);
       if (!junction) continue;
       terminals.add(node);
-      junctions.set(node, { ...junction, name: `n${junctions.size + 1}` });
     }
     if ([...connections.keys()].some((node) => !terminals.has(node))) {
       connections = passiveCopperEquivalent(island.nodeIds, island.branches, terminals, work);
+      // A dangling sheet spur can have internal cycles. It ceases to be a
+      // branch after eliminating those cells; keep only real fan-outs.
+      collapseRuns(connections, new Set(island.ports));
       approximatedIslands.add(id);
     }
-    byIsland.set(id, connections);
+    for (const node of connections.keys()) {
+      const junction = routedJunctions.get(node);
+      if (junction) junctions.set(node, { ...junction, name: `n${junctions.size + 1}` });
+    }
+    const peec = network.islands.find((entry) => entry.id === id)!.peec;
+    const coupled = new Map<string, Map<string, CopperConnectionValues>>();
+    byIsland.set(id, coupled);
     ports.push(...island.ports);
     const seen = new Set<string>();
     for (const [from, links] of connections) {
       seen.add(from);
+      const outgoing = new Map<string, CopperConnectionValues>();
+      coupled.set(from, outgoing);
       for (const [to, values] of links) {
-        if (!seen.has(to)) branches.push({ from, to, ...values });
+        const pair = { ...values, inductanceNh: portInductanceNh(peec, from, to) };
+        outgoing.set(to, pair);
+        if (!seen.has(to)) branches.push({ from, to, ...pair });
       }
     }
   }

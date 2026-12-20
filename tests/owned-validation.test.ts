@@ -3,15 +3,38 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { build } from 'esbuild';
 import { ownProject, ownProjectData } from '../lib/immutable-project';
-import validateEditor from '../lib/project-validator.mjs';
-import validateDocument from '../lib/project-document-validator.mjs';
-import { wasValidatedOwned } from '../lib/owned-validation.mjs';
+import { validateEditor, validateDocument } from '../lib/project-validator.mjs';
+import { wasValidatedOwned } from '../lib/immutable-project-ownership.mjs';
 import { ownedValidatorSource } from '../scripts/owned-validator-source.mjs';
 import { createHomeExample } from '../lib/create-home-example';
 import { homeExampleCatalog } from '../lib/home-examples';
 import { toProjectDocument } from '../lib/project-document';
 import { parseProject, serializeProject, validateProject } from '../lib/project';
 import { validateProject as validateServiceProject } from '../server/project-format.mjs';
+
+test('cloned drafts keep only exact owned prefixes, array lengths and property order', () => {
+  const prior = ownProjectData({ head: {}, rows: [{ x: 1 }, { x: 2 }], tail: 0 });
+  const draft = structuredClone(prior);
+  assert.equal(ownProjectData(draft, prior), prior);
+  draft.rows[1].x = 3;
+  const next = ownProjectData(draft, prior);
+  assert.deepEqual(next, draft);
+  assert.equal(next.head, prior.head);
+  assert.equal(next.rows[0], prior.rows[0]);
+  assert.notEqual(next.rows[1], prior.rows[1]);
+  draft.rows[1].x = 4;
+  assert.equal(next.rows[1].x, 3);
+  assert.ok(Object.isFrozen(next.rows[1]));
+  const reordered = ownProjectData({ head: {}, tail: 0, rows: prior.rows }, prior);
+  assert.deepEqual(Object.keys(reordered), ['head', 'tail', 'rows']);
+  assert.equal(reordered.rows, prior.rows);
+  assert.notEqual(ownProjectData({ ...prior, tail: -0 }, prior), prior);
+  assert.equal(ownProjectData(new Array(2), ownProjectData(new Array(1))).length, 2);
+  assert.equal(Object.getPrototypeOf(ownProjectData(Object.create(null), prior.head)), null);
+  assert.throws(() => ownProjectData({ ...draft, tail: Infinity }, prior), /finite/);
+  assert.throws(() => ownProjectData(draft, prior, 3), /object count/);
+  assert.throws(() => ownProjectData(JSON.parse('{"__proto__":{}}'), prior), /reserved key/);
+});
 
 test('generated validator reuse requires internal ownership, keeps errors fresh and never accepts invalid roots', () => {
   const project = ownProject(createHomeExample(homeExampleCatalog[1].id, (id) => id));
@@ -20,6 +43,12 @@ test('generated validator reuse requires internal ownership, keeps errors fresh 
   const document = ownProjectData(toProjectDocument(project));
   assert.equal(validateDocument(document), true);
   assert.equal(wasValidatedOwned(validateDocument, document), true);
+  assert.equal(validateEditor(document), false);
+  assert.equal(validateDocument(project), false);
+  assert.equal(wasValidatedOwned(validateEditor, document), false);
+  assert.equal(wasValidatedOwned(validateDocument, project), false);
+  assert.equal(validateEditor(project), true);
+  assert.ok(validateDocument.errors?.length, 'Each root owns its own diagnostics.');
   const foreign = Object.freeze(structuredClone(project));
   assert.equal(validateEditor(foreign), true);
   assert.equal(wasValidatedOwned(validateEditor, foreign), false);
@@ -109,13 +138,13 @@ test('browser bundles share the ownership registry without runtime code generati
     stdin: {
       contents: `
     import { ownProject } from './lib/immutable-project';
-    import validate from './lib/project-validator.mjs';
-    import { wasValidatedOwned } from './lib/owned-validation.mjs';
+    import { validateEditor } from './lib/project-validator.mjs';
+    import { wasValidatedOwned } from './lib/immutable-project-ownership.mjs';
     const owned=ownProject(${JSON.stringify(fixture)});
-    globalThis.probe={accepted:validate(owned),reused:wasValidatedOwned(validate,owned)};
+    globalThis.probe={accepted:validateEditor(owned),reused:wasValidatedOwned(validateEditor,owned)};
     const invalid=ownProject({...owned,id:'bad'});
-    globalThis.probe.invalid=validate(invalid);
-    globalThis.probe.failedReused=wasValidatedOwned(validate,invalid);
+    globalThis.probe.invalid=validateEditor(invalid);
+    globalThis.probe.failedReused=wasValidatedOwned(validateEditor,invalid);
   `,
       resolveDir: process.cwd(),
       loader: 'ts',

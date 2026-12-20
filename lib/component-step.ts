@@ -1,5 +1,6 @@
 import { modelCadObjectSchema, componentStepBooleanSchema } from './model-cad-schema';
 import { compileCapabilitySchema } from '../api/capability-schema';
+import { exceedsUtf8ByteLimit } from '../api/utf8-byte-limit';
 import {
   modelCadRequiresPreparation,
   validateModelCadShape,
@@ -24,7 +25,7 @@ export const componentStepNamePattern = '^[A-Za-z0-9][A-Za-z0-9_-]{0,47}(?![\\s\
 /** Size the exact desktop payload, including the optional STEP file stem. */
 export function componentStepRequest(bodies: readonly ComponentStepBody[], name?: string) {
   const json = JSON.stringify({ bodies, name });
-  if (new TextEncoder().encode(json).length > componentStepRequestBytes)
+  if (exceedsUtf8ByteLimit(json, componentStepRequestBytes))
     return {
       error: 'Drawing exceeds the 32 KiB STEP request limit. Reduce copies or simplify profiles.',
     };

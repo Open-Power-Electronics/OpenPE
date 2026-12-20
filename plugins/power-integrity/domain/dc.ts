@@ -3,7 +3,7 @@
 import type { CopperLayer, PCB } from '../../../lib/pcb';
 import {
   parasiticsGeometry,
-  prepareCopperGraph,
+  preparePowerIntegrityGraph,
   type CopperGraph,
   type CopperGraphOptions,
 } from '../../layout-parasitics/domain/analysis';
@@ -183,7 +183,7 @@ function solveRail(
   )
     throw new Error(`Fill the enabled copper zones on ${rail.name} before running DC analysis.`);
 
-  const { graph, padNodes, meshLayers, fieldGeometry } = prepareCopperGraph(
+  const { graph, padNodes, meshLayers, fieldGeometry } = preparePowerIntegrityGraph(
     board,
     netId,
     settings,

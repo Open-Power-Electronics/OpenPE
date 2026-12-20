@@ -64,6 +64,25 @@ function fixture() {
   return parseCircuit(exportKiCad(createProject(source), 'schematic'));
 }
 
+test('automatic transforms include both wire ends and notes but keep a lone off-grid field fixed', () => {
+  const { circuit, id } = saveAnnotation(fixture(), 'Origin', { x: 0, y: 0 });
+  const part = circuit.parts[0];
+  const ref = fieldId(part.id, 'Reference');
+  const value = fieldId(part.id, 'Value');
+  const ids = [ref, value, circuit.wires[1].id, id];
+  const source = ownProject(createProject(circuit)).schematic;
+  const before = structuredClone(source);
+  const explicit = transformSelection(source, ids, 'rotate', { x: 38.1, y: 20.32 });
+  const automatic = transformSelection(source, ids, 'rotate', undefined, true);
+  assert.deepEqual(automatic, explicit);
+  const round = parseCircuit(exportKiCad(createProject(automatic), 'schematic'));
+  for (const field of [ref, value])
+    assert.deepEqual(at(objectPosition(round, field)!), at(objectPosition(automatic, field)!));
+  const lone = transformSelection(source, [ref], 'mirrorX');
+  assert.deepEqual(at(objectPosition(lone, ref)!), at(objectPosition(source, ref)!));
+  assert.deepEqual(source, before);
+});
+
 test('floating M moves selected symbols and whole wire segments while leaving unselected geometry untouched', () => {
   const source = fixture(),
     before = structuredClone(source),

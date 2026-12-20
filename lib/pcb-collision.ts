@@ -21,26 +21,30 @@ export const edgeBounds = ([a, b]: [Point, Point]): GeometryBounds => ({
   maxY: Math.max(a.y, b.y),
 });
 
-export function makeBoundsIndex<T extends GeometryBounds>(items: T[]): BoundsIndex<T> {
-  const bounds = items.reduce(
-    (value, item) => ({
-      minX: Math.min(value.minX, item.minX),
-      maxX: Math.max(value.maxX, item.maxX),
-      minY: Math.min(value.minY, item.minY),
-      maxY: Math.max(value.maxY, item.maxY),
-    }),
-    { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
-  );
+/** Sort the supplied array in place. Connectivity charges each scan and comparison. */
+export function makeBoundsIndex<T extends GeometryBounds>(
+  items: T[],
+  spend?: () => void,
+): BoundsIndex<T> {
+  const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const item of items) {
+    spend?.();
+    bounds.minX = Math.min(bounds.minX, item.minX);
+    bounds.maxX = Math.max(bounds.maxX, item.maxX);
+    bounds.minY = Math.min(bounds.minY, item.minY);
+    bounds.maxY = Math.max(bounds.maxY, item.maxY);
+  }
   if (items.length <= 8) return { ...bounds, items };
   const horizontal = bounds.maxX - bounds.minX >= bounds.maxY - bounds.minY;
-  items.sort((a, b) =>
-    horizontal ? a.minX + a.maxX - b.minX - b.maxX : a.minY + a.maxY - b.minY - b.maxY,
-  );
+  items.sort((a, b) => {
+    spend?.();
+    return horizontal ? a.minX + a.maxX - b.minX - b.maxX : a.minY + a.maxY - b.minY - b.maxY;
+  });
   const middle = Math.floor(items.length / 2);
   return {
     ...bounds,
-    left: makeBoundsIndex(items.slice(0, middle)),
-    right: makeBoundsIndex(items.slice(middle)),
+    left: makeBoundsIndex(items.slice(0, middle), spend),
+    right: makeBoundsIndex(items.slice(middle), spend),
   };
 }
 

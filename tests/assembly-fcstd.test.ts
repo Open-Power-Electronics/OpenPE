@@ -14,6 +14,7 @@ import { prepareProjectDownloads } from '../lib/download';
 import {
   projectFromNativeFiles,
   projectNativeFiles,
+  projectNativeFilesSnapshot,
   replaceNativeProjectFile,
   type KiCadProjectFiles,
 } from '../lib/kicad-project';
@@ -193,6 +194,32 @@ test('native Source cannot alter, drop or inject the Assembly member, including 
     );
   }
   assert.throws(() => projectFromNativeFiles({ ...bundle, files: [...bundle.files, file] }));
+});
+
+test('importing one owned packet twice keeps native files, geometry and Assembly recipes independent', () => {
+  const empty = createBlankProject();
+  const body = newModelCadObject(empty.pcb!, 'box');
+  const core = new ProjectCore(withModelCad(empty, { version: 1, objects: [body] }));
+  const original = core.getSnapshot().project!;
+  const files = projectNativeFilesSnapshot(original);
+  const first = projectFromNativeFiles(files);
+  const expected = structuredClone(first);
+  const recipe = modelCadFromProject(first)!;
+  const xml = companion(files)!.source;
+  // Freezing only the outer object cannot authorize XML reuse.
+  Object.freeze(recipe);
+  assert.equal(assemblyDocument(recipe), xml);
+  recipe.objects[0].position.x += 1;
+  assert.notEqual(assemblyDocument(recipe), xml);
+  recipe.objects[0].name = '';
+  assert.throws(() => assemblyDocument(recipe));
+  first.pcb!.thickness += 1;
+  first.schematic.title = 'Changed import';
+  first.nativeFiles!.files[0].source = '';
+
+  assert.deepEqual(projectFromNativeFiles(files), expected);
+  assert.equal(assemblyDocument(modelCadFromProject(original)!), xml);
+  assert.deepEqual(core.getNativeFiles(), files);
 });
 
 test('history restores only the requested Assembly or KiCad file and keeps sibling bytes', () => {

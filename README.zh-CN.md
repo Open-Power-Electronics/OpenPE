@@ -46,39 +46,40 @@ OpenPE 会自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 
 <table>
   <tr>
     <td width="33%" valign="top">
-      <img src="assets/readme/schematic-simulation.jpg" alt="OpenPE 中光耦与 TL431 反馈回路的原理图，旁边是 VOUT 瞬态波形">
+      <img src="assets/readme/primary-loop-schematic.webp" alt="OpenPE 原理图中高亮的原边回路，包括 C5、C6、T1、Q1 和 R4">
       <p><b>原理图与仿真。</b>编辑电路、绘制自定义符号，并运行受支持的 ngspice 瞬态仿真。</p>
     </td>
     <td width="33%" valign="top">
-      <img src="assets/readme/pcb-layout.jpg" alt="OpenPE 中 D3、D7、C18 和 C19 周围铺铜的 PCB 布局对比">
+      <img src="assets/readme/primary-loop-layout.webp" alt="OpenPE PCB 布局中高亮的同一组元件、走线和铺铜">
       <p><b>PCB 布局。</b>手动布局布线。在编辑器中绘制自定义封装及其三维 STEP 模型，也可以交给 Agent 绘制。</p>
     </td>
     <td width="33%" valign="top">
-      <img src="assets/readme/model-cad.jpg" alt="OpenPE 的 Assembly 视图中，外壳盖板抬起，下方是装配好的电路板">
-      <p><b>Assembly（整板装配）。</b>查看装好元器件的三维电路板，将实体关联到 PCB 封装，手动或借助 Agent 构建 <a href="docs/EMC-FLYBACK.md#rebuild-in-assembly">EMC Flyback 外壳</a>。</p>
+      <img src="assets/readme/model-cad.jpg" alt="OpenPE Assembly 渲染的整板装配，带通风槽的透明盖板下方是电路板和安装件">
+      <p><b>Assembly（整板装配）。</b>查看装好元器件的三维电路板，将实体关联到 PCB 封装，手动或借助 Agent <a href="docs/EMC-FLYBACK.md#rebuild-in-assembly">设计外壳</a>。</p>
     </td>
   </tr>
 </table>
 
 ## 功能
 
-- **KiCad 10 原生文件。**在 Source 中编辑 `.kicad_pro`、`.kicad_sch` 和 `.kicad_pcb`，保存包含配套资源的可移植工程。保存会逐字节保留未修改的原生文件。
-- **装配文件。**将同名的 `.FCStd` 与 KiCad 工程放在一起，也可将几何模型导出为 STEP。在 OpenPE、KiCad 和 [FreeCAD](docs/EMC-FLYBACK.md#edit-in-freecad-and-return-to-assembly) 之间切换前，请先保存并关闭当前工程。
-- **元件标签与网络。**在 **Properties → Setup** 中分配标签，再到 **Visualization → Tags** 选择标签，即可在三个编辑器中追踪导线、[PCB 走线和铺铜](docs/LAYOUT.md#tag-connections)。在 **Visualization → Nets** 中选择网络，可查看该网络的所有分支。[高亮操作说明](DESIGN.md#properties-visualization-and-selection)
-- **装配检查。**查看[焊盘与连接](docs/LAYOUT.md#assembly-tag-inspection)，调整高亮透明度，或在[爆炸视图](docs/LAYOUT.md#exploded-presentation)中分开查看各层和元件。设计中的位置保持不变。
-- **本地检查和制造文件。**无需安装 KiCad，即可运行只读 ERC、DRC 和装配规则检查（ARC），或导出受支持的 Gerber X2、Excellon 和板框 DXF。详见[设计规则](docs/DESIGN-RULES.md)和[导出范围](docs/FORMAT.md#manufacturing-export)。
-- **层级原理图。**通过图页引脚连接各页，使用图页路径或层级树切换页面，并将各页的封装和网络同步到 Layout。[原生层级支持范围](docs/FORMAT.md#schematic-hierarchy)
-- **绘制元器件。**在 Draw component 中，用 Symbol 绘制原理图符号，用 Footprint 绘制焊盘和封装图形，用 Model 绘制元器件的 STEP 模型。Model 与 Assembly 共用[二维草图、三维拉伸、切削与边角处理](docs/LAYOUT.md#model-cad)工具。在 Assembly 中查看整板装配。
-- **[装配渲染](docs/LAYOUT.md#assembly-rendering-and-lifetime)。**在 Views 中开启 Render，可直接调整采样次数、分辨率倍率和灯光角度。Settings → Render 还可设置背景和地面颜色、灯光颜色及强度。渲染完成后可导出 PNG。
-- **默认本地。**管理相互独立的工程与对话，恢复设计草稿，比较本地 Git 历史。
+- **KiCad 10 原生文件。** 在 Source 中编辑 `.kicad_pro`、`.kicad_sch` 和 `.kicad_pcb`，保存包含配套资源的可移植工程。保存会逐字节保留未修改的原生文件。
+- **本地检查和制造文件。** 无需安装 KiCad，即可运行只读 ERC、DRC 和装配规则检查（ARC），或导出受支持的 Gerber X2、Excellon 和板框 DXF。详见[设计规则](docs/DESIGN-RULES.md)和[导出范围](docs/FORMAT.md#manufacturing-export)。
+- **层级原理图。** 通过图页引脚连接各页，使用图页路径或层级树切换页面，并将各页的封装和网络同步到 Layout。[原生层级支持范围](docs/FORMAT.md#schematic-hierarchy)
+- **绘制元器件。** 在 Draw component 中，用 Symbol 绘制原理图符号，用 Footprint 绘制焊盘和封装图形，用 Model 绘制元器件的 STEP 模型。Model 与 Assembly 共用[二维草图、三维拉伸、切削与边角处理](docs/LAYOUT.md#model-cad)工具。在 Assembly 中查看整板装配。
+- **元件标签与网络。** 在 **Properties → Setup** 中分配标签，再到 **Visualization → Tags** 选择标签，即可在三个编辑器中追踪导线、[PCB 走线和铺铜](docs/LAYOUT.md#tag-connections)。在 **Visualization → Nets** 中选择网络，可查看该网络的所有分支。[高亮操作说明](DESIGN.md#properties-visualization-and-selection)
+- **装配文件。** 将同名的 `.FCStd` 与 KiCad 工程放在一起，也可将几何模型导出为 STEP。在 OpenPE、KiCad 和 [FreeCAD](docs/EMC-FLYBACK.md#edit-in-freecad-and-return-to-assembly) 之间切换前，请先保存并关闭当前工程。
+- **装配检查。** 查看[焊盘与连接](docs/LAYOUT.md#assembly-tag-inspection)，调整高亮透明度，或在[爆炸视图](docs/LAYOUT.md#exploded-presentation)中分开查看各层和元件。设计中的位置保持不变。
+- **[装配渲染](docs/LAYOUT.md#assembly-rendering-and-lifetime)。** 在 Views 中开启 Render，可直接调整采样次数、分辨率倍率和灯光角度。Settings → Render 还可设置背景和地面颜色、灯光颜色及强度。渲染完成后可导出 PNG。
+- **默认本地。** 管理相互独立的工程与对话，恢复设计草稿，比较本地 Git 历史。
 
 ## 内置插件
 
+<!-- prettier-ignore -->
 | 插件                                                  | 作用                                                                             | 边界                                     |
 | ----------------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------- |
 | [SPICE Simulation](docs/SIMULATION.md)                | 运行受支持的瞬态仿真并显示波形                                                   | 内置 ngspice 47；不作为生产验证          |
 | [Layout Thermal](docs/THERMAL.md)                     | 用 Gmsh 和 Elmer 估算 PCB 稳态温度                                               | 是板温而非结温；不含气流模型             |
-| [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | 查看铜网络，测量两端参数或按[元件标签批量提取路径参数](docs/LAYOUT.md#measuring-tagged-routes)，生成 SPICE 子电路或在原理图中添加可编辑的 R/L 区块 | 焊盘视为理想导体，电感采用支路自部分电感 |
+| [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | 查看铜网络，测量两端参数或按[元件标签批量提取路径参数](docs/LAYOUT.md#measuring-tagged-routes)，生成 SPICE 子电路或在原理图中添加可编辑的 R/L 区块 | 焊盘视为理想导体，单条路径的部分电感不等于回路电感 |
 | [EMC Analysis](docs/EMC.md)                           | 检查 PCB 几何中的 EMC 风险并记录报告                                             | 属于设计评审，不给出辐射或合规结论       |
 | [Power Integrity](docs/LAYOUT.md#power-integrity)     | 计算电源和回流路径的直流压降，显示负载电压、铜损以及各层的电压和电流密度分布图   | 一个理想电源和最多 16 个恒流负载         |
 | PE Layout Skill                                       | 为 Agent 提供电力电子 PCB 设计指导                                               | 仅为指导；不是自动布线器                 |
@@ -86,8 +87,6 @@ OpenPE 会自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 
 你也可以安装本地 JavaScript 插件，插件需声明输入，并可选择申请工程读取权限。详见 [plugin SDK](docs/PLUGINS.md#plugin-packages-and-sdk)。
 
 ## 安装
-
-> **升级至 v0.3.0 前请先备份工程。** 内嵌 `OPENPE_MODEL_CAD` 的工程仍需使用原版本打开。请先阅读[发布说明](docs/releases/v0.3.0.md#before-upgrading)。
 
 请从 [GitHub Releases](https://github.com/Open-Power-Electronics/OpenPE/releases) 下载 Windows x64、macOS arm64 或 Linux x64 安装包。安装包格式、系统要求和首次启动步骤见[安装指南](docs/DEVELOPMENT.md#install-the-app)。
 
@@ -97,7 +96,7 @@ OpenPE 会自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 
 
 ## 文档
 
-[文档索引](docs/README.md)涵盖编辑流程、示例、分析、原生格式和架构。
+[文档索引](docs/README.md)涵盖编辑流程、[示例工程](docs/EXAMPLES.md#catalog)、分析、原生格式和架构。
 
 ## 参与贡献
 

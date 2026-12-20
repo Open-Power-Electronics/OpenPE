@@ -1,6 +1,7 @@
 import { exportAssemblyZip } from './export-zip';
 import { assemblyFeatures, freeCadEdges, type FreeCadFeature } from './freecad-features';
 import { quaternion, rotationMatrix, type Pose } from './freecad-placement';
+import { isOwnedProjectNode } from './immutable-project';
 import {
   modelCadColor,
   modelCadOperandBounds,
@@ -119,7 +120,10 @@ function featureProperties(feature: FreeCadFeature) {
 
 // This deterministic document is the native backing used by Core. Only the
 // host constructs the separate analytical shapes needed at publication.
+const ownedDocuments = new WeakMap<ModelCAD, string>();
 export function assemblyDocument(input: ModelCAD): string {
+  const cached = ownedDocuments.get(input);
+  if (cached !== undefined) return cached;
   const features = assemblyFeatures(validateModelCad(input));
   const declarations = features.map(
     ({ name, type }, i) => `<Object type="${type}" name="${name}" id="${i + 1}"/>`,
@@ -155,7 +159,7 @@ export function assemblyDocument(input: ModelCAD): string {
       );
     return `<Object name="${name}">\n${properties(props)}\n</Object>`;
   });
-  return [
+  const document = [
     assemblyStart,
     '<Document SchemaVersion="4" ProgramVersion="0.21R" FileVersion="1">',
     properties([textProperty('Label', 'Assembly'), textProperty('CreatedBy', 'OpenPE')]),
@@ -168,6 +172,9 @@ export function assemblyDocument(input: ModelCAD): string {
     '</Document>',
     '',
   ].join('\n');
+  if (isOwnedProjectNode(input) && document.length <= maxDocumentBytes)
+    ownedDocuments.set(input, document);
+  return document;
 }
 
 export function assemblyModel(source: string): ModelCAD {
@@ -183,7 +190,7 @@ export function assemblyModel(source: string): ModelCAD {
       invalid();
     }
   }
-  const model = validateModelCad({ version: 1, objects });
+  const model: ModelCAD = { version: 1, objects };
   // Reject unsupported objects, duplicate fields, noncanonical entities,
   // external links and any edit that would be lost on the next Save.
   if (assemblyDocument(model) !== source) invalid();

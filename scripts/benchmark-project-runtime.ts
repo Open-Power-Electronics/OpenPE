@@ -7,6 +7,7 @@ import { createHomeExample } from '../lib/create-home-example';
 import { homeExampleCatalog } from '../lib/home-examples';
 import { createNativeProjectDirtyChecker } from '../lib/native-project-dirty';
 import { projectNativeFiles } from '../lib/project';
+import { participatesInSimulation } from '../lib/simulation-participation';
 
 const filter = process.argv[2] === 'all' ? '' : (process.argv[2] ?? homeExampleCatalog[0].id);
 const samples = Number(process.argv[3] ?? 8);
@@ -132,7 +133,7 @@ for (const entry of cases) {
         ...(operation === 'property pose edits'
           ? { position: { x: Number((part.x + 1.27).toFixed(4)), y: part.y } }
           : operation === 'participation edits'
-            ? { included: !!part.excludeFromSimulation }
+            ? { included: !participatesInSimulation(part) }
             : {}),
       };
       const start = performance.now();

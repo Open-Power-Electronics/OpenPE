@@ -1,7 +1,6 @@
 import type { DrawingBackend, DrawingTarget } from './backend';
 import { createLabelAtlas, outsideLabelView, visibleLabels } from './labels';
 import {
-  DrawingBatch,
   coversTransientPan,
   coversTransientZoom,
   drawingCamera,
@@ -344,7 +343,7 @@ export function createDrawingController() {
       resetStacks();
       let drawing;
       try {
-        const batch = new DrawingBatch(
+        const batch = new backend.Batch(
           (palette ??= drawingPalette(svg)),
           plane.zoomOnly ? atlas.caption : atlas.lookup,
         );

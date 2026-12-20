@@ -1,7 +1,10 @@
 import { createReferenceExample, referenceExamples } from '../lib/reference-examples';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHomeExample } from '../lib/create-home-example';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import SchematicThumbnail from '../components/SchematicThumbnail';
+import { createHomeExample, previewHomeExample } from '../lib/create-home-example';
 import { homeExampleCatalog, homeExamples, homeRecent } from '../lib/home-examples';
 import { validExampleKey } from '../lib/workspace-example';
 import { parseProject, serializeProject } from '../lib/project';
@@ -49,6 +52,18 @@ test('Home retains nine Reference examples and prepares fixed Recent EMC separat
     assert.ok(validExampleKey(`example:${id}`));
     const source = serializeProject(project);
     assert.equal(serializeProject(parseProject(source)), source);
+  }
+});
+
+test('bundled Home thumbnails match the full projects with the same native drawing IDs', () => {
+  const thumbnail = (circuit: ReturnType<typeof previewHomeExample>) =>
+    renderToStaticMarkup(createElement(SchematicThumbnail, { circuit }));
+  assert.throws(() => previewHomeExample('unknown'), /Unknown example/);
+  for (const { id } of homeExampleCatalog) {
+    const preview = previewHomeExample(id);
+    const project = createHomeExample(id, (nativeId) => nativeId);
+    assert.ok(Object.isFrozen(preview.parts));
+    assert.equal(thumbnail(preview), thumbnail(project.schematic), id);
   }
 });
 

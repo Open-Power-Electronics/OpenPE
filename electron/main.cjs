@@ -128,7 +128,7 @@ app.whenReady().then(async () => {
     { ProjectHistory },
     { ExampleProjects },
     { prepareExampleFootprints },
-    { parseProject, serializeProject, projectFilename, projectFromNativeFiles, projectNativeFiles },
+    { parseProject, serializeNativeProject, projectFilename, projectFromNativeFiles, projectNativeFiles },
     { createEnclosureStep },
     { exportProjectFile, projectExportFormats },
   ] = await serviceModules;
@@ -397,7 +397,7 @@ app.whenReady().then(async () => {
     reportProgress('reading', file);
     const files = await readNativeProject(file, cadResources);
     reportProgress('validating', files.entry);
-    const source = serializeProject(projectFromNativeFiles(files));
+    const source = serializeNativeProject(files);
     const entryFile = path.join(path.dirname(file), files.entry);
     checkOrigin();
     const openProject = fileGrants.findOpen(entryFile);

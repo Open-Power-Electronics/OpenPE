@@ -690,6 +690,9 @@ test('saved copper borrowing reuses exact owned contours and detaches public geo
   board.zones.push(pour);
   const basis = ownProjectData(board);
   const first = borrowFilledCopperPolygons(basis).get(pour.id)!;
+  assert.equal(borrowFilledCopperPolygons(basis, board.nets[0].id).get(pour.id), first);
+  assert.equal(borrowFilledCopperPolygons(basis, board.nets[1].id).size, 0);
+  assert.equal(borrowFilledCopperPolygons(board, board.nets[1].id).size, 0);
   const edited = ownProjectData(
     { ...basis, tracks: [track(basis, { x: 10, y: 5 }, { x: 20, y: 5 })] },
     basis,

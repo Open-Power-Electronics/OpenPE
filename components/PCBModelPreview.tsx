@@ -72,9 +72,11 @@ import {
 import {
   applyModelBoardDisplay,
   applyModelSolderMaskColor,
+  createModelBoardDisplayGroups,
+} from '@/lib/model-board-surfaces';
+import {
   componentModelEstimateColor,
   modelEdgeColors,
-  createModelBoardDisplayGroups,
   defaultModelBoardDisplay,
   defaultModelSolderMaskColor,
   type ModelBoardDisplay,

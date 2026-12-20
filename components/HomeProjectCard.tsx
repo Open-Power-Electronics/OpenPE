@@ -13,7 +13,7 @@ export default function HomeProjectCard({
   active,
   recent,
   revision,
-  preview,
+  loadPreview,
   onOpen,
   onError,
 }: {
@@ -21,17 +21,32 @@ export default function HomeProjectCard({
   active: boolean;
   recent: boolean;
   revision: number;
-  preview?: Circuit;
+  loadPreview?: (id: string) => Circuit;
   onOpen: (id: string) => void;
   onError: (message: string) => void;
 }) {
   const target = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(false);
-  const [nativePreview, setNativePreview] = useState<Circuit | null>(null);
+  const [circuit, setCircuit] = useState<Circuit | null>(null);
   const [previewError, setPreviewError] = useState('');
   const native = entry.id.startsWith('recent:');
   const discovered = entry.id.startsWith('local-');
   const hostPreview = native || discovered;
+  useEffect(() => {
+    if (!active || hostPreview || !loadPreview || circuit) return;
+    const idle = window.requestIdleCallback(
+      () => {
+        try {
+          setCircuit(loadPreview(entry.id));
+          setPreviewError('');
+        } catch {
+          setPreviewError('Preview unavailable.');
+        }
+      },
+      { timeout: 500 },
+    );
+    return () => window.cancelIdleCallback(idle);
+  }, [active, hostPreview, loadPreview, entry.id, circuit]);
   useEffect(() => {
     if (!active || !hostPreview || !target.current) return;
     const observer = new IntersectionObserver(([item]) => setVisible(item.isIntersecting), {
@@ -48,19 +63,18 @@ export default function HomeProjectCard({
     void fetchPreview(entry.id)
       .then((circuit) => {
         if (!current) return;
-        setNativePreview(circuit);
+        setCircuit(circuit);
         setPreviewError('');
       })
       .catch((error: unknown) => {
         if (!current) return;
-        setNativePreview(null);
+        setCircuit(null);
         setPreviewError(error instanceof Error ? error.message : 'Preview unavailable.');
       });
     return () => {
       current = false;
     };
   }, [active, visible, hostPreview, native, entry.id, revision]);
-  const circuit = hostPreview ? nativePreview : preview;
   return (
     <div className="home-project-card">
       <button

@@ -58,10 +58,12 @@ const compiled = await build({
     contents: `import * as React from 'react';import {useMemo} from 'react';
       import useRetainedElements from './components/useRetainedElements';
       import useRetainedElementBatches from './components/useRetainedElementBatches';
+      import {layoutTrackLayerPasses} from './components/layoutLayerPasses';
       import {createLayoutCameraTrackTargets} from './components/layoutCameraTargets';
       const cameraTrackTargets=createLayoutCameraTrackTargets();
       type BoardLayer=string;type ReactNode=unknown;
       const LayoutZoneFillDrawing='zone-fill',LayoutZoneOutlineDrawing='zone-outline',LayoutTrackDrawing='track';
+      const LayoutArcTrackDrawing='arc',LayoutTrackMaskDrawing='mask';
       const DrawingPlane='drawing-plane';
       export default function draw(input){
         const {copperLayers,layers,copperZones,copperPaths,fillPreview,fillPreviewZones,boardSurface,pattern,zoneOutlinePaths,selectionPaint,highlightNets,placed,netNames}=input;
@@ -78,7 +80,7 @@ const compiled = await build({
         ${statement('  const retainFill = useRetainedElements(')}
         ${statement('  const retainOutline = useRetainedElements(')}
         ${section('  const copperFillDrawing = useMemo(', '  const footprintDrawing = useMemo(')}
-        return {fills:copperFillDrawing,outlines:copperOutlineDrawing,copper:copperDrawing};
+        return {fills:copperFillDrawing,outlines:copperOutlineDrawing,copper:copperDrawing,masks:copperDrawing.get('F.Mask')};
       }`,
     loader: 'tsx',
     resolveDir: process.cwd(),
@@ -110,6 +112,7 @@ type Drawing = {
   fills: Map<string, Element[]>;
   outlines: Map<string, Element[]>;
   copper: Map<string, Element>;
+  masks?: Element[];
 };
 function renderer() {
   let committed: Slot[] = [];
@@ -190,6 +193,31 @@ test('track coordinate previews retain ordered zone preparations and update trac
     preview.outlines.get('F.Cu')!.map((element) => element.key),
     ['A', 'B'],
   );
+});
+
+test('straight tracks precede arcs on each layer and their mask stays independently visible', () => {
+  const render = renderer();
+  const basis = fixture();
+  const front = { ...basis.placed.tracks[0], maskLayer: 'F.Mask' };
+  const back = { ...front, layer: 'B.Cu', maskLayer: 'B.Mask', id: 'back' };
+  const arc = { ...front, id: 'arc', mid: { x: 2, y: 1 } };
+  const placed = { ...basis.placed, tracks: [front, back], arcTracks: [arc] };
+  const layers = { ...basis.layers, 'F.Mask': true };
+  const first = render({ ...basis, placed, layers });
+  const [lines, arcs] = first.copper.get('F.Cu')!.props.children[2].props.children;
+  assert.equal(lines[0].props.children[0].props.track, front);
+  assert.equal(arcs[0].props.track, arc);
+  assert.deepEqual(
+    first.masks?.map((element) => element.props.track),
+    [front, arc],
+  );
+  const hidden = render({ ...basis, placed, layers: { ...layers, 'F.Cu': false } });
+  assert.equal(hidden.copper.has('F.Cu'), false);
+  assert.deepEqual(
+    hidden.masks?.map((element) => element.props.track),
+    [front, arc],
+  );
+  assert.equal(render({ ...basis, placed }).masks, undefined);
 });
 
 test('fill invalidation, ownership, highlight and outline paths invalidate only their drawing inputs', () => {

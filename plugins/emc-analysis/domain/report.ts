@@ -1,4 +1,5 @@
 import { compileCapabilitySchema } from '../../../api/capability-schema';
+import { exceedsUtf8ByteLimit, utf8ByteLength } from '../../../api/utf8-byte-limit';
 import {
   EMC_REVIEW_INPUT_SCHEMA,
   EMC_REVIEW_LIMITS,
@@ -160,7 +161,6 @@ const checkReport = compileCapabilitySchema({
   additionalProperties: false,
   properties: { format: { const: 'openpe-emc-review' }, version: { const: 1 }, ...inputProperties },
 });
-const encoder = new TextEncoder();
 
 /** Reject coercion, cycles, accessors and unsupported containers before serialization. */
 function detachedJson(value: unknown): unknown {
@@ -176,7 +176,7 @@ function detachedJson(value: unknown): unknown {
         /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(item)
       )
         throw new Error('EMC report text is too large or contains unsupported control characters.');
-      bytes += encoder.encode(item).byteLength + 2;
+      bytes += utf8ByteLength(item) + 2;
     } else if (item === null || typeof item === 'boolean') bytes += 5;
     else if (typeof item === 'number') {
       if (!Number.isFinite(item)) throw new Error('EMC report numbers must be finite.');
@@ -228,7 +228,7 @@ function detachedJson(value: unknown): unknown {
 
 function jsonText(report: EmcReport): string {
   const text = JSON.stringify(report, null, 2);
-  if (encoder.encode(text).byteLength > EMC_REPORT_LIMITS.jsonBytes)
+  if (exceedsUtf8ByteLimit(text, EMC_REPORT_LIMITS.jsonBytes))
     throw new Error('EMC report JSON exceeds 2 MiB.');
   return text;
 }
@@ -331,7 +331,7 @@ ${findings || '<p>No findings were returned for the evaluated inputs. Coverage r
 <section><h2>Captured design intent</h2><p>Identifiers and budgets below belong to this captured review. Budgets are engineering inputs, not standards limits.</p><pre>${escapeHtml(JSON.stringify(result.input, null, 2))}</pre></section>
 <footer>OpenPE · Electrical Engineering Studio. This standalone report is not a native design file, electromagnetic simulation or product qualification. Session exceptions apply only to this captured board, revision and result.</footer>
 </main></body></html>`;
-  if (encoder.encode(html).byteLength > EMC_REPORT_LIMITS.htmlBytes)
+  if (exceedsUtf8ByteLimit(html, EMC_REPORT_LIMITS.htmlBytes))
     throw new Error('EMC report HTML exceeds 8 MiB.');
   return html;
 }

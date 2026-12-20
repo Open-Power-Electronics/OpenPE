@@ -3,41 +3,17 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { build } from 'esbuild';
-import { chromium } from 'playwright';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 
 import { parseProject, projectNativeFiles } from '../server/project-format.mjs';
 import { fillSource, readSource } from './source-editor-test-helpers.mjs';
 
-// Code-split renderer and in-memory native/service fixtures. No Electron or user data.
-const source = formatTestProjectSource();
-const emcSource = await readFile('lib/emc-flyback-example.json', 'utf8');
-const homeManifest = JSON.parse(
-  await readFile('resources/example-catalog/home-manifest.json', 'utf8'),
+// --bundle-only checks emitted chunks in memory without launching a browser.
+const bundleOnly = process.argv.length === 3 && process.argv[2] === '--bundle-only';
+assert.ok(
+  process.argv.length === 2 || bundleOnly,
+  'Usage: node scripts/check-startup-ui.mjs [--bundle-only]',
 );
-const homeCatalog = [...homeManifest.recent, ...homeManifest.examples];
-assert.equal(homeCatalog.length, 10);
-assert.equal(new Set(homeCatalog.map((entry) => entry.id)).size, 10);
-const projectId = '00000000-0000-4000-8000-000000000001';
-let recovery = {
-  version: 2,
-  documents: [
-    {
-      id: projectId,
-      source,
-      sourceDraft: null,
-      dirty: false,
-      filename: 'rc.kicad_pro',
-      sessions: [{ id: 'session-one', messages: [], draft: '' }],
-      activeSessionId: 'session-one',
-    },
-  ],
-  activeDocumentId: projectId,
-  provider: 'codex',
-  effort: 'low',
-  approvalMode: 'review',
-  models: {},
-};
 const outputDirectory = path.resolve('test-results/startup-ui-bundle');
 const options = {
   stdin: {
@@ -84,25 +60,28 @@ const options = {
   ],
 };
 const bundle = await build(options);
-const entry = Object.keys(bundle.metafile.outputs).find(
-  (file) => bundle.metafile.outputs[file].entryPoint === '<stdin>',
-);
-function staticClosure(metafile, file, visited = new Set()) {
+const { outputs } = bundle.metafile;
+function entryFile(source) {
+  const file = Object.keys(outputs).find((key) => outputs[key].entryPoint === source);
+  assert.ok(file, `Missing bundle entry for ${source}.`);
+  return file;
+}
+function staticClosure(file, visited = new Set()) {
   if (visited.has(file)) return visited;
   visited.add(file);
-  for (const dependency of metafile.outputs[file].imports)
+  for (const dependency of outputs[file].imports)
     if (!dependency.external && dependency.kind !== 'dynamic-import')
-      staticClosure(metafile, dependency.path, visited);
+      staticClosure(dependency.path, visited);
   return visited;
 }
-const startupFiles = staticClosure(bundle.metafile, entry);
-const startupInputs = [...startupFiles].flatMap((file) =>
-  Object.keys(bundle.metafile.outputs[file].inputs),
-);
-for (const deferred of [
-  '@codemirror/',
-  'node_modules/three/',
+const entry = entryFile('<stdin>');
+const startupFiles = staticClosure(entry);
+const startupInputs = [...startupFiles].flatMap((file) => Object.keys(outputs[file].inputs));
+const deferredEntries = [
+  'components/SourceEditor.tsx',
   'plugins/spice-simulation/renderer/SimulationDialog.tsx',
+  'components/ModelPreview.tsx',
+  'components/PCBModelPreview.tsx',
   'components/LayoutEditor.tsx',
   'components/LibraryChooser.tsx',
   'components/ProjectHistoryView.tsx',
@@ -110,6 +89,13 @@ for (const deferred of [
   'components/SettingsDialog.tsx',
   'components/AboutDialog.tsx',
   'components/AgentMarkdown.tsx',
+];
+for (const deferred of [
+  ...deferredEntries,
+  '@codemirror/',
+  'node_modules/three/',
+  'components/drawing/backend.ts',
+  'components/drawing/batch.ts',
   'node_modules/katex/',
   'node_modules/react-markdown/',
   'lib/reference-examples.json',
@@ -120,71 +106,30 @@ for (const deferred of [
     `${deferred} stays out of startup imports.`,
   );
 
-// Compare identical current source with the editor import boundaries made eager.
-const eager = await build({
-  ...options,
-  plugins: [
-    {
-      name: 'eager-startup-baseline',
-      setup(build) {
-        build.onLoad(
-          { filter: /[\\/]components[\\/](Workbench|LibraryChooser)\.tsx$/ },
-          async ({ path }) => ({
-            contents: (await readFile(path, 'utf8')).replace(
-              /const (SourceEditor|SimulationDialog|ModelPreview|LayoutEditor|LibraryChooser|ProjectHistoryView|PluginsPage|SettingsDialog|AboutDialog) = lazy\(\(\) => import\('\.\/(\w+)'\)\);/g,
-              "import $1 from './$2';",
-            ),
-            loader: 'tsx',
-          }),
-        );
-      },
-    },
-  ],
-});
-const startupBytes = (result) => {
-  const first = Object.keys(result.metafile.outputs).find(
-    (file) => result.metafile.outputs[file].entryPoint === '<stdin>',
-  );
-  return [...staticClosure(result.metafile, first)].reduce(
-    (sum, file) => sum + result.metafile.outputs[file].bytes,
-    0,
-  );
+// Count the same emitted graph with selected lazy entries included. This keeps
+// shared chunks unique and works independently of how the imports are written.
+const chunks = new Map(
+  deferredEntries.map((file) => [path.basename(file, '.tsx'), entryFile(file)]),
+);
+function startupBytes(entries) {
+  const files = new Set(startupFiles);
+  for (const file of entries) staticClosure(file, files);
+  return [...files].reduce((sum, file) => sum + outputs[file].bytes, 0);
+}
+const beforeBytes = startupBytes(
+  [...chunks].filter(([name]) => name !== 'AgentMarkdown').map(([, file]) => file),
+);
+const afterBytes = startupBytes([]);
+const eagerMarkdownBytes = startupBytes([chunks.get('AgentMarkdown')]);
+assert.ok(afterBytes < beforeBytes - 700_000, 'Deferred tools stay out of initial loading.');
+assert.ok(eagerMarkdownBytes - afterBytes > 300_000, 'Response formatting stays deferred.');
+const sizes = {
+  beforeBytes,
+  afterBytes,
+  eagerMarkdownBytes,
+  deferredMarkdownBytes: eagerMarkdownBytes - afterBytes,
+  reductionPercent: +((1 - afterBytes / beforeBytes) * 100).toFixed(1),
 };
-const beforeBytes = startupBytes(eager),
-  afterBytes = startupBytes(bundle);
-assert.ok(
-  afterBytes < beforeBytes - 700_000,
-  'Deferred tools remove their substantial code from initial loading.',
-);
-const eagerMarkdown = await build({
-  ...options,
-  plugins: [
-    {
-      name: 'eager-markdown-baseline',
-      setup(builder) {
-        builder.onLoad({ filter: /[\\/]components[\\/]Chat\.tsx$/ }, async ({ path }) => ({
-          contents: (await readFile(path, 'utf8')).replace(
-            "const AgentMarkdown = lazy(() => import('./AgentMarkdown'));",
-            "import AgentMarkdown from './AgentMarkdown';",
-          ),
-          loader: 'tsx',
-        }));
-      },
-    },
-  ],
-});
-const eagerMarkdownBytes = startupBytes(eagerMarkdown);
-assert.ok(
-  eagerMarkdownBytes - afterBytes > 300_000,
-  'Response formatting stays out of the initial renderer load.',
-);
-
-const files = new Map(
-  bundle.outputFiles.map((file) => [
-    '/bundles/' + path.relative(outputDirectory, file.path).replaceAll('\\', '/'),
-    file.text,
-  ]),
-);
 const exampleDataChunks = new Set(
   Object.entries(bundle.metafile.outputs)
     .filter(([, output]) =>
@@ -193,13 +138,48 @@ const exampleDataChunks = new Set(
     .map(([file]) => '/bundles/' + path.basename(file)),
 );
 assert.ok(exampleDataChunks.size, 'Home example data is emitted in a deferred chunk.');
-const chunkFor = (component) =>
-  '/bundles/' +
-  path.basename(
-    Object.keys(bundle.metafile.outputs).find(
-      (file) => bundle.metafile.outputs[file].entryPoint === `components/${component}.tsx`,
-    ),
-  );
+if (bundleOnly) {
+  console.log(JSON.stringify(sizes));
+  process.exit(0);
+}
+
+// Code-split renderer and in-memory native/service fixtures. No Electron or user data.
+const source = formatTestProjectSource();
+const emcSource = await readFile('lib/emc-flyback-example.json', 'utf8');
+const homeManifest = JSON.parse(
+  await readFile('resources/example-catalog/home-manifest.json', 'utf8'),
+);
+const homeCatalog = [...homeManifest.recent, ...homeManifest.examples];
+assert.equal(homeCatalog.length, 10);
+assert.equal(new Set(homeCatalog.map((entry) => entry.id)).size, 10);
+const projectId = '00000000-0000-4000-8000-000000000001';
+let recovery = {
+  version: 2,
+  documents: [
+    {
+      id: projectId,
+      source,
+      sourceDraft: null,
+      dirty: false,
+      filename: 'rc.kicad_pro',
+      sessions: [{ id: 'session-one', messages: [], draft: '' }],
+      activeSessionId: 'session-one',
+    },
+  ],
+  activeDocumentId: projectId,
+  provider: 'codex',
+  effort: 'low',
+  approvalMode: 'review',
+  models: {},
+};
+const files = new Map(
+  bundle.outputFiles.map((file) => [
+    '/bundles/' + path.relative(outputDirectory, file.path).replaceAll('\\', '/'),
+    file.text,
+  ]),
+);
+const chunkFor = (component) => '/bundles/' + path.basename(chunks.get(component));
+const { chromium } = await import('playwright');
 const browser = await chromium.launch({
   channel:
     process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
@@ -221,7 +201,7 @@ try {
   });
   page.on('pageerror', (error) => errors.push(error.message));
   page.setDefaultTimeout(15000);
-  await page.addInitScript(() => {
+  await page.addInitScript(({ examples, recent }) => {
     window.localExampleFactories = 0;
     window.openpe = {
       titleBarOverlay: false,
@@ -234,11 +214,17 @@ try {
       },
       connection: async () => ({ base: 'http://localhost', token: 'test' }),
       newFile: async () => crypto.randomUUID(),
+      listExamples: async () => ({
+        entries: examples.map((item) => ({ ...item, section: item.root })),
+        warnings: [],
+      }),
+      listRecent: async () => ({ initialized: false, entries: recent, warnings: [] }),
+      onRecentChanged: () => () => {},
       releaseFile: async () => {},
       setDirty: async () => {},
       onCloseRequested: () => () => {},
     };
-  });
+  }, homeManifest);
   await page.route('http://localhost/**', async (route) => {
     const url = new URL(route.request().url());
     requested.add(url.pathname);
@@ -310,18 +296,7 @@ try {
     0,
     'Hidden Source is not initialized during recovery.',
   );
-  for (const component of [
-    'SourceEditor',
-    'SimulationDialog',
-    'ModelPreview',
-    'LayoutEditor',
-    'AgentMarkdown',
-    'LibraryChooser',
-    'ProjectHistoryView',
-    'PluginsPage',
-    'SettingsDialog',
-    'AboutDialog',
-  ])
+  for (const component of chunks.keys())
     assert.equal(
       requested.has(chunkFor(component)),
       false,
@@ -476,7 +451,40 @@ try {
   );
   assert.ok(
     [...requested].some((url) => exampleDataChunks.has(url)),
-    'Home loads full example data when idle previews need it.',
+    'Home loads bundled example data when idle previews need it.',
+  );
+  assert.equal(
+    await page.evaluate(() => window.localExampleFactories),
+    0,
+    'Thumbnails never construct editable project copies.',
+  );
+  // Both desktop opens read the host's prepared project. Count the host
+  // requests independently from the renderer factory and preview loader.
+  const nativeId = '00000000-0000-4000-8000-000000000002';
+  const buck = 'reference-lm2596-to220-5-buck';
+  const references = JSON.parse(await readFile('lib/reference-examples.json', 'utf8'));
+  await page.evaluate(
+    ({ buck, source, emcSource, nativeId }) => {
+      window.nativeExampleOpens = [];
+      window.openpe.openDefaultExample = async (key) => {
+        window.nativeExampleOpens.push(key);
+        if (key === 'example:' + buck)
+          return {
+            id: crypto.randomUUID(),
+            source,
+            fileId: 'native-buck',
+            filename: 'lm2596-to220-5-buck.kicad_pro',
+          };
+        if (key !== 'example:emc-flyback-demo') throw new Error('Unexpected native example.');
+        return {
+          id: nativeId,
+          source: emcSource,
+          fileId: 'native-emc',
+          filename: 'emc-flyback.kicad_pro',
+        };
+      };
+    },
+    { buck, source: references[buck], emcSource, nativeId },
   );
   await button('Open LM2596 Buck example').click();
   await page.getByTestId('schematic-canvas').waitFor();
@@ -485,51 +493,32 @@ try {
     0,
     'Opening a deferred example starts clean.',
   );
-  // Native opening uses the host's prepared project instead of first building
-  // and discarding a fresh full-board example in the renderer.
   await button('Home').click();
-  const factoriesBeforeNativeOpen = await page.evaluate(() => window.localExampleFactories);
-  const nativeId = '00000000-0000-4000-8000-000000000002';
-  await page.evaluate(
-    ({ source, id }) => {
-      window.nativeExampleOpens = 0;
-      window.openpe.openDefaultExample = async (key) => {
-        window.nativeExampleOpens++;
-        if (key !== 'example:emc-flyback-demo') throw new Error('Unexpected native example.');
-        return { id, source, fileId: 'native-emc', filename: 'project.kicad_pro' };
-      };
-    },
-    { source: emcSource, id: nativeId },
-  );
   await button('Open EMC Flyback example').click();
   await page.locator(`[data-project-id="${nativeId}"]`).waitFor();
   await page.getByTestId('schematic-canvas').waitFor();
-  assert.equal(await page.getByTestId('schematic-canvas').locator('.part').count(), 140);
+  assert.equal(
+    await page.getByTestId('schematic-canvas').locator('.part').count(),
+    parseProject(emcSource).schematic.parts.length,
+    'Opening the native example renders every component in the current schematic.',
+  );
   assert.equal(
     await page.evaluate(() => window.localExampleFactories),
-    factoriesBeforeNativeOpen,
-    'Native EMC opening never constructs a discarded renderer example.',
+    0,
+    'Desktop opens never construct discarded renderer examples.',
   );
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
   await button('Home').click();
   await button('Open EMC Flyback example').click();
   await page.getByTestId('schematic-canvas').waitFor();
-  assert.equal(
+  assert.deepEqual(
     await page.evaluate(() => window.nativeExampleOpens),
-    1,
+    ['example:' + buck, 'example:emc-flyback-demo'],
     'Reopening an active native example selects its retained editor.',
   );
   assert.equal(await page.locator(`[data-project-id="${nativeId}"]`).count(), 1);
   assert.deepEqual(errors, []);
-  console.log(
-    JSON.stringify({
-      beforeBytes,
-      afterBytes,
-      eagerMarkdownBytes,
-      deferredMarkdownBytes: eagerMarkdownBytes - afterBytes,
-      reductionPercent: +((1 - afterBytes / beforeBytes) * 100).toFixed(1),
-    }),
-  );
+  console.log(JSON.stringify(sizes));
   console.log(
     'Startup: deferred module requests, Source history/dirty state/recovery, simulation settings retention and 2D/3D first use passed.',
   );

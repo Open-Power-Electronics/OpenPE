@@ -5,12 +5,11 @@ import { ProjectCore } from '../core/project-core';
 import { registerProjectCapabilities } from '../core/register-project';
 import { uid } from '../lib/circuit';
 import { ownProjectData } from '../lib/immutable-project';
+import { calculateDisplay, createCopperTriangles } from '../components/drawing/copper';
 import {
-  calculateDisplay,
   createPCBPresentationAnalysis,
   prepareCalculatedDisplay,
   preparePCBTrackCandidate,
-  createCopperTriangles,
 } from '../components/pcbPresentationAnalysis';
 import { createEmptyPCB, setPCBTrackProperties } from '../lib/pcb-layout';
 import { fillCopperZones, planCopperFill, type PCBFillPlan } from '../lib/pcb-polygons';

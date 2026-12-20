@@ -227,6 +227,7 @@ import {
   layoutFootprintLayerPasses,
   layoutMotionTracks,
   layoutPickupInk,
+  layoutTrackLayerPasses,
 } from './layoutLayerPasses';
 import {
   DrawingGrid,
@@ -5290,14 +5291,17 @@ function LayoutEditor({
     zoneOutlinePaths,
     selectionPaint,
   ];
+  const trackPasses = useMemo(
+    () => layoutTrackLayerPasses(motionBoard),
+    [motionBoard.tracks, motionBoard.arcTracks],
+  );
   const copperInputs = [
     copperLayers,
     cameraTrackTargets,
     layers,
     selectionPaint,
     highlightNets,
-    motionBoard.tracks,
-    motionBoard.arcTracks,
+    trackPasses,
     netNames,
   ];
   const footprintPasses = useMemo(
@@ -5436,29 +5440,27 @@ function LayoutEditor({
   }, copperOutlineInputs);
   // Camera translation and tool previews retain the unchanged drawing tree.
   const trackDrawing = useMemo(() => {
-    const drawings = copperLayers.filter(visibleLayer).map((copperLayer) => (
-      <DrawingPlane key={copperLayer} name={copperLayer}>
-        {retainTrackBatches(
-          copperLayer,
-          motionBoard.tracks
-            .filter((track) => track.layer === copperLayer)
-            .map((track) =>
-              retainTrack(
-                {
-                  key: track.id,
-                  track,
-                  targets: cameraTrackTargets,
-                  netName: netNames.get(track.netId),
-                  selection: selectionPaint,
-                  highlightNets,
-                },
-                ({ key, ...props }) => <LayoutTrackDrawing key={key} {...props} />,
-              ),
-            ),
-        )}
-        {motionBoard.arcTracks
-          ?.filter((track) => track.layer === copperLayer)
-          .map((track) => (
+    const result = new Map<BoardLayer, ReactNode>();
+    for (const layer of copperLayers) {
+      if (!visibleLayer(layer)) continue;
+      const tracks = (trackPasses.straight.get(layer) ?? []).map((track) =>
+        retainTrack(
+          {
+            key: track.id,
+            track,
+            targets: cameraTrackTargets,
+            netName: netNames.get(track.netId),
+            selection: selectionPaint,
+            highlightNets,
+          },
+          ({ key, ...props }) => <LayoutTrackDrawing key={key} {...props} />,
+        ),
+      );
+      result.set(
+        layer,
+        <DrawingPlane key={layer} name={layer}>
+          {retainTrackBatches(layer, tracks)}
+          {trackPasses.arcs?.get(layer)?.map((track) => (
             <LayoutArcTrackDrawing
               key={track.id}
               track={track}
@@ -5466,21 +5468,20 @@ function LayoutEditor({
               highlightNets={highlightNets}
             />
           ))}
-      </DrawingPlane>
-    ));
-    const result = new Map<BoardLayer, ReactNode>(
-      drawings.map((drawing) => [drawing.key as BoardLayer, drawing]),
-    );
-    for (const layer of ['F.Mask', 'B.Mask'] as const)
-      if (visibleLayer(layer))
-        result.set(
-          layer,
-          [...motionBoard.tracks, ...(motionBoard.arcTracks ?? [])]
-            .filter((track) => track.maskLayer === layer)
-            .map((track) => (
-              <LayoutTrackMaskDrawing key={track.id} track={track} selection={selectionPaint} />
-            )),
-        );
+        </DrawingPlane>,
+      );
+    }
+    for (const layer of ['F.Mask', 'B.Mask'] as const) {
+      if (!visibleLayer(layer)) continue;
+      const masked = motionBoard.tracks.filter((track) => track.maskLayer === layer);
+      for (const arc of motionBoard.arcTracks ?? []) if (arc.maskLayer === layer) masked.push(arc);
+      result.set(
+        layer,
+        masked.map((track) => (
+          <LayoutTrackMaskDrawing key={track.id} track={track} selection={selectionPaint} />
+        )),
+      );
+    }
     return result;
   }, copperInputs);
   const copperDrawing = useMemo(() => {
@@ -5887,6 +5888,7 @@ function LayoutEditor({
     layers,
     copper: copperLayers,
     board: motionBoard,
+    tracks: trackPasses,
     footprints: footprintPasses,
     boardCaptions,
     partsById,

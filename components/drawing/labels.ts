@@ -46,6 +46,7 @@ export function visibleLabels(bands: readonly LabelBand[], pixel: number) {
 export type LabelCell = { x: number; y: number; halfWidth: number };
 export type LabelUpload = (
   level: number,
+  x: number,
   y: number,
   width: number,
   height: number,
@@ -72,8 +73,8 @@ export function createLabelAtlas(root: SVGSVGElement) {
   let collapseSpaces = false;
   let context: OffscreenCanvasRenderingContext2D | null = null;
   let x = 0,
-    y = 0,
-    firstDirty = atlasHeight;
+    y = 0;
+  let dirty: { x: number; y: number } | undefined;
   function lookup(text: string, role: Role = 'pad'): LabelCell | undefined {
     if (!text || text.length > 128 || text.trim() !== text || /[\t\r\n]/.test(text)) return;
     if (!fonts[role]) {
@@ -127,25 +128,28 @@ export function createLabelAtlas(root: SVGSVGElement) {
     }
     const cell = { x: x + width / 2, y: y + labelHeight / 2, halfWidth: width / 2 };
     context.fillText(text, cell.x, cell.y + baseline);
+    dirty ??= { x, y };
     x += width;
-    firstDirty = Math.min(firstDirty, y);
     cells[role].set(text, cell);
     return cell;
   }
   function upload(write: LabelUpload) {
-    if (!context || firstDirty === atlasHeight) return;
-    let width = atlasWidth,
-      height = y + labelHeight - firstDirty;
-    const raw = context.getImageData(0, firstDirty, width, height).data;
+    if (!context || !dirty) return;
+    // Cells are mip-aligned. Only a batch that wraps needs complete rows.
+    const top = dirty.y;
+    const left = top === y ? dirty.x : 0;
+    let width = top === y ? x - left : atlasWidth,
+      height = y + labelHeight - top;
+    const raw = context.getImageData(left, top, width, height).data;
     let alpha = new Uint8Array(width * height);
     for (let i = 0; i < alpha.length; i++) alpha[i] = raw[i * 4 + 3];
     for (let level = 0; level < atlasLevels; level++) {
-      write(level, firstDirty >> level, width, height, alpha);
+      write(level, left >> level, top >> level, width, height, alpha);
       if (level + 1 < atlasLevels) alpha = downsampleLabels(alpha, width, height);
       width /= 2;
       height /= 2;
     }
-    firstDirty = atlasHeight;
+    dirty = undefined;
   }
   return { lookup, caption: (text: string) => lookup(text, 'caption'), upload };
 }

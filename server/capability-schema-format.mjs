@@ -31,14 +31,33 @@ var keywords = /* @__PURE__ */ new Set([
   "default",
   "examples"
 ]);
-var types = /* @__PURE__ */ new Set(["null", "boolean", "string", "number", "integer", "array", "object"]);
-var plain = (value) => !!value && typeof value === "object" && !Array.isArray(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value));
-var canonical = (value) => JSON.stringify(
+function plain(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === null || prototype === Object.prototype;
+}
+var types = {
+  null: (value) => value === null,
+  boolean: (value) => typeof value === "boolean",
+  string: (value) => typeof value === "string",
+  number: Number.isFinite,
+  integer: Number.isSafeInteger,
+  array: Array.isArray,
+  object: plain
+};
+var canonical = (value) => value && typeof value === "object" ? JSON.stringify(
   value,
   (_key, item) => plain(item) ? Object.fromEntries(
     Object.keys(item).sort().map((key) => [key, item[key]])
   ) : item
-);
+) : JSON.stringify(value);
+function validLength(value, min, max) {
+  if (value.length < min || value.length > 2 * max) return false;
+  if (value.length >= 2 * min - 1 && value.length <= max) return true;
+  let length = 0;
+  for (const _character of value) if (++length > max) return false;
+  return length >= min;
+}
 function compileCapabilitySchema(schema) {
   function compile(raw, depth = 0) {
     if (depth > 64) throw new Error("Capability schema nesting exceeds the supported depth.");
@@ -49,8 +68,12 @@ function compileCapabilitySchema(schema) {
     for (const key of Object.keys(s))
       if (!keywords.has(key)) throw new Error(`Unsupported capability schema keyword: ${key}.`);
     const accepted = s.type === void 0 ? [] : Array.isArray(s.type) ? s.type : [s.type];
-    if (accepted.some((type) => typeof type !== "string" || !types.has(type)))
-      throw new Error("Invalid capability schema type.");
+    const typeChecks = Array.from(accepted, (type) => {
+      if (typeof type !== "string" || !Object.hasOwn(types, type))
+        throw new Error("Invalid capability schema type.");
+      return types[type];
+    });
+    const isType = typeChecks.length > 1 ? (value) => typeChecks.some((check2) => check2(value)) : typeChecks[0];
     for (const key of [
       "minItems",
       "maxItems",
@@ -91,58 +114,55 @@ function compileCapabilitySchema(schema) {
     if (s.pattern !== void 0 && (typeof s.pattern !== "string" || s.pattern.length > 512))
       throw new Error("Invalid schema pattern.");
     const pattern = s.pattern === void 0 ? null : new RegExp(s.pattern, "u");
+    const minLength = s.minLength ?? 0;
+    const maxLength = s.maxLength ?? Infinity;
+    const required = s.required ?? [];
     const enumeration = s.enum?.map(canonical);
     const constant = Object.hasOwn(s, "const") ? canonical(s.const) : void 0;
     return (value, path, budget) => {
       if (++budget.nodes > 2e6 || ++budget.depth > 128)
         throw new Error("Capability input exceeds the supported complexity.");
       try {
-        const error = (message) => `${path} ${message}`;
-        const matches = (type) => type === "null" ? value === null : type === "array" ? Array.isArray(value) : type === "object" ? plain(value) : type === "integer" ? typeof value === "number" && Number.isSafeInteger(value) : type === "number" ? typeof value === "number" && Number.isFinite(value) : typeof value === type;
-        if (accepted.length && !accepted.some(matches))
-          return error(`must be ${accepted.join(" or ")}`);
+        if (isType && !isType(value)) return `${path} must be ${accepted.join(" or ")}`;
         if (enumeration && !enumeration.includes(canonical(value)))
-          return error("must match an allowed value");
+          return `${path} must match an allowed value`;
         if (constant !== void 0 && constant !== canonical(value))
-          return error("must match its fixed value");
+          return `${path} must match its fixed value`;
         if (all.length)
           for (const check2 of all) {
             const result = check2(value, path, budget);
             if (result) return result;
           }
         if (any.length && !any.some((check2) => !check2(value, path, budget)))
-          return error("does not match any supported shape");
-        if (one.length && one.filter((check2) => !check2(value, path, budget)).length !== 1)
-          return error("must match exactly one supported shape");
-        if (not && !not(value, path, budget)) return error("matches a forbidden shape");
+          return `${path} does not match any supported shape`;
+        if (one.length) {
+          let matches = 0;
+          for (const check2 of one) if (!check2(value, path, budget)) matches++;
+          if (matches !== 1) return `${path} must match exactly one supported shape`;
+        }
+        if (not && !not(value, path, budget)) return `${path} matches a forbidden shape`;
         if (typeof value === "number") {
-          if (!Number.isFinite(value)) return error("must be finite");
+          if (!Number.isFinite(value)) return `${path} must be finite`;
           if (s.multipleOf !== void 0) {
             const quotient = value / s.multipleOf;
             if (!Number.isFinite(quotient) || Math.abs(Math.round(quotient) - quotient) > 1e-4)
-              return error("has unsupported precision");
+              return `${path} has unsupported precision`;
           }
           if (s.minimum !== void 0 && value < s.minimum || s.maximum !== void 0 && value > s.maximum || s.exclusiveMinimum !== void 0 && value <= s.exclusiveMinimum || s.exclusiveMaximum !== void 0 && value >= s.exclusiveMaximum)
-            return error("is outside the supported bounds");
+            return `${path} is outside the supported bounds`;
         } else if (typeof value === "string") {
-          let length = 0;
-          if (s.minLength !== void 0 || s.maxLength !== void 0)
-            for (const _character of value) {
-              length++;
-              if (s.maxLength !== void 0 && length > s.maxLength) break;
-            }
-          if (s.minLength !== void 0 && length < s.minLength || s.maxLength !== void 0 && length > s.maxLength)
-            return error("has an unsupported length");
-          if (pattern && !pattern.test(value)) return error("does not match the supported pattern");
+          if (!validLength(value, minLength, maxLength)) return `${path} has an unsupported length`;
+          if (pattern && !pattern.test(value))
+            return `${path} does not match the supported pattern`;
         } else if (Array.isArray(value)) {
           if (s.minItems !== void 0 && value.length < s.minItems || s.maxItems !== void 0 && value.length > s.maxItems)
-            return error("has an unsupported item count");
-          const unique = /* @__PURE__ */ new Set();
+            return `${path} has an unsupported item count`;
+          const unique = s.uniqueItems ? /* @__PURE__ */ new Set() : void 0;
           for (let index = 0; index < value.length; index++) {
-            if (!(index in value)) return error("must not contain sparse items");
-            if (s.uniqueItems) {
+            if (!(index in value)) return `${path} must not contain sparse items`;
+            if (unique) {
               const key = canonical(value[index]);
-              if (unique.has(key)) return error("must contain unique items");
+              if (unique.has(key)) return `${path} must contain unique items`;
               unique.add(key);
             }
             if (items) {
@@ -153,15 +173,16 @@ function compileCapabilitySchema(schema) {
         } else if (plain(value)) {
           const keys = Object.keys(value);
           if (s.minProperties !== void 0 && keys.length < s.minProperties || s.maxProperties !== void 0 && keys.length > s.maxProperties)
-            return error("has an unsupported property count");
-          for (const key of s.required ?? [])
-            if (!Object.hasOwn(value, key)) return error(`requires ${key}`);
+            return `${path} has an unsupported property count`;
+          for (const key of required)
+            if (!Object.hasOwn(value, key)) return `${path} requires ${key}`;
           for (const key of keys) {
-            if (["__proto__", "prototype", "constructor"].includes(key))
-              return error("contains a reserved field");
-            if (!properties.has(key) && s.additionalProperties === false)
-              return error("must not contain additional properties");
-            const check2 = properties.get(key) ?? additional;
+            if (key === "__proto__" || key === "prototype" || key === "constructor")
+              return `${path} contains a reserved field`;
+            const property = properties.get(key);
+            if (!property && s.additionalProperties === false)
+              return `${path} must not contain additional properties`;
+            const check2 = property ?? additional;
             if (check2) {
               const result = check2(value[key], `${path}/${key.slice(0, 160)}`, budget);
               if (result) return result;

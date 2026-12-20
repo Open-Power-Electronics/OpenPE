@@ -1,4 +1,5 @@
 import type { Point } from './circuit';
+import { segmentDistance } from './pcb-collision';
 import { MAX_SAVED_PCB_FILL_VERTICES } from './project-size-limits';
 import type { CopperLayer, PCB } from './pcb';
 import { pcbCopperLayers } from './pcb-layer-stack';
@@ -30,10 +31,11 @@ type Kernel = {
 const maxWords = 1_000_000;
 
 const invalid = () => new Error('Invalid PCB geometry calculation.');
+const layerBits = new Map(pcbCopperLayers.map((layer, i) => [layer, 2 ** i]));
 const layerBit = (layer: CopperLayer) => {
-  const index = pcbCopperLayers.indexOf(layer);
-  if (index < 0) throw invalid();
-  return 2 ** index;
+  const bit = layerBits.get(layer);
+  if (!bit) throw invalid();
+  return bit;
 };
 
 function words(polygon: Polygon) {
@@ -101,7 +103,8 @@ function createPCBGeometry(module: WebAssembly.Module) {
     spend: (units: number) => void,
     limit: string,
   ) {
-    const matching = tracks.filter((t) => !t.locked && pads.has(t.netId));
+    const matching: Track[] = [];
+    for (const track of tracks) if (!track.locked && pads.has(track.netId)) matching.push(track);
     if (!matching.length) return [];
     const groups = new Map<string, number>();
     let size = 2 + matching.length * 7;
@@ -135,20 +138,20 @@ function createPCBGeometry(module: WebAssembly.Module) {
     if (count === -2) throw new Error(limit);
     const out = result(count, 1 + 2 * matching.length);
     if (out[0] <= 0 || out[0] > 2_000_000) throw invalid();
-    const work = out[0];
-    const connections = matching.flatMap((track, i) => {
+    const connections = [];
+    for (let i = 0; i < matching.length; i++) {
+      const a = out[2 * i + 1],
+        b = out[2 * i + 2];
+      if (!a && !b) continue;
+      const track = matching[i];
       const items = pads.get(track.netId)!;
-      const read = (id: number) => {
-        if (!id) return undefined;
-        const pad = items[id - 1];
-        if (!pad?.layers.includes(track.layer)) throw invalid();
-        return pad;
-      };
-      const start = read(out[2 * i + 1]);
-      const end = read(out[2 * i + 2]);
-      return start || end ? [{ track, start, end, extraIds: [] as string[] }] : [];
-    });
-    spend(work);
+      const start = a ? items[a - 1] : undefined;
+      const end = b ? items[b - 1] : undefined;
+      if ((a && !start?.layers.includes(track.layer)) || (b && !end?.layers.includes(track.layer)))
+        throw invalid();
+      connections.push({ track, start, end, extraIds: [] as string[] });
+    }
+    spend(out[0]);
     return connections;
   }
 
@@ -222,4 +225,11 @@ function createPCBGeometry(module: WebAssembly.Module) {
 export let pcbGeometry: ReturnType<typeof createPCBGeometry> | undefined;
 export function installPCBGeometry(module: WebAssembly.Module) {
   pcbGeometry = createPCBGeometry(module);
+}
+
+/** Squared distance for checked routing and connectivity in the current realm. */
+export function pcbSegmentDistance(a: Point, b: Point, c: Point, d: Point) {
+  return pcbGeometry
+    ? pcbGeometry.segmentDistance(a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y)
+    : segmentDistance(a, b, c, d);
 }

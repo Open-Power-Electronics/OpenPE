@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import {
-  applyModelBoardDisplay,
-  createModelBoardDisplayGroups,
-  defaultModelBoardDisplay,
-  modelBoardDisplayLayers,
-} from '../lib/model-board-display';
+import { applyModelBoardDisplay, createModelBoardDisplayGroups } from '../lib/model-board-surfaces';
+import { defaultModelBoardDisplay, modelBoardDisplayLayers } from '../lib/model-board-display';
 import { modelPickResult } from '../lib/model-picking';
 import { modelVisibleBounds } from '../lib/model-visible-bounds';
 

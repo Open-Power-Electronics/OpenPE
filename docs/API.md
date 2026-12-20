@@ -1561,36 +1561,40 @@ Seven resident capabilities belong to `plugin: 'pcb-thermal@openpe'`. All measur
 
 `parasitics.extractNetwork` is a read-only query owned by plugin
 `layout-parasitics@openpe`. Its closed input schema is
-`{boardId:string,netId:string,copperThicknessMm?:number,viaPlatingMm?:number,frequencyHz?:number}`.
+`{boardId:string,netId:string,copperThicknessMm?:number,viaPlatingMm?:number,frequencyHz?:number,meshPitchMm?:number}`.
 IDs are 1–200 characters. The net must be assigned on the identified current PCB.
 Both thicknesses are in mm and accept finite values from 0.001 to 1 inclusive.
 The defaults are 0.035 mm copper thickness and 0.025 mm via plating thickness.
 `frequencyHz` accepts finite values from 0 to 1,000,000,000 inclusive and
-defaults to 0 (DC).
+defaults to 0 (DC). Optional `meshPitchMm` accepts 0.01–10 mm. Omit for automatic meshing.
 
 The result is
-`{boardId,revision,netId,netName,copperThicknessMm,viaPlatingMm,frequencyHz,nodes,branches,islands,meshLayers,spice}`.
+`{boardId,revision,netId,netName,copperThicknessMm,viaPlatingMm,frequencyHz,meshPitchMm?,nodes,branches,islands,meshLayers,spice}`.
 Each node has `{id,island,pad?,junction?}`. A pad object has `{id,reference,number}`.
 A junction has `{x,y,layer}` with the actual routed branch point in PCB
-millimetres and its copper layer. A mesh fragment gets a junction record only
-when it represents a single verified routed branch point.
+millimetres and its copper layer. A junction identifies a shared trace cross-section or a branching via
+contact. Numerical mesh nodes have no junction annotation.
 `island` is a one-based copper island number or `null` for a node without branches.
 Each branch has
 `{id,sourceId,kind,from,to,layers,lengthMm,resistanceOhm,selfPartialInductanceNh,inductanceNh}`.
-`kind` is `zone` for a planar mesh branch, `track` for an analytic track
-interval or `via` for a barrel interval. `sourceId` is the native track or via
-ID or `null` for a mesh branch. `from` and `to` reference the network nodes
+`kind` is `zone` for every planar mesh branch, including trace-only regions,
+or `via` for a barrel interval. `sourceId` is the native via ID for a
+barrel and `null` for a mesh branch. Planar trace IDs appear on the layer. `from` and `to` reference the network nodes
 in the order of the two copper `layers`. Values use the returned frequency in
 Hz. `selfPartialInductanceNh` is the isolated segment self term.
-`inductanceNh` is the modeled branch value, including its share of partial
-mutual inductance within an analytic series run. Net display, SPICE and native
-net import use `inductanceNh`. Each mesh layer has
+`inductanceNh` is the diagonal branch value. Signed mutual terms are
+represented by the island PEEC projection. Each mesh layer has
 `{layer,pitchMm,zoneIds,trackIds}` with nominal pitch and the native source
 IDs used to build its shared copper geometry. `zoneIds` can be empty for a
-layer meshed for copper overlap. Each island has
-`{id,subcircuit,ports}`, where `ports` lists the external node IDs in SPICE
-argument order. `spice` contains subcircuit definitions for the full extracted
-graph, including internal copper nodes. A valid net with zero modeled
+layer without a filled zone. Each island has
+`{id,subcircuit,ports,peec}`, where `ports` lists the external node IDs in SPICE
+argument order. `peec` contains `{nodes,inductanceNh}` with pad node IDs in
+port order followed by junction node IDs for multi-pad islands. The first
+node is the reference.
+The lower triangular matrix in nH contains the independent port self and
+signed mutual terms. Single-port islands have no matrix rows. Net SPICE
+uses the resistor mesh with coupled port inductors. The native schematic
+uses scalar values and omits K terms. A valid net with zero modeled
 branches returns an empty `spice` string. `revision` is the numeric Core revision.
 
 The query requires an installed and enabled plugin, applied Source and an open
@@ -1601,16 +1605,18 @@ query. Browser development uses the bundled renderer capability and catalog.
 
 `parasitics.measure` is a Layout Parasitics read-only query with the same
 project, Source, plugin and revision gates as extraction. Its closed input
-schema is `{boardId:string,startId:string,endId:string,copperThicknessMm?:number,viaPlatingMm?:number,frequencyHz?:number}`.
+schema is `{boardId:string,startId:string,endId:string,copperThicknessMm?:number,viaPlatingMm?:number,frequencyHz?:number,meshPitchMm?:number}`.
 The endpoint IDs identify two distinct assigned pads or vias on the same PCB
-net. IDs, thicknesses and frequency use the ranges above.
+net. IDs, thicknesses, mesh pitch and frequency use the ranges above.
 
 The result is
-`{boardId,revision,netId,netName,startLayer,endLayer,copperThicknessMm,viaPlatingMm,frequencyHz,equivalentResistanceOhm,shortestLengthMm,shortestResistanceOhm,routeSelfInductanceNh,spice}`.
+`{boardId,revision,netId,netName,startLayer,endLayer,copperThicknessMm,viaPlatingMm,frequencyHz,meshPitchMm?,equivalentResistanceOhm,equivalentInductanceNh,shortestLengthMm,shortestResistanceOhm,routeSelfInductanceNh,spice}`.
 Equivalent resistance is the real part of the modeled two-terminal impedance
-at the returned frequency. Route R sums the branch resistance along the
+at the returned frequency. `equivalentInductanceNh` is its partial inductance
+in nH from the same coupled PEEC solve. A planar measurement reports
+nominal `meshPitchMm`, including when automatic sizing is used. Route R sums the branch resistance along the
 shortest path by length. `routeSelfInductanceNh` estimates the partial
-inductance of the whole path, including mutual terms between its analytic
+inductance of the whole path, including mutual terms between its oriented
 segments. `spice` is a string containing a two-port subcircuit whose series R
 and L use the calculated shortest-route values. Comments identify the endpoint
 pads or vias and record the evaluation frequency when it is positive. Layer descriptions are strings.

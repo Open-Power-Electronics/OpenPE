@@ -59,7 +59,7 @@ test('one native child sheet holds every R/L branch and undoes with its parent b
   assert.equal(prepared.branchCount, reduced.branches.length);
   assert.equal(prepared.portCount, 4);
   assert.equal(prepared.frequencyHz, 0);
-  assert.equal(prepared.blockTitle, 'Inherited R/L · /VOUT');
+  assert.equal(prepared.blockTitle, 'Inherited R/L · /VOUT · Equiv.');
   assert.notEqual(prepared.schematicId, before.schematic.id);
   assert.equal(prepared.project.schematic.title, before.schematic.title);
   assert.equal(prepared.project.pcb, pcb);
@@ -84,7 +84,7 @@ test('one native child sheet holds every R/L branch and undoes with its parent b
   assert.equal(added.length, reduced.branches.length * 2);
   assert.deepEqual(
     added.map(({ value }) => value),
-    ['3.2 mΩ', '3.1 nH', '5.6 mΩ', '5.9 nH', '49 mΩ', '21 nH'],
+    ['2.7 mΩ', '2.3 nH', '3.9 mΩ', '3.6 nH', '43 mΩ', '18 nH'],
   );
   assert.equal(appendedWires.length, reduced.branches.length * 3);
   assert.ok(appendedLabels.every(({ scope }) => scope === undefined));
@@ -197,9 +197,9 @@ test('frequency-specific SPICE retains precision and native schematic values rou
   )!;
   const added = schematic.parts;
   assert.equal(prepared.frequencyHz, input.frequencyHz);
-  assert.equal(prepared.blockTitle, 'Inherited R/L · /VOUT · 25 MHz');
+  assert.equal(prepared.blockTitle, 'Inherited R/L · /VOUT · Equiv. · 25 MHz');
   assert.match(network.spice, /^\* R\/L values evaluated at 25000000 Hz$/m);
-  assert.equal(added[0].value, '4.0 mΩ');
+  assert.equal(added[0].value, '3.4 mΩ');
   for (const [index, { resistanceOhm, inductanceNh }] of reduceCopperNetwork(
     network,
   ).branches.entries()) {
@@ -207,10 +207,11 @@ test('frequency-specific SPICE retains precision and native schematic values rou
     expectRoundedValue(resistor.value, resistanceOhm, 'R');
     expectRoundedValue(inductor.value, inductanceNh * 1e-9, 'L');
   }
-  for (const { id, from, to, resistanceOhm, inductanceNh } of network.branches) {
-    assert.ok(network.spice.includes(`R${id} ${from} rl${id} ${resistanceOhm}\n`));
-    assert.ok(network.spice.includes(`L${id} rl${id} ${to} ${inductanceNh * 1e-9}\n`));
-  }
+  assert.match(network.spice, /^K\d+_\d+ L\d+ L\d+ /m);
+  assert.equal(network.spice.match(/^R\d+ /gm)?.length, network.branches.length);
+  for (const { ports, peec } of network.islands)
+    for (const [i, p] of ports.slice(1).entries())
+      assert.ok(network.spice.includes(`L${i + 1} ${p} p${p} ${peec.inductanceNh[i][i] * 1e-9}\n`));
 });
 
 test('terminal import writes the measured AC route as one virtual native R/L pair and one undo', () => {

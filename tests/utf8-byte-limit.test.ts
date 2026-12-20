@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exceedsUtf8ByteLimit } from '../lib/utf8-byte-limit';
+import { exceedsUtf8ByteLimit, utf8ByteLength } from '../api/utf8-byte-limit';
 
 const encoder = new TextEncoder();
 function assertEquivalent(source: string) {
   const bytes = encoder.encode(source).length;
+  assert.equal(utf8ByteLength(source), bytes);
   for (const limit of new Set([0, source.length, Math.max(0, bytes - 1), bytes, bytes + 1]))
     assert.equal(
       exceedsUtf8ByteLimit(source, limit),
@@ -66,6 +67,7 @@ test('UTF-8 limit keeps the inclusive 8 MB boundary for every encoding width', (
     'a'.repeat(limit - 3) + '\udc00',
   ]) {
     assert.equal(encoder.encode(source).length, limit);
+    assert.equal(utf8ByteLength(source), limit);
     for (const boundary of [limit - 1, limit, limit + 1])
       assert.equal(exceedsUtf8ByteLimit(source, boundary), limit > boundary);
     assert.equal(exceedsUtf8ByteLimit(source + 'a', limit), true);

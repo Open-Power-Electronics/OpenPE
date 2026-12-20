@@ -6,16 +6,11 @@ import { pcbViaCopperLayers } from '@/lib/pcb-native-via';
 import { pcbPadOnLayer, pcbViaDiameter } from '@/lib/pcb-padstack';
 import type { Polygon } from '@/lib/pcb-polygons';
 import { netOpacity, pcbDisplayInk } from '../PCBSelectionPaint';
-import type { LayoutPadPass } from '../layoutLayerPasses';
-import { createCopperTriangles } from '../pcbPresentationAnalysis';
+import type { LayoutPadPass, layoutTrackLayerPasses } from '../layoutLayerPasses';
+import { createCopperTriangles } from './copper';
 import { padLabelBand } from './labels';
-import {
-  drawingArcFits,
-  fade,
-  triangulateDrawing,
-  type DrawingBatch,
-  type PlanePaint,
-} from './geometry';
+import type { DrawingBatch } from './batch';
+import { drawingArcFits, fade, type PlanePaint } from './geometry';
 
 export type DrawingSelection = {
   selected: ReadonlySet<string>;
@@ -105,7 +100,7 @@ function paintPad(batch: DrawingBatch, pass: LayoutPadPass, state: PadState) {
       x: center.x + x * c - y * s,
       y: center.y + x * s + y * c,
     }));
-    batch.triangles(triangulateDrawing(points), color);
+    batch.polygon(points, color);
     return;
   }
   const radius =
@@ -128,15 +123,17 @@ type PadState = Omit<CopperState, 'hidden'> & {
   vias: ReturnType<typeof viaPasses>;
 };
 
-export function trackPlanes(state: CopperState & Pick<PCB, 'tracks' | 'arcTracks'>) {
+export function trackPlanes(
+  state: CopperState & { tracks: ReturnType<typeof layoutTrackLayerPasses> },
+) {
   const passes = new Map<string, PlanePaint>();
   for (const layer of state.copper) {
     if (!state.layers[layer]) continue;
-    const tracks = state.tracks.filter((track) => track.layer === layer);
-    const arcs =
-      state.arcTracks?.filter((track) => track.layer === layer && acceleratedArc(track)) ?? [];
+    const tracks = state.tracks.straight.get(layer) ?? [];
+    const arcs = state.tracks.arcs?.get(layer)?.filter(acceleratedArc) ?? [];
     if (tracks.length || arcs.length)
       passes.set(layer, (batch) => {
+        batch.reserve(tracks.length + arcs.length);
         for (const { id, start, end, width, netId, locked } of tracks) {
           if (state.hidden?.leads.has(id)) continue;
           const selected = state.selected.has(id);
@@ -165,12 +162,14 @@ export function trackPlanes(state: CopperState & Pick<PCB, 'tracks' | 'arcTracks
 /** The layer planner has already excluded pads with independent vector paint. */
 export function padPlanes(state: PadState) {
   const passes = new Map<string, PlanePaint>();
+  const padsByLayer = Map.groupBy(state.pads, (pass) => pass.layer);
   for (const layer of state.copper) {
     if (!state.layers[layer]) continue;
-    const pads = state.pads.filter((pass) => pass.layer === layer);
+    const pads = padsByLayer.get(layer) ?? [];
     const vias = state.viaLayer === layer ? state.vias : [];
     if (pads.length || vias.length)
       passes.set('pads-' + layer, (batch) => {
+        batch.reserve(pads.length + vias.length);
         for (const pad of pads) paintPad(batch, pad, state);
         for (const { via, paintLayer } of vias) {
           const diameter = pcbViaDiameter(via, paintLayer);
@@ -251,16 +250,12 @@ export function fillPlanes(
   locked: ReadonlySet<string>,
   state: DrawingSelection,
 ) {
-  const layers = new Map<BoardLayer, BoardZone[]>();
-  for (const zone of zones) {
-    if (!zone.layer.endsWith('.Cu')) continue;
-    const entries = layers.get(zone.layer);
-    if (entries) entries.push(zone);
-    else layers.set(zone.layer, [zone]);
-  }
   const passes = new Map<BoardLayer, PlanePaint>();
-  for (const [layer, entries] of layers) {
+  for (const [layer, entries] of Map.groupBy(zones, (zone) => zone.layer)) {
+    if (!layer.endsWith('.Cu')) continue;
     passes.set(layer, (batch) => {
+      const runs = [];
+      let count = 0;
       for (const [index, zone] of entries.entries()) {
         const owner = owners.get(zone.id) ?? zone.id;
         if (state.hidden?.footprints.has(owner)) continue;
@@ -272,8 +267,14 @@ export function fillPlanes(
           color,
           copperFillOpacity * netOpacity(zone.netId, state.highlighted, selected),
         );
-        for (const triangles of geometry(zone.id)) batch.triangles(triangles, ink, index + 1);
+        const contours = geometry(zone.id);
+        for (const triangles of contours) count += triangles.length / 6;
+        // A hidden zone still owns its original slot in the ordered mask.
+        runs.push({ contours, ink, slot: index + 1 });
       }
+      batch.reserve(count);
+      for (const { contours, ink, slot } of runs)
+        for (const triangles of contours) batch.triangles(triangles, ink, slot);
     });
   }
   return passes;

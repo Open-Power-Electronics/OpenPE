@@ -31,17 +31,17 @@ type NetworkDrawing = {
 };
 const ownedOrderedDrawings = new WeakMap<object, { order: number; packet: object }>();
 const ownedNetworkDrawings = new WeakMap<object, NetworkDrawing>();
-function packDrawing<T extends object>(item: T, order: number, reuse: boolean): Ordered<T> {
-  if (!reuse || !isOwnedProjectNode(item)) return { ...item, order };
+function packDrawing<T extends object>(item: T, order: number): Ordered<T> {
+  if (!isOwnedProjectNode(item)) return { ...item, order };
   const cached = ownedOrderedDrawings.get(item);
   if (cached?.order === order) return cached.packet as Ordered<T>;
   const packet = ownProjectData({ ...item, order });
   ownedOrderedDrawings.set(item, { order, packet });
   return packet;
 }
-function retainNetworkDrawing(drawing: NetworkDrawing, reuse: boolean): NetworkDrawing {
+function retainNetworkDrawing(drawing: NetworkDrawing): NetworkDrawing {
   const first = drawing.wires?.[0] ?? drawing.labels?.[0] ?? drawing.junctions?.[0];
-  if (!reuse || !first || !isOwnedProjectNode(first)) return drawing;
+  if (!first || !isOwnedProjectNode(first)) return drawing;
   const cached = ownedNetworkDrawings.get(first);
   if (
     cached &&
@@ -108,19 +108,11 @@ function ordered<T extends { order: number }>(items: T[], name: string): Omit<T,
 const vector = (value: { x: number; y: number; z: number }, n: number) =>
   value.x === n && value.y === n && value.z === n;
 const ownedPackedFootprints = new WeakMap<Footprint, ObjectFootprint>();
-function packFootprint(
-  footprint: Footprint,
-  order: number,
-  shareGeometry = false,
-): ObjectFootprint {
-  const reusable = shareGeometry && isOwnedProjectNode(footprint);
+function packFootprint(footprint: Footprint, order: number): ObjectFootprint {
+  const reusable = isOwnedProjectNode(footprint);
   const cached = reusable ? ownedPackedFootprints.get(footprint) : undefined;
   if (cached?.order === order) return cached;
-  const {
-    symbolId: _symbolId,
-    models,
-    ...body
-  } = shareGeometry ? footprint : structuredClone(footprint);
+  const { symbolId: _symbolId, models, ...body } = footprint;
   const result: ObjectFootprint = {
     ...body,
     order,
@@ -146,7 +138,7 @@ function packFootprint(
   return result;
 }
 function unpackFootprint(footprint: ObjectFootprint, symbolId: string | null): Ordered<Footprint> {
-  const { models, ...body } = structuredClone(footprint);
+  const { models, ...body } = footprint;
   return {
     ...body,
     symbolId,
@@ -177,9 +169,17 @@ function packCopper<T extends { netId: string | null }>(
   const cached = ownedCopperRecords.get(item);
   if (cached?.order === order) return cached.packet as Ordered<Omit<T, 'netId'>>;
   const { netId: _netId, ...data } = item;
+  if (!isOwnedProjectNode(item)) return { ...data, order };
   const packet = ownProjectData({ ...data, order });
   ownedCopperRecords.set(item, { order, packet });
   return packet;
+}
+function unlinkedCopper<T extends { netId: string | null }>(items: T[] | undefined) {
+  const result: Ordered<Omit<T, 'netId'>>[] = [];
+  items?.forEach((item, order) => {
+    if (!item.netId) result.push(packCopper(item, order));
+  });
+  return result;
 }
 function retainNetPacket(
   net: PCB['nets'][number],
@@ -205,21 +205,22 @@ const ownedBoardDocuments = new WeakMap<
   PCB,
   { root: Project['schematic']['parts']; document: ObjectBoard }
 >();
+const nativeNames = new Map<string, keyof typeof simulationFieldNames>(
+  Object.entries(simulationFieldNames).map(([key, name]) => [
+    name,
+    key as keyof typeof simulationFieldNames,
+  ]),
+);
 function packComponent(component: Component): ObjectComponent {
   const reusable = isOwnedProjectNode(component);
   const cached = reusable ? ownedPackedComponents.get(component) : undefined;
-  if (cached) return { ...cached };
-  const copy = structuredClone(component);
+  if (cached) return cached;
+  const copy = { ...component };
   const simulation: ObjectSimulation = { ...copy.simulation };
   const fields: Record<string, string> = {};
-  const nativeNames = new Map<string, keyof typeof simulationFieldNames>(
-    Object.entries(simulationFieldNames).map(([key, name]) => [
-      name,
-      key as keyof typeof simulationFieldNames,
-    ]),
-  );
   for (const [key, value] of Object.entries(copy.fields ?? {})) {
-    if (nativeNames.has(key)) simulation[nativeNames.get(key)!] = value;
+    const native = nativeNames.get(key);
+    if (native) simulation[native] = value;
     else if (key.startsWith('Sim.')) (simulation.fields ??= {})[key] = value;
     else fields[key] = value;
   }
@@ -240,49 +241,65 @@ function packComponent(component: Component): ObjectComponent {
     ...(Object.keys(fields).length ? { fields } : {}),
     ...(Object.keys(simulation).length ? { simulation } : {}),
   };
-  const originalOrder = Object.keys(component.fields ?? {});
-  const normalizedOrder = Object.keys(unpackComponent(result).fields ?? {});
-  if (JSON.stringify(originalOrder) !== JSON.stringify(normalizedOrder))
-    result.fieldOrder = originalOrder;
+  if (result.simulation && component.fields) {
+    const originalOrder = Object.keys(component.fields);
+    const normalizedOrder = Object.keys(unpackFields(result));
+    if (
+      originalOrder.length !== normalizedOrder.length ||
+      originalOrder.some((name, i) => normalizedOrder[i] !== name)
+    )
+      result.fieldOrder = originalOrder;
+  }
   if (reusable) {
     const owned = ownProjectData(result);
     ownedPackedComponents.set(component, owned);
-    return { ...owned };
+    return owned;
   }
   return result;
 }
-function unpackComponent(component: ObjectComponent): Component {
-  // Linked PCB geometry is reconstructed independently below. Copying it here
-  // duplicates every saved copper contour just to discard it immediately.
-  const { footprints: _footprints, ...schematic } = component;
-  const { simulation, fieldOrder, ...body } = structuredClone(schematic);
-  const fields = { ...body.fields };
+function attachFootprints(source: Component, footprints?: ObjectFootprint[]): ObjectComponent {
+  if (!footprints?.length) return packComponent(source);
+  if (!isOwnedProjectNode(source)) return { ...packComponent(source), footprints };
+  const cached = ownedAttachedComponents.get(source);
   if (
-    simulation?.nativeOrder !== undefined &&
-    (simulation.excluded === undefined || simulation.nativeOrder > (body.kicad?.length ?? 0))
+    cached &&
+    cached.footprints.length === footprints.length &&
+    cached.footprints.every((footprint, index) => footprint === footprints[index])
   )
-    invalid(`${component.reference}: invalid simulation native metadata order.`);
-  for (const [key, name] of Object.entries(simulationFieldNames)) {
-    const value = simulation?.[key as keyof typeof simulationFieldNames];
+    return cached.component;
+  const component = ownProjectData({ ...packComponent(source), footprints });
+  ownedAttachedComponents.set(source, { footprints: component.footprints, component });
+  return component;
+}
+function unpackFields(component: ObjectComponent) {
+  const { simulation } = component;
+  const fields = { ...component.fields };
+  if (!simulation) return fields;
+  for (const [name, key] of nativeNames) {
+    const value = simulation[key];
     if (value !== undefined) {
       if (Object.hasOwn(fields, name))
         invalid(`${component.reference}: duplicate simulation field ${name}.`);
       fields[name] = value;
     }
   }
-  for (const [name, value] of Object.entries(simulation?.fields ?? {})) {
-    if (
-      Object.values(simulationFieldNames).includes(
-        name as (typeof simulationFieldNames)[keyof typeof simulationFieldNames],
-      ) ||
-      !name.startsWith('Sim.') ||
-      Object.hasOwn(fields, name)
-    )
+  for (const [name, value] of Object.entries(simulation.fields ?? {})) {
+    if (nativeNames.has(name) || !name.startsWith('Sim.') || Object.hasOwn(fields, name))
       invalid(`${component.reference}: invalid simulation field ${name}.`);
     fields[name] = value;
   }
-  if (simulation?.valueFormat && Object.hasOwn(fields, 'Sim.Params'))
+  if (simulation.valueFormat && Object.hasOwn(fields, 'Sim.Params'))
     invalid(`${component.reference}: simulation.valueFormat replaces Sim.Params; edit value only.`);
+  return fields;
+}
+function unpackComponent(component: ObjectComponent): Component {
+  const { footprints: _footprints, simulation, fieldOrder, ...body } = component;
+  if (
+    simulation?.nativeOrder !== undefined &&
+    (simulation.excluded === undefined || simulation.nativeOrder > (body.kicad?.length ?? 0))
+  )
+    invalid(`${component.reference}: invalid simulation native metadata order.`);
+  const fields = unpackFields(component);
   const result: Component = { ...body, ...(Object.keys(fields).length ? { fields } : {}) };
   if (fieldOrder) {
     if (
@@ -298,7 +315,8 @@ function unpackComponent(component: ObjectComponent): Component {
   if (simulation?.excluded !== undefined) {
     if (body.kicad?.some((node) => node[0] === 'exclude_from_sim'))
       invalid(`${component.reference}: duplicate simulation participation.`);
-    (result.kicad ??= []).splice(simulation.nativeOrder ?? 0, 0, [
+    result.kicad = [...(body.kicad ?? [])];
+    result.kicad.splice(simulation.nativeOrder ?? 0, 0, [
       'exclude_from_sim',
       simulation.excluded ? 'yes' : 'no',
     ]);
@@ -309,42 +327,46 @@ function unpackComponent(component: ObjectComponent): Component {
 export function groupProjectDocument(
   document: EditorDocument,
   project: Project,
-  reuseOwnedGeometry = false,
+  shared = false,
 ): ProjectDocument {
-  // The private serializer never exposes this intermediate document. Public
-  // conversions continue to return independent mutable copies.
-  const shareGeometry = reuseOwnedGeometry && !!project.pcb && isOwnedPCB(project.pcb);
+  const shareGeometry = !!project.pcb && isOwnedPCB(project.pcb);
   const groupSheet = (
     sheet: Sheet,
     circuit: Project['schematic'],
     board?: PCB | null,
   ): ObjectSchematic => {
     const { components, wires: _wires, junctions: _junctions, labels: _labels, ...rest } = sheet;
-    const result: ObjectSchematic = {
-      ...rest,
-      ...(components ? { components: components.map(packComponent) } : {}),
-    };
+    const result: ObjectSchematic = { ...rest };
     const groups = projectNetGroups(circuit);
-    const pins = new Map(
-      groups.flatMap((group, index) => group.pins.map((pin) => [pin, index] as const)),
-    );
-    const references = new Map(circuit.parts.map((part) => [part.id, part.ref]));
+    const attachments = new Map<string, ObjectFootprint[]>();
     const boardGroups = new Map<string, Set<number>>(),
       groupBoards = new Map<number, Set<string>>();
-    for (const footprint of board?.footprints ?? [])
-      for (const pad of footprint.pads) {
-        if (!footprint.symbolId || !pad.netId || pad.unconnected) continue;
+    if (board?.footprints.length) {
+      for (const component of components ?? []) attachments.set(component.id, []);
+      const pins = new Map<string, number>();
+      for (const [index, group] of groups.entries())
+        for (const pin of group.pins) pins.set(pin, index);
+      const references = new Map(circuit.parts.map((part) => [part.id, part.ref]));
+      board.footprints.forEach((footprint, order) => {
+        if (!footprint.symbolId) return;
+        attachments.get(footprint.symbolId)?.push(packFootprint(footprint, order));
         const reference = references.get(footprint.symbolId);
-        const index =
-          reference === undefined
-            ? undefined
-            : pins.get(documentPhysicalPinKey(reference, pad.number));
-        if (index === undefined) continue;
-        if (!boardGroups.has(pad.netId)) boardGroups.set(pad.netId, new Set());
-        boardGroups.get(pad.netId)!.add(index);
-        if (!groupBoards.has(index)) groupBoards.set(index, new Set());
-        groupBoards.get(index)!.add(pad.netId);
-      }
+        if (reference === undefined) return;
+        for (const pad of footprint.pads) {
+          if (!pad.netId || pad.unconnected) continue;
+          const index = pins.get(documentPhysicalPinKey(reference, pad.number));
+          if (index === undefined) continue;
+          if (!boardGroups.has(pad.netId)) boardGroups.set(pad.netId, new Set());
+          boardGroups.get(pad.netId)!.add(index);
+          if (!groupBoards.has(index)) groupBoards.set(index, new Set());
+          groupBoards.get(index)!.add(pad.netId);
+        }
+      });
+    }
+    if (components)
+      result.components = components.map((source) =>
+        attachFootprints(source, attachments.get(source.id)),
+      );
     const cachedNetworks = shareGeometry && board ? ownedBoardNetworks.get(board) : undefined;
     const networks: ObjectNet[] = (board?.nets ?? []).map((net, order) => ({
       ...net,
@@ -358,29 +380,23 @@ export function groupProjectDocument(
     };
     for (const [index, group] of groups.entries()) {
       let drawing: NetworkDrawing = {};
+      let first: string | undefined;
       for (const key of ['wires', 'junctions', 'labels'] as const) {
         if (group[key].length)
           (drawing[key] as unknown[]) = group[key].map((index) => {
             const order = positions[key].get(circuit[key][index].id)!;
-            return packDrawing(sheet[key]![order], order, reuseOwnedGeometry);
+            const item = sheet[key]![order];
+            if (first === undefined || item.id < first) first = item.id;
+            return packDrawing(item, order);
           });
       }
-      if (!Object.keys(drawing).length) continue;
-      drawing = retainNetworkDrawing(drawing, reuseOwnedGeometry);
+      if (first === undefined) continue;
+      drawing = retainNetworkDrawing(drawing);
       const linked = groupBoards.get(index);
       const boardId = linked?.size === 1 ? [...linked][0] : undefined;
       const net = boardId && boardGroups.get(boardId)?.size === 1 ? byId.get(boardId) : undefined;
       if (net) net.schematic = drawing;
-      else {
-        const first = [
-          ...(drawing.wires ?? []),
-          ...(drawing.labels ?? []),
-          ...(drawing.junctions ?? []),
-        ]
-          .map((item) => item.id)
-          .sort()[0];
-        networks.push({ id: `schematic:${first}`, schematic: drawing });
-      }
+      else networks.push({ id: `schematic:${first}`, schematic: drawing });
     }
     if (board) {
       if (!cachedNetworks)
@@ -388,22 +404,8 @@ export function groupProjectDocument(
           board[key]?.forEach((item, order) => {
             if (!item.netId) return;
             const net = byId.get(item.netId)!;
-            let packet: object;
-            if (shareGeometry) packet = packCopper(item, order);
-            else {
-              const { netId: _netId, ...data } = structuredClone(item);
-              packet = { ...data, order };
-            }
-            ((net.pcb![key] ??= []) as unknown[]).push(packet);
+            ((net.pcb![key] ??= []) as unknown[]).push(packCopper(item, order));
           });
-      const componentsById = new Map(
-        result.components?.map((component) => [component.id, component]),
-      );
-      board.footprints.forEach((footprint, order) => {
-        const component = footprint.symbolId && componentsById.get(footprint.symbolId);
-        if (component)
-          (component.footprints ??= []).push(packFootprint(footprint, order, shareGeometry));
-      });
       if (shareGeometry && !cachedNetworks) {
         const packets = new Map<string, NonNullable<ObjectNet['pcb']>>();
         for (const net of networks)
@@ -414,22 +416,6 @@ export function groupProjectDocument(
         ownedBoardNetworks.set(board, packets);
       }
     }
-    if (reuseOwnedGeometry && result.components)
-      result.components = result.components.map((component, index) => {
-        const source = components![index];
-        if (!isOwnedProjectNode(source)) return component;
-        if (!component.footprints) return ownedPackedComponents.get(source)!;
-        const cached = ownedAttachedComponents.get(source);
-        if (
-          cached &&
-          cached.footprints.length === component.footprints.length &&
-          cached.footprints.every((footprint, index) => footprint === component.footprints![index])
-        )
-          return cached.component;
-        const owned = ownProjectData(component);
-        ownedAttachedComponents.set(source, { footprints: owned.footprints!, component: owned });
-        return owned;
-      });
     if (networks.length) result.nets = networks;
     return result;
   };
@@ -437,50 +423,33 @@ export function groupProjectDocument(
   let board: ObjectBoard | undefined;
   if (pcb) {
     const root = project.schematic.parts;
-    const retained = shareGeometry ? ownedBoardDocuments.get(pcb) : undefined;
+    const reusable = isOwnedPCB(pcb) && isOwnedProjectNode(root);
+    const retained = reusable ? ownedBoardDocuments.get(pcb) : undefined;
     const cached = retained?.root === root ? retained.document : undefined;
     board = cached ?? { id: pcb.id, thickness: pcb.thickness, layers: pcb.layers };
     if (!cached) {
       const rootIds = new Set(root.map(({ id }) => id));
       const footprints: BoardFootprint[] = pcb.footprints.flatMap((footprint, order) => {
         if (footprint.symbolId && rootIds.has(footprint.symbolId)) return [];
-        const packed = packFootprint(footprint, order, shareGeometry);
+        const packed = packFootprint(footprint, order);
         return [footprint.symbolId ? { ...packed, symbolId: footprint.symbolId } : packed];
       });
-      const zones = pcb.zones.flatMap(({ netId, ...zone }, order) =>
-        netId ? [] : [{ ...zone, order }],
-      );
-      const vias = pcb.vias.flatMap(({ netId, ...via }, order) =>
-        netId ? [] : [{ ...via, order }],
-      );
-      const tracks = pcb.tracks.flatMap(({ netId, ...track }, order) =>
-        netId ? [] : [{ ...track, order }],
-      );
+      const tracks = unlinkedCopper(pcb.tracks);
+      const arcTracks = unlinkedCopper(pcb.arcTracks);
+      const vias = unlinkedCopper(pcb.vias);
+      const zones = unlinkedCopper(pcb.zones);
       if (tracks.length) board.tracks = tracks;
-      const arcTracks = pcb.arcTracks?.flatMap(({ netId, ...track }, order) =>
-        netId ? [] : [{ ...track, order }],
-      );
-      if (arcTracks?.length) board.arcTracks = arcTracks;
+      if (arcTracks.length) board.arcTracks = arcTracks;
       if (vias.length) board.vias = vias;
       if (footprints.length) board.footprints = footprints;
-      if (pcb.graphics.length)
-        board.graphics = shareGeometry ? pcb.graphics : structuredClone(pcb.graphics);
-      if (pcb.tuningPatterns?.length)
-        board.tuningPatterns = shareGeometry
-          ? pcb.tuningPatterns
-          : structuredClone(pcb.tuningPatterns);
-      if (pcb.referenceImages?.length)
-        board.referenceImages = shareGeometry
-          ? pcb.referenceImages
-          : structuredClone(pcb.referenceImages);
-      if (pcb.barcodes?.length)
-        board.barcodes = shareGeometry ? pcb.barcodes : structuredClone(pcb.barcodes);
-      if (pcb.nativeTables?.length)
-        board.nativeTables = shareGeometry ? pcb.nativeTables : structuredClone(pcb.nativeTables);
-      if (pcb.groupLocks?.length)
-        board.groupLocks = shareGeometry ? pcb.groupLocks : [...pcb.groupLocks];
-      if (zones.length) board.zones = shareGeometry ? zones : structuredClone(zones);
-      if (shareGeometry) {
+      if (pcb.graphics.length) board.graphics = pcb.graphics;
+      if (pcb.tuningPatterns?.length) board.tuningPatterns = pcb.tuningPatterns;
+      if (pcb.referenceImages?.length) board.referenceImages = pcb.referenceImages;
+      if (pcb.barcodes?.length) board.barcodes = pcb.barcodes;
+      if (pcb.nativeTables?.length) board.nativeTables = pcb.nativeTables;
+      if (pcb.groupLocks?.length) board.groupLocks = pcb.groupLocks;
+      if (zones.length) board.zones = zones;
+      if (reusable) {
         board = ownProjectData(board);
         ownedBoardDocuments.set(pcb, { root, document: board });
       }
@@ -491,7 +460,8 @@ export function groupProjectDocument(
   result.schematic = groupSheet(schematic, project.schematic, project.pcb);
   if (board) result.pcb = board;
   else delete result.pcb;
-  return result;
+  // Detach the complete public result once, including nested native metadata.
+  return shared ? result : structuredClone(result);
 }
 
 /** References into the document, useful for Source-aware inspection and tests. */
@@ -546,7 +516,12 @@ export function ungroupProjectSchematic(
   }
   return result;
 }
-export function ungroupProjectDocument(document: ProjectDocument): EditorDocument {
+/** Views into a single detached document. The checked sheet is already in
+ * editor order when we reach this step from snapshot validation. */
+export function ungroupProjectDocument(
+  document: ProjectDocument,
+  sheet = ungroupProjectSchematic(document.schematic),
+): EditorDocument {
   const { version: _version, schematic, pcb, ...rest } = document;
   const boardNets = (schematic.nets ?? []).filter((net) => net.pcb);
   if (!pcb && (boardNets.length || projectDocumentFootprints(document).length))
@@ -572,16 +547,12 @@ export function ungroupProjectDocument(document: ProjectDocument): EditorDocumen
       layers: pcb.layers,
       nets,
       footprints: ordered(footprints, 'footprint'),
-      graphics: structuredClone(pcb.graphics ?? []),
-      ...(pcb.tuningPatterns?.length
-        ? { tuningPatterns: structuredClone(pcb.tuningPatterns) }
-        : {}),
-      ...(pcb.referenceImages?.length
-        ? { referenceImages: structuredClone(pcb.referenceImages) }
-        : {}),
-      ...(pcb.barcodes?.length ? { barcodes: structuredClone(pcb.barcodes) } : {}),
-      ...(pcb.nativeTables?.length ? { nativeTables: structuredClone(pcb.nativeTables) } : {}),
-      ...(pcb.groupLocks?.length ? { groupLocks: [...pcb.groupLocks] } : {}),
+      graphics: pcb.graphics ?? [],
+      ...(pcb.tuningPatterns?.length ? { tuningPatterns: pcb.tuningPatterns } : {}),
+      ...(pcb.referenceImages?.length ? { referenceImages: pcb.referenceImages } : {}),
+      ...(pcb.barcodes?.length ? { barcodes: pcb.barcodes } : {}),
+      ...(pcb.nativeTables?.length ? { nativeTables: pcb.nativeTables } : {}),
+      ...(pcb.groupLocks?.length ? { groupLocks: pcb.groupLocks } : {}),
       tracks: [],
       vias: [],
       zones: [],
@@ -592,20 +563,14 @@ export function ungroupProjectDocument(document: ProjectDocument): EditorDocumen
         | Ordered<NonNullable<PCB['arcTracks']>[number]>
         | Ordered<PCB['vias'][number]>
         | Ordered<BoardZone>
-      )[] = boardNets.flatMap((net) =>
-        (net.pcb![key] ?? []).map((item) => ({ ...structuredClone(item), netId: net.id })),
-      );
-      if (key === 'zones')
-        items.push(
-          ...(pcb.zones ?? []).map((zone) => ({
-            ...structuredClone(zone),
-            netId: null,
-          })),
-        );
-      if (key === 'vias')
-        items.push(...(pcb.vias ?? []).map((via) => ({ ...structuredClone(via), netId: '' })));
-      if (key === 'tracks' || key === 'arcTracks')
-        items.push(...(pcb[key] ?? []).map((track) => ({ ...structuredClone(track), netId: '' })));
+      )[] = [];
+      for (const net of boardNets)
+        for (const item of net.pcb![key] ?? []) items.push({ ...item, netId: net.id });
+      if (key === 'zones') {
+        for (const zone of pcb.zones ?? []) items.push({ ...zone, netId: null });
+      } else {
+        for (const item of pcb[key] ?? []) items.push({ ...item, netId: '' });
+      }
       if (key !== 'arcTracks' || items.length)
         (board[key] as unknown[]) = ordered(items, `PCB ${key}`);
     }
@@ -613,7 +578,7 @@ export function ungroupProjectDocument(document: ProjectDocument): EditorDocumen
   return {
     ...rest,
     version: 1,
-    schematic: ungroupProjectSchematic(schematic),
+    schematic: sheet,
     ...(board ? { pcb: board } : {}),
   };
 }

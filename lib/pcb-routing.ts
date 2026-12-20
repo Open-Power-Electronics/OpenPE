@@ -18,6 +18,7 @@ import {
   routePoints,
 } from './pcb-layout';
 import { pcbArc, transformPCBGraphic } from './pcb-geometry';
+import { pcbSegmentDistance } from './pcb-geometry-kernel';
 import { pcbDimensionStrokes } from './pcb-routing-artwork';
 import { borrowPCBPadOutline } from './pcb-pad-contour';
 import {
@@ -27,7 +28,13 @@ import {
   worldZones,
   type Polygon,
 } from './pcb-polygons';
-import { insidePolygon, polygonEdges, segmentDistance, squaredDistance } from './pcb-collision';
+import {
+  insidePolygon,
+  makeBoundsIndex,
+  polygonEdges,
+  squaredDistance,
+  type BoundsIndex,
+} from './pcb-collision';
 
 export type RoutingOptions = {
   layer: CopperLayer;
@@ -60,13 +67,7 @@ type CornerBounds = Bounds & {
   minDifference: number;
   maxDifference: number;
 };
-type ObstacleTree = Bounds & { items?: Obstacle[]; children?: ObstacleTree[] };
-type RouterSlice = {
-  obstacles: Obstacle[];
-  vertices: number;
-  edgeTolerance: number;
-  edgeCuts: boolean;
-};
+type ObstacleTree = BoundsIndex<Obstacle>;
 type CheckedSegment = {
   station: symbol;
   ax: number;
@@ -78,23 +79,18 @@ type CheckedSegment = {
 };
 type PreparedRouter = {
   obstacles: readonly Obstacle[];
-  broadPhase: readonly ObstacleTree[];
+  tree?: ObstacleTree;
+  sources?: WeakSet<object>;
   vertices: number;
-  edgeTolerance: number;
-  edgeCuts: boolean;
+  edgeMargin: number;
   boundary: Polygon[];
   boundaryEdges: [Point, Point][];
-  boundaryNodes: Map<number, Point[]>;
+  boundaryNodes?: Point[];
   identity: symbol;
 };
-/** Private obstacle reuse for one gesture. Owned unchanged records keep their
- * slices; moved records miss and are checked exactly. A prepared station keeps
- * the stationary clearance index so a later dynamic router only builds pairs
- * for records on the supplied board. The session is not a document and must be
- * dropped with the gesture. */
+/** One gesture owns a complete stationary index per clearance setting.
+ * Each dynamic router indexes only the moved geometry and discards it with the pose. */
 type PCBRouterSession = {
-  slices: WeakMap<object, Map<string, RouterSlice>>;
-  stations: Map<string, { signature: readonly Obstacle[]; tree: ObstacleTree | undefined }>;
   prepared: Map<string, PreparedRouter>;
   segments: Map<number, CheckedSegment>;
   outlines: Map<string, Polygon[]>;
@@ -103,8 +99,6 @@ type PCBRouterSession = {
 };
 export function createPCBRouterSession(): PCBRouterSession {
   return {
-    slices: new WeakMap(),
-    stations: new Map(),
     prepared: new Map(),
     segments: new Map(),
     outlines: new Map(),
@@ -137,13 +131,7 @@ function tooClose(a: Point, b: Point, c: Point, d: Point, margin: number) {
     Math.max(c.y, d.y) + reach < Math.min(a.y, b.y)
   )
     return false;
-  return segmentDistance(a, b, c, d) < margin ** 2;
-}
-
-function sameObstacles(left: readonly Obstacle[], right: readonly Obstacle[]) {
-  if (left.length !== right.length) return false;
-  for (let index = 0; index < left.length; index++) if (left[index] !== right[index]) return false;
-  return true;
+  return pcbSegmentDistance(a, b, c, d) < margin ** 2;
 }
 
 function outlineIdentity(session: PCBRouterSession, board: PCB) {
@@ -154,11 +142,17 @@ function outlineIdentity(session: PCBRouterSession, board: PCB) {
   };
   let key = '';
   for (const graphic of board.graphics)
-    if (graphic.layer === 'Edge.Cuts') key += `g${id(graphic)};`;
+    if (graphic.layer === 'Edge.Cuts') {
+      if (!isOwnedProjectNode(graphic)) return;
+      key += `g${id(graphic)};`;
+    }
   for (const footprint of board.footprints) {
     let edges = '';
     for (const graphic of footprint.graphics)
-      if (graphic.layer === 'Edge.Cuts') edges += `g${id(graphic)};`;
+      if (graphic.layer === 'Edge.Cuts') {
+        if (!isOwnedProjectNode(graphic)) return;
+        edges += `g${id(graphic)};`;
+      }
     if (edges)
       key += `@${footprint.x},${footprint.y},${footprint.rotation},${footprint.side}:${edges}`;
   }
@@ -168,6 +162,7 @@ function outlineIdentity(session: PCBRouterSession, board: PCB) {
 function boardOutline(board: PCB, session?: PCBRouterSession) {
   if (!session) return boardPolygons(board);
   const key = outlineIdentity(session, board);
+  if (key === undefined) return boardPolygons(board);
   const saved = session.outlines.get(key);
   if (saved) return saved;
   const polygons = boardPolygons(board);
@@ -178,8 +173,12 @@ const blockedMessage =
   'Route blocked. Move around the obstacle or reduce the track width or clearance.';
 const limitMessage =
   'Routing exceeds the geometry limit. Use shorter waypoints or simplify the board.';
-const length = (points: Point[]) =>
-  points.slice(1).reduce((n, p, i) => n + Math.sqrt(squaredDistance(points[i], p)), 0);
+function length(points: Point[]) {
+  let total = 0;
+  for (let i = 1; i < points.length; i++)
+    total += Math.sqrt(squaredDistance(points[i - 1], points[i]));
+  return total;
+}
 const octileDistance = (a: Point, b: Point) => {
   const dx = Math.abs(a.x - b.x),
     dy = Math.abs(a.y - b.y);
@@ -263,25 +262,30 @@ function obstacleCorners(bounds: CornerBounds): Point[] {
   return ring;
 }
 
-function obstacleTree(items: Obstacle[]): ObstacleTree | undefined {
-  if (!items.length) return;
-  const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-  for (const item of items) {
-    bounds.minX = Math.min(bounds.minX, item.minX);
-    bounds.minY = Math.min(bounds.minY, item.minY);
-    bounds.maxX = Math.max(bounds.maxX, item.maxX);
-    bounds.maxY = Math.max(bounds.maxY, item.maxY);
+function obstacleTree(items: Obstacle[]) {
+  // Index construction sorts in place. Preserve scan order for detour ties.
+  if (items.length) return makeBoundsIndex(items.slice());
+}
+
+// The balanced index splits at the median. Visit the right branch first to
+// preserve the first hit and its work charge without a stack per segment.
+function visitTree(
+  node: ObstacleTree,
+  bounds: Bounds,
+  visit: (obstacle: Obstacle) => boolean,
+  spend: () => void,
+): boolean {
+  spend();
+  if (!overlaps(bounds, node)) return true;
+  if (!node.items)
+    return (
+      visitTree(node.right!, bounds, visit, spend) && visitTree(node.left!, bounds, visit, spend)
+    );
+  for (const obstacle of node.items) {
+    spend();
+    if (overlaps(bounds, obstacle) && !visit(obstacle)) return false;
   }
-  if (items.length <= 8) return { ...bounds, items };
-  const axis = bounds.maxX - bounds.minX >= bounds.maxY - bounds.minY ? 'x' : 'y';
-  const sorted = [...items].sort((a, b) =>
-    axis === 'x' ? a.minX + a.maxX - b.minX - b.maxX : a.minY + a.maxY - b.minY - b.maxY,
-  );
-  const middle = Math.floor(items.length / 2);
-  return {
-    ...bounds,
-    children: [obstacleTree(sorted.slice(0, middle))!, obstacleTree(sorted.slice(middle))!],
-  };
+  return true;
 }
 
 /** Extra escape points for concave filled obstacles and their free holes.
@@ -414,8 +418,7 @@ const compact = (points: Point[]) => {
 
 /** Immutable, layer-aware routing geometry with optional Walk Around detours.
  * Existing copper never moves. Both previews and commits use these same checks.
- * A gesture session reuses slices of unchanged owned records. New geometry is
- * indexed beside that stationary tree and receives the same clearance tests. */
+ * A gesture prepares its stationary geometry once per clearance setting. */
 export function createPCBRouter(
   board: PCB,
   options: RoutingOptions,
@@ -456,15 +459,17 @@ export function createPCBRouter(
   if (reuseStation && !preparedStation)
     throw new Error('Router station is not prepared for this clearance.');
   const obstacles: Obstacle[] = [];
-  const stationary: Obstacle[] = [];
-  const dynamic: Obstacle[] = [];
+  const sources = session && !preparedStation ? new WeakSet<object>() : undefined;
   let vertices = preparedStation?.vertices ?? 0;
   let edgeTolerance = 0;
   let edgeCuts = false;
-  const createObstacle = (points: Point[], radius: number, polygon: Polygon | undefined) => {
+  const add = (source: object, points: Point[], radius: number, polygon?: Polygon) => {
     vertices += points.length + (polygon?.holes.reduce((n, h) => n + h.length, 0) ?? 0);
     if (vertices > 120000) throw new Error(limitMessage);
     if (!points.length) return;
+    if (preparedStation?.sources?.has(source))
+      throw new Error('Dynamic routing included a stationary record.');
+    if (sources && isOwnedProjectNode(source)) sources.add(source);
     const r = radius + margin;
     const profile = polygon && points === polygon.outer ? padProfiles.get(polygon) : undefined;
     const planes = profile?.bounds ?? supportBounds(points);
@@ -475,7 +480,7 @@ export function createPCBRouter(
       maxY: planes.maxY + r,
     };
     const diagonal = (r + safety) * Math.SQRT2;
-    return {
+    obstacles.push({
       ...bounds,
       polygon,
       radius: r,
@@ -488,85 +493,19 @@ export function createPCBRouter(
       },
       edges: polygon
         ? (profile?.edges ?? polygonEdges(polygon))
-        : points.length === 1
-          ? [[points[0], points[0]]]
+        : points.length <= 2
+          ? [[points[0], points[points.length - 1]]]
           : points.slice(1).map((p, i) => [points[i], p]),
-    } satisfies Obstacle;
-  };
-  const add = (points: Point[], radius: number, polygon?: Polygon) => {
-    const obstacle = createObstacle(points, radius, polygon);
-    if (!obstacle) return;
-    obstacles.push(obstacle);
-    dynamic.push(obstacle);
-  };
-  const adopt = (
-    source: object,
-    role: string,
-    build: (
-      addSlice: (points: Point[], radius: number, polygon?: Polygon) => void,
-      noteTolerance: (tolerance: number) => void,
-      noteEdge: () => void,
-    ) => void,
-  ) => {
-    const key = `${routingKey}|${role}`;
-    const owned = Boolean(session && isOwnedProjectNode(source));
-    const saved = owned ? session!.slices.get(source)?.get(key) : undefined;
-    if (saved) {
-      vertices += saved.vertices;
-      if (vertices > 120000) throw new Error(limitMessage);
-      edgeTolerance = Math.max(edgeTolerance, saved.edgeTolerance);
-      edgeCuts ||= saved.edgeCuts;
-      for (const obstacle of saved.obstacles) {
-        obstacles.push(obstacle);
-        stationary.push(obstacle);
-      }
-      return;
-    }
-    const local: Obstacle[] = [];
-    const vertexStart = vertices;
-    let localTolerance = 0;
-    let localEdges = false;
-    build(
-      (points, radius, polygon) => {
-        const obstacle = createObstacle(points, radius, polygon);
-        if (obstacle) local.push(obstacle);
-      },
-      (tolerance) => {
-        localTolerance = Math.max(localTolerance, tolerance);
-      },
-      () => {
-        localEdges = true;
-      },
-    );
-    edgeTolerance = Math.max(edgeTolerance, localTolerance);
-    edgeCuts ||= localEdges;
-    for (const obstacle of local) {
-      obstacles.push(obstacle);
-      dynamic.push(obstacle);
-    }
-    if (!owned || !session) return;
-    let slices = session.slices.get(source);
-    if (!slices) session.slices.set(source, (slices = new Map()));
-    slices.set(key, {
-      obstacles: local,
-      vertices: vertices - vertexStart,
-      edgeTolerance: localTolerance,
-      edgeCuts: localEdges,
     });
   };
-  const contributeGraphic = (
-    graphic: BoardLine,
-    addGraphic: (points: Point[], radius: number, polygon?: Polygon) => void,
-    noteTolerance: (tolerance: number) => void,
-    noteEdge: () => void,
-  ) => {
+  const contributeGraphic = (source: object, graphic: BoardLine) => {
     if (graphic.layer !== layer && graphic.layer !== 'Edge.Cuts') return;
-    if (graphic.layer === 'Edge.Cuts') noteEdge();
+    if (graphic.layer === 'Edge.Cuts') edgeCuts = true;
     if (graphic.kind === 'text') return;
     if (graphic.kind === 'dimension') {
       if (graphic.layer === layer)
         for (const stroke of pcbDimensionStrokes(graphic))
-          addGraphic([stroke.start, stroke.end], stroke.width / 2);
+          add(source, [stroke.start, stroke.end], stroke.width / 2);
       return;
     }
     const points = graphicVertices(graphic);
@@ -579,56 +518,60 @@ export function createPCBRouter(
           ? arc.radius * (1 - Math.cos(Math.abs(arc.delta) / (2 * (points.length - 1))))
           : 0;
     if (graphic.layer === 'Edge.Cuts') {
-      noteTolerance(tolerance);
+      edgeTolerance = Math.max(edgeTolerance, tolerance);
       return;
     }
     if (graphic.fill && (graphic.kind === 'polygon' || graphic.kind === 'circle'))
-      addGraphic(points, graphic.width / 2 + tolerance, { outer: points, holes: [] });
+      add(source, points, graphic.width / 2 + tolerance, { outer: points, holes: [] });
     else
-      addGraphic(
+      add(
+        source,
         graphic.kind === 'polygon' || graphic.kind === 'circle' ? [...points, points[0]] : points,
         graphic.width / 2 + tolerance,
       );
   };
   for (const footprint of board.footprints)
-    adopt(footprint, 'pads', (addPad) => {
-      for (const pad of footprint.pads) {
-        if (
-          (netId === null || pad.netId !== netId) &&
-          padCopperLayers(board, footprint, pad).includes(layer)
-        ) {
-          const extraClearance = Math.max(
-            0,
-            (pcbPadCopperClearance(footprint, pad) ?? 0) - clearance,
+    for (const pad of footprint.pads) {
+      if (
+        (netId === null || pad.netId !== netId) &&
+        padCopperLayers(board, footprint, pad).includes(layer)
+      ) {
+        const extraClearance = Math.max(
+          0,
+          (pcbPadCopperClearance(footprint, pad) ?? 0) - clearance,
+        );
+        if (pad.shape === 'circle')
+          add(footprint, [padPosition(footprint, pad)], pad.size.x / 2 + extraClearance);
+        else {
+          const shape = preparePCBRouterPad(footprint, pad);
+          const radius =
+            Math.min(pad.size.x, pad.size.y) *
+            (pad.shape === 'oval'
+              ? 0.5
+              : pad.shape === 'roundrect'
+                ? (pad.roundrectRatio ?? 0)
+                : 0);
+          // Cover the maximum sagitta of padPolygon's 9-point quarter arcs.
+          add(
+            footprint,
+            shape.outer,
+            radius * (1 - Math.cos(Math.PI / 32)) + extraClearance,
+            shape,
           );
-          if (pad.shape === 'circle')
-            addPad([padPosition(footprint, pad)], pad.size.x / 2 + extraClearance);
-          else {
-            const shape = preparePCBRouterPad(footprint, pad);
-            const radius =
-              Math.min(pad.size.x, pad.size.y) *
-              (pad.shape === 'oval'
-                ? 0.5
-                : pad.shape === 'roundrect'
-                  ? (pad.roundrectRatio ?? 0)
-                  : 0);
-            // Cover the maximum sagitta of padPolygon's 9-point quarter arcs.
-            addPad(shape.outer, radius * (1 - Math.cos(Math.PI / 32)) + extraClearance, shape);
-          }
         }
-        // A plated same-net pad is a legal routing anchor, including its center.
-        if (pad.drill && (netId === null || pad.netId !== netId || pad.type === 'np_thru_hole'))
-          addPad(
-            pad.drillSlot ? padDrillLine(footprint, pad) : [padDrillPosition(footprint, pad)],
-            pad.drill / 2,
-          );
       }
-    });
+      // A plated same-net pad is a legal routing anchor, including its center.
+      if (pad.drill && (netId === null || pad.netId !== netId || pad.type === 'np_thru_hole'))
+        add(
+          footprint,
+          pad.drillSlot ? padDrillLine(footprint, pad) : [padDrillPosition(footprint, pad)],
+          pad.drill / 2,
+        );
+    }
   for (const track of board.tracks)
     if (track.layer === layer && track.netId !== netId)
-      adopt(track, 'track', (addTrack) => addTrack([track.start, track.end], track.width / 2));
-  for (const via of board.vias)
-    if (via.netId !== netId) adopt(via, 'via', (addVia) => addVia([via], via.diameter / 2));
+      add(track, [track.start, track.end], track.width / 2);
+  for (const via of board.vias) if (via.netId !== netId) add(via, [via], via.diameter / 2);
   // New tracks invalidate saved pours; only explicit track keepouts block routing.
   for (const zone of worldZones(board)) {
     if (zone.layer !== layer) continue;
@@ -636,155 +579,64 @@ export function createPCBRouter(
       zone.keepout?.[obstacleType === 'pad' ? 'pads' : obstacleType === 'via' ? 'vias' : 'tracks']
     ) {
       const shape = { outer: zone.outline, holes: zone.holes ?? [] };
-      add(shape.outer, 0, shape);
+      add(zone, shape.outer, 0, shape);
     }
   }
-  for (const graphic of board.graphics)
-    if (graphic.layer === layer || graphic.layer === 'Edge.Cuts')
-      adopt(graphic, 'graphic', (addGraphic, noteTolerance, noteEdge) =>
-        contributeGraphic(graphic, addGraphic, noteTolerance, noteEdge),
-      );
-  for (const footprint of board.footprints)
-    adopt(footprint, 'graphics', (addGraphic, noteTolerance, noteEdge) => {
-      const point = (p: Point) => footprintPoint(footprint, p);
-      for (const graphic of footprint.graphics) {
-        if (graphic.layer !== layer && graphic.layer !== 'Edge.Cuts') continue;
-        if (graphic.kind === 'dimension' && graphic.dimension && graphic.layer.endsWith('.Cu')) {
-          // Match the local strokes used by the artwork collision adapter before
-          // rounding their transformed endpoints into board space.
-          for (const stroke of pcbDimensionStrokes(graphic))
-            contributeGraphic(
-              transformPCBGraphic(stroke, point),
-              addGraphic,
-              noteTolerance,
-              noteEdge,
-            );
-        } else
-          contributeGraphic(
-            transformPCBGraphic(graphic, point),
-            addGraphic,
-            noteTolerance,
-            noteEdge,
-          );
-      }
-    });
+  for (const graphic of board.graphics) contributeGraphic(graphic, graphic);
+  for (const footprint of board.footprints) {
+    const point = (p: Point) => footprintPoint(footprint, p);
+    for (const graphic of footprint.graphics) {
+      if (graphic.layer !== layer && graphic.layer !== 'Edge.Cuts') continue;
+      if (graphic.kind === 'dimension' && graphic.dimension && graphic.layer.endsWith('.Cu')) {
+        // Match local artwork strokes before rounding transformed endpoints.
+        for (const stroke of pcbDimensionStrokes(graphic))
+          contributeGraphic(footprint, transformPCBGraphic(stroke, point));
+      } else contributeGraphic(footprint, transformPCBGraphic(graphic, point));
+    }
+  }
   // No outline permits early layout work. An existing broken outline fails closed.
-  if (preparedStation && stationary.length)
-    throw new Error('Dynamic routing included a stationary record.');
   if (preparedStation && edgeCuts)
     throw new Error('Dynamic routing cannot change the board outline.');
-  if (preparedStation) {
-    edgeTolerance = Math.max(edgeTolerance, preparedStation.edgeTolerance);
-    edgeCuts = preparedStation.edgeCuts;
-  }
-  const boundary = preparedStation
-    ? preparedStation.boundary
-    : edgeCuts
-      ? boardOutline(board, session)
-      : [];
-  const edgeMargin = margin + edgeTolerance;
-  const boundaryEdges = preparedStation
-    ? preparedStation.boundaryEdges
-    : boundary.flatMap(polygonEdges);
+  const boundary = preparedStation?.boundary ?? (edgeCuts ? boardOutline(board, session) : []);
+  const edgeMargin = preparedStation?.edgeMargin ?? margin + edgeTolerance;
+  const boundaryEdges = preparedStation?.boundaryEdges ?? boundary.flatMap(polygonEdges);
   if (!preparedStation) vertices += boundaryEdges.length;
   if (vertices > 120000) throw new Error(limitMessage);
-  // Validation and direct paths need exact boundary edges, but no offset
-  // clipping. Prepare private detour hints only if a route reaches search.
-  // Publish after success so a failed preparation remains retryable.
-  let boundaryNodes: Point[] | undefined;
-  const storedNodes = session?.prepared.get(routingKey)?.boundaryNodes;
-  const detourBoundaryNodes = () => {
-    if (boundaryNodes) return boundaryNodes;
-    const saved = storedNodes?.get(edgeMargin);
-    if (saved) return (boundaryNodes = saved);
-    const nodes = boundary.length
-      ? offsetPolygons(boundary, -edgeMargin - safety)
-          .flatMap((p) => [p.outer, ...p.holes])
-          .flat()
-      : [];
-    storedNodes?.set(edgeMargin, nodes);
-    return (boundaryNodes = nodes);
-  };
-  // Capture the source support planes during construction, but clip a detour
-  // hull only when search needs it. Never reread caller geometry or settings.
-  const detourCorners = (obstacle: Obstacle) =>
-    (obstacle.corners ??= obstacleCorners(obstacle.cornerBounds));
-  // A complete first assembly keeps one tree, matching an uncached router.
-  // Later gesture calls reuse the stationary tree and index only new obstacles.
-  const broadPhase: ObstacleTree[] = [];
-  const queryObstacles = preparedStation ? [...preparedStation.obstacles, ...obstacles] : obstacles;
-  if (preparedStation) {
-    broadPhase.push(...preparedStation.broadPhase);
-    const moved = obstacles.length ? obstacleTree(obstacles) : undefined;
-    if (moved) broadPhase.push(moved);
-  } else if (!session || stationary.length === 0) {
-    const tree = obstacleTree(obstacles);
-    if (tree) broadPhase.push(tree);
-  } else {
-    const station = session.stations.get(routingKey);
-    const tree =
-      station && sameObstacles(station.signature, stationary)
-        ? station.tree
-        : obstacleTree(stationary);
-    if (!station || station.tree !== tree)
-      session.stations.set(routingKey, { signature: stationary, tree });
-    if (tree) broadPhase.push(tree);
-    const moved = dynamic.length ? obstacleTree(dynamic) : undefined;
-    if (moved) broadPhase.push(moved);
-  }
-  if (session && !preparedStation)
-    session.prepared.set(routingKey, {
-      obstacles: queryObstacles,
-      broadPhase: [...broadPhase],
-      vertices,
-      edgeTolerance,
-      edgeCuts,
-      boundary,
-      boundaryEdges,
-      boundaryNodes: new Map(),
-      identity: Symbol(),
-    });
 
-  const stationaryTrees = preparedStation ? preparedStation.broadPhase : broadPhase;
-  const dynamicTrees = preparedStation ? broadPhase.slice(preparedStation.broadPhase.length) : [];
-  const dynamicBounds = dynamicTrees.length
-    ? dynamicTrees.reduce(
-        (bounds, tree) => ({
-          minX: Math.min(bounds.minX, tree.minX),
-          minY: Math.min(bounds.minY, tree.minY),
-          maxX: Math.max(bounds.maxX, tree.maxX),
-          maxY: Math.max(bounds.maxY, tree.maxY),
-        }),
-        { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
-      )
-    : undefined;
-  function visitTrees(
-    trees: readonly ObstacleTree[],
-    bounds: Bounds,
-    visit: (obstacle: Obstacle) => boolean,
-    spend: (units?: number) => void,
-  ): boolean {
-    const pending = [...trees];
-    while (pending.length) {
-      const node = pending.pop()!;
-      spend();
-      if (!overlaps(bounds, node)) continue;
-      if (node.children) pending.push(...node.children);
-      else
-        for (const obstacle of node.items!) {
-          spend();
-          if (overlaps(bounds, obstacle) && !visit(obstacle)) return false;
-        }
-    }
-    return true;
-  }
+  const tree = obstacleTree(obstacles);
+  const base: PreparedRouter = preparedStation ?? {
+    obstacles,
+    tree,
+    sources,
+    vertices,
+    edgeMargin,
+    boundary,
+    boundaryEdges,
+    identity: Symbol(),
+  };
+  if (session && !preparedStation) session.prepared.set(routingKey, base);
+  const dynamicTree = preparedStation ? tree : undefined;
   function visitObstacles(
     bounds: Bounds,
     visit: (obstacle: Obstacle) => boolean,
-    spend: (units?: number) => void,
-  ): boolean {
-    return visitTrees(broadPhase, bounds, visit, spend);
+    spend: () => void,
+  ) {
+    return (
+      (!dynamicTree || visitTree(dynamicTree, bounds, visit, spend)) &&
+      (!base.tree || visitTree(base.tree, bounds, visit, spend))
+    );
   }
+
+  // Direct paths need exact edges only. Keep successful offset hints scoped
+  // to the same outline and clearance, never a previous preparation.
+  const detourBoundaryNodes = () =>
+    (base.boundaryNodes ??= boundary.length
+      ? offsetPolygons(boundary, -edgeMargin - safety)
+          .flatMap((p) => [p.outer, ...p.holes])
+          .flat()
+      : []);
+  const detourCorners = (obstacle: Obstacle) =>
+    (obstacle.corners ??= obstacleCorners(obstacle.cornerBounds));
 
   function checker(budget?: (units?: number) => void) {
     let work = 0;
@@ -843,7 +695,11 @@ export function createPCBRouter(
               }
             }
         }
-        if (ok && !visitTrees(stationaryTrees, segmentBounds(a, b), hitsObstacle(a, b), spend))
+        if (
+          ok &&
+          base.tree &&
+          !visitTree(base.tree, segmentBounds(a, b), hitsObstacle(a, b), spend)
+        )
           ok = false;
         if (cache && station)
           cache.set(key, {
@@ -860,11 +716,9 @@ export function createPCBRouter(
         spend(saved.work);
         if (!saved.ok) return false;
       }
-      if (!dynamicTrees.length || !dynamicBounds) return true;
+      if (!dynamicTree) return true;
       const box = segmentBounds(a, b);
-      return overlaps(box, dynamicBounds)
-        ? visitTrees(dynamicTrees, box, hitsObstacle(a, b), spend)
-        : true;
+      return !overlaps(box, dynamicTree) || visitTree(dynamicTree, box, hitsObstacle(a, b), spend);
     };
     const clear = (points: Point[]) => {
       if (points.length === 1) return segmentClear(points[0], points[0]);
@@ -901,20 +755,12 @@ export function createPCBRouter(
       if (!clear(points.length > 2 ? points.concat(points[0]) : points)) return blockedMessage;
       if (points.length < 3) return '';
       const shape = { outer: points, holes: [] };
-      const minX = Math.min(...points.map((point) => point.x)),
-        maxX = Math.max(...points.map((point) => point.x)),
-        minY = Math.min(...points.map((point) => point.y)),
-        maxY = Math.max(...points.map((point) => point.y));
       const contained = ([a, b]: [Point, Point]) => {
         spend();
         return insidePolygon(a, shape, spend) || insidePolygon(b, shape, spend);
       };
       if (
-        !visitObstacles(
-          { minX, maxX, minY, maxY },
-          (obstacle) => !obstacle.edges.some(contained),
-          spend,
-        )
+        !visitObstacles(supportBounds(points), (obstacle) => !obstacle.edges.some(contained), spend)
       )
         return blockedMessage;
       // A complete board cutout can fit inside the sweep without touching its edges.
@@ -985,7 +831,7 @@ export function createPCBRouter(
         maxX = Math.max(start.x, end.x) + padding,
         minY = Math.min(start.y, end.y) - padding,
         maxY = Math.max(start.y, end.y) + padding;
-      const nearby = queryObstacles
+      const nearby = (preparedStation ? preparedStation.obstacles.concat(obstacles) : obstacles)
         .filter((o) => o.maxX >= minX && o.minX <= maxX && o.maxY >= minY && o.minY <= maxY)
         .sort((a, b) => {
           const score = (o: Obstacle) =>
@@ -1184,7 +1030,7 @@ export function createPCBRouter(
                 ) ||
                 obstacle.edges.some(([c, d]) => {
                   spend();
-                  return segmentDistance(a, b, c, d) < obstacle.radius ** 2;
+                  return pcbSegmentDistance(a, b, c, d) < obstacle.radius ** 2;
                 });
               if (!collides) return true;
               const candidate = interval(detourCorners(obstacle));

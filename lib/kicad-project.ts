@@ -1,4 +1,5 @@
 import { nativeName, safeName } from './native-project-path';
+import { utf8ByteLength } from '../api/utf8-byte-limit';
 import {
   circuitFingerprint,
   emptyCircuit,
@@ -36,7 +37,7 @@ import {
   workbenchPCBDesignRules,
   type PCBDesignRuleThresholds,
 } from './design-rule-checks';
-import { toProjectDocument } from './project-document';
+import { toProjectDocument, type ProjectDocument } from './project-document';
 import { rememberNativeSourceJson } from './project-json';
 import {
   isOwnedCircuit,
@@ -60,12 +61,14 @@ import {
   createProject,
   exportKiCadSchematicTree,
   MAX_PROJECT_BYTES,
+  serializeProject,
   validateProject,
   type Project,
 } from './project';
 import {
   child,
   children,
+  copySExpr,
   parseSExpr,
   quote,
   val,
@@ -119,13 +122,6 @@ export type KiCadProjectFiles = { entry: string; files: KiCadProjectFile[] };
 const MAX_NATIVE_PROJECT_FILES = 128;
 const MAX_NATIVE_PROJECT_BYTES = 96_000_000;
 
-const encoder = new TextEncoder();
-// ASCII has one UTF-8 byte per code unit. Snapshot this argument once so
-// mutable caller getters cannot change the text between detection and counting.
-const utf8Size = (source: string) =>
-  typeof source === 'string' && !/[^\x00-\x7f]/.test(source)
-    ? source.length
-    : encoder.encode(source).length;
 // Certification covers only this exact detached packet's local text/name
 // checks and encoded size. Each containing bundle still checks its complete
 // names, counts, associations and aggregate byte budget below.
@@ -142,55 +138,74 @@ const fail = (message: string): never => {
   throw new Error(`Invalid KiCad project: ${message}`);
 };
 export function validateKiCadProjectFiles(input: unknown): asserts input is KiCadProjectFiles {
+  checkNativeFiles(input);
+}
+
+// Import snapshots each caller-supplied record before checking its text. The
+// parser sees those exact values, even when a caller uses property getters.
+function checkNativeFiles(input: unknown, snapshot?: KiCadProjectFile[]): string {
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('expected project files.');
   const bundle = input as KiCadProjectFiles;
+  const { entry, files } = bundle;
   if (
     Object.keys(bundle).some((key) => !['entry', 'files'].includes(key)) ||
-    !safeName(bundle.entry) ||
-    !/\.kicad_(?:pro|sch|pcb)$/i.test(bundle.entry)
+    !safeName(entry) ||
+    !/\.kicad_(?:pro|sch|pcb)$/i.test(entry)
   )
     fail('choose a .kicad_pro, .kicad_sch or .kicad_pcb entry file.');
-  if (
-    !Array.isArray(bundle.files) ||
-    !bundle.files.length ||
-    bundle.files.length > MAX_NATIVE_PROJECT_FILES
-  )
+  const count = Array.isArray(files) ? files.length : 0;
+  if (!Number.isSafeInteger(count) || count < 1 || count > MAX_NATIVE_PROJECT_FILES)
     fail(`a project supports 1–${MAX_NATIVE_PROJECT_FILES} native files.`);
-  let total = 0;
+  let total = 0,
+    projects = 0,
+    boards = 0,
+    sheets = 0;
   const names = new Set<string>();
   const checked: { file: KiCadProjectFile; size: number }[] = [];
-  for (const file of bundle.files) {
-    const owned = !!file && typeof file === 'object' && isOwnedProjectNode(file);
-    const cachedSize = owned ? ownedNativeFileSizes.get(file) : undefined;
+  const invalidFile =
+    'files require a contained relative name and supported KiCad text. Native project, schematic and PCB sources must be UTF-8; Latin-1 vendor sources must contain representable characters.';
+  for (let i = 0; i < count; i++) {
+    const raw = files[i];
+    const cachedSize = ownedNativeFileSizes.get(raw);
     if (
       cachedSize === undefined &&
-      (!file ||
-        typeof file !== 'object' ||
-        Object.keys(file).some((key) => !['name', 'source', 'encoding'].includes(key)) ||
-        !safeName(file.name) ||
-        !nativeName(file.name) ||
-        typeof file.source !== 'string' ||
-        file.source.includes('\0') ||
-        (file.encoding !== undefined && file.encoding !== 'latin1' && file.encoding !== 'fcstd') ||
-        (file.encoding === 'fcstd') !== ext(file.name, '.fcstd') ||
-        (file.encoding === 'latin1' &&
-          (/[^\x00-\xff]/.test(file.source) || /\.kicad_(?:pro|sch|pcb)$/i.test(file.name))))
+      (!raw ||
+        typeof raw !== 'object' ||
+        Array.isArray(raw) ||
+        Object.keys(raw).some((key) => !['name', 'source', 'encoding'].includes(key)))
     )
-      fail(
-        'files require a contained relative name and supported KiCad text. Native project, schematic and PCB sources must be UTF-8; Latin-1 vendor sources must contain representable characters.',
-      );
-    const key = file.name.toLowerCase();
-    if (file.encoding === 'fcstd' && key !== stem(bundle.entry).toLowerCase() + '.fcstd')
+      fail(invalidFile);
+    const owned = isOwnedProjectNode(raw);
+    const file = snapshot && !owned ? { ...raw } : raw;
+    const { name, source, encoding } = file;
+    if (
+      cachedSize === undefined &&
+      (!safeName(name) ||
+        !nativeName(name) ||
+        typeof source !== 'string' ||
+        source.includes('\0') ||
+        (encoding !== undefined && encoding !== 'latin1' && encoding !== 'fcstd') ||
+        (encoding === 'fcstd') !== ext(name, '.fcstd') ||
+        (encoding === 'latin1' &&
+          (/[^\x00-\xff]/.test(source) || /\.kicad_(?:pro|sch|pcb)$/i.test(name))))
+    )
+      fail(invalidFile);
+    const key = name.toLowerCase();
+    if (encoding === 'fcstd' && key !== stem(entry).toLowerCase() + '.fcstd')
       fail('the Assembly .FCStd must match the project entry name.');
-    if (names.has(key)) fail(`duplicate file ${file.name}.`);
+    if (names.has(key)) fail(`duplicate file ${name}.`);
     names.add(key);
-    if (ext(file.name, '.openpe.json'))
+    if (key.endsWith('.openpe.json'))
       fail('Private JSON snapshots are not native KiCad project files.');
-    const size =
-      cachedSize ?? (file.encoding === 'latin1' ? file.source.length : utf8Size(file.source));
-    const fileLimit = ext(file.name, '.kicad_pcb') ? MAX_NATIVE_PCB_BYTES : MAX_PROJECT_BYTES;
-    if (size > fileLimit) fail(`${file.name} exceeds ${fileLimit / 1_000_000} MB.`);
+    const board = key.endsWith('.kicad_pcb');
+    if (board) boards++;
+    else if (key.endsWith('.kicad_pro')) projects++;
+    else if (key.endsWith('.kicad_sch')) sheets++;
+    const size = cachedSize ?? (encoding === 'latin1' ? source.length : utf8ByteLength(source));
+    const fileLimit = board ? MAX_NATIVE_PCB_BYTES : MAX_PROJECT_BYTES;
+    if (size > fileLimit) fail(`${name} exceeds ${fileLimit / 1_000_000} MB.`);
     total += size;
+    snapshot?.push(file);
     if (owned && cachedSize === undefined) checked.push({ file, size });
   }
   for (const name of names) {
@@ -201,14 +216,12 @@ export function validateKiCadProjectFiles(input: unknown): asserts input is KiCa
     }
   }
   if (total > MAX_NATIVE_PROJECT_BYTES) fail('project text exceeds 96 MB.');
-  if (!names.has(bundle.entry.toLowerCase())) fail('the entry file is missing.');
-  if (bundle.files.filter((file) => ext(file.name, '.kicad_pro')).length > 1)
-    fail('open one KiCad project at a time.');
-  if (bundle.files.filter((file) => ext(file.name, '.kicad_pcb')).length > 1)
-    fail('a project supports one PCB layout.');
-  if (bundle.files.filter((file) => ext(file.name, '.kicad_sch')).length > maxSchematicPages)
-    fail('a project supports up to 32 schematic files.');
+  if (!names.has(entry.toLowerCase())) fail('the entry file is missing.');
+  if (projects > 1) fail('open one KiCad project at a time.');
+  if (boards > 1) fail('a project supports one PCB layout.');
+  if (sheets > maxSchematicPages) fail('a project supports up to 32 schematic files.');
   for (const { file, size } of checked) ownedNativeFileSizes.set(file, size);
+  return entry;
 }
 
 function projectSettings(source: string): Record<string, unknown> {
@@ -335,6 +348,8 @@ type ParsedNative = {
   board: ReturnType<typeof parseKiCadPCB>['board'] | null;
   boardSource?: string;
   projectFile?: KiCadProjectFile;
+  projectName?: string;
+  models?: SimulationModelReference[];
   assembly?: KiCadProjectFile;
   modelCad?: ReturnType<typeof assemblyModel>;
 };
@@ -343,10 +358,12 @@ const blankNativeSchematic = (name: string): Circuit => ({
   id: nativeIdentity(stem(name) + ':schematic'),
   title: stem(name).split('/').at(-1)!,
 });
-// Entries are established only after the enclosing Project has passed through
-// ownProject. The detached immutable bundle can then be shared across revisions.
+// The parser depends on the detached native packet alone. The receiving
+// project still checks its own hierarchy, locks, IDs and footprint links.
 const ownedParsedFiles = new WeakMap<KiCadProjectFiles, ParsedNative>();
 const ownedNativeSchematicFingerprints = new WeakMap<Circuit, string>();
+type NativeComponent = NonNullable<ProjectDocument['schematic']['components']>[number];
+const ownedNormalizedComponents = new WeakMap<NativeComponent, NativeComponent>();
 
 function nativeFieldLayout(layout: SExpr[]): SExpr[] {
   const effects = layout.filter((node) => node[0] === 'effects');
@@ -367,6 +384,28 @@ function nativeFieldLayout(layout: SExpr[]): SExpr[] {
   ];
 }
 
+/** Normalize only the field layout of this exact canonical component. */
+function nativeComponent(component: NativeComponent) {
+  if (!component.fieldLayout) return component;
+  const cached = ownedNormalizedComponents.get(component);
+  if (cached) return cached;
+  const defaultLayout = JSON.stringify([
+    ['at', String(component.position.x), String(component.position.y), '0'],
+    ['effects', ['font', ['size', '1.27', '1.27']]],
+    ['hide', 'yes'],
+  ]);
+  const fieldLayout = { ...component.fieldLayout };
+  for (const [name, layout] of Object.entries(component.fieldLayout)) {
+    const normalized = nativeFieldLayout(layout);
+    if (JSON.stringify(normalized) === defaultLayout) delete fieldLayout[name];
+    else fieldLayout[name] = normalized;
+  }
+  const result: NativeComponent = { ...component, fieldLayout };
+  if (!Object.keys(fieldLayout).length) delete result.fieldLayout;
+  if (isOwnedProjectNode(component)) ownedNormalizedComponents.set(component, result);
+  return result;
+}
+
 /** Native export spells a single hidden field outside effects. Compare that
  * equivalent representation without changing private documents or dirty state. */
 function nativeSchematicFingerprint(project: Project, circuit: Circuit): string {
@@ -377,26 +416,7 @@ function nativeSchematicFingerprint(project: Project, circuit: Circuit): string 
     { ...project, schematic: circuit, pcb: null },
     true,
   );
-  // The canonical projection can share owned components and embedded libraries.
-  // Normalize only copied field-layout containers instead of encoding, parsing
-  // and copying the entire sheet/library packet before encoding it a second time.
-  const components = schematic.components?.map((component) => {
-    if (!component.fieldLayout) return component;
-    const fieldLayout = { ...component.fieldLayout };
-    for (const [name, layout] of Object.entries(component.fieldLayout)) {
-      const normalized = nativeFieldLayout(layout);
-      const defaultLayout = [
-        ['at', String(component.position.x), String(component.position.y), '0'],
-        ['effects', ['font', ['size', '1.27', '1.27']]],
-        ['hide', 'yes'],
-      ];
-      if (JSON.stringify(normalized) === JSON.stringify(defaultLayout)) delete fieldLayout[name];
-      else fieldLayout[name] = normalized;
-    }
-    const normalized: typeof component = { ...component, fieldLayout };
-    if (!Object.keys(fieldLayout).length) delete normalized.fieldLayout;
-    return normalized;
-  });
+  const components = schematic.components?.map(nativeComponent);
   const fingerprint = JSON.stringify([
     components ? { ...schematic, components } : schematic,
     libraries,
@@ -492,24 +512,27 @@ function parseSchematicPages(
   return pages;
 }
 
-function parseFiles(bundle: KiCadProjectFiles, owner?: Project): ParsedNative {
-  const trustedOwner =
-    owner && isOwnedProject(owner) && owner.nativeFiles === bundle ? owner : undefined;
-  // Imports return mutable editor models. They must never expose the private
-  // parsed baseline retained for an internally owned native bundle.
-  const cached = trustedOwner ? ownedParsedFiles.get(bundle) : undefined;
+function parseFiles(bundle: KiCadProjectFiles): ParsedNative {
+  const cached = ownedParsedFiles.get(bundle);
   if (cached) return cached;
   validateKiCadProjectFiles(bundle);
+  return parseValidatedFiles(bundle);
+}
+
+function parseValidatedFiles(bundle: KiCadProjectFiles): ParsedNative {
+  const owned = isOwnedProjectNode(bundle);
   const projectFile = bundle.files.find((file) => ext(file.name, '.kicad_pro'));
   const settings = projectFile && projectSettings(projectFile.source);
   const componentRules = settings && nativeComponentRules(settings);
   const assembly = bundle.files.find((file) => file.encoding === 'fcstd');
   const modelCad = assembly && assemblyModel(assembly.source);
+  let projectName: string | undefined;
+  let models: SimulationModelReference[] | undefined;
   if (settings) {
     nativeComponentTags(settings);
     nativePadPlacementRules(settings);
     readKiCadPCBDesignRuleLimits(settings);
-    referencedModels(settings);
+    models = referencedModels(settings);
     if (
       settings.text_variables &&
       typeof settings.text_variables === 'object' &&
@@ -518,10 +541,10 @@ function parseFiles(bundle: KiCadProjectFiles, owner?: Project): ParsedNative {
       fail('unsupported retired enclosure data. Use current Model CAD objects.');
     if (settings.text_variables && Object.hasOwn(settings.text_variables, 'OPENPE_MODEL_CAD'))
       fail('embedded Model CAD is unsupported. Assembly uses a separate .FCStd file.');
-    nativeProjectName(settings);
+    projectName = nativeProjectName(settings);
   }
   const parsedPages = parseSchematicPages(bundle, settings);
-  const pages = trustedOwner
+  const pages = owned
     ? parsedPages.map((page, index) =>
         index === 0 ? page : { ...page, circuit: ownProjectData(page.circuit) },
       )
@@ -535,17 +558,24 @@ function parseFiles(bundle: KiCadProjectFiles, owner?: Project): ParsedNative {
   const board = boardFile ? parseKiCadPCB(boardFile.source, boardCircuit, schematic.id).board : null;
   if (modelCad && !board) fail('Model CAD requires its PCB layout.');
   if (!nativeSchematic && !board) fail('no supported schematic or PCB file was found.');
-  const parsed = { schematic: nativeSchematic, pages, board, projectFile, assembly, modelCad };
-  if (trustedOwner) ownedParsedFiles.set(bundle, parsed);
+  const parsed = {
+    schematic: nativeSchematic,
+    pages,
+    board,
+    projectFile,
+    projectName,
+    models,
+    assembly,
+    modelCad,
+  };
+  if (owned) ownedParsedFiles.set(bundle, parsed);
   return parsed;
 }
 
 export function projectSchematicPages(project: Project): readonly SheetPage[] {
   const bundle = project.nativeFiles;
   const pages =
-    bundle && hasSchematicHierarchy(project.schematic)
-      ? parseFiles(bundle, project).pages
-      : undefined;
+    bundle && hasSchematicHierarchy(project.schematic) ? parseFiles(bundle).pages : undefined;
   if (!pages?.length) return [{ name: project.schematic.title, circuit: project.schematic }];
   return pages.map(({ circuit, name, parentId, blockId }, index) => ({
     circuit: index === 0 ? project.schematic : circuit,
@@ -587,7 +617,7 @@ export function otherSheetReferences(project: Project, sheetId: string): string[
 
 /** Validate retained native sources without entering project model validation again. */
 export function validateNativeSourceFiles(bundle: KiCadProjectFiles, owner?: Project): void {
-  const parsed = parseFiles(bundle, owner);
+  const parsed = parseFiles(bundle);
   if (owner && (parsed.pages.length > 1 || hasSchematicHierarchy(owner.schematic))) {
     if (
       parsed.schematic?.circuit.id !== owner.schematic.id ||
@@ -607,19 +637,21 @@ export function validateNativeSourceFiles(bundle: KiCadProjectFiles, owner?: Pro
   }
 }
 
-export function projectFromNativeFiles(bundle: KiCadProjectFiles): Project {
-  const parsed = parseFiles(bundle);
-  const models = parsed.projectFile
-    ? referencedModels(projectSettings(parsed.projectFile.source))
-    : undefined;
-  const { modelCad } = parsed;
+// Each import gets a private key, even when the caller supplied a Core
+// packet. Only the detached packet can carry the parse through validation.
+function parseNativeProject(input: KiCadProjectFiles) {
+  const files: KiCadProjectFile[] = [];
+  const entry = checkNativeFiles(input, files);
+  const bundle = ownProjectData({ entry, files });
+  const parsed = parseValidatedFiles(bundle);
+  const { modelCad, models } = parsed;
   const schematic =
     parsed.schematic?.circuit ?? blankNativeSchematic(parsed.projectFile?.name ?? bundle.entry);
-  const project: Project = {
+  return {
     ...createProject(schematic),
     id: nativeIdentity(schematic.id + ':project'),
     name:
-      (parsed.projectFile && nativeProjectName(projectSettings(parsed.projectFile.source))) ??
+      parsed.projectName ??
       stem(parsed.projectFile?.name ?? bundle.entry)
         .split('/')
         .at(-1),
@@ -628,9 +660,22 @@ export function projectFromNativeFiles(bundle: KiCadProjectFiles): Project {
       ...(modelCad ? { [MODEL_CAD_EXTENSION]: modelCad } : {}),
     },
     ...(models ? { simulationModels: models } : {}),
-    nativeFiles: { entry: bundle.entry, files: bundle.files.map((file) => ({ ...file })) },
-  };
+    nativeFiles: bundle,
+  } satisfies Project;
+}
+
+/** Desktop and example opens only need a validated IPC snapshot. Keep the
+ * parse private until serialization has checked the complete project. */
+export function serializeNativeProject(input: KiCadProjectFiles): string {
+  return serializeProject(parseNativeProject(input));
+}
+
+export function projectFromNativeFiles(input: KiCadProjectFiles): Project {
+  const project = parseNativeProject(input);
   validateProject(project);
+  // The editable schematic, board and Assembly must not escape in a cached parse.
+  ownedParsedFiles.delete(project.nativeFiles);
+  project.nativeFiles = copyNativeFiles(project.nativeFiles);
   return project;
 }
 
@@ -661,9 +706,12 @@ function schematicProjectInstances(
   const originals = original
     ? new Map(children(original, 'symbol').map((node) => [val(child(node, 'uuid')), node]))
     : undefined;
-  const owns = (path: SExpr) => val(path).toLowerCase() === ownerPath.toLowerCase();
+  const ownerKey = ownerPath.toLowerCase();
+  const owns = (path: SExpr) => val(path).toLowerCase() === ownerKey;
   const parts = new Map(schematic.parts.map((part) => [part.id, part]));
-  for (const symbol of children(root, 'symbol')) {
+  for (let i = 0; i < root.length; i++) {
+    const symbol = root[i];
+    if (!Array.isArray(symbol) || symbol[0] !== 'symbol') continue;
     const id = val(child(symbol, 'uuid'));
     const part = parts.get(id);
     if (!part) continue;
@@ -677,7 +725,7 @@ function schematicProjectInstances(
       cached.input.length === symbol.length &&
       cached.input.every((node, index) => node === symbol[index])
     ) {
-      root[root.indexOf(symbol)] = cached.symbol;
+      root[i] = cached.symbol;
       continue;
     }
     const input = reusable ? symbol.slice() : undefined;
@@ -689,7 +737,7 @@ function schematicProjectInstances(
       const retained = block.filter(
         (node) => !Array.isArray(node) || node[0] !== 'path' || !owns(node),
       );
-      if (retained.length > 2) foreign.push(structuredClone(retained));
+      if (retained.length > 2) foreign.push(copySExpr(retained));
     }
     const owner = foreign.find((block) => val(block) === projectName) ?? [
       'project',
@@ -719,7 +767,7 @@ function schematicProjectInstances(
       variants.set(projectName, { original, schematicId: schematic.id, input, symbol: owned });
       while (variants.size > 3) variants.delete(variants.keys().next().value!);
       ownedSchematicInstanceSymbols.set(part, variants);
-      root[root.indexOf(symbol)] = owned;
+      root[i] = owned;
     }
   }
   for (const sheet of children(root, 'sheet')) {
@@ -1236,10 +1284,19 @@ function seedCleanBoardSource(
 
 /** The complete text file set that is written to a native KiCad project directory. */
 const ownedNativeFiles = new WeakMap<Project, Map<string | undefined, KiCadProjectFiles>>();
-// The PCB text does not contain the destination stem. Default Source and a
-// managed project's renamed destination share it while retaining independent
-// schematic owning-instance names and project settings.
-const ownedNativeBoardSources = new WeakMap<Project, string>();
+/** A cache miss must not force another destination to be materialized. */
+export function cachedNativeFiles(project: Project, entryName?: string) {
+  const entries = ownedNativeFiles.get(project);
+  if (!entries) return;
+  const cached = entries.get(entryName);
+  if (cached || entryName === undefined) return cached;
+  for (const packet of entries.values()) if (packet.entry === entryName) return packet;
+}
+
+// Retain one validated board packet across poses and destination changes.
+// The generated text includes linked symbol captions, paths and sheet identity.
+type BoardInput = { basis: KiCadProjectFiles | Project | undefined; generated: string };
+const ownedNativeBoards = new WeakMap<PCB, BoardInput & { file: KiCadProjectFile }>();
 const ownedRenamedSchematicSources = new WeakMap<
   Circuit,
   Map<string, { original: KiCadProjectFile; source: string }>
@@ -1272,18 +1329,13 @@ export function* prepareNativeFilesSnapshot(
   project: Project,
   entryName?: string,
 ): Generator<void, KiCadProjectFiles> {
-  const entries = ownedNativeFiles.get(project);
-  const cached =
-    entries?.get(entryName) ??
-    (entryName === undefined
-      ? undefined
-      : [...(entries?.values() ?? [])].find((bundle) => bundle.entry === entryName));
+  const cached = cachedNativeFiles(project, entryName);
   if (cached) return cached;
   validateProject(project);
   const retained = project.nativeFiles;
   if (!retained && hasSchematicHierarchy(project.schematic))
     fail('a schematic hierarchy requires its complete native project files.');
-  const parsed = retained ? parseFiles(retained, project) : undefined;
+  const parsed = retained ? parseFiles(retained) : undefined;
   const oldProject = parsed?.projectFile;
   const oldStem = stem(
     oldProject?.name ?? retained?.entry ?? baseName(project.name ?? project.schematic.title),
@@ -1294,8 +1346,10 @@ export function* prepareNativeFilesSnapshot(
     fail('the save destination must be a .kicad_pro filename.');
   // Default and explicit names can refer to exactly the same destination. A
   // Workbench requests the explicit name after Core creates its default Source.
-  const sameDestination = [...(entries?.values() ?? [])].find((bundle) => bundle.entry === entry);
-  if (sameDestination) return sameDestination;
+  if (entryName === undefined) {
+    const sameDestination = cachedNativeFiles(project, entry);
+    if (sameDestination) return sameDestination;
+  }
   const targetStem = stem(entry);
   const projectRenamed = targetStem !== oldStem;
   const rename = (name: string) => {
@@ -1436,45 +1490,55 @@ export function* prepareNativeFilesSnapshot(
         : page.file.source,
     });
   }
-  let boardSource: string | undefined;
+  const owned = isOwnedProject(project);
+  let pendingBoard: BoardInput | undefined;
   let encodeBoardSource: (() => string) | undefined;
   if (project.pcb) {
     const previous = retained?.files.find((file) => ext(file.name, '.kicad_pcb'));
-    boardSource = isOwnedProject(project) ? ownedNativeBoardSources.get(project) : undefined;
-    if (boardSource === undefined) {
+    const name = previous ? rename(previous.name) : targetStem + '.kicad_pcb';
+    const boardSchematic = projectSchematicSymbols(project);
+    const generated = serializePCB(project.pcb, boardSchematic);
+    // Board-only imports use the receiving schematic to interpret the original.
+    const basis = previous && !parsed?.schematic ? project : retained;
+    const cached = owned ? ownedNativeBoards.get(project.pcb) : undefined;
+    if (cached && cached.basis === basis && cached.generated === generated) {
+      files.push(cached.file.name === name ? cached.file : { name, source: cached.file.source });
+    } else {
       const originalSchematic = parsed?.pages.length
         ? schematicSymbols(parsed.pages)
         : project.schematic;
-      const boardSchematic = projectSchematicSymbols(project);
-      const currentBoardSource = serializePCB(project.pcb, boardSchematic);
+      const keepLayers =
+        JSON.stringify(parsed?.board?.layers) === JSON.stringify(project.pcb.layers);
       const unchanged =
         parsed?.board &&
-        (previous?.source === currentBoardSource ||
-          (parsed.boardSource ??= serializePCB(parsed.board, originalSchematic)) ===
-            currentBoardSource);
-      boardSource = previous && unchanged ? previous.source : currentBoardSource;
-      if (previous && unchanged)
+        (previous?.source === generated ||
+          (parsed.schematic
+            ? (parsed.boardSource ??= serializePCB(parsed.board, originalSchematic))
+            : serializePCB(parsed.board, originalSchematic)) === generated);
+      let boardSource = generated;
+      if (previous && unchanged) {
+        boardSource = previous.source;
         seedCleanBoardSource(
           previous,
-          currentBoardSource,
-          JSON.stringify(parsed?.board?.layers) === JSON.stringify(project.pcb.layers),
+          generated,
+          keepLayers,
           originalSchematic.id,
           project,
           boardSchematic,
         );
-      if (previous && !unchanged) {
+      } else if (previous) {
         // A refill can create tens of thousands of new coordinates. For
         // large immutable boards separate generation, parsing and metadata
         // merge so the editor can accept cancellation between them.
-        if (isOwnedProject(project) && currentBoardSource.length >= 256 * 1024) {
+        if (owned && generated.length >= 256 * 1024) {
           yield;
           materializedPCBTree(project.pcb, boardSchematic);
           yield;
         }
         boardSource = mergeBoardSource(
           previous,
-          boardSource,
-          JSON.stringify(parsed?.board?.layers) === JSON.stringify(project.pcb.layers),
+          generated,
+          keepLayers,
           originalSchematic.id,
           boardSchematic,
           project.pcb,
@@ -1483,11 +1547,9 @@ export function* prepareNativeFilesSnapshot(
           },
         );
       }
+      files.push({ name, source: boardSource });
+      if (owned && !unchanged) pendingBoard = { basis, generated };
     }
-    files.push({
-      name: previous ? rename(previous.name) : targetStem + '.kicad_pcb',
-      source: boardSource,
-    });
     const model = modelCadFromProject(project);
     if (model) {
       files.push({
@@ -1500,7 +1562,6 @@ export function* prepareNativeFilesSnapshot(
   // Match before validating, so unchanged owned packets can reuse their local
   // checks. Detach all new wrappers first; caller freezing never certifies them.
   // Semantic acceptance still follows below for the complete candidate bundle.
-  const owned = isOwnedProject(project);
   const previous = owned
     ? new Map(retained?.files.map((file) => [rename(file.name), file]))
     : undefined;
@@ -1523,9 +1584,10 @@ export function* prepareNativeFilesSnapshot(
       })
     : { entry, files };
   validateKiCadProjectFiles(bundle);
-  if (owned && encodeBoardSource) {
-    const file = bundle.files.find((file) => ext(file.name, '.kicad_pcb'));
-    if (file) rememberNativeSourceJson(file, encodeBoardSource);
+  if (pendingBoard && project.pcb) {
+    const file = bundle.files.find((file) => ext(file.name, '.kicad_pcb'))!;
+    if (encodeBoardSource) rememberNativeSourceJson(file, encodeBoardSource);
+    ownedNativeBoards.set(project.pcb, { ...pendingBoard, file });
   }
   if (owned) {
     if (unchanged)
@@ -1536,7 +1598,6 @@ export function* prepareNativeFilesSnapshot(
       while (destinations.size > 3) destinations.delete(destinations.keys().next().value!);
       ownedRenamedNativeFiles.set(original, destinations);
     }
-    if (boardSource !== undefined) ownedNativeBoardSources.set(project, boardSource);
     if (original && renamedSchematicSource !== undefined) {
       const destinations = ownedRenamedSchematicSources.get(schematic) ?? new Map();
       destinations.set(projectName, { original: original.file, source: renamedSchematicSource });
@@ -1569,7 +1630,7 @@ function editedSchematicSource(page: NativePage, circuit: Circuit, projectName: 
 export function withEditedNativeSchematic(project: Project, circuit: Circuit): Project {
   const bundle = project.nativeFiles;
   if (!bundle) return fail('this schematic file is no longer in the project.');
-  const pages = parseFiles(bundle, project).pages;
+  const pages = parseFiles(bundle).pages;
   const page = pages.find((item) => item.circuit.id === circuit.id);
   if (!page) return fail('this schematic file is no longer in the project.');
   const oldBlocks = schematicSheetBlocks(page.circuit);
@@ -1854,7 +1915,7 @@ export function extractSchematicSheet(
       childRoot.push(node);
       continue;
     }
-    const symbol = structuredClone(node);
+    const symbol = copySExpr(node);
     for (const instance of children(child(symbol, 'instances') ?? [], 'project'))
       for (const path of children(instance, 'path'))
         if (val(path).toLowerCase() === parent.instancePath.toLowerCase())
@@ -2011,8 +2072,8 @@ export function updateSchematicSheet(project: Project, input: SchematicSheetUpda
   if (pins.some(({ name }) => orphanNames.has(name)))
     return fail('one of the pin names is already used by a standalone child port.');
 
-  const parentRoot = structuredClone(parent.root);
-  const childRoot = structuredClone(page.root);
+  const parentRoot = copySExpr(parent.root);
+  const childRoot = copySExpr(page.root);
   const record = children(parentRoot, 'sheet').find(
     (node) => val(child(node, 'uuid')) === block.id,
   )!;

@@ -1,4 +1,14 @@
-import { parseSExpr, child, children, num, val, quote, writeSExpr, type SExpr } from './sexpr';
+import {
+  parseSExpr,
+  child,
+  children,
+  copySExpr,
+  num,
+  val,
+  quote,
+  writeSExpr,
+  type SExpr,
+} from './sexpr';
 import { KICAD_SCHEMATIC_VERSION } from './kicad-version';
 import { unitGraphics, symbolUnits, symbolAnnotation, createLibraryPart } from './library';
 import officialSymbols from './kicad-starter-symbols.json';
@@ -83,7 +93,7 @@ export function createPart(
   const meta = catalog.find((c) => c.kind === kind)!;
   const library = circuit.libraries[meta.libId] || libraries[meta.libId];
   const part = createLibraryPart(circuit, library, x, y, 1, reservedReferences);
-  circuit.libraries[meta.libId] = structuredClone(library);
+  circuit.libraries[meta.libId] = copySExpr(library);
   part.value = meta.value;
   return part;
 }
@@ -155,6 +165,118 @@ export function serializeCircuit(d: Circuit): string {
   if (isOwnedCircuit(d)) ownedCircuitSources.set(d, source);
   return source;
 }
+function replace(n: SExpr, key: string, value: SExpr) {
+  const i = n.findIndex((x) => Array.isArray(x) && x[0] === key);
+  if (i < 0) n.push(value);
+  else n[i] = value;
+}
+function applyFields(s: SExpr, p: Part) {
+  const mirror = child(s, 'mirror');
+  if (mirror) s.splice(s.indexOf(mirror), 1);
+  if (p.mirror) s.push(['mirror', p.mirror]);
+  if (!p.fields) return;
+  const fields = new Map(Object.entries(p.fields));
+  for (const property of children(s, 'property')) {
+    const name = val(property);
+    const value = fields.get(name);
+    if (value === undefined) continue;
+    property[2] = quote(value);
+    fields.delete(name);
+  }
+  for (const [name, value] of fields)
+    s.push([
+      'property',
+      quote(name),
+      quote(value),
+      ['at', fmt(p.x), fmt(p.y), '0'],
+      ['effects', ['font', ['size', '1.27', '1.27']], 'hide'],
+    ]);
+}
+
+/** Fresh native instance for field edits and full schematic materialization. */
+export function materializeSymbol(d: Circuit, p: Part): SExpr {
+  if (p.raw) {
+    const s = copySExpr(p.raw),
+      old = child(s, 'at'),
+      dx = p.x - num(old),
+      dy = p.y - num(old, 2);
+    replace(s, 'at', ['at', fmt(p.x), fmt(p.y), String(p.rotation)]);
+    replace(s, 'unit', ['unit', String(p.unit || 1)]);
+    if (p.excludeFromSimulation !== undefined)
+      replace(s, 'exclude_from_sim', ['exclude_from_sim', p.excludeFromSimulation ? 'yes' : 'no']);
+    for (const f of children(s, 'property')) {
+      const name = val(f);
+      if (name === 'Reference') f[2] = quote(p.ref);
+      if (name === 'Value') f[2] = quote(p.value);
+      const at = child(f, 'at');
+      if (at) {
+        at[1] = fmt(num(at) + dx);
+        at[2] = fmt(num(at, 2) + dy);
+      }
+    }
+    const updateRefs = (n: SExpr) => {
+      for (const c of n) {
+        if (!Array.isArray(c)) continue;
+        if (c[0] === 'reference') c[1] = quote(p.ref);
+        else if (c[0] === 'unit') c[1] = String(p.unit || 1);
+        else updateRefs(c);
+      }
+    };
+    updateRefs(child(s, 'instances') || []);
+    applyFields(s, p);
+    return s;
+  }
+  const hidden = p.ref.startsWith('#');
+  const horizontal = p.rotation % 180 === 90;
+  const textX = hidden || horizontal ? p.x : p.x + 4;
+  const refY = horizontal ? p.y - 8 : p.y - 1.8;
+  const valueY = hidden ? p.y + 7 : horizontal ? p.y - 4.5 : p.y + 2;
+  const refAt = symbolAnnotation(p, d.libraries[p.libId], 'Reference');
+  const valueAt = symbolAnnotation(p, d.libraries[p.libId], 'Value');
+  const annotation = (anchor: 'start' | 'middle' | 'end' = 'middle'): SExpr => [
+    'effects',
+    ['font', ['size', '1.27', '1.27']],
+    ...(anchor === 'middle' ? [] : [['justify', anchor === 'start' ? 'left' : 'right'] as SExpr]),
+  ];
+  const s: SExpr = [
+    'symbol',
+    ['lib_id', quote(p.libId)],
+    ['at', fmt(p.x), fmt(p.y), String(p.rotation)],
+    ['unit', String(p.unit || 1)],
+    ...(p.excludeFromSimulation === undefined
+      ? []
+      : [['exclude_from_sim', p.excludeFromSimulation ? 'yes' : 'no'] as SExpr]),
+    ['in_bom', hidden ? 'no' : 'yes'],
+    ['on_board', 'yes'],
+    ['dnp', 'no'],
+    ['uuid', quote(p.id)],
+    [
+      'property',
+      '"Reference"',
+      quote(p.ref),
+      ['at', fmt(refAt?.x ?? textX), fmt(refAt?.y ?? refY), '0'],
+      hidden ? ['effects', ['font', ['size', '1.27', '1.27']], 'hide'] : annotation(refAt?.anchor),
+    ],
+    [
+      'property',
+      '"Value"',
+      quote(p.value),
+      ['at', fmt(valueAt?.x ?? textX), fmt(valueAt?.y ?? valueY), '0'],
+      annotation(valueAt?.anchor),
+    ],
+  ];
+  s.push([
+    'instances',
+    [
+      'project',
+      quote(d.title.replace(/[^\p{L}\p{N}_-]/gu, '_')),
+      ['path', quote('/' + d.id), ['reference', quote(p.ref)], ['unit', String(p.unit || 1)]],
+    ],
+  ]);
+  applyFields(s, p);
+  return s;
+}
+
 function serializeCircuitContent(d: Circuit): SExpr {
   const root: SExpr = [
     'kicad_sch',
@@ -165,29 +287,6 @@ function serializeCircuitContent(d: Circuit): SExpr {
     ['lib_symbols', ...Object.values(d.libraries)],
   ];
   const pt = (p: Point): SExpr => ['xy', fmt(p.x), fmt(p.y)];
-  const replace = (n: SExpr, key: string, value: SExpr) => {
-    const i = n.findIndex((x) => Array.isArray(x) && x[0] === key);
-    if (i < 0) n.push(value);
-    else n[i] = value;
-  };
-  const applyFields = (s: SExpr, p: Part) => {
-    const mirror = child(s, 'mirror');
-    if (mirror) s.splice(s.indexOf(mirror), 1);
-    if (p.mirror) s.push(['mirror', p.mirror]);
-    replace(s, 'unit', ['unit', String(p.unit || 1)]);
-    for (const [name, value] of Object.entries(p.fields || {})) {
-      const existing = children(s, 'property').find((f) => val(f) === name);
-      if (existing) existing[2] = quote(value);
-      else
-        s.push([
-          'property',
-          quote(name),
-          quote(value),
-          ['at', fmt(p.x), fmt(p.y), '0'],
-          ['effects', ['font', ['size', '1.27', '1.27']], 'hide'],
-        ]);
-    }
-  };
   for (const w of d.wires) {
     const cached = isOwnedProjectNode(w) ? ownedRawObjects.get(w) : undefined;
     if (cached) {
@@ -195,7 +294,7 @@ function serializeCircuitContent(d: Circuit): SExpr {
       continue;
     }
     const n = w.raw
-      ? structuredClone(w.raw)
+      ? copySExpr(w.raw)
       : (['wire', ['stroke', ['width', '0'], ['type', 'default']], ['uuid', quote(w.id)]] as SExpr);
     replace(n, 'pts', ['pts', pt(w.a), pt(w.b)]);
     root.push(rememberMaterializedObject(w, n));
@@ -207,7 +306,7 @@ function serializeCircuitContent(d: Circuit): SExpr {
       continue;
     }
     const n = j.raw
-      ? structuredClone(j.raw)
+      ? copySExpr(j.raw)
       : ([
           'junction',
           ['diameter', '0'],
@@ -223,7 +322,7 @@ function serializeCircuitContent(d: Circuit): SExpr {
       root.push(cached);
       continue;
     }
-    const n = j.raw ? structuredClone(j.raw) : (['no_connect', ['uuid', quote(j.id)]] as SExpr);
+    const n = j.raw ? copySExpr(j.raw) : (['no_connect', ['uuid', quote(j.id)]] as SExpr);
     replace(n, 'at', ['at', fmt(j.x), fmt(j.y)]);
     root.push(rememberMaterializedObject(j, n));
   }
@@ -235,7 +334,7 @@ function serializeCircuitContent(d: Circuit): SExpr {
     }
     const at: SExpr = ['at', fmt(l.x), fmt(l.y), String(l.rotation || 0)];
     const n = l.raw
-      ? structuredClone(l.raw)
+      ? copySExpr(l.raw)
       : ([
           'label',
           quote(l.text),
@@ -254,95 +353,12 @@ function serializeCircuitContent(d: Circuit): SExpr {
     root.push(rememberMaterializedObject(l, n));
   }
   for (const p of d.parts) {
-    if (p.raw) {
-      const cached = isOwnedProjectNode(p) ? ownedRawObjects.get(p) : undefined;
-      if (cached) {
-        root.push(cached);
-        continue;
-      }
-      const s = structuredClone(p.raw),
-        old = child(s, 'at'),
-        dx = p.x - num(old),
-        dy = p.y - num(old, 2);
-      replace(s, 'at', ['at', fmt(p.x), fmt(p.y), String(p.rotation)]);
-      replace(s, 'unit', ['unit', String(p.unit || 1)]);
-      if (p.excludeFromSimulation !== undefined)
-        replace(s, 'exclude_from_sim', [
-          'exclude_from_sim',
-          p.excludeFromSimulation ? 'yes' : 'no',
-        ]);
-      for (const f of children(s, 'property')) {
-        if (val(f) === 'Reference') f[2] = quote(p.ref);
-        if (val(f) === 'Value') f[2] = quote(p.value);
-        const at = child(f, 'at');
-        if (at) {
-          at[1] = fmt(num(at) + dx);
-          at[2] = fmt(num(at, 2) + dy);
-        }
-      }
-      const updateRefs = (n: SExpr) => {
-        for (const c of n.filter((x): x is SExpr => Array.isArray(x))) {
-          if (c[0] === 'reference') c[1] = quote(p.ref);
-          else if (c[0] === 'unit') c[1] = String(p.unit || 1);
-          else updateRefs(c);
-        }
-      };
-      updateRefs(child(s, 'instances') || []);
-      applyFields(s, p);
-      root.push(rememberMaterializedObject(p, s));
-      continue;
+    const cached = p.raw && isOwnedProjectNode(p) ? ownedRawObjects.get(p) : undefined;
+    if (cached) root.push(cached);
+    else {
+      const symbol = materializeSymbol(d, p);
+      root.push(p.raw ? rememberMaterializedObject(p, symbol) : symbol);
     }
-    const hidden = p.ref.startsWith('#');
-    const horizontal = p.rotation % 180 === 90;
-    const textX = hidden || horizontal ? p.x : p.x + 4;
-    const refY = horizontal ? p.y - 8 : p.y - 1.8;
-    const valueY = hidden ? p.y + 7 : horizontal ? p.y - 4.5 : p.y + 2;
-    const refAt = symbolAnnotation(p, d.libraries[p.libId], 'Reference');
-    const valueAt = symbolAnnotation(p, d.libraries[p.libId], 'Value');
-    const annotation = (anchor: 'start' | 'middle' | 'end' = 'middle'): SExpr => [
-      'effects',
-      ['font', ['size', '1.27', '1.27']],
-      ...(anchor === 'middle' ? [] : [['justify', anchor === 'start' ? 'left' : 'right'] as SExpr]),
-    ];
-    const s: SExpr = [
-      'symbol',
-      ['lib_id', quote(p.libId)],
-      ['at', fmt(p.x), fmt(p.y), String(p.rotation)],
-      ['unit', String(p.unit || 1)],
-      ...(p.excludeFromSimulation === undefined
-        ? []
-        : [['exclude_from_sim', p.excludeFromSimulation ? 'yes' : 'no'] as SExpr]),
-      ['in_bom', hidden ? 'no' : 'yes'],
-      ['on_board', 'yes'],
-      ['dnp', 'no'],
-      ['uuid', quote(p.id)],
-      [
-        'property',
-        '"Reference"',
-        quote(p.ref),
-        ['at', fmt(refAt?.x ?? textX), fmt(refAt?.y ?? refY), '0'],
-        hidden
-          ? ['effects', ['font', ['size', '1.27', '1.27']], 'hide']
-          : annotation(refAt?.anchor),
-      ],
-      [
-        'property',
-        '"Value"',
-        quote(p.value),
-        ['at', fmt(valueAt?.x ?? textX), fmt(valueAt?.y ?? valueY), '0'],
-        annotation(valueAt?.anchor),
-      ],
-    ];
-    s.push([
-      'instances',
-      [
-        'project',
-        quote(d.title.replace(/[^\p{L}\p{N}_-]/gu, '_')),
-        ['path', quote('/' + d.id), ['reference', quote(p.ref)], ['unit', String(p.unit || 1)]],
-      ],
-    ]);
-    applyFields(s, p);
-    root.push(s);
   }
   root.push(['sheet_instances', ['path', '"/"', ['page', '"1"']]]);
   if (d.original) {
@@ -365,9 +381,9 @@ function serializeCircuitContent(d: Circuit): SExpr {
     // otherwise small component edits in large imported schematics.
     const rebuilt = isOwnedCircuit(d)
       ? (retained.map((node) =>
-          Array.isArray(node) && node[0] === 'title_block' ? structuredClone(node) : node,
+          Array.isArray(node) && node[0] === 'title_block' ? copySExpr(node) : node,
         ) as SExpr)
-      : structuredClone(retained);
+      : copySExpr(retained);
     const title = child(rebuilt, 'title_block');
     if (title) replace(title, 'title', ['title', quote(d.title)]);
     rebuilt.push(

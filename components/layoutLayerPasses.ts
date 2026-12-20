@@ -19,6 +19,14 @@ export type LayoutFootprintLayerPass = {
 
 export type LayoutPadPass = { footprint: Footprint; pad: Pad; layer: BoardLayer };
 
+/** SVG targets and GPU ink must visit each layer's records in the same order. */
+export function layoutTrackLayerPasses({ tracks, arcTracks }: Pick<PCB, 'tracks' | 'arcTracks'>) {
+  return {
+    straight: Map.groupBy(tracks, (track) => track.layer),
+    arcs: arcTracks && Map.groupBy(arcTracks, (track) => track.layer),
+  };
+}
+
 export function visibleDrillPads(
   board: Pick<PCB, 'layers'>,
   footprint: Footprint,
@@ -82,9 +90,12 @@ export function layoutFootprintLayerPasses(
     )
       captionLayers.add(referenceLayer);
     for (const layer of visibleOrder) {
+      const body = graphicLayers.has(layer);
+      const caption = captionLayers.has(layer);
+      if (!body && !caption) continue;
       const pass = { id: `${footprint.id}:${layer}`, footprint, layer };
-      if (graphicLayers.has(layer)) graphics.push(pass);
-      if (captionLayers.has(layer)) captions.push(pass);
+      if (body) graphics.push(pass);
+      if (caption) captions.push(pass);
     }
   }
   return { graphics, captions, pads };

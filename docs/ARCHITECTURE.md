@@ -16,14 +16,16 @@ flowchart TB
     GUI --> Context[Context Management: context]
     GUI -->|Explicit attachments| Agent
     GUI <-->|Selected PDF bytes and extracted text| AttachmentWorker[Local PDF text worker]
-    GUI --> Drawing["Schematic and Layout · WebGPU and SVG"]
-    GUI --> Assembly["WebGPU · Assembly, library and STEP previews"]
+    GUI --> Drawing["Schematic and Layout · SVG and deferred WebGPU batches"]
+    GUI -->|Bundled Home thumbnails| Preview[Native root sheet in lazy catalog data]
+    GUI --> Assembly["Deferred WebGPU · Assembly, library and STEP previews"]
     Assembly <-->|Private geometry and material data| StudioWorkers["Board, component mesh and Render workers"]
     Context --> Agent[Agent: restricted provider adapters]
     Agent <--> API[Uniform API: api]
     GUI <--> API
     API --> Core[Core: ProjectCore]
     Core --> Domain[Pure domain models / geometry: lib]
+    Domain --> Validation[Editor and snapshot validators · shared PCB records]
     GUI <-->|Board and native rule context| CopperWorker[Saved copper display and preview Workers]
     CopperWorker --> Domain
     GUI -->|Calculation ports| Core
@@ -33,7 +35,7 @@ flowchart TB
     PCBWorkers --> Domain
     GUI -->|Fixed local asset| Compiler[PCB WebAssembly compiler worker]
     Compiler -->|Compiled module| Geometry[Rust geometry · private instance per realm]
-    Domain -->|Layout, preview and checked fills| Geometry
+    Domain -->|Contacts, routing clearance and pours| Geometry
     API --> Plugin[Plugin: SPICE / Layout Thermal / PCB guidance]
     API --> Parasitics[Plugin: Layout Parasitics]
     API --> EMC[Plugin: EMC Analysis · intent / geometric review / reports]
@@ -81,12 +83,17 @@ Only the base layer preferences reach saved appearance.
 | GUI                 | `app/`, `components/`; DesktopWorkspace/Workbench                                           | Presentation, gestures, Source text history and retained editors and Git window |
 | Context Management  | `context/agent-*-context.ts`, `context/agent-presentation.ts`                               | Bounded observed data/capture; no document mutations                            |
 | Agent               | Chat, provider catalog, `server/agents.mjs` and restricted adapters                         | Origin-bound process/stream/tool adaptation and reviews                         |
-| Uniform API         | `api/capabilities.ts`, `api/capability-schema.ts`                                           | Independent schemas, discovery, dispatch, cancellation/events                   |
+| Uniform API         | `api/capabilities.ts`, `api/capability-schema.ts`, `api/utf8-byte-limit.ts`                 | Schemas, UTF-8 byte accounting, discovery, dispatch, cancellation and events     |
 | Core                | `core/project-core.ts`, command registrations, pure `lib/` domain code                      | Immutable accepted document, drafts, revisions and whole-project undo           |
 | Plugin              | `plugins/<name>/` manifests, pure domains, renderer contributions and bounded host adapters | Built-in features, isolated local JS extensions, lifecycle and analysis         |
 | Host infrastructure | `electron/`, `server/` and named `lib/*-capabilities.ts` ports                              | Grants, persistence, native dialogs, verified resources and process I/O         |
 
 ### Core abstraction levels
+
+The API, domain and GUI share UTF-8 sizing. ASCII uses its code-unit count.
+Other text uses a reusable 64 KiB buffer and encodes complete code points.
+Limit checks can stop as soon as the result is certain. Each caller retains
+its own budget and encoding rules, including byte-preserving Latin-1 files.
 
 Capability `owner` distinguishes Core, host, plugin and API; `level` classifies Core design command abstraction independently of review/mutation policy.
 
@@ -300,6 +307,9 @@ Authenticated `/api/model-cad/preview` passes one validated object to `server/mo
 
 ERC/DRC are pure, lazy Core queries. Workbench owns severity overrides, the project Rules draft, reports and locate markers. The project-scoped tag provider and the shared `useNetHighlight` hook coordinate [mutually exclusive highlights](../DESIGN.md#properties-visualization-and-selection). Each mounted editor owns its net choice. The tag color editor keeps a separate project draft and submits the shared [tag command](API.md#component-tags) through an existing member. Layout and interactive Assembly send the displayed board and one selected tag and its members to a dedicated [tag connection](LAYOUT.md#tag-connections) worker. Assembly can instead request a single board net. All three editors share the Nets panel. It requests a [net deletion preview](CORE.md#net-deletion) from ProjectCore and submits the reviewed target against the same revision. Layout and Assembly keep local airwire visibility. Opening Assembly Nets uses prepared PCB connectivity when available. For the exact internally owned board, the mounted Assembly view retains up to six successful, warning-free results keyed by the tag ID, ordered membership and color or by the net ID alone. It skips caching keys over 65,536 characters or results over 8,192 combined nets, gaps, paths, steps and vertices of distinct fill polygons. The worker treats each connected saved pour as one junction for both tag and net inspection. Layout and Assembly group exposed traces by layer and share one contour per participating sheet. Assembly projects hollow plated walls from drill contours at the displayed layer heights. Exploded pin guides follow the footprint offsets. Identical camera, layer and instance transforms skip projection updates. A scene shares background material variants by source material and releases them on disposal. Tinted or selected meshes keep their own copies. The view terminates superseded work and accepts results only for the same board and highlight request. Core owns [component assignments](CORE.md#component-tags) in the native project. Workbench and Agent use the same Core commands for native board minima and placement rules. Properties reads eligible component and pad targets through Core. DRC reads accepted rules from the current native project and checks numerical gaps involving pads through the Pad distance rule. The PCB domain builds the routed-distance graph from accepted native copper when a DRC run needs routed measurements. Send captures bounded pad-owned rules for Agent guidance. Scoped Core queries expose rules from either owner. This path is independent of simulation lifecycle. [Design rules](DESIGN-RULES.md) defines supported coverage and partial-report semantics.
 
+Workbench reads the display palette from `lib/model-board-display.ts` without
+loading Three.js. Assembly creates its layer groups and solder mask materials
+in `lib/model-board-surfaces.ts` when the viewer loads.
 Assembly owns one active drawing surface per mounted scene. The GUI's
 `PCBModelPreview` keeps the Three.js scene, camera and orbit controls.
 `model-board-preparation.ts` sends the board artwork and resolved captions to
@@ -384,9 +394,14 @@ measurement and schematic import in
 `plugins/layout-parasitics/renderer/capabilities.ts` behind plugin, revision,
 Source and close gates. It reads accepted PCB geometry and linked component
 references from `ProjectCore`. The pure plugin domain constructs the copper graph
-from analytic tracks, vias and pads plus bounded sheet meshes for saved zone
-fills or overlapping copper contacts. The extraction query assembles
-R/L branches for the net, while the measurement query evaluates the same graph
+from a bounded planar copper mesh for every layer. Net queries share decoded
+saved contours with DRC only for the same internally owned immutable inputs.
+`cut-sheet.ts` clips exposed
+copper to pad and via boundaries and refines local contacts. The graph retains
+routed forks and plated via barrels. Automatic and explicit pitches feed the same
+mesh. The pure PEEC kernel uses FFT convolution for translated lattice pairs
+and direct integrals for other pairs. It projects the inductance matrix onto port currents
+for coupled Net SPICE and solves the full island for Terminal measurements
 between two pad or via anchors. Both queries use the pure plugin domain to
 prepare SPICE subcircuit text for the completed analysis. Workbench drives the
 dock's Net and Terminal picking modes through shared canvas hit testing. The
@@ -404,8 +419,9 @@ the prepared project into one ProjectCore transaction. Browser development uses 
 Power Integrity registers read-only DC and SPICE input queries on the same
 per-project host.
 The renderer adapter validates the current PCB and sends only the board and
-typed solve input to an owned Worker. The Worker reuses the pure Layout
-Parasitics copper graph without depending on its enabled state. The adapter
+typed solve input to an owned Worker. The Worker uses the pure copper graph builder's DC field entry point
+without depending on Layout Parasitics being enabled. This preserves
+per-trace sampling and loss attribution in the DC overlay. The adapter
 checks the originating revision, PCB identity and gates before returning the
 result. The SPICE input host adapter uses the SPICE plugin's completed-run
 lookup and verifies the saved waveform under the current project grant. Only
@@ -556,6 +572,14 @@ remain in Core.
 
 ### Shared 2D drawing
 
+`drawing/batch.ts` packs GPU instances and triangulates display polygons.
+Layout groups straight and curved tracks once for SVG targets and GPU ink,
+preserving their order on each layer. Fill passes reserve space for all
+visible triangles together and keep the original mask slot of each zone.
+The WebGPU backend and Layout load it on demand. Copper workers use the same
+triangulator through `drawing/copper.ts`. Workbench can retain a prepared
+display without importing the tessellator or GPU pipeline at startup.
+
 `components/drawing/` is a browser-only GUI adapter for the main Schematic
 and PCB Layout canvases. Each active surface requests one WebGPU device and
 pipeline. Missing adapters, initialization failures and GPU errors leave SVG
@@ -596,7 +620,10 @@ the pass drawn on the preceding step. Every update checks the entire
 visible area and scale, including after a reversal or anchor change.
 Grid spacing updates immediately.
 Native rebasing redraws the exact final scale. Neither operation
-uploads geometry. Edits upload changed ranges. Track previews retain unaffected
+uploads geometry. Edits upload changed ranges. When a vertex buffer outgrows
+its initial allocation, the replacement reserves up to 25% extra space,
+capped at 64 KiB of headroom and the device buffer limit. Only the current
+instance count is drawn. Track previews retain unaffected
 pad, artwork and fill preparations. `drawing/fillMask.ts` packs eligible
 [track masks](LAYOUT.md) separately from the retained triangles. The fragment
 shader clips each zone in its original drawing order. A layer that needs a vector mask
@@ -643,9 +670,12 @@ canvases stay parked and the track canvas uses one full frame within the
 existing budget. Changes to group inputs or a return to separate passes
 invalidate all three rasters, including the borrowed ink on the track canvas.
 
-Pad labels and PCB captions share a bounded 2048 × 1024 single-channel
-texture. They use separate font and string caches. The browser rasterizes
-each distinct run at 32 px per em. One caption layer can use up to three
+Pad labels and PCB captions share a 2048 × 1024 single-channel texture.
+The pipeline binds a single texel until the first label upload. New cells
+on one row update just their aligned span at every mip level. A batch that
+wraps updates the touched rows together. The two roles use separate font
+and string caches. The browser rasterizes each distinct run at 32 px per em.
+One caption layer can use up to three
 times that scale during motion, then returns as a whole to native text.
 The shader samples five coverage levels. Navigation reuses the
 texture. Five size bands keep both lines on a pad together. As magnification
@@ -781,6 +811,11 @@ owner's open handles and publishes through `server/atomic-write.mjs`.
 and transfers ownership on a successful Save as. Opening a project after
 an external edit uses the normal validated import path.
 
+Desktop and example opens call `serializeNativeProject` in the shared project
+bundle. The native packet stays private through validation and serialization.
+Only the validated snapshot crosses to the renderer, which checks it again
+before Core admission. File grants and destination checks remain with the host.
+
 Save validates the complete project, resolves a grant/native picker, prepares verified model/footprint files, writes the native set by atomic per-file replacement with rollback, then updates grant/baseline. This path is independent of plugin UI.
 
 `electron/project-directory.cjs` owns grant-bound directory listings, ordinary-text reads/writes and local PDF reads. Listing returns actual relative names and opaque file IDs. Reads and writes recheck the originating frame, grant, regular parents and file identity; writes compare the complete expected text before atomic replacement. Native text stays on the validated Core Source path. `components/useProjectDirectory.ts` loads the active Source view, retains eight bounded previews and keeps ordinary-file drafts across selection, navigation and refresh. Save file writes the selected draft; project Save/close also handles pending file drafts, retaining them on failure. These files stay outside Core, document undo, recovery and automatic Agent context. Hidden/private entries and links are excluded; [Format](FORMAT.md#source-transactions) owns the bounds.
@@ -792,6 +827,12 @@ Save validates the complete project, resolves a grant/native picker, prepares ve
 `server/example-discovery.mjs` scans bounded native entries in each logical example root using the native filename validator. `server/example-projects.mjs` resolves bundled and opaque discovered keys to original files. Listing reads directory entries without preparing models, creating history or granting file access. Opening reads native files and grants the selected destination. Clean recovery rereads the original files, while dirty example recovery detaches its destination. [Root mapping and packaging](EXAMPLES.md#original-project-directories-and-portable-assets) · [Opening barrier and concurrency](VERSION-HISTORY.md#opening-barrier-and-concurrency)
 
 ## Storage and build boundaries
+
+`scripts/build-format.mjs` compiles the editor and recovery schemas into
+separate entry points in `lib/project-validator.mjs`. They share common
+definitions and identical PCB records. Ordered records remain distinct
+from editor records. The compiler works on private copies, leaving the
+published snapshot schema and capability definitions unchanged.
 
 `electron/recent-projects.cjs` owns the private Recent index. The main process
 records accepted native opens and successful saves, serializes atomic index
@@ -915,6 +956,12 @@ runner with bounded concurrency. Complete successful runs update
 The runner executes every selected file on each run.
 
 `npm test -- --test-concurrency=2` lowers the full suite's memory pressure.
+
+`node scripts/check-startup-ui.mjs --bundle-only` checks the split renderer
+without opening a browser. It sums minified esbuild output bytes for the
+startup imports and compares that set with the deferred editors or response
+formatter added, counting shared chunks once. It measures neither Next.js
+output nor elapsed desktop startup time.
 
 `tests/gui-agent-parity.test.ts` compares native KiCad bytes and undo for GUI
 and Agent edits behind revision, Source and close gates. Host parity checks

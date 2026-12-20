@@ -9,7 +9,7 @@ import {
   type Polygon,
 } from '../lib/pcb-polygons';
 import { packPCBFillContours } from '../lib/pcb-fill-preparation';
-import { calculateDisplay, displayTransfers } from './pcbPresentationAnalysis';
+import { calculateDisplay, displayTransfers } from './drawing/copper';
 import type { CalculationReply, CopperResult } from './pcbCommitFill';
 
 const scope = self as unknown as {

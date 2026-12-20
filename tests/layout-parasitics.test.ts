@@ -2,15 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  prepareCopperGraph,
   PARASITICS_DEFAULTS,
   PARASITICS_FREQUENCY_RANGE,
 } from '../plugins/layout-parasitics/domain/analysis';
+import { meshPeec } from '../plugins/layout-parasitics/domain/peec';
 import { measureLayoutParasitics } from '../plugins/layout-parasitics/domain/measurement';
 import {
   extractLayoutParasiticsNetwork,
   type LayoutParasiticsNetwork,
 } from '../plugins/layout-parasitics/domain/network';
-import { simplifyCopperConnections } from '../plugins/layout-parasitics/domain/connection-simplification';
+import { reduceCopperNetwork } from '../plugins/layout-parasitics/domain/connection-simplification';
 import { terminalRouteSpice } from '../plugins/layout-parasitics/domain/spice';
 import type { Point } from '../lib/circuit';
 import {
@@ -164,7 +166,7 @@ test('copper extraction retains the parallel loop, branches, pad ports and disco
   assert.deepEqual(board, baseline);
   assert.equal(result.netName, 'Signal');
   assert.deepEqual(
-    new Set(result.branches.map(({ sourceId }) => sourceId)),
+    new Set(result.meshLayers.flatMap((layer) => layer.trackIds)),
     new Set(board.tracks.map(({ id }) => id)),
   );
   assert.deepEqual(
@@ -174,51 +176,40 @@ test('copper extraction retains the parallel loop, branches, pad ports and disco
   const [startNode, endNode, isolated] = result.nodes.filter(({ pad }) => pad);
   assert.deepEqual(result.islands[0].ports, [startNode.id, endNode.id]);
   assert.equal(isolated.island, null);
-  const startNeighbors = result.branches.filter(
-    ({ from, to }) => from === startNode.id || to === startNode.id,
-  );
-  assert.equal(startNeighbors.length, 2);
-  const main = result.branches.find(({ sourceId }) => sourceId === 'direct')!;
-  const resistance = (rho * 10) / (0.25 * 0.07);
-  const inductance = straightPartialInductance(10, Math.exp(-1.5) * (0.25 + 0.07));
-  close(main.resistanceOhm, resistance);
-  close(main.selfPartialInductanceNh, inductance);
-  const islandNodes = result.nodes
-    .filter(({ island }) => island === startNode.island)
-    .map(({ id }) => id);
-  const preview = simplifyCopperConnections(
-    islandNodes,
-    result.branches,
-    [startNode.id, endNode.id],
-    result.frequencyHz,
-  );
-  assert.equal(
-    preview.size,
-    2,
-    'Series junctions and the open-ended spur collapse in the diagram.',
-  );
-  const connection = preview.get(startNode.id)?.get(endNode.id);
-  assert.ok(connection?.parallelEquivalent);
-  assert.equal(preview.get(endNode.id)?.get(startNode.id), connection);
-  const otherResistance = (rho * 16) / (0.25 * 0.07);
-  const otherRadius = Math.exp(-1.5) * (0.25 + 0.07);
-  const otherInductance =
-    2 * straightPartialInductance(3, otherRadius) + straightPartialInductance(10, otherRadius);
-  const effectiveResistance = (resistance * otherResistance) / (resistance + otherResistance);
-  close(connection.resistanceOhm, effectiveResistance);
-  close(
-    connection.inductanceNh,
-    (effectiveResistance / resistance) ** 2 * inductance +
-      (effectiveResistance / otherResistance) ** 2 * otherInductance,
-  );
+  const reduced = reduceCopperNetwork(result);
+  assert.equal(reduced.ports.length, 2);
+  assert.ok(result.branches.every((b) => b.kind === 'zone' && b.sourceId === null));
+  // The dangling spur and detached copper cannot create an external port.
+  assert.deepEqual(new Set(reduced.ports), new Set([startNode.id, endNode.id]));
+  assert.ok(reduced.branches.length > 0);
   assert.match(result.spice, /^\* n1 = J1 \.include unwanted pad 1 \(start-pad\)$/m);
   assert.doesNotMatch(result.spice, /^\.include/m);
   assert.equal(result.spice.match(/^\.subckt /gm)?.length, 2);
-  const lines = result.spice.split('\n');
-  for (const { id, from, to, resistanceOhm, inductanceNh } of result.branches) {
-    assert.ok(lines.includes(`R${id} ${from} rl${id} ${resistanceOhm}`));
-    assert.ok(lines.includes(`L${id} rl${id} ${to} ${inductanceNh * 1e-9}`));
-  }
+  assert.equal(result.spice.match(/^R\d+ /gm)?.length, result.branches.length);
+  assert.equal(
+    result.spice.match(/^L\d+ /gm)?.length,
+    result.islands.reduce((n, island) => n + island.ports.length - 1, 0),
+  );
+});
+
+test('a branching via connects the two front traces and back trace through one junction', () => {
+  const board = makeBoard();
+  const junction = { x: 5, y: 0 };
+  const lower = { x: 5, y: 4 };
+  board.footprints.push(footprint('third', lower, 'B.Cu'));
+  board.vias = [{ ...junction, netId, id: 'via', diameter: 0.6, drill: 0.3 }];
+  board.tracks = [
+    track('a', origin, junction),
+    track('b', finish, junction),
+    track('c', junction, lower, 'B.Cu'),
+  ];
+  const net = extractLayoutParasiticsNetwork(board, boardOnly, { netId });
+  const reduced = reduceCopperNetwork(net);
+  assert.equal(reduced.junctions.size, 1);
+  const [[id, position]] = [...reduced.junctions];
+  assert.deepEqual(position, { ...junction, layer: 'F.Cu', name: 'n1' });
+  assert.equal(reduced.branches.length, 3);
+  assert.ok(reduced.branches.every((b) => b.from === id || b.to === id));
 });
 
 test('splitting unchanged straight copper preserves Net and Terminal R/L at DC and AC', () => {
@@ -236,73 +227,57 @@ test('splitting unchanged straight copper preserves Net and Terminal R/L at DC a
     close(split.shortestResistanceOhm, whole.shortestResistanceOhm);
     close(split.routeSelfInductanceNh, whole.routeSelfInductanceNh);
     const net = extractLayoutParasiticsNetwork(board, boardOnly, { netId, frequencyHz });
-    const [island] = net.islands;
-    assert.equal(net.branches.length, 10);
-    assert.ok(
-      net.branches.every(
-        ({ inductanceNh, selfPartialInductanceNh }) => inductanceNh > selfPartialInductanceNh,
-      ),
+    const combined = extractLayoutParasiticsNetwork(
+      { ...board, tracks: [track('whole', origin, finish)] },
+      boardOnly,
+      { netId, frequencyHz },
     );
-    const diagram = simplifyCopperConnections(
-      net.nodes.map(({ id }) => id),
-      net.branches,
-      island.ports,
-      frequencyHz,
-    );
-    const connection = diagram.get(island.ports[0])?.get(island.ports[1]);
-    assert.ok(connection);
-    close(connection.resistanceOhm, whole.shortestResistanceOhm);
-    close(connection.inductanceNh, whole.routeSelfInductanceNh);
+    assert.equal(net.meshLayers.length, 1);
+    assert.deepEqual(net.branches, combined.branches);
+    assert.deepEqual(net.spice, combined.spice);
+    const reduced = reduceCopperNetwork(net);
+    assert.equal(reduced.branches.length, 1);
+    close(split.equivalentResistanceOhm, whole.equivalentResistanceOhm);
+    if (!frequencyHz) close(reduced.branches[0].resistanceOhm, whole.equivalentResistanceOhm, 1e-8);
   }
 });
 
-test('a bent series path includes the signed mutual term of its returning straight section', () => {
+test('a folded mesh path retains its return section without shorting the two elbows', () => {
   const board = makeBoard();
-  const topLeft = { x: 0, y: 3 };
-  const topRight = { x: 10, y: 3 };
-  board.tracks = [
-    track('up', origin, topLeft),
-    track('across', topLeft, topRight),
-    track('down', finish, topRight),
-  ];
-  const radius = Math.exp(-1.5) * (0.25 + PARASITICS_DEFAULTS.copperThicknessMm);
-  const self = straightPartialInductance(10, radius) + 2 * straightPartialInductance(3, radius);
-  // Perpendicular pairs contribute zero. The two opposite 3 mm tracks have
-  // the equal-length parallel integral with the 10 mm transverse separation.
-  const expected = self - 2 * straightPartialInductance(3, Math.hypot(10, radius));
+  const a = { x: 0, y: 3 },
+    b = { x: 10, y: 3 };
+  board.tracks = [track('up', origin, a), track('across', a, b), track('down', finish, b)];
   const net = extractLayoutParasiticsNetwork(board, boardOnly, { netId });
-  close(
-    net.branches.reduce((sum, branch) => sum + branch.selfPartialInductanceNh, 0),
-    self,
-  );
-  close(
-    net.branches.reduce((sum, branch) => sum + branch.inductanceNh, 0),
-    expected,
-    1e-7,
-  );
+  const reduced = reduceCopperNetwork(net);
+  assert.equal(reduced.branches.length, 1);
+  assert.equal(reduced.junctions.size, 0);
   const route = measureLayoutParasitics(board, { startId: 'start-pad', endId: 'end-pad' });
-  close(route.routeSelfInductanceNh, expected, 1e-7);
+  assert.ok(route.shortestLengthMm > 14 && route.shortestLengthMm <= 16);
+  close(route.equivalentResistanceOhm, reduced.branches[0].resistanceOhm, 1e-8);
+  assert.ok(route.routeSelfInductanceNh > 0);
 });
 
-test('frequency modifies track resistance and self inductance at the expected skin depth', () => {
+test('a narrow meshed trace uses the conducting face width for skin depth', () => {
   const board = makeBoard();
-  const width = 0.025;
-  const thickness = 0.05;
-  const depth = width / 2;
-  board.tracks = [track('track', origin, finish, 'F.Cu', width)];
-  const frequencyHz = frequencyAtSkinDepth(depth);
+  board.footprints = [];
+  const thickness = 0.05,
+    width = 0.025;
+  board.tracks = [track('narrow', origin, finish, 'F.Cu', width)];
   const dc = extractLayoutParasiticsNetwork(board, boardOnly, {
     netId,
     copperThicknessMm: thickness,
   });
+  const full = dc.branches.findIndex(
+    (b) => Math.abs((rho * b.lengthMm) / (b.resistanceOhm * thickness) - width) < 1e-10,
+  );
+  assert.ok(full >= 0);
   const ac = extractLayoutParasiticsNetwork(board, boardOnly, {
     netId,
     copperThicknessMm: thickness,
-    frequencyHz,
+    frequencyHz: frequencyAtSkinDepth(width / 2),
   });
-  assert.equal(ac.frequencyHz, frequencyHz);
   assert.deepEqual(ac.nodes, dc.nodes);
-  closeAtSkinDepth(dc.branches[0], ac.branches[0], width * thickness, depth);
+  closeAtSkinDepth(dc.branches[full], ac.branches[full], width * thickness, width / 2);
 });
 
 test('copper extraction keeps layer changes and untraversed via barrel sections', () => {
@@ -380,10 +355,7 @@ test('the sheet, a layer-specific pad, a via and a track on another layer form o
   const result = extractLayoutParasiticsNetwork(board, boardOnly, { netId });
   assert.deepEqual(board, before);
   assert.equal(result.islands.length, 1);
-  assert.deepEqual(
-    new Set(result.branches.map(({ kind }) => kind)),
-    new Set(['track', 'via', 'zone']),
-  );
+  assert.deepEqual(new Set(result.branches.map(({ kind }) => kind)), new Set(['via', 'zone']));
   const pads = result.nodes.filter(({ pad }) => pad);
   assert.equal(pads.length, 2);
   assert.deepEqual(new Set(result.islands[0].ports), new Set(pads.map(({ id }) => id)));
@@ -395,9 +367,7 @@ test('the sheet, a layer-specific pad, a via and a track on another layer form o
     ),
   );
   assert.ok(
-    result.branches.some(
-      ({ kind, from, to }) => kind === 'track' && [from, to].includes(barrel.to),
-    ),
+    result.branches.some(({ kind, from, to }) => kind === 'zone' && [from, to].includes(barrel.to)),
   );
   assert.ok(
     result.branches.every(
@@ -476,7 +446,7 @@ test('footprint pours follow footprint transforms; other-net and inactive pours 
   ]);
 });
 
-test('analytical tracks preserve off-center contact lengths and split at a proven interior pad', () => {
+test('surface electrodes split an off-center track at a proven interior pad', () => {
   const board = makeBoard();
   board.footprints.push(footprint('middle', { x: 5, y: 0 }));
   board.tracks = [track('long', { x: 0.17, y: 0 }, { x: 9.83, y: 0 })];
@@ -485,20 +455,26 @@ test('analytical tracks preserve off-center contact lengths and split at a prove
     copperThicknessMm: 0.07,
   });
   assert.equal(network.islands.length, 1);
-  assert.equal(network.branches.length, 2);
-  assert.deepEqual(
-    network.branches.map(({ sourceId }) => sourceId),
-    ['long', 'long'],
-  );
+  const reduced = reduceCopperNetwork(network);
+  assert.equal(reduced.branches.length, 2);
+  assert.deepEqual(network.meshLayers[0].trackIds, ['long']);
   const middle = network.nodes.find(({ pad }) => pad?.id === 'middle-pad')!;
-  assert.ok(network.branches.every(({ from, to }) => from === middle.id || to === middle.id));
-  for (const branch of network.branches) {
-    close(branch.lengthMm, 4.83);
-    close(branch.resistanceOhm, (rho * 4.83) / (0.25 * 0.07));
+  assert.ok(reduced.branches.every(({ from, to }) => from === middle.id || to === middle.id));
+  for (const { from, to, resistanceOhm } of reduced.branches) {
+    const contact = network.nodes.find((n) => n.id === (from === middle.id ? to : from))!.pad!;
+    close(
+      measureLayoutParasitics(board, {
+        startId: contact.id,
+        endId: middle.pad!.id,
+        copperThicknessMm: 0.07,
+      }).equivalentResistanceOhm,
+      resistanceOhm,
+      1e-8,
+    );
   }
 });
 
-test('analytical and meshed tracks do not connect a pad that only touches at a point', () => {
+test('straight and branching tracks do not connect a pad that only touches at a point', () => {
   const board = makeBoard();
   board.footprints.push(footprint('tangent', { x: 2, y: 0.525 }));
   board.tracks = [track('main', origin, finish)];
@@ -510,9 +486,9 @@ test('analytical and meshed tracks do not connect a pad that only touches at a p
     assert.equal(end.island, start.island);
     assert.notEqual(tangent.island, start.island);
   };
-  const analytic = extractLayoutParasiticsNetwork(board, boardOnly, { netId });
-  assert.deepEqual(analytic.meshLayers, []);
-  assertDisconnected(analytic);
+  const straight = extractLayoutParasiticsNetwork(board, boardOnly, { netId });
+  assert.equal(straight.meshLayers.length, 1);
+  assertDisconnected(straight);
 
   board.tracks.push(track('branch', { x: 7, y: 0 }, { x: 7, y: 2 }));
   const meshed = extractLayoutParasiticsNetwork(board, boardOnly, { netId });
@@ -581,6 +557,55 @@ test('an interior crossing is a physical junction only on the same copper layer'
   );
 });
 
+test('rotated and unequal-width traces cannot bypass a T, crossing or central pad', () => {
+  const center = { x: 10.123, y: 10.395 };
+  const point = (angle: number, length: number) => ({
+    x: center.x + length * Math.cos((angle * Math.PI) / 180),
+    y: center.y + length * Math.sin((angle * Math.PI) / 180),
+  });
+  for (const angle of [0, 30, 45, 55, 135])
+    for (const width of [0.2, 0.35, 0.6])
+      for (const offset of [45, 90])
+        for (const shape of ['T', 'X', 'pad']) {
+          if (offset !== 90 && shape === 'pad') continue;
+          const a = point(angle, 3.8),
+            b = point(angle + 180, 3.5);
+          const c = point(angle + offset, 3.3);
+          const d = shape === 'X' ? point(angle + offset + 180, 3.6) : center;
+          const board = makeBoard();
+          board.footprints = (shape === 'T' ? [a, b, c] : [a, b, c, d]).map((p, i) => {
+            const part = footprint('J' + i, p);
+            part.pads[0].size = { x: 1, y: 1 };
+            return part;
+          });
+          board.tracks = [
+            track('main', a, b, 'F.Cu', width),
+            track('arm', c, d, 'F.Cu', width * 0.8),
+          ];
+          const net = extractLayoutParasiticsNetwork(board, boardOnly, {
+            netId,
+            frequencyHz: 100000,
+          });
+          const reduced = reduceCopperNetwork(net);
+          const description = [shape, angle, offset, width].join(' / ');
+          assert.equal(reduced.junctions.size, shape === 'pad' ? 0 : 1, description);
+          const node =
+            shape === 'pad'
+              ? net.nodes.find((n) => n.pad?.id === 'J3-pad')!.id
+              : [...reduced.junctions.keys()][0];
+          const ends = reduced.branches.map(({ from, to }) => {
+            assert.ok(from === node || to === node, description);
+            return from === node ? to : from;
+          });
+          assert.equal(ends.length, shape === 'X' ? 4 : 3, description);
+          assert.deepEqual(
+            ends.sort(),
+            reduced.ports.filter((id) => id !== node).sort(),
+            description,
+          );
+        }
+});
+
 test('stale nets, invalid geometry and over-budget meshes fail visibly', () => {
   const board = makeBoard();
   const empty = extractLayoutParasiticsNetwork(board, boardOnly, { netId });
@@ -625,8 +650,11 @@ test('native LM2596 ground includes both planes, traces and barrels without rewr
 
   const output = board.nets.find(({ name }) => name === '/VOUT')!;
   const trackOnly = extractLayoutParasiticsNetwork(board, schematic, { netId: output.id });
-  assert.equal(trackOnly.branches.length, 8);
-  assert.deepEqual(trackOnly.meshLayers, []);
+  assert.equal(
+    trackOnly.meshLayers.flatMap((m) => m.trackIds).length,
+    board.tracks.filter((t) => t.netId === output.id).length,
+  );
+  assert.equal(reduceCopperNetwork(trackOnly).branches.length, 3);
   assert.deepEqual(
     new Set(trackOnly.nodes.flatMap(({ pad }) => (pad ? [`${pad.reference}.${pad.number}`] : []))),
     new Set(['L1.2', 'J2.1', 'C2.1', 'R1.1']),
@@ -646,20 +674,19 @@ test('terminal measurement separates the shortest route from parallel copper res
     track('detached', { x: 0, y: 20 }, { x: 5, y: 20 }),
   ];
   const copperThicknessMm = 0.07;
-  const direct = (rho * 10) / (0.25 * copperThicknessMm);
-  const upper = (rho * 16) / (0.5 * copperThicknessMm);
-  const expected = (direct * upper) / (direct + upper);
   const input = { startId: 'start-pad', endId: 'end-pad', copperThicknessMm };
   const result = measureLayoutParasitics(board, input);
   assert.equal(result.netName, 'Signal');
   assert.deepEqual(measureLayoutParasitics(board, { ...input, frequencyHz: 0 }), result);
-  assert.equal(result.shortestLengthMm, 10);
-  close(result.shortestResistanceOhm, direct);
-  close(result.equivalentResistanceOhm, expected);
-  close(
-    result.routeSelfInductanceNh,
-    straightPartialInductance(10, Math.exp(-1.5) * (0.25 + copperThicknessMm)),
+  const directOnly = measureLayoutParasitics({ ...board, tracks: [board.tracks[0]] }, input);
+  assert.ok(result.equivalentResistanceOhm < directOnly.equivalentResistanceOhm);
+  assert.ok(result.equivalentResistanceOhm < result.shortestResistanceOhm);
+  assert.ok(result.shortestLengthMm > 8 && result.shortestLengthMm <= 10);
+  const dc = reduceCopperNetwork(
+    extractLayoutParasiticsNetwork(board, boardOnly, { netId, copperThicknessMm }),
   );
+  assert.equal(dc.branches.length, 1);
+  close(dc.branches[0].resistanceOhm, result.equivalentResistanceOhm, 1e-8);
   assert.deepEqual(terminalRouteSpice(result, 'J1.1\ncontinued', 'J2.1').trimEnd().split('\n'), [
     '* OpenPE copper R/L for shortest route on net Signal',
     '',
@@ -683,39 +710,68 @@ test('terminal measurement separates the shortest route from parallel copper res
     copperThicknessMm,
     frequencyHz,
   });
-  const acDirect = network.branches.find(({ sourceId }) => sourceId === 'direct')!;
-  const acUpper = network.branches.filter(({ sourceId }) => sourceId?.startsWith('upper-'));
-  const omegaNh = 2 * Math.PI * frequencyHz * 1e-9;
-  const r1 = acDirect.resistanceOhm;
-  const x1 = omegaNh * acDirect.inductanceNh;
-  const r2 = acUpper.reduce((sum, branch) => sum + branch.resistanceOhm, 0);
-  const x2 = omegaNh * acUpper.reduce((sum, branch) => sum + branch.inductanceNh, 0);
-  // Independent evaluation of Z1 * Z2 / (Z1 + Z2) as complex arithmetic.
-  const productR = r1 * r2 - x1 * x2;
-  const productX = r1 * x2 + r2 * x1;
-  const sumR = r1 + r2;
-  const sumX = x1 + x2;
-  const denominator = sumR ** 2 + sumX ** 2;
-  const expectedR = (productR * sumR + productX * sumX) / denominator;
-  const expectedL = (productX * sumR - productR * sumX) / denominator / omegaNh;
-  const [island] = network.islands;
-  const diagram = simplifyCopperConnections(
-    network.nodes.filter(({ island: id }) => id === island.id).map(({ id }) => id),
-    network.branches,
-    island.ports,
-    frequencyHz,
-  );
-  const equivalent = diagram.get(island.ports[0])?.get(island.ports[1]);
-  assert.ok(equivalent?.parallelEquivalent);
-  close(equivalent.resistanceOhm, expectedR);
-  close(equivalent.inductanceNh, expectedL);
-
   const ac = measureLayoutParasitics(board, { ...input, frequencyHz });
   assert.equal(ac.frequencyHz, frequencyHz);
   assert.equal(ac.shortestLengthMm, result.shortestLengthMm);
-  close(ac.shortestResistanceOhm, r1);
-  close(ac.routeSelfInductanceNh, acDirect.selfPartialInductanceNh);
-  close(ac.equivalentResistanceOhm, expectedR, 1e-8);
+  assert.ok(ac.equivalentResistanceOhm > result.equivalentResistanceOhm);
+  assert.ok(ac.shortestResistanceOhm > result.shortestResistanceOhm);
+  assert.equal(reduceCopperNetwork(network).branches.length, 1);
+});
+
+test('cut faces preserve the exact DC square count of a narrow bridge across grid translations', () => {
+  const board = makeBoard();
+  board.footprints[1].x = 1;
+  for (const f of board.footprints) f.pads[0].shape = 'rect';
+  board.tracks = [track('bridge', origin, { x: 1, y: 0 }, 'F.Cu', 0.4)];
+  const settings = { ...PARASITICS_DEFAULTS, meshPitchMm: 0.4 };
+  const before = structuredClone(board);
+  for (const x of [0, 0.25, 0.5, 0.75])
+    for (const y of [0, 0.5]) {
+      const { graph, padNodes } = prepareCopperGraph(board, netId, settings, { x, y });
+      const a = padNodes.get('start-pad')!,
+        b = padNodes.get('end-pad')!;
+      assert.ok(graph[a].length >= 4);
+      for (const [id, edgeX] of [
+        [a, 0.4],
+        [b, 0.6],
+      ]) {
+        const contacts = graph[id];
+        for (const edge of contacts) close(edge.segment!.start.x, edgeX);
+        close(
+          contacts.reduce(
+            (s, e) => s + (rho * e.length) / (e.resistance * settings.copperThicknessMm),
+            0,
+          ),
+          0.4,
+        );
+      }
+      const port = meshPeec(graph, [...graph.keys()]).terminal(a, b, 0);
+      close(port.resistanceOhm, (rho * 0.2) / (settings.copperThicknessMm * 0.4), 1e-8);
+      assert.ok(port.inductanceNh > 0);
+    }
+  assert.throws(() => prepareCopperGraph(board, netId, settings, { x: 1, y: 0 }), /fractions/);
+  assert.deepEqual(board, before);
+});
+
+test('overlapping lands retain both ports and use only the shared metal left after drilling', () => {
+  const board = makeBoard();
+  board.footprints[1].x = 0.3;
+  for (const f of board.footprints) f.pads[0].shape = 'rect';
+  const drill = footprint('hole', { x: 0.15, y: 0 });
+  Object.assign(drill.pads[0], { netId: null, type: 'np_thru_hole', drill: 0.2 });
+  board.footprints.push(drill);
+  const network = extractLayoutParasiticsNetwork(board, boardOnly, { netId });
+  assert.equal(network.islands[0].ports.length, 2);
+  const contact = network.branches.find((b) => b.from === 'n1' && b.to === 'n2')!;
+  assert.ok(contact);
+  const area = (rho * network.copperThicknessMm) / contact.resistanceOhm;
+  close(area, 0.5 * 0.8 - Math.PI * 0.1 ** 2, 0.002);
+
+  board.footprints[1].x = 0.8;
+  drill.x = 0.4;
+  const flush = extractLayoutParasiticsNetwork(board, boardOnly, { netId });
+  assert.equal(flush.branches.length, 1);
+  close(flush.branches[0].resistanceOhm, rho / (0.8 - 0.2));
 });
 
 test('terminal measurement solves AC paths across a filled copper mesh', () => {
@@ -725,22 +781,17 @@ test('terminal measurement solves AC paths across a filled copper mesh', () => {
   const frequencyHz = 1e8;
   const input = { startId: 'start-pad', endId: 'end-pad', frequencyHz };
   const network = extractLayoutParasiticsNetwork(board, boardOnly, { netId, frequencyHz });
-  const contacts = network.branches.filter(({ lengthMm }) => lengthMm === 0.25);
-  const faces = network.branches.filter(({ lengthMm }) => lengthMm === 1);
-  assert.equal(contacts.length, 2);
-  assert.equal(faces.length, 4);
-  for (const face of faces) {
-    close(face.resistanceOhm, faces[0].resistanceOhm);
-    close(face.selfPartialInductanceNh, faces[0].selfPartialInductanceNh);
-  }
-  const contactR = contacts[0].resistanceOhm + contacts[1].resistanceOhm;
-  const contactL = contacts[0].selfPartialInductanceNh + contacts[1].selfPartialInductanceNh;
+  const ports = new Set(network.nodes.filter((n) => n.pad).map((n) => n.id));
+  const contacts = network.branches.filter((b) => ports.has(b.from) || ports.has(b.to));
+  assert.ok(contacts.length > 4);
+  assert.ok(contacts.every((b) => b.lengthMm > 0 && b.lengthMm < network.meshLayers[0].pitchMm));
   const result = measureLayoutParasitics(board, input);
-  // The two identical two-face routes are in parallel between the contacts.
-  close(result.equivalentResistanceOhm, contactR + faces[0].resistanceOhm, 1e-8);
-  close(result.shortestResistanceOhm, contactR + 2 * faces[0].resistanceOhm);
-  close(result.routeSelfInductanceNh, contactL + 2 * faces[0].selfPartialInductanceNh);
-  close(result.shortestLengthMm, 2.5);
+  const dc = measureLayoutParasitics(board, { ...input, frequencyHz: 0 });
+  assert.ok(result.equivalentResistanceOhm > dc.equivalentResistanceOhm);
+  assert.ok(result.equivalentResistanceOhm < result.shortestResistanceOhm);
+  assert.ok(result.equivalentInductanceNh > 0);
+  assert.ok(result.shortestLengthMm < 2);
+  assert.equal(result.shortestLengthMm, dc.shortestLengthMm);
   assert.deepEqual(
     measureLayoutParasitics(board, { ...input, startId: input.endId, endId: input.startId }),
     result,
@@ -754,9 +805,6 @@ test('terminal measurement resolves a via at its front annulus and follows barre
   const viaPlatingMm = 0.03;
   board.vias = [{ ...center, id: 'via', drill: 0.3, diameter: 0.6, netId }];
   board.tracks = [track('front', origin, center), track('back', center, finish, 'B.Cu')];
-  const copperThicknessMm = PARASITICS_DEFAULTS.copperThicknessMm;
-  const traceR = (rho * 5) / (0.25 * copperThicknessMm);
-  const traceL = straightPartialInductance(5, Math.exp(-1.5) * (0.25 + copperThicknessMm));
   const barrelR = (rho * board.thickness) / (Math.PI * viaPlatingMm * (0.3 + viaPlatingMm));
   const barrelL = straightPartialInductance(board.thickness, (0.3 + viaPlatingMm) / 2);
   const front = measureLayoutParasitics(board, {
@@ -765,15 +813,14 @@ test('terminal measurement resolves a via at its front annulus and follows barre
     viaPlatingMm,
   });
   assert.equal(front.endLayer, 'F.Cu');
-  assert.equal(front.shortestLengthMm, 5);
-  close(front.equivalentResistanceOhm, traceR);
-  close(front.routeSelfInductanceNh, traceL);
+  assert.ok(front.shortestLengthMm > 3.5 && front.shortestLengthMm <= 5);
+  assert.ok(front.equivalentResistanceOhm > 0 && front.routeSelfInductanceNh > 0);
   const back = measureLayoutParasitics(board, { startId: 'via', endId: 'end-pad', viaPlatingMm });
   assert.equal(back.startLayer, 'F.Cu');
   assert.equal(back.endLayer, 'B.Cu');
-  close(back.shortestLengthMm, 5 + board.thickness);
-  close(back.equivalentResistanceOhm, traceR + barrelR);
-  close(back.routeSelfInductanceNh, traceL + barrelL);
+  close(back.shortestLengthMm, front.shortestLengthMm + board.thickness);
+  close(back.equivalentResistanceOhm, front.equivalentResistanceOhm + barrelR, 1e-8);
+  close(back.routeSelfInductanceNh, front.routeSelfInductanceNh + barrelL);
   const frequencyHz = 1e8;
   const ac = measureLayoutParasitics(board, {
     startId: 'via',
@@ -782,7 +829,7 @@ test('terminal measurement resolves a via at its front annulus and follows barre
     frequencyHz,
   });
   assert.equal(ac.shortestLengthMm, back.shortestLengthMm);
-  assert.equal(ac.equivalentResistanceOhm, ac.shortestResistanceOhm);
+  assert.ok(ac.equivalentResistanceOhm <= ac.shortestResistanceOhm);
   assert.ok(ac.equivalentResistanceOhm > back.equivalentResistanceOhm);
   assert.ok(ac.routeSelfInductanceNh < back.routeSelfInductanceNh);
   assert.deepEqual(
@@ -865,5 +912,28 @@ test('network extraction and terminal measurement reject out-of-range frequencie
   assert.equal(atLimit.frequencyHz, max);
   assert.ok(
     atLimit.branches[0].resistanceOhm > 0 && atLimit.branches[0].selfPartialInductanceNh > 0,
+  );
+});
+
+test('an explicit fine pitch passes the former cell and branch limits and preserves the DC port result', () => {
+  const board = makeBoard();
+  board.footprints = [footprint('start', { x: 1, y: 1 }), footprint('end', { x: 12, y: 12 })];
+  board.zones = [zone('sheet', rectangle(0, 0, 13, 13))];
+  const meshPitchMm = 0.2;
+  const result = extractLayoutParasiticsNetwork(board, boardOnly, { netId, meshPitchMm });
+  assert.equal(result.meshLayers[0].pitchMm, meshPitchMm);
+  assert.ok(result.nodes.length > 4096 && result.branches.length > 8192);
+  const terminal = measureLayoutParasitics(board, {
+    startId: 'start-pad',
+    endId: 'end-pad',
+    meshPitchMm,
+  });
+  const reduced = reduceCopperNetwork(result);
+  assert.equal(reduced.branches.length, 1);
+  close(terminal.equivalentResistanceOhm, reduced.branches[0].resistanceOhm, 1e-8);
+  close(terminal.equivalentInductanceNh, reduced.branches[0].inductanceNh, 1e-8);
+  assert.throws(
+    () => extractLayoutParasiticsNetwork(board, boardOnly, { netId, meshPitchMm: 0.08 }),
+    /24576 grid cells/,
   );
 });

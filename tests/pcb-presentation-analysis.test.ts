@@ -7,9 +7,8 @@ import {
   positionDisplayBoard,
   type DisplayInput,
 } from '../components/pcbDisplayInput';
+import { calculateDisplay, createCopperTriangles } from '../components/drawing/copper';
 import {
-  calculateDisplay,
-  createCopperTriangles,
   createPCBPresentationAnalysis,
   copperDisplayKey,
   displayedCopperPath,

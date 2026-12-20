@@ -1,9 +1,6 @@
 import * as THREE from 'three';
-import {
-  createModelSolderMaskSurface,
-  modelBoardDisplayColors,
-  type ModelBoardDisplayGroups,
-} from '@/lib/model-board-display';
+import { modelBoardDisplayColors, type ModelBoardDisplayGroups } from '@/lib/model-board-display';
+import { createModelSolderMaskSurface } from '@/lib/model-board-surfaces';
 import { pcbTextLineAdvance } from '@/lib/pcb-text';
 import { copperFillOpacity } from '@/lib/pcb-display';
 import { restoreBoardMesh, type BoardGeometry } from './model-board-geometry';

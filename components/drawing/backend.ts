@@ -1,5 +1,6 @@
 /// <reference types="@webgpu/types" />
 
+import { DrawingBatch } from './batch';
 import { changedRange, instanceFloats, maskRows } from './geometry';
 import { atlasHeight, atlasLevels, atlasWidth, type LabelUpload } from './labels';
 import { vectorWGSL } from './shaders';
@@ -14,6 +15,7 @@ export type DrawingTarget = {
   dispose: () => void;
 };
 export type DrawingBackend = {
+  Batch: typeof DrawingBatch;
   maxSize: number;
   uploadLabels: LabelUpload;
   target: (canvas: HTMLCanvasElement) => DrawingTarget;
@@ -64,13 +66,16 @@ export async function openWebGPU(fail: (deviceLost: boolean) => void): Promise<D
       },
       primitive: { topology: 'triangle-list' },
     });
-    const labels = device.createTexture({
-      size: [atlasWidth, atlasHeight],
-      mipLevelCount: atlasLevels,
-      format: 'r8unorm',
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-    });
-    const labelView = labels.createView();
+    // The shared pipeline needs a binding even for drawings with no GPU text.
+    const labelTexture = (full: boolean) =>
+      device.createTexture({
+        size: full ? [atlasWidth, atlasHeight] : [1, 1],
+        mipLevelCount: full ? atlasLevels : 1,
+        format: 'r8unorm',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      });
+    let labels: GPUTexture | undefined;
+    let labelView = labelTexture(false).createView();
     const labelFilter = device.createSampler({
       minFilter: 'linear',
       magFilter: 'linear',
@@ -84,11 +89,16 @@ export async function openWebGPU(fail: (deviceLost: boolean) => void): Promise<D
       if (!disposed) fail(false);
     });
     return {
+      Batch: DrawingBatch,
       maxSize: device.limits.maxTextureDimension2D,
       dispose,
-      uploadLabels(level, y, width, height, pixels) {
+      uploadLabels(level, x, y, width, height, pixels) {
+        if (!labels) {
+          labels = labelTexture(true);
+          labelView = labels.createView();
+        }
         device.queue.writeTexture(
-          { texture: labels, mipLevel: level, origin: [0, y] },
+          { texture: labels, mipLevel: level, origin: [x, y] },
           pixels,
           { bytesPerRow: width },
           [width, height],
@@ -107,14 +117,8 @@ export async function openWebGPU(fail: (deviceLost: boolean) => void): Promise<D
           size: 32 + maskRows * 16,
           usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
         });
-        const group = device.createBindGroup({
-          layout: pipeline.getBindGroupLayout(0),
-          entries: [
-            { binding: 0, resource: { buffer: camera } },
-            { binding: 1, resource: labelView },
-            { binding: 2, resource: labelFilter },
-          ],
-        });
+        let boundView: GPUTextureView | undefined;
+        let group: GPUBindGroup;
         let buffer: GPUBuffer | undefined;
         let previous: Floats | undefined;
         let masked = false;
@@ -126,6 +130,17 @@ export async function openWebGPU(fail: (deviceLost: boolean) => void): Promise<D
           if (mask || masked) device.queue.writeBuffer(camera, 32, mask ?? clearMask);
           masked = !!mask;
           return (pass) => {
+            if (boundView !== labelView) {
+              group = device.createBindGroup({
+                layout: pipeline.getBindGroupLayout(0),
+                entries: [
+                  { binding: 0, resource: { buffer: camera } },
+                  { binding: 1, resource: labelView },
+                  { binding: 2, resource: labelFilter },
+                ],
+              });
+              boundView = labelView;
+            }
             pass.setBindGroup(0, group);
             pass.setVertexBuffer(0, vertices);
             pass.draw(6, count);
@@ -134,12 +149,15 @@ export async function openWebGPU(fail: (deviceLost: boolean) => void): Promise<D
         return {
           layer,
           upload(data) {
-            if (data.byteLength > device.limits.maxBufferSize)
+            const limit = device.limits.maxBufferSize;
+            if (data.byteLength > limit)
               throw new Error('Drawing exceeds the WebGPU vertex buffer limit.');
             if (!buffer || buffer.size < data.byteLength) {
+              // Keep static layers tight. Leave bounded room for repeated appends.
+              const spare = buffer ? Math.min(data.byteLength / 4, 64 * 1024) : 0;
               buffer?.destroy();
               buffer = device.createBuffer({
-                size: Math.max(256, data.byteLength),
+                size: Math.min(limit, Math.max(256, data.byteLength + spare)),
                 usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
               });
               previous = undefined;

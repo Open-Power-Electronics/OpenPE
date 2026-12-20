@@ -164,45 +164,40 @@ export function createPCBFootprintDrag(
         options.allowInheritedWidth ?? false,
         options.clearance ?? clearance,
       ]);
-    const routerFor = (
-      options: DragRoutingOptions,
-      footprints: PCB['footprints'],
-      tracks: readonly Track[],
-      trackCount: number,
-    ) => {
-      stationaryArtwork ??= preparePCBArtworkObstacles({
-        ...board,
-        footprints: board.footprints.filter(({ id }) => !footprintIds.has(id)),
-        tracks: stationaryTracks,
-      });
-      const key = routerKey(options);
-      const full = { ...options, clearance: options.clearance ?? clearance };
-      if (!baseRouters.has(key))
-        baseRouters.set(key, createPCBRouter(stationaryArtwork, full, routerSession));
-      spend(objectCount + trackCount - board.tracks.length);
-      if (!footprints.length && !tracks.length) return baseRouters.get(key)!;
-      const dynamicFootprints = footprints.length
-        ? preparePCBArtworkObstacles({
+    const routersFor = (footprints: PCB['footprints'], tracks: Track[], trackCount: number) => {
+      const routers = new Map<string, ReturnType<typeof createPCBRouter>>();
+      let dynamic: PCB | undefined;
+      return (options: DragRoutingOptions) => {
+        const key = routerKey(options);
+        const saved = routers.get(key);
+        if (saved) return saved;
+        stationaryArtwork ??= preparePCBArtworkObstacles({
+          ...board,
+          footprints: board.footprints.filter(({ id }) => !footprintIds.has(id)),
+          tracks: stationaryTracks,
+        });
+        const full = { ...options, clearance: options.clearance ?? clearance };
+        let router = baseRouters.get(key);
+        if (!router) {
+          router = createPCBRouter(stationaryArtwork, full, routerSession);
+          baseRouters.set(key, router);
+        }
+        spend(objectCount + trackCount - board.tracks.length);
+        if (footprints.length || tracks.length) {
+          // Checked drag already excluded packages with copper artwork and board edges.
+          dynamic ??= {
             ...stationaryArtwork,
             footprints,
-            tracks: [],
+            tracks,
             vias: [],
             graphics: [],
             zones: [],
-          }).footprints
-        : footprints;
-      return createDynamicPCBRouter(
-        {
-          ...stationaryArtwork,
-          footprints: dynamicFootprints,
-          tracks: [...tracks],
-          vias: [],
-          graphics: [],
-          zones: [],
-        },
-        full,
-        routerSession,
-      );
+          };
+          router = createDynamicPCBRouter(dynamic, full, routerSession);
+        }
+        routers.set(key, router);
+        return router;
+      };
     };
 
     return {
@@ -235,21 +230,6 @@ export function createPCBFootprintDrag(
             };
           };
 
-          const routersFor = (
-            footprints: PCB['footprints'],
-            tracks: readonly Track[],
-            trackCount: number,
-          ) => {
-            const routers = new Map<string, ReturnType<typeof createPCBRouter>>();
-            return (options: DragRoutingOptions) => {
-              const key = routerKey(options);
-              const saved = routers.get(key);
-              if (saved) return saved;
-              const router = routerFor(options, footprints, tracks, trackCount);
-              routers.set(key, router);
-              return router;
-            };
-          };
           const planWith = routersFor(poses, [], stationaryTracks.length);
           const replacements = new Map<string, Track>();
           const added: Track[] = [];

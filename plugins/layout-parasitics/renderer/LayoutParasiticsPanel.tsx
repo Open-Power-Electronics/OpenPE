@@ -18,6 +18,7 @@ import type { Circuit } from '@/lib/circuit';
 import type { SheetPage } from '@/lib/schematic-hierarchy';
 import {
   PARASITICS_DEFAULTS,
+  PARASITICS_PITCH_RANGE,
   PARASITICS_FREQUENCY_RANGE,
   PARASITICS_THICKNESS_RANGE,
 } from '@/plugins/layout-parasitics/domain/analysis';
@@ -54,6 +55,7 @@ type Analysis = {
   copperThicknessMm: number;
   viaPlatingMm: number;
   frequencyHz: number;
+  meshPitchMm?: number;
 } & (
   | { status: 'pending' }
   | { status: 'error'; message: string }
@@ -105,6 +107,7 @@ export default function LayoutParasiticsPanel({
   const [copper, setCopper] = useState(String(PARASITICS_DEFAULTS.copperThicknessMm));
   const [plating, setPlating] = useState(String(PARASITICS_DEFAULTS.viaPlatingMm));
   const [frequency, setFrequency] = useState(String(PARASITICS_DEFAULTS.frequencyHz));
+  const [meshPitch, setMeshPitch] = useState('');
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [retry, setRetry] = useState(0);
   const [isComposing, setIsComposing] = useState(false);
@@ -134,7 +137,11 @@ export default function LayoutParasiticsPanel({
   const platingValid = viaPlatingMm >= min && viaPlatingMm <= max;
   const thicknessValid = copperValid && platingValid;
   const frequencyValid = frequencyHz >= minFrequencyHz && frequencyHz <= maxFrequencyHz;
-  const parametersValid = thicknessValid && frequencyValid;
+  const meshPitchMm = meshPitch.trim() ? readQuantity(meshPitch, 'mm') : undefined;
+  const pitchValid =
+    meshPitchMm === undefined ||
+    (meshPitchMm >= PARASITICS_PITCH_RANGE.min && meshPitchMm <= PARASITICS_PITCH_RANGE.max);
+  const parametersValid = thicknessValid && frequencyValid && pitchValid;
   const netOptions = useMemo(
     () =>
       board.nets
@@ -145,8 +152,13 @@ export default function LayoutParasiticsPanel({
   const tagScope = useLayoutTagAnalysis();
   const tag = mode === 'tags' ? tagScope : null;
   const settings = useMemo(
-    () => ({ copperThicknessMm, viaPlatingMm, frequencyHz }),
-    [copperThicknessMm, viaPlatingMm, frequencyHz],
+    () => ({
+      copperThicknessMm,
+      viaPlatingMm,
+      frequencyHz,
+      ...(meshPitchMm !== undefined && { meshPitchMm }),
+    }),
+    [copperThicknessMm, viaPlatingMm, frequencyHz, meshPitchMm],
   );
   const batch = useTagMeasurements({
     host,
@@ -197,6 +209,7 @@ export default function LayoutParasiticsPanel({
         analysis.selection === selection &&
         analysis.copperThicknessMm === copperThicknessMm &&
         analysis.viaPlatingMm === viaPlatingMm &&
+        analysis.meshPitchMm === meshPitchMm &&
         analysis.frequencyHz === frequencyHz
       ? analysis
       : null;
@@ -227,13 +240,13 @@ export default function LayoutParasiticsPanel({
     if (!selection || !parametersValid || isComposing || composing.current) return;
     const controller = new AbortController();
     const { mode, target } = selection;
-    const basis = { board, revision, selection, copperThicknessMm, viaPlatingMm, frequencyHz };
+    const basis = { board, revision, selection, ...settings };
     setAnalysis({ ...basis, status: 'pending' });
     void (async () => {
       try {
         const result = await host.query(
           mode === 'net' ? 'parasitics.extractNetwork' : 'parasitics.measure',
-          { boardId: board.id, ...target, copperThicknessMm, viaPlatingMm, frequencyHz },
+          { boardId: board.id, ...target, ...settings },
           { signal: controller.signal, expectedRevision: String(revision) },
         );
         if (!controller.signal.aborted)
@@ -256,19 +269,7 @@ export default function LayoutParasiticsPanel({
       }
     })();
     return () => controller.abort();
-  }, [
-    host,
-    board,
-    revision,
-    selection,
-    copperThicknessMm,
-    viaPlatingMm,
-    frequencyHz,
-    parametersValid,
-    isComposing,
-    composing,
-    retry,
-  ]);
+  }, [host, board, revision, selection, settings, parametersValid, isComposing, composing, retry]);
 
   async function importSchematic() {
     if (!importAnalysis || composing.current || importingRequest.current) return;
@@ -284,6 +285,7 @@ export default function LayoutParasiticsPanel({
       copperThicknessMm,
       viaPlatingMm,
       frequencyHz,
+      meshPitchMm,
     } = importAnalysis;
     const controller = new AbortController();
     importingRequest.current = controller;
@@ -299,6 +301,7 @@ export default function LayoutParasiticsPanel({
           copperThicknessMm,
           viaPlatingMm,
           frequencyHz,
+          ...(meshPitchMm !== undefined && { meshPitchMm }),
         },
         { signal: controller.signal, expectedRevision: String(revision) },
       )) as ImportedBlock;
@@ -429,18 +432,30 @@ export default function LayoutParasiticsPanel({
         </section>
         <section className="layout-property-section" aria-label="Parameters">
           <h3>Parameters</h3>
-          <label className="layout-field">
-            <span>Frequency</span>
-            <QuantityInput
-              unit="Hz"
-              aria-label="Frequency"
-              aria-invalid={!frequencyValid}
-              disabled={importing}
-              value={frequency}
-              onValueChange={setFrequency}
-            />
-          </label>
           <div className="layout-property-grid layout-parasitics-settings">
+            <label className="layout-field">
+              <span>Frequency</span>
+              <QuantityInput
+                unit="Hz"
+                aria-label="Frequency"
+                aria-invalid={!frequencyValid}
+                disabled={importing}
+                value={frequency}
+                onValueChange={setFrequency}
+              />
+            </label>
+            <label className="layout-field">
+              <span>Mesh pitch</span>
+              <QuantityInput
+                unit="mm"
+                aria-label="Mesh pitch"
+                placeholder="Auto"
+                aria-invalid={!pitchValid}
+                disabled={importing}
+                value={meshPitch}
+                onValueChange={setMeshPitch}
+              />
+            </label>
             <label className="layout-field">
               <span>Copper thickness</span>
               <QuantityInput
@@ -464,6 +479,12 @@ export default function LayoutParasiticsPanel({
               />
             </label>
           </div>
+          {!pitchValid && (
+            <p className="dialog-error" role="alert">
+              Enter a mesh pitch from {PARASITICS_PITCH_RANGE.min} to {PARASITICS_PITCH_RANGE.max}{' '}
+              mm or leave it blank for automatic sizing.
+            </p>
+          )}
           {!thicknessValid && (
             <p className="dialog-error" role="alert">
               Enter thicknesses from {min} to {max} mm.
@@ -627,6 +648,16 @@ function TerminalResult({
           <dt>Equivalent resistance</dt>
           <dd>{branchValueFormat.format(measurement.equivalentResistanceOhm * 1e3)} mΩ</dd>
         </div>
+        <div>
+          <dt>Equivalent partial inductance</dt>
+          <dd>{branchValueFormat.format(measurement.equivalentInductanceNh)} nH</dd>
+        </div>
+        {measurement.meshPitchMm !== undefined && (
+          <div>
+            <dt>Mesh pitch</dt>
+            <dd>{branchValueFormat.format(measurement.meshPitchMm)} mm</dd>
+          </div>
+        )}
         <div>
           <dt>Route length</dt>
           <dd>{branchValueFormat.format(measurement.shortestLengthMm)} mm</dd>

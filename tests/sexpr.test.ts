@@ -1,7 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isOwnedProjectNode, ownProjectData } from '../lib/immutable-project';
-import { parseOwnedSExpr, parseSExpr, val, writeSExpr, type SExpr } from '../lib/sexpr';
+import {
+  child,
+  copySExpr,
+  decodeKiCadString,
+  parseOwnedSExpr,
+  parseSExpr,
+  val,
+  writeSExpr,
+  type SExpr,
+} from '../lib/sexpr';
+
+test('native edits detach every list without decoding or normalizing the atoms', () => {
+  const tree = parseOwnedSExpr('(root (value "±5 V Ω \\"x\\"" (at 1.000 -0.0)))');
+  const copy = copySExpr(tree);
+  assert.deepEqual(copy, tree);
+  const at = child(child(copy, 'value')!, 'at')!;
+  assert.equal(isOwnedProjectNode(at), false);
+  at[1] = '2';
+  assert.equal(child(child(tree, 'value')!, 'at')![1], '1.000');
+  const loop: SExpr = [];
+  loop.push(loop);
+  assert.throws(() => copySExpr(loop), /Invalid S-expression/);
+});
+
+test('KiCad string decoding preserves plain Unicode and rejects malformed quoted atoms', () => {
+  for (const value of ['', '±5 V Ω 😀', 'line\nnext', '"quoted" \\', '\u0000', '\ud800'])
+    assert.equal(decodeKiCadString(JSON.stringify(value)), value);
+  assert.equal(decodeKiCadString(' "part" '), 'part');
+  for (const value of ['"a"b"', '"bad\\q"', '"a\nb"', '"a\u001fb"', '"a"tail', '123'])
+    assert.throws(() => decodeKiCadString(value));
+});
 
 test('KiCad quoted properties accept literal tabs without normalizing native syntax', () => {
   const source = '(property "Description" "\tConnector\\\"\\\\\twith tap")';

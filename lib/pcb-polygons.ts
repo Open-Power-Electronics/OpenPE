@@ -1140,7 +1140,7 @@ function clearanceOffset(polygons: Polygon[], gap: number): Polygon[] {
   return fromTree(tree);
 }
 
-function ringBounds(points: Point[]): GeometryBounds {
+export function ringBounds(points: readonly Point[]): GeometryBounds {
   let minX = Infinity,
     minY = Infinity,
     maxX = -Infinity,
@@ -1154,19 +1154,36 @@ function ringBounds(points: Point[]): GeometryBounds {
   return { minX, minY, maxX, maxY };
 }
 
+const sweepMargin = 8 * polygonResolution;
+
+/** Repeated local clips within one calculation. Keep every scanline at
+ * the probe's height, even for holes far to its left or right. */
+export function prepareCopperSweep(polygons: Polygon[]) {
+  if (!polygons.some((polygon) => polygon.holes.length)) return () => polygons;
+  const bounds = polygons.map(({ holes }) => holes.map(ringBounds));
+  return ({ minY, maxY }: Pick<GeometryBounds, 'minY' | 'maxY'>) =>
+    polygons.map((polygon, i) => {
+      if (!polygon.holes.length) return polygon;
+      const holes = polygon.holes.filter((_, j) => {
+        const range = bounds[i][j];
+        return range.maxY >= minY - sweepMargin && range.minY <= maxY + sweepMargin;
+      });
+      return { outer: polygon.outer, holes };
+    });
+}
+
 /** Normalized polygons use integer clipping coordinates. Retain the entire
  * horizontal sweep, including obstacles at distant X positions. Even a
  * disjoint offset can add intermediate scanlines and change the rounding of
  * intersecting tracks. Only discard obstacles beyond the whole vertical span. */
 function pourObstacles(region: Polygon[], obstacles: Polygon[]) {
   if (!region.length) return [];
-  const rounding = 8 * polygonResolution;
   let minY = Infinity,
     maxY = -Infinity;
   for (const { outer } of region) {
     const bounds = ringBounds(outer);
-    minY = Math.min(minY, bounds.minY - rounding);
-    maxY = Math.max(maxY, bounds.maxY + rounding);
+    minY = Math.min(minY, bounds.minY - sweepMargin);
+    maxY = Math.max(maxY, bounds.maxY + sweepMargin);
   }
   if (pcbGeometry) return pcbGeometry.filter(obstacles, minY, maxY, 0);
   return obstacles.filter(({ outer }) => {
@@ -1628,11 +1645,11 @@ export function filledCopperPolygons(board: PCB, netId?: string): Map<string, Po
 
 const ownedSavedCopper = new WeakMap<SavedContours, Polygon[]>();
 
-/** Internal read-only geometry shared by DRC and connectivity. */
-export function borrowFilledCopperPolygons(board: PCB): Map<string, Polygon[]> {
-  if (!isOwnedPCB(board)) return filledCopperPolygons(board);
+/** Internal read-only geometry shared by DRC, connectivity and copper analysis. */
+export function borrowFilledCopperPolygons(board: PCB, netId?: string): Map<string, Polygon[]> {
+  if (!isOwnedPCB(board)) return filledCopperPolygons(board, netId);
   const pending = new Map<SavedContours, Polygon[]>();
-  const result = readSavedCopper(board, (contours) => {
+  const decode = (contours: SavedContours) => {
     // Footprint-local contours are transformed for this call, which gives them
     // new arrays and keeps them out of the board-level cache.
     if (!isOwnedProjectNode(contours)) return decodeSavedCopper(contours);
@@ -1641,7 +1658,8 @@ export function borrowFilledCopperPolygons(board: PCB): Map<string, Polygon[]> {
     const polygons = ownProjectData(decodeSavedCopper(contours));
     pending.set(contours, polygons);
     return polygons;
-  });
+  };
+  const result = readSavedCopper(board, decode, netId);
   for (const [contours, polygons] of pending) ownedSavedCopper.set(contours, polygons);
   return result;
 }

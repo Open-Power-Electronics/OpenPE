@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Blocks, FolderPlus, FolderOpen, Settings } from 'lucide-react';
-import { homeExampleCatalog, type HomeExampleId as ExampleId } from '@/lib/home-examples';
+import type { HomeExampleId as ExampleId } from '@/lib/home-examples';
 import HomeProjectCard from './HomeProjectCard';
 import HomeProjectSection from './HomeProjectSection';
 import HomeBackdrop from './HomeBackdrop';
@@ -17,9 +17,6 @@ import ProjectNavigation, {
 } from './ProjectNavigation';
 import type { Circuit } from '@/lib/circuit';
 import type { useExampleList } from './useExampleList';
-
-// Preview circuits are read-only and separate from fresh project instances.
-const previewCache = new Map<ExampleId, Circuit>();
 
 export default function Home({
   active,
@@ -71,28 +68,24 @@ export default function Home({
     | 'observedModel'
   >;
 }) {
-  const [previews, setPreviews] = useState(() => new Map(previewCache));
+  const [loadPreview, setLoadPreview] = useState<(id: ExampleId) => Circuit>();
   const [previewError, setPreviewError] = useState('');
   const [actionError, setActionError] = useState('');
   const { sections, error: discoveryError, revision } = exampleList;
   useEffect(() => {
-    if (!active || previewError) return;
-    const next = homeExampleCatalog.find((entry) => !previews.has(entry.id));
-    if (!next) return;
-    // Yield between previews so the hero, input and navigation can paint first.
-    // Detached Home instances do no preview work during project recovery.
+    if (!active || loadPreview || previewError) return;
+    // Load the bundled data after the first paint. Each active card then
+    // schedules its own thumbnail without rerendering Home and the composer.
     let cancelled = false;
     const idle = window.requestIdleCallback(
       () => {
-        void (async () => {
-          const { createHomeExample } = await import('@/lib/create-home-example');
-          if (cancelled) return;
-          const circuit = previewCache.get(next.id) ?? createHomeExample(next.id).schematic;
-          previewCache.set(next.id, circuit);
-          setPreviews((current) => new Map(current).set(next.id, circuit));
-        })().catch(() => {
-          if (!cancelled) setPreviewError('Could not load example previews. Retry to load them.');
-        });
+        void import('@/lib/create-home-example')
+          .then(({ previewHomeExample }) => {
+            if (!cancelled) setLoadPreview(() => previewHomeExample);
+          })
+          .catch(() => {
+            if (!cancelled) setPreviewError('Could not load example previews. Retry to load them.');
+          });
       },
       { timeout: 500 },
     );
@@ -100,7 +93,7 @@ export default function Home({
       cancelled = true;
       window.cancelIdleCallback(idle);
     };
-  }, [active, previews, previewError]);
+  }, [active, loadPreview, previewError]);
   return (
     <div className="home-layout" inert={inert}>
       <nav className="home-sidebar" aria-label="Home navigation">
@@ -175,7 +168,7 @@ export default function Home({
                         active={active && expanded}
                         recent={section.id === 'recent-heading'}
                         revision={revision}
-                        preview={previews.get(example.id)}
+                        loadPreview={loadPreview}
                         onOpen={onExample}
                         onError={setActionError}
                       />
