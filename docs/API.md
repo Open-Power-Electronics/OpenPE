@@ -1979,6 +1979,23 @@ Exactly one of `history` and `continuation` is required. A full submission inclu
 
 Workbench offers native continuation when the runtime proves that continuation and automatic compaction are available and enabled. A successful qualifying turn returns an opaque `continuation` scoped to the Origin, mounted owner, conversation, project or submitted schematic identity, provider, model, reasoning effort and capability availability. The credential is single-use and renewed on each successful qualifying turn. The service retains at most eight idle native sessions for up to 30 minutes each. Native provider session identifiers stay in the service. Every admitted turn issues its own capability, question and steering credentials. A full submission replaces the prior idle session for that owner. The renderer releases idle sessions on unmount or Workbench suspension. Renderer replacement, mode changes, plugin changes and service shutdown invalidate retained state. Desktop quit waits for pending native session disposal. A failed or stopped turn cannot issue a continuation. Raw KiCad keeps its separate one-shot transport.
 
+Workbench tracks steering by request ID until `done`. With no `input-accepted`
+events, the reply remains the last message. With every request acknowledged,
+the last distinct acknowledgment identifies the end of the transcript.
+Repeated acknowledgments do not move that boundary. If at least one input was
+accepted and another was rejected or remains unconfirmed, Workbench releases
+the continuation on the next submission and sends full history. A receipt
+before `done` resolves only its own request ID, even after a delivery error.
+Unacknowledged inputs stay out of the transcript.
+
+After accepted steering, Workbench also releases the continuation before
+submission if the conversation, provider, model or recorded messages changed,
+or if the submitted draft came from Edit on a sent message. The mounted
+conversation tracks the draft's origin independently of turn completion.
+Each queued message keeps its own origin through dispatch or restoration to
+the composer. A full submission includes accepted inputs in their
+[display order](../DESIGN.md#agent-conversation).
+
 Codex requires a supported stable 0.x app-server from 0.170.0, a confirmed ephemeral thread and a reported positive model context window. Claude Code requires 2.1.332 or later and an enabled native auto-compaction state, checked each turn. It keeps the runtime in memory and rotates the scoped MCP connection between turns. Pi requires private session-file support and an enabled automatic-compaction state from RPC. DeepSeek Harness requires ACP session resume and proof of enabled compaction for the exact isolated session. Pi and DeepSeek reopen the private session with a fresh scoped child per turn. These checks do not change provider settings on disk.
 
 An unavailable or mismatched continuation returns HTTP 409 with `code: 'OPENPE_AGENT_CONTINUATION_UNAVAILABLE'` before model execution. Workbench then makes one full submission. Once a resumed turn is admitted, any runtime failure is shown as that turn's failure.
