@@ -285,6 +285,7 @@ function PCBModelPreview({
   onModeChange,
   onSketchPointerChange,
   onEditingDraftChange,
+  changeBlockRef,
   capabilityHost,
   revision = '',
   sourcePending = false,
@@ -315,6 +316,7 @@ function PCBModelPreview({
   onModeChange?: (mode: string) => void;
   onSketchPointerChange?: (pointer: ModelSketchPointer | null) => void;
   onEditingDraftChange?: (blocked: boolean) => void;
+  changeBlockRef?: RefObject<(() => string | undefined) | null>;
   schematic?: Circuit;
   viewState?: RefObject<PCB3DViewState | null>;
   active?: boolean;
@@ -383,6 +385,11 @@ function PCBModelPreview({
     ...DEFAULT_MODEL_CAD_SELECTION_FILTERS,
   }));
   const propertiesDock = useRef<HTMLElement>(null);
+  function changeBlock() {
+    if (propertiesDock.current?.querySelector('[data-pending-edit="true"]'))
+      return 'Apply or discard Assembly Properties edits before locating this change.';
+  }
+  useImperativeHandle(changeBlockRef, () => changeBlock);
   const [localInspectorSize, setLocalInspectorSize] = useState<InspectorSize>({});
   const { size: inspectorSize, onResize: setInspectorSize } = sidebarSizing ?? {
     size: localInspectorSize,
@@ -403,7 +410,7 @@ function PCBModelPreview({
   const host = useRef<HTMLDivElement>(null),
     fit = useRef(() => {});
   const locateFootprint = useRef<(_: string | readonly string[]) => void>(() => {});
-  const locateSolid = useRef<(_: string) => boolean>(() => false);
+  const locateSolid = useRef<(_: string) => boolean | 'loading'>(() => false);
   const searchableSolids = useRef<() => Set<string>>(() => new Set());
   const searchableFootprints = useRef<() => Set<string>>(() => new Set());
   const modelFindBoard = useRef<PCB | null>(null);
@@ -662,7 +669,7 @@ function PCBModelPreview({
     revertAction,
     sidebarVisible,
     onShowSidebar: showProperties,
-    onLocateSolid: (id) => locateSolid.current(id),
+    onLocateSolid: (id) => locateSolid.current(id) === true,
     onRequestSave,
     onReturnCanvasFocus: () => {
       if (activeRef.current && !hasOpenOverlay()) host.current?.focus({ preventScroll: true });
@@ -2359,13 +2366,8 @@ function PCBModelPreview({
         );
       locateSolid.current = (id) => {
         const object = cadGroup.children.find((child) => child.userData.modelCadId === id);
-        if (
-          !activeRef.current ||
-          !cadGroup.visible ||
-          !object?.visible ||
-          object.userData.modelCadPending
-        )
-          return false;
+        if (!activeRef.current || !cadGroup.visible || !object?.visible) return false;
+        if (object.userData.modelCadPending) return 'loading';
         const bounds = modelVisibleBounds(object);
         if (bounds.isEmpty()) return false;
         focusBounds(bounds);
@@ -3333,7 +3335,7 @@ function PCBModelPreview({
       if (sourcePending || !interacting || cad.selectionBlocked || previewNavigationBlocked())
         return;
       if (target.kind === 'solid') {
-        if (locateSolid.current(target.id)) cad.select(target.id);
+        if (locateSolid.current(target.id) === true) cad.select(target.id);
       } else {
         cad.select(null);
         setBoardSelected(false);
@@ -3372,11 +3374,25 @@ function PCBModelPreview({
       !componentFocus ||
       handledComponentFocus.current === componentFocus.request ||
       !active ||
-      !ready ||
-      failed ||
       componentFocus.board !== board
     )
       return;
+    const solid = 'solidId' in componentFocus ? componentFocus : undefined;
+    const blocked = solid && changeBlock();
+    if (blocked || failed) {
+      if (solid) {
+        handledComponentFocus.current = solid.request;
+        solid.report(blocked ?? 'The Assembly preview is unavailable.');
+      }
+      return;
+    }
+    if (!ready) {
+      if (solid) {
+        solid.report('Loading the Assembly preview…');
+        return () => solid.report();
+      }
+      return;
+    }
     handledComponentFocus.current = componentFocus.request;
     if (
       readOnly ||
@@ -3387,7 +3403,27 @@ function PCBModelPreview({
       annotating ||
       previewNavigationBlocked()
     ) {
-      setExportStatus('Finish the current Assembly tool or draft before highlighting a component.');
+      if (solid)
+        solid.report('Finish the current Assembly tool or draft before locating this solid.');
+      else
+        setExportStatus(
+          'Finish the current Assembly tool or draft before highlighting a component.',
+        );
+      return;
+    }
+    if ('solidId' in componentFocus) {
+      if (!cadVisible || !selectionFilters.bodies)
+        return componentFocus.report('Show CAD solids and enable Solids selection to locate it.');
+      const located = locateSolid.current(componentFocus.solidId);
+      if (located === 'loading' && !cadGeometryErrors.document) {
+        handledComponentFocus.current = undefined;
+        componentFocus.report('Loading the solid…');
+        return () => componentFocus.report();
+      }
+      if (located !== true) return componentFocus.report('The solid preview is unavailable.');
+      cad.select(componentFocus.solidId);
+      componentFocus.report();
+      host.current?.focus({ preventScroll: true });
       return;
     }
     const assigned = new Set(board.footprints.map(({ id }) => id));
@@ -3416,6 +3452,10 @@ function PCBModelPreview({
     cad.tool,
     measuring,
     annotating,
+    cadVisible,
+    selectionFilters.bodies,
+    shapeVersion,
+    cadGeometryErrors.document,
     modelsVisible,
     modelsSelectable,
   ]);

@@ -457,6 +457,47 @@ All runnable harnesses show pending questions in a shared panel directly above t
 
 Design edits made through Agent tools use the same project and schematic file unsaved indicators as manual edits.
 
+After a Workbench turn ends, show **Changes applied this turn** below the reply
+only if at least one tool command changed the design. Include the count and
+one row per command in application order. Each row names the operation and its
+target. Use the same unit suffix as the canvas and sent references for schematic
+symbols and their fields. Distinguish assigning a footprint from clearing it.
+Start with up to five rows expanded and longer lists folded. Keep the reader's disclosure
+choice when later approvals append to the original reply.
+The list records past applications, including edits made before Stop or failure.
+Subsequent edits and editor Undo can change the design. Keep Undo in the editor.
+
+Click a row or press Enter or Space to locate its target in Schematic, Layout
+or Assembly. For a group, name the first changed object and count the others.
+Locate the first surviving recorded object. If a longer group has no recorded
+match, say that other members may remain. A change row follows a symbol into
+an extracted sheet and keeps the eligible selection with Properties dismissed.
+A sent reference stays tied to its original sheet and reports a missing target
+if the symbol has moved to another sheet. Report a removed field as missing
+even if its symbol remains. A board net opens Nets, clears the search and
+highlights its row even without copper. Fit the net's routing in the viewport
+or center a connected pad. Fit board graphics and zones to their current
+extent. Use the drawn arc for its coordinates and zoom. Select footprint text
+independently of its owner. A pad link inspects just that pad, respecting the
+Pads filter, visible layers and both pad and footprint locks. Whole-sheet,
+board and project operations open their sheet, board or root schematic.
+
+Keep visibility and selection filters intact. The activated row reports
+missing objects, blocked navigation and Assembly loading. Label the notice
+**Last attempt** until another attempt in that list replaces or clears it.
+Neither sent references nor change rows apply Source drafts or discard
+Properties edits. Check Layout and Assembly Properties before switching
+views and again on arrival. Include retained fields in collapsed
+or hidden panels. If switching views would interrupt a pending Layout edit,
+keep the current view and let the user wait or cancel the edit in Layout.
+Once the editor accepts a change link, clear the previous Rule marker.
+In the same view, keep the report open so the user can select the finding
+again. Hiding the conversation or switching sessions preserves the current
+selection and any Properties draft started after following the link.
+Hidden conversations and composition, including key code 229, cannot activate
+rows or toggle the list. See [Core](docs/CORE.md#agent-transport-and-review)
+for attribution and retention.
+
 Sent user messages offer Edit, including annotation-only messages. Allow the pencil control to sit beside a plain bubble when it fits and below the message otherwise. Reveal it on hover or keyboard focus and keep it visible on touch devices. Reserve its space to keep the message in place. In the focused empty composer, an unmodified, non-repeated Up Arrow recalls the most recent sent user message in the current conversation. With the caret at the start of a recalled draft, Up Arrow moves to the previous message and places the caret at its start. With the caret at the end, Down Arrow moves to the next message and places the caret at its end, or returns to an empty composer after the newest message. The initial recall places the caret at the end. Text or attachment edits and hiding the conversation end history navigation and retain the current draft. Selections and carets away from the relevant boundary retain native navigation. Edit restores the complete literal text and independent copies of the captured annotations into an empty composer, using its current Agent/model/effort/permission choices. Existing draft characters (including whitespace), pending attachments or input delivery make the action unavailable. Composition and key code 229 cannot activate it; a pointer attempt during composition keeps the composer focused. Restored captures retain their original identity, bytes and earlier-capture status rather than being refreshed. The Edit button places the caret at the restored draft end and reveals its tail. Caret restoration only scrolls within the composer. A newer focus choice or hidden conversation cancels deferred caret restoration. Editing leaves the original transcript, design and queue intact and sends nothing until an explicit composer action.
 
 In Workbench, a failed or stopped turn shows Retry beside Edit on the original user message. Keep both icons visible while Retry is present. Retry starts a new turn with the original text and independent copies of all captured annotations and files, including attachment-only messages. It uses Send’s current Agent, resolved model, reasoning effort, permission mode, project context and conversation history. Recheck only the original message’s design references against the current project. Revalidate the attachments together and report any missing or invalid capture without sending a partial message. Keep the original turn, draft, selection and pending attachments intact. Return focus to the composer before dispatch.

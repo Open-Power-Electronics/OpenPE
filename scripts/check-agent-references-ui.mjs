@@ -20,8 +20,8 @@ const { createProject, projectSchematicPages, serializeProject } = await tsImpor
   '../lib/project.ts',
   import.meta.url,
 );
-const { createPart, emptyCircuit } = await tsImport('../lib/circuit.ts', import.meta.url);
-const { children, quote, val } = await tsImport('../lib/sexpr.ts', import.meta.url);
+const { createPart } = await tsImport('../lib/circuit.ts', import.meta.url);
+const { twoUnitSymbol } = await tsImport('../tests/fixtures/two-unit-symbol.ts', import.meta.url);
 const { ProjectCore } = await tsImport('../core/project-core.ts', import.meta.url);
 const { defaultAgentPreferences } = await tsImport('../lib/workspace-state.ts', import.meta.url);
 const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
@@ -958,15 +958,7 @@ try {
   responses.appearance = defaultAppearance;
 
   // Two units share a reference and library. Two sheet occurrences share a global net name.
-  const board = emptyCircuit();
-  board.title = 'Board';
-  const a = { ...createPart(board, 'R', 25.4, 25.4), ref: 'U1' };
-  const b = { ...a, id: crypto.randomUUID(), unit: 2, x: 50.8 };
-  const library = board.libraries[a.libId];
-  const extra = structuredClone(children(library, 'symbol').find((s) => /_1_1$/.test(val(s))));
-  extra[1] = quote(val(extra).replace(/_1_1$/, '_2_1'));
-  library.push(extra);
-  board.parts.push(a, b);
+  const { board, a, b } = twoUnitSymbol();
   const shared = new ProjectCore(createProject(board));
   const feedback = shared.execute('schematic.sheet.create', {
     schematicId: board.id,
