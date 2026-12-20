@@ -5,11 +5,11 @@ export const convergencePolicy = 'convergence-v2-100000-native-points-within-one
 
 // Opt-in measurement protocol. Desktop simulations keep their own independent plan.
 export const referenceTransient = Object.freeze({
-  id: 'ngspice-gear200-gear1000-trap1000-optional-noshunt-window4096-v2',
+  id: 'ngspice-gear200-gear1000-trap1000-optional-noshunt-window1024-v2',
   maxNativePoints: 4_000_000,
   maxPointsPerStep: 50_000,
   windowPoints: 1_000_000,
-  windowSteps: 4096,
+  windowSteps: 1024,
   cpuSecondsPerAttempt: 480,
 });
 

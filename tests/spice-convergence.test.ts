@@ -236,17 +236,21 @@ test('reference retry only disables the numerical shunt and never retries CPU fa
   assert.equal(tries, 1);
 });
 
-test('reference work blocks count native samples independent of host speed', () => {
+test('reference work limits distinguish local stalls, dense windows and total work', () => {
   for (const [n, dt] of [
-    [50000, 1e-14],
-    [1000000, 1e-10],
+    [referenceTransient.maxPointsPerStep, 1e-14],
+    [referenceTransient.windowPoints, 1e-10],
   ]) {
     const check = convergenceProgress(deck, true);
     for (let i = 0; i < n - 1; i++) check(i * dt);
     assert.throws(() => check((n - 1) * dt), { code: 'OPENPE_SPICE_CONVERGENCE' });
   }
-  const normal = convergenceProgress(deck, true);
-  for (let i = 0; i < 200000; i++) normal(i * 1e-9);
+  // 400 native points per output step is dense but advancing switching.
+  // A 4096-step window incorrectly flagged this as a solver failure.
+  const advancing = convergenceProgress(deck, true);
+  const { maxNativePoints } = referenceTransient;
+  for (let i = 0; i < maxNativePoints; i++) advancing(i * 5e-10);
+  assert.throws(() => advancing(maxNativePoints * 5e-10), { code: 'OPENPE_SPICE_WORK_LIMIT' });
 });
 
 // Dense switching events can settle after tens of thousands of native
