@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { registerAgentNotifications } from '../electron/agent-notifications.cjs';
-import { shouldNotifyAgentTurn } from '../lib/agent-notifications';
+import { notificationProjectId, shouldNotifyAgentTurn } from '../lib/agent-notifications';
 import { createProject, serializeProject } from '../lib/project';
 import { createSession } from '../lib/chat-sessions';
 import { defaultAgentPreferences } from '../lib/workspace-state';
@@ -31,6 +31,21 @@ for (const state of Object.keys(bodies) as (keyof typeof bodies)[]) {
     assert.equal(shouldNotifyAgentTurn(undefined, true, false, false), false);
   });
 }
+
+test('notification clicks require the original open project and an unarchived conversation', () => {
+  const session = createSession();
+  const other = { state: { id: 'other', sessions: [createSession()] } };
+  const project = { state: { id: 'original', sessions: [session] } };
+  const documents = [other, project];
+  const id = notificationProjectId(documents, session.id);
+  assert.equal(id, project.state.id);
+  assert.equal(notificationProjectId([other], session.id), undefined);
+  session.archived = true;
+  assert.equal(notificationProjectId(documents, session.id), undefined);
+  delete session.archived;
+  project.state.sessions = [createSession()];
+  assert.equal(notificationProjectId(documents, session.id), undefined);
+});
 
 function desktop() {
   const calls: unknown[] = [];

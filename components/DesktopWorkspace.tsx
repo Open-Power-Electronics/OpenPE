@@ -25,6 +25,7 @@ import WorkspaceLoading, { type LoadingStatus } from './WorkspaceLoading';
 import RawKiCadChat from './RawKiCadChat';
 import { loadAgentModelCatalog, resetAgentModelCatalogs } from './ModelSelect';
 import { api, writeWorkspaceRecovery } from '@/lib/bridge';
+import { notificationProjectId } from '@/lib/agent-notifications';
 import { importDocument, projectFilename, type Project } from '@/lib/project';
 import { createProjectAdmissions } from '@/lib/project-admission';
 import { createSession, sessionTitle, type SessionAction } from '@/lib/chat-sessions';
@@ -294,16 +295,51 @@ export default function DesktopWorkspace() {
     return writes.current;
   }, []);
   const { settings } = useAgentSettings();
-  useEffect(() => {
-    if (!settings.turnNotifications || rawMode) return;
-    return window.openpe?.onAgentNotification((id) => {
-      if (quit.current || pauseWorkspace.current) return;
-      const project = documentsRef.current.find(({ state }) =>
-        state.sessions.some((session) => session.id === id && !session.archived),
-      );
-      if (project) selectDocument(project.state.id, id);
+  const pendingNotification = useRef<{
+    projectId: string;
+    sessionId: string;
+    observer: MutationObserver;
+  } | null>(null);
+  const cancelNotificationClick = useCallback(() => {
+    pendingNotification.current?.observer.disconnect();
+    pendingNotification.current = null;
+  }, []);
+  useLayoutEffect(() => {
+    const target = pendingNotification.current;
+    if (target && notificationProjectId(documents, target.sessionId) !== target.projectId)
+      cancelNotificationClick();
+  }, [documents, cancelNotificationClick]);
+  useLayoutEffect(() => {
+    if (!settings.turnNotifications || rawMode || quitting || !window.openpe) return;
+    const projectFor = (id: string) => {
+      if (closing.current || quit.current || pauseWorkspace.current) return;
+      return notificationProjectId(documentsRef.current, id);
+    };
+    const unsubscribe = window.openpe.onAgentNotification((sessionId) => {
+      const projectId = projectFor(sessionId);
+      if (!projectId) return;
+      cancelNotificationClick();
+      // Electron already focused the window. Leave any modal and its draft in place,
+      // including dialogs owned outside the active Workbench's modal state.
+      const modal = document.querySelector('dialog:modal');
+      if (!modal) return selectDocument(projectId, sessionId);
+      const observer = new MutationObserver(() => {
+        const next = document.querySelector('dialog:modal');
+        if (next) return observer.observe(next, { attributeFilter: ['open'] });
+        cancelNotificationClick();
+        if (projectFor(sessionId) === projectId) selectDocument(projectId, sessionId);
+      });
+      pendingNotification.current = { projectId, sessionId, observer };
+      // Shared dialogs are body portals. Watch both close and removal, without
+      // observing streamed text or editor changes in the rest of the page.
+      observer.observe(modal, { attributeFilter: ['open'] });
+      observer.observe(document.body, { childList: true });
     });
-  }, [settings.turnNotifications, rawMode, selectDocument]);
+    return () => {
+      unsubscribe();
+      cancelNotificationClick();
+    };
+  }, [settings.turnNotifications, rawMode, quitting, selectDocument, cancelNotificationClick]);
   const prepareNotification = useCallback(
     async (id: string, turn: string) => {
       function currentSession() {

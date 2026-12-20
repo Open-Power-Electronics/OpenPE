@@ -375,9 +375,14 @@ priority over completion. Stop and restored history stay silent. Returning
 to the conversation before delivery cancels the alert. Changing the setting
 or hiding the conversation never replays an earlier status.
 
-Clicking an alert brings OpenPE forward and reveals the open conversation.
-Keep keyboard focus with the current work until the user clicks. Settings
-shows reported denial, unsupported notifications or delivery failure and
+Delivering an alert preserves keyboard focus. Clicking it brings OpenPE
+forward. With no modal dialog open, immediately reveal the conversation
+in its project's sidebar. Otherwise, keep the current project, conversation,
+draft and focus intact until the user closes the last modal. Then reveal
+the conversation from the most recent valid click. Turning off notifications
+cancels the pending switch.
+
+Settings shows reported denial, unsupported notifications or delivery failure and
 directs users to system settings when permission is unknown. Never request
 permission repeatedly. [Electron bridge](docs/API.md#electron-bridge) owns
 title freshness and delivery limits.

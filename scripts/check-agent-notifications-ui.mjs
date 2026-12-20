@@ -24,6 +24,7 @@ const documents = ['first', 'second'].map((id) => ({
   activeSessionId: id,
   sessions: [{ id, messages: [], draft: '' }],
 }));
+documents[1].sessions.push({ id: 'other', messages: [], draft: '' });
 const state = {
   version: 2,
   documents,
@@ -66,6 +67,8 @@ try {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(() => {
     window.requests = [];
+    window.appearanceWrites = [];
+    window.toolResults = [];
     window.notices = [];
     window.notificationStatus = 'unknown';
     window.statusChecks = 0;
@@ -82,9 +85,18 @@ try {
       listExamples: async () => ({ entries: [], warnings: [] }),
       listRecent: async () => ({ initialized: true, entries: [], warnings: [] }),
       onRecentChanged: () => () => {},
-      onCloseRequested: () => () => {},
+      onCloseRequested: (listener) => {
+        window.requestQuit = listener;
+        return () => {
+          window.requestQuit = null;
+        };
+      },
+      resolveClose: async (approved) => {
+        window.quitApproved = approved;
+      },
       releaseFile: async () => {},
       setDirty: async () => {},
+      setRawKiCadMode: async () => {},
       projectDirectory: async () => ({ entries: [], truncated: false }),
       writeWorkspaceRecovery: async (content) => {
         if (window.hold)
@@ -116,6 +128,8 @@ try {
     const nativeFetch = fetch;
     window.fetch = async (url, options = {}) => {
       const path = new URL(url, location.href).pathname;
+      if (path === '/api/appearance' && options.method === 'POST')
+        window.appearanceWrites.push(JSON.parse(options.body));
       if (path === '/api/agent-settings') {
         if (options.method === 'POST') localStorage.setItem('settings', options.body);
         return Response.json(
@@ -137,7 +151,10 @@ try {
           { headers: { 'Content-Type': 'text/event-stream' } },
         );
       }
-      if (path === '/api/chat/tool-result') return Response.json({ ok: true });
+      if (path === '/api/chat/tool-result') {
+        window.toolResults.push(JSON.parse(options.body));
+        return Response.json({ ok: true });
+      }
       return nativeFetch(url, options);
     };
   });
@@ -187,9 +204,10 @@ try {
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
     await input.waitFor();
   };
+  const presented = (id) => waitForAsync(page, (id) => window.presented === id, id);
   const session = async (id) => {
     await page.locator(`button[data-session-id="${id}"]:visible`).click();
-    await waitForAsync(page, (id) => window.presented === id, id);
+    await presented(id);
   };
   const send = async (text) => {
     const index = await page.evaluate(() => window.requests.length);
@@ -198,6 +216,12 @@ try {
     await waitForAsync(page, (index) => window.requests.length > index, index);
   };
   const emit = (event) => page.evaluate((event) => window.requests.at(-1)(event), event);
+  const clickAlert = (id) =>
+    page.evaluate(async (id) => {
+      window.activate(id);
+      // Let a project switch render and run its dialog cleanup before checking focus.
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, id);
   const finish = async (outcome = 'completed', text = 'Private reply') => {
     await emit({ type: 'text', text });
     await emit({ type: 'done', outcome });
@@ -325,6 +349,70 @@ try {
   await finish();
   await page.evaluate(() => window.activate('second'));
   await input.waitFor();
+  // Keep the original review live while the first project owns a separate rename dialog.
+  await send('Review while renaming another project');
+  await session('other');
+  await button('Toggle sidebar').click();
+  await session('first');
+  await emit({
+    type: 'capability-request',
+    tool: 'openpe_execute',
+    runId: 'review',
+    requestId: 'change',
+    token: 'change-token',
+    arguments: { name: 'part.properties', input: { ref: 'R1', value: '20k' } },
+  });
+  notices.push(['second', 'review']);
+  await expectNotices(notices);
+  const toolResult = (requestId) =>
+    waitForAsync(
+      page,
+      (id) =>
+        window.toolResults.find(
+          (r) => r.sessionId === 'second' && r.runId === 'review' && r.requestId === id,
+        ),
+      requestId,
+    );
+  assert.equal((await toolResult('change')).result.status, 'review-required');
+  const rename = page.getByRole('dialog', { name: 'Rename project' });
+  const name = rename.getByRole('textbox', { name: 'Name' });
+  const editProjectName = async (draft) => {
+    await page
+      .locator('.project-folder button[aria-current="page"]:visible')
+      .click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Rename' }).click();
+    await name.fill(draft);
+  };
+  await editProjectName('A-name-draft');
+  await clickAlert('second');
+  await emit({
+    type: 'capability-request',
+    tool: 'openpe_query',
+    runId: 'review',
+    requestId: 'inspect',
+    token: 'inspect-token',
+    arguments: { name: 'workbench.state' },
+  });
+  const observation = await toolResult('inspect');
+  assert.equal(observation.error, undefined);
+  assert.equal(observation.result.ui.filename, 'second.kicad_pro');
+  assert.deepEqual(
+    {
+      session: await page.evaluate(() => window.presented),
+      active: observation.result.ui.active,
+      hasDraft: JSON.stringify(observation.result).includes('A-name-draft'),
+    },
+    { session: 'first', active: false, hasDraft: false },
+    'The reviewing project must stay inactive and cannot read the rename draft.',
+  );
+  assert.ok(await name.evaluate((el) => document.activeElement === el));
+  await page.keyboard.type('-more');
+  assert.equal(await name.inputValue(), 'A-name-draft-more');
+  await rename.getByRole('button', { name: 'Cancel' }).click();
+  await presented('second');
+  await page.getByRole('heading', { name: 'Output voltage' }).waitFor();
+  await finish();
+  await expectNotices(notices);
   await send('Failed turn');
   await session('first');
   await finish('failed');
@@ -384,7 +472,12 @@ try {
   await finish();
   notices.push(['second', 'completed']);
   await expectNotices(notices);
+  await session('other');
+  await send('Check the other conversation');
   await session('second');
+  await finish();
+  notices.push(['other', 'completed']);
+  await expectNotices(notices);
   // Finish both turns while Settings is still checking system support.
   await send('Propose a change');
   await input.fill('Check the proposal');
@@ -413,7 +506,81 @@ try {
     { title: 'Output voltage', body: 'Waiting for your approval.' },
     { title: 'Output voltage', body: 'Turn completed.' },
   ]);
+  await dialog.getByRole('tab', { name: 'Appearance' }).click();
+  const accent = dialog.getByRole('textbox', { name: 'Accent color', exact: true });
+  await accent.fill('#123456');
+  // Only the most recent valid click should take effect after Done.
+  await clickAlert('other');
+  await clickAlert('second');
+  await clickAlert('missing');
+  assert.deepEqual(
+    await page.evaluate(() => ({
+      session: window.presented,
+      accent: document.activeElement?.value,
+      writes: window.appearanceWrites.length,
+    })),
+    { session: 'first', accent: '#123456', writes: 0 },
+    'An alert must leave Settings open with the unsaved accent focused in the first project.',
+  );
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('7');
+  assert.equal(await accent.inputValue(), '#123457');
+  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+  await waitForAsync(page, () => window.appearanceWrites.length > 0);
+  assert.deepEqual(
+    await page.evaluate(() => window.appearanceWrites.map((value) => value.profiles.shared.accent)),
+    ['#123457'],
+  );
+  assert.equal(await page.evaluate(() => window.presented), 'first');
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await presented('second');
+  await page.getByRole('heading', { name: 'Output voltage' }).waitFor();
+
+  const clickWhileInSettings = async (prompt) => {
+    await send(prompt);
+    await session('first');
+    await finish();
+    notices.push(['second', 'completed']);
+    await expectNotices(notices);
+    await settings();
+    await clickAlert('second');
+    assert.equal(await page.evaluate(() => window.presented), 'first');
+  };
+  await clickWhileInSettings('Disable alerts before leaving Settings');
+  await toggle.click();
+  await waitForAsync(page, () => !JSON.parse(localStorage.getItem('settings')).turnNotifications);
   await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(
+    await page
+      .locator('button[data-session-id][aria-current="true"]:visible')
+      .getAttribute('data-session-id'),
+    'first',
+  );
+  await settings();
+  await toggle.click();
+  await page.keyboard.press('Escape');
+  await presented('first');
+  await session('second');
+  await clickWhileInSettings('Enter Raw KiCad before leaving Settings');
+  const harness = page.getByRole('switch', { name: 'OpenPE harness' });
+  await harness.click();
+  await page.getByRole('heading', { name: 'Raw KiCad' }).waitFor();
+  await harness.click();
+  await presented('first');
+  // Quit replaces Settings with a save review. Cancelling quit cannot replay the click.
+  await editProjectName('Unsaved project');
+  await name.press('Enter');
+  await rename.waitFor({ state: 'hidden' });
+  await session('second');
+  await clickWhileInSettings('Cancel quit while an alert is waiting');
+  await page.evaluate(() => window.requestQuit());
+  const saveChanges = page.getByRole('dialog', { name: 'Save changes' });
+  await saveChanges.getByText('Unsaved project').waitFor();
+  await page.keyboard.press('Escape');
+  await waitForAsync(page, () => window.quitApproved === false);
+  await saveChanges.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => window.presented), 'first');
   await session('second');
   await send('Blocked by the system');
   await session('first');
@@ -457,7 +624,7 @@ try {
   await expectNotices(notices);
   assert.deepEqual(errors, []);
   console.log(
-    'Agent notifications passed for settings, visibility, outcomes, questions, reviews, Retry, queued turns, activation and IME.',
+    'Agent notifications passed for settings, visibility, outcomes, questions, reviews, Retry, queued turns, activation, modal drafts, project isolation, cancellation and IME.',
   );
 } finally {
   await browser.close();

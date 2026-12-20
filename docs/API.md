@@ -2292,7 +2292,17 @@ uses the same approval message as `review` but belongs to the most recently
 finished turn, even if a queued follow-up has started.
 Only the latest notification per conversation remains live. Raw KiCad mode,
 renderer replacement or loss, workspace clearing and window close revoke
-targets. The renderer rechecks that a clicked session is still open.
+targets.
+
+On click, Electron brings the window forward before sending the conversation
+ID. The renderer selects the conversation immediately unless a modal dialog
+is open. It retains only the latest valid project and conversation IDs in
+memory until the last modal closes. Select once only if notifications are
+still enabled, Workbench is active, no close or quit is in progress and the
+original project still contains the unarchived conversation. Disabling
+notifications, entering Raw KiCad, quitting or losing the target clears the
+pending click.
+
 A reported native failure suspends further attempts until restart. Some
 systems silently suppress delivery. [Agent conversation](../DESIGN.md#agent-conversation)
 defines status selection and presentation.
