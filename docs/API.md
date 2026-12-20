@@ -2282,7 +2282,11 @@ submissions in this document, using the same title function as the header
 and a single-line limit of 120 UTF-16 code units. No on-disk title lookup
 or additional title setter is available.
 
-The host checks the saved opt-in and window focus before showing an alert.
+Settings queries notification support after the opt-in is saved. Delivery
+queues the turn's recovery write without waiting for a separate support
+query, so a fast queued reply cannot replace the turn during that query.
+The host checks the saved opt-in, native support and window focus before
+showing an alert.
 Questions and live reviews refer to the running turn. A `completed-review`
 uses the same approval message as `review` but belongs to the most recently
 finished turn, even if a queued follow-up has started.

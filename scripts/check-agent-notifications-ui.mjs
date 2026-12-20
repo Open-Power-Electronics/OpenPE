@@ -1,10 +1,12 @@
 // Real workspace, chat and settings. All streams, persistence and native calls are controlled.
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
+import { createWorkspaceRecoveryStore } from '../server/workspace-storage.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 
 const { createProject, serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
@@ -51,13 +53,25 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage({ viewport: { width: 1320, height: 900 } });
   const errors = [];
+  const shown = [];
+  const handlers = new Map();
+  const store = createWorkspaceRecoveryStore('unused', { write: async () => {} });
+  let host;
+  await page.exposeFunction('saveRecovery', (content) =>
+    store.writeEncoded(content, host?.capture),
+  );
+  await page.exposeFunction('notifyTurn', (...args) =>
+    handlers.get('openpe:notify-agent-turn')({}, ...args),
+  );
   page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(() => {
     window.requests = [];
     window.notices = [];
     window.notificationStatus = 'unknown';
     window.statusChecks = 0;
-    Object.defineProperty(Notification, 'permission', { value: 'default' });
+    Object.defineProperty(Notification, 'permission', {
+      get: () => window.permission ?? 'default',
+    });
     Notification.requestPermission = () => {
       throw Error('Unexpected permission prompt');
     };
@@ -77,20 +91,19 @@ try {
           await new Promise((resolve) => {
             window.release = resolve;
           });
+        await window.saveRecovery(content);
         window.recovery = JSON.parse(content);
       },
       agentNotificationStatus: async () => {
         window.statusChecks++;
-        if (window.holdStatus)
-          await new Promise((resolve) => {
-            window.releaseStatus = resolve;
-          });
+        await window.pendingStatus;
         return window.notificationStatus;
       },
       setPresentedAgentSession: async (id) => {
         window.presented = id;
       },
       notifyAgentTurn: async (...args) => {
+        await window.notifyTurn(...args);
         window.notices.push(args);
       },
       onAgentNotification: (listener) => {
@@ -192,11 +205,37 @@ try {
   const expectNotices = async (expected) => {
     await waitForAsync(page, (count) => window.notices.length >= count, expected.length);
     assert.deepEqual(await page.evaluate(() => window.notices), expected);
+    assert.equal(shown.length, expected.length, 'Each eligible turn shows one native alert.');
   };
   await mount();
   await settings();
   assert.equal(await toggle.isChecked(), false);
   assert.equal(await page.evaluate(() => window.statusChecks), 0);
+  // Exercise the real host lookup and deduplication after checking that the switch exists.
+  const { registerAgentNotifications } = await import('../electron/agent-notifications.cjs');
+  const { sessionTitle } = await import('../server/workspace-format.mjs');
+  host = registerAgentNotifications({
+    ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
+    authorize: () => {},
+    win: { isFocused: () => true, isVisible: () => true, isMinimized: () => false },
+    enabled: () => true,
+    sessionTitle,
+    Notification: class extends EventEmitter {
+      static isSupported() {
+        return true;
+      }
+      constructor(options) {
+        super();
+        this.options = options;
+      }
+      show() {
+        shown.push(this.options);
+      }
+      close() {
+        this.emit('close');
+      }
+    },
+  });
   await toggle.focus();
   await toggle.dispatchEvent('compositionstart');
   await toggle.press('Space');
@@ -247,6 +286,7 @@ try {
   await finish('completed', '```openpe_session\n{"title":"Output voltage"}\n```\nPrivate reply');
   const notices = [['second', 'completed']];
   await expectNotices(notices);
+  assert.deepEqual(shown[0], { title: 'Output voltage', body: 'Turn completed.' });
   assert.ok(await input.evaluate((el) => el === document.activeElement));
   assert.equal(await input.inputValue(), 'Keep this draft Ω');
   assert.equal(
@@ -290,6 +330,14 @@ try {
   await finish('failed');
   notices.push(['second', 'failed']);
   await expectNotices(notices);
+  await session('second');
+  const beforeRetry = await page.evaluate(() => window.requests.length);
+  await button('Retry').click();
+  await waitForAsync(page, (count) => window.requests.length > count, beforeRetry);
+  await session('first');
+  await finish();
+  notices.push(['second', 'completed']);
+  await expectNotices(notices);
   await send('Return before delivery');
   await session('second');
   await page.evaluate(() => {
@@ -318,17 +366,18 @@ try {
   await expectNotices(notices);
   // Let the next queued request start before the proposal alert can reach the host.
   await page.evaluate(() => {
-    window.holdStatus = true;
+    window.release = undefined;
+    window.hold = true;
   });
   await finish('completed', '```openpe\n[{"type":"removePart","ref":"R1"}]\n```');
   await waitForAsync(
     page,
-    (count) => window.requests.length > count && !!window.releaseStatus,
+    (count) => window.requests.length > count && !!window.release,
     queued + 1,
   );
   await page.evaluate(() => {
-    window.holdStatus = false;
-    window.releaseStatus();
+    window.hold = false;
+    window.release();
   });
   notices.push(['second', 'completed-review']);
   await expectNotices(notices);
@@ -336,7 +385,52 @@ try {
   notices.push(['second', 'completed']);
   await expectNotices(notices);
   await session('second');
+  // Finish both turns while Settings is still checking system support.
+  await send('Propose a change');
+  await input.fill('Check the proposal');
+  await button('Queue message').click();
+  const beforeFollowUp = await page.evaluate(() => window.requests.length);
+  await session('first');
+  const checks = await page.evaluate(() => {
+    window.pendingStatus = new Promise((resolve) => {
+      window.releaseStatus = resolve;
+    });
+    return window.statusChecks;
+  });
+  await settings();
+  await waitForAsync(page, (count) => window.statusChecks > count, checks);
+  await finish('completed', '```openpe\n[{"type":"removePart","ref":"R1"}]\n```');
+  await waitForAsync(page, (count) => window.requests.length > count, beforeFollowUp);
+  await finish('completed', 'Follow-up finished');
+  await waitForAsync(
+    page,
+    () => window.recovery.documents[1].sessions[0].messages.at(-1)?.text === 'Follow-up finished',
+  );
+  await page.evaluate(() => window.releaseStatus());
+  notices.push(['second', 'completed-review'], ['second', 'completed']);
+  await expectNotices(notices);
+  assert.deepEqual(shown.slice(-2), [
+    { title: 'Output voltage', body: 'Waiting for your approval.' },
+    { title: 'Output voltage', body: 'Turn completed.' },
+  ]);
+  await page.keyboard.press('Escape');
+  await session('second');
+  await send('Blocked by the system');
+  await session('first');
   await page.evaluate(() => {
+    window.permission = 'denied';
+  });
+  await finish('completed', 'Finished without permission');
+  await waitForAsync(
+    page,
+    () =>
+      window.recovery.documents[1].sessions[0].messages.at(-1)?.text ===
+      'Finished without permission',
+  );
+  await expectNotices(notices);
+  await session('second');
+  await page.evaluate(() => {
+    window.permission = 'default';
     window.notificationStatus = 'denied';
   });
   await settings();
@@ -363,7 +457,7 @@ try {
   await expectNotices(notices);
   assert.deepEqual(errors, []);
   console.log(
-    'Agent notification settings, session visibility, turn outcomes, questions, reviews, activation and IME passed.',
+    'Agent notifications passed for settings, visibility, outcomes, questions, reviews, Retry, queued turns, activation and IME.',
   );
 } finally {
   await browser.close();

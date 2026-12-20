@@ -65,10 +65,12 @@ export function useAgentNotifications(
       shouldNotifyAgentTurn(status, enabled, document.hasFocus(), presented);
     if (!bridge || !prepare || !status || !eligible()) return;
 
-    // Workbench reports the committed session, including any automatic title,
-    // before this resumes. A later queued turn has its own delivery record.
     const deliver = async () => {
-      if ((await agentNotificationStatus()) !== 'unknown' || !eligible()) return;
+      // Workbench publishes the session and its title in the parent effect.
+      // Queue this snapshot in the same tick. A separate status round trip
+      // could let the next reply finish before Electron sees this one.
+      await Promise.resolve();
+      if (!eligible() || window.Notification?.permission === 'denied') return;
       if (!(await prepare(sessionId, turn)) || !eligible()) return;
       entry.sent = true;
       await bridge.notifyAgentTurn(sessionId, status);
