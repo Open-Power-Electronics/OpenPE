@@ -323,10 +323,12 @@ try {
   assert.match(await markedTurn.innerText(), /Measure ringing too/);
 
   const runFixture = async (provider, mode) => {
-    const index = await send('Explain ripple.');
+    const index = await send(
+      provider === 'codex' ? 'initial transcript marker' : 'Explain ripple.',
+    );
     const request = await page.evaluate((i) => window.runs[i].request, index);
     assert.equal(request.provider, provider);
-    const fixture = provider === 'pi' ? 'agent-pi-cli' : 'agent-claude-native-cli';
+    const fixture = provider === 'pi' ? 'agent-pi-cli' : `agent-${provider}-native-cli`;
     const events = [];
     const result = await runAgent(
       provider,
@@ -335,6 +337,7 @@ try {
       (event) => events.push(event),
       new AbortController().signal,
       {
+        ...(provider === 'codex' && { nativeSession: { continuing: false } }),
         resolve: async () => ({
           file: process.execPath,
           args: [`tests/fixtures/${fixture}.mjs`, mode],
@@ -345,6 +348,73 @@ try {
     assert.equal(result.outcome, 'completed', JSON.stringify(events));
     return { index, events };
   };
+
+  await button('Inverter · Second').click();
+  const usageByModel = async () => {
+    const read = async (label) => {
+      assert.equal(await panel.locator('.agent-settings-model').innerText(), label);
+      if (!(await usage.count())) return null;
+      await usage.hover();
+      return [await usage.locator('span').first().innerText(), await detail.innerText()];
+    };
+    const original = await read('Model');
+    await button('Switch model').click();
+    const other = await read('Other');
+    await button('Switch model').click();
+    return [original, other, await read('Model')];
+  };
+  const reported = { type: 'agent-info', model: 'other', reasoningEffort: 'medium' };
+  const different = await send('Check the input voltage.');
+  assert.equal(await page.evaluate((i) => window.runs[i].request.model, different), 'model');
+  await deliver(different, reported, tokens(32000, 128000), reply('Input checked.'), done, null);
+  await idle();
+  const initial = await usageByModel();
+
+  // A new send starts with the requested model. ACP can confirm it after reporting usage.
+  const late = await send('Check the output voltage.');
+  await deliver(late, tokens(2400), reply('Output checked.'));
+  await usage.getByText('2,400', { exact: true }).waitFor();
+  await deliver(
+    late,
+    { type: 'agent-info' },
+    { type: 'agent-info', reasoningEffort: 'high' },
+    { type: 'agent-info', model: 'invalid model' },
+    { type: 'agent-info', model: 'model', reasoningEffort: 'high' },
+    done,
+    null,
+  );
+  await idle();
+  assert.deepEqual(await usage.allInnerTexts(), ['2,400']);
+
+  // The change must retire both the visible count and the one waiting for the text flush.
+  const changed = await send('Check the inductor current.');
+  await deliver(changed, compacted, tokens(12000));
+  await usage.getByText('12,000', { exact: true }).waitFor();
+  await deliver(changed, tokens(13000), reply('Current checked.'), reported);
+  await panel.getByText('Current checked.', { exact: true }).waitFor();
+  const streaming = await usageByModel();
+  await deliver(changed, done, null);
+  await idle();
+  const finished = await usageByModel();
+  assert.match(await markedTurn.innerText(), /Current checked/);
+  const forOther = [null, ['25%', '32,000 of 128,000 context tokens used'], null];
+  assert.deepEqual(
+    { initial, streaming, finished },
+    { initial: forOther, streaming: [null, null, null], finished: [null, null, null] },
+  );
+
+  const { index, events } = await runFixture('codex', 'old-reroute');
+  const beforeChange = events.findIndex((event) => event.type === 'context-usage');
+  const afterChange = events.findLastIndex((event) => event.type === 'context-usage');
+  assert.ok(beforeChange >= 0 && afterChange > beforeChange);
+  await deliver(index, ...events.slice(0, beforeChange + 1));
+  await usage.getByText('12,000', { exact: true }).waitFor();
+  await deliver(index, ...events.slice(beforeChange + 1, afterChange));
+  await usage.waitFor({ state: 'detached' });
+  await deliver(index, ...events.slice(afterChange), done, null);
+  await idle();
+  assert.deepEqual(await usageByModel(), forOther);
+  await button('Inverter · First').click();
 
   // Pause after the tool call, during the next reply and after successful completion.
   const toolUsage = {};
@@ -414,7 +484,7 @@ try {
   assert.equal(await detail.innerText(), '16,000 of 64,000 context tokens used');
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: live context usage, Claude and Pi tool calls, Pi retries, keyboard and composition, project and session isolation, successful compaction only, clean history replay.',
+    'PASS: live context usage, reported models and Codex rerouting, Claude and Pi tool calls, Pi retries, keyboard and composition, project and session isolation, successful compaction only, clean history replay.',
   );
 } finally {
   await browser.close();

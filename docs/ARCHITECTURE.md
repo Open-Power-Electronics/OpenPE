@@ -928,7 +928,7 @@ include `tests/model-resource-capabilities.test.ts`,
 | Agent or renderer concern | Focused checks |
 | --- | --- |
 | Agent adapters | `tests/agent-acp.test.ts` (DeepSeek), `tests/antigravity.test.ts`, `tests/agent-provider-runtime.test.ts` |
-| Context usage, tool calls, Pi retries, compaction and focus when usage clears | `tests/agent-context-usage.test.ts`, `tests/agent-codex-native.test.ts`, `tests/agent-claude-native.test.ts`, `tests/agent-provider-runtime.test.ts`, `check-agent-usage-ui.mjs`, `check-agent-tools-ui.mjs` |
+| Context usage by model, Codex rerouting, tool calls, Pi retries, compaction and focus when usage clears | `tests/agent-context-usage.test.ts`, `tests/agent-codex-native.test.ts`, `tests/agent-claude-native.test.ts`, `tests/agent-provider-runtime.test.ts`, `check-agent-usage-ui.mjs`, `check-agent-tools-ui.mjs` |
 | Agent CLI discovery and selection | `tests/agent-discovery.test.ts`, `tests/agent-cli-settings.test.ts`, `scripts/check-agent-providers-ui.mjs` (mocked browser) |
 | Questions and answer delivery | `tests/agent-questions.test.ts`, `check-agent-questions-ui.mjs`, `check-agent-reading-ui.mjs` |
 | Transcript reading, search, Edit, prompt history and focus | `check-agent-reading-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-stop-ui.mjs` |

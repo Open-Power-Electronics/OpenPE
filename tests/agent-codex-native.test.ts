@@ -124,6 +124,37 @@ for (const mode of ['old-early', 'old-started']) {
   });
 }
 
+for (const mode of ['old-reroute', 'reroute']) {
+  test(`Codex reports a model change between counts only for its own turn (${mode})`, async (t) => {
+    const first: NativeSession = { continuing: false };
+    t.after(() => first.session?.close());
+    const events: { type: string }[] = [];
+    const collect = (event: { type: string }) => {
+      if (event.type === 'agent-info' || event.type === 'context-usage') events.push(event);
+    };
+    const model = { model: 'model' };
+    const initial = { type: 'agent-info', model: 'model', reasoningEffort: 'high' };
+    const usage = { type: 'context-usage', usedTokens: 32000, windowTokens: 128000 };
+    const result = await runTurn(first, fixture(mode), collect, undefined, model);
+    assert.equal(result.outcome, 'completed');
+    assert.deepEqual(events, [
+      initial,
+      { type: 'context-usage', usedTokens: 12000 },
+      { type: 'agent-info', model: 'other' },
+      usage,
+    ]);
+    if (mode === 'old-reroute') return assert.equal(first.session, undefined);
+
+    assert.ok(first.session);
+    events.length = 0;
+    const second = { continuing: true, session: first.session };
+    const noLaunch = async () => assert.fail('The original thread should still be available.');
+    const resumed = await runTurn(second, noLaunch, collect, undefined, model);
+    assert.equal(resumed.outcome, 'completed');
+    assert.deepEqual(events, [initial, usage], 'A reroute must not change the thread model.');
+  });
+}
+
 test('Codex closes a continued process when its originating turn is cancelled', async (t) => {
   const first: NativeSession = { continuing: false };
   assert.equal((await runTurn(first, fixture('cancel'), () => {})).outcome, 'completed');

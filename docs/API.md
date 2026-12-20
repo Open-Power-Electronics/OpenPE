@@ -2075,6 +2075,14 @@ Chat frames use `data: <JSON>\n\n`, with comment heartbeats every 15 seconds. Th
 | `capability-request`    | `runId`, `sessionId`, `requestId`, `token`, `tool`, `arguments`                                                |
 | `done`                  | `outcome?: 'completed'/'failed'/'cancelled'`, `continuation?` for a qualifying completed Workbench turn        |
 
+Each turn attributes `context-usage` to the requested model until the provider
+reports a valid `agent-info.model`. Use that exact ID for subsequent reports.
+A different ID invalidates both displayed and pending counts immediately.
+Missing, invalid or repeated IDs and effort-only updates preserve the count.
+Apply the [provider model ID rules](../lib/agent-providers.ts) without alias
+resolution. Codex, Claude Code and Pi IDs are bounded to 200 ASCII characters.
+DeepSeek Harness and Antigravity use the ACP limits above.
+
 Both counts are integers in tokens. The range is 0 to 9,007,199,254,740,991
 for `usedTokens` and 1 to 9,007,199,254,740,991 for `windowTokens`.
 A missing or invalid used count suppresses the report. A missing or invalid
@@ -2083,8 +2091,10 @@ The service uses the following provider data and excludes cumulative billing
 totals, local estimates and compaction summaries.
 
 - Codex supplies `tokenUsage.last.totalTokens` and `modelContextWindow` on
-  `thread/tokenUsage/updated` for the active thread and turn. Usage and
-  compaction notifications that arrive before the turn ID share the pending
+  `thread/tokenUsage/updated` for the active thread and turn. For that same
+  thread and turn, `model/rerouted` supplies a valid `toModel` as a model-only
+  `agent-info` update. The thread keeps its initial model for continuation.
+  Early model, usage and compaction notifications share the pending
   event limit of 256 records and 2,000,000 UTF-16 code units in total.
   Replay matching notifications in order once the `turn/start` response
   identifies the turn. On full-history submissions without native continuation,

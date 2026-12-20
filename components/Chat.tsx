@@ -16,7 +16,7 @@ import type { AgentWorkspaceContext } from '@/context/agent-workspace-context';
 import { chatRequestHistory, type Message } from '@/lib/chat-sessions';
 import type { DeepSeekReasoningPreference } from '@/lib/workspace-state';
 import { suggestedSessionTitle, withoutSessionTitle } from '@/lib/session-title';
-import { agentName } from '@/lib/agent-providers';
+import { agentName, validAgentModelId } from '@/lib/agent-providers';
 import { api } from '@/lib/bridge';
 import { extractProposal, type Operation } from '@/lib/proposals';
 import AgentLogo from './AgentLogo';
@@ -973,7 +973,12 @@ export default function Chat({
     let receivedContinuation: NativeContinuation | undefined;
     let timings: ChatTimings = {};
     let responseModel = '';
+    let usageModel = turnModel;
     let latestUsage: AgentComposerProps['contextUsage'];
+    const clearUsage = () => {
+      latestUsage = undefined;
+      setContextUsage(undefined);
+    };
     let flushTimer: ReturnType<typeof setTimeout> | undefined;
     // Paint only the latest text and usage in each batch, including usage-only updates.
     const scheduleFlush = () => {
@@ -1178,7 +1183,7 @@ export default function Chat({
           ) {
             latestUsage = {
               provider: turnProvider,
-              model: turnModel,
+              model: usageModel,
               usedTokens: e.usedTokens,
               windowTokens:
                 e.windowTokens && Number.isSafeInteger(e.windowTokens) && e.windowTokens > 0
@@ -1188,8 +1193,7 @@ export default function Chat({
             scheduleFlush();
           }
           if (!done && (e.type === 'context-usage-cleared' || e.type === 'context-compacted')) {
-            latestUsage = undefined;
-            setContextUsage(undefined);
+            clearUsage();
             if (e.type === 'context-compacted') {
               compacted = true;
               setTurnStatus(undefined);
@@ -1252,6 +1256,10 @@ export default function Chat({
             void capabilityRequest(e);
           }
           if (e.type === 'agent-info') {
+            if (!done && validAgentModelId(turnProvider, e.model) && e.model !== usageModel) {
+              usageModel = e.model;
+              clearUsage();
+            }
             responseModel = [e.model, e.reasoningEffort].filter(Boolean).join(' · ');
             setLiveModel(responseModel);
           }

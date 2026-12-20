@@ -369,9 +369,14 @@ When the presented conversation contains messages, Find in conversation appears 
 Composer is one rounded surface: permissions left, model/effort/Send or Stop right even at minimum width. Settings → Workspace owns Messages sent while running: Queue (default) sends follow-ups in order after successful completion; Steer injects text into the active Codex turn without interrupting it. Other Agents, connecting turns and attachments use Queue. No mode picker appears in the composer. With an empty draft, a running turn shows Stop; with a draft, show Queue or Steer beside a distinct solid Stop icon. Keep the action word at narrow widths and hide its decorative icon when the control row is 360 px or narrower. A paused queue with a new draft shows Queue without Stop. Show remaining text capacity in the last 500 characters of a Workbench draft and indicate the limit when full. The compact permission menu fits its content and uses 4 px popup insets and 6 px vertical row padding. Its options are Review changes / Confirm file and design changes and Auto-approve / Run supported commands automatically. The permission trigger uses a checked shield in the profile accent for Review and a yellow exclamation shield for Auto. Keep its 34 px target transparent and borderless. Hover and the open menu emphasize the shield stroke. Keyboard focus uses a quiet outline. Queries, observation and presentation/session controls execute directly in Review; file drafts, design edits and file writes require Apply/Reject confirmation. Agent navigation cannot implicitly apply pending Source; source.apply is a separate reviewed change. Review cards capture immutable arguments against the current project state; mode changes never run old cards. Fenced proposals retain submission mode.
 
 The Workbench composer shows Context usage beside the model picker when the
-current conversation has a report for the selected Agent and model. Show the
-percentage of the reported window used, or the used token count alone when the
-window is unknown. Hover and keyboard focus reveal exact counts in tokens.
+current conversation has a report for the selected Agent and model. Start each
+turn with the requested model. If the Agent reports a different model, clear
+the indicator and wait for a new count for that model. Leave the picker
+unchanged. Switching the picker hides or reveals the latest count according
+to the exact model ID.
+
+Show the percentage of the reported window used, or the used token count alone
+when the window is unknown. Hover and keyboard focus reveal exact counts in tokens.
 Keep this read-only indicator separate from the draft character limit. Clear
 it on Send, confirmed compaction, Stop or failure. Updating the count preserves
 focus. If the focused indicator disappears, return focus to the same visible

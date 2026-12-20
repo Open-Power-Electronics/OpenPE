@@ -3,7 +3,8 @@ import readline from 'node:readline';
 
 const [, , fixture] = process.argv;
 const earlyContext = fixture === 'old-early' || fixture === 'old-started';
-const old = fixture === 'old' || earlyContext;
+const reroute = fixture === 'reroute' || fixture === 'old-reroute';
+const old = fixture === 'old' || earlyContext || fixture === 'old-reroute';
 const input = readline.createInterface({ input: process.stdin });
 const send = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
 const threadId = 'codex-fixture-thread';
@@ -57,8 +58,8 @@ input.on('line', (line) => {
       id: request.id,
       result: {
         thread: { id: threadId, ephemeral: true },
-        model: 'fixture',
-        reasoningEffort: 'high',
+        model: reroute ? request.params.model : 'fixture',
+        reasoningEffort: reroute ? request.params.config.model_reasoning_effort : 'high',
       },
     });
   }
@@ -100,7 +101,21 @@ input.on('line', (line) => {
         }
       }
     }
+    const changeModel = reroute && turns === 1;
+    const target = { fromModel: 'model', toModel: 'other' };
+    if (changeModel) {
+      notify('thread/tokenUsage/updated', turnId, { tokenUsage: { last: { totalTokens: 12000 } } });
+      notify('model/rerouted', 'other-turn', { toModel: 'stale' });
+      if (old) notify('model/rerouted', turnId, target);
+    }
     send({ id: request.id, result: { turn: { id: turnId } } });
+    if (changeModel) {
+      if (!old) notify('model/rerouted', turnId, target);
+      notify('model/rerouted', turnId, { threadId: 'other-thread', toModel: 'foreign' });
+      notify('model/rerouted', 'other-turn', { toModel: 'late' });
+      notify('model/rerouted', turnId, { fromModel: 'other' });
+      notify('model/rerouted', turnId, { toModel: 'invalid model' });
+    }
     if (fixture !== 'no-window')
       notify('thread/tokenUsage/updated', turnId, {
         tokenUsage: { last: { totalTokens: 32000 }, modelContextWindow: 128000 },

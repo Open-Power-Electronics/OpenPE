@@ -952,6 +952,7 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
           codex.native ||
           (event.id === undefined &&
             (event.method === 'thread/tokenUsage/updated' ||
+              event.method === 'model/rerouted' ||
               event.params?.item?.type === 'contextCompaction'));
         if (
           turnScoped &&
@@ -1104,6 +1105,12 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
             notificationTurn !== activeTurnId)
         )
           return;
+        if (event.method === 'model/rerouted') {
+          // A reroute applies only to this turn. Keep the thread's initial model for continuation.
+          const model = event.params?.toModel;
+          if (validAgentModelId(provider, model)) emit({ type: 'agent-info', model });
+          return;
+        }
         if (codex.native && event.method === 'thread/tokenUsage/updated') {
           const window = event.params?.tokenUsage?.modelContextWindow;
           codex.modelContextWindow =
