@@ -928,14 +928,16 @@ include `tests/model-resource-capabilities.test.ts`,
 | Agent or renderer concern | Focused checks |
 | --- | --- |
 | Agent adapters | `tests/agent-acp.test.ts` (DeepSeek), `tests/antigravity.test.ts`, `tests/agent-provider-runtime.test.ts` |
+| Context usage by model, Codex rerouting, Claude Code model changes, tool calls, Pi retries, compaction and focus when usage clears | `tests/agent-context-usage.test.ts`, `tests/agent-codex-native.test.ts`, `tests/agent-claude-native.test.ts`, `tests/agent-provider-runtime.test.ts`, `check-agent-usage-ui.mjs`, `check-agent-tools-ui.mjs` |
 | Agent CLI discovery and selection | `tests/agent-discovery.test.ts`, `tests/agent-cli-settings.test.ts`, `scripts/check-agent-providers-ui.mjs` (mocked browser) |
 | Questions and answer delivery | `tests/agent-questions.test.ts`, `check-agent-questions-ui.mjs`, `check-agent-reading-ui.mjs` |
 | Transcript reading, search, Edit, prompt history and focus | `check-agent-reading-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-stop-ui.mjs` |
-| Retry after failure or Stop | `tests/agent-retry.test.ts`, `check-agent-retry-ui.mjs` |
+| Retry after failure or Stop, including context usage and compaction | `tests/agent-retry.test.ts`, `check-agent-retry-ui.mjs`, `check-agent-usage-ui.mjs` |
 | Markdown, user messages, code, tables and formulas | `tests/agent-markdown.test.ts`, `check-agent-message-ui.mjs`, `check-agent-code-ui.mjs`, `check-agent-table-ui.mjs`, `check-agent-math-ui.mjs` |
 | Streaming Markdown | `node scripts/check-agent-streaming-markdown-ui.mjs` checks parser inputs after appends, corrections and hidden updates. It tracks table and code nodes and wrap choices across split list markers, adjacent quotations, indented code and partial table separators. It checks URL labels against earlier definitions, changing links and footnotes, partial formulas and final reply DOM equality. It feeds 2 KiB at 40 ms intervals through the production reply component in headless Chromium. Each sample includes synchronous rendering and layout. The median for roughly 400 KB must stay within three times the 20 KB median. The script also reports 100 KB and times the final whole-reply render separately. |
 | Tool reviews, history and diagnostics | `check-agent-tools-ui.mjs`, `check-agent-history-ui.mjs`, `check-agent-review-navigation-ui.mjs` |
 | Queued messages and attachments | `check-agent-queue-preview-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-attachments-ui.mjs`, `check-agent-files-ui.mjs`, `check-annotations.mjs` |
+| Native continuation after steering and full history replay | `tests/chat-sessions.test.ts`, `tests/agent-native-continuation.test.ts`, `tests/agent-follow-ups.test.ts`, `check-agent-steer-continuation-ui.mjs` |
 | Component drawing | `tests/component-drawing-parity.test.ts`, `tests/component-drawing-geometry.test.ts`, `tests/symbol-drawing.test.ts`, `tests/footprint-drawing.test.ts`, `check-component-drawing-ui.mjs` |
 | Component STEP | `tests/component-cad.test.ts`, `tests/component-step-scene.test.ts`, `check-component-drawing-ui.mjs --model-cad`, `tests/model-resource-capabilities.test.ts`, `tests/component-model-service.test.ts`, opt-in `tests/model-cad-kernel-native.test.ts` |
 | [Panel Find](../DESIGN.md#panel-find) | `tests/panel-find.test.ts`, `check-panel-find-ui.mjs`, `check-model-checks-ui.mjs` |

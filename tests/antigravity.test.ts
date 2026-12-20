@@ -108,6 +108,12 @@ test('Antigravity selects exact models and levels, accepts images and isolates W
           );
     assert.equal(result.outcome, 'completed');
     assert.deepEqual(
+      events.filter((event) => event.type === 'context-usage'),
+      mode === 'bridged'
+        ? [{ type: 'context-usage', usedTokens: 16000, windowTokens: 256000 }]
+        : [],
+    );
+    assert.deepEqual(
       events.filter((e) => e.type === 'text-delta').map((e) => e.delta),
       ['one', ' two'],
     );

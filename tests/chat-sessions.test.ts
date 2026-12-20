@@ -6,11 +6,37 @@ import {
   openNewSession,
   renameSession,
   restoreSessions,
+  sameChatHistory,
   sessionTitle,
   updateSession,
   type Message,
   type SessionState,
 } from '../lib/chat-sessions';
+
+test('steered history detects earlier edits even when the last accepted input is unchanged', () => {
+  const prompt: Message = {
+    id: 'prompt',
+    role: 'user',
+    text: 'Check the resistor.',
+    files: [{ kind: 'text', name: 'values.txt', text: 'R1 10 Ω' }],
+  };
+  const reply: Message = { id: 'reply', role: 'assistant', text: 'Checking R1.' };
+  const first: Message = { id: 'first', role: 'user', text: 'Use 5 V.' };
+  const last: Message = { id: 'last', role: 'user', text: 'Include power.' };
+  const messages = [prompt, reply, first, last];
+  assert.ok(sameChatHistory(messages, messages));
+  assert.ok(sameChatHistory(messages, [prompt, { ...reply, applied: true }, first, last]));
+  for (const changed of [
+    [{ ...prompt, text: 'Check the capacitor.' }, reply, first, last],
+    [{ ...prompt, files: [] }, reply, first, last],
+    [prompt, { ...reply, error: true }, first, last],
+    [prompt, reply, { ...first, id: 'replacement' }, last],
+    [prompt, first, reply, last],
+    [prompt, reply, last],
+    [prompt, reply, first, { ...last, text: 'Include current.' }],
+  ])
+    assert.equal(sameChatHistory(messages, changed), false);
+});
 
 test('request history includes all eligible entries in conversation order', () => {
   const older: Message = {

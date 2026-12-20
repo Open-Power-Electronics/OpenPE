@@ -20,6 +20,27 @@ export type Message = {
   files?: AgentFile[];
 };
 
+// Compare mounted messages without expanding attachments or serializing a full replay.
+export function sameChatHistory(previous: readonly Message[], current: readonly Message[]) {
+  if (previous === current) return true;
+  return (
+    previous.length === current.length &&
+    previous.every((before, index) => {
+      const after = current[index];
+      return (
+        before === after ||
+        (before.id === after.id &&
+          before.role === after.role &&
+          before.text === after.text &&
+          before.error === after.error &&
+          before.outcome === after.outcome &&
+          before.files === after.files &&
+          before.annotations === after.annotations)
+      );
+    })
+  );
+}
+
 export function chatRequestHistory(messages: readonly Message[]) {
   const history: Pick<Message, 'role' | 'text'>[] = [];
   for (const message of messages) {

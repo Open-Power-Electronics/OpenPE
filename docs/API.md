@@ -1979,6 +1979,23 @@ Exactly one of `history` and `continuation` is required. A full submission inclu
 
 Workbench offers native continuation when the runtime proves that continuation and automatic compaction are available and enabled. A successful qualifying turn returns an opaque `continuation` scoped to the Origin, mounted owner, conversation, project or submitted schematic identity, provider, model, reasoning effort and capability availability. The credential is single-use and renewed on each successful qualifying turn. The service retains at most eight idle native sessions for up to 30 minutes each. Native provider session identifiers stay in the service. Every admitted turn issues its own capability, question and steering credentials. A full submission replaces the prior idle session for that owner. The renderer releases idle sessions on unmount or Workbench suspension. Renderer replacement, mode changes, plugin changes and service shutdown invalidate retained state. Desktop quit waits for pending native session disposal. A failed or stopped turn cannot issue a continuation. Raw KiCad keeps its separate one-shot transport.
 
+Workbench tracks steering by request ID until `done`. With no `input-accepted`
+events, the reply remains the last message. With every request acknowledged,
+the last distinct acknowledgment identifies the end of the transcript.
+Repeated acknowledgments do not move that boundary. If at least one input was
+accepted and another was rejected or remains unconfirmed, Workbench releases
+the continuation on the next submission and sends full history. A receipt
+before `done` resolves only its own request ID, even after a delivery error.
+Unacknowledged inputs stay out of the transcript.
+
+After accepted steering, Workbench also releases the continuation before
+submission if the conversation, provider, model or recorded messages changed,
+or if the submitted draft came from Edit on a sent message. The mounted
+conversation tracks the draft's origin independently of turn completion.
+Each queued message keeps its own origin through dispatch or restoration to
+the composer. A full submission includes accepted inputs in their
+[display order](../DESIGN.md#agent-conversation).
+
 Codex requires a supported stable 0.x app-server from 0.170.0, a confirmed ephemeral thread and a reported positive model context window. Claude Code requires 2.1.332 or later and an enabled native auto-compaction state, checked each turn. It keeps the runtime in memory and rotates the scoped MCP connection between turns. Pi requires private session-file support and an enabled automatic-compaction state from RPC. DeepSeek Harness requires ACP session resume and proof of enabled compaction for the exact isolated session. Pi and DeepSeek reopen the private session with a fresh scoped child per turn. These checks do not change provider settings on disk.
 
 An unavailable or mismatched continuation returns HTTP 409 with `code: 'OPENPE_AGENT_CONTINUATION_UNAVAILABLE'` before model execution. Workbench then makes one full submission. Once a resumed turn is admitted, any runtime failure is shown as that turn's failure.
@@ -2055,22 +2072,84 @@ retry settings.
 
 Chat frames use `data: <JSON>\n\n`, with comment heartbeats every 15 seconds. The public event union in [`lib/chat-stream.ts`](../lib/chat-stream.ts) includes:
 
-| `type`               | Payload fields                                                                                                 |
-| -------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `status`             | `stage?`, `text`                                                                                               |
-| `input-ready`        | `runId`, `sessionId`, `token`; active same-turn text steering is available.                                    |
-| `input-accepted`     | `requestId`, `sessionId`, `prompt`; native acknowledgment, emitted before subsequent streamed text/completion. |
-| `text`               | `text`                                                                                                         |
-| `text-delta`         | `delta`                                                                                                        |
-| `text-replace`       | `text`                                                                                                         |
-| `error`              | `text`                                                                                                         |
-| `timing`             | `timings`                                                                                                      |
-| `agent-info`         | `model?`, `reasoningEffort?`                                                                                   |
-| `process`            | `id`, `text`, `append?`; provider-supplied progress, separate from final response text.                        |
-| `question-request`   | `runId`, `sessionId`, `requestId`, `token`, `questions:AgentQuestion[]`.                                       |
-| `question-closed`    | `requestId`, `sessionId`; invalidates an unanswered native request.                                            |
-| `capability-request` | `runId`, `sessionId`, `requestId`, `token`, `tool`, `arguments`                                                |
-| `done`               | `outcome?: 'completed'/'failed'/'cancelled'`, `continuation?` for a qualifying completed Workbench turn      |
+| `type`                  | Payload fields                                                                                                 |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `status`                | `stage?`, `text`                                                                                               |
+| `input-ready`           | `runId`, `sessionId`, `token`; active same-turn text steering is available.                                    |
+| `input-accepted`        | `requestId`, `sessionId`, `prompt`; native acknowledgment, emitted before subsequent streamed text/completion. |
+| `text`                  | `text`                                                                                                         |
+| `text-delta`            | `delta`                                                                                                        |
+| `text-replace`          | `text`                                                                                                         |
+| `error`                 | `text`                                                                                                         |
+| `timing`                | `timings`                                                                                                      |
+| `agent-info`            | `model?`, `reasoningEffort?`                                                                                   |
+| `context-usage`         | `usedTokens`, `windowTokens?` for the current model context.                                                   |
+| `context-usage-cleared` | No payload. Discard the previous usage report and any pending display update.                                  |
+| `context-compacted`     | No payload. The provider confirmed a compaction during this turn.                                              |
+| `process`               | `id`, `text`, `append?`; provider-supplied progress, separate from final response text.                        |
+| `question-request`      | `runId`, `sessionId`, `requestId`, `token`, `questions:AgentQuestion[]`.                                       |
+| `question-closed`       | `requestId`, `sessionId`; invalidates an unanswered native request.                                            |
+| `capability-request`    | `runId`, `sessionId`, `requestId`, `token`, `tool`, `arguments`                                                |
+| `done`                  | `outcome?: 'completed'/'failed'/'cancelled'`, `continuation?` for a qualifying completed Workbench turn        |
+
+Each turn attributes `context-usage` to the requested model until the service
+reports a valid `agent-info.model`. When that ID changes, the renderer
+immediately discards displayed and pending counts and uses the exact ID for
+subsequent reports. Missing, invalid or repeated IDs and effort-only updates
+do not invalidate a count on their own.
+Apply the [provider model ID rules](../lib/agent-providers.ts) without alias
+resolution. Codex, Claude Code and Pi IDs are bounded to 200 ASCII characters.
+DeepSeek Harness and Antigravity use the ACP limits above.
+
+Both counts are integers in tokens. The range is 0 to 9,007,199,254,740,991
+for `usedTokens` and 1 to 9,007,199,254,740,991 for `windowTokens`.
+A missing or invalid used count suppresses the report. A missing or invalid
+window leaves only the used count. Each report replaces both values.
+The service uses the following provider data and excludes cumulative billing
+totals, local estimates and compaction summaries.
+
+- Codex supplies `tokenUsage.last.totalTokens` and `modelContextWindow` on
+  `thread/tokenUsage/updated` for the active thread and turn. For that same
+  thread and turn, `model/rerouted` supplies a valid `toModel` as a model-only
+  `agent-info` update. The thread keeps its initial model for continuation.
+  Early model, usage and compaction notifications share the pending
+  event limit of 256 records and 2,000,000 UTF-16 code units in total.
+  Replay matching notifications in order once the `turn/start` response
+  identifies the turn. On full-history submissions without native continuation,
+  `turn/started` can also identify it first.
+- The service reports the model from Claude Code's `system` initialization
+  message or the retained session on continuation.
+  For both streamed `message_start` and direct `assistant` messages, the adapter
+  reads the main reply's `message.model` and `message.usage`. It ignores subagent
+  reports. A different valid model ID clears the adapter's previous count
+  even if the message ID is unchanged. The adapter sends a model-only
+  `agent-info` before any count for the new model.
+  The model change leaves the continuation settings intact.
+  Add `input_tokens`, `cache_read_input_tokens` and `cache_creation_input_tokens`
+  only when all three are valid. Incomplete blocks of the same message keep
+  its count while the model stays the same. A new message without a count
+  after a tool call retracts any remaining count with `context-usage-cleared`.
+  A successful result can only add `modelUsage[model].contextWindow` to the
+  current count for the exact valid model ID on that report. Without a match
+  the count stands alone. A result cannot restore an invalidated count.
+- DeepSeek Harness and Antigravity supply `used` and `size` on the active
+  ACP session's `usage_update`.
+- Pi supplies `usage.totalTokens` on `message_update` and the assistant
+  message in `message_end`, with `model.contextWindow` from `get_state`.
+  Ignore zero placeholders and failed or aborted message endings. Pi's
+  adapter retracts any outstanding count with `context-usage-cleared` at
+  `agent_start`, `turn_start`, assistant `message_start` or `auto_retry_start`,
+  before any waiting or retry status. A tool result leaves usage intact
+  until the next request starts. Suppress duplicates within one assistant
+  response and accept an identical count from the next response.
+
+A `compacting` status only signals work in progress. Codex confirms a
+`contextCompaction` item through `item/completed`, Claude Code sends a
+`compact_boundary` system message and Pi returns a successful
+`compaction_end` with a result. The current ACP sessions have no negotiated
+compaction notifications. A change in usage cannot establish compaction.
+Confirmation invalidates earlier counts. [Agent conversation](../DESIGN.md#agent-conversation)
+owns the successful-turn display rule.
 
 User questions use the shared `AgentQuestion` shape in `lib/chat-stream.ts`: `{id,header,question,detail?,options:{label,description}[],multiSelect}`. Codex enables `features.default_mode_request_user_input` only in the ephemeral thread configuration, leaving user configuration unchanged. Its `item/tool/requestUserInput` answers preserve question IDs and native `{answers:{[id]:{answers:string[]}}}`. Claude runs bidirectional stream-JSON with only `AskUserQuestion` enabled as a built-in tool; its `can_use_tool` control response passes the original questions plus answers keyed by question text. Every other control permission request is denied. DeepSeek uses its native `userQuestions` seam and canonical selected/custom answer items. Pi uses `openpe_ask_user` from the fixed extension. Antigravity uses the same question schema via the OpenPE MCP helper. These transports grant no document, file, shell or arbitrary network authority.
 

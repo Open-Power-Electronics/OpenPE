@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import readline from 'node:readline';
 
 const [, , fixture] = process.argv;
+const earlyContext = fixture === 'old-early' || fixture === 'old-started';
+const reroute = fixture === 'reroute' || fixture === 'old-reroute';
+const old = fixture === 'old' || earlyContext || fixture === 'old-reroute';
 const input = readline.createInterface({ input: process.stdin });
 const send = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
 const threadId = 'codex-fixture-thread';
@@ -42,7 +45,7 @@ input.on('line', (line) => {
     send({
       id: request.id,
       result: {
-        userAgent: `${fixture === 'native' ? 'openpe' : 'Codex Desktop'}/${fixture === 'old' ? '0.169.0' : '0.170.0'} (fixture)`,
+        userAgent: `${fixture === 'native' ? 'openpe' : 'Codex Desktop'}/${old ? '0.169.0' : '0.170.0'} (fixture)`,
       },
     });
   }
@@ -50,13 +53,13 @@ input.on('line', (line) => {
     assert.equal(turns, 0);
     assert.equal(request.params.ephemeral, true);
     assert.equal(request.params.sandbox, 'read-only');
-    assert.equal(request.params.approvalPolicy, fixture === 'old' ? 'untrusted' : 'never');
+    assert.equal(request.params.approvalPolicy, old ? 'untrusted' : 'never');
     send({
       id: request.id,
       result: {
         thread: { id: threadId, ephemeral: true },
-        model: 'fixture',
-        reasoningEffort: 'high',
+        model: reroute ? request.params.model : 'fixture',
+        reasoningEffort: reroute ? request.params.config.model_reasoning_effort : 'high',
       },
     });
   }
@@ -71,16 +74,53 @@ input.on('line', (line) => {
       assert.ok(request.id > previousTurnRequest);
       // Late records from the previous turn arrive while the next RPC is pending.
       text('codex-fixture-turn-1', 'stale assistant text');
+      notify('thread/tokenUsage/updated', 'codex-fixture-turn-1', {
+        tokenUsage: { last: { totalTokens: 99999 } },
+      });
       complete('codex-fixture-turn-1');
       send({ id: previousTurnRequest, error: { message: 'stale RPC reply' } });
       if (fixture === 'native') toolCall(200, 'codex-fixture-turn-1');
     }
     previousTurnRequest = request.id;
     // App-server may stream events after core starts a turn but before the RPC replies.
-    if (turns > 1) notify('item/started', turnId, { item: { type: 'contextCompaction' } });
+    if (turns > 1 || earlyContext) {
+      const item = { type: 'contextCompaction', id: 'compaction' };
+      notify('item/started', turnId, { item });
+      notify('item/completed', turnId, { item });
+      if (earlyContext) {
+        notify('item/completed', turnId, { threadId: 'other-thread', item });
+        notify('thread/tokenUsage/updated', 'other-turn', {
+          tokenUsage: { last: { totalTokens: 99999 } },
+        });
+        notify('thread/tokenUsage/updated', turnId, { tokenUsage: { last: { totalTokens: 123 } } });
+        if (fixture === 'old-started') {
+          notify('turn/started', turnId, { turn: { id: turnId } });
+          notify('thread/tokenUsage/updated', turnId, {
+            tokenUsage: { last: { totalTokens: 456 } },
+          });
+        }
+      }
+    }
+    const changeModel = reroute && turns === 1;
+    const target = { fromModel: 'model', toModel: 'other' };
+    if (changeModel) {
+      notify('thread/tokenUsage/updated', turnId, { tokenUsage: { last: { totalTokens: 12000 } } });
+      notify('model/rerouted', 'other-turn', { toModel: 'stale' });
+      if (old) notify('model/rerouted', turnId, target);
+    }
     send({ id: request.id, result: { turn: { id: turnId } } });
+    if (changeModel) {
+      if (!old) notify('model/rerouted', turnId, target);
+      notify('model/rerouted', turnId, { threadId: 'other-thread', toModel: 'foreign' });
+      notify('model/rerouted', 'other-turn', { toModel: 'late' });
+      notify('model/rerouted', turnId, { fromModel: 'other' });
+      notify('model/rerouted', turnId, { toModel: 'invalid model' });
+    }
     if (fixture !== 'no-window')
-      notify('thread/tokenUsage/updated', turnId, { tokenUsage: { modelContextWindow: 128000 } });
+      notify('thread/tokenUsage/updated', turnId, {
+        tokenUsage: { last: { totalTokens: 32000 }, modelContextWindow: 128000 },
+      });
+    if (fixture === 'usage-only') return complete(turnId);
     text(turnId, `reply ${turns}`);
     if (fixture === 'native') return toolCall(300 + turns, turnId);
     if (turns > 1 && fixture === 'cancel') return;
