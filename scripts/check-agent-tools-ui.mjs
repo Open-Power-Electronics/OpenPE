@@ -332,7 +332,9 @@ async function runChecks(browser, changesOnly, scenario) {
     await page.evaluate((value) => {
       window.toolPlan = value;
     }, plan);
-    await page.getByRole('textbox', { name: 'Message your agent' }).fill(prompt);
+    const input = page.getByRole('textbox', { name: 'Message your agent' });
+    if (typeof prompt === 'string') await input.fill(prompt);
+    else await prompt(input);
     await button('Send message').click();
     await page.waitForFunction(
       (count) => window.toolResponses.length >= count,
@@ -440,7 +442,15 @@ async function runChecks(browser, changesOnly, scenario) {
           delta: { x: 0, y: 20.32 },
         }),
       ],
-      'Adjust the load, move C1 and duplicate L1.',
+      async (input) => {
+        await input.fill('Adjust ');
+        await input.pressSequentially('@R1');
+        await input.press('Enter');
+        await input.pressSequentially('and move @C1');
+        await input.press('Enter');
+        await input.pressSequentially('and duplicate L1.');
+        assert.equal(await input.inputValue(), 'Adjust @R1 and move @C1 and duplicate L1.');
+      },
     );
     await page.waitForFunction(() => !!window.continuePlan);
     await button('Reject part.properties').click();
@@ -451,6 +461,15 @@ async function runChecks(browser, changesOnly, scenario) {
     assert.equal(await summary.count(), 0, 'Do not show a summary during execution.');
     await page.evaluate(() => window.resumeToolCompletion());
     const results = await turn;
+    const references = page.locator('.message.user').first().locator('.agent-user-reference');
+    assert.deepEqual(await references.allTextContents(), ['@R1', '@C1']);
+    const submitted = await page.evaluate(
+      () => window.chatRequests[0].context.workspace.references,
+    );
+    assert.deepEqual(
+      submitted.map((ref) => ref.id),
+      [part('R1'), part('C1')],
+    );
     assert.equal(results[0].result.status, 'review-required');
     assert.ok(results[3].error);
     for (const index of [1, 4, 5]) assert.ok(results[index].result?.revision);
@@ -556,6 +575,12 @@ async function runChecks(browser, changesOnly, scenario) {
     assert.equal(history.result.undoDepth, 5);
     const sessions = (await recovered).postDataJSON().documents[0].sessions;
     const replay = await page.evaluate(() => window.chatRequests.at(-1).history);
+    const [original] = sessions[0].messages;
+    assert.deepEqual(
+      original.references.map((ref) => ref.id),
+      [part('R1'), part('C1')],
+    );
+    assert.deepEqual(replay[0], { role: 'user', text: original.text });
     assert.doesNotMatch(
       JSON.stringify([sessions, replay]),
       /applied this turn|Duplicated|part\.properties|L2/,
@@ -617,6 +642,8 @@ async function runChecks(browser, changesOnly, scenario) {
       assert.equal(current.undoDepth, before.undoDepth);
     };
     await track.click();
+    await blocked(routes);
+    await checkBlockedReference(page, references.first(), layout);
     await blocked(routes);
     await button('Properties').click();
     await switchNet.press('Enter');
@@ -730,15 +757,47 @@ async function runChecks(browser, changesOnly, scenario) {
       results: [child],
     } = await apply(execute('schematic.sheet.extract', { schematicId, ids: [target.id] }));
     await page.getByTestId('part-R1').waitFor({ state: 'detached' });
+    await references.first().press('Enter');
+    await page
+      .getByRole('alert')
+      .filter({ hasText: /@R1 is no longer available/ })
+      .waitFor();
+    await button('Dismiss message').click();
+    assert.ok(await page.getByTestId('part-C1').isVisible());
+    const inspector = page.locator('.part-inspector[aria-label="Object properties"]');
     const inChild = async () => {
       await rows.first().click();
       await page.locator('[data-testid="part-R1"].is-selected').waitFor();
       const [observation] = await send([query('workbench.state')]);
       assert.equal(observation.result.ui.activeSchematicId, child.schematicId);
       assert.deepEqual(observation.result.ui.selection, [target.id]);
+      assert.equal(await inspector.count(), 0, 'A change link leaves Properties dismissed.');
       assert.equal(await summary.getByRole('status').count(), 0);
     };
     await inChild();
+    await references.last().press('Space');
+    await page.locator('[data-testid="part-C1"].is-selected').waitFor();
+    await inspector.waitFor({ state: 'attached' });
+    const [parent] = await send([query('workbench.state')]);
+    assert.equal(parent.result.ui.activeSchematicId, schematicId);
+    assert.deepEqual(parent.result.ui.selection, [part('C1')]);
+    const { openDisplayDrawer } = await import('./visualization-test-helpers.mjs');
+    const filters = await openDisplayDrawer(page, 'Selection');
+    const symbols = filters.getByRole('checkbox', { name: 'Symbols', exact: true });
+    await symbols.uncheck();
+    await rows.first().click();
+    await page.getByTestId('part-R1').waitFor();
+    await summary
+      .getByRole('status')
+      .filter({ hasText: /selection filters/ })
+      .waitFor();
+    const [filtered] = await send([query('workbench.state')]);
+    assert.equal(filtered.result.ui.activeSchematicId, child.schematicId);
+    assert.deepEqual(filtered.result.ui.selection, []);
+    assert.equal(await symbols.isChecked(), false);
+    await symbols.check();
+    await inChild();
+    console.log('References and applied changes kept their sheet, selection and history rules.');
     await apply(execute('schematic.delete', { schematicId: child.schematicId, ids: [target.id] }));
     await rows.first().press('Enter');
     await summary
@@ -2321,6 +2380,40 @@ async function checkGraphicChanges(boardId, { execute, apply, readLayout }) {
   console.log('Layout framed the shallow arc and all four corners of the hollow 100 mm square.');
 }
 
+async function checkUnitChanges(page, { schematic }, { send, execute }) {
+  const [a, b] = schematic.parts;
+  const results = await send(
+    [a, b].map(({ id }) =>
+      execute('schematic.move', {
+        schematicId: schematic.id,
+        ids: [id],
+        delta: { x: 1.27, y: 0 },
+      }),
+    ),
+    async (input) => {
+      await input.pressSequentially('Move @U1A');
+      await input.press('Enter');
+      await input.pressSequentially('and @U1B');
+      await input.press('Enter');
+    },
+  );
+  for (const result of results) assert.ok(result.result?.revision, result.error);
+  const links = page.locator('.agent-user-reference');
+  const rows = page.locator('.agent-turn-changes button');
+  assert.deepEqual(await links.allTextContents(), ['@U1A', '@U1B']);
+  assert.deepEqual(await rows.locator('strong').allTextContents(), ['U1A', 'U1B']);
+  for (const controls of [links, rows]) {
+    for (const [index, unit] of [a, b].entries()) {
+      await controls.nth(index).click();
+      await page.locator(`.part.is-selected[data-selection-id="${unit.id}"]`).waitFor();
+      const selected = page.locator('.part.is-selected');
+      assert.equal(await selected.count(), 1);
+    }
+  }
+  await captureChanges(page, 'symbol-unit-changes');
+  console.log('References and changes located U1A and U1B individually.');
+}
+
 async function checkFootprintChanges(page, { schematic }, { send, query, execute }) {
   const target = schematic.parts.find((part) => part.ref === 'R1');
   const schematicId = schematic.id;
@@ -2416,6 +2509,15 @@ async function checkParameterChanges(page, { schematic }, { send, query, execute
   );
 }
 
+async function checkBlockedReference(page, link, editor) {
+  await link.press('Enter');
+  const notice = page.getByRole('alert').filter({ hasText: /Finish pending edits/ });
+  await notice.or(page.locator('[data-testid="schematic-canvas"]:visible')).waitFor();
+  assert.ok(await editor.isVisible(), 'A sent reference must keep the pending edit in its editor.');
+  assert.ok(await notice.isVisible());
+  await page.getByRole('button', { name: 'Dismiss message', exact: true }).click();
+}
+
 async function checkLinkedChanges(page, { pcb: board }, { send, query, execute, button }) {
   const { setLayoutVisibility, toggleLayoutVisualization } =
     await import('./visualization-test-helpers.mjs');
@@ -2427,15 +2529,22 @@ async function checkLinkedChanges(page, { pcb: board }, { send, query, execute, 
   const text = { kind: 'graphic', id: reference.id };
   const object = newModelCadObject(board, 'box');
   object.name = 'Cover';
-  const results = await send([
-    execute('layout.move', { boardId, selection: [text], delta: { x: 1, y: 0 } }),
-    execute('layout.pad.properties', {
-      boardId,
-      padId: pad.id,
-      changes: { size: { x: 1.9, y: 1.5 } },
-    }),
-    execute('modelCad.add', { boardId, object }),
-  ]);
+  const results = await send(
+    [
+      execute('layout.move', { boardId, selection: [text], delta: { x: 1, y: 0 } }),
+      execute('layout.pad.properties', {
+        boardId,
+        padId: pad.id,
+        changes: { size: { x: 1.9, y: 1.5 } },
+      }),
+      execute('modelCad.add', { boardId, object }),
+    ],
+    async (input) => {
+      await input.pressSequentially('Update @R1');
+      await input.press('Enter');
+    },
+  );
+  const link = page.locator('.agent-user-reference', { hasText: '@R1' });
   for (const result of results) assert.ok(result.result?.revision, result.error);
   const list = page.locator('.agent-turn-changes').first();
   const caption = list.getByRole('button', { name: /Footprint text/ });
@@ -2464,6 +2573,7 @@ async function checkLinkedChanges(page, { pcb: board }, { send, query, execute, 
   const error = await rotation.getAttribute('aria-description');
   assert.match(error, /360/);
   const assembly = page.locator('.pcb-model-canvas');
+  await checkBlockedReference(page, link, assembly);
   for (const attempt of [
     () => cover.click(),
     () => cover.press('Enter'),
@@ -2547,6 +2657,7 @@ async function checkLinkedChanges(page, { pcb: board }, { send, query, execute, 
   await page.mouse.up();
   await page.waitForFunction(() => !!window.releasePlacement);
   await page.locator('[data-motion-pending="true"]').waitFor();
+  await checkBlockedReference(page, link, layout);
   await caption.click();
   assert.equal(
     await page.evaluate(() => window.placementSignal.aborted),
@@ -2601,6 +2712,14 @@ async function checkInBrowser(changesOnly) {
   try {
     await runChecks(browser, changesOnly);
     if (changesOnly) {
+      const { twoUnitSymbol } = await tsImport(
+        '../tests/fixtures/two-unit-symbol.ts',
+        import.meta.url,
+      );
+      await runChecks(browser, true, {
+        project: createProject(twoUnitSymbol().board),
+        check: checkUnitChanges,
+      });
       const { createBlankProject } = await tsImport(
         '../lib/create-blank-project.ts',
         import.meta.url,

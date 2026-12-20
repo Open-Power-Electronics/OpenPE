@@ -33,7 +33,9 @@ OpenPE detects local CLIs for Codex, Claude Code, DeepSeek Harness, Pi and Antig
 
 Compatible runtimes use scoped tools to inspect the open project and propose schematic, PCB and Assembly edits or run supported simulations. In Review mode you decide which proposed edits to apply. See [Agent tools](docs/API.md#agent-tools).
 
-In Workbench chat, select **Attach files**, drop files into the composer or paste a screenshot. Preview images, extracted PDF text and supported UTF-8 files before sending. [Attachment limits](docs/API.md#chat-attachments) apply.
+In Workbench chat, type `@` to reference a schematic component, net or sheet. Click a sent reference to locate it on the drawing. Type `/` at the start of a line to start a new session or stop generation.
+
+Select **Attach files**, drop files into the composer or paste a screenshot. Preview images, extracted PDF text and supported UTF-8 files before sending. [Attachment limits](docs/API.md#chat-attachments) apply.
 
 [Raw KiCad mode](DESIGN.md#settings-and-appearance) sends selected native files from a chat-only view. The provider you choose receives the prompts and context you send.
 

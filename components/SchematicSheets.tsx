@@ -9,12 +9,14 @@ import {
 import { Check, ChevronRight, Plus, SlidersHorizontal } from 'lucide-react';
 import {
   maxSheetPins,
+  schematicSheetBlocks,
   sheetPinShapes,
   type SheetBlock,
   type SheetPage,
   type SheetPinShape,
 } from '@/lib/schematic-hierarchy';
 import type { SchematicSheetUpdate } from '@/lib/kicad-project';
+import type { DesignReference } from '@/lib/agent-references';
 import { isCommandModifier } from '@/lib/command-modifier';
 import { SheetIcon } from './EditorIcons';
 import { PropertyTab, PropertyTabs } from './PropertyTabs';
@@ -325,6 +327,35 @@ export function schematicPagePath(pages: readonly SheetPage[], id: string) {
     page = pages.find(({ circuit }) => circuit.id === parentId);
   }
   return path;
+}
+
+/** Use the same owning sheet in the picker and sent links. A sheet's own
+ * label needs a description only when it would be ambiguous. */
+export function referenceSheetDetails(pages: readonly SheetPage[]) {
+  const names = new Map(pages.map(({ circuit, name }) => [circuit.id, name.slice(0, 256)]));
+  const duplicates = pages.filter((page) =>
+    pages.some((other) => other !== page && other.name === page.name),
+  );
+  const paths = duplicates.map(({ circuit }) => {
+    const path = schematicPagePath(pages, circuit.id);
+    return { id: circuit.id, path, title: path.map(sheetName).join(' › ') };
+  });
+  const details = new Map<string, string>();
+  for (const { id, path, title } of paths) {
+    if (!paths.some((other) => other.id !== id && other.title === title)) {
+      details.set(id, title);
+      continue;
+    }
+    const files = path
+      .slice(1)
+      .map(
+        ({ blockId }, i) =>
+          schematicSheetBlocks(path[i].circuit).find((block) => block.id === blockId)!.file,
+      );
+    details.set(id, title + ' · ' + files.join(' › '));
+  }
+  return ({ kind, sheetId }: DesignReference) =>
+    details.get(sheetId) ?? (kind === 'sheet' ? undefined : names.get(sheetId));
 }
 
 function blockComposingKey(event: KeyboardEvent, composing: RefObject<boolean>) {

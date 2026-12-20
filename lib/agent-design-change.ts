@@ -5,7 +5,7 @@ import {
   projectSchematicPages,
   projectSchematicSymbols,
 } from './kicad-project';
-import { partFields, partFootprint } from './library';
+import { displayPartReference, partFields, partFootprint } from './library';
 import { modelCadFromProject } from './model-cad';
 import type { BoardLine, PCB } from './pcb';
 import { pcbArcBoundsPoints } from './pcb-geometry';
@@ -126,10 +126,11 @@ function schematicObject(sheet: Circuit, id: string): Located | undefined {
   const owner = field?.id ?? id;
   const part = sheet.parts.find((part) => part.id === owner);
   if (part) {
-    if (!field) return { label: part.ref, location: part };
+    const label = displayPartReference(part, sheet.libraries[part.libId]);
+    if (!field) return { label, location: part };
     const location = objectPosition(sheet, id);
     if (!location) return;
-    return { label: `${part.ref} · ${field.field}`, location };
+    return { label: `${label} · ${field.field}`, location };
   }
   const label = sheet.labels.find((label) => label.id === id);
   if (label) return { label: label.text, location: label };
@@ -595,15 +596,17 @@ export function agentDesignChange(
     const part = sheet.parts.find((part) => part.id === args.partId);
     if (!part) return;
     return {
-      ...change('canvas', sheet.id, ids, part.ref),
+      ...change('canvas', sheet.id, ids, displayPartReference(part, sheet.libraries[part.libId])),
       operation: partFootprint(part) ? 'Assigned footprint' : 'Cleared footprint',
     };
   }
   if (name === 'part.properties') {
     const part = sheet.parts.find((part) => part.id === args.partId);
     const prior = previous.parts.find((part) => part.id === args.partId);
-    if (part && prior && part.value !== prior.value)
-      return change('canvas', sheet.id, ids, `${part.ref} · ${part.value}`);
+    if (part && prior && part.value !== prior.value) {
+      const label = displayPartReference(part, sheet.libraries[part.libId]);
+      return change('canvas', sheet.id, ids, `${label} · ${part.value}`);
+    }
   }
   const object =
     ids.length && (schematicObject(sheet, ids[0]) ?? schematicObject(previous, ids[0]));

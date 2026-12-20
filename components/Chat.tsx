@@ -13,6 +13,12 @@ import { circuitFingerprint, type Circuit } from '@/lib/circuit';
 import type { PCB } from '@/lib/pcb';
 import { layoutAnnotationContext } from '@/lib/pcb-annotations';
 import type { AgentWorkspaceContext } from '@/context/agent-workspace-context';
+import { resolveDesignTargets, type ReferenceContext } from '@/context/agent-reference-context';
+import {
+  submittedReferences,
+  type DesignReference,
+  type DraftReference,
+} from '@/lib/agent-references';
 import { chatRequestHistory, sameChatHistory, type Message } from '@/lib/chat-sessions';
 import type { DeepSeekReasoningPreference } from '@/lib/workspace-state';
 import { suggestedSessionTitle, withoutSessionTitle } from '@/lib/session-title';
@@ -21,6 +27,7 @@ import { api } from '@/lib/bridge';
 import { extractProposal, type Operation } from '@/lib/proposals';
 import AgentLogo from './AgentLogo';
 import { AgentComposerControls, type AgentComposerProps, useComposerModel } from './AgentComposer';
+import type { CompletionProps } from './useAgentCompletions';
 import AgentSuggestions from './AgentSuggestions';
 import { useAgentSettings } from './AgentSettings';
 import AgentMessageQueue from './AgentMessageQueue';
@@ -80,6 +87,7 @@ type QueuedMessage = {
   id: string;
   text: string;
   fromEdit: boolean;
+  references: readonly DraftReference[];
   annotations: AgentAnnotation[];
   files: AgentFile[];
   provider: string;
@@ -136,6 +144,7 @@ const attentionActions = [
   '.proposal-apply',
   '.agent-question-locate',
   '.suggestion',
+  '.agent-user-reference',
 ].join(', ');
 
 const maxDraftLength = 16000;
@@ -225,6 +234,12 @@ export default function Chat({
   onSuggestedTitle,
   sidebarVisible,
   input,
+  references = [],
+  getReferencePages,
+  sheetDetails,
+  onLocateReference,
+  onNewSession,
+  projectClosing,
   setInput,
   onRunningChange,
   annotations,
@@ -235,7 +250,7 @@ export default function Chat({
   capabilities,
   onLocateChange,
   onFind,
-}: {
+}: CompletionProps & {
   doc: Circuit;
   pcb?: PCB | null;
   pcbSchematic?: Circuit;
@@ -263,7 +278,7 @@ export default function Chat({
   onSuggestedTitle?: (title: string, messageId: string) => void;
   sidebarVisible?: boolean;
   input: string;
-  setInput: (value: string) => void;
+  onLocateReference?: (reference: DesignReference) => void;
   onRunningChange: (id: string, running: boolean) => void;
   files?: AgentFile[];
   setFiles?: (files: AgentFile[]) => void;
@@ -316,8 +331,8 @@ export default function Chat({
       item.effort === turnSettings.current.effort
     );
   }
-  const inputLatest = useRef(input);
-  inputLatest.current = input;
+  const inputLatest = useRef({ input, references });
+  inputLatest.current = { input, references };
   const mounted = useRef(true);
   function updateQueue(next: QueuedMessage[]) {
     queue.current = next;
@@ -603,7 +618,7 @@ export default function Chat({
           : null;
       composerInput.current?.focus({ preventScroll: true });
       restoreDraftFocus.current = source === 'older' ? 'focused-draft-start' : 'focused-draft';
-      setInput(text);
+      setInput(text, message?.references);
       setAnnotations(restoredAnnotations);
       setFiles?.(restoredFiles);
       setSendError('');
@@ -612,7 +627,7 @@ export default function Chat({
   );
   const emptyDraft = useCallback(
     () =>
-      !inputLatest.current.length &&
+      !inputLatest.current.input.length &&
       !composerInput.current?.value.length &&
       !hasAttachments &&
       !fileReadPending.current,
@@ -813,7 +828,14 @@ export default function Chat({
     if (!inputTarget || !control || control.signal.aborted || steeringPending.current) return;
     if (queuedId) {
       const item = queue.current.find((entry) => entry.id === queuedId);
-      if (!item || item.annotations.length || item.files.length || !sameAgent(item)) return;
+      if (
+        !item ||
+        item.annotations.length ||
+        item.files.length ||
+        item.references.length ||
+        !sameAgent(item)
+      )
+        return;
     }
     const previous = steeringRequest.current;
     const request =
@@ -875,6 +897,7 @@ export default function Chat({
       busy &&
       Boolean(inputTarget) &&
       !controller.current?.signal.aborted &&
+      !references.length &&
       !hasAttachments &&
       !readingFiles
     );
@@ -885,6 +908,13 @@ export default function Chat({
     setInput('');
     setAnnotations([]);
     setFiles?.([]);
+  }
+
+  function captureReferences(refs: readonly DraftReference[]) {
+    if (!refs.length) return;
+    if (!getReferencePages || !getWorkspaceContext)
+      throw new Error('Open the project before sending design references.');
+    return resolveDesignTargets(getReferencePages(), refs).map(({ reference }) => reference);
   }
 
   const currentSettings = {
@@ -919,9 +949,12 @@ export default function Chat({
     if (!input.trim() && !hasAttachments) return;
     if (input.length > maxDraftLength)
       return setSendError('Messages are limited to 16,000 characters.');
+    let queuedReferences: readonly DraftReference[];
     try {
       validateAnnotations(annotations);
       validateAgentFiles(files);
+      queuedReferences = submittedReferences(input, references);
+      captureReferences(queuedReferences);
     } catch (error) {
       setSendError((error as Error).message);
       return;
@@ -937,6 +970,7 @@ export default function Chat({
         id: crypto.randomUUID(),
         text: input.trim(),
         fromEdit: draftFromEdit.current,
+        references: queuedReferences,
         annotations: structuredClone(annotations),
         files: structuredClone(files),
         ...currentSettings,
@@ -994,6 +1028,8 @@ export default function Chat({
       ? layoutAnnotationContext(submitted.pcb, submitted.pcbSchematic ?? submittedDoc)
       : undefined;
     let workspace: AgentWorkspaceContext | undefined;
+    let sentReferences: readonly DraftReference[];
+    let referenceContext: ReferenceContext[] | undefined;
     try {
       validateAnnotations(sentAnnotations);
       validateAgentFiles(sentFiles);
@@ -1001,6 +1037,11 @@ export default function Chat({
         sentAnnotations = structuredClone(sentAnnotations);
         sentFiles = structuredClone(sentFiles);
       }
+      sentReferences =
+        submission.source === 'draft'
+          ? submittedReferences(input, references)
+          : (submission.message.references ?? []);
+      referenceContext = captureReferences(sentReferences);
       if (submittedText.length > maxDraftLength)
         throw new Error('Messages are limited to 16,000 characters.');
     } catch (e) {
@@ -1030,6 +1071,7 @@ export default function Chat({
         id: crypto.randomUUID(),
         role: 'user',
         text: submittedText,
+        ...(sentReferences.length ? { references: sentReferences } : {}),
         ...(sentFiles.length ? { files: sentFiles } : {}),
         ...(sentAnnotations.length ? { annotations: sentAnnotations } : {}),
       },
@@ -1232,6 +1274,10 @@ export default function Chat({
     };
     try {
       workspace = await getWorkspaceContext?.(control.signal, Boolean(runtime));
+      if (referenceContext) {
+        if (!workspace) throw new Error('Project context is unavailable for these references.');
+        workspace = { ...workspace, references: referenceContext };
+      }
       control.signal.throwIfAborted();
       const request = {
         sessionId,
@@ -1326,7 +1372,12 @@ export default function Chat({
             }
             const request = steeringRequest.current;
             if (request?.requestId === e.requestId) {
-              if (!request.queuedId && inputLatest.current.trim() === e.prompt) {
+              const draft = inputLatest.current;
+              if (
+                !request.queuedId &&
+                draft.input.trim() === e.prompt &&
+                !draft.references.length
+              ) {
                 draftFromEdit.current = false;
                 setInput('');
               }
@@ -1809,7 +1860,7 @@ export default function Chat({
                     return;
                   if (next === input) return focusDraftEnd();
                   restoreDraftFocus.current = 'draft';
-                  setInput(next);
+                  setInput(next, references);
                 }}
               />
             ) : (
@@ -1967,7 +2018,13 @@ export default function Chat({
                     />
                   )}
                   {m.role === 'user' && m.text && (
-                    <AgentUserMessage text={m.text} active={presentationActive} />
+                    <AgentUserMessage
+                      text={m.text}
+                      active={presentationActive}
+                      references={m.references}
+                      sheetDetails={sheetDetails}
+                      onLocate={onLocateReference}
+                    />
                   )}
                   {Boolean(m.annotations?.length || m.files?.length) && (
                     <AnnotationAttachments annotations={m.annotations ?? []} files={m.files} />
@@ -2091,7 +2148,7 @@ export default function Chat({
                     return;
                   restoreDraftFocus.current = 'draft';
                   draftFromEdit.current = item.fromEdit;
-                  setInput(item.text);
+                  setInput(item.text, item.references);
                   setAnnotations(item.annotations);
                   setFiles?.(item.files);
                   updateQueue(queue.current.filter((entry) => entry.id !== id));
@@ -2120,9 +2177,14 @@ export default function Chat({
           setApprovalMode={setApprovalMode}
           setModel={setModel}
           input={input}
-          setInput={(value) => {
+          references={references}
+          getReferencePages={getReferencePages}
+          sheetDetails={sheetDetails}
+          onNewSession={onNewSession}
+          projectClosing={projectClosing}
+          setInput={(value, refs) => {
             recalledDraft.current = null;
-            setInput(value);
+            setInput(value, refs);
           }}
           busy={busy}
           autoFocus={active && Boolean(input)}

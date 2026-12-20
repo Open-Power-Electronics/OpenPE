@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCapabilityHost } from '../api/capabilities';
+import { resolveDesignTargets } from '../context/agent-reference-context';
 import { ProjectCore } from '../core/project-core';
 import { registerProjectCapabilities } from '../core/register-project';
 import {
@@ -13,12 +14,13 @@ import { createBlankProject } from '../lib/create-blank-project';
 import { partFields, partFootprint } from '../lib/library';
 import { registerLibraryCapabilities } from '../lib/library-capabilities';
 import { newModelCadObject } from '../lib/model-cad';
-import { createProject } from '../lib/project';
+import { createProject, projectSchematicPages } from '../lib/project';
 import { createReferenceExample } from '../lib/reference-examples';
 import { fieldId, objectPosition } from '../lib/schematic-edit';
 import { schematicSheetBlocks } from '../lib/schematic-hierarchy';
 import { parameterizedHomeProject } from './fixtures/model-parameters';
 import { switchingStageFixture } from './fixtures/switching-stage';
+import { twoUnitSymbol } from './fixtures/two-unit-symbol';
 
 function fixture(project = createBlankProject()) {
   const core = new ProjectCore(project);
@@ -236,11 +238,36 @@ test('batch captions and locations skip prior memberships and absent selections'
   assert.deepEqual(changes[4].target.ids, [c1.id]);
 });
 
-test('an earlier change follows its symbol through sheet extraction, deletion and undo', async (t) => {
+test('change captions identify the same symbol units as sent references', async (t) => {
+  const { board, a, b } = twoUnitSymbol();
+  const { core, host, execute, changes, locate } = fixture(createProject(board));
+  t.after(() => host.dispose());
+  const schematicId = board.id;
+  for (const unit of [a, b]) {
+    await execute('schematic.move', { schematicId, ids: [unit.id], delta: { x: 1.27, y: 0 } });
+    const entry = changes.at(-1)!;
+    const [target] = resolveDesignTargets(projectSchematicPages(core.getSnapshot().project!), [
+      { kind: 'component', sheetId: schematicId, id: unit.id, label: entry.label },
+    ]);
+    assert.deepEqual(locate(entry)?.objectIds, target.objectIds);
+  }
+  assert.deepEqual(
+    changes.map((entry) => entry.label),
+    ['U1A', 'U1B'],
+  );
+  await execute('part.properties', { schematicId, partId: b.id, value: '33k' });
+  assert.equal(changes[2].label, 'U1B · 33k');
+});
+
+test('an edit follows an extracted symbol while a reference stays on its sheet', async (t) => {
   const sheet = switchingStageFixture();
   const { core, host, changes, execute, locate } = fixture(createProject(sheet));
   t.after(() => host.dispose());
   const partId = sheet.parts.find(({ ref }) => ref === 'R1')!.id;
+  const ref = { kind: 'component' as const, sheetId: sheet.id, id: partId, label: 'R1' };
+  const reference = () =>
+    resolveDesignTargets(projectSchematicPages(core.getSnapshot().project!), [ref])[0];
+  assert.deepEqual(reference().objectIds, [partId]);
   await execute('part.properties', { schematicId: sheet.id, partId, value: '33k' });
   const { schematicId } = (await execute('schematic.sheet.extract', {
     schematicId: sheet.id,
@@ -249,12 +276,14 @@ test('an earlier change follows its symbol through sheet extraction, deletion an
   const entry = changes[0];
   assert.equal(locate(entry)?.sheetId, schematicId);
   assert.deepEqual(locate(entry)?.objectIds, [partId]);
+  assert.throws(reference, /@R1 is no longer available on this sheet/);
   await execute('schematic.delete', { schematicId, ids: [partId] });
   assert.equal(locate(entry), undefined);
   core.undo();
   assert.equal(locate(entry)?.sheetId, schematicId);
   core.undo();
   assert.equal(locate(entry)?.sheetId, sheet.id);
+  assert.deepEqual(reference().objectIds, locate(entry)?.objectIds);
 });
 
 test('a long group keeps its count and distinguishes missing recorded members from the entire group', async (t) => {
