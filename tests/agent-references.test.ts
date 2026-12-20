@@ -22,7 +22,12 @@ import {
   submittedReferences,
   type DraftReference,
 } from '../lib/agent-references';
-import { chatRequestHistory, createSession } from '../lib/chat-sessions';
+import {
+  chatRequestHistory,
+  createSession,
+  sameChatHistory,
+  type Message,
+} from '../lib/chat-sessions';
 import { defaultAgentPreferences, restoreWorkspace } from '../lib/workspace-state';
 import { switchingStageFixture } from './fixtures/switching-stage';
 
@@ -247,6 +252,23 @@ test('Both Agent projections and service admission bound references to exact dat
   const { sheetName, value } = target.reference as ReferenceContext & { value: string };
   assert.equal(value.length, 256);
   assert.equal(sheetName.length, 256);
+});
+
+test('Steered history distinguishes identical text linked to different sheets', () => {
+  const sheet: DraftReference = {
+    kind: 'sheet',
+    label: 'Feedback',
+    id: 'fb1',
+    sheetId: 'fb1',
+    start: 0,
+  };
+  const prompt: Message = { id: 'prompt', role: 'user', text: '@Feedback', references: [sheet] };
+  const accepted: Message = { id: 'accepted', role: 'user', text: 'Check the gain.' };
+  const previous = [prompt, accepted];
+  const other = { ...sheet, id: 'fb2', sheetId: 'fb2' };
+  assert.ok(sameChatHistory(previous, [{ ...prompt }, accepted]));
+  assert.equal(sameChatHistory(previous, [{ ...prompt, references: [other] }, accepted]), false);
+  assert.equal(sameChatHistory(previous, [{ ...prompt, references: undefined }, accepted]), false);
 });
 
 test('Recovery retains stale design bindings in drafts and sent text and rejects malformed spans', () => {

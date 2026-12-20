@@ -1357,7 +1357,11 @@ export default function Chat({
             const request = steeringRequest.current;
             if (request?.requestId === e.requestId) {
               const draft = inputLatest.current;
-              if (!request.queuedId && draft.input.trim() === e.prompt && !draft.references.length) {
+              if (
+                !request.queuedId &&
+                draft.input.trim() === e.prompt &&
+                !draft.references.length
+              ) {
                 draftFromEdit.current = false;
                 setInput('');
               }

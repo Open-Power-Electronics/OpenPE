@@ -36,6 +36,7 @@ export function sameChatHistory(previous: readonly Message[], current: readonly 
           before.text === after.text &&
           before.error === after.error &&
           before.outcome === after.outcome &&
+          before.references === after.references &&
           before.files === after.files &&
           before.annotations === after.annotations)
       );

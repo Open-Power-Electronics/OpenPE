@@ -2002,8 +2002,9 @@ Unacknowledged inputs stay out of the transcript.
 
 After accepted steering, Workbench also releases the continuation before
 submission if the conversation, provider, model or recorded messages changed,
-or if the submitted draft came from Edit on a sent message. The mounted
-conversation tracks the draft's origin independently of turn completion.
+or if the submitted draft came from Edit on a sent message. Replacing a
+message's design references counts as a change even when its text is identical.
+The mounted conversation tracks the draft's origin independently of turn completion.
 Each queued message keeps its own origin through dispatch or restoration to
 the composer. A full submission includes accepted inputs in their
 [display order](../DESIGN.md#agent-conversation).
