@@ -49,6 +49,32 @@ function measureCatalogBranch(part, index, deck, nets, lines) {
   return 'i(' + meter + ')';
 }
 
+// Map a compiler-generated series node back to the external terminal.
+// Only the exact single series resistor in front of this C/L is eligible.
+// A symbol label or a nearby resistor cannot establish current direction.
+function branchTerminals(lines, element, index) {
+  if (!element) return;
+  const stamp = lines
+    .find((l) => l.split(/\s+/)[0].toLowerCase() === element.toLowerCase())
+    ?.split(/\s+/);
+  if (!stamp) return;
+  let [, positive, negative] = stamp;
+  if (/^[cl]\d+$/i.test(element) && positive?.startsWith('series')) {
+    if (positive !== 'series' + index || Number(element.slice(1)) !== index + 1) return;
+    const series = lines.find((l) => l.startsWith('RSER' + index + ' '))?.split(/\s+/);
+    const resistance = Number(series?.[3]);
+    if (
+      series?.length !== 4 ||
+      series[2] !== positive ||
+      !Number.isFinite(resistance) ||
+      resistance <= 0
+    )
+      return;
+    positive = series[1];
+  }
+  if (positive && negative && positive !== negative) return [positive, negative];
+}
+
 // The trusted host selects native fixture references and numeric stimuli. The compiler owns
 // every SPICE identifier and directive. No part value, filename or caller expression is spliced in.
 export function compileInstrumentBench(project, bench) {
@@ -229,15 +255,11 @@ export function compileInstrumentBench(project, bench) {
         const element =
           /^@([rcld][0-9]+)\[(?:i|id)\]$/i.exec(trace?.vector)?.[1] ??
           /^i\(([vl][0-9]+)\)$/i.exec(trace?.vector)?.[1];
-        const stamp =
-          element &&
-          lines
-            .find((l) => l.split(/\s+/)[0].toLowerCase() === element.toLowerCase())
-            ?.split(/\s+/);
+        const terminals = branchTerminals(lines, element, circuit.parts.indexOf(p));
         const node = nets.node(p, probe.pin);
-        if (!stamp || stamp[1] === stamp[2] || !stamp.slice(1, 3).includes(node))
+        if (!terminals?.includes(node))
           throw new Error('No verified signed branch current at ' + p.ref + '.' + probe.pin);
-        channel(probe.name, trace.vector, 'A', node === stamp[1] ? 1 : -1);
+        channel(probe.name, trace.vector, 'A', node === terminals[0] ? 1 : -1);
       } else if (trace) channel(probe.name, trace.vector, 'A');
     } else throw new Error('Unknown stress probe kind.');
   }

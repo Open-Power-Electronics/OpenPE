@@ -378,3 +378,76 @@ test('resistor manufacturer series bounds are distinct from the bench voltage', 
     null,
   );
 });
+
+test('signed C and L probes retain their physical direction across an internal series resistor', () => {
+  const base = 'reference-lm2596-to220-5-buck';
+  for (const model of ['C', 'L']) {
+    for (const [withSeries, groundFirst] of [
+      [false, false],
+      [true, false],
+      [true, true],
+    ]) {
+      const session = createHeadlessProject({
+        templates: [
+          referenceTemplate(base, 'V1', 'src'),
+          { kind: 'R' },
+          referenceTemplate(base, model + '1', 'passive'),
+          { kind: 'GND' },
+        ],
+      });
+      const ref = model + '1';
+      session.applyDesign([
+        { ref: 'V1', template: 'src', x: 25.4, y: 50.8, value: '5', nets: { 1: 'VIN', 2: 'GND' } },
+        { ref: 'R1', template: 'R', x: 50.8, y: 50.8, value: '1k', nets: { 1: 'VIN', 2: 'NODE' } },
+        {
+          ref,
+          template: 'passive',
+          x: 76.2,
+          y: 50.8,
+          value: model === 'C' ? '100n' : '10u',
+          nets: groundFirst ? { 1: 'GND', 2: 'NODE' } : { 1: 'NODE', 2: 'GND' },
+          fields: { 'OpenPE.SeriesResistance': withSeries ? '0.01' : '0' },
+        },
+        { ref: '#PWR1', template: 'GND', x: 101.6, y: 50.8, nets: { 1: 'GND' } },
+      ]);
+      const project = session.project(),
+        bench = {
+          stop: 0.0001,
+          step: 5e-8,
+          instruments: [{ kind: 'voltage', name: 'supply', ref: 'V1', value: 5 }],
+        };
+      const probe = { kind: 'current', ref, directed: true };
+      const original = compileInstrumentBench(project, bench);
+      const a = compileInstrumentBench(project, {
+        ...bench,
+        stressProbes: [
+          { ...probe, pin: '1', name: 'stressI1' },
+          { ...probe, pin: '2', name: 'stressI2' },
+        ],
+      });
+      assert.equal(/^RSER2 /m.test(a.deck.netlist), withSeries);
+      const physical = (netlist: string) =>
+        netlist.split('\n').filter((l) => /^(?:RSER|[RCL][0-9])/.test(l));
+      assert.deepEqual(physical(a.deck.netlist), physical(original.deck.netlist));
+      const native = model === 'C' ? '@c3[i]' : 'i(l3)';
+      assert.deepEqual(a.measurement.vectors, {
+        ...original.measurement.vectors,
+        stressI1: native,
+        stressI2: native,
+      });
+      assert.deepEqual(a.measurement.signs, {
+        ...original.measurement.signs,
+        stressI1: 1,
+        stressI2: -1,
+      });
+      assert.throws(
+        () =>
+          compileInstrumentBench(project, {
+            ...bench,
+            stressProbes: [{ ...probe, pin: '3', name: 'stressI3' }],
+          }),
+        /pin|terminal|No verified signed branch/i,
+      );
+    }
+  }
+});
