@@ -27,7 +27,7 @@
 
 OpenPE 是面向电力电子工程师的开源 AI 原生桌面工作台，基于 [KiCad 10 原生工程文件](docs/FORMAT.md)。你可以与 Agent 对话，同时使用 Schematic（原理图）、Layout（PCB 布局）、Assembly（整板装配）和 Source（原生文件）编辑器。各编辑器共用同一个本地工程和撤销历史。
 
-![OpenPE 打开 EMC Flyback 布局并选中变压器 T1](assets/readme/workspace.webp)
+![OpenPE 左侧展开 Agent 对话，右侧在 EMC Flyback 布局中选中变压器 T1](assets/readme/workspace.webp)
 
 ## 与 Agent 协作
 
@@ -35,7 +35,7 @@ OpenPE 会自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 
 
 兼容的运行时可以通过限定范围的工具查看当前工程、提出原理图、PCB 和 Assembly 编辑建议，或运行受支持的仿真。在 Review（审阅）模式下，由你决定应用哪些编辑。详见 [Agent tools](docs/API.md#agent-tools)。
 
-在工作台对话中，点击 **Attach files**（添加文件）、将文件拖入输入框，或直接粘贴截图。发送前可预览图片、从 PDF 提取的文字和受支持的 UTF-8 文本文件。详见[附件限制](docs/API.md#chat-attachments)。
+点击标题栏左上角的 **Toggle sidebar**（切换侧边栏）可收起或展开对话，未发送的草稿会保留。点击 **Attach files**（添加文件）、将文件拖入输入框，或直接粘贴截图。发送前可预览图片、从 PDF 提取的文字和受支持的 UTF-8 文本文件。详见[附件限制](docs/API.md#chat-attachments)。
 
 [Raw KiCad 模式](DESIGN.md#settings-and-appearance)在纯对话视图中发送选定的原生文件。你选择的服务商会收到你发送的提示词和上下文。
 

@@ -140,6 +140,12 @@ body:has(
   width: calc(100% - 78px);
   pointer-events: auto;
 }
+.desktop-titlebar-content > .sidebar-toggle {
+  flex: 0 0 26px;
+  height: 26px;
+  color: var(--caption-text);
+  -webkit-app-region: no-drag;
+}
 .caption-navigation,
 .caption-menus {
   display: flex;
@@ -179,6 +185,7 @@ body:has(
   font-weight: 400;
   white-space: nowrap;
 }
+.desktop-titlebar-content > .sidebar-toggle:is(:hover, :focus-visible),
 .caption-navigation button:is(:hover, :focus-visible):not(:disabled),
 .caption-menus
   .select-trigger:is(:hover, :focus-visible):not(:disabled):not([aria-expanded='true']),

@@ -25,7 +25,7 @@
 
 OpenPE is an open-source, AI-native desktop workbench for power electronics engineers, built on [native KiCad 10 project files](docs/FORMAT.md). Work with an Agent alongside the Schematic, Layout, Assembly and Source editors. The editors share one local project and undo history.
 
-![OpenPE with the EMC Flyback layout open and transformer T1 selected](assets/readme/workspace.webp)
+![OpenPE with the Agent sidebar open on the left and transformer T1 selected in the EMC Flyback layout](assets/readme/workspace.webp)
 
 ## Work with an Agent
 
@@ -33,7 +33,7 @@ OpenPE detects local CLIs for Codex, Claude Code, DeepSeek Harness, Pi and Antig
 
 Compatible runtimes use scoped tools to inspect the open project and propose schematic, PCB and Assembly edits or run supported simulations. In Review mode you decide which proposed edits to apply. See [Agent tools](docs/API.md#agent-tools).
 
-In Workbench chat, select **Attach files**, drop files into the composer or paste a screenshot. Preview images, extracted PDF text and supported UTF-8 files before sending. [Attachment limits](docs/API.md#chat-attachments) apply.
+Use **Toggle sidebar** in the top-left corner of the title bar to hide or show the conversation without losing your draft. To share a file, select **Attach files**, drop it into the composer or paste a screenshot. Preview images, extracted PDF text and supported UTF-8 files before sending. [Attachment limits](docs/API.md#chat-attachments) apply.
 
 [Raw KiCad mode](DESIGN.md#settings-and-appearance) sends selected native files from a chat-only view. The provider you choose receives the prompts and context you send.
 

@@ -36,12 +36,14 @@ export function runTitlebarMenuAction(items: MenuItem[], value: string) {
 }
 const menuSlots = ['File', 'Edit', 'View', 'Help'].map((id) => ({ id }));
 export default function DesktopTitlebar({
+  sidebarToggle,
   menus = [],
   editMenu,
   composing,
   onBack,
   onForward,
 }: {
+  sidebarToggle?: React.ReactNode;
   menus?: TitlebarMenu[];
   editMenu?: (target: EditTarget | null, mac: boolean) => MenuAction[];
   composing?: React.RefObject<boolean>;
@@ -179,6 +181,7 @@ export default function DesktopTitlebar({
           aria-label="Window toolbar"
         >
           <div className="desktop-titlebar-content">
+            {sidebarToggle}
             {navigation}
             <nav
               className="caption-menus"
@@ -198,6 +201,6 @@ export default function DesktopTitlebar({
           </div>
         </div>
       ) : null,
-    [visible, chrome, navigation, menuElements, composing],
+    [visible, chrome, sidebarToggle, navigation, menuElements, composing],
   );
 }

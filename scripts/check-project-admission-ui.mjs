@@ -320,6 +320,8 @@ try {
   );
   await reopened.evaluate(() => window.finishExampleOpen());
   await reopened.getByTestId('schematic-canvas').waitFor();
+  const insetToggle = reopened.getByRole('button', { name: 'Toggle sidebar', exact: true });
+  assert.ok((await insetToggle.boundingBox()).x >= 78);
   await reopened.close();
   console.log('Saved and bundled project recovery shows separate status and filename lines.');
 
@@ -330,6 +332,10 @@ try {
     'project.kicad_pro',
     null,
   );
+  await browserPage.evaluate(() => window.finishRecoveredOpen());
+  await browserPage.getByTestId('schematic-canvas').waitFor();
+  const railToggle = browserPage.getByRole('button', { name: 'Toggle sidebar', exact: true });
+  assert.ok(await railToggle.evaluate((el) => el.matches('.nav-rail > :first-child')));
   await browserPage.close();
 
   const page = await mount(false);
@@ -509,10 +515,15 @@ try {
   const toggleChat = page.getByRole('button', { name: 'Toggle sidebar', exact: true });
   const newProject = page.locator('.nav-rail').getByRole('button', { name: 'New project' });
   await checkRail('.nav-rail', '.chat-panel:visible');
-  assert.ok(await toggleChat.evaluate((el) => el.matches('.nav-rail > :first-child')));
+  assert.ok(
+    await toggleChat.evaluate((el) => el.matches('.desktop-titlebar-content > :first-child')),
+  );
+  assert.ok(await newProject.evaluate((el) => el.matches('.nav-rail > :first-child')));
   const toggleBox = await toggleChat.boundingBox();
+  const backBox = await page.getByRole('button', { name: 'Back', exact: true }).boundingBox();
+  assert.ok(toggleBox.x + toggleBox.width <= backBox.x);
+  assert.equal(toggleBox.y + toggleBox.height / 2, backBox.y + backBox.height / 2);
   const newProjectBox = await newProject.boundingBox();
-  assert.ok(toggleBox.y + toggleBox.height <= newProjectBox.y);
   await checkImeEnter(toggleChat);
   await toggleChat.press('Enter');
   await page.locator('.chat-panel:visible').waitFor({ state: 'hidden' });
