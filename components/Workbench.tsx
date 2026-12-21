@@ -4992,6 +4992,10 @@ export default function Workbench({
     }),
     [fileId, requestPowerIntegritySpice, spiceAvailable],
   );
+  const leftSidebarAction = useMemo(
+    () => <SidebarToggle side="left" visible={sidebarVisible} onToggle={toggleSidebar} />,
+    [sidebarVisible, toggleSidebar],
+  );
   const rightSidebarAction = useMemo(
     () => (
       <SidebarToggle
@@ -6239,6 +6243,9 @@ export default function Workbench({
         scopeKey={`${activeSessionId}:${view}:${sidebarVisible}`}
       />
       <DesktopTitlebar
+        sidebarToggle={
+          screen === 'workspace' && hasDocument && !projectOpening && leftSidebarAction
+        }
         menus={projectOpening ? undefined : titlebarMenus}
         editMenu={projectOpening ? undefined : editMenu}
         composing={editComposing}
@@ -6315,7 +6322,7 @@ export default function Workbench({
             }}
           >
             <nav className="nav-rail" aria-label="Workspace navigation">
-              <SidebarToggle side="left" visible={sidebarVisible} onToggle={toggleSidebar} />
+              {!hasNativeTitlebar && leftSidebarAction}
               {workspaceNavigationActions}
               <ProjectNavigation
                 projects={projects}

@@ -491,7 +491,10 @@ export function newModelCadBooleanObject(
 export function validateModelCadObject(input: unknown): ModelCadObject {
   const result = checkObject(input);
   if (!result.valid) return fail(`Invalid object: ${result.error}.`);
-  const body = input as ModelCadObject;
+  return validateObjectParameters(input as ModelCadObject);
+}
+
+function validateObjectParameters(body: ModelCadObject): ModelCadObject {
   if (!body.name.trim()) return fail('An object name is required.');
   validateModelCadShape(modelCadShape(body));
   return body;
@@ -510,7 +513,8 @@ export function validateModelCad(input: unknown): ModelCAD {
     return fail('Model parameters exceed the supported 256,000-character native limit.');
   const identities = new Set<string>();
   for (const body of model.objects) {
-    validateModelCadObject(body);
+    // checkModel already applied the same object schema to every item.
+    validateObjectParameters(body);
     if (identities.has(body.id.toLowerCase())) return fail('Object identities must be unique.');
     identities.add(body.id.toLowerCase());
   }

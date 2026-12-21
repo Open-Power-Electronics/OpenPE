@@ -12,12 +12,14 @@ import {
   type GeometryBounds,
 } from '../../../lib/pcb-collision';
 import {
+  borrowFilledCopperPolygons,
   circlePolygon,
-  filledCopperPolygons,
   intersectPolygons,
   padDrillPolygon,
   polygonArea,
   polygonResolution,
+  prepareCopperSweep,
+  ringBounds,
   strokePolygon,
   subtractPolygons,
   unionCopperPolygons,
@@ -26,8 +28,12 @@ import {
 } from '../../../lib/pcb-polygons';
 import type { CenteredPCBTrackAnchor } from '../../../lib/pcb-track-anchors';
 
+import { appendCutSheet } from './cut-sheet';
+
 const meshCellLimit = 1536;
-const requestedMeshCellLimit = 3072;
+const fieldCellLimit = 3072;
+// Only manual Layout Parasitics requests opt in to fine mesh work.
+export const fineMeshLimits = { cells: 24_576, nodes: 24_576, branches: 49_152 } as const;
 const meshVertexLimit = 120_000;
 const meshWorkLimit = 8_000_000;
 const limitMessage = 'The selected net exceeds the Layout Parasitics copper mesh limit.';
@@ -37,7 +43,7 @@ const mm = (value: number) => value * polygonResolution;
 const rings = ({ outer, holes }: Polygon) => [outer, ...holes];
 
 type IndexedPolygon = GeometryBounds & { polygon: Polygon; vertices: number };
-type JunctionPoint = GeometryBounds & { point: Point };
+type JunctionPoint = IndexedPolygon & { point: Point };
 type Land = IndexedPolygon & { anchor: CenteredPCBTrackAnchor };
 type Interval = [start: number, end: number];
 type Cell = { node: number; faces: [Interval[], Interval[], Interval[], Interval[]] };
@@ -49,7 +55,7 @@ export type CopperMeshLayer = {
   trackIds: string[];
 };
 type Sheet = Omit<CopperMeshLayer, 'pitchMm'> & {
-  parts: IndexedPolygon[];
+  parts: (IndexedPolygon & { source: Polygon[] })[];
   landIndex: BoundsIndex<Land>;
   junctionIndex?: BoundsIndex<JunctionPoint>;
 };
@@ -76,7 +82,11 @@ function interiorTrackCrossing(a: PCB['tracks'][number], b: PCB['tracks'][number
 /** A native endpoint needs at least three distinct rays in drawn centerlines.
  * An uninterrupted trunk supplies both directions at an exact T. A proven
  * interior crossing already supplies four rays. */
-function trackJunctionPoints(tracks: PCB['tracks'], spend: (amount?: number) => void) {
+function trackJunctionPoints(
+  tracks: PCB['tracks'],
+  strokes: Polygon[][],
+  spend: (amount?: number) => void,
+) {
   const entries = tracks.map((track, index) => ({
     ...edgeBounds([track.start, track.end]),
     track,
@@ -90,7 +100,50 @@ function trackJunctionPoints(tracks: PCB['tracks'], spend: (amount?: number) => 
   const remember = (point: Point) => {
     const { x, y } = point;
     const key = `${Math.round(x / junctionToleranceMm)}:${Math.round(y / junctionToleranceMm)}`;
-    if (!junctions.has(key)) junctions.set(key, { point, minX: x, minY: y, maxX: x, maxY: y });
+    if (junctions.has(key)) return;
+    // At a T or crossing the shared stroke extends into the corners
+    // beyond the central disk. Include that overlap in the electrode so
+    // a grid face cannot route around the junction. Collect collinear
+    // pieces together to make the contact independent of native cuts.
+    const axes: { dx: number; dy: number; pieces: Polygon[] }[] = [];
+    let radius = 0;
+    for (const [i, { start, end, width }] of tracks.entries()) {
+      spend();
+      const length = Math.hypot(end.x - start.x, end.y - start.y);
+      if (length <= junctionToleranceMm) continue;
+      const dx = (end.x - start.x) / length,
+        dy = (end.y - start.y) / length;
+      if (Math.abs(dx * (y - start.y) - dy * (x - start.x)) > junctionToleranceMm) continue;
+      const axis = axes.find((a) => {
+        spend();
+        return Math.abs(a.dx * dy - a.dy * dx) <= 1e-8;
+      });
+      if (axis) axis.pieces.push(...strokes[i]);
+      else axes.push({ dx, dy, pieces: [...strokes[i]] });
+      if (pointSegmentDistance(point, start, end) <= junctionToleranceMm ** 2)
+        radius = Math.max(radius, width / 2);
+    }
+    const incident: Polygon[] = [];
+    const contact: Polygon[] = [{ outer: circlePolygon(point, radius), holes: [] }];
+    let vertices = contact[0].outer.length;
+    for (const { pieces } of axes) {
+      spend(pieces.reduce((n, p) => n + p.outer.length, 0));
+      const stroke = unionCopperPolygons(pieces).find((p) => insidePolygon(point, p, spend));
+      if (!stroke) continue;
+      for (const other of incident) {
+        spend(stroke.outer.length + other.outer.length);
+        for (const piece of intersectPolygons([stroke], [other])) {
+          vertices += piece.outer.length;
+          if (vertices > meshVertexLimit) throw new Error(limitMessage);
+          contact.push(piece);
+        }
+      }
+      incident.push(stroke);
+    }
+    spend(vertices);
+    const copper = intersectPolygons(unionCopperPolygons(contact), unionCopperPolygons(incident));
+    const electrode = copper.find((p) => insidePolygon(point, p, spend));
+    if (electrode) junctions.set(key, { ...indexedPolygon(electrode), point });
   };
   for (const point of points.values()) {
     const { x, y } = point;
@@ -156,15 +209,8 @@ function onPolygonBoundary(point: Point, polygon: Polygon, spend: () => void) {
 }
 
 function indexedPolygon(polygon: Polygon): IndexedPolygon {
-  const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-  for (const { x, y } of polygon.outer) {
-    bounds.minX = Math.min(bounds.minX, x);
-    bounds.minY = Math.min(bounds.minY, y);
-    bounds.maxX = Math.max(bounds.maxX, x);
-    bounds.maxY = Math.max(bounds.maxY, y);
-  }
   return {
-    ...bounds,
+    ...ringBounds(polygon.outer),
     polygon,
     vertices: rings(polygon).reduce((sum, ring) => sum + ring.length, 0),
   };
@@ -205,13 +251,21 @@ function sharedWidth(a: Interval[], b: Interval[], spend: (amount?: number) => v
   return mm(width);
 }
 
-function gridFor(part: IndexedPolygon, nominal: number) {
+function gridFor(part: IndexedPolygon, nominal: number, centered: boolean) {
   const x = grid(part.minX),
     y = grid(part.minY),
     w = grid(part.maxX) - x,
     h = grid(part.maxY) - y;
   const pitch = Math.min(nominal, Math.max(1, Math.ceil(Math.max(w, h) / 2)));
-  return { x, y, pitch, cols: Math.ceil(w / pitch), rows: Math.ceil(h / pitch) };
+  const cols = Math.ceil(w / pitch),
+    rows = Math.ceil(h / pitch);
+  return {
+    x: centered ? x - Math.floor((cols * pitch - w) / 2) : x,
+    y: centered ? y - Math.floor((rows * pitch - h) / 2) : y,
+    pitch,
+    cols,
+    rows,
+  };
 }
 
 export function copperSheetZones(board: PCB, netId: string) {
@@ -234,20 +288,32 @@ export function prepareCopperSheets(
   anchors: CenteredPCBTrackAnchor[],
   zones: ReturnType<typeof copperSheetZones>,
   meshedLayers: ReadonlySet<CopperLayer>,
-  meshPitchMm?: number,
+  meshPitchMm: number | undefined,
+  terminalBoundaries: boolean,
+  thickness: number,
+  phase?: Point,
 ) {
+  if (
+    phase &&
+    (!terminalBoundaries || ![phase.x, phase.y].every((v) => v >= 0 && v < 1 && Number.isFinite(v)))
+  )
+    throw Error('Mesh shifts must be fractions of a cell in [0,1).');
+  const viaIds = new Set(board.vias.map((v) => v.id));
   let work = 0;
+  const requestedMeshCellLimit = terminalBoundaries ? fineMeshLimits.cells : fieldCellLimit;
+  const workBudget = terminalBoundaries && meshPitchMm !== undefined ? 64_000_000 : meshWorkLimit;
   const workLimitMessage =
     meshPitchMm === undefined
       ? limitMessage
       : 'Copper meshing exceeds its work limit. Increase the mesh pitch or choose smaller nets.';
   const spend = (amount = 1) => {
     work += amount;
-    if (work > meshWorkLimit) throw new Error(workLimitMessage);
+    if (work > workBudget) throw new Error(workLimitMessage);
   };
   const sheets: Sheet[] = [];
+  let target = 1;
   if (meshedLayers.size) {
-    const fills = filledCopperPolygons(board, netId);
+    const fills = borrowFilledCopperPolygons(board, netId);
     const drills = [
       ...board.vias.map((via) => circlePolygon(via, via.drill / 2)),
       ...board.footprints.flatMap((footprint) =>
@@ -263,13 +329,23 @@ export function prepareCopperSheets(
       const saved = zoneIds.flatMap((id) => fills.get(id) ?? []);
       if (zoneIds.some((id) => !fills.get(id)?.length))
         throw new Error('A saved copper fill has no usable area at PCB clipping resolution.');
+      const savedWork = saved.reduce((count, polygon) => count + polygon.outer.length, 0);
+      const savedSweep = terminalBoundaries && saved.length ? prepareCopperSweep(saved) : undefined;
       const layerTracks = tracks.filter((track) => track.layer === layer);
-      const trackPolygons = layerTracks.flatMap((track) => {
+      const strokes = layerTracks.map((track) => {
         const stroke = strokePolygon([track.start, track.end], track.width);
         if (!stroke.length) throw new Error('A copper track has no usable planar area.');
+        if (terminalBoundaries && track.width / 2 < target) {
+          // A redundant trace inside a pour must not change its discretization.
+          spend(savedWork);
+          const fill =
+            savedSweep && stroke.length === 1 ? savedSweep(ringBounds(stroke[0].outer)) : saved;
+          if (!fill.length || subtractPolygons(stroke, fill).length) target = track.width / 2;
+        }
         return stroke;
       });
-      const sources = [...saved, ...trackPolygons].map(indexedPolygon);
+      const savedSources = saved.map(indexedPolygon);
+      const sources = [...savedSources, ...strokes.flat().map(indexedPolygon)];
       const lands = anchors
         .filter((anchor) => anchor.layers.includes(layer))
         .map((anchor): Land => ({ ...indexedPolygon(anchor.polygon), anchor }));
@@ -279,27 +355,40 @@ export function prepareCopperSheets(
       spend(vertices);
       const sourceIndex = makeBoundsIndex(sources);
       const landIndex = makeBoundsIndex(lands);
-      const fillIndex = makeBoundsIndex(saved.map(indexedPolygon));
-      const junctions = trackJunctionPoints(layerTracks, spend).filter((candidate) => {
-        let covered = false;
-        const visit = ({ polygon }: IndexedPolygon, ignoreHoles = false) => {
-          if (covered) return;
-          const contour = ignoreHoles ? { outer: polygon.outer, holes: [] } : polygon;
-          covered =
-            insidePolygon(candidate.point, contour, spend) ||
-            onPolygonBoundary(candidate.point, contour, spend);
-        };
-        queryBoundsIndex(fillIndex, candidate, polygonResolution / 2, visit, spend);
-        queryBoundsIndex(
-          landIndex,
-          candidate,
-          polygonResolution / 2,
-          (land) => visit(land, true),
-          spend,
-        );
-        return !covered;
-      });
-      const parts: IndexedPolygon[] = [];
+      const fillIndex = makeBoundsIndex(savedSources);
+      const junctions = terminalBoundaries
+        ? trackJunctionPoints(layerTracks, strokes, spend).filter((candidate) => {
+            let covered = false;
+            const visit = ({ polygon }: IndexedPolygon, ignoreHoles = false) => {
+              if (covered) return;
+              const contour = ignoreHoles ? { outer: polygon.outer, holes: [] } : polygon;
+              covered =
+                insidePolygon(candidate.point, contour, spend) ||
+                onPolygonBoundary(candidate.point, contour, spend);
+            };
+            queryBoundsIndex(fillIndex, candidate, polygonResolution / 2, visit, spend);
+            queryBoundsIndex(
+              landIndex,
+              candidate,
+              polygonResolution / 2,
+              (land) => visit(land, true),
+              spend,
+            );
+            // A drill through this overlap can split the putative contact.
+            queryBoundsIndex(
+              drillIndex,
+              candidate,
+              0,
+              (drill) => {
+                spend(candidate.vertices + drill.vertices);
+                if (intersectPolygons([candidate.polygon], [drill.polygon]).length) covered = true;
+              },
+              spend,
+            );
+            return !covered;
+          })
+        : [];
+      const parts: Sheet['parts'] = [];
       for (const polygon of unionCopperPolygons(input.map((item) => item.polygon))) {
         const basis = indexedPolygon(polygon);
         const holes: Polygon[] = [];
@@ -331,7 +420,8 @@ export function prepareCopperSheets(
           );
           spend(cost);
           let attachedLands = 0;
-          const physical = intersectPolygons([part.polygon], candidates).length > 0;
+          const source = intersectPolygons([part.polygon], candidates);
+          const physical = source.length > 0;
           if (!physical)
             queryBoundsIndex(
               landIndex,
@@ -344,7 +434,7 @@ export function prepareCopperSheets(
               },
               spend,
             );
-          if (physical || attachedLands >= 2) parts.push(part);
+          if (physical || attachedLands >= 2) parts.push({ ...part, source });
         }
       }
       sheets.push({
@@ -358,26 +448,30 @@ export function prepareCopperSheets(
     }
   }
 
-  let nominal = grid(meshPitchMm ?? 1);
+  // Resolve trace cross sections with at least two cells when the work budget allows.
+  let nominal = Math.max(1, grid(meshPitchMm ?? target));
   const parts = sheets.flatMap((sheet) => sheet.parts);
   const cellCount = (pitch: number) =>
     parts.reduce((total, part) => {
-      const { rows, cols } = gridFor(part, pitch);
+      const { rows, cols } = gridFor(part, pitch, terminalBoundaries);
       return total + rows * cols;
     }, 0);
   if (meshPitchMm === undefined) {
     if (cellCount(Infinity) > meshCellLimit) throw new Error(limitMessage);
-    while (cellCount(nominal) > meshCellLimit) nominal *= 2;
+    while (cellCount(nominal) > meshCellLimit)
+      nominal = nominal < grid(1) ? Math.min(grid(1), nominal * 2) : nominal * 2;
   } else if (cellCount(nominal) > requestedMeshCellLimit)
     throw new Error(
       `The requested copper mesh exceeds ${requestedMeshCellLimit} grid cells per net. Increase the mesh pitch or choose smaller nets.`,
     );
-  const layers: CopperMeshLayer[] = sheets.map(({ layer, zoneIds, trackIds }) => ({
-    layer,
-    zoneIds,
-    trackIds,
-    pitchMm: mm(nominal),
-  }));
+  const layers: CopperMeshLayer[] = sheets
+    .filter((s) => s.parts.length || s.zoneIds.length || s.trackIds.length)
+    .map(({ layer, zoneIds, trackIds }) => ({
+      layer,
+      zoneIds,
+      trackIds,
+      pitchMm: mm(nominal),
+    }));
   return {
     layers,
     append({
@@ -395,16 +489,77 @@ export function prepareCopperSheets(
         to: number,
         lengthMm: number,
         widthMm: number,
-        kind: 'face' | 'land',
+        face?: { start: Point; end: Point },
       ) => void;
       markJunction: (layer: CopperLayer, node: number, point: Point) => void;
       recordCell?: (layer: CopperLayer, node: number, polygon: Polygon) => void;
     }) {
       for (const sheet of sheets) {
-        const fragmentByJunction = new Map<JunctionPoint, number | null>();
-        const junctionByFragment = new Map<number, JunctionPoint | null>();
+        const junctionNodes = new Map<JunctionPoint, number>();
         for (const part of sheet.parts) {
-          const { x, y, pitch, rows, cols } = gridFor(part, nominal);
+          const base = gridFor(part, nominal, terminalBoundaries);
+          if (terminalBoundaries) {
+            if (phase) {
+              base.x -= Math.floor(phase.x * base.pitch);
+              base.y -= Math.floor(phase.y * base.pitch);
+              base.cols = Math.ceil((grid(part.maxX) - base.x) / base.pitch);
+              base.rows = Math.ceil((grid(part.maxY) - base.y) / base.pitch);
+            }
+            const partSweep = prepareCopperSweep([part.polygon]);
+            const electrodes: (Land & { node: number; via: boolean })[] = [];
+            queryBoundsIndex(
+              sheet.landIndex,
+              part,
+              polygonResolution,
+              (land) => {
+                spend(part.vertices + land.vertices);
+                if (intersectPolygons(partSweep(land), [land.polygon]).length)
+                  electrodes.push({
+                    ...land,
+                    node: landNode(sheet.layer, land.anchor),
+                    via: viaIds.has(land.anchor.id),
+                  });
+              },
+              spend,
+            );
+            appendCutSheet(
+              part.polygon,
+              part.source,
+              electrodes,
+              base,
+              thickness,
+              meshPitchMm === undefined,
+              (polygon) => {
+                if (sheet.junctionIndex) {
+                  const fragment = indexedPolygon(polygon);
+                  const hits: JunctionPoint[] = [];
+                  queryBoundsIndex(
+                    sheet.junctionIndex,
+                    fragment,
+                    0,
+                    (junction) => {
+                      spend(junction.vertices + fragment.vertices);
+                      if (intersectPolygons([junction.polygon], [polygon]).length)
+                        hits.push(junction);
+                    },
+                    spend,
+                  );
+                  if (hits.length === 1) {
+                    const junction = hits[0];
+                    const node = junctionNodes.get(junction) ?? addNode();
+                    junctionNodes.set(junction, node);
+                    return node;
+                  }
+                }
+                return addNode();
+              },
+              (from, to, length, width, face) =>
+                connect(sheet.layer, from, to, length, width, face),
+              spend,
+            );
+            continue;
+          }
+          const { x, y, pitch, rows, cols } = base;
           const step = mm(pitch);
           let above: Cell[][] = [];
           for (let row = 0; row < rows; row++) {
@@ -430,37 +585,7 @@ export function prepareCopperSheets(
               const cells = fragments.map((polygon): Cell => {
                 const fragment = indexedPolygon(polygon);
                 spend(fragment.vertices);
-                const node = addNode();
-                recordCell?.(sheet.layer, node, polygon);
-                const faces = cellFaces(polygon, left, top, right, bottom);
-                if (sheet.junctionIndex)
-                  queryBoundsIndex(
-                    sheet.junctionIndex,
-                    fragment,
-                    0,
-                    (junction) => {
-                      const { point } = junction;
-                      if (
-                        !insidePolygon(point, polygon, spend) ||
-                        onPolygonBoundary(point, polygon, spend)
-                      )
-                        return;
-                      fragmentByJunction.set(
-                        junction,
-                        fragmentByJunction.has(junction) ? null : node,
-                      );
-                      junctionByFragment.set(node, junctionByFragment.has(node) ? null : junction);
-                    },
-                    spend,
-                  );
-                for (const neighbor of current[col - 1] ?? []) {
-                  const width = sharedWidth(faces[0], neighbor.faces[1], spend);
-                  if (width > 0) connect(sheet.layer, neighbor.node, node, step, width, 'face');
-                }
-                for (const neighbor of above[col] ?? []) {
-                  const width = sharedWidth(faces[2], neighbor.faces[3], spend);
-                  if (width > 0) connect(sheet.layer, neighbor.node, node, step, width, 'face');
-                }
+                const contacts: { id: number; length: number; width: number }[] = [];
                 queryBoundsIndex(
                   sheet.landIndex,
                   fragment,
@@ -475,17 +600,35 @@ export function prepareCopperSheets(
                       cx - mm(left + pitch / 2),
                       cy - mm(top + pitch / 2),
                     );
-                    connect(
-                      sheet.layer,
-                      landNode(sheet.layer, land.anchor),
-                      node,
-                      Math.max(step / 4, distance),
-                      Math.sqrt(area),
-                      'land',
-                    );
+                    contacts.push({
+                      id: landNode(sheet.layer, land.anchor),
+                      length: Math.max(step / 4, distance),
+                      width: Math.sqrt(area),
+                    });
                   },
                   spend,
                 );
+                const node = addNode();
+                recordCell?.(sheet.layer, node, polygon);
+                const faces = cellFaces(polygon, left, top, right, bottom);
+                const end = { x: mm(left + pitch / 2), y: mm(top + pitch / 2) };
+                for (const neighbor of current[col - 1] ?? []) {
+                  const width = sharedWidth(faces[0], neighbor.faces[1], spend);
+                  if (width > 0 && node !== neighbor.node)
+                    connect(sheet.layer, neighbor.node, node, step, width, {
+                      start: { x: end.x - step, y: end.y },
+                      end,
+                    });
+                }
+                for (const neighbor of above[col] ?? []) {
+                  const width = sharedWidth(faces[2], neighbor.faces[3], spend);
+                  if (width > 0 && node !== neighbor.node)
+                    connect(sheet.layer, neighbor.node, node, step, width, {
+                      start: { x: end.x, y: end.y - step },
+                      end,
+                    });
+                }
+                for (const c of contacts) connect(sheet.layer, c.id, node, c.length, c.width);
                 return { node, faces };
               });
               current.push(cells);
@@ -493,9 +636,8 @@ export function prepareCopperSheets(
             above = current;
           }
         }
-        for (const [node, junction] of junctionByFragment)
-          if (junction && fragmentByJunction.get(junction) === node)
-            markJunction(sheet.layer, node, junction.point);
+        for (const [junction, node] of junctionNodes)
+          markJunction(sheet.layer, node, junction.point);
       }
     },
   };

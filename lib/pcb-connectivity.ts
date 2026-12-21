@@ -1,5 +1,5 @@
 import type { Point } from './circuit';
-import { pcbGeometry } from './pcb-geometry-kernel';
+import { pcbSegmentDistance } from './pcb-geometry-kernel';
 import { requireSupportedPCBCopper, type Footprint, type Pad, type PCB } from './pcb';
 import { footprintPoint, padPosition } from './pcb-layout';
 import { isOwnedPCB, isOwnedProjectNode } from './immutable-project';
@@ -21,7 +21,13 @@ import {
 import { transformPCBGraphic } from './pcb-geometry';
 import { pcbPadCopperSections, pcbViaLayerSections } from './pcb-padstack';
 import type { resolvePCBPrunedCopper } from './pcb-pruned-copper';
-import { squaredDistance as distance, segmentDistance, polygonEdges } from './pcb-collision';
+import {
+  squaredDistance as distance,
+  makeBoundsIndex,
+  polygonEdges,
+  type BoundsIndex,
+  type GeometryBounds as Bounds,
+} from './pcb-collision';
 
 export type Airwire = {
   id: string;
@@ -32,15 +38,9 @@ export type Airwire = {
   endPadId: string;
 };
 type Anchor = Point & { id: string };
-type Bounds = {
-  minX: number;
-  minY: number;
-  maxX: number;
-  maxY: number;
-};
 type Edge = { points: readonly [Point, Point]; ring: number } & Bounds;
 type Spend = (units?: number) => void;
-type EdgeTree = Bounds & { edges?: Edge[]; children?: [EdgeTree, EdgeTree] };
+type EdgeTree = BoundsIndex<Edge>;
 type ContourGeometry = Bounds & {
   points: Point[];
   edges: [Point, Point][];
@@ -131,11 +131,11 @@ export function padCopperLayers(
   pad: Pick<Pad, 'type' | 'layers'>,
 ): PCB['layers'][number][] {
   if (pad.type === 'np_thru_hole') return [];
-  return pad.layers
-    ? board.layers.filter((layer) => pad.layers!.includes('*.Cu') || pad.layers!.includes(layer))
-    : pad.type === 'thru_hole'
-      ? [...board.layers]
-      : [footprint.side === 'front' ? 'F.Cu' : 'B.Cu'];
+  const layers = pad.layers;
+  if (layers && !layers.includes('*.Cu'))
+    return board.layers.filter((layer) => layers.includes(layer));
+  if (layers || pad.type === 'thru_hole') return [...board.layers];
+  return [footprint.side === 'front' ? 'F.Cu' : 'B.Cu'];
 }
 function edgeTree(
   body: Pick<Body, 'edgeTree' | 'sharedContour' | 'polygon' | 'edges'>,
@@ -156,33 +156,12 @@ function edgeTree(
         workUnits++;
       }
     : spend;
-  const build = (edges: Edge[]): EdgeTree => {
-    const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-    for (const edge of edges) {
-      charge();
-      bounds.minX = Math.min(bounds.minX, edge.minX);
-      bounds.minY = Math.min(bounds.minY, edge.minY);
-      bounds.maxX = Math.max(bounds.maxX, edge.maxX);
-      bounds.maxY = Math.max(bounds.maxY, edge.maxY);
-    }
-    if (edges.length <= 8) return { ...bounds, edges };
-    const horizontal = bounds.maxX - bounds.minX >= bounds.maxY - bounds.minY;
-    edges.sort((a, b) => {
-      charge();
-      return horizontal ? a.minX + a.maxX - b.minX - b.maxX : a.minY + a.maxY - b.minY - b.maxY;
-    });
-    const middle = Math.floor(edges.length / 2);
-    return {
-      ...bounds,
-      children: [build(edges.slice(0, middle)), build(edges.slice(middle))],
-    };
-  };
   const lengths = body.polygon
     ? [body.polygon.outer, ...body.polygon.holes].map((ring) => ring.length)
     : [body.edges.length];
   let ring = 0;
   let ringEnd = lengths[0];
-  const tree = build(
+  const tree = makeBoundsIndex(
     body.edges.map((points, index) => {
       charge();
       while (index >= ringEnd && ring < lengths.length - 1) ringEnd += lengths[++ring];
@@ -195,6 +174,7 @@ function edgeTree(
         maxY: Math.max(points[0].y, points[1].y),
       };
     }),
+    charge,
   );
   // Failed builds/replays publish neither the per-body tree nor cached cost.
   if (shared) shared.tree = { value: tree, workUnits };
@@ -228,16 +208,13 @@ function boundaryTouches(a: Body, b: Body, spend: Spend): boolean {
       spend();
       if (maxX < node.minX || node.maxX < minX || maxY < node.minY || node.maxY < minY)
         return false;
-      if (node.children) return node.children.some(visit);
-      for (const edge of node.edges!) {
+      if (!node.items) return visit(node.left!) || visit(node.right!);
+      for (const edge of node.items) {
         spend();
         if (maxX < edge.minX || edge.maxX < minX || maxY < edge.minY || edge.maxY < minY) continue;
         spend();
         const [c, d] = edge.points;
-        const distance = pcbGeometry
-          ? pcbGeometry.segmentDistance(p.x, p.y, q.x, q.y, c.x, c.y, d.x, d.y)
-          : segmentDistance(p, q, c, d);
-        if (distance <= radius ** 2) return true;
+        if (pcbSegmentDistance(p, q, c, d) <= radius ** 2) return true;
       }
       return false;
     };
@@ -254,15 +231,16 @@ function containsRepresentative(body: Body, point: Point, spend: Spend): boolean
   const visit = (node: EdgeTree) => {
     spend();
     if (x > node.maxX || y < node.minY || y > node.maxY) return;
-    if (node.children) {
-      node.children.forEach(visit);
+    if (!node.items) {
+      visit(node.left!);
+      visit(node.right!);
       return;
     }
     for (const {
       points: [a, b],
       ring,
       maxX,
-    } of node.edges!) {
+    } of node.items) {
       spend();
       if (x > maxX || a.y > y === b.y > y) continue;
       // Match the ray cast's original edge direction for boundary rounding.

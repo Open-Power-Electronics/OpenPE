@@ -12,6 +12,7 @@ import { emptyCircuit, uid } from '../lib/circuit';
 import { installPCBGeometry, pcbGeometry } from '../lib/pcb-geometry-kernel';
 import { segmentDistance } from '../lib/pcb-collision';
 import { createPCBInteractiveDrag } from '../lib/pcb-interactive-drag';
+import { createPCBRouter } from '../lib/pcb-routing';
 import { createEmptyPCB } from '../lib/pcb-layout';
 import {
   clipCopperZone,
@@ -109,6 +110,19 @@ function fixture() {
 
 function exercise(board: ReturnType<typeof fixture>) {
   const pcb = structuredClone(board);
+  const router = createPCBRouter(pcb, {
+    layer: 'B.Cu',
+    netId: pcb.nets[0].id,
+    width: 0.2,
+    clearance: 0.25,
+  });
+  let work = 0;
+  const probe = (y: number) =>
+    router.route({ x: 7, y: 2 }, { x: 7, y }, '45', false, (units = 1) => (work += units));
+  const detour = probe(8);
+  const blocked = probe(5);
+  assert.ok(!detour.blocked && detour.points.length > 2);
+  assert.ok(blocked.blocked && work > 0);
   const drag = createPCBInteractiveDrag(pcb, [{ kind: 'footprint', id: pcb.footprints[0].id }], {
     clearance: 0.25,
     footprintPlacement: 'free',
@@ -119,10 +133,17 @@ function exercise(board: ReturnType<typeof fixture>) {
   assert.deepEqual(pose.board.tracks[1], board.tracks[1]);
   const filled = fillCopperZones(pose.board);
   assert.ok(filled.zones.every((z) => z.filledPolygons?.length));
-  return { pose: pose.board, filled, native: serializePCB(filled, emptyCircuit()) };
+  return {
+    detour,
+    blocked,
+    work,
+    pose: pose.board,
+    filled,
+    native: serializePCB(filled, emptyCircuit()),
+  };
 }
 
-test('the compiled module preserves plated back-layer attachment, priority pours, native bytes and holes', () => {
+test('the compiled module preserves routing, work, plated contacts, priority pours, native bytes and holes', () => {
   const original = fixture(),
     before = structuredClone(original);
   const cases: Polygon[] = Array.from({ length: 64 }, (_, i) => ({

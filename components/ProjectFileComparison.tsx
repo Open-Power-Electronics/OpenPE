@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import { FileCode2 } from 'lucide-react';
 import type { HistoryFileChange } from '@/lib/project-history';
+import { utf8ByteLength } from '@/api/utf8-byte-limit';
 import { isAgentRestrictedFile } from '@/lib/agent-file-policy';
 
 const maxCharacters = 12000;
@@ -101,7 +102,7 @@ export default function ProjectFileComparison({
                   Binary file ·{' '}
                   {(file.encoding === 'latin1'
                     ? file.source.length
-                    : new TextEncoder().encode(file.source).length
+                    : utf8ByteLength(file.source)
                   ).toLocaleString()}{' '}
                   bytes
                 </div>

@@ -19,6 +19,9 @@ import {
   fillCopperZone,
   refreshPCBFill,
   copperFillContour,
+  intersectPolygons,
+  prepareCopperSweep,
+  ringBounds,
   subtractPolygons,
   offsetPolygons,
   type Polygon,
@@ -37,6 +40,26 @@ const rectangle = (x: number, y: number, w: number, h: number) => [
   { x: x + w, y: y + h },
   { x, y: y + h },
 ];
+
+test('local copper clips retain lateral scanlines and nearby holes without changing the source', () => {
+  const across = rectangle(20, 5, 1, 1);
+  const near = rectangle(12, 6.0001, 1, 1);
+  const cut = rectangle(1, 4, 2, 2);
+  const polygon = {
+    outer: rectangle(0, 0, 30, 30),
+    holes: [rectangle(5, 1, 2, 1), cut, across, near, rectangle(5, 20, 2, 1)],
+  };
+  const source = ownProjectData([polygon]);
+  const probe = { outer: rectangle(0.5, 5, 3, 1), holes: [] };
+  const sweep = prepareCopperSweep(source);
+  const local = sweep(ringBounds(probe.outer));
+  assert.deepEqual(local[0].holes, [cut, across, near]);
+  assert.deepEqual(intersectPolygons(local, [probe]), intersectPolygons(source, [probe]));
+  assert.deepEqual(subtractPolygons([probe], local), subtractPolygons([probe], source));
+  assert.deepEqual(sweep({ minY: 19, maxY: 22 })[0].holes, [polygon.holes[4]]);
+  assert.deepEqual(source, [polygon]);
+});
+
 function ringContains(ring: { x: number; y: number }[], x: number, y: number) {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {

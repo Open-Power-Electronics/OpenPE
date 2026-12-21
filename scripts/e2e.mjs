@@ -1947,9 +1947,11 @@ try {
       await caption.getByRole('button', { name: 'Back', exact: true }).click();
       const conversation = page.locator('.chat-panel:not([hidden])');
       const separator = page.getByRole('separator', { name: 'Resize conversation and schematic' });
-      const toggle = page
-        .locator('.nav-rail')
-        .getByRole('button', { name: 'Toggle sidebar', exact: true });
+      const toggle = caption.getByRole('button', { name: 'Toggle sidebar', exact: true });
+      assert.equal(
+        await toggle.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region')),
+        'no-drag',
+      );
       const draft = await conversation.locator('textarea').inputValue();
       await conversation
         .locator('textarea')

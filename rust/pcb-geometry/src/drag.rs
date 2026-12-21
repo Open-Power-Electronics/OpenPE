@@ -1,13 +1,13 @@
 use super::{
-    Bounds, Failure, MAX_WORK, Ring, charge, count, cross, inside, point_distance, read_polygon,
+    Bounds, Failure, MAX_WORK, Point, charge, count, cross, inside, point_distance, read_polygon,
     touches,
 };
 
 // The caller selects unlocked tracks on the affected nets in board order.
 // One group per net carries the original pad order and copper-layer masks.
-struct Pad {
+struct Pad<'a> {
     layers: u32,
-    rings: Vec<Ring>,
+    rings: Vec<&'a [Point]>,
     bounds: Bounds,
 }
 
@@ -33,15 +33,17 @@ fn attached(
         if pad.layers & layer == 0 {
             continue;
         }
-        let touches_end = if pad.bounds.overlaps(&cap) {
-            touches(&cap, &pad.rings, left)?
-        } else {
+        if !pad.bounds.overlaps(&cap) {
             charge(left, pad.bounds.miss_work)?;
-            false
-        };
+            // The centre is also outside the plated pad's outer contour.
+            if pad.rings.len() > 1 {
+                charge(left, pad.rings[0].len() as u32)?;
+            }
+            continue;
+        }
         // A centre in a plated hole still anchors the trace if the trace
         // reaches the annulus. Preserve the order of the three exact tests.
-        if touches_end
+        if touches(&cap, &pad.rings, left)?
             || (pad.rings.len() > 1
                 && inside([x, y], &pad.rings[..1], left)?
                 && touches(track, &pad.rings, left)?)
@@ -74,11 +76,13 @@ pub(super) fn leads(mut input: &[f64], out: &mut Vec<i32>) -> Result<(), Failure
             let (&bits, tail) = input.split_first().ok_or(Failure::Invalid)?;
             input = tail;
             let layers = layer(bits)?;
-            let rings = read_polygon(&mut input)?;
-            if rings.iter().flatten().flatten().any(|x| x.abs() > 1e9) {
-                return Err(Failure::Invalid);
+            let rings: Vec<&[Point]> = read_polygon(&mut input)?;
+            for ring in &rings {
+                if ring.as_flattened().iter().any(|x| x.abs() > 1e9) {
+                    return Err(Failure::Invalid);
+                }
+                vertices += ring.len();
             }
-            vertices += rings.iter().map(Vec::len).sum::<usize>();
             if vertices > 120_000 {
                 return Err(Failure::Limit);
             }
@@ -156,8 +160,9 @@ mod tests {
         ]);
         let mut out = vec![];
         leads(&data, &mut out).unwrap();
-        assert_eq!(&out[1..], &[2, 0, 0, 0]);
-        assert!(out[0] > 0);
+        // Includes a distant plated miss and a point track inside a drill.
+        // Both must spend the same work as full containment and edge scans.
+        assert_eq!(out, [174, 2, 0, 0, 0]);
         data[2] = 0.;
         assert_eq!(leads(&data, &mut vec![]), Err(Failure::Invalid));
     }

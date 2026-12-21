@@ -2,8 +2,25 @@ import { isOwnedProjectNode, recordOwnedProjectNode } from './immutable-project-
 import { MAX_NATIVE_PCB_BYTES, MAX_PROJECT_BYTES, MAX_PROJECT_NODES } from './project-size-limits';
 
 export type SExpr = (string | SExpr)[];
+const maxDepth = 100;
+
+/** Give a native edit independent lists while retaining exact atom text. */
+export function copySExpr(node: SExpr): SExpr {
+  return copyList(node, 0);
+}
+function copyList(node: SExpr, depth: number): SExpr {
+  if (depth > maxDepth || !Array.isArray(node)) throw new Error('Invalid S-expression structure.');
+  const result: SExpr = new Array(node.length);
+  for (let i = 0; i < node.length; i++) {
+    const item = node[i];
+    result[i] = typeof item === 'string' ? item : copyList(item, depth + 1);
+  }
+  return result;
+}
+
 // Quoted atoms retain their quotes so unknown fields can be written without loss.
 export function decodeKiCadString(value: string): string {
+  if (/^"[^"\\\x00-\x1f]*"$/.test(value)) return value.slice(1, -1);
   // KiCad emits literal tabs inside quoted properties and descriptions.
   const decoded: unknown = JSON.parse(
     value.includes('\t')
@@ -77,7 +94,7 @@ function parseSExprValue(
   };
   function read(depth: number): SExpr {
     bounded(depth);
-    if (depth > 100 || tokens[i++] !== '(') throw new Error('Invalid S-expression structure.');
+    if (depth > maxDepth || tokens[i++] !== '(') throw new Error('Invalid S-expression structure.');
     const list: SExpr = [];
     while (i < tokens.length && tokens[i] !== ')') {
       if (tokens[i] === '(') list.push(read(depth + 1));

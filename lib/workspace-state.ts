@@ -4,7 +4,7 @@ export { sessionTitle } from './chat-sessions';
 import type { ReasoningEffort } from './chat-stream';
 import { validExampleKey } from './workspace-example';
 import { assertSourceDraft } from './native-source-draft';
-import { exceedsUtf8ByteLimit } from './utf8-byte-limit';
+import { exceedsUtf8ByteLimit } from '../api/utf8-byte-limit';
 import {
   agentProviderIds,
   defaultReasoningEffort,

@@ -127,7 +127,8 @@ loadWorkbenchPlugins().then(()=>createRoot(document.getElementById('root')).rend
   },
 });
 const browser = await chromium.launch({
-  channel: process.platform === 'win32' ? 'msedge' : undefined,
+  channel:
+    process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
   headless: true,
 });
 try {
@@ -530,7 +531,8 @@ try {
   await waitResults(6);
   assert.equal(await page.evaluate(() => window.measurements.length), 11);
   const swValues = routes.locator('tbody tr').filter({ hasText: 'SW' });
-  assert.deepEqual(await swValues.locator('td').allTextContents(), ['5.653', '2.517']);
+  // The tag table reports the shortest mesh path in mΩ and nH.
+  assert.deepEqual(await swValues.locator('td').allTextContents(), ['3.448', '1.322']);
   assert.match(await swButton.innerText(), /T1\.4 to Q1\.2/);
   await settle();
   await page.mouse.move(4, 4);
@@ -576,7 +578,10 @@ try {
   assert.equal(await drawing.count(), 0);
   await picker.click();
   await page.getByRole('option', { name: 'Primary loop', exact: true }).waitFor();
-  assert.equal(await page.getByRole('option', { name: 'Default', exact: true }).count(), 1);
+  assert.deepEqual(
+    await page.getByRole('option').allTextContents(),
+    tags.map(({ name }) => name),
+  );
   await page.getByRole('option', { name: 'Primary loop', exact: true }).click();
   await waitResults(6);
   await dock.getByRole('button', { name: 'Close Layout Parasitics' }).click();

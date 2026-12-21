@@ -12,8 +12,8 @@ import {
   applyModelSolderMaskColor,
   createModelBoardDisplayGroups,
   createModelSolderMaskSurface,
-  defaultModelBoardDisplay,
-} from '../lib/model-board-display';
+} from '../lib/model-board-surfaces';
+import { defaultModelBoardDisplay } from '../lib/model-board-display';
 
 const bounds = new THREE.Box3(new THREE.Vector3(100, -80, -3), new THREE.Vector3(140, -50, 12));
 const assembly = (scene: THREE.Scene) =>

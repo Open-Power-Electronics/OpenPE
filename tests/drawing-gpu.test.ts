@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import { openWebGPU } from '../components/drawing/backend';
+import { DrawingBatch, triangulateDrawing } from '../components/drawing/batch';
 import {
-  DrawingBatch,
   changedRange,
   coversTransientPan,
   coversTransientZoom,
@@ -13,7 +14,6 @@ import {
   panViewport,
   planeViewport,
   retainZoomCanvases,
-  triangulateDrawing,
   zoomCanvasPixels,
   zoomViewport,
   type Ink,
@@ -37,8 +37,13 @@ import { paintSymbol, symbolArtwork } from '../components/drawing/symbols';
 import { trackFillMasks } from '../components/drawing/fillMask';
 import { preparePCBFillPreview } from '../components/pcbFillPreview';
 import {
+  atlasHeight,
+  atlasLevels,
+  atlasWidth,
+  createLabelAtlas,
   downsampleLabels,
   labelEm,
+  labelHeight,
   outsideLabelView,
   padLabelBand,
   visibleLabels,
@@ -46,6 +51,7 @@ import {
 import { acceleratedGraphic, artworkPlanes } from '../components/drawing/artwork';
 import {
   layoutFootprintLayerPasses,
+  layoutTrackLayerPasses,
   stationaryFootprintPasses,
 } from '../components/layoutLayerPasses';
 import { createPart, emptyCircuit } from '../lib/circuit';
@@ -540,6 +546,13 @@ test('drawing uploads handle growth, shrinking, equal data and changed interior 
   });
   assert.equal(first.instances.length, 513 * instanceFloats);
   assert.equal(first.instances[512 * instanceFloats], 512);
+  const mesh = new DrawingBatch(palette);
+  assert.throws(() => mesh.reserve(1_000_001), /too large/);
+  assert.throws(() => mesh.triangles(new Float64Array(5), ink), /Incomplete/);
+  mesh.triangles(new Float64Array(513 * 6), ink);
+  const { instances } = mesh.finish();
+  assert.equal(instances.length, 513 * instanceFloats);
+  assert.equal(instances.buffer.byteLength, instances.byteLength);
 });
 
 test('tessellation preserves cutouts and never edits accepted contours or permits broken fills', () => {
@@ -570,7 +583,12 @@ test('tessellation preserves cutouts and never edits accepted contours or permit
     thermalGap: 0.2,
     thermalBridge: 0.2,
   };
-  const geometry = createFillGeometry(new Map([['z', [{ outer, holes }]]]));
+  const geometry = createFillGeometry(
+    new Map([
+      ['z', [{ outer, holes }]],
+      ['back', [{ outer, holes }]],
+    ]),
+  );
   const owners = new Map([['z', 'owner']]);
   const highlighted = new Set(['other']);
   const paint = (selected: Set<string>) =>
@@ -581,6 +599,15 @@ test('tessellation preserves cutouts and never edits accepted contours or permit
   assert.equal(selected.length / instanceFloats, mesh.length / 6);
   assert.ok(selected[11] > dimmed[11]);
   assert.equal(selected[8], 1);
+  const hidden = { leads: new Set<string>(), footprints: new Set(['owner']) };
+  const zones = [{ ...zone, id: 'hidden' }, { ...zone, id: 'back', layer: 'B.Cu' as const }, zone];
+  const visible = fillPlanes(zones, geometry, new Map([['hidden', 'owner']]), new Set(), {
+    hidden,
+    selected: new Set(),
+    highlighted,
+  });
+  assert.equal(draw(visible.get('F.Cu')).instances[6], 2);
+  assert.equal(draw(visible.get('B.Cu')).instances[6], 1);
   assert.deepEqual({ outer, holes }, saved);
 });
 
@@ -715,7 +742,7 @@ test('pads and vias paint once in the chosen layer while moving owners and leads
   const state = {
     layers,
     copper: board.layers,
-    tracks: board.tracks,
+    tracks: layoutTrackLayerPasses(board),
     pads,
     vias,
     viaLayer: 'B.Cu' as const,
@@ -1016,6 +1043,135 @@ test('one oversized pad returns both lines to SVG without retiring smaller label
 test('label mip levels average coverage within aligned cells without bleeding into neighbours', () => {
   const alpha = new Uint8Array([0, 0, 255, 255, 255, 0, 255, 255]);
   assert.deepEqual([...downsampleLabels(alpha, 4, 2)], [64, 255]);
+});
+
+function withGlobals(t: TestContext, globals: Record<string, unknown>) {
+  for (const [key, value] of Object.entries(globals)) {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => {
+      if (saved) Object.defineProperty(globalThis, key, saved);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+}
+
+test('drawing targets grow within device limits and rebind the shared atlas on first use', async (t) => {
+  const vertices: number[] = [];
+  const textures: number[][] = [];
+  const bound: number[][] = [];
+  const lost = Promise.withResolvers<void>();
+  const device = {
+    limits: { maxTextureDimension2D: 4096, maxBufferSize: 65536 },
+    createShaderModule() {},
+    createRenderPipelineAsync: () => ({ getBindGroupLayout() {} }),
+    createSampler() {},
+    createTexture({ size }: { size: number[] }) {
+      textures.push(size);
+      return { createView: () => size };
+    },
+    createBindGroup: ({ entries }: GPUBindGroupDescriptor) => [...entries][1].resource,
+    createBuffer({ size, usage }: GPUBufferDescriptor) {
+      if (usage & GPUBufferUsage.VERTEX) vertices.push(size);
+      return { size, destroy() {} };
+    },
+    queue: { writeTexture() {}, writeBuffer() {} },
+    addEventListener() {},
+    destroy() {},
+    lost: lost.promise,
+  };
+  const gpu = {
+    requestAdapter: () => ({ requestDevice: () => device }),
+    getPreferredCanvasFormat: () => 'rgba8unorm',
+  };
+  withGlobals(t, {
+    navigator: { gpu },
+    GPUTextureUsage: { COPY_DST: 1, TEXTURE_BINDING: 2 },
+    GPUBufferUsage: { COPY_DST: 1, VERTEX: 2, UNIFORM: 4 },
+  });
+  const failures: boolean[] = [];
+  const backend = await openWebGPU((reason) => failures.push(reason));
+  const canvas = {
+    getContext: () => ({ configure() {}, unconfigure() {} }),
+  } as unknown as HTMLCanvasElement;
+  const target = backend.target(canvas);
+  const data = (n: number) => new Float32Array(n * instanceFloats);
+  for (let n = 1024; n <= 1124; n++) assert.ok(target.upload(data(n)));
+  assert.equal(vertices.length, 2);
+  assert.equal(vertices[0], data(1024).byteLength);
+  target.upload(data(1365));
+  assert.equal(vertices.at(-1), device.limits.maxBufferSize);
+  assert.throws(() => target.upload(data(1366)), /buffer limit/);
+  const pass = {
+    setBindGroup: (_index: number, view: number[]) => bound.push(view),
+    setVertexBuffer() {},
+    draw() {},
+  } as unknown as GPURenderPassEncoder;
+  const layer = target.layer(new Float32Array(8), 1365);
+  layer(pass);
+  assert.deepEqual(textures, [[1, 1]]);
+  backend.uploadLabels(0, 0, 0, 16, 16, new Uint8Array(256));
+  layer(pass);
+  const overlay = backend.target(canvas);
+  overlay.upload(data(1));
+  overlay.layer(new Float32Array(8), 1)(pass);
+  const full = [atlasWidth, atlasHeight];
+  assert.deepEqual(textures, [[1, 1], full]);
+  assert.deepEqual(bound, [[1, 1], full, full]);
+  lost.resolve();
+  await lost.promise;
+  assert.deepEqual(failures, [true]);
+  overlay.dispose();
+  target.dispose();
+  backend.dispose();
+});
+
+test('label uploads cover only new cells at every mip level and span wrapped rows', (t) => {
+  const context = {
+    fillText() {},
+    measureText: () => ({
+      width: 32,
+      actualBoundingBoxLeft: 16,
+      actualBoundingBoxRight: 16,
+      actualBoundingBoxAscent: 16,
+      actualBoundingBoxDescent: 4,
+      fontBoundingBoxAscent: 16,
+      fontBoundingBoxDescent: 4,
+    }),
+    getImageData: (_x: number, _y: number, w: number, h: number) => ({
+      data: new Uint8ClampedArray(w * h * 4).fill(123),
+    }),
+  };
+  withGlobals(t, {
+    getComputedStyle: () => ({ fontWeight: '400', fontFamily: 'sans-serif' }),
+    OffscreenCanvas: class {
+      getContext = () => context;
+    },
+  });
+  const atlas = createLabelAtlas({ querySelector: () => ({}) } as unknown as SVGSVGElement);
+  const check = (left: number, top: number, width: number, height = labelHeight) => {
+    let levels = 0;
+    atlas.upload((level, x, y, w, h, pixels) => {
+      assert.equal(level, levels++);
+      assert.deepEqual(
+        [x, y, w, h],
+        [left, top, width, height].map((n) => n >> level),
+      );
+      assert.equal(pixels.length, w * h);
+      assert.equal(pixels.at(-1), 123);
+    });
+    assert.equal(levels, atlasLevels);
+  };
+  const width = atlas.lookup('R0')!.halfWidth * 2;
+  check(0, 0, width);
+  atlas.lookup('R0');
+  atlas.upload(() => assert.fail('cached lettering must not be uploaded again'));
+  atlas.lookup('R1');
+  check(width, 0, width);
+  for (let i = 2; i <= atlasWidth / width; i++) atlas.lookup(`R${i}`);
+  check(0, 0, atlasWidth, labelHeight * 2);
+  atlas.caption('R0');
+  check(width, labelHeight, width);
 });
 
 test('footprint and board artwork respects layer visibility, rotation, motion, and unsupported vector shapes', () => {

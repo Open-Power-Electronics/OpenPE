@@ -2,7 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import manifest from '../resources/example-catalog/manifest.json';
-import { exportKiCad, parseProject, serializeProject, validateProject } from '../lib/project';
+import {
+  exportKiCad,
+  parseProject,
+  sameProjectSource,
+  serializeNativeProject,
+  serializeProject,
+  validateProject,
+} from '../lib/project';
+import { serializeNativeProject as hostSnapshot } from '../server/project-format.mjs';
 import { uid } from '../lib/circuit';
 import { isOwnedProjectNode, ownProject } from '../lib/immutable-project';
 import { exampleProject } from '../lib/project-example';
@@ -47,6 +55,28 @@ function nativeFixture(): KiCadProjectFiles {
     ],
   };
 }
+
+test('import parses and retains exactly the native text it validated', () => {
+  const bundle = nativeFixture();
+  const [settings] = bundle.files;
+  let reads = 0;
+  const packet = Object.freeze({
+    name: settings.name,
+    get source() {
+      return ++reads === 1 ? settings.source : 'invalid';
+    },
+  });
+  const input = { entry: bundle.entry, files: [packet, ...bundle.files.slice(1)] };
+  const project = projectFromNativeFiles(input);
+  assert.equal(reads, 1);
+  assert.deepEqual(project.nativeFiles, bundle);
+  assert.throws(() => projectFromNativeFiles(input), /valid JSON/);
+  assert.equal(reads, 2);
+  reads = 0;
+  assert.equal(serializeNativeProject(input), serializeProject(project));
+  assert.equal(reads, 1);
+  assert.throws(() => serializeNativeProject(input), /valid JSON/);
+});
 
 test('native boards round-trip more than ten thousand straight track records', () => {
   const bundle = nativeFixture();
@@ -676,7 +706,15 @@ test('native project retains every file byte and unknown project settings on an 
 test('native bytes survive private snapshots and recovery normalization', () => {
   const bundle = nativeFixture();
   const project = projectFromNativeFiles(bundle);
-  const reopened = parseProject(serializeProject(project));
+  const source = hostSnapshot(bundle);
+  assert.equal(source, serializeProject(project));
+  const reopened = parseProject(source);
+  const other = parseProject(source);
+  other.pcb!.tracks[0].start.x += 1;
+  other.pcb!.footprints[0].pads[0].x += 1;
+  other.schematic.parts[0].raw!.push(['property', '"X"', '"Y"']);
+  other.nativeFiles!.files[0].source = '{';
+  assert.deepEqual(reopened, parseProject(source));
   const files = projectNativeFiles(reopened);
   for (const original of bundle.files)
     assert.equal(
@@ -684,6 +722,8 @@ test('native bytes survive private snapshots and recovery normalization', () => 
       original.source,
       original.name,
     );
+  bundle.files[0].source = '{';
+  assert.throws(() => hostSnapshot(bundle), /valid JSON/);
 });
 
 test('edited native Source and IPC saves retain identical explicit instance defaults', () => {
@@ -1053,6 +1093,24 @@ test('owned native file cache never trusts caller freeze and never exposes cache
   assert.throws(() => projectNativeFiles(owned, '../bad.kicad_pro'), /destination/);
 });
 
+test('equal-size changes retain exact private comparisons after native destination eviction', () => {
+  const first = ownProject(projectFromNativeFiles(nativeFixture()));
+  const differentId = ownProject({ ...first, id: uid() }, first);
+  const bundle = structuredClone(first.nativeFiles!);
+  const model = bundle.files.find((file) => file.name.endsWith('.spice'))!;
+  model.source = model.source.replace('Simulation', 'Electrical');
+  const differentFile = ownProject({ ...first, nativeFiles: bundle }, first);
+  const same = ownProject(structuredClone(first));
+  assert.deepEqual(projectNativeFiles(first), projectNativeFiles(differentId));
+  for (const other of [differentId, differentFile, same]) {
+    assert.equal(serializeProject(first).length, serializeProject(other).length);
+    assert.equal(sameProjectSource(first, other), other === same);
+  }
+  for (const name of ['One', 'Two', 'Three']) projectNativeFiles(first, name + '.kicad_pro');
+  for (const other of [differentId, differentFile, same])
+    assert.equal(sameProjectSource(first, other), other === same);
+});
+
 test('private native snapshots reuse unchanged owned text packets and materialize current edits', () => {
   const bundle = nativeFixture();
   bundle.files.reverse();
@@ -1128,6 +1186,23 @@ test('private native snapshots reuse unchanged owned text packets and materializ
     /\(property "Value" "Current edit"/,
   );
   assert.equal(serializeProject(valueEdit), serializeProject(structuredClone(valueEdit)));
+  const moved = ownProject(
+    {
+      ...valueEdit,
+      schematic: {
+        ...valueEdit.schematic,
+        parts: valueEdit.schematic.parts.map((item) =>
+          item.id === part.id ? { ...item, y: item.y + 1.27 } : item,
+        ),
+      },
+    },
+    valueEdit,
+  );
+  assert.equal(
+    projectNativeFilesSnapshot(moved).files.find((file) => file.name.endsWith('.kicad_pcb')),
+    valueSnapshot.files.find((file) => file.name.endsWith('.kicad_pcb')),
+  );
+  assert.deepEqual(projectNativeFiles(moved), projectNativeFiles(structuredClone(moved)));
 
   for (const name of ['Personal.kicad_pro', 'Other.kicad_pro', 'Third.kicad_pro', undefined]) {
     const snapshot = projectNativeFilesSnapshot(valueEdit, name);

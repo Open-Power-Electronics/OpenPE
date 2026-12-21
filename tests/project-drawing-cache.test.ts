@@ -33,7 +33,7 @@ function fixture() {
 test('private drawing reuse equals public conversion for every Home project and changed poses', () => {
   for (const example of homeExampleCatalog) {
     const project = ownProject(createHomeExample(example.id, (id) => id));
-    assert.deepEqual(toProjectDocument(project, true), toProjectDocument(project));
+    assert.deepEqual(toProjectDocument(project, true), toProjectDocument(structuredClone(project)));
     const part = project.schematic.parts.find((part) => !part.ref.startsWith('#'))!;
     const next = ownProject({
       ...project,
@@ -44,7 +44,11 @@ test('private drawing reuse equals public conversion for every Home project and 
         ),
       },
     });
-    assert.deepEqual(toProjectDocument(next, true), toProjectDocument(next), example.id);
+    assert.deepEqual(
+      toProjectDocument(next, true),
+      toProjectDocument(structuredClone(next)),
+      example.id,
+    );
     assert.equal(serializeProject(next), serializeProject(structuredClone(next)), example.id);
     assert.deepEqual(
       projectNativeFiles(next),
@@ -52,6 +56,31 @@ test('private drawing reuse equals public conversion for every Home project and 
       example.id,
     );
   }
+});
+
+test('footprint ownership follows a mutable sheet even when the board is retained', () => {
+  const project = ownProject(createHomeExample('reference-lm25017-wson8-flybuck', (id) => id));
+  const parts = [...project.schematic.parts];
+  const mixed = { ...project, schematic: { ...project.schematic, parts } };
+  const initial = toProjectDocument(mixed, true);
+  const component = initial.schematic.components!.find((part) => part.footprints?.length)!;
+  const footprint = component.footprints![0];
+  const index = parts.findIndex((part) => part.id === component.id);
+  assert.ok(index >= 0);
+  const [removed] = parts.splice(index, 1);
+  const detached = toProjectDocument(mixed, true);
+  assert.equal(
+    detached.pcb!.footprints!.find((item) => item.id === footprint.id)?.symbolId,
+    removed.id,
+  );
+  parts.splice(index, 0, removed);
+  assert.deepEqual(toProjectDocument(mixed, true), initial);
+  const editable = toProjectDocument(project);
+  editable.schematic.components!.find(
+    (part) => part.id === removed.id,
+  )!.footprints![0].pads.length = 0;
+  editable.pcb!.layers.reverse();
+  assert.deepEqual(toProjectDocument(project), initial);
 });
 
 test('drawing packets retain unchanged identities while regrouping, metadata and order remain current', () => {

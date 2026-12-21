@@ -4,7 +4,7 @@ import {
   MAX_NATIVE_PCB_SNAPSHOT_BYTES,
   MAX_PROJECT_BYTES,
 } from './project-size-limits';
-import { exceedsUtf8ByteLimit } from './utf8-byte-limit';
+import { exceedsUtf8ByteLimit } from '../api/utf8-byte-limit';
 
 type NativeEdit = { name: string; source: string };
 

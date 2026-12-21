@@ -15,6 +15,7 @@ import {
   type LibraryEntry,
 } from '../lib/library';
 import {
+  createPart,
   emptyCircuit,
   libraries,
   pinPositions,
@@ -22,6 +23,7 @@ import {
   serializeCircuit,
 } from '../lib/circuit';
 import { parseSExpr, child, children, val, quote, writeSExpr } from '../lib/sexpr';
+import { duplicateSelection, pasteSchematicSelection } from '../lib/schematic-edit';
 import { createProject, serializeProject, parseProject, exportKiCad } from '../lib/project';
 import { commitWireRoute, wireRoute, samePoint } from '../lib/wiring';
 import { createLibraryService } from '../server/libraries.mjs';
@@ -1218,6 +1220,43 @@ test('official example annotations stay outside bodies and use identical positio
   assert.ok(
     symbolAnnotation(resistor, d.libraries[resistor.libId], 'Value')!.x > resistor.x + 1.27,
   );
+});
+
+test('copies keep interleaved units together and skip live, copied and other-sheet references', () => {
+  const d = emptyCircuit();
+  const symbol = resolveSymbol([base, derived], 'Derived', 'Test');
+  d.libraries['Test:Derived'] = symbol;
+  for (const unit of [1, 1, 2, 2])
+    d.parts.push(createLibraryPart(d, symbol, 10.16 * d.parts.length, 20.32, unit, ['R2']));
+  const sheet = parseCircuit(serializeCircuit(d));
+  assert.deepEqual(
+    sheet.parts.map((p) => p.ref),
+    ['R1', 'R3', 'R1', 'R3'],
+  );
+  const ids = sheet.parts.map((p) => p.id);
+  const before = structuredClone(sheet);
+  const copies = duplicateSelection(sheet, ids, undefined, ['R2', 'R5']);
+  const added = copies.circuit.parts.slice(4);
+  assert.deepEqual(
+    added.map((p) => p.ref),
+    ['R4', 'R6', 'R4', 'R6'],
+  );
+  assert.deepEqual(
+    added.map((p) => val(child(p.raw!, 'uuid'))),
+    copies.selection,
+  );
+  assert.deepEqual(sheet, before);
+  const current = emptyCircuit();
+  current.id = sheet.id;
+  current.parts.push(createPart(current, 'R', 0, 0, ['R1']));
+  const pasted = pasteSchematicSelection(current, sheet, ids, undefined, ['R5']);
+  assert.deepEqual(
+    pasted.circuit.parts.map((p) => p.ref),
+    ['R2', 'R4', 'R6', 'R4', 'R6'],
+  );
+  pasted.circuit.libraries['Test:Derived'][1] = quote('changed');
+  assert.deepEqual(sheet, before);
+  assert.equal(current.parts.length, 1);
 });
 
 test('inherited symbols are self-contained and units preserve pins, fields and identity through JSON and KiCad', () => {

@@ -7,7 +7,16 @@ import {
   type Circuit,
   type Point,
 } from './circuit';
-import { child, children, decodeKiCadString, quote, val, writeSExpr, type SExpr } from './sexpr';
+import {
+  child,
+  children,
+  copySExpr,
+  decodeKiCadString,
+  quote,
+  val,
+  writeSExpr,
+  type SExpr,
+} from './sexpr';
 import { serializePCB, type BoardLine, type BoardZone, type PCB } from './pcb';
 import { padDrillClearance } from './pcb-drill';
 import {
@@ -31,17 +40,20 @@ import { validatePCBGroupLocks } from './pcb-lock';
 import { isPCBViaSpanValid, pcbViaCopperLayers, validatePCBViaBackdrills } from './pcb-native-via';
 import { validateCustomPad } from './pcb-custom-pad';
 import { customPadWorkLimit } from './pcb-custom-pad-limits';
-import validateSchema from './project-validator.mjs';
+import { validateEditor, validateDocument } from './project-validator.mjs';
 import { KICAD_SCHEMATIC_VERSION } from './kicad-version';
 import { schematicTexts, schematicTextBoxes, schematicPolylines } from './schematic-text';
 import { schematicImages } from './schematic-image';
 import { pcbReferenceImages } from './pcb-reference-image';
 import { pcbTableDrawings } from './kicad-pcb';
 import { validatePCBPadstack } from './pcb-padstack';
-import validateDocument from './project-document-validator.mjs';
-import { fromProjectDocument, toProjectDocument, type ProjectDocument } from './project-document';
+import {
+  fromDetachedProjectDocument,
+  toProjectDocument,
+  type ProjectDocument,
+} from './project-document';
 import { formatProjectJson } from './project-json';
-import { exceedsUtf8ByteLimit } from './utf8-byte-limit';
+import { exceedsUtf8ByteLimit } from '../api/utf8-byte-limit';
 import { ungroupProjectSchematic } from './project-objects';
 export { schematicDocumentItems, projectDocumentFootprints } from './project-objects';
 export { projectFootprintSource, projectPackageModelPaths } from './library-project-assets';
@@ -60,6 +72,7 @@ export {
 export {
   projectNativeFiles,
   projectFromNativeFiles,
+  serializeNativeProject,
   readKiCadProjectRoot,
   projectSchematicSymbols,
   projectSchematicPages,
@@ -83,6 +96,7 @@ import {
   ownProjectData,
 } from './immutable-project';
 import {
+  cachedNativeFiles,
   validateNativeSourceFiles,
   prepareNativeFilesSnapshot,
   projectSchematicPages,
@@ -279,8 +293,8 @@ export function validateProject(input: unknown): asserts input is Project {
 }
 function validateProjectContent(input: unknown): void {
   boundProject(input);
-  if (!validateSchema(input)) {
-    const e = validateSchema.errors?.[0];
+  if (!validateEditor(input)) {
+    const e = validateEditor.errors?.[0];
     fail(
       `${e?.instancePath || '/'} ${e?.message || 'does not match the editor model'} (${JSON.stringify(e?.params || {})}). Only project data is supported.`,
     );
@@ -956,8 +970,8 @@ export function parseProject(source: string): Project {
     fail(
       'unsupported internal snapshot format. Retired project files are not supported. Open a native KiCad project or create a new project.',
     );
-  validateFileDocument(data);
-  const project = fromProjectDocument(data);
+  const { document, schematic } = validateFileDocument(data);
+  const project = fromDetachedProjectDocument(document, schematic);
   validateProjectContent(project);
   if (exceedsUtf8ByteLimit(formatProjectJson(toProjectDocument(project, true)), sizeLimit))
     fail(`canonical JSON exceeds ${sizeLimit / 1_000_000} MB.`);
@@ -969,10 +983,7 @@ type FlatDocumentComponent = NonNullable<
 // These checks read only this exact detached component. Schema, sheet/network
 // and project-wide validation remain independent and run for each new input.
 const validatedOwnedDocumentComponents = new WeakSet<FlatDocumentComponent>();
-function validateFileDocument(
-  data: unknown,
-  reuseOwnedData = false,
-): asserts data is ProjectDocument {
+function validateFileDocument(data: unknown, reuseOwnedData = false) {
   if (!validateDocument(data)) {
     const e = validateDocument.errors?.[0];
     fail(
@@ -1016,6 +1027,7 @@ function validateFileDocument(
   }
   // Later validation failures cannot publish partially accepted documents.
   for (const component of pendingComponents) validatedOwnedDocumentComponents.add(component);
+  return { document, schematic };
 }
 const ownedProjectSources = new WeakMap<Project, string>();
 export function serializeProject(project: Project): string {
@@ -1025,6 +1037,23 @@ export function serializeProject(project: Project): string {
   let step = steps.next();
   while (!step.done) step = steps.next();
   return step.value;
+}
+
+/** A different embedded file proves that the serialized documents differ.
+ * Compare those existing strings before forcing two large JSON ropes flat.
+ * Equal native files alone cannot establish equal private documents. */
+export function sameProjectSource(left: Project, right: Project): boolean {
+  const before = serializeProject(left);
+  const after = serializeProject(right);
+  if (before.length !== after.length) return false;
+  const a = left.nativeFiles && cachedNativeFiles(left);
+  const b = right.nativeFiles && cachedNativeFiles(right);
+  if (a && b && a !== b) {
+    if (a.files.length !== b.files.length) return false;
+    for (let i = 0; i < a.files.length; i++)
+      if (a.files[i].source !== b.files[i].source) return false;
+  }
+  return before === after;
 }
 
 /** The synchronous serializer and interactive preparation share every check.
@@ -1121,9 +1150,7 @@ export function exportKiCadSchematicTree(project: Project, schematicId?: string)
   const normalized = normalizedNativeNode(materializedCircuitTree(circuit), owned);
   // Native instance assembly edits only the root and symbol containers. Reuse
   // immutable libraries/metadata instead of cloning every graphic per keypress.
-  const root = owned ? [...normalized] : structuredClone(normalized);
-  for (let index = 0; index < root.length; index++)
-    if (Array.isArray(root[index]) && root[index][0] === 'symbol') root[index] = [...root[index]];
+  const root = owned ? [...normalized] : copySExpr(normalized);
   for (const [key, value] of [
     ['version', KICAD_SCHEMATIC_VERSION],
     ['generator', '"openpe"'],
@@ -1133,21 +1160,29 @@ export function exportKiCadSchematicTree(project: Project, schematicId?: string)
     if (existing) root[root.indexOf(existing)] = [existing[0], value, ...existing.slice(2)];
     else root.push([key, value]);
   }
-  for (const s of children(root, 'symbol')) {
-    const f = project.pcb?.footprints.find((f) => f.symbolId === val(child(s, 'uuid')));
-    if (!f) continue;
-    const part = circuit.parts.find((p) => p.id === f.symbolId);
-    if (part?.fields && Object.hasOwn(part.fields, 'Footprint')) continue;
+  const footprints = new Map<string, string>();
+  for (const { symbolId, libraryId } of project.pcb?.footprints ?? [])
+    if (symbolId && !footprints.has(symbolId)) footprints.set(symbolId, libraryId);
+  for (const part of circuit.parts)
+    if (part.fields && Object.hasOwn(part.fields, 'Footprint')) footprints.delete(part.id);
+  for (let i = 0; i < root.length; i++) {
+    const node = root[i];
+    if (!Array.isArray(node) || node[0] !== 'symbol') continue;
+    const s = owned ? [...node] : node;
+    root[i] = s;
+    if (!footprints.size) continue;
+    const footprint = footprints.get(val(child(s, 'uuid')));
+    if (footprint === undefined) continue;
     const property = children(s, 'property').find((p) => val(p) === 'Footprint');
     if (property) {
       const replacement = [...property];
-      replacement[2] = quote(f.libraryId);
+      replacement[2] = quote(footprint);
       s[s.indexOf(property)] = replacement;
     } else
       s.push([
         'property',
         '"Footprint"',
-        quote(f.libraryId),
+        quote(footprint),
         ['at', '0', '0', '0'],
         ['effects', ['font', ['size', '1.27', '1.27']]],
         ['hide', 'yes'],

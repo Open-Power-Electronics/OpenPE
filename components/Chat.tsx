@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { ArrowDown, CircuitBoard, Check, CheckCheck, Ellipsis, Search } from 'lucide-react';
+import { exceedsUtf8ByteLimit, utf8ByteLength } from '@/api/utf8-byte-limit';
 import { circuitFingerprint, type Circuit } from '@/lib/circuit';
 import type { PCB } from '@/lib/pcb';
 import { layoutAnnotationContext } from '@/lib/pcb-annotations';
@@ -1243,7 +1244,7 @@ export default function Chat({
           approvalLatest.current,
           (command, description) => {
             if (reviewCount >= 32) throw new Error('This turn has already created 32 reviews.');
-            const bytes = new TextEncoder().encode(JSON.stringify(command)).byteLength;
+            const bytes = utf8ByteLength(JSON.stringify(command));
             const evictions = reviewHistoryEvictions(
               reviewSizes.current,
               bytes,
@@ -1268,7 +1269,7 @@ export default function Chat({
           },
           control.signal,
         );
-        if (new TextEncoder().encode(JSON.stringify(result)).byteLength > 32 * 1024 * 1024 - 4096)
+        if (exceedsUtf8ByteLimit(JSON.stringify(result), 32 * 1024 * 1024 - 4096))
           throw new Error(
             'Capability result exceeds the response budget. Use a narrower query or page.',
           );

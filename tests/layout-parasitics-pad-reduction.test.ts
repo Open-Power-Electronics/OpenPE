@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { reduceCopperNetwork } from '../plugins/layout-parasitics/domain/connection-simplification';
+import { peecIsland } from '../plugins/layout-parasitics/domain/peec';
 import type { LayoutParasiticsNetwork } from '../plugins/layout-parasitics/domain/network';
 
 type CopperEdge = [from: string, to: string, resistanceOhm: number, inductanceNh: number];
@@ -12,13 +13,27 @@ function network(
   frequencyHz = 0,
   junctions: Readonly<Record<string, CopperJunction>> = {},
 ): LayoutParasiticsNetwork {
+  const nodes = [...new Set(edges.flatMap(([from, to]) => [from, to]))];
+  const terminals = [...pads, ...Object.keys(junctions)];
+  const peec = {
+    nodes: terminals,
+    inductanceNh: peecIsland(
+      nodes.length,
+      edges.map(([a, b, resistanceOhm, selfPartialInductanceNh]) => ({
+        from: nodes.indexOf(a),
+        to: nodes.indexOf(b),
+        resistanceOhm,
+        selfPartialInductanceNh,
+      })),
+    ).projectPorts(terminals.map((t) => nodes.indexOf(t))),
+  };
   return {
     netId: 'fixture',
     netName: 'Signal',
     copperThicknessMm: 0.035,
     viaPlatingMm: 0.025,
     frequencyHz,
-    nodes: [...new Set(edges.flatMap(([from, to]) => [from, to]))].map((id) => ({
+    nodes: nodes.map((id) => ({
       id,
       island: 1,
       ...(pads.includes(id) && { pad: { id, reference: id, number: '1' } }),
@@ -36,7 +51,7 @@ function network(
       inductanceNh,
       selfPartialInductanceNh: inductanceNh,
     })),
-    islands: [{ id: 1, subcircuit: 'fixture', ports: [...pads] }],
+    islands: [{ id: 1, subcircuit: 'fixture', ports: [...pads], peec }],
     meshLayers: [],
     spice: '* original graph',
   };
@@ -45,7 +60,7 @@ function network(
 const close = (actual: number, expected: number) =>
   assert.ok(Math.abs(actual / expected - 1) < 1e-12, `expected ${expected}, got ${actual}`);
 
-test('unlocated mesh junctions reduce to positive equivalents for each of R and L', () => {
+test('mesh junctions retain Schur conductance and unit-port PEEC inductance', () => {
   const raw = network(
     ['A', 'B', 'C'],
     [
@@ -66,14 +81,14 @@ test('unlocated mesh junctions reduce to positive equivalents for each of R and 
     result.branches.map((branch) => [[branch.from, branch.to].sort().join(''), branch]),
   );
   assert.deepEqual([...branches.keys()].sort(), ['AB', 'AC', 'BC']);
-  for (const [key, [r1, r2, r3, l1, l2, l3]] of [
+  for (const [key, [r1, r2, r3, l1, l2]] of [
     ['AB', [1, 2, 4, 10, 25, 80]],
     ['AC', [1, 4, 2, 10, 80, 25]],
     ['BC', [2, 4, 1, 25, 80, 10]],
   ] as const) {
     const { resistanceOhm, inductanceNh } = branches.get(key)!;
     close(resistanceOhm, (r1 + r2 + (r1 * r2) / r3) * 1e-3);
-    close(inductanceNh, l1 + l2 + (l1 * l2) / l3);
+    close(inductanceNh, l1 + l2);
   }
 });
 
@@ -147,7 +162,7 @@ test('numerical mesh reduction retains marked physical junctions', () => {
   close(connections.get('A')!.get('fork')!.resistanceOhm, 0.001);
   close(connections.get('A')!.get('fork')!.inductanceNh, 10);
   close(connections.get('B')!.get('C')!.resistanceOhm, 0.0065);
-  close(connections.get('B')!.get('C')!.inductanceNh, 65);
+  close(connections.get('B')!.get('C')!.inductanceNh, 50);
 });
 
 test('pad-only reduction stops at other pads and omits open copper ends', () => {

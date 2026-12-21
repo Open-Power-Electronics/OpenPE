@@ -8354,13 +8354,14 @@ var ic_datasheets_default = [
 import { projectSchematicPages } from "./project-format.mjs";
 
 // lib/immutable-project-ownership.mjs
-var ownedNodes = /* @__PURE__ */ new WeakSet();
+var ownedNodes = /* @__PURE__ */ new WeakMap();
 function isOwnedProjectNode(value) {
   return ownedNodes.has(value);
 }
 
 // lib/sexpr.ts
 function decodeKiCadString(value) {
+  if (/^"[^"\\\x00-\x1f]*"$/.test(value)) return value.slice(1, -1);
   const decoded = JSON.parse(
     value.includes("	") ? value.replace(/\\[\s\S]|\t/g, (token) => token === "	" ? "\\t" : token) : value
   );
@@ -9087,14 +9088,33 @@ var keywords = /* @__PURE__ */ new Set([
   "default",
   "examples"
 ]);
-var types = /* @__PURE__ */ new Set(["null", "boolean", "string", "number", "integer", "array", "object"]);
-var plain = (value) => !!value && typeof value === "object" && !Array.isArray(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value));
-var canonical = (value) => JSON.stringify(
+function plain(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === null || prototype === Object.prototype;
+}
+var types = {
+  null: (value) => value === null,
+  boolean: (value) => typeof value === "boolean",
+  string: (value) => typeof value === "string",
+  number: Number.isFinite,
+  integer: Number.isSafeInteger,
+  array: Array.isArray,
+  object: plain
+};
+var canonical = (value) => value && typeof value === "object" ? JSON.stringify(
   value,
   (_key, item) => plain(item) ? Object.fromEntries(
     Object.keys(item).sort().map((key2) => [key2, item[key2]])
   ) : item
-);
+) : JSON.stringify(value);
+function validLength(value, min, max) {
+  if (value.length < min || value.length > 2 * max) return false;
+  if (value.length >= 2 * min - 1 && value.length <= max) return true;
+  let length = 0;
+  for (const _character of value) if (++length > max) return false;
+  return length >= min;
+}
 function compileCapabilitySchema(schema) {
   function compile(raw, depth = 0) {
     if (depth > 64) throw new Error("Capability schema nesting exceeds the supported depth.");
@@ -9105,8 +9125,12 @@ function compileCapabilitySchema(schema) {
     for (const key2 of Object.keys(s))
       if (!keywords.has(key2)) throw new Error(`Unsupported capability schema keyword: ${key2}.`);
     const accepted = s.type === void 0 ? [] : Array.isArray(s.type) ? s.type : [s.type];
-    if (accepted.some((type) => typeof type !== "string" || !types.has(type)))
-      throw new Error("Invalid capability schema type.");
+    const typeChecks = Array.from(accepted, (type) => {
+      if (typeof type !== "string" || !Object.hasOwn(types, type))
+        throw new Error("Invalid capability schema type.");
+      return types[type];
+    });
+    const isType = typeChecks.length > 1 ? (value) => typeChecks.some((check3) => check3(value)) : typeChecks[0];
     for (const key2 of [
       "minItems",
       "maxItems",
@@ -9147,58 +9171,55 @@ function compileCapabilitySchema(schema) {
     if (s.pattern !== void 0 && (typeof s.pattern !== "string" || s.pattern.length > 512))
       throw new Error("Invalid schema pattern.");
     const pattern = s.pattern === void 0 ? null : new RegExp(s.pattern, "u");
+    const minLength = s.minLength ?? 0;
+    const maxLength = s.maxLength ?? Infinity;
+    const required = s.required ?? [];
     const enumeration = s.enum?.map(canonical);
     const constant = Object.hasOwn(s, "const") ? canonical(s.const) : void 0;
     return (value, path, budget) => {
       if (++budget.nodes > 2e6 || ++budget.depth > 128)
         throw new Error("Capability input exceeds the supported complexity.");
       try {
-        const error = (message) => `${path} ${message}`;
-        const matches = (type) => type === "null" ? value === null : type === "array" ? Array.isArray(value) : type === "object" ? plain(value) : type === "integer" ? typeof value === "number" && Number.isSafeInteger(value) : type === "number" ? typeof value === "number" && Number.isFinite(value) : typeof value === type;
-        if (accepted.length && !accepted.some(matches))
-          return error(`must be ${accepted.join(" or ")}`);
+        if (isType && !isType(value)) return `${path} must be ${accepted.join(" or ")}`;
         if (enumeration && !enumeration.includes(canonical(value)))
-          return error("must match an allowed value");
+          return `${path} must match an allowed value`;
         if (constant !== void 0 && constant !== canonical(value))
-          return error("must match its fixed value");
+          return `${path} must match its fixed value`;
         if (all.length)
           for (const check3 of all) {
             const result = check3(value, path, budget);
             if (result) return result;
           }
         if (any.length && !any.some((check3) => !check3(value, path, budget)))
-          return error("does not match any supported shape");
-        if (one.length && one.filter((check3) => !check3(value, path, budget)).length !== 1)
-          return error("must match exactly one supported shape");
-        if (not && !not(value, path, budget)) return error("matches a forbidden shape");
+          return `${path} does not match any supported shape`;
+        if (one.length) {
+          let matches = 0;
+          for (const check3 of one) if (!check3(value, path, budget)) matches++;
+          if (matches !== 1) return `${path} must match exactly one supported shape`;
+        }
+        if (not && !not(value, path, budget)) return `${path} matches a forbidden shape`;
         if (typeof value === "number") {
-          if (!Number.isFinite(value)) return error("must be finite");
+          if (!Number.isFinite(value)) return `${path} must be finite`;
           if (s.multipleOf !== void 0) {
             const quotient = value / s.multipleOf;
             if (!Number.isFinite(quotient) || Math.abs(Math.round(quotient) - quotient) > 1e-4)
-              return error("has unsupported precision");
+              return `${path} has unsupported precision`;
           }
           if (s.minimum !== void 0 && value < s.minimum || s.maximum !== void 0 && value > s.maximum || s.exclusiveMinimum !== void 0 && value <= s.exclusiveMinimum || s.exclusiveMaximum !== void 0 && value >= s.exclusiveMaximum)
-            return error("is outside the supported bounds");
+            return `${path} is outside the supported bounds`;
         } else if (typeof value === "string") {
-          let length = 0;
-          if (s.minLength !== void 0 || s.maxLength !== void 0)
-            for (const _character of value) {
-              length++;
-              if (s.maxLength !== void 0 && length > s.maxLength) break;
-            }
-          if (s.minLength !== void 0 && length < s.minLength || s.maxLength !== void 0 && length > s.maxLength)
-            return error("has an unsupported length");
-          if (pattern && !pattern.test(value)) return error("does not match the supported pattern");
+          if (!validLength(value, minLength, maxLength)) return `${path} has an unsupported length`;
+          if (pattern && !pattern.test(value))
+            return `${path} does not match the supported pattern`;
         } else if (Array.isArray(value)) {
           if (s.minItems !== void 0 && value.length < s.minItems || s.maxItems !== void 0 && value.length > s.maxItems)
-            return error("has an unsupported item count");
-          const unique = /* @__PURE__ */ new Set();
+            return `${path} has an unsupported item count`;
+          const unique = s.uniqueItems ? /* @__PURE__ */ new Set() : void 0;
           for (let index = 0; index < value.length; index++) {
-            if (!(index in value)) return error("must not contain sparse items");
-            if (s.uniqueItems) {
+            if (!(index in value)) return `${path} must not contain sparse items`;
+            if (unique) {
               const key2 = canonical(value[index]);
-              if (unique.has(key2)) return error("must contain unique items");
+              if (unique.has(key2)) return `${path} must contain unique items`;
               unique.add(key2);
             }
             if (items) {
@@ -9209,15 +9230,16 @@ function compileCapabilitySchema(schema) {
         } else if (plain(value)) {
           const keys3 = Object.keys(value);
           if (s.minProperties !== void 0 && keys3.length < s.minProperties || s.maxProperties !== void 0 && keys3.length > s.maxProperties)
-            return error("has an unsupported property count");
-          for (const key2 of s.required ?? [])
-            if (!Object.hasOwn(value, key2)) return error(`requires ${key2}`);
+            return `${path} has an unsupported property count`;
+          for (const key2 of required)
+            if (!Object.hasOwn(value, key2)) return `${path} requires ${key2}`;
           for (const key2 of keys3) {
-            if (["__proto__", "prototype", "constructor"].includes(key2))
-              return error("contains a reserved field");
-            if (!properties.has(key2) && s.additionalProperties === false)
-              return error("must not contain additional properties");
-            const check3 = properties.get(key2) ?? additional;
+            if (key2 === "__proto__" || key2 === "prototype" || key2 === "constructor")
+              return `${path} contains a reserved field`;
+            const property = properties.get(key2);
+            if (!property && s.additionalProperties === false)
+              return `${path} must not contain additional properties`;
+            const check3 = property ?? additional;
             if (check3) {
               const result = check3(value[key2], `${path}/${key2.slice(0, 160)}`, budget);
               if (result) return result;
@@ -9416,6 +9438,9 @@ var hasNativeCopperText = copperGraphicTest((graphic) => {
   return graphic.layer.endsWith(".Cu") && !text4?.hidden && Boolean(graphic.textBox || text4?.fontFace || text4?.knockout);
 });
 
+// lib/pcb-geometry-kernel.ts
+var layerBits = new Map(pcbCopperLayers.map((layer, i) => [layer, 2 ** i]));
+
 // lib/pcb-polygons.ts
 var import_clipper_lib3 = __toESM(require_clipper(), 1);
 
@@ -9541,6 +9566,7 @@ var nativePadChordTolerance = 5e-4;
 var nativeCustomPadCopperTolerance = 2 * (nativePadChordTolerance + polygonResolution);
 var clearanceArcTolerance = 1e-3;
 var clearanceArcGuard = 3 * clearanceArcTolerance + 4 * polygonResolution;
+var sweepMargin = 8 * polygonResolution;
 
 // plugins/layout-thermal/domain/thermal.ts
 var THERMAL_LIMITS = {
@@ -10187,6 +10213,34 @@ var simulationFieldNames = {
   sourceType: "OpenPE.SourceType"
 };
 var nativeSimulationFields = new Set(Object.values(simulationFieldNames));
+
+// lib/project-objects.ts
+var nativeNames = new Map(
+  Object.entries(simulationFieldNames).map(([key2, name]) => [
+    name,
+    key2
+  ])
+);
+
+// lib/project-document.ts
+var nativeDefaults = (nodes) => new Map(nodes.map((node) => [String(node[0]), JSON.stringify(node)]));
+var componentDefaults = nativeDefaults([
+  ["body_style", "1"],
+  ["exclude_from_sim", "no"],
+  ["in_bom", "yes"],
+  ["on_board", "yes"],
+  ["in_pos_files", "yes"],
+  ["dnp", "no"]
+]);
+var fieldDefaults = nativeDefaults([
+  ["show_name", "no"],
+  ["do_not_autoplace", "no"]
+]);
+var wireDefaults = nativeDefaults([["stroke", ["width", "0"], ["type", "default"]]]);
+var junctionDefaults = nativeDefaults([
+  ["diameter", "0"],
+  ["color", "0", "0", "0", "0"]
+]);
 
 // lib/component-rules.ts
 var MAX_COMPONENT_DISTANCE_MM = 1e3;
@@ -11000,10 +11054,7 @@ function booleanBounds(operation) {
   }
   return { min, max };
 }
-function validateModelCadObject(input) {
-  const result = checkObject(input);
-  if (!result.valid) return fail2(`Invalid object: ${result.error}.`);
-  const body = input;
+function validateObjectParameters(body) {
   if (!body.name.trim()) return fail2("An object name is required.");
   validateModelCadShape(modelCadShape(body));
   return body;
@@ -11018,7 +11069,7 @@ function validateModelCad(input) {
     return fail2("Model parameters exceed the supported 256,000-character native limit.");
   const identities = /* @__PURE__ */ new Set();
   for (const body of model.objects) {
-    validateModelCadObject(body);
+    validateObjectParameters(body);
     if (identities.has(body.id.toLowerCase())) return fail2("Object identities must be unique.");
     identities.add(body.id.toLowerCase());
   }

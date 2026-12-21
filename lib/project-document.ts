@@ -90,33 +90,39 @@ const located = (node: SExpr, excluded: string[] = []): Located => ({
 
 // These are instance defaults, never library definitions or arbitrary design data.
 // Match the complete node so unknown attributes and duplicate keys stay intact.
-const componentDefaults: SExpr[] = [
+const nativeDefaults = (nodes: SExpr[]) =>
+  new Map(nodes.map((node) => [String(node[0]), JSON.stringify(node)]));
+const componentDefaults = nativeDefaults([
   ['body_style', '1'],
   ['exclude_from_sim', 'no'],
   ['in_bom', 'yes'],
   ['on_board', 'yes'],
   ['in_pos_files', 'yes'],
   ['dnp', 'no'],
-];
-const fieldDefaults: SExpr[] = [
+]);
+const fieldDefaults = nativeDefaults([
   ['show_name', 'no'],
   ['do_not_autoplace', 'no'],
-];
-const wireDefaults: SExpr[] = [['stroke', ['width', '0'], ['type', 'default']]];
-const junctionDefaults: SExpr[] = [
+]);
+const wireDefaults = nativeDefaults([['stroke', ['width', '0'], ['type', 'default']]]);
+const junctionDefaults = nativeDefaults([
   ['diameter', '0'],
   ['color', '0', '0', '0', '0'],
-];
-function omitNativeDefaults(nodes: SExpr[] | undefined, defaults: SExpr[]): SExpr[] {
+]);
+function omitNativeDefaults(
+  nodes: SExpr[] | undefined,
+  defaults: ReadonlyMap<string, string>,
+): SExpr[] {
+  if (!nodes?.length) return [];
   const counts = new Map<string, number>();
-  for (const node of nodes ?? []) {
+  for (const node of nodes) {
     const key = String(node[0]);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    if (defaults.has(key)) counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  const signatures = new Set(defaults.map((node) => JSON.stringify(node)));
-  return (nodes ?? []).filter(
-    (node) => counts.get(String(node[0])) !== 1 || !signatures.has(JSON.stringify(node)),
-  );
+  return nodes.filter((node) => {
+    const key = String(node[0]);
+    return counts.get(key) !== 1 || defaults.get(key) !== JSON.stringify(node);
+  });
 }
 const defaultFieldLayout = (p: Point): SExpr[] => [
   ['at', String(p.x), String(p.y), '0'],
@@ -151,7 +157,6 @@ function freezeSheetDocument(value: unknown): void {
 }
 function projectDocumentFields(
   project: Project,
-  reuseOwnedGeometry: boolean,
   sheet: Pick<EditorDocument, 'schematic' | 'libraries'>,
 ): EditorDocument {
   return {
@@ -163,20 +168,8 @@ function projectDocumentFields(
     ...(project.pcb ? { pcb: project.pcb } : {}),
     ...(sheet.libraries ? { libraries: sheet.libraries } : {}),
     ...(Object.keys(project.extensions).length ? { extensions: project.extensions } : {}),
-    ...(project.nativeFiles
-      ? {
-          nativeFiles: reuseOwnedGeometry
-            ? project.nativeFiles
-            : structuredClone(project.nativeFiles),
-        }
-      : {}),
-    ...(project.simulationModels?.length
-      ? {
-          simulationModels: reuseOwnedGeometry
-            ? project.simulationModels
-            : structuredClone(project.simulationModels),
-        }
-      : {}),
+    ...(project.nativeFiles ? { nativeFiles: project.nativeFiles } : {}),
+    ...(project.simulationModels?.length ? { simulationModels: project.simulationModels } : {}),
   };
 }
 
@@ -201,39 +194,98 @@ function documentTexts(root: SExpr): EditorDocument['schematic']['texts'] {
   });
 }
 
-function toEditorDocument(project: Project, reuseOwnedGeometry = false): EditorDocument {
-  const reusable = reuseOwnedGeometry && isOwnedCircuit(project.schematic);
+function documentComponent(node: SExpr): EditorComponent {
+  const properties = new Map<string, SExpr>();
+  for (const property of children(node, 'property')) {
+    const name = val(property);
+    if (properties.has(name))
+      throw new Error(
+        'Duplicate KiCad component fields are not supported. Give each field a unique name before importing.',
+      );
+    properties.set(name, property);
+  }
+  const {
+    Reference = '',
+    Value = '',
+    ...fields
+  } = Object.fromEntries(Array.from(properties, ([name, property]) => [name, val(property, 2)]));
+  const libraryName = child(node, 'lib_name');
+  const libraryId = val(child(node, 'lib_id'));
+  const mirror = child(node, 'mirror');
+  const rotation = num(child(node, 'at'), 3);
+  const unit = num(child(node, 'unit')) || 1;
+  const component: EditorComponent = {
+    ...located(node, ['lib_id', 'lib_name', 'unit', 'mirror', 'property', 'instances']),
+    symbol: libraryName ? val(libraryName) : libraryId,
+    ...(libraryName ? { libraryId } : {}),
+    reference: Reference,
+    value: Value,
+    ...(rotation !== 0 ? { rotation } : {}),
+    ...(unit !== 1 ? { unit } : {}),
+    ...(mirror ? { mirror: val(mirror) as 'x' | 'y' } : {}),
+  };
+  component.kicad = omitNativeDefaults(component.kicad, componentDefaults);
+  if (!component.kicad.length) delete component.kicad;
+
+  // Keep the inverse Value link in the working model and store the electrical value once.
+  const params = fields['Sim.Params'];
+  if (Value === '${SIM.PARAMS}' && params) {
+    const parameter = singleSimulationParameter(params);
+    component.value = parameter?.value ?? params;
+    component.simulation = {
+      valueFormat: parameter ? `${parameter.prefix}\${VALUE}${parameter.suffix}` : '${VALUE}',
+    };
+    delete fields['Sim.Params'];
+  }
+  const names = Object.keys(fields);
+  if (names.length) component.fields = fields;
+  // Order layouts by the stored fields, with the derived Sim.Params field last.
+  if (component.simulation) names.push('Sim.Params');
+  const layouts: [string, SExpr[]][] = [];
+  for (const name of ['Reference', 'Value', ...names]) {
+    const property = properties.get(name);
+    if (!property) continue;
+    const compact = omitNativeDefaults(details(property, []), fieldDefaults);
+    if (!isDefaultFieldLayout(compact, component.position)) layouts.push([name, compact]);
+  }
+  if (layouts.length) component.fieldLayout = Object.fromEntries(layouts);
+  return component;
+}
+
+function toEditorDocument(project: Project): EditorDocument {
+  const reusable = isOwnedCircuit(project.schematic);
   const cached = reusable ? ownedSheetDocuments.get(project.schematic) : undefined;
-  if (cached) return projectDocumentFields(project, reuseOwnedGeometry, cached);
+  if (cached) return projectDocumentFields(project, cached);
   const root = materializedCircuitTree(project.schematic);
-  const parts = new Map(project.schematic.parts.map((part) => [part.id, part]));
-  const componentOwners = new Map<EditorComponent, { part: Part; library: SExpr }>();
-  const drawingOwners = new Map<NativeDetails, SExpr>();
-  const drawing = <T extends NativeDetails>(node: SExpr, create: () => T): T => {
+  const drawing = <T extends NativeDetails>(
+    node: SExpr,
+    create: () => T,
+    defaults?: ReadonlyMap<string, string>,
+  ): T => {
     const owned = reusable && isOwnedProjectNode(node);
     const cached = owned ? ownedDrawingDocuments.get(node) : undefined;
     if (cached) return cached as T;
     const value = create();
-    if (owned) drawingOwners.set(value, node);
-    return value;
+    if (defaults) value.kicad = omitNativeDefaults(value.kicad, defaults);
+    if (!value.kicad?.length) delete value.kicad;
+    if (!owned) return value;
+    const detached = ownProjectData(value);
+    ownedDrawingDocuments.set(node, detached);
+    return detached;
   };
-  const retainDrawings = <T extends NativeDetails>(items: T[] | undefined): T[] | undefined =>
-    items?.map((item) => {
-      const node = drawingOwners.get(item);
-      if (!node) return item;
-      // Defaults have been normalized below. Cache only exact owned native
-      // records, independently of the sheet's other geometry and pin groups.
-      const owned = ownProjectData(item);
-      ownedDrawingDocuments.set(node, owned);
-      return owned;
-    });
-  for (const component of children(root, 'symbol')) {
-    const names = children(component, 'property').map((p) => val(p));
-    if (new Set(names).size !== names.length)
-      throw new Error(
-        'Duplicate KiCad component fields are not supported. Give each field a unique name before importing.',
-      );
-  }
+  // Materialization emits symbols in part order. Never associate mismatched
+  // raw identifiers with another part's cached fields.
+  const components = children(root, 'symbol').map((node, index) => {
+    const part = project.schematic.parts[index];
+    if (!reusable || !part || part.id !== val(child(node, 'uuid'))) return documentComponent(node);
+    const library = project.schematic.libraries[part.libId];
+    if (!library) return documentComponent(node);
+    const previous = ownedComponentDocuments.get(part);
+    if (previous?.library === library) return previous.component;
+    const component = ownProjectData(documentComponent(node));
+    ownedComponentDocuments.set(part, { library, component });
+    return component;
+  });
   const title = child(root, 'title_block');
   const metadata = details(root, [
     'paper',
@@ -255,174 +307,54 @@ function toEditorDocument(project: Project, reuseOwnedGeometry = false): EditorD
     const rest = details(title, ['title']);
     if (rest.length) metadata.push(['title_block', ...rest]);
   }
-  const document: EditorDocument = {
-    format: 'openpe',
-    version: 1,
-    units: 'mm',
-    project: { id: project.id, name: project.name ?? project.schematic.title },
+  const document = projectDocumentFields(project, {
     schematic: {
       id: project.schematic.id,
       name: project.schematic.title,
-      components: children(root, 'symbol').map((node) => {
-        const part = parts.get(val(child(node, 'uuid')));
-        const library = part && project.schematic.libraries[part.libId];
-        const cachedComponent = reusable && part ? ownedComponentDocuments.get(part) : undefined;
-        if (cachedComponent && cachedComponent.library === library)
-          return cachedComponent.component;
-        const component: EditorComponent = {
-          ...located(node, ['lib_id', 'lib_name', 'unit', 'mirror', 'property', 'instances']),
-          symbol: val(child(node, 'lib_name') ?? child(node, 'lib_id')),
-          ...(child(node, 'lib_name') ? { libraryId: val(child(node, 'lib_id')) } : {}),
-          reference: val(
-            children(node, 'property').find((p) => val(p) === 'Reference'),
-            2,
-          ),
-          value: val(
-            children(node, 'property').find((p) => val(p) === 'Value'),
-            2,
-          ),
-          rotation: num(child(node, 'at'), 3),
-          unit: num(child(node, 'unit')) || 1,
-          ...(child(node, 'mirror') ? { mirror: val(child(node, 'mirror')) as 'x' | 'y' } : {}),
-          fields: Object.fromEntries(
-            children(node, 'property')
-              .filter((p) => !['Reference', 'Value'].includes(val(p)))
-              .map((p) => [val(p), val(p, 2)]),
-          ),
-          fieldLayout: Object.fromEntries(
-            children(node, 'property').map((p) => [val(p), details(p, [])]),
-          ),
-        };
-        if (reusable && part && library) componentOwners.set(component, { part, library });
-        return component;
-      }),
+      components,
       wires: children(root, 'wire').map((node) =>
-        drawing(node, () => {
-          const pts = children(child(node, 'pts')!, 'xy');
-          return {
-            id: val(child(node, 'uuid')),
-            start: { x: num(pts[0]), y: num(pts[0], 2) },
-            end: { x: num(pts[1]), y: num(pts[1], 2) },
-            kicad: details(node, ['uuid', 'pts']),
-          };
-        }),
+        drawing(
+          node,
+          () => {
+            const pts = children(child(node, 'pts')!, 'xy');
+            return {
+              id: val(child(node, 'uuid')),
+              start: { x: num(pts[0]), y: num(pts[0], 2) },
+              end: { x: num(pts[1]), y: num(pts[1], 2) },
+              kicad: details(node, ['uuid', 'pts']),
+            };
+          },
+          wireDefaults,
+        ),
       ),
-      junctions: children(root, 'junction').map((node) => drawing(node, () => located(node))),
+      junctions: children(root, 'junction').map((node) =>
+        drawing(node, () => located(node), junctionDefaults),
+      ),
       noConnects: children(root, 'no_connect').map((node) => drawing(node, () => located(node))),
       labels: [...children(root, 'label'), ...children(root, 'global_label')].map((node) =>
-        drawing(node, () => ({
-          ...located(node, ['shape']),
-          text: val(node),
-          rotation: num(child(node, 'at'), 3),
-          scope: node[0] === 'global_label' ? ('global' as const) : ('local' as const),
-          ...(node[0] === 'global_label'
-            ? {
-                shape: val(child(node, 'shape')) as NonNullable<
-                  EditorDocument['schematic']['labels']
-                >[number]['shape'],
-              }
-            : {}),
-        })),
+        drawing(node, () => {
+          const rotation = num(child(node, 'at'), 3);
+          return {
+            ...located(node, ['shape']),
+            text: val(node),
+            ...(rotation !== 0 ? { rotation } : {}),
+            ...(node[0] === 'global_label'
+              ? {
+                  scope: 'global' as const,
+                  shape: val(child(node, 'shape')) as NonNullable<
+                    EditorDocument['schematic']['labels']
+                  >[number]['shape'],
+                }
+              : {}),
+          };
+        }),
       ),
       texts: documentTexts(root),
       kicad: metadata,
     },
-    pcb: project.pcb,
     libraries: { symbols: project.schematic.libraries },
-    extensions: project.extensions,
-    ...(project.nativeFiles
-      ? {
-          nativeFiles: reuseOwnedGeometry
-            ? project.nativeFiles
-            : structuredClone(project.nativeFiles),
-        }
-      : {}),
-    ...(project.simulationModels?.length
-      ? {
-          simulationModels: reuseOwnedGeometry
-            ? project.simulationModels
-            : structuredClone(project.simulationModels),
-        }
-      : {}),
-  };
-  // Omit only documented defaults, never arbitrary empty values in design data.
+  });
   const schematic = document.schematic;
-  for (const component of schematic.components ?? []) {
-    if (isOwnedProjectNode(component)) continue;
-    component.kicad = omitNativeDefaults(component.kicad, componentDefaults);
-    for (const [name, layout] of Object.entries(component.fieldLayout ?? {})) {
-      const compact = omitNativeDefaults(layout, fieldDefaults);
-      if (isDefaultFieldLayout(compact, component.position)) delete component.fieldLayout![name];
-      else component.fieldLayout![name] = compact;
-    }
-  }
-  for (const wire of schematic.wires ?? [])
-    if (!isOwnedProjectNode(wire)) wire.kicad = omitNativeDefaults(wire.kicad, wireDefaults);
-  for (const junction of schematic.junctions ?? [])
-    if (!isOwnedProjectNode(junction))
-      junction.kicad = omitNativeDefaults(junction.kicad, junctionDefaults);
-  for (const item of [
-    ...(schematic.components ?? []),
-    ...(schematic.wires ?? []),
-    ...(schematic.junctions ?? []),
-    ...(schematic.noConnects ?? []),
-    ...(schematic.labels ?? []),
-  ]) {
-    if (isOwnedProjectNode(item)) continue;
-    if (!item.kicad?.length) delete item.kicad;
-  }
-  for (const component of schematic.components ?? []) {
-    if (isOwnedProjectNode(component)) continue;
-    // Store the electrical value once. The private working model retains KiCad's
-    // inverse Value -> Sim.Params link; native export materializes that model.
-    const params = component.fields?.['Sim.Params'];
-    if (component.value === '${SIM.PARAMS}' && params) {
-      const parameter = singleSimulationParameter(params);
-      component.value = parameter?.value ?? params;
-      component.simulation = {
-        valueFormat: parameter ? `${parameter.prefix}\${VALUE}${parameter.suffix}` : '${VALUE}',
-      };
-      delete component.fields!['Sim.Params'];
-    }
-    if (component.rotation === 0) delete component.rotation;
-    if (component.unit === 1) delete component.unit;
-    if (!Object.keys(component.fields ?? {}).length) delete component.fields;
-    // Field content determines ordering, including the derived Sim.Params field.
-    // Omitting a layout must not shuffle either map on subsequent saves.
-    component.fieldLayout = Object.fromEntries(
-      [
-        ...new Set([
-          'Reference',
-          'Value',
-          ...Object.keys(component.fields ?? {}),
-          ...(component.simulation ? ['Sim.Params'] : []),
-          ...Object.keys(component.fieldLayout ?? {}),
-        ]),
-      ]
-        .filter((name) => Object.hasOwn(component.fieldLayout ?? {}, name))
-        .map((name) => [name, component.fieldLayout![name]]),
-    );
-    if (!Object.keys(component.fieldLayout ?? {}).length) delete component.fieldLayout;
-  }
-  if (reusable && schematic.components)
-    schematic.components = schematic.components.map((component) => {
-      const owner = componentOwners.get(component);
-      if (!owner) return component;
-      const detached = ownProjectData(component);
-      ownedComponentDocuments.set(owner.part, { library: owner.library, component: detached });
-      return detached;
-    });
-  for (const label of schematic.labels ?? []) {
-    if (isOwnedProjectNode(label)) continue;
-    if (label.rotation === 0) delete label.rotation;
-    if (label.scope === 'local') delete label.scope;
-  }
-  if (reusable) {
-    schematic.wires = retainDrawings(schematic.wires);
-    schematic.junctions = retainDrawings(schematic.junctions);
-    schematic.noConnects = retainDrawings(schematic.noConnects);
-    schematic.labels = retainDrawings(schematic.labels);
-  }
   for (const key of [
     'components',
     'wires',
@@ -434,8 +366,6 @@ function toEditorDocument(project: Project, reuseOwnedGeometry = false): EditorD
   ] as const)
     if (!schematic[key]?.length) delete schematic[key];
   if (!Object.keys(document.libraries?.symbols ?? {}).length) delete document.libraries;
-  if (document.pcb === null) delete document.pcb;
-  if (!Object.keys(document.extensions ?? {}).length) delete document.extensions;
   if (reusable) {
     freezeSheetDocument(document.schematic);
     freezeSheetDocument(document.libraries);
@@ -447,7 +377,13 @@ function toEditorDocument(project: Project, reuseOwnedGeometry = false): EditorD
   return document;
 }
 
-function fromEditorDocument(document: EditorDocument): Project {
+/** Consume a fresh JSON parse or a detached public projection. The new
+ * project takes the nested arrays. Never pass a shared editor projection. */
+export function fromDetachedProjectDocument(
+  source: ProjectDocument,
+  checkedSheet?: EditorDocument['schematic'],
+): Project {
+  const document = ungroupProjectDocument(source, checkedSheet);
   const d = document.schematic;
   const at = (p: Point, rotation?: number): SExpr => [
     'at',
@@ -466,14 +402,12 @@ function fromEditorDocument(document: EditorDocument): Project {
     ['version', KICAD_SCHEMATIC_VERSION],
     ['generator', '"openpe"'],
     ['uuid', quote(d.id)],
-    ...structuredClone(d.kicad ?? []),
+    ...(d.kicad ?? []),
   ];
-  let title = child(original, 'title_block');
-  if (!title) {
-    title = ['title_block'];
-    original.push(title);
-  }
-  title.push(['title', quote(d.name)]);
+  const title = child(original, 'title_block');
+  const named: SExpr = [...(title ?? ['title_block']), ['title', quote(d.name)]];
+  if (title) original[original.indexOf(title)] = named;
+  else original.push(named);
   for (const text of d.texts ?? []) {
     const justify = [
       text.anchor === 'start' ? 'left' : text.anchor === 'end' ? 'right' : '',
@@ -512,7 +446,7 @@ function fromEditorDocument(document: EditorDocument): Project {
       id: d.id,
       title: d.name,
       original,
-      libraries: structuredClone(document.libraries?.symbols ?? {}),
+      libraries: document.libraries?.symbols ?? {},
       parts: (d.components ?? []).map((p) => {
         const value = p.simulation ? '${SIM.PARAMS}' : p.value;
         const fields = { ...p.fields };
@@ -540,7 +474,7 @@ function fromEditorDocument(document: EditorDocument): Project {
             ['unit', String(p.unit ?? 1)],
             ...(p.mirror ? [['mirror', p.mirror] as SExpr] : []),
             ['uuid', quote(p.id)],
-            ...structuredClone(p.kicad ?? []),
+            ...(p.kicad ?? []),
             [
               'instances',
               [
@@ -558,7 +492,7 @@ function fromEditorDocument(document: EditorDocument): Project {
               'property',
               quote(name),
               quote(properties[name as keyof typeof properties]),
-              ...structuredClone(p.fieldLayout?.[name] ?? defaultFieldLayout(p.position)),
+              ...(p.fieldLayout?.[name] ?? defaultFieldLayout(p.position)),
             ]),
           ],
         };
@@ -604,27 +538,14 @@ function fromEditorDocument(document: EditorDocument): Project {
         ],
       })),
     },
-    pcb: structuredClone(document.pcb ?? null),
-    extensions: structuredClone(document.extensions ?? {}),
-    ...(document.nativeFiles ? { nativeFiles: structuredClone(document.nativeFiles) } : {}),
-    ...(document.simulationModels?.length
-      ? { simulationModels: structuredClone(document.simulationModels) }
-      : {}),
+    pcb: document.pcb ?? null,
+    extensions: document.extensions ?? {},
+    ...(document.nativeFiles ? { nativeFiles: document.nativeFiles } : {}),
+    ...(document.simulationModels?.length ? { simulationModels: document.simulationModels } : {}),
   };
 }
 
 /** The public file groups design objects; the editor retains its native working topology. */
-export function toProjectDocument(project: Project, reuseOwnedGeometry = false): ProjectDocument {
-  const document = groupProjectDocument(
-    toEditorDocument(project, reuseOwnedGeometry),
-    project,
-    reuseOwnedGeometry,
-  );
-  // Native metadata/libraries may still refer to the materialized immutable tree.
-  // Only the private serializer may share them; public callers receive a fully
-  // independent mutable document, including nested S-expression arrays.
-  return reuseOwnedGeometry ? document : structuredClone(document);
-}
-export function fromProjectDocument(document: ProjectDocument): Project {
-  return fromEditorDocument(ungroupProjectDocument(document));
+export function toProjectDocument(project: Project, shared = false): ProjectDocument {
+  return groupProjectDocument(toEditorDocument(project), project, shared);
 }

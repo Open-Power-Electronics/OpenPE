@@ -4,11 +4,8 @@ import type { PCB } from '../lib/pcb';
 import { MAX_NATIVE_PCB_NODES } from '../lib/project-size-limits';
 import type { CalculationReply } from './pcbCommitFill';
 import { positionDisplayBoard, type DisplayInput } from './pcbDisplayInput';
-import {
-  calculateDisplay,
-  displayTransfers,
-  type CalculatedDisplay,
-} from './pcbPresentationAnalysis';
+import type { CalculatedDisplay } from './pcbPresentationAnalysis';
+import { calculateDisplay, displayTransfers } from './drawing/copper';
 
 // This channel observes saved contours only. It never accepts a fill plan.
 const scope = self as unknown as {

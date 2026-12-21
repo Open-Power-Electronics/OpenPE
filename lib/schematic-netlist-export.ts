@@ -1,4 +1,5 @@
 import type { Part } from './circuit';
+import { utf8ByteLength } from '../api/utf8-byte-limit';
 import {
   projectNativeFiles,
   projectSchematicPages,
@@ -116,10 +117,9 @@ export function exportSchematicNetlist(project: Project): string {
   }
 
   const lines: string[] = [];
-  const encoder = new TextEncoder();
   let bytes = 0;
   const write = (line: string) => {
-    bytes += encoder.encode(line).byteLength + 1;
+    bytes += utf8ByteLength(line) + 1;
     if (bytes > 32 * 1024 * 1024) throw new Error('Schematic netlist exceeds 32 MiB.');
     lines.push(line);
   };

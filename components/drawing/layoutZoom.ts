@@ -181,11 +181,11 @@ export function zoomOutlinePlanes(
 ) {
   const planes = new Map<string, PlanePaint>();
   if (!layers.zoneOutlines) return planes;
+  const zonesByLayer = Map.groupBy(zones, (zone) => zone.layer);
   for (const layer of copper) {
     if (!layers[layer]) continue;
-    const visible = zones.filter((zone) => zone.layer === layer);
-    if (!visible.length || visible.some((zone) => zone.nativeOutlineArcs || pcbZoneCircle(zone)))
-      continue;
+    const visible = zonesByLayer.get(layer);
+    if (!visible || visible.some((zone) => zone.nativeOutlineArcs || pcbZoneCircle(zone))) continue;
     planes.set('outlines-' + layer, (batch) => {
       // Bound the expansion of a single extremely long dashed edge before
       // packing it. Each edge can intersect one extra dash at a corner.

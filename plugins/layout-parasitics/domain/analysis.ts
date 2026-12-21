@@ -14,7 +14,7 @@ import {
 } from '../../../lib/pcb-track-anchors';
 import { segmentSelfPartialInductanceNh } from '../../../lib/pcb-partial-inductance';
 import { copperBranchImpedance, copperResistivityOhmMm } from './copper-impedance';
-import { copperSheetZones, prepareCopperSheets } from './copper-sheet';
+import { copperSheetZones, fineMeshLimits, prepareCopperSheets } from './copper-sheet';
 import { seriesPartialInductanceNh, type CopperInductanceSegment } from './path-inductance';
 
 export const PARASITICS_DEFAULTS = {
@@ -25,7 +25,10 @@ export const PARASITICS_DEFAULTS = {
 export const PARASITICS_THICKNESS_RANGE = { min: 0.001, max: 1 } as const;
 export const PARASITICS_FREQUENCY_RANGE = { min: 0, max: 1e9 } as const;
 
+export const PARASITICS_PITCH_RANGE = { min: 0.01, max: 10 } as const;
+
 export type ParasiticsGeometry = {
+  meshPitchMm?: number;
   copperThicknessMm?: number;
   viaPlatingMm?: number;
   frequencyHz?: number;
@@ -98,16 +101,12 @@ function mayTouch(a: ReturnType<typeof bounds>, b: ReturnType<typeof bounds>) {
   );
 }
 
-function checkContacts(
+function checkPowerIntegrityContacts(
   tracks: Track[],
   anchors: CenteredPCBTrackAnchor[],
   meshedLayers: Set<CopperLayer>,
+  spend: (amount?: number) => void,
 ) {
-  let operations = 0;
-  const spend = (amount = 1) => {
-    operations += amount;
-    if (operations > 2_000_000) throw new Error(limitMessage);
-  };
   const trackBounds = tracks.map(({ start, end, width }) => bounds([start, end], width / 2));
   const anchorBounds = anchors.map(({ polygon }) => bounds(polygon.outer));
   const contours = anchors.map(({ polygon }) => polygonEdges(polygon));
@@ -288,8 +287,10 @@ function checkContacts(
         for (const layer of analytic) meshedLayers.add(layer);
     }
   }
-  return { contacts, erased, spend };
+  return { contacts, erased };
 }
+
+export type ParasiticsSettings = ReturnType<typeof parasiticsGeometry>;
 
 export function parasiticsGeometry(input: ParasiticsGeometry) {
   const {
@@ -310,7 +311,19 @@ export function parasiticsGeometry(input: ParasiticsGeometry) {
     frequencyHz > PARASITICS_FREQUENCY_RANGE.max
   )
     throw new Error(`Frequency must be between 0 and ${PARASITICS_FREQUENCY_RANGE.max} Hz.`);
-  return { copperThicknessMm, viaPlatingMm, frequencyHz: frequencyHz === 0 ? 0 : frequencyHz };
+  const { meshPitchMm } = input;
+  const pitch = PARASITICS_PITCH_RANGE;
+  if (
+    meshPitchMm !== undefined &&
+    (!Number.isFinite(meshPitchMm) || meshPitchMm < pitch.min || meshPitchMm > pitch.max)
+  )
+    throw new Error(`Mesh pitch must be between ${pitch.min} and ${pitch.max} mm.`);
+  return {
+    copperThicknessMm,
+    viaPlatingMm,
+    frequencyHz: frequencyHz === 0 ? 0 : frequencyHz,
+    ...(meshPitchMm !== undefined && { meshPitchMm }),
+  };
 }
 
 function applySeriesInductance(
@@ -362,12 +375,37 @@ function applySeriesInductance(
   for (const edges of graph) edges.forEach(correctFrom);
 }
 
+/** All planar conductors in Layout Parasitics use the same copper surface.
+ * Power Integrity requests native trace samples for its loss/field overlay. */
 export function prepareCopperGraph(
   board: PCB,
   netId: string,
-  { copperThicknessMm, viaPlatingMm, frequencyHz }: Required<ParasiticsGeometry>,
-  { includeFieldGeometry = false, meshPitchMm }: CopperGraphOptions = {},
+  settings: ParasiticsSettings,
+  phase?: Point,
 ) {
+  return assembleCopperGraph(board, netId, settings, undefined, phase);
+}
+
+export function preparePowerIntegrityGraph(
+  board: PCB,
+  netId: string,
+  settings: ParasiticsSettings,
+  field: CopperGraphOptions,
+) {
+  return assembleCopperGraph(board, netId, settings, field);
+}
+
+function assembleCopperGraph(
+  board: PCB,
+  netId: string,
+  { copperThicknessMm, viaPlatingMm, frequencyHz, meshPitchMm: requestedPitch }: ParasiticsSettings,
+  field: CopperGraphOptions | undefined,
+  phase?: Point,
+) {
+  const { includeFieldGeometry = false, meshPitchMm = requestedPitch } = field ?? {};
+  const fine = !field && meshPitchMm !== undefined;
+  const nodeLimit = fine ? fineMeshLimits.nodes : maxNodes;
+  const edgeLimit = fine ? fineMeshLimits.branches : maxEdges;
   requireSupportedPCBCopper(board, 'PCB parasitics analysis');
   for (const { graphics } of [board, ...board.footprints])
     if (graphics.some(({ layer }) => layer.endsWith('.Cu')))
@@ -380,7 +418,18 @@ export function prepareCopperGraph(
   if (anchors.length > maxAnchors) throw new Error(limitMessage);
   const zones = copperSheetZones(board, netId);
   const meshedLayers = new Set(zones.map(({ layer }) => layer as CopperLayer));
-  const { contacts, erased, spend } = checkContacts(tracks, anchors, meshedLayers);
+  if (!field) {
+    for (const track of tracks) meshedLayers.add(track.layer);
+    for (const anchor of anchors) for (const layer of anchor.layers) meshedLayers.add(layer);
+  }
+  let operations = 0;
+  const spend = (amount = 1) => {
+    operations += amount;
+    if (operations > (fine ? 24_000_000 : 2_000_000)) throw new Error(limitMessage);
+  };
+  const routes = field
+    ? checkPowerIntegrityContacts(tracks, anchors, meshedLayers, spend)
+    : undefined;
   const sheets = prepareCopperSheets(
     board,
     netId,
@@ -389,8 +438,11 @@ export function prepareCopperGraph(
     zones,
     meshedLayers,
     meshPitchMm,
+    !field,
+    copperThicknessMm,
+    phase,
   );
-  const centerlineTracks = tracks.filter(({ layer }) => !meshedLayers.has(layer));
+
   let fieldGeometry: CopperFieldGeometry | undefined = includeFieldGeometry
     ? { cells: [], faces: [], tracks: [] }
     : undefined;
@@ -405,7 +457,7 @@ export function prepareCopperGraph(
       ? limitMessage
       : 'The copper mesh exceeds the analysis graph limit. Increase the mesh pitch or choose smaller nets.';
   const addNode = () => {
-    if (graph.length === maxNodes) throw new Error(graphLimitMessage);
+    if (graph.length === nodeLimit) throw new Error(graphLimitMessage);
     return graph.push([]) - 1;
   };
   const nodeAt = (layer: CopperLayer, point: Point, anchorNode?: number) => {
@@ -440,7 +492,7 @@ export function prepareCopperGraph(
     const dcResistance = (copperResistivityOhmMm * length) / area;
     if (from === to || !Number.isFinite(dcResistance) || dcResistance <= 0)
       throw new Error('A copper segment has unusable dimensions.');
-    if (++edgeCount > maxEdges) throw new Error(graphLimitMessage);
+    if (++edgeCount > edgeLimit) throw new Error(graphLimitMessage);
     const dcInductanceNh = segmentSelfPartialInductanceNh(length, radius);
     if (dcInductanceNh === null)
       throw new Error('A copper branch exceeds the Layout Parasitics inductance range.');
@@ -551,74 +603,77 @@ export function prepareCopperGraph(
       }
     }
   }
-  // Every track at the same physical junction shares an accepted pad contact,
-  // including a narrower track whose own cap stops short of the pad copper.
-  for (const { id, layer } of centerlineTracks) {
-    if (erased.has(id)) continue;
-    for (const contact of contacts.get(id) ?? [])
-      nodeAt(layer, contact.point, anchorNodes.get(contact.anchor.id)!.get(layer)!);
-  }
-  for (const { id, start, end, width, layer } of centerlineTracks) {
-    if (erased.has(id)) continue;
-    // Virtual graph cuts never rewrite native track geometry. Neighboring cuts
-    // are coalesced by world distance, independent of the segment's total length.
-    const cuts = [{ t: 0, point: start }, ...(contacts.get(id) ?? []), { t: 1, point: end }]
-      .sort((a, b) => {
-        spend();
-        return a.t - b.t;
-      })
-      .filter((cut, index, list) => {
-        spend();
-        return !index || !pointsMatch(cut.point, list[index - 1].point);
-      });
-    if (cuts.length < 2) throw new Error('A copper segment has unusable dimensions.');
-    for (let index = 1; index < cuts.length; index++) {
-      const start = cuts[index - 1].point,
-        end = cuts[index].point;
-      const from = nodeAt(layer, start);
-      const to = nodeAt(layer, end);
-      // An ideal pad or annulus already connects both ends of this track.
-      if (from === to && !pointsMatch(start, end)) continue;
-      const resistanceOhm = planarEdge(
-        layer,
-        from,
-        to,
-        Math.sqrt(squaredDistance(start, end)),
-        width,
-        { id, kind: 'track' },
-        { start: onLayer(start, layer), end: onLayer(end, layer) },
-      );
-      fieldGeometry?.tracks.push({
-        layer,
-        from,
-        to,
-        start,
-        end,
-        widthMm: width,
-        resistanceOhm,
-        areaMm2: width * copperThicknessMm,
-      });
-    }
-  }
-  const anchorNodeIds = new Set(
-    [...anchorNodes.values()].flatMap((layers) => [...layers.values()]),
-  );
   const junctions = new Map<number, CopperJunction>();
-  for (const [layer, locations] of nodesByLayer)
-    for (const { point, node } of locations) {
-      if (anchorNodeIds.has(node) || graph[node].length < 3) continue;
-      const routes = new Set(
-        graph[node].filter(({ kind }) => kind === 'track').map(({ to }) => to),
-      );
-      if (routes.size >= 3) junctions.set(node, { ...point, layer });
+  if (routes) {
+    const { contacts, erased } = routes;
+    const centerlineTracks = tracks.filter((t) => !meshedLayers.has(t.layer) && !erased.has(t.id));
+    // Every track at the same physical junction shares an accepted pad contact,
+    // including a narrower track whose own cap stops short of the pad copper.
+    for (const { id, layer } of centerlineTracks) {
+      for (const contact of contacts.get(id) ?? [])
+        nodeAt(layer, contact.point, anchorNodes.get(contact.anchor.id)!.get(layer)!);
     }
+    for (const { id, start, end, width, layer } of centerlineTracks) {
+      // Virtual graph cuts never rewrite native track geometry. Neighboring cuts
+      // are coalesced by world distance, independent of the segment's total length.
+      const cuts = [{ t: 0, point: start }, ...(contacts.get(id) ?? []), { t: 1, point: end }]
+        .sort((a, b) => {
+          spend();
+          return a.t - b.t;
+        })
+        .filter((cut, index, list) => {
+          spend();
+          return !index || !pointsMatch(cut.point, list[index - 1].point);
+        });
+      if (cuts.length < 2) throw new Error('A copper segment has unusable dimensions.');
+      for (let index = 1; index < cuts.length; index++) {
+        const start = cuts[index - 1].point,
+          end = cuts[index].point;
+        const from = nodeAt(layer, start);
+        const to = nodeAt(layer, end);
+        // An ideal pad or annulus already connects both ends of this track.
+        if (from === to && !pointsMatch(start, end)) continue;
+        const resistanceOhm = planarEdge(
+          layer,
+          from,
+          to,
+          Math.sqrt(squaredDistance(start, end)),
+          width,
+          { id, kind: 'track' },
+          { start: onLayer(start, layer), end: onLayer(end, layer) },
+        );
+        fieldGeometry?.tracks.push({
+          layer,
+          from,
+          to,
+          start,
+          end,
+          widthMm: width,
+          resistanceOhm,
+          areaMm2: width * copperThicknessMm,
+        });
+      }
+    }
+  }
   const firstMeshNode = graph.length;
   sheets.append({
     addNode,
     landNode: (layer, anchor) => anchorNodes.get(anchor.id)!.get(layer)!,
-    connect: (layer, from, to, length, width, kind) => {
-      const resistanceOhm = planarEdge(layer, from, to, length, width, { id: null, kind: 'zone' });
-      if (kind === 'face')
+    connect: (layer, from, to, length, width, face) => {
+      const direction =
+        face && !field
+          ? { start: onLayer(face.start, layer), end: onLayer(face.end, layer) }
+          : undefined;
+      const resistanceOhm = planarEdge(
+        layer,
+        from,
+        to,
+        length,
+        width,
+        { id: null, kind: 'zone' },
+        direction,
+      );
+      if (face)
         fieldGeometry?.faces.push({ from, to, resistanceOhm, areaMm2: width * copperThicknessMm });
     },
     recordCell: includeFieldGeometry
@@ -643,7 +698,62 @@ export function prepareCopperGraph(
   for (let node = firstMeshNode; node < graph.length; node++)
     if (!graph[node].length)
       throw new Error('A copper mesh fragment is too small to form a modeled branch.');
-  applySeriesInductance(graph, reverseEdges, terminals, frequencyHz);
+  if (!field) {
+    const pads = new Set(padNodes.values());
+    // Barrel contacts embedded in a plane can have high degree even if all
+    // pads still communicate around the via. Only a separating contact with
+    // three independently routed pad groups is a physical fork.
+    function separatesArms(node: number) {
+      const seen = new Set([node]);
+      let arms = 0;
+      for (const { to } of graph[node]) {
+        if (seen.has(to)) continue;
+        let hasPad = false;
+        const pending = [to];
+        seen.add(to);
+        for (const current of pending) {
+          hasPad ||= pads.has(current);
+          for (const edge of graph[current]) {
+            spend();
+            if (seen.has(edge.to)) continue;
+            seen.add(edge.to);
+            pending.push(edge.to);
+          }
+        }
+        if (hasPad && ++arms === 3) return true;
+      }
+      return false;
+    }
+    // Retain a layer transition that also branches to two routed arms.
+    // Mesh face degree alone would turn every ordinary via into a junction.
+    for (const via of vias) {
+      const layers = anchorNodes.get(via.id);
+      if (!layers) continue;
+      for (const [layer, node] of layers) {
+        const exits = graph[node].filter(
+          (e) => e.kind === 'via' && graph[e.to].some((b) => b.kind === 'zone'),
+        ).length;
+        if (!exits) continue;
+        const directions: Point[] = [];
+        for (const t of tracks) {
+          if (
+            t.layer !== layer ||
+            pointSegmentDistance(via, t.start, t.end) > coordinateTolerance ** 2
+          )
+            continue;
+          for (const endpoint of [t.start, t.end]) {
+            const length = Math.sqrt(squaredDistance(via, endpoint));
+            if (length <= coordinateTolerance) continue;
+            const ray = { x: (endpoint.x - via.x) / length, y: (endpoint.y - via.y) / length };
+            if (!directions.some((d) => squaredDistance(d, ray) < 1e-14)) directions.push(ray);
+          }
+        }
+        if (directions.length + exits >= 3 && separatesArms(node))
+          junctions.set(node, { x: via.x, y: via.y, layer });
+      }
+    }
+  }
+  if (field) applySeriesInductance(graph, reverseEdges, terminals, frequencyHz);
   return {
     graph,
     padNodes,

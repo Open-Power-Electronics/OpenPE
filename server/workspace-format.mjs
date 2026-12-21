@@ -226,6 +226,33 @@ function displayName(value) {
   return name;
 }
 
+// api/utf8-byte-limit.ts
+var encoding;
+function countBytes(source, limit) {
+  if (!/[^\x00-\x7f]/.test(source)) return source.length;
+  const { encoder, scratch } = encoding ??= {
+    encoder: new TextEncoder(),
+    scratch: new Uint8Array(65536)
+  };
+  let read = 0;
+  let bytes = 0;
+  while (read < source.length) {
+    const next = encoder.encodeInto(source.slice(read), scratch);
+    read += next.read;
+    bytes += next.written;
+    if (bytes > limit) break;
+  }
+  return bytes;
+}
+function utf8ByteLength(source) {
+  return countBytes(source, Infinity);
+}
+function exceedsUtf8ByteLimit(source, limit) {
+  if (!Number.isSafeInteger(limit) || limit < 0)
+    throw new RangeError("UTF-8 byte limit must be a nonnegative safe integer.");
+  return source.length > limit || source.length * 3 > limit && countBytes(source, limit) > limit;
+}
+
 // lib/agent-files.ts
 var maxAgentFiles = 4;
 var maxAgentTextBytes = 128 * 1024;
@@ -291,7 +318,7 @@ function validateAgentFiles(value) {
     } else {
       if (typeof item.text !== "string" || !item.text.length || item.text.length > maxAgentTextBytes || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]/u.test(item.text))
         throw new Error("Choose nonempty UTF-8 text files up to 128 KiB without binary data.");
-      bytes += new TextEncoder().encode(item.text).length;
+      bytes += utf8ByteLength(item.text);
       if (bytes > maxAgentTextBytes) throw new Error("Text attachments exceed 128 KiB in total.");
     }
   }
@@ -509,28 +536,6 @@ function validExampleKey(value) {
 // lib/project-size-limits.ts
 var MAX_NATIVE_PCB_SNAPSHOT_BYTES = 48e6;
 var MAX_PROJECT_REQUEST_BYTES = 2 * MAX_NATIVE_PCB_SNAPSHOT_BYTES + 2 * 1024 * 1024;
-
-// lib/utf8-byte-limit.ts
-var encoding;
-function exceedsUtf8ByteLimit(source, limit) {
-  if (!Number.isSafeInteger(limit) || limit < 0)
-    throw new RangeError("UTF-8 byte limit must be a nonnegative safe integer.");
-  if (source.length > limit) return true;
-  if (source.length * 3 <= limit || !/[^\x00-\x7f]/.test(source)) return false;
-  const { encoder, scratch } = encoding ??= {
-    encoder: new TextEncoder(),
-    scratch: new Uint8Array(65536)
-  };
-  let read = 0;
-  let bytes = 0;
-  while (read < source.length) {
-    const next = encoder.encodeInto(source.slice(read), scratch);
-    read += next.read;
-    bytes += next.written;
-    if (bytes > limit) return true;
-  }
-  return false;
-}
 
 // lib/native-source-draft.ts
 function assertSourceDraft(draft) {

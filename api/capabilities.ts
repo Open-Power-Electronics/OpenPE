@@ -1,4 +1,5 @@
 import { compileCapabilitySchema, type CapabilityValidation } from './capability-schema';
+import { utf8ByteLength } from './utf8-byte-limit';
 
 /** The capability boundary carries data, never renderer objects or native handles. */
 export type JsonValue =
@@ -135,8 +136,7 @@ function copyJson(value: unknown, limit: number): JsonValue {
   }
   inspect(value, 0);
   const text = JSON.stringify(value);
-  if (new TextEncoder().encode(text).byteLength > limit)
-    throw new Error('Capability data exceeds the supported size.');
+  if (utf8ByteLength(text) > limit) throw new Error('Capability data exceeds the supported size.');
   return JSON.parse(text) as JsonValue;
 }
 

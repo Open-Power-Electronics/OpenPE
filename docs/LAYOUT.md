@@ -989,7 +989,9 @@ With the [PCB module](ARCHITECTURE.md#process-and-trust-boundaries) installed,
 Rust matches both endpoints of unlocked candidate tracks to selected pads in
 net and board order. Batches retain the complete copper layer mask, plated
 drill test, finite trace width, short-circuit order and work charges.
-Connectivity also uses Rust for squared segment distances during movement.
+Connectivity and checked routing use the same Rust squared segment distance
+for copper contacts and clearance. The TypeScript calculation remains available
+before the module loads. Both paths preserve endpoint order and work charges.
 TypeScript owns selection, replacement IDs, clearance rules, routing and the
 final connectivity decision.
 
@@ -2231,41 +2233,62 @@ fit inside each modeled annulus. Frequency defaults to DC (0 Hz).
 
 ### Copper R/L networks
 
-On a layer with enabled, nonempty fills on the selected net or copper overlap
-that requires a sheet model, a bounded rectilinear mesh uses the planar union
-of saved fill polygons, all same-net straight track
-copper on that layer and eligible pad and via lands. Physical via drills and
-pad drills, including slots, are subtracted. The mesh represents overlap between
-tracks and pours once and includes tracks away from the fill on that layer.
-Unfilled or disabled zones, empty fills and keepouts contribute no fill copper.
-Each connected fragment of a clipped cell has a node. Fragments in adjacent
-cells join through positive lengths of shared cell boundary, which preserves
-holes and separates disconnected islands.
-The DC sheet resistance of a cell-to-cell branch uses
-`R = ρL/(wt)` with grid pitch `L`, shared copper boundary width `w` and
-copper thickness `t`. A contact branch to a pad or via uses the square root of
-the positive overlap area as its width. Its length is the greater of one quarter
-of the grid pitch and the distance from the land center to the nominal cell
-center.
+Net, Terminal, tagged measurements and schematic import use one planar
+network for every selected net. Each copper layer combines saved enabled
+fill, straight trace footprints and conductive pad and via lands before
+subtracting physical drills and slots. Unfilled or disabled zones and
+keepouts supply no fill. Duplicate strokes and metal under a pour count
+once. A short bend, a crossing or a change in native segment count cannot
+switch a layer to a different impedance model.
 
-The nominal mesh pitch starts at 1 mm and doubles as needed to fit up to
-1,536 candidate cells across the selected copper regions. Small regions can
-use half their longest dimension as the pitch. Polygon clipping uses a
-0.0001 mm grid. The result reports the nominal pitch and contributing zone
-and track IDs for each meshed layer. A layer meshed for copper overlap alone
-can have an empty zone ID list.
+A bounded rectilinear mesh clips that surface into connected fragments.
+Pad and via electrodes follow the native copper polygons at PCB clipping
+resolution. Cut drilled trace and fill copper at those boundaries before
+subdividing. This leaves even a sub-cell bridge outside the electrodes.
+Trace coverage and electrode contact clips omit only holes outside the
+probe's vertical span plus eight clipping units on each side. Distant holes
+on the same scanlines can affect rounding. Work limits still charge the
+original geometry.
+Measured contacts require a common edge of positive length. Point contacts
+alone do not conduct. Plated through-hole pads share one port across layers.
+Distinct overlapping lands, including a via inside a pad, retain both
+terminal IDs. Model their contact as one copper thickness through the actual
+shared area after drilling, or across the common edge width for flush lands.
+This finite contact is an approximation and has no preferred direction.
 
-Where the analytic model applies, the graph uses straight track centerlines
-and shared endpoints within 1 nm. Pad and via contacts require positive-area
-track overlap with a conductive land on the same layer. Proven contacts
-subdivide the graph through ordered clamped projections on the native track,
-which retain its centerline length. A track wholly inside a modeled drill hole
-contributes no branch. Track overlaps away from a proven common land,
-overlapping pad or via lands and ambiguous land attachments use the planar
-mesh. Point contacts alone do not join copper. The analytic track DC resistance
-formula uses the track width and interval length. Pads act as ideal
-nodes on their enabled copper layers, including the layer connections of a
-plated through-hole pad.
+Each base cell can split into four near an electrode. The target side length
+is 40% of the smaller pad bounding dimension or one via diameter. A cell
+touching multiple electrodes also triggers subdivision. On one exposed
+copper region a gap of at most 0.35 mm and below three base pitches targets
+one third of the gap if the shorter exposed contact totals at most six gap
+lengths. This concentrates refinement on short bridges. The search extends
+0.6 local pitches from those contacts. Automatic sizing permits one split
+level. Explicit sizing permits two levels and up to three at short bridges.
+Children need at least two clipping units per side. These are geometry
+criteria and do not estimate the solution error.
+
+Each face branch uses `R = ρL/(wt)` at DC with thickness `t`. Between cells,
+`L` is the distance between area centroids projected onto the face normal.
+The width `w` is the positive common span on that face. A coarse face can
+serve several finer neighbours with disjoint spans. At an electrode, use
+the contact midpoint weighted by arc length and project its integrated
+normal and centroid separation onto the dominant axis for the rectilinear
+filament. Treat cancelling contacts as individual spans. Slanted and curved
+interfaces still have discretization error.
+
+**Mesh pitch** accepts 0.01–10 mm. Leave the field blank for automatic
+sizing. An explicit Layout Parasitics pitch allows up to 24,576 base
+cells per net, counted across the bounding grids of all copper regions.
+This cap applies before clipping and local refinement. The graph and work limits below still apply.
+Exceeding the limit rejects the request. The chosen pitch applies to Net,
+Terminal, Tags and schematic import. Changing it invalidates stale results.
+The automatic target pitch is at most 1 mm and starts at
+half the narrowest trace width exposed outside saved fill. The grid coarsens
+to fit 1,536 candidate cells per net, doubling up to 1 mm and then in powers
+of two. Each region uses a centered grid and can use half its longest
+dimension as its pitch. Polygon clipping uses a 0.0001 mm grid. Results
+report nominal pitch, zone IDs and track IDs by layer. Narrow conductors and
+closely spaced terminals can be under-resolved at the budget limit.
 Through-via barrels connect their layer nodes with
 `R = ρL/[πp(d+p)]` for span length `L`, drill diameter `d` and plating
 thickness `p`. These formulas use dimensions in meters.
@@ -2292,40 +2315,65 @@ DC-limit self term and bounds the adjustment for short or wide branches.
 [Thin-foil skin-effect model, equation 3](https://www.mdpi.com/1996-1073/15/2/503)
 [One-sided conductor diffusion](https://www.mit.edu/course/6/6.013_book/www/chapter14/14.9.html)
 
-For a series path, analytic track intervals and via barrels have oriented
+For a series path, mesh face intervals and via barrels have oriented
 3D centerlines. Contiguous, forward collinear segments with matching
 cross-sections are evaluated together, so a drawing split alone does not
-change the path inductance. Other analytic pairs contribute signed mutual
+change the path inductance. Other oriented pairs contribute signed mutual
 partial inductance through the regularized Neumann kernel. Its pair radius
 is the root mean square of the two self radii. At positive frequency each
 mutual term is scaled by the geometric mean of the two AC-to-DC self ratios.
 The path result adds twice the signed sum of the mutual terms to its self
-terms. Sheet-mesh branches retain their local self estimates. Parallel
+terms. Unoriented contact branches retain their local self estimates. Parallel
 pairs use a closed-form integral when well-conditioned. Other pairs use
-bounded line quadrature. Each calculation is limited to 2,000,000 work units,
-with a shared limit across the Net runs.
+bounded line quadrature. Each route calculation allows 2,000,000 work units.
 [Partial inductances and macromodels](https://research.ibm.com/publications/inductance-calculations-using-partial-inductances-and-macromodels)
 
-Net modeling folds this correction within analytic runs whose internal nodes
-have exactly two incident branches and are neither pad ports nor selectable
-via terminals. All branches in such a run carry the same current. Their modeled
-inductances are positive shares of the corrected total, in proportion to their
-isolated self terms. Source IDs and topology stay intact. The diagram, SPICE
-copy and schematic import use these modeled values as inputs.
+The magnetoquasistatic filament partial element equivalent circuit (PEEC)
+uses a symmetric partial-inductance matrix per connected copper island.
+Its diagonal contains the isolated self terms. Every pair of oriented
+branches contributes its signed mutual term, including branches on different
+layers and branches separated by pads or forks. Orthogonal axes have zero
+coupling. A finite land contact without a preferred direction has only a
+self term. Mutual terms change impedance without creating copper links.
+Parallel filaments of equal length and radius on a regular lattice share
+translated kernel values. A zero-padded FFT convolution applies the same
+mutual terms, including between offset layers. Each lattice may have holes.
+The self diagonal is applied once. Other pairs use direct integration.
+For parallel axis-aligned pairs whose combined half lengths are at most
+6% of the regularized midpoint distance, use even moments of the Neumann
+kernel through degree eight. Symmetry cancels odd terms. The remaining
+geometric tail is below 6.1 × 10⁻¹³ of the midpoint term.
+The calculation allows up to six lattices and 2,000,000 complex storage
+slots per planar axis for convolution, 40,000,000 directly stored pairs,
+256 retained nodes and 6,000,000,000 work units per island. Islands with
+more than 8,192 branches and active lattice convolution allow 144,000,000
+direct pairs and 18,000,000,000 work units to accommodate cut boundaries.
+Each stored direct pair uses ten bytes. Sparse
+factorization allows 64,000,000 squared-degree units. Exceeding a
+numerical or work limit reports an error without changing the pitch.
 
-The estimate remains lumped and single-frequency. Its scope excludes coupling
-between independent runs or with sheet-mesh branches, proximity effects,
-copper roughness, the return path, pad inductance, capacitance, propagation
-and shorts against other nets.
+The model is lumped and single-frequency. It excludes other islands and nets,
+external return conductors, fine-scale current redistribution within a filament,
+pad inductance, copper roughness, capacitance and propagation. A measured
+partial inductance alone cannot establish the inductance of a complete loop.
+Mesh sensitivity can be large on wide pours and at close electrode boundaries.
+Check the same endpoints at progressively smaller pitch before using a value.
+The grid recenters when the row or column count changes. Compare several
+successive refinements and grid offsets at a fixed pitch. The offline
+phase check shifts each region's grid origin toward negative X and Y by
+fractions of its pitch and includes any extra border cells needed for
+coverage. It leaves board coordinates and electrodes fixed.
 
 Extraction rejects unsupported copper geometry, including copper artwork,
 imported arc tracks and native non-through vias. A mesh fragment that cannot
 form a modeled branch also rejects extraction.
-The network is limited to 4,096 nodes, 8,192 branches, 512 native tracks and
-256 pad and via anchors on the selected net. The mesh allows 60,000 selected
-saved-fill contour vertices, 120,000 geometry input vertices per meshed layer,
-120,000 board drill polygon vertices and 8,000,000 work units. Analytic contact
-checking and track subdivision use a separate 2,000,000-operation bound.
+Automatic sizing allows 4,096 nodes and 8,192 branches per net. An
+explicit pitch allows 24,576 nodes and 49,152 branches. Both allow 512 native
+tracks, 256 pad and via anchors, 60,000 selected saved-fill contour vertices,
+120,000 geometry input vertices per meshed layer and 120,000 board drill
+polygon vertices. The mesh work limits are 8,000,000 units for automatic
+sizing and 64,000,000 for explicit sizing. Via branch verification allows
+2,000,000 and 24,000,000 operations respectively.
 
 Each connected pad exposes a port, identified by the linked schematic reference
 or board footprint identity and pad number. Isolated pads appear as nodes
@@ -2336,36 +2384,43 @@ argument order, and comments identify the pads. A padless island exposes one
 copper node as a port. Results live in the analysis session or the scoped Agent
 response. [Capability contract](API.md#layout-parasitics-capabilities)
 
-Net Connections shares its branches with schematic import. Series segments sum
-R and modeled L, and open tails without pads are removed. A retained physical
+Net Connections shares its branches with schematic import. Series
+resistances sum, and open tails without pads are removed. A retained physical
 trace junction has an actual PCB position and copper layer. The connection view
 numbers retained junctions within the net as `n1`, `n2` and so on. A junction can
 be shared by several branches, with the connected pads remaining the external ports.
-Analytic junctions join at least three distinct track paths at a shared node
-away from pads and vias. On a meshed layer, a trace endpoint or a same-layer
-centerline crossing with at least three outgoing trace directions can identify
-one drilled-copper fragment. This includes an endpoint on the middle of an
-uninterrupted trace. The point must be outside pad and via lands and saved fill,
-strictly inside the fragment, and uniquely mapped to a fragment with at least
-three modeled neighbors.
-When parallel paths share one displayed connection at positive frequency,
-each path has impedance `Zᵢ = Rᵢ + j2πf Lᵢ`. The parallel impedance is
-`Z = 1 / Σ(1 / Zᵢ)`, and the row shows `Re(Z)` and `Im(Z)/(2πf)`.
-At DC the row shows `R = 1 / Σ(1 / Rᵢ)` and the low-frequency limit
-`L = Σ((R / Rᵢ)² Lᵢ)`.
-[Complex impedance](https://ocw.mit.edu/courses/es-1803-differential-equations-spring-2024/mites_1803_s24_complex_impedance.pdf)
+At a same-layer T or crossing, at least three distinct centerline directions
+identify a possible junction outside lands and fill. Its contact includes
+the central disk of the widest incident trace and the copper shared by
+different trace directions at that point. Collinear pieces are combined
+first. A drill intersecting the contact excludes the candidate. A fragment
+overlapping exactly one such contact and no land shares its node. At least
+three distinct neighbors are required.
+A via can also identify a fork where barrel and routed exits meet and
+removing that contact separates at least three groups containing pads.
+After internal reduction, junctions with fewer than three neighbors
+collapse with the other series segments and open tails. Each remaining
+connection has a path through copper without traversing another retained
+terminal. Shared sheets may yield several equivalent branches between
+ports even where there is no individual routed trace for each pair.
 
-If an island still has internal calculation nodes after these reductions, the
-plugin eliminates them from separate scalar networks with weights `1/R` and `1/L`.
-Eliminating a node links each pair of its neighbors with an added weight
-`gᵢgⱼ/Σg`. The resulting positive R/L branches preserve the retained-node
-responses of the resistive and pure-inductive networks separately at the
-selected frequency. Together they approximate the complex multiport response. The
-reduction permits up to 2,000,000 pair updates per net and 100,000 staged
-edges per island. Net Copy SPICE subcircuits uses the full extraction with
-internal copper nodes, including when reduction exceeds its work limit.
-At positive frequency, a SPICE comment records the selected frequency and
-the branch values are fixed at that frequency.
+The reduction combines parallel conductances and eliminates internal
+resistive nodes by adding `gᵢgⱼ/Σg` between each neighbor pair. The limits
+are 12,000,000 pair updates per net and 200,000 staged edges per island.
+For each independent retained node, a unit current returns through the
+first pad. The resistive mesh current patterns form the columns of T.
+The first-order port matrix `Tᵀ L T` includes signed mutual inductance.
+A displayed L is the partial inductance for a unit injection between
+the row endpoints. It includes other paths between those endpoints.
+A displayed R is the resistance of that reduced branch.
+
+Net Copy SPICE retains the full resistor graph with one series inductor
+per independent pad port and signed K couplings from the projected port
+matrix. The first pad is the reference. The frequency sets the branch
+skin corrections. The resulting fixed RL circuit is a low-frequency
+projection that neglects induced circulating currents. Its AC response
+can differ from the full Terminal solve. Native editable R/L pairs do
+not encode K couplings.
 
 ### Two-terminal measurement
 
@@ -2373,23 +2428,24 @@ Terminal uses the same extracted copper graph with the chosen same-net pads or
 through vias as endpoints. The measurement attaches a through via at its first
 enabled copper layer and uses the ideal node for a pad. Disconnected endpoints
 return an error. The shortest modeled path is selected by branch length.
-Route resistance sums the branch resistance along that path. Its partial
-inductance includes the signed mutual terms among analytic segments on the
+Equal-length routes prefer lower series resistance. Route resistance sums
+the branch resistance along that path. Its partial
+inductance includes the signed mutual terms among oriented segments on the
 whole selected path, including across junctions where a run ends in Net mode.
 Mesh distances use the same branch lengths as the extracted R/L network.
-Equivalent resistance uses the real part of the two-terminal impedance of the
-modeled graph. On a tree it equals the route resistance. On an island
-containing cycles the solve grounds one
-endpoint and injects 1 A at the other. It uses Jacobi-preconditioned conjugate
-orthogonal conjugate gradients on the scaled admittance Laplacian, with the
-real specialization at DC. It verifies a relative Euclidean residual of at
-most `10⁻⁹` against the original equations and limits each solve to 40,000,000
-work units. Numerical failures return errors.
+Equivalent resistance and partial inductance use a 1 A drive with
+all other pads floating. The full coupled mesh solves `R + jωL`, including
+circulating currents. A grounded conductance factorization enforces current
+conservation in resistance-scaled coordinates. A real Lanczos basis
+(up to 256 vectors) solves the shifted loop-current system. The solver
+checks the current mismatch norm below 10⁻⁶ A and the projected voltage
+residual below 10⁻⁶ relative to the resistance-weighted current norm.
+Equivalent R and L are the real and magnetic quadratic forms of the
+complex branch currents. The same expressions apply at DC.
 Copy SPICE subcircuits emits one two-port subcircuit for the shortest route.
 Its two series elements use the calculated route resistance and partial
 inductance at the selected frequency. Comments identify the endpoint pads or
 vias and record the evaluation frequency when it is positive.
-[Conjugate orthogonal conjugate gradients](https://repository.tudelft.nl/record/uuid:41e3a587-314f-4cb7-baba-8d362fbead96)
 [Capability contract](API.md#layout-parasitics-capabilities)
 
 ### Measuring tagged routes
@@ -2398,10 +2454,10 @@ In Layout Parasitics → Tags, select a project tag. The selector is disabled
 when the project has no tags. The
 dock uses the same [connection pairs](#tag-connections) as Visualization. Each
 resolved copper pair becomes a [two-terminal measurement](#two-terminal-measurement)
-at the current frequency, copper thickness and via plating. The dock runs
+at the current frequency, mesh pitch, copper thickness and via plating. The dock runs
 one pair at a time and shows the route resistance and partial inductance for each.
 Selecting a row isolates the corresponding exposed trace intervals and sheets and
-shows its modeled route length and equivalent resistance. Airwires have no
+shows the nominal mesh pitch, route length, equivalent resistance and equivalent partial inductance. Airwires have no
 conductive path to measure. A failed measurement reports its error separately.
 
 The highlight follows the routed copper between the selected pads. The
@@ -2421,8 +2477,8 @@ prefixes. The analysis and SPICE copy retain their calculated precision.
 
 Import creates a native child sheet and places an **Inherited R/L** block beside
 the drawing on its parent. The title identifies the PCB-derived values by net,
-with **Terminal** for a measured route or **Equiv.** for separate copper-equivalent
-reductions, and includes any positive evaluation frequency. Whole multiples use
+with **Terminal** for a measured route or **Equiv.** for reduced copper
+networks, and includes any positive evaluation frequency. Whole multiples use
 compact frequency units. The child contains the editable R/L network. Local labels
 identify pads, junctions or selected terminals. Suffixes distinguish duplicate
 names and repeated labels join shared nodes within the child. Sheet scope keeps
@@ -2465,8 +2521,14 @@ currents keep their recorded sign unless reversed. The averages must fit the
 DC input bounds. This check compares average drift across the interval and allows
 switching ripple.
 
-The DC solver reuses the [copper graph](#copper-rl-networks) and its uniform
-copper thickness, plating, layer-spacing and ideal-pad assumptions. It solves
+The DC solver shares the [copper graph](#copper-rl-networks) material
+constants, via barrels, layer elevations and polygon clipping. Its separate
+field preparation retains native track IDs and centerline distances for
+loss attribution. It splits traces at proven positive-area land contacts.
+Saved fill, ambiguous contacts and overlapping copper outside a common
+land use shared sheets. A sheet fragment keeps finite contacts to each
+land for field sampling. This DC field policy is independent of Layout
+Parasitics mesh settings and its estimates can differ. It solves
 the source-connected part of each net with a sparse conductance matrix,
 Jacobi-preconditioned conjugate gradients and a recomputed Kirchhoff current
 residual. Enabled zones on the selected nets require accepted saved fills.
@@ -2539,6 +2601,12 @@ Passing the bundled PCB directly compares against its saved contours.
 | `tests/layout-drag-capabilities.test.ts`                                                                                                                                                                                         | Agent discovery, picked corners, explicit constrained placement, GUI result parity, revision/Source barriers and native undo                                                                                                                      |
 | `tests/pcb-placement-suggestion.test.ts`, `node scripts/check-layout-placement-suggestion-ui.mjs`                                                                                                                                | Shadow settings persistence, marquee preview, exact Tab placement, keyboard and lifecycle guards, native geometry and one-step undo                                                                                                               |
 | `tests/layout-parasitics.test.ts` | Copper R/L topology, filled-zone mesh, skin-effect estimates for tracks, sheets and via spans, two-terminal measurements and SPICE subcircuits |
+| `tests/layout-parasitics-peec.test.ts` | Analytical parallel and opposing conductors, signed coupling, orientation invariance, AC current division and bounds |
+| `node --import tsx scripts/check-parasitics-peec.mts --refine` | Refine the LM25017 GND2, LM2598 GND and EMC Flyback SGND reference terminal pairs at 100 kHz. Require all scheduled pitches and compare all pad partitions with PCB connectivity. |
+| `node --import tsx scripts/check-parasitics-peec.mts --phase` | On the same three pairs, compare six grid origins at the second pitch and four at the finest pitch. Recheck pad partitions and native bytes. |
+| `node --import tsx scripts/check-parasitics-peec.mts` | Offline refinement on all ten native boards at 100 kHz. Emits one JSON record per net. Checks connectivity for all pad pairs and measures the farthest connected pair at 1.5, 1, 0.75, 0.6, 0.5, 0.375 and 0.25 times automatic pitch. Records over-budget levels separately and requires at least three solutions per measurable net. |
+| `node scripts/check-layout-parasitics-panel-ui.mjs` | Isolated panel with mocked responses, automatic and manual mesh pitch, invalid drafts, stale results and request cancellation |
+| `tests/layout-parasitics-connectivity.test.ts` | All ten bundled boards, physical pad partitions, reduced edges, re-segmentation, SW star and AC sheet endpoints |
 | `tests/layout-parasitics-pad-reduction.test.ts`, `tests/emc-flyback-parasitics.test.ts` | Pad-only branch equivalents and raw graph preservation, plus DC and 100 kHz measurements, SPICE, native imports and undo on the saved EMC Flyback project |
 | `tests/layout-parasitics-schematic-import.test.ts` | Native sheet topology, frequency-specific values, retained project bytes, import limits and whole-project undo |
 | `node scripts/check-layout-tag-paths-ui.mjs` | Flyback tag switching, static copper and fills, disconnected pads, DC and AC route measurements, layer emphasis, cancellation and selected-pair copy and import |
@@ -2764,11 +2832,16 @@ and native files. The 50 ms count requires both the original event
 and calibrated invocation upper bound to reach the second callback below the
 target. Callback timing does not measure display scanout.
 
-Connected footprint drag geometry, without painted frames, is
-[benchmark-footprint-drag.mjs](../scripts/benchmark-footprint-drag.mjs). It warms one
-gesture, then records preview and blocked-boundary time on EMC Flyback and
-LMR12010. It does not launch Electron and does not replace the acceptance plan
-above. With desktop authorization and a prepared build, run
+For offline connected drag geometry, run
+`node --import tsx scripts/benchmark-footprint-drag.mjs` with
+`--geometry-ts` (default) or `--geometry-rust`. The latter loads the local
+WebAssembly build. Both exercise EMC Flyback R2 and LMR12010 J3. After two
+warmups, nine fresh gestures measure the first preview, 20 subsequent
+previews per gesture and a constrained boundary. The report gives medians
+and the maximum subsequent preview time. These measurements exclude painted
+frames and desktop input.
+
+With desktop authorization and a prepared build, run
 `node scripts/benchmark-footprint-drag-frames.mjs` to exercise D and M through
 focused window inputs on the same two boards. Use `--move-first` to check the
 first Move after selection before any connected drags. The script records keyboard and

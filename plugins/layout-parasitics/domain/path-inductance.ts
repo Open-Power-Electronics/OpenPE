@@ -28,6 +28,73 @@ function subtract(a: Point3, b: Point3) {
   return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
 }
 
+export function inductiveFilament(item: CopperInductanceElement) {
+  if (!item.segment) return;
+  const wire = span(item.segment);
+  const dc = segmentSelfPartialInductanceNh(wire.length, wire.radiusMm);
+  if (dc === null) throw new Error(invalidGeometry);
+  return { wire, scale: Math.sqrt(item.selfPartialInductanceNh / dc) };
+}
+
+export function coupledInductanceNh(
+  a: ReturnType<typeof inductiveFilament>,
+  b: ReturnType<typeof inductiveFilament>,
+  spend: Spend,
+) {
+  if (!a || !b) return 0;
+  return a.scale * b.scale * mutual(a.wire, b.wire, spend);
+}
+
+// For distant parallel filaments, average the even terms of the Legendre
+// expansion over both uniform segments. Odd moments vanish about their
+// midpoints. With (a+b)/r <= .06 the tail after degree 8 is bounded by
+// .06^10/(1-.06^2) < 6.1e-13 in units of the midpoint kernel.
+function rectilinearPair(a: Span, b: Span, axis: 'x' | 'y' | 'z', spend: Spend) {
+  const sign = a.direction[axis] * b.direction[axis];
+  const x = (a.start.x - b.start.x + (a.end.x - b.end.x)) * 0.5;
+  const y = (a.start.y - b.start.y + (a.end.y - b.end.y)) * 0.5;
+  const z = (a.start.z - b.start.z + (a.end.z - b.end.z)) * 0.5;
+  const offset = axis === 'x' ? x : axis === 'y' ? y : z;
+  const radius2 = (a.radiusMm * a.radiusMm + b.radiusMm * b.radiusMm) * 0.5;
+  const r2 = x * x + y * y + z * z + radius2;
+  const h = a.length * 0.5,
+    k = b.length * 0.5;
+  if ((h + k) * (h + k) <= 0.0036 * r2) {
+    const t = (offset * offset) / r2;
+    const u = (h * h) / r2,
+      v = (k * k) / r2;
+    const s = u + v,
+      p = u * v;
+    const m2 = s / 3;
+    const m4 = (u * u + v * v) / 5 + (2 * p) / 3;
+    const m6 = (u * u * u + v * v * v) / 7 + p * s;
+    const m8 =
+      (u * u * u * u + v * v * v * v) / 9 + (4 * p * (u * u + v * v)) / 3 + (14 * p * p) / 5;
+    const p2 = (3 * t - 1) / 2;
+    const p4 = ((35 * t - 30) * t + 3) / 8;
+    const p6 = (((231 * t - 315) * t + 105) * t - 5) / 16;
+    const p8 = ((((6435 * t - 12012) * t + 6930) * t - 1260) * t + 35) / 128;
+    return (
+      ((0.1 * sign * a.length * b.length) / Math.sqrt(r2)) *
+      (1 + p2 * m2 + p4 * m4 + p6 * m6 + p8 * m8)
+    );
+  }
+  return mutual(a, b, spend);
+}
+
+export function pairedFilaments(
+  a: NonNullable<ReturnType<typeof inductiveFilament>>,
+  b: NonNullable<ReturnType<typeof inductiveFilament>>,
+  axis: number,
+  spend: Spend,
+) {
+  return (
+    a.scale *
+    b.scale *
+    rectilinearPair(a.wire, b.wire, axis === 0 ? 'x' : axis === 1 ? 'y' : 'z', spend)
+  );
+}
+
 function dot(a: Point3, b: Point3) {
   return a.x * b.x + a.y * b.y + a.z * b.z;
 }

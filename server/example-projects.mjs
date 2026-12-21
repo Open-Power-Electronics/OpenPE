@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { projectFromNativeFiles, serializeProject } from './project-format.mjs';
+import { serializeNativeProject } from './project-format.mjs';
 import nativeProject from '../electron/native-project.cjs';
 import homeManifest from '../resources/example-catalog/home-manifest.json' with { type: 'json' };
 import { discoverExamples } from './example-discovery.mjs';
@@ -179,7 +179,7 @@ export class ExampleProjects {
     try {
       fileId = this.grants.create(file);
       const bundle = await readNativeProject(file, this.resourceRoot, this.grants.locks(fileId));
-      const source = serializeProject(projectFromNativeFiles(bundle));
+      const source = serializeNativeProject(bundle);
       if (this.grants.get(fileId) !== file)
         throw new Error('The example location changed. Reopen the example.');
       if (!preparing) nativeProject.acceptNativeProject(this.grants, fileId, bundle);

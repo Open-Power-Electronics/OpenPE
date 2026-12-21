@@ -12,8 +12,8 @@ import { createModelRenderScene } from '../components/model-render-scene';
 import {
   createModelBoardDisplayGroups,
   createModelSolderMaskSurface,
-  defaultModelBoardDisplay,
-} from '../lib/model-board-display';
+} from '../lib/model-board-surfaces';
+import { defaultModelBoardDisplay } from '../lib/model-board-display';
 
 function rectangle(width: number, height: number) {
   const shape = new THREE.Shape()

@@ -2,19 +2,17 @@ type CopperBranch = {
   from: string;
   to: string;
   resistanceOhm: number;
-  inductanceNh: number;
 };
 
-type Weights = { conductance: number; inverseInductance: number };
+type Weights = { conductance: number };
 type Adjacency = Map<string, Weights>;
 
-const maxPairUpdates = 2_000_000;
-const maxSparseEdges = 100_000;
+const maxPairUpdates = 12_000_000;
+const maxSparseEdges = 200_000;
 const workError = 'Copper reduction exceeds its supported work limit.';
 const numericError = 'Copper reduction exceeds its supported numerical range.';
 
-/** Eliminate free copper nodes in the resistive and inductive port networks.
- * Both scalar Laplacians use the same sparse minimum-degree elimination order. */
+/** Eliminate internal nodes of the resistor mesh in minimum degree order. */
 export function passiveCopperEquivalent(
   nodeIds: readonly string[],
   branches: readonly CopperBranch[],
@@ -23,28 +21,20 @@ export function passiveCopperEquivalent(
 ) {
   const graph = new Map(nodeIds.map((id) => [id, new Map() as Adjacency]));
   let edgeCount = 0;
-  function addEdge(from: string, to: string, conductance: number, inverseInductance: number) {
+  function addEdge(from: string, to: string, conductance: number) {
     const side = graph.get(from)!;
     const previous = side.get(to);
     if (previous) {
       conductance += previous.conductance;
-      inverseInductance += previous.inverseInductance;
     } else if (++edgeCount > maxSparseEdges) {
       throw new Error(workError);
     }
-    if (
-      !Number.isFinite(conductance) ||
-      conductance <= 0 ||
-      !Number.isFinite(inverseInductance) ||
-      inverseInductance <= 0
-    )
-      throw new Error(numericError);
-    const weights = { conductance, inverseInductance };
+    if (!Number.isFinite(conductance) || conductance <= 0) throw new Error(numericError);
+    const weights = { conductance };
     side.set(to, weights);
     graph.get(to)!.set(from, weights);
   }
-  for (const { from, to, resistanceOhm, inductanceNh } of branches)
-    addEdge(from, to, 1 / resistanceOhm, 1 / inductanceNh);
+  for (const { from, to, resistanceOhm } of branches) addEdge(from, to, 1 / resistanceOhm);
 
   const byDegree = new Array<Set<string> | undefined>(nodeIds.length);
   let minimum = nodeIds.length;
@@ -64,31 +54,22 @@ export function passiveCopperEquivalent(
     if (work.pairs > maxPairUpdates) throw new Error(workError);
     graph.delete(id);
 
-    let totalConductance = 0,
-      totalInverseInductance = 0;
+    let totalConductance = 0;
     for (const [neighbor, weights] of links) {
       const adjacent = graph.get(neighbor)!;
       if (!terminals.has(neighbor)) byDegree[adjacent.size]?.delete(neighbor);
       adjacent.delete(id);
       edgeCount--;
       totalConductance += weights.conductance;
-      totalInverseInductance += weights.inverseInductance;
     }
-    if (!Number.isFinite(totalConductance) || !Number.isFinite(totalInverseInductance))
-      throw new Error(numericError);
+    if (!Number.isFinite(totalConductance)) throw new Error(numericError);
 
     for (let i = 0; i < links.length; i++) {
       const [from, first] = links[i];
       const conductanceFraction = first.conductance / totalConductance;
-      const inverseInductanceFraction = first.inverseInductance / totalInverseInductance;
       for (let j = i + 1; j < links.length; j++) {
         const [to, second] = links[j];
-        addEdge(
-          from,
-          to,
-          conductanceFraction * second.conductance,
-          inverseInductanceFraction * second.inverseInductance,
-        );
+        addEdge(from, to, conductanceFraction * second.conductance);
       }
     }
     for (const [neighbor] of links) schedule(neighbor, graph.get(neighbor)!.size);
@@ -96,7 +77,7 @@ export function passiveCopperEquivalent(
 
   const result = new Map<
     string,
-    Map<string, { resistanceOhm: number; inductanceNh: number; parallelEquivalent: boolean }>
+    Map<string, { resistanceOhm: number; parallelEquivalent: boolean }>
   >();
   for (const [id, neighbors] of graph) {
     result.set(
@@ -104,10 +85,8 @@ export function passiveCopperEquivalent(
       new Map(
         [...neighbors].map(([to, weights]) => {
           const resistanceOhm = 1 / weights.conductance;
-          const inductanceNh = 1 / weights.inverseInductance;
-          if (!Number.isFinite(resistanceOhm) || !Number.isFinite(inductanceNh))
-            throw new Error(numericError);
-          return [to, { resistanceOhm, inductanceNh, parallelEquivalent: false }];
+          if (!Number.isFinite(resistanceOhm)) throw new Error(numericError);
+          return [to, { resistanceOhm, parallelEquivalent: false }];
         }),
       ),
     );

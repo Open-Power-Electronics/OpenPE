@@ -5428,7 +5428,7 @@ var require_clipper = __commonJS({
 });
 
 // lib/immutable-project-ownership.mjs
-var ownedNodes = /* @__PURE__ */ new WeakSet();
+var ownedNodes = /* @__PURE__ */ new WeakMap();
 function isOwnedProjectNode(value) {
   return ownedNodes.has(value);
 }
@@ -5444,6 +5444,7 @@ function isOwnedPCB(board) {
 
 // lib/sexpr.ts
 function decodeKiCadString(value) {
+  if (/^"[^"\\\x00-\x1f]*"$/.test(value)) return value.slice(1, -1);
   const decoded = JSON.parse(
     value.includes("	") ? value.replace(/\\[\s\S]|\t/g, (token) => token === "	" ? "\\t" : token) : value
   );

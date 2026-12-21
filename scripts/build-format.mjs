@@ -24,7 +24,6 @@ import {
 } from '../lib/pcb-teardrop-settings.ts';
 import { ownedValidatorSource } from './owned-validator-source.mjs';
 import { optimizeStaticMaxLength } from './ajv-length-guard.mjs';
-import { pruneValidatorSchemaSource } from './prune-validator-schema-source.mjs';
 import { writeGeneratedFile } from './write-generated-file.mjs';
 import {
   MAX_BOARD_FOOTPRINTS,
@@ -64,15 +63,6 @@ const sharedModelCad = {
   setup(builder) {
     builder.onResolve({ filter: /^\.\/model-cad$/ }, () => ({
       path: './model-cad-format.mjs',
-      external: true,
-    }));
-  },
-};
-const sharedOwnedValidation = {
-  name: 'shared-owned-validation',
-  setup(builder) {
-    builder.onResolve({ filter: /^\.\/owned-validation\.mjs$/ }, () => ({
-      path: './owned-validation.mjs',
       external: true,
     }));
   },
@@ -1193,34 +1183,47 @@ const ajv = new Ajv({
   multipleOfPrecision: 4,
 });
 optimizeStaticMaxLength(ajv);
-// Compile independent functions for records that survive a board edit.
-// Derive them after the ordered document and capability shapes so those
-// formats still see precisely the canonical inline definitions.
-const editorValidation = structuredClone(schema);
-for (const key of ['nets', 'tracks', 'arcTracks', 'vias', 'graphics', 'zones']) {
-  const shape = editorValidation.$defs.pcb.properties[key];
-  const name = `pcb_${key}_item`;
-  editorValidation.$defs[name] = shape.items;
-  shape.items = ref(name);
+
+// Compile both roots together so repeated board records have a single static
+// checker. Only the private compiler inputs change. The published schema and
+// command shapes keep their original definitions and relative references.
+const [editor, snapshot] = structuredClone([schema, documentSchema]);
+const editorRef = (name) => ({ $ref: editor.$id + ref(name).$ref });
+for (const name of ['nativeFiles', 'point', 'sexpr', 'pad']) {
+  if (snapshot.$defs[name] !== editor.$defs[name])
+    throw new Error(`The shared ${name} schema changed.`);
+  snapshot.$defs[name] = editorRef(name);
 }
-const validator = (definition, outfile) =>
-  build({
-    stdin: {
-      contents: ownedValidatorSource(
-        pruneValidatorSchemaSource(standalone(ajv, ajv.compile(definition))),
-      ),
-      resolveDir: process.cwd(),
-      loader: 'js',
-    },
-    bundle: true,
-    platform: 'neutral',
-    format: 'esm',
-    outfile,
-    plugins: [sharedOwnedValidation],
-    banner,
-  });
-// Bundles that reach lib/project embed the generated validators, so they are
-// built only after both validators have been written.
+if (snapshot.properties.nativeFiles !== editor.$defs.nativeFiles)
+  throw new Error('The snapshot native file schema changed.');
+snapshot.properties.nativeFiles = editorRef('nativeFiles');
+
+function shareItems(root, name, lists) {
+  const item = lists[0].items;
+  const source = JSON.stringify(item);
+  if (Object.hasOwn(root.$defs, name) || /"\$(ref|id)":/.test(source))
+    throw new Error(`Shared record ${name} requires review.`);
+  root.$defs[name] = item;
+  for (const list of lists) {
+    if (JSON.stringify(list.items) !== source) throw new Error(`Inconsistent ${name} schemas.`);
+    list.items = root === editor ? editorRef(name) : ref(name);
+  }
+}
+for (const key of ['nets', 'tracks', 'arcTracks', 'vias', 'graphics', 'zones']) {
+  const lists = [editor.$defs.pcb.properties[key]];
+  if (key === 'graphics' || key === 'zones')
+    lists.push(editor.$defs.footprint.properties[key], snapshot.$defs.footprint.properties[key]);
+  if (key === 'graphics') lists.push(snapshot.$defs.pcb.properties.graphics);
+  shareItems(editor, `pcb_${key}_item`, lists);
+}
+for (const key of ['tracks', 'arcTracks', 'vias', 'zones'])
+  shareItems(snapshot, `ordered_${key}`, [
+    snapshot.$defs.pcb.properties[key],
+    snapshot.$defs.netBoard.properties[key],
+  ]);
+
+ajv.addSchema(editor).addSchema(snapshot);
+const validators = standalone(ajv, { validateEditor: editor.$id, validateDocument: snapshot.$id });
 await Promise.all([
   writeGeneratedFile(
     'schemas/internal-project-snapshot.schema.json',
@@ -1270,8 +1273,19 @@ await Promise.all([
     outfile: 'server/example-models-lock.mjs',
     banner,
   }),
-  validator(editorValidation, 'lib/project-validator.mjs'),
-  validator(documentSchema, 'lib/project-document-validator.mjs'),
+  build({
+    stdin: {
+      contents: ownedValidatorSource(validators),
+      resolveDir: path.resolve('lib'),
+      loader: 'js',
+    },
+    bundle: true,
+    platform: 'neutral',
+    format: 'esm',
+    outfile: 'lib/project-validator.mjs',
+    external: ['./immutable-project-ownership.mjs'],
+    banner,
+  }),
 ]);
 await Promise.all([
   service('lib/appearance.ts', 'server/appearance-format.mjs'),

@@ -5727,13 +5727,35 @@ var nativeName = (name) => {
   ) && (/\.kicad_(?:pro|sch|pcb|dru|wks|sym|mod|jobset)$/i.test(name) || /\.fcstd$/i.test(name) || /\.(?:lib|cir|spice|dcm)$/i.test(name) || ["sym-lib-table", "fp-lib-table"].includes(segments.at(-1)));
 };
 
+// api/utf8-byte-limit.ts
+var encoding;
+function countBytes(source, limit) {
+  if (!/[^\x00-\x7f]/.test(source)) return source.length;
+  const { encoder, scratch } = encoding ??= {
+    encoder: new TextEncoder(),
+    scratch: new Uint8Array(65536)
+  };
+  let read = 0;
+  let bytes = 0;
+  while (read < source.length) {
+    const next = encoder.encodeInto(source.slice(read), scratch);
+    read += next.read;
+    bytes += next.written;
+    if (bytes > limit) break;
+  }
+  return bytes;
+}
+function utf8ByteLength(source) {
+  return countBytes(source, Infinity);
+}
+
 // lib/immutable-project-ownership.mjs
-var ownedNodes = /* @__PURE__ */ new WeakSet();
+var ownedNodes = /* @__PURE__ */ new WeakMap();
 function isOwnedProjectNode(value) {
   return ownedNodes.has(value);
 }
 function recordOwnedProjectNode(value) {
-  ownedNodes.add(value);
+  ownedNodes.set(value, null);
 }
 
 // lib/project-size-limits.ts
@@ -5745,7 +5767,21 @@ var MAX_PROJECT_NODES = 3e5;
 var MAX_NATIVE_PCB_NODES = 3e6;
 
 // lib/sexpr.ts
+var maxDepth = 100;
+function copySExpr(node) {
+  return copyList(node, 0);
+}
+function copyList(node, depth) {
+  if (depth > maxDepth || !Array.isArray(node)) throw new Error("Invalid S-expression structure.");
+  const result = new Array(node.length);
+  for (let i = 0; i < node.length; i++) {
+    const item = node[i];
+    result[i] = typeof item === "string" ? item : copyList(item, depth + 1);
+  }
+  return result;
+}
 function decodeKiCadString(value) {
+  if (/^"[^"\\\x00-\x1f]*"$/.test(value)) return value.slice(1, -1);
   const decoded = JSON.parse(
     value.includes("	") ? value.replace(/\\[\s\S]|\t/g, (token) => token === "	" ? "\\t" : token) : value
   );
@@ -5794,7 +5830,7 @@ function parseSExprValue(source, maxLength, owned, maxNodes) {
   };
   function read(depth) {
     bounded(depth);
-    if (depth > 100 || tokens[i++] !== "(") throw new Error("Invalid S-expression structure.");
+    if (depth > maxDepth || tokens[i++] !== "(") throw new Error("Invalid S-expression structure.");
     const list2 = [];
     while (i < tokens.length && tokens[i] !== ")") {
       if (tokens[i] === "(") list2.push(read(depth + 1));
@@ -5894,13 +5930,13 @@ function ownProjectData(value, previous, maxNodes = MAX_PROJECT_NODES) {
       throw new Error(
         "Invalid OpenPE project: document nesting or object count exceeds the supported limit."
       );
-    if (value2 === null || ["string", "boolean"].includes(typeof value2)) return value2;
+    if (value2 === null || typeof value2 === "string" || typeof value2 === "boolean") return value2;
     if (typeof value2 === "number") {
       if (!Number.isFinite(value2))
         throw new Error("Invalid OpenPE project: numbers must be finite.");
       return value2;
     }
-    if (!value2 || typeof value2 !== "object")
+    if (typeof value2 !== "object")
       throw new Error("Invalid OpenPE project: only JSON values are allowed.");
     if (isOwnedProjectNode(value2)) return value2;
     const array = Array.isArray(value2);
@@ -5908,20 +5944,24 @@ function ownProjectData(value, previous, maxNodes = MAX_PROJECT_NODES) {
     if (!array && prototype !== Object.prototype && prototype !== null)
       throw new Error("Invalid OpenPE project: only plain JSON objects are allowed.");
     const prior = old && typeof old === "object" && isOwnedProjectNode(old) && Array.isArray(old) === array ? old : null;
-    const entries = Object.entries(value2);
+    const keys3 = Object.keys(value2);
     const oldKeys = prior ? Object.keys(prior) : [];
-    let equal = !!prior && entries.length === oldKeys.length;
-    const result = array ? new Array(value2.length) : Object.create(prototype);
-    if (array && prior && value2.length !== old.length) equal = false;
-    for (let index = 0; index < entries.length; index++) {
-      const [key2, nested] = entries[index];
-      if (["__proto__", "prototype", "constructor"].includes(key2))
+    const create = () => array ? new Array(value2.length) : Object.create(prototype);
+    const comparable = prior && keys3.length === oldKeys.length && (!array || value2.length === prior.length) && Object.getPrototypeOf(prior) === prototype;
+    let result = comparable ? null : create();
+    for (let index = 0; index < keys3.length; index++) {
+      const key2 = keys3[index];
+      if (key2 === "__proto__" || key2 === "prototype" || key2 === "constructor")
         throw new Error(`Invalid OpenPE project: reserved key ${key2}.`);
-      const child2 = copy(nested, prior?.[key2], depth + 1);
+      const child2 = copy(value2[key2], prior?.[key2], depth + 1);
+      if (!result) {
+        if (key2 === oldKeys[index] && Object.is(child2, prior[key2])) continue;
+        result = create();
+        for (let i = 0; i < index; i++) result[keys3[i]] = prior[keys3[i]];
+      }
       result[key2] = child2;
-      if (key2 !== oldKeys[index] || !Object.is(child2, prior?.[key2])) equal = false;
     }
-    if (equal && prior && Object.getPrototypeOf(prior) === prototype) return prior;
+    if (!result) return prior;
     Object.freeze(result);
     recordOwnedProjectNode(result);
     return result;
@@ -6883,6 +6923,110 @@ function materializedCircuitTree(d) {
   }
   return root;
 }
+function replace(n, key2, value) {
+  const i = n.findIndex((x) => Array.isArray(x) && x[0] === key2);
+  if (i < 0) n.push(value);
+  else n[i] = value;
+}
+function applyFields(s, p) {
+  const mirror = child(s, "mirror");
+  if (mirror) s.splice(s.indexOf(mirror), 1);
+  if (p.mirror) s.push(["mirror", p.mirror]);
+  if (!p.fields) return;
+  const fields5 = new Map(Object.entries(p.fields));
+  for (const property2 of children(s, "property")) {
+    const name = val(property2);
+    const value = fields5.get(name);
+    if (value === void 0) continue;
+    property2[2] = quote(value);
+    fields5.delete(name);
+  }
+  for (const [name, value] of fields5)
+    s.push([
+      "property",
+      quote(name),
+      quote(value),
+      ["at", fmt(p.x), fmt(p.y), "0"],
+      ["effects", ["font", ["size", "1.27", "1.27"]], "hide"]
+    ]);
+}
+function materializeSymbol(d, p) {
+  if (p.raw) {
+    const s2 = copySExpr(p.raw), old = child(s2, "at"), dx = p.x - num(old), dy = p.y - num(old, 2);
+    replace(s2, "at", ["at", fmt(p.x), fmt(p.y), String(p.rotation)]);
+    replace(s2, "unit", ["unit", String(p.unit || 1)]);
+    if (p.excludeFromSimulation !== void 0)
+      replace(s2, "exclude_from_sim", ["exclude_from_sim", p.excludeFromSimulation ? "yes" : "no"]);
+    for (const f of children(s2, "property")) {
+      const name = val(f);
+      if (name === "Reference") f[2] = quote(p.ref);
+      if (name === "Value") f[2] = quote(p.value);
+      const at = child(f, "at");
+      if (at) {
+        at[1] = fmt(num(at) + dx);
+        at[2] = fmt(num(at, 2) + dy);
+      }
+    }
+    const updateRefs = (n) => {
+      for (const c of n) {
+        if (!Array.isArray(c)) continue;
+        if (c[0] === "reference") c[1] = quote(p.ref);
+        else if (c[0] === "unit") c[1] = String(p.unit || 1);
+        else updateRefs(c);
+      }
+    };
+    updateRefs(child(s2, "instances") || []);
+    applyFields(s2, p);
+    return s2;
+  }
+  const hidden = p.ref.startsWith("#");
+  const horizontal = p.rotation % 180 === 90;
+  const textX = hidden || horizontal ? p.x : p.x + 4;
+  const refY = horizontal ? p.y - 8 : p.y - 1.8;
+  const valueY = hidden ? p.y + 7 : horizontal ? p.y - 4.5 : p.y + 2;
+  const refAt = symbolAnnotation(p, d.libraries[p.libId], "Reference");
+  const valueAt = symbolAnnotation(p, d.libraries[p.libId], "Value");
+  const annotation = (anchor = "middle") => [
+    "effects",
+    ["font", ["size", "1.27", "1.27"]],
+    ...anchor === "middle" ? [] : [["justify", anchor === "start" ? "left" : "right"]]
+  ];
+  const s = [
+    "symbol",
+    ["lib_id", quote(p.libId)],
+    ["at", fmt(p.x), fmt(p.y), String(p.rotation)],
+    ["unit", String(p.unit || 1)],
+    ...p.excludeFromSimulation === void 0 ? [] : [["exclude_from_sim", p.excludeFromSimulation ? "yes" : "no"]],
+    ["in_bom", hidden ? "no" : "yes"],
+    ["on_board", "yes"],
+    ["dnp", "no"],
+    ["uuid", quote(p.id)],
+    [
+      "property",
+      '"Reference"',
+      quote(p.ref),
+      ["at", fmt(refAt?.x ?? textX), fmt(refAt?.y ?? refY), "0"],
+      hidden ? ["effects", ["font", ["size", "1.27", "1.27"]], "hide"] : annotation(refAt?.anchor)
+    ],
+    [
+      "property",
+      '"Value"',
+      quote(p.value),
+      ["at", fmt(valueAt?.x ?? textX), fmt(valueAt?.y ?? valueY), "0"],
+      annotation(valueAt?.anchor)
+    ]
+  ];
+  s.push([
+    "instances",
+    [
+      "project",
+      quote(d.title.replace(/[^\p{L}\p{N}_-]/gu, "_")),
+      ["path", quote("/" + d.id), ["reference", quote(p.ref)], ["unit", String(p.unit || 1)]]
+    ]
+  ]);
+  applyFields(s, p);
+  return s;
+}
 function serializeCircuitContent(d) {
   const root = [
     "kicad_sch",
@@ -6893,36 +7037,13 @@ function serializeCircuitContent(d) {
     ["lib_symbols", ...Object.values(d.libraries)]
   ];
   const pt = (p) => ["xy", fmt(p.x), fmt(p.y)];
-  const replace = (n, key2, value) => {
-    const i = n.findIndex((x) => Array.isArray(x) && x[0] === key2);
-    if (i < 0) n.push(value);
-    else n[i] = value;
-  };
-  const applyFields = (s, p) => {
-    const mirror = child(s, "mirror");
-    if (mirror) s.splice(s.indexOf(mirror), 1);
-    if (p.mirror) s.push(["mirror", p.mirror]);
-    replace(s, "unit", ["unit", String(p.unit || 1)]);
-    for (const [name, value] of Object.entries(p.fields || {})) {
-      const existing = children(s, "property").find((f) => val(f) === name);
-      if (existing) existing[2] = quote(value);
-      else
-        s.push([
-          "property",
-          quote(name),
-          quote(value),
-          ["at", fmt(p.x), fmt(p.y), "0"],
-          ["effects", ["font", ["size", "1.27", "1.27"]], "hide"]
-        ]);
-    }
-  };
   for (const w of d.wires) {
     const cached2 = isOwnedProjectNode(w) ? ownedRawObjects.get(w) : void 0;
     if (cached2) {
       root.push(cached2);
       continue;
     }
-    const n = w.raw ? structuredClone(w.raw) : ["wire", ["stroke", ["width", "0"], ["type", "default"]], ["uuid", quote(w.id)]];
+    const n = w.raw ? copySExpr(w.raw) : ["wire", ["stroke", ["width", "0"], ["type", "default"]], ["uuid", quote(w.id)]];
     replace(n, "pts", ["pts", pt(w.a), pt(w.b)]);
     root.push(rememberMaterializedObject(w, n));
   }
@@ -6932,7 +7053,7 @@ function serializeCircuitContent(d) {
       root.push(cached2);
       continue;
     }
-    const n = j.raw ? structuredClone(j.raw) : [
+    const n = j.raw ? copySExpr(j.raw) : [
       "junction",
       ["diameter", "0"],
       ["color", "0", "0", "0", "0"],
@@ -6947,7 +7068,7 @@ function serializeCircuitContent(d) {
       root.push(cached2);
       continue;
     }
-    const n = j.raw ? structuredClone(j.raw) : ["no_connect", ["uuid", quote(j.id)]];
+    const n = j.raw ? copySExpr(j.raw) : ["no_connect", ["uuid", quote(j.id)]];
     replace(n, "at", ["at", fmt(j.x), fmt(j.y)]);
     root.push(rememberMaterializedObject(j, n));
   }
@@ -6958,7 +7079,7 @@ function serializeCircuitContent(d) {
       continue;
     }
     const at = ["at", fmt(l.x), fmt(l.y), String(l.rotation || 0)];
-    const n = l.raw ? structuredClone(l.raw) : [
+    const n = l.raw ? copySExpr(l.raw) : [
       "label",
       quote(l.text),
       at,
@@ -6976,88 +7097,12 @@ function serializeCircuitContent(d) {
     root.push(rememberMaterializedObject(l, n));
   }
   for (const p of d.parts) {
-    if (p.raw) {
-      const cached2 = isOwnedProjectNode(p) ? ownedRawObjects.get(p) : void 0;
-      if (cached2) {
-        root.push(cached2);
-        continue;
-      }
-      const s2 = structuredClone(p.raw), old = child(s2, "at"), dx = p.x - num(old), dy = p.y - num(old, 2);
-      replace(s2, "at", ["at", fmt(p.x), fmt(p.y), String(p.rotation)]);
-      replace(s2, "unit", ["unit", String(p.unit || 1)]);
-      if (p.excludeFromSimulation !== void 0)
-        replace(s2, "exclude_from_sim", [
-          "exclude_from_sim",
-          p.excludeFromSimulation ? "yes" : "no"
-        ]);
-      for (const f of children(s2, "property")) {
-        if (val(f) === "Reference") f[2] = quote(p.ref);
-        if (val(f) === "Value") f[2] = quote(p.value);
-        const at = child(f, "at");
-        if (at) {
-          at[1] = fmt(num(at) + dx);
-          at[2] = fmt(num(at, 2) + dy);
-        }
-      }
-      const updateRefs = (n) => {
-        for (const c of n.filter((x) => Array.isArray(x))) {
-          if (c[0] === "reference") c[1] = quote(p.ref);
-          else if (c[0] === "unit") c[1] = String(p.unit || 1);
-          else updateRefs(c);
-        }
-      };
-      updateRefs(child(s2, "instances") || []);
-      applyFields(s2, p);
-      root.push(rememberMaterializedObject(p, s2));
-      continue;
+    const cached2 = p.raw && isOwnedProjectNode(p) ? ownedRawObjects.get(p) : void 0;
+    if (cached2) root.push(cached2);
+    else {
+      const symbol = materializeSymbol(d, p);
+      root.push(p.raw ? rememberMaterializedObject(p, symbol) : symbol);
     }
-    const hidden = p.ref.startsWith("#");
-    const horizontal = p.rotation % 180 === 90;
-    const textX = hidden || horizontal ? p.x : p.x + 4;
-    const refY = horizontal ? p.y - 8 : p.y - 1.8;
-    const valueY = hidden ? p.y + 7 : horizontal ? p.y - 4.5 : p.y + 2;
-    const refAt = symbolAnnotation(p, d.libraries[p.libId], "Reference");
-    const valueAt = symbolAnnotation(p, d.libraries[p.libId], "Value");
-    const annotation = (anchor = "middle") => [
-      "effects",
-      ["font", ["size", "1.27", "1.27"]],
-      ...anchor === "middle" ? [] : [["justify", anchor === "start" ? "left" : "right"]]
-    ];
-    const s = [
-      "symbol",
-      ["lib_id", quote(p.libId)],
-      ["at", fmt(p.x), fmt(p.y), String(p.rotation)],
-      ["unit", String(p.unit || 1)],
-      ...p.excludeFromSimulation === void 0 ? [] : [["exclude_from_sim", p.excludeFromSimulation ? "yes" : "no"]],
-      ["in_bom", hidden ? "no" : "yes"],
-      ["on_board", "yes"],
-      ["dnp", "no"],
-      ["uuid", quote(p.id)],
-      [
-        "property",
-        '"Reference"',
-        quote(p.ref),
-        ["at", fmt(refAt?.x ?? textX), fmt(refAt?.y ?? refY), "0"],
-        hidden ? ["effects", ["font", ["size", "1.27", "1.27"]], "hide"] : annotation(refAt?.anchor)
-      ],
-      [
-        "property",
-        '"Value"',
-        quote(p.value),
-        ["at", fmt(valueAt?.x ?? textX), fmt(valueAt?.y ?? valueY), "0"],
-        annotation(valueAt?.anchor)
-      ]
-    ];
-    s.push([
-      "instances",
-      [
-        "project",
-        quote(d.title.replace(/[^\p{L}\p{N}_-]/gu, "_")),
-        ["path", quote("/" + d.id), ["reference", quote(p.ref)], ["unit", String(p.unit || 1)]]
-      ]
-    ]);
-    applyFields(s, p);
-    root.push(s);
   }
   root.push(["sheet_instances", ["path", '"/"', ["page", '"1"']]]);
   if (d.original) {
@@ -7074,8 +7119,8 @@ function serializeCircuitContent(d) {
       ].includes(String(x[0]))
     );
     const rebuilt = isOwnedCircuit(d) ? retained.map(
-      (node) => Array.isArray(node) && node[0] === "title_block" ? structuredClone(node) : node
-    ) : structuredClone(retained);
+      (node) => Array.isArray(node) && node[0] === "title_block" ? copySExpr(node) : node
+    ) : copySExpr(retained);
     const title = child(rebuilt, "title_block");
     if (title) replace(title, "title", ["title", quote(d.title)]);
     rebuilt.push(
@@ -7876,26 +7921,26 @@ var edgeBounds = ([a, b]) => ({
   maxX: Math.max(a.x, b.x),
   maxY: Math.max(a.y, b.y)
 });
-function makeBoundsIndex(items) {
-  const bounds = items.reduce(
-    (value, item) => ({
-      minX: Math.min(value.minX, item.minX),
-      maxX: Math.max(value.maxX, item.maxX),
-      minY: Math.min(value.minY, item.minY),
-      maxY: Math.max(value.maxY, item.maxY)
-    }),
-    { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }
-  );
+function makeBoundsIndex(items, spend) {
+  const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const item of items) {
+    spend?.();
+    bounds.minX = Math.min(bounds.minX, item.minX);
+    bounds.maxX = Math.max(bounds.maxX, item.maxX);
+    bounds.minY = Math.min(bounds.minY, item.minY);
+    bounds.maxY = Math.max(bounds.maxY, item.maxY);
+  }
   if (items.length <= 8) return { ...bounds, items };
   const horizontal = bounds.maxX - bounds.minX >= bounds.maxY - bounds.minY;
-  items.sort(
-    (a, b) => horizontal ? a.minX + a.maxX - b.minX - b.maxX : a.minY + a.maxY - b.minY - b.maxY
-  );
+  items.sort((a, b) => {
+    spend?.();
+    return horizontal ? a.minX + a.maxX - b.minX - b.maxX : a.minY + a.maxY - b.minY - b.maxY;
+  });
   const middle = Math.floor(items.length / 2);
   return {
     ...bounds,
-    left: makeBoundsIndex(items.slice(0, middle)),
-    right: makeBoundsIndex(items.slice(middle))
+    left: makeBoundsIndex(items.slice(0, middle), spend),
+    right: makeBoundsIndex(items.slice(middle), spend)
   };
 }
 function queryBoundsIndex(node, bounds, margin, visit, spend) {
@@ -8115,12 +8160,12 @@ function pcbBezierIsStationary(g) {
 }
 function pcbBezierVertices(g, tolerance = 5e-3) {
   if (pcbBezierIsStationary(g)) return [g.start, g.end];
-  const maxDepth = 16;
+  const maxDepth2 = 16;
   const vertices = [g.start];
   const half = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
   const subdivide = (start, first2, second2, end, depth) => {
     const flat = Math.max(pointSegmentDistance(first2, start, end), pointSegmentDistance(second2, start, end)) <= tolerance ** 2;
-    if (flat && (depth < maxDepth || start.x !== end.x || start.y !== end.y)) {
+    if (flat && (depth < maxDepth2 || start.x !== end.x || start.y !== end.y)) {
       if (vertices.length >= 16384) throw new Error("B\xE9zier subdivision exceeds the vertex limit.");
       vertices.push(end);
       return;
@@ -8133,7 +8178,7 @@ function pcbBezierVertices(g, tolerance = 5e-3) {
     subdivide(middle, e, c, end, depth - 1);
   };
   const [first, second] = g.points;
-  subdivide(g.start, first, second, g.end, maxDepth);
+  subdivide(g.start, first, second, g.end, maxDepth2);
   return vertices;
 }
 var pcbPadCorners = [
@@ -10957,17 +11002,17 @@ var nativeSimulationFields = new Set(Object.values(simulationFieldNames));
 // lib/project-objects.ts
 var ownedOrderedDrawings = /* @__PURE__ */ new WeakMap();
 var ownedNetworkDrawings = /* @__PURE__ */ new WeakMap();
-function packDrawing(item, order, reuse) {
-  if (!reuse || !isOwnedProjectNode(item)) return { ...item, order };
+function packDrawing(item, order) {
+  if (!isOwnedProjectNode(item)) return { ...item, order };
   const cached2 = ownedOrderedDrawings.get(item);
   if (cached2?.order === order) return cached2.packet;
   const packet = ownProjectData({ ...item, order });
   ownedOrderedDrawings.set(item, { order, packet });
   return packet;
 }
-function retainNetworkDrawing(drawing, reuse) {
+function retainNetworkDrawing(drawing) {
   const first = drawing.wires?.[0] ?? drawing.labels?.[0] ?? drawing.junctions?.[0];
-  if (!reuse || !first || !isOwnedProjectNode(first)) return drawing;
+  if (!first || !isOwnedProjectNode(first)) return drawing;
   const cached2 = ownedNetworkDrawings.get(first);
   if (cached2 && ["wires", "junctions", "labels"].every((key2) => {
     const before = cached2[key2] ?? [], after = drawing[key2] ?? [];
@@ -10983,15 +11028,11 @@ function invalid2(message) {
 }
 var vector = (value, n) => value.x === n && value.y === n && value.z === n;
 var ownedPackedFootprints = /* @__PURE__ */ new WeakMap();
-function packFootprint(footprint, order, shareGeometry = false) {
-  const reusable = shareGeometry && isOwnedProjectNode(footprint);
+function packFootprint(footprint, order) {
+  const reusable = isOwnedProjectNode(footprint);
   const cached2 = reusable ? ownedPackedFootprints.get(footprint) : void 0;
   if (cached2?.order === order) return cached2;
-  const {
-    symbolId: _symbolId,
-    models: models3,
-    ...body
-  } = shareGeometry ? footprint : structuredClone(footprint);
+  const { symbolId: _symbolId, models: models3, ...body } = footprint;
   const result = {
     ...body,
     order,
@@ -11023,9 +11064,17 @@ function packCopper(item, order) {
   const cached2 = ownedCopperRecords.get(item);
   if (cached2?.order === order) return cached2.packet;
   const { netId: _netId, ...data } = item;
+  if (!isOwnedProjectNode(item)) return { ...data, order };
   const packet = ownProjectData({ ...data, order });
   ownedCopperRecords.set(item, { order, packet });
   return packet;
+}
+function unlinkedCopper(items) {
+  const result = [];
+  items?.forEach((item, order) => {
+    if (!item.netId) result.push(packCopper(item, order));
+  });
+  return result;
 }
 function retainNetPacket(net, packet) {
   const cached2 = ownedNetPackets.get(net);
@@ -11039,21 +11088,22 @@ function retainNetPacket(net, packet) {
   return owned;
 }
 var ownedBoardDocuments = /* @__PURE__ */ new WeakMap();
+var nativeNames = new Map(
+  Object.entries(simulationFieldNames).map(([key2, name]) => [
+    name,
+    key2
+  ])
+);
 function packComponent(component) {
   const reusable = isOwnedProjectNode(component);
   const cached2 = reusable ? ownedPackedComponents.get(component) : void 0;
-  if (cached2) return { ...cached2 };
-  const copy = structuredClone(component);
+  if (cached2) return cached2;
+  const copy = { ...component };
   const simulation = { ...copy.simulation };
   const fields5 = {};
-  const nativeNames = new Map(
-    Object.entries(simulationFieldNames).map(([key2, name]) => [
-      name,
-      key2
-    ])
-  );
   for (const [key2, value] of Object.entries(copy.fields ?? {})) {
-    if (nativeNames.has(key2)) simulation[nativeNames.get(key2)] = value;
+    const native = nativeNames.get(key2);
+    if (native) simulation[native] = value;
     else if (key2.startsWith("Sim.")) (simulation.fields ??= {})[key2] = value;
     else fields5[key2] = value;
   }
@@ -11074,83 +11124,84 @@ function packComponent(component) {
     ...Object.keys(fields5).length ? { fields: fields5 } : {},
     ...Object.keys(simulation).length ? { simulation } : {}
   };
-  const originalOrder = Object.keys(component.fields ?? {});
-  const normalizedOrder = Object.keys(unpackComponent(result).fields ?? {});
-  if (JSON.stringify(originalOrder) !== JSON.stringify(normalizedOrder))
-    result.fieldOrder = originalOrder;
+  if (result.simulation && component.fields) {
+    const originalOrder = Object.keys(component.fields);
+    const normalizedOrder = Object.keys(unpackFields(result));
+    if (originalOrder.length !== normalizedOrder.length || originalOrder.some((name, i) => normalizedOrder[i] !== name))
+      result.fieldOrder = originalOrder;
+  }
   if (reusable) {
     const owned = ownProjectData(result);
     ownedPackedComponents.set(component, owned);
-    return { ...owned };
+    return owned;
   }
   return result;
 }
-function unpackComponent(component) {
-  const { footprints: _footprints, ...schematic } = component;
-  const { simulation, fieldOrder, ...body } = structuredClone(schematic);
-  const fields5 = { ...body.fields };
-  if (simulation?.nativeOrder !== void 0 && (simulation.excluded === void 0 || simulation.nativeOrder > (body.kicad?.length ?? 0)))
-    invalid2(`${component.reference}: invalid simulation native metadata order.`);
-  for (const [key2, name] of Object.entries(simulationFieldNames)) {
-    const value = simulation?.[key2];
+function attachFootprints(source, footprints) {
+  if (!footprints?.length) return packComponent(source);
+  if (!isOwnedProjectNode(source)) return { ...packComponent(source), footprints };
+  const cached2 = ownedAttachedComponents.get(source);
+  if (cached2 && cached2.footprints.length === footprints.length && cached2.footprints.every((footprint, index) => footprint === footprints[index]))
+    return cached2.component;
+  const component = ownProjectData({ ...packComponent(source), footprints });
+  ownedAttachedComponents.set(source, { footprints: component.footprints, component });
+  return component;
+}
+function unpackFields(component) {
+  const { simulation } = component;
+  const fields5 = { ...component.fields };
+  if (!simulation) return fields5;
+  for (const [name, key2] of nativeNames) {
+    const value = simulation[key2];
     if (value !== void 0) {
       if (Object.hasOwn(fields5, name))
         invalid2(`${component.reference}: duplicate simulation field ${name}.`);
       fields5[name] = value;
     }
   }
-  for (const [name, value] of Object.entries(simulation?.fields ?? {})) {
-    if (Object.values(simulationFieldNames).includes(
-      name
-    ) || !name.startsWith("Sim.") || Object.hasOwn(fields5, name))
+  for (const [name, value] of Object.entries(simulation.fields ?? {})) {
+    if (nativeNames.has(name) || !name.startsWith("Sim.") || Object.hasOwn(fields5, name))
       invalid2(`${component.reference}: invalid simulation field ${name}.`);
     fields5[name] = value;
   }
-  if (simulation?.valueFormat && Object.hasOwn(fields5, "Sim.Params"))
+  if (simulation.valueFormat && Object.hasOwn(fields5, "Sim.Params"))
     invalid2(`${component.reference}: simulation.valueFormat replaces Sim.Params; edit value only.`);
-  const result = { ...body, ...Object.keys(fields5).length ? { fields: fields5 } : {} };
-  if (fieldOrder) {
-    if (new Set(fieldOrder).size !== fieldOrder.length || fieldOrder.length !== Object.keys(fields5).length || fieldOrder.some((name) => !Object.hasOwn(fields5, name)))
-      invalid2(`${component.reference}: fieldOrder must name each stored field exactly once.`);
-    result.fields = Object.fromEntries(fieldOrder.map((name) => [name, fields5[name]]));
-  }
-  if (simulation?.valueFormat !== void 0)
-    result.simulation = { valueFormat: simulation.valueFormat };
-  if (simulation?.excluded !== void 0) {
-    if (body.kicad?.some((node) => node[0] === "exclude_from_sim"))
-      invalid2(`${component.reference}: duplicate simulation participation.`);
-    (result.kicad ??= []).splice(simulation.nativeOrder ?? 0, 0, [
-      "exclude_from_sim",
-      simulation.excluded ? "yes" : "no"
-    ]);
-  }
-  return result;
+  return fields5;
 }
-function groupProjectDocument(document2, project, reuseOwnedGeometry = false) {
-  const shareGeometry = reuseOwnedGeometry && !!project.pcb && isOwnedPCB(project.pcb);
+function groupProjectDocument(document2, project, shared = false) {
+  const shareGeometry = !!project.pcb && isOwnedPCB(project.pcb);
   const groupSheet = (sheet, circuit, board2) => {
     const { components, wires: _wires, junctions: _junctions, labels: _labels, ...rest } = sheet;
-    const result2 = {
-      ...rest,
-      ...components ? { components: components.map(packComponent) } : {}
-    };
+    const result2 = { ...rest };
     const groups = projectNetGroups(circuit);
-    const pins = new Map(
-      groups.flatMap((group, index) => group.pins.map((pin) => [pin, index]))
-    );
-    const references = new Map(circuit.parts.map((part2) => [part2.id, part2.ref]));
+    const attachments = /* @__PURE__ */ new Map();
     const boardGroups = /* @__PURE__ */ new Map(), groupBoards = /* @__PURE__ */ new Map();
-    for (const footprint of board2?.footprints ?? [])
-      for (const pad of footprint.pads) {
-        if (!footprint.symbolId || !pad.netId || pad.unconnected) continue;
+    if (board2?.footprints.length) {
+      for (const component of components ?? []) attachments.set(component.id, []);
+      const pins = /* @__PURE__ */ new Map();
+      for (const [index, group] of groups.entries())
+        for (const pin of group.pins) pins.set(pin, index);
+      const references = new Map(circuit.parts.map((part2) => [part2.id, part2.ref]));
+      board2.footprints.forEach((footprint, order) => {
+        if (!footprint.symbolId) return;
+        attachments.get(footprint.symbolId)?.push(packFootprint(footprint, order));
         const reference = references.get(footprint.symbolId);
-        const index = reference === void 0 ? void 0 : pins.get(documentPhysicalPinKey(reference, pad.number));
-        if (index === void 0) continue;
-        if (!boardGroups.has(pad.netId)) boardGroups.set(pad.netId, /* @__PURE__ */ new Set());
-        boardGroups.get(pad.netId).add(index);
-        if (!groupBoards.has(index)) groupBoards.set(index, /* @__PURE__ */ new Set());
-        groupBoards.get(index).add(pad.netId);
-      }
+        if (reference === void 0) return;
+        for (const pad of footprint.pads) {
+          if (!pad.netId || pad.unconnected) continue;
+          const index = pins.get(documentPhysicalPinKey(reference, pad.number));
+          if (index === void 0) continue;
+          if (!boardGroups.has(pad.netId)) boardGroups.set(pad.netId, /* @__PURE__ */ new Set());
+          boardGroups.get(pad.netId).add(index);
+          if (!groupBoards.has(index)) groupBoards.set(index, /* @__PURE__ */ new Set());
+          groupBoards.get(index).add(pad.netId);
+        }
+      });
+    }
+    if (components)
+      result2.components = components.map(
+        (source) => attachFootprints(source, attachments.get(source.id))
+      );
     const cachedNetworks = shareGeometry && board2 ? ownedBoardNetworks.get(board2) : void 0;
     const networks = (board2?.nets ?? []).map((net, order) => ({
       ...net,
@@ -11164,27 +11215,23 @@ function groupProjectDocument(document2, project, reuseOwnedGeometry = false) {
     };
     for (const [index, group] of groups.entries()) {
       let drawing = {};
+      let first;
       for (const key2 of ["wires", "junctions", "labels"]) {
         if (group[key2].length)
           drawing[key2] = group[key2].map((index2) => {
             const order = positions[key2].get(circuit[key2][index2].id);
-            return packDrawing(sheet[key2][order], order, reuseOwnedGeometry);
+            const item = sheet[key2][order];
+            if (first === void 0 || item.id < first) first = item.id;
+            return packDrawing(item, order);
           });
       }
-      if (!Object.keys(drawing).length) continue;
-      drawing = retainNetworkDrawing(drawing, reuseOwnedGeometry);
+      if (first === void 0) continue;
+      drawing = retainNetworkDrawing(drawing);
       const linked = groupBoards.get(index);
       const boardId = linked?.size === 1 ? [...linked][0] : void 0;
       const net = boardId && boardGroups.get(boardId)?.size === 1 ? byId.get(boardId) : void 0;
       if (net) net.schematic = drawing;
-      else {
-        const first = [
-          ...drawing.wires ?? [],
-          ...drawing.labels ?? [],
-          ...drawing.junctions ?? []
-        ].map((item) => item.id).sort()[0];
-        networks.push({ id: `schematic:${first}`, schematic: drawing });
-      }
+      else networks.push({ id: `schematic:${first}`, schematic: drawing });
     }
     if (board2) {
       if (!cachedNetworks)
@@ -11192,22 +11239,8 @@ function groupProjectDocument(document2, project, reuseOwnedGeometry = false) {
           board2[key2]?.forEach((item, order) => {
             if (!item.netId) return;
             const net = byId.get(item.netId);
-            let packet;
-            if (shareGeometry) packet = packCopper(item, order);
-            else {
-              const { netId: _netId, ...data } = structuredClone(item);
-              packet = { ...data, order };
-            }
-            (net.pcb[key2] ??= []).push(packet);
+            (net.pcb[key2] ??= []).push(packCopper(item, order));
           });
-      const componentsById = new Map(
-        result2.components?.map((component) => [component.id, component])
-      );
-      board2.footprints.forEach((footprint, order) => {
-        const component = footprint.symbolId && componentsById.get(footprint.symbolId);
-        if (component)
-          (component.footprints ??= []).push(packFootprint(footprint, order, shareGeometry));
-      });
       if (shareGeometry && !cachedNetworks) {
         const packets = /* @__PURE__ */ new Map();
         for (const net of networks)
@@ -11218,18 +11251,6 @@ function groupProjectDocument(document2, project, reuseOwnedGeometry = false) {
         ownedBoardNetworks.set(board2, packets);
       }
     }
-    if (reuseOwnedGeometry && result2.components)
-      result2.components = result2.components.map((component, index) => {
-        const source = components[index];
-        if (!isOwnedProjectNode(source)) return component;
-        if (!component.footprints) return ownedPackedComponents.get(source);
-        const cached2 = ownedAttachedComponents.get(source);
-        if (cached2 && cached2.footprints.length === component.footprints.length && cached2.footprints.every((footprint, index2) => footprint === component.footprints[index2]))
-          return cached2.component;
-        const owned = ownProjectData(component);
-        ownedAttachedComponents.set(source, { footprints: owned.footprints, component: owned });
-        return owned;
-      });
     if (networks.length) result2.nets = networks;
     return result2;
   };
@@ -11237,46 +11258,33 @@ function groupProjectDocument(document2, project, reuseOwnedGeometry = false) {
   let board;
   if (pcb) {
     const root = project.schematic.parts;
-    const retained = shareGeometry ? ownedBoardDocuments.get(pcb) : void 0;
+    const reusable = isOwnedPCB(pcb) && isOwnedProjectNode(root);
+    const retained = reusable ? ownedBoardDocuments.get(pcb) : void 0;
     const cached2 = retained?.root === root ? retained.document : void 0;
     board = cached2 ?? { id: pcb.id, thickness: pcb.thickness, layers: pcb.layers };
     if (!cached2) {
       const rootIds = new Set(root.map(({ id }) => id));
       const footprints = pcb.footprints.flatMap((footprint, order) => {
         if (footprint.symbolId && rootIds.has(footprint.symbolId)) return [];
-        const packed = packFootprint(footprint, order, shareGeometry);
+        const packed = packFootprint(footprint, order);
         return [footprint.symbolId ? { ...packed, symbolId: footprint.symbolId } : packed];
       });
-      const zones = pcb.zones.flatMap(
-        ({ netId, ...zone }, order) => netId ? [] : [{ ...zone, order }]
-      );
-      const vias = pcb.vias.flatMap(
-        ({ netId, ...via }, order) => netId ? [] : [{ ...via, order }]
-      );
-      const tracks = pcb.tracks.flatMap(
-        ({ netId, ...track }, order) => netId ? [] : [{ ...track, order }]
-      );
+      const tracks = unlinkedCopper(pcb.tracks);
+      const arcTracks = unlinkedCopper(pcb.arcTracks);
+      const vias = unlinkedCopper(pcb.vias);
+      const zones = unlinkedCopper(pcb.zones);
       if (tracks.length) board.tracks = tracks;
-      const arcTracks = pcb.arcTracks?.flatMap(
-        ({ netId, ...track }, order) => netId ? [] : [{ ...track, order }]
-      );
-      if (arcTracks?.length) board.arcTracks = arcTracks;
+      if (arcTracks.length) board.arcTracks = arcTracks;
       if (vias.length) board.vias = vias;
       if (footprints.length) board.footprints = footprints;
-      if (pcb.graphics.length)
-        board.graphics = shareGeometry ? pcb.graphics : structuredClone(pcb.graphics);
-      if (pcb.tuningPatterns?.length)
-        board.tuningPatterns = shareGeometry ? pcb.tuningPatterns : structuredClone(pcb.tuningPatterns);
-      if (pcb.referenceImages?.length)
-        board.referenceImages = shareGeometry ? pcb.referenceImages : structuredClone(pcb.referenceImages);
-      if (pcb.barcodes?.length)
-        board.barcodes = shareGeometry ? pcb.barcodes : structuredClone(pcb.barcodes);
-      if (pcb.nativeTables?.length)
-        board.nativeTables = shareGeometry ? pcb.nativeTables : structuredClone(pcb.nativeTables);
-      if (pcb.groupLocks?.length)
-        board.groupLocks = shareGeometry ? pcb.groupLocks : [...pcb.groupLocks];
-      if (zones.length) board.zones = shareGeometry ? zones : structuredClone(zones);
-      if (shareGeometry) {
+      if (pcb.graphics.length) board.graphics = pcb.graphics;
+      if (pcb.tuningPatterns?.length) board.tuningPatterns = pcb.tuningPatterns;
+      if (pcb.referenceImages?.length) board.referenceImages = pcb.referenceImages;
+      if (pcb.barcodes?.length) board.barcodes = pcb.barcodes;
+      if (pcb.nativeTables?.length) board.nativeTables = pcb.nativeTables;
+      if (pcb.groupLocks?.length) board.groupLocks = pcb.groupLocks;
+      if (zones.length) board.zones = zones;
+      if (reusable) {
         board = ownProjectData(board);
         ownedBoardDocuments.set(pcb, { root, document: board });
       }
@@ -11287,7 +11295,7 @@ function groupProjectDocument(document2, project, reuseOwnedGeometry = false) {
   result.schematic = groupSheet(schematic, project.schematic, project.pcb);
   if (board) result.pcb = board;
   else delete result.pcb;
-  return result;
+  return shared ? result : structuredClone(result);
 }
 
 // lib/project-document.ts
@@ -11310,33 +11318,35 @@ var located = (node, excluded = []) => ({
   position: position(node),
   kicad: details(node, ["uuid", "at", ...excluded])
 });
-var componentDefaults = [
+var nativeDefaults = (nodes) => new Map(nodes.map((node) => [String(node[0]), JSON.stringify(node)]));
+var componentDefaults = nativeDefaults([
   ["body_style", "1"],
   ["exclude_from_sim", "no"],
   ["in_bom", "yes"],
   ["on_board", "yes"],
   ["in_pos_files", "yes"],
   ["dnp", "no"]
-];
-var fieldDefaults = [
+]);
+var fieldDefaults = nativeDefaults([
   ["show_name", "no"],
   ["do_not_autoplace", "no"]
-];
-var wireDefaults = [["stroke", ["width", "0"], ["type", "default"]]];
-var junctionDefaults = [
+]);
+var wireDefaults = nativeDefaults([["stroke", ["width", "0"], ["type", "default"]]]);
+var junctionDefaults = nativeDefaults([
   ["diameter", "0"],
   ["color", "0", "0", "0", "0"]
-];
+]);
 function omitNativeDefaults(nodes, defaults) {
+  if (!nodes?.length) return [];
   const counts = /* @__PURE__ */ new Map();
-  for (const node of nodes ?? []) {
+  for (const node of nodes) {
     const key2 = String(node[0]);
-    counts.set(key2, (counts.get(key2) ?? 0) + 1);
+    if (defaults.has(key2)) counts.set(key2, (counts.get(key2) ?? 0) + 1);
   }
-  const signatures = new Set(defaults.map((node) => JSON.stringify(node)));
-  return (nodes ?? []).filter(
-    (node) => counts.get(String(node[0])) !== 1 || !signatures.has(JSON.stringify(node))
-  );
+  return nodes.filter((node) => {
+    const key2 = String(node[0]);
+    return counts.get(key2) !== 1 || defaults.get(key2) !== JSON.stringify(node);
+  });
 }
 var defaultFieldLayout = (p) => [
   ["at", String(p.x), String(p.y), "0"],
@@ -11358,7 +11368,7 @@ function freezeSheetDocument(value) {
   for (const child2 of Object.values(value)) freezeSheetDocument(child2);
   Object.freeze(value);
 }
-function projectDocumentFields(project, reuseOwnedGeometry, sheet) {
+function projectDocumentFields(project, sheet) {
   return {
     format: "openpe",
     version: 1,
@@ -11368,12 +11378,8 @@ function projectDocumentFields(project, reuseOwnedGeometry, sheet) {
     ...project.pcb ? { pcb: project.pcb } : {},
     ...sheet.libraries ? { libraries: sheet.libraries } : {},
     ...Object.keys(project.extensions).length ? { extensions: project.extensions } : {},
-    ...project.nativeFiles ? {
-      nativeFiles: reuseOwnedGeometry ? project.nativeFiles : structuredClone(project.nativeFiles)
-    } : {},
-    ...project.simulationModels?.length ? {
-      simulationModels: reuseOwnedGeometry ? project.simulationModels : structuredClone(project.simulationModels)
-    } : {}
+    ...project.nativeFiles ? { nativeFiles: project.nativeFiles } : {},
+    ...project.simulationModels?.length ? { simulationModels: project.simulationModels } : {}
   };
 }
 function documentTexts(root) {
@@ -11394,36 +11400,88 @@ function documentTexts(root) {
     };
   });
 }
-function toEditorDocument(project, reuseOwnedGeometry = false) {
-  const reusable = reuseOwnedGeometry && isOwnedCircuit(project.schematic);
+function documentComponent(node) {
+  const properties2 = /* @__PURE__ */ new Map();
+  for (const property2 of children(node, "property")) {
+    const name = val(property2);
+    if (properties2.has(name))
+      throw new Error(
+        "Duplicate KiCad component fields are not supported. Give each field a unique name before importing."
+      );
+    properties2.set(name, property2);
+  }
+  const {
+    Reference = "",
+    Value = "",
+    ...fields5
+  } = Object.fromEntries(Array.from(properties2, ([name, property2]) => [name, val(property2, 2)]));
+  const libraryName = child(node, "lib_name");
+  const libraryId = val(child(node, "lib_id"));
+  const mirror = child(node, "mirror");
+  const rotation = num(child(node, "at"), 3);
+  const unit = num(child(node, "unit")) || 1;
+  const component = {
+    ...located(node, ["lib_id", "lib_name", "unit", "mirror", "property", "instances"]),
+    symbol: libraryName ? val(libraryName) : libraryId,
+    ...libraryName ? { libraryId } : {},
+    reference: Reference,
+    value: Value,
+    ...rotation !== 0 ? { rotation } : {},
+    ...unit !== 1 ? { unit } : {},
+    ...mirror ? { mirror: val(mirror) } : {}
+  };
+  component.kicad = omitNativeDefaults(component.kicad, componentDefaults);
+  if (!component.kicad.length) delete component.kicad;
+  const params = fields5["Sim.Params"];
+  if (Value === "${SIM.PARAMS}" && params) {
+    const parameter = singleSimulationParameter(params);
+    component.value = parameter?.value ?? params;
+    component.simulation = {
+      valueFormat: parameter ? `${parameter.prefix}\${VALUE}${parameter.suffix}` : "${VALUE}"
+    };
+    delete fields5["Sim.Params"];
+  }
+  const names = Object.keys(fields5);
+  if (names.length) component.fields = fields5;
+  if (component.simulation) names.push("Sim.Params");
+  const layouts = [];
+  for (const name of ["Reference", "Value", ...names]) {
+    const property2 = properties2.get(name);
+    if (!property2) continue;
+    const compact = omitNativeDefaults(details(property2, []), fieldDefaults);
+    if (!isDefaultFieldLayout(compact, component.position)) layouts.push([name, compact]);
+  }
+  if (layouts.length) component.fieldLayout = Object.fromEntries(layouts);
+  return component;
+}
+function toEditorDocument(project) {
+  const reusable = isOwnedCircuit(project.schematic);
   const cached2 = reusable ? ownedSheetDocuments.get(project.schematic) : void 0;
-  if (cached2) return projectDocumentFields(project, reuseOwnedGeometry, cached2);
+  if (cached2) return projectDocumentFields(project, cached2);
   const root = materializedCircuitTree(project.schematic);
-  const parts = new Map(project.schematic.parts.map((part2) => [part2.id, part2]));
-  const componentOwners = /* @__PURE__ */ new Map();
-  const drawingOwners = /* @__PURE__ */ new Map();
-  const drawing = (node, create) => {
+  const drawing = (node, create, defaults) => {
     const owned = reusable && isOwnedProjectNode(node);
     const cached3 = owned ? ownedDrawingDocuments.get(node) : void 0;
     if (cached3) return cached3;
     const value = create();
-    if (owned) drawingOwners.set(value, node);
-    return value;
+    if (defaults) value.kicad = omitNativeDefaults(value.kicad, defaults);
+    if (!value.kicad?.length) delete value.kicad;
+    if (!owned) return value;
+    const detached = ownProjectData(value);
+    ownedDrawingDocuments.set(node, detached);
+    return detached;
   };
-  const retainDrawings = (items) => items?.map((item) => {
-    const node = drawingOwners.get(item);
-    if (!node) return item;
-    const owned = ownProjectData(item);
-    ownedDrawingDocuments.set(node, owned);
-    return owned;
+  const components = children(root, "symbol").map((node, index) => {
+    const part2 = project.schematic.parts[index];
+    if (!reusable || !part2 || part2.id !== val(child(node, "uuid"))) return documentComponent(node);
+    const library = project.schematic.libraries[part2.libId];
+    if (!library) return documentComponent(node);
+    const previous = ownedComponentDocuments.get(part2);
+    if (previous?.library === library) return previous.component;
+    const component = ownProjectData(documentComponent(node));
+    ownedComponentDocuments.set(part2, { library, component });
+    return component;
   });
-  for (const component of children(root, "symbol")) {
-    const names = children(component, "property").map((p) => val(p));
-    if (new Set(names).size !== names.length)
-      throw new Error(
-        "Duplicate KiCad component fields are not supported. Give each field a unique name before importing."
-      );
-  }
   const title = child(root, "title_block");
   const metadata = details(root, [
     "paper",
@@ -11445,153 +11503,50 @@ function toEditorDocument(project, reuseOwnedGeometry = false) {
     const rest = details(title, ["title"]);
     if (rest.length) metadata.push(["title_block", ...rest]);
   }
-  const document2 = {
-    format: "openpe",
-    version: 1,
-    units: "mm",
-    project: { id: project.id, name: project.name ?? project.schematic.title },
+  const document2 = projectDocumentFields(project, {
     schematic: {
       id: project.schematic.id,
       name: project.schematic.title,
-      components: children(root, "symbol").map((node) => {
-        const part2 = parts.get(val(child(node, "uuid")));
-        const library = part2 && project.schematic.libraries[part2.libId];
-        const cachedComponent = reusable && part2 ? ownedComponentDocuments.get(part2) : void 0;
-        if (cachedComponent && cachedComponent.library === library)
-          return cachedComponent.component;
-        const component = {
-          ...located(node, ["lib_id", "lib_name", "unit", "mirror", "property", "instances"]),
-          symbol: val(child(node, "lib_name") ?? child(node, "lib_id")),
-          ...child(node, "lib_name") ? { libraryId: val(child(node, "lib_id")) } : {},
-          reference: val(
-            children(node, "property").find((p) => val(p) === "Reference"),
-            2
-          ),
-          value: val(
-            children(node, "property").find((p) => val(p) === "Value"),
-            2
-          ),
-          rotation: num(child(node, "at"), 3),
-          unit: num(child(node, "unit")) || 1,
-          ...child(node, "mirror") ? { mirror: val(child(node, "mirror")) } : {},
-          fields: Object.fromEntries(
-            children(node, "property").filter((p) => !["Reference", "Value"].includes(val(p))).map((p) => [val(p), val(p, 2)])
-          ),
-          fieldLayout: Object.fromEntries(
-            children(node, "property").map((p) => [val(p), details(p, [])])
-          )
-        };
-        if (reusable && part2 && library) componentOwners.set(component, { part: part2, library });
-        return component;
-      }),
+      components,
       wires: children(root, "wire").map(
-        (node) => drawing(node, () => {
-          const pts = children(child(node, "pts"), "xy");
-          return {
-            id: val(child(node, "uuid")),
-            start: { x: num(pts[0]), y: num(pts[0], 2) },
-            end: { x: num(pts[1]), y: num(pts[1], 2) },
-            kicad: details(node, ["uuid", "pts"])
-          };
-        })
+        (node) => drawing(
+          node,
+          () => {
+            const pts = children(child(node, "pts"), "xy");
+            return {
+              id: val(child(node, "uuid")),
+              start: { x: num(pts[0]), y: num(pts[0], 2) },
+              end: { x: num(pts[1]), y: num(pts[1], 2) },
+              kicad: details(node, ["uuid", "pts"])
+            };
+          },
+          wireDefaults
+        )
       ),
-      junctions: children(root, "junction").map((node) => drawing(node, () => located(node))),
+      junctions: children(root, "junction").map(
+        (node) => drawing(node, () => located(node), junctionDefaults)
+      ),
       noConnects: children(root, "no_connect").map((node) => drawing(node, () => located(node))),
       labels: [...children(root, "label"), ...children(root, "global_label")].map(
-        (node) => drawing(node, () => ({
-          ...located(node, ["shape"]),
-          text: val(node),
-          rotation: num(child(node, "at"), 3),
-          scope: node[0] === "global_label" ? "global" : "local",
-          ...node[0] === "global_label" ? {
-            shape: val(child(node, "shape"))
-          } : {}
-        }))
+        (node) => drawing(node, () => {
+          const rotation = num(child(node, "at"), 3);
+          return {
+            ...located(node, ["shape"]),
+            text: val(node),
+            ...rotation !== 0 ? { rotation } : {},
+            ...node[0] === "global_label" ? {
+              scope: "global",
+              shape: val(child(node, "shape"))
+            } : {}
+          };
+        })
       ),
       texts: documentTexts(root),
       kicad: metadata
     },
-    pcb: project.pcb,
-    libraries: { symbols: project.schematic.libraries },
-    extensions: project.extensions,
-    ...project.nativeFiles ? {
-      nativeFiles: reuseOwnedGeometry ? project.nativeFiles : structuredClone(project.nativeFiles)
-    } : {},
-    ...project.simulationModels?.length ? {
-      simulationModels: reuseOwnedGeometry ? project.simulationModels : structuredClone(project.simulationModels)
-    } : {}
-  };
+    libraries: { symbols: project.schematic.libraries }
+  });
   const schematic = document2.schematic;
-  for (const component of schematic.components ?? []) {
-    if (isOwnedProjectNode(component)) continue;
-    component.kicad = omitNativeDefaults(component.kicad, componentDefaults);
-    for (const [name, layout] of Object.entries(component.fieldLayout ?? {})) {
-      const compact = omitNativeDefaults(layout, fieldDefaults);
-      if (isDefaultFieldLayout(compact, component.position)) delete component.fieldLayout[name];
-      else component.fieldLayout[name] = compact;
-    }
-  }
-  for (const wire of schematic.wires ?? [])
-    if (!isOwnedProjectNode(wire)) wire.kicad = omitNativeDefaults(wire.kicad, wireDefaults);
-  for (const junction of schematic.junctions ?? [])
-    if (!isOwnedProjectNode(junction))
-      junction.kicad = omitNativeDefaults(junction.kicad, junctionDefaults);
-  for (const item of [
-    ...schematic.components ?? [],
-    ...schematic.wires ?? [],
-    ...schematic.junctions ?? [],
-    ...schematic.noConnects ?? [],
-    ...schematic.labels ?? []
-  ]) {
-    if (isOwnedProjectNode(item)) continue;
-    if (!item.kicad?.length) delete item.kicad;
-  }
-  for (const component of schematic.components ?? []) {
-    if (isOwnedProjectNode(component)) continue;
-    const params = component.fields?.["Sim.Params"];
-    if (component.value === "${SIM.PARAMS}" && params) {
-      const parameter = singleSimulationParameter(params);
-      component.value = parameter?.value ?? params;
-      component.simulation = {
-        valueFormat: parameter ? `${parameter.prefix}\${VALUE}${parameter.suffix}` : "${VALUE}"
-      };
-      delete component.fields["Sim.Params"];
-    }
-    if (component.rotation === 0) delete component.rotation;
-    if (component.unit === 1) delete component.unit;
-    if (!Object.keys(component.fields ?? {}).length) delete component.fields;
-    component.fieldLayout = Object.fromEntries(
-      [
-        .../* @__PURE__ */ new Set([
-          "Reference",
-          "Value",
-          ...Object.keys(component.fields ?? {}),
-          ...component.simulation ? ["Sim.Params"] : [],
-          ...Object.keys(component.fieldLayout ?? {})
-        ])
-      ].filter((name) => Object.hasOwn(component.fieldLayout ?? {}, name)).map((name) => [name, component.fieldLayout[name]])
-    );
-    if (!Object.keys(component.fieldLayout ?? {}).length) delete component.fieldLayout;
-  }
-  if (reusable && schematic.components)
-    schematic.components = schematic.components.map((component) => {
-      const owner = componentOwners.get(component);
-      if (!owner) return component;
-      const detached = ownProjectData(component);
-      ownedComponentDocuments.set(owner.part, { library: owner.library, component: detached });
-      return detached;
-    });
-  for (const label of schematic.labels ?? []) {
-    if (isOwnedProjectNode(label)) continue;
-    if (label.rotation === 0) delete label.rotation;
-    if (label.scope === "local") delete label.scope;
-  }
-  if (reusable) {
-    schematic.wires = retainDrawings(schematic.wires);
-    schematic.junctions = retainDrawings(schematic.junctions);
-    schematic.noConnects = retainDrawings(schematic.noConnects);
-    schematic.labels = retainDrawings(schematic.labels);
-  }
   for (const key2 of [
     "components",
     "wires",
@@ -11603,8 +11558,6 @@ function toEditorDocument(project, reuseOwnedGeometry = false) {
   ])
     if (!schematic[key2]?.length) delete schematic[key2];
   if (!Object.keys(document2.libraries?.symbols ?? {}).length) delete document2.libraries;
-  if (document2.pcb === null) delete document2.pcb;
-  if (!Object.keys(document2.extensions ?? {}).length) delete document2.extensions;
   if (reusable) {
     freezeSheetDocument(document2.schematic);
     freezeSheetDocument(document2.libraries);
@@ -11615,13 +11568,8 @@ function toEditorDocument(project, reuseOwnedGeometry = false) {
   }
   return document2;
 }
-function toProjectDocument(project, reuseOwnedGeometry = false) {
-  const document2 = groupProjectDocument(
-    toEditorDocument(project, reuseOwnedGeometry),
-    project,
-    reuseOwnedGeometry
-  );
-  return reuseOwnedGeometry ? document2 : structuredClone(document2);
+function toProjectDocument(project, shared = false) {
+  return groupProjectDocument(toEditorDocument(project), project, shared);
 }
 
 // lib/project-json.ts
@@ -12055,14 +12003,14 @@ function exportZip(files2) {
 }
 function storedZip(files2, native, limit = 128) {
   if (files2.length > limit) throw new Error("Too many export files.");
-  const encoder2 = new TextEncoder(), names = /* @__PURE__ */ new Set();
+  const encoder = new TextEncoder(), names = /* @__PURE__ */ new Set();
   let length = 22;
   const entries = files2.map((file) => {
     const valid = native ? safeName(file.name) && nativeName(file.name) && !/\.fcstd$/i.test(file.name) : file.name && file.name.length <= 200 && !/[\\/\x00-\x1f]/.test(file.name) && ![".", ".."].includes(file.name);
     if (!valid || names.has(file.name.toLowerCase()))
       throw new Error("Invalid export archive filename.");
     names.add(file.name.toLowerCase());
-    const name = encoder2.encode(file.name), bytes = "bytes" in file ? file.bytes : native && file.encoding === "latin1" ? Uint8Array.from(file.source, (char) => char.charCodeAt(0)) : encoder2.encode(file.source);
+    const name = encoder.encode(file.name), bytes = "bytes" in file ? file.bytes : native && file.encoding === "latin1" ? Uint8Array.from(file.source, (char) => char.charCodeAt(0)) : encoder.encode(file.source);
     length += 76 + 2 * name.length + bytes.length;
     if (length > 96 * 1024 * 1024) throw new Error("The export archive exceeds 96 MiB.");
     let crc = 4294967295;
@@ -12166,14 +12114,33 @@ var keywords = /* @__PURE__ */ new Set([
   "default",
   "examples"
 ]);
-var types = /* @__PURE__ */ new Set(["null", "boolean", "string", "number", "integer", "array", "object"]);
-var plain = (value) => !!value && typeof value === "object" && !Array.isArray(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value));
-var canonical = (value) => JSON.stringify(
+function plain(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === null || prototype === Object.prototype;
+}
+var types = {
+  null: (value) => value === null,
+  boolean: (value) => typeof value === "boolean",
+  string: (value) => typeof value === "string",
+  number: Number.isFinite,
+  integer: Number.isSafeInteger,
+  array: Array.isArray,
+  object: plain
+};
+var canonical = (value) => value && typeof value === "object" ? JSON.stringify(
   value,
   (_key, item) => plain(item) ? Object.fromEntries(
     Object.keys(item).sort().map((key2) => [key2, item[key2]])
   ) : item
-);
+) : JSON.stringify(value);
+function validLength(value, min, max) {
+  if (value.length < min || value.length > 2 * max) return false;
+  if (value.length >= 2 * min - 1 && value.length <= max) return true;
+  let length = 0;
+  for (const _character of value) if (++length > max) return false;
+  return length >= min;
+}
 function compileCapabilitySchema(schema) {
   function compile(raw, depth = 0) {
     if (depth > 64) throw new Error("Capability schema nesting exceeds the supported depth.");
@@ -12184,8 +12151,12 @@ function compileCapabilitySchema(schema) {
     for (const key2 of Object.keys(s))
       if (!keywords.has(key2)) throw new Error(`Unsupported capability schema keyword: ${key2}.`);
     const accepted = s.type === void 0 ? [] : Array.isArray(s.type) ? s.type : [s.type];
-    if (accepted.some((type) => typeof type !== "string" || !types.has(type)))
-      throw new Error("Invalid capability schema type.");
+    const typeChecks = Array.from(accepted, (type) => {
+      if (typeof type !== "string" || !Object.hasOwn(types, type))
+        throw new Error("Invalid capability schema type.");
+      return types[type];
+    });
+    const isType = typeChecks.length > 1 ? (value) => typeChecks.some((check3) => check3(value)) : typeChecks[0];
     for (const key2 of [
       "minItems",
       "maxItems",
@@ -12226,58 +12197,55 @@ function compileCapabilitySchema(schema) {
     if (s.pattern !== void 0 && (typeof s.pattern !== "string" || s.pattern.length > 512))
       throw new Error("Invalid schema pattern.");
     const pattern = s.pattern === void 0 ? null : new RegExp(s.pattern, "u");
+    const minLength = s.minLength ?? 0;
+    const maxLength = s.maxLength ?? Infinity;
+    const required = s.required ?? [];
     const enumeration = s.enum?.map(canonical);
     const constant = Object.hasOwn(s, "const") ? canonical(s.const) : void 0;
     return (value, path, budget) => {
       if (++budget.nodes > 2e6 || ++budget.depth > 128)
         throw new Error("Capability input exceeds the supported complexity.");
       try {
-        const error = (message) => `${path} ${message}`;
-        const matches = (type) => type === "null" ? value === null : type === "array" ? Array.isArray(value) : type === "object" ? plain(value) : type === "integer" ? typeof value === "number" && Number.isSafeInteger(value) : type === "number" ? typeof value === "number" && Number.isFinite(value) : typeof value === type;
-        if (accepted.length && !accepted.some(matches))
-          return error(`must be ${accepted.join(" or ")}`);
+        if (isType && !isType(value)) return `${path} must be ${accepted.join(" or ")}`;
         if (enumeration && !enumeration.includes(canonical(value)))
-          return error("must match an allowed value");
+          return `${path} must match an allowed value`;
         if (constant !== void 0 && constant !== canonical(value))
-          return error("must match its fixed value");
+          return `${path} must match its fixed value`;
         if (all.length)
           for (const check3 of all) {
             const result = check3(value, path, budget);
             if (result) return result;
           }
         if (any.length && !any.some((check3) => !check3(value, path, budget)))
-          return error("does not match any supported shape");
-        if (one.length && one.filter((check3) => !check3(value, path, budget)).length !== 1)
-          return error("must match exactly one supported shape");
-        if (not && !not(value, path, budget)) return error("matches a forbidden shape");
+          return `${path} does not match any supported shape`;
+        if (one.length) {
+          let matches = 0;
+          for (const check3 of one) if (!check3(value, path, budget)) matches++;
+          if (matches !== 1) return `${path} must match exactly one supported shape`;
+        }
+        if (not && !not(value, path, budget)) return `${path} matches a forbidden shape`;
         if (typeof value === "number") {
-          if (!Number.isFinite(value)) return error("must be finite");
+          if (!Number.isFinite(value)) return `${path} must be finite`;
           if (s.multipleOf !== void 0) {
             const quotient = value / s.multipleOf;
             if (!Number.isFinite(quotient) || Math.abs(Math.round(quotient) - quotient) > 1e-4)
-              return error("has unsupported precision");
+              return `${path} has unsupported precision`;
           }
           if (s.minimum !== void 0 && value < s.minimum || s.maximum !== void 0 && value > s.maximum || s.exclusiveMinimum !== void 0 && value <= s.exclusiveMinimum || s.exclusiveMaximum !== void 0 && value >= s.exclusiveMaximum)
-            return error("is outside the supported bounds");
+            return `${path} is outside the supported bounds`;
         } else if (typeof value === "string") {
-          let length = 0;
-          if (s.minLength !== void 0 || s.maxLength !== void 0)
-            for (const _character of value) {
-              length++;
-              if (s.maxLength !== void 0 && length > s.maxLength) break;
-            }
-          if (s.minLength !== void 0 && length < s.minLength || s.maxLength !== void 0 && length > s.maxLength)
-            return error("has an unsupported length");
-          if (pattern && !pattern.test(value)) return error("does not match the supported pattern");
+          if (!validLength(value, minLength, maxLength)) return `${path} has an unsupported length`;
+          if (pattern && !pattern.test(value))
+            return `${path} does not match the supported pattern`;
         } else if (Array.isArray(value)) {
           if (s.minItems !== void 0 && value.length < s.minItems || s.maxItems !== void 0 && value.length > s.maxItems)
-            return error("has an unsupported item count");
-          const unique = /* @__PURE__ */ new Set();
+            return `${path} has an unsupported item count`;
+          const unique = s.uniqueItems ? /* @__PURE__ */ new Set() : void 0;
           for (let index = 0; index < value.length; index++) {
-            if (!(index in value)) return error("must not contain sparse items");
-            if (s.uniqueItems) {
+            if (!(index in value)) return `${path} must not contain sparse items`;
+            if (unique) {
               const key2 = canonical(value[index]);
-              if (unique.has(key2)) return error("must contain unique items");
+              if (unique.has(key2)) return `${path} must contain unique items`;
               unique.add(key2);
             }
             if (items) {
@@ -12288,15 +12256,16 @@ function compileCapabilitySchema(schema) {
         } else if (plain(value)) {
           const keys3 = Object.keys(value);
           if (s.minProperties !== void 0 && keys3.length < s.minProperties || s.maxProperties !== void 0 && keys3.length > s.maxProperties)
-            return error("has an unsupported property count");
-          for (const key2 of s.required ?? [])
-            if (!Object.hasOwn(value, key2)) return error(`requires ${key2}`);
+            return `${path} has an unsupported property count`;
+          for (const key2 of required)
+            if (!Object.hasOwn(value, key2)) return `${path} requires ${key2}`;
           for (const key2 of keys3) {
-            if (["__proto__", "prototype", "constructor"].includes(key2))
-              return error("contains a reserved field");
-            if (!properties2.has(key2) && s.additionalProperties === false)
-              return error("must not contain additional properties");
-            const check3 = properties2.get(key2) ?? additional;
+            if (key2 === "__proto__" || key2 === "prototype" || key2 === "constructor")
+              return `${path} contains a reserved field`;
+            const property2 = properties2.get(key2);
+            if (!property2 && s.additionalProperties === false)
+              return `${path} must not contain additional properties`;
+            const check3 = property2 ?? additional;
             if (check3) {
               const result = check3(value[key2], `${path}/${key2.slice(0, 160)}`, budget);
               if (result) return result;
@@ -12743,10 +12712,7 @@ function modelCadBooleanOperand(target, tool, operation2) {
     rotation: { x: 0, y: 0, z: 0 }
   };
 }
-function validateModelCadObject(input) {
-  const result = checkObject(input);
-  if (!result.valid) return fail4(`Invalid object: ${result.error}.`);
-  const body = input;
+function validateObjectParameters(body) {
   if (!body.name.trim()) return fail4("An object name is required.");
   validateModelCadShape(modelCadShape(body));
   return body;
@@ -12761,7 +12727,7 @@ function validateModelCad(input) {
     return fail4("Model parameters exceed the supported 256,000-character native limit.");
   const identities = /* @__PURE__ */ new Set();
   for (const body of model.objects) {
-    validateModelCadObject(body);
+    validateObjectParameters(body);
     if (identities.has(body.id.toLowerCase())) return fail4("Object identities must be unique.");
     identities.add(body.id.toLowerCase());
   }
@@ -13149,7 +13115,10 @@ function featureProperties(feature) {
       ];
   }
 }
+var ownedDocuments = /* @__PURE__ */ new WeakMap();
 function assemblyDocument(input) {
+  const cached2 = ownedDocuments.get(input);
+  if (cached2 !== void 0) return cached2;
   const features = assemblyFeatures(validateModelCad(input));
   const declarations = features.map(
     ({ name, type }, i) => `<Object type="${type}" name="${name}" id="${i + 1}"/>`
@@ -13185,7 +13154,7 @@ function assemblyDocument(input) {
 ${properties(props)}
 </Object>`;
   });
-  return [
+  const document2 = [
     assemblyStart,
     '<Document SchemaVersion="4" ProgramVersion="0.21R" FileVersion="1">',
     properties([textProperty("Label", "Assembly"), textProperty("CreatedBy", "OpenPE")]),
@@ -13198,6 +13167,9 @@ ${properties(props)}
     "</Document>",
     ""
   ].join("\n");
+  if (isOwnedProjectNode(input) && document2.length <= maxDocumentBytes)
+    ownedDocuments.set(input, document2);
+  return document2;
 }
 function assemblyModel(source) {
   if (typeof source !== "string" || source.length > maxDocumentBytes) invalid3();
@@ -13212,7 +13184,7 @@ function assemblyModel(source) {
       invalid3();
     }
   }
-  const model = validateModelCad({ version: 1, objects });
+  const model = { version: 1, objects };
   if (assemblyDocument(model) !== source) invalid3();
   return model;
 }
@@ -13399,6 +13371,7 @@ import {
   createProject as createProject2,
   exportKiCadSchematicTree,
   MAX_PROJECT_BYTES as MAX_PROJECT_BYTES2,
+  serializeProject,
   validateProject as validateProject2
 } from "./project-format.mjs";
 
@@ -13924,8 +13897,6 @@ function validatePadPlacementRuleDocument(input) {
 // lib/kicad-project.ts
 var MAX_NATIVE_PROJECT_FILES = 128;
 var MAX_NATIVE_PROJECT_BYTES = 96e6;
-var encoder = new TextEncoder();
-var utf8Size = (source) => typeof source === "string" && !/[^\x00-\x7f]/.test(source) ? source.length : encoder.encode(source).length;
 var ownedNativeFileSizes = /* @__PURE__ */ new WeakMap();
 var MODEL_VARIABLE = "OPENPE_SIMULATION_MODELS";
 var PROJECT_NAME_VARIABLE = "OPENPE_PROJECT_NAME";
@@ -13939,33 +13910,47 @@ var fail6 = (message) => {
   throw new Error(`Invalid KiCad project: ${message}`);
 };
 function validateKiCadProjectFiles(input) {
+  checkNativeFiles(input);
+}
+function checkNativeFiles(input, snapshot) {
   if (!input || typeof input !== "object" || Array.isArray(input)) fail6("expected project files.");
   const bundle = input;
-  if (Object.keys(bundle).some((key2) => !["entry", "files"].includes(key2)) || !safeName(bundle.entry) || !/\.kicad_(?:pro|sch|pcb)$/i.test(bundle.entry))
+  const { entry, files: files2 } = bundle;
+  if (Object.keys(bundle).some((key2) => !["entry", "files"].includes(key2)) || !safeName(entry) || !/\.kicad_(?:pro|sch|pcb)$/i.test(entry))
     fail6("choose a .kicad_pro, .kicad_sch or .kicad_pcb entry file.");
-  if (!Array.isArray(bundle.files) || !bundle.files.length || bundle.files.length > MAX_NATIVE_PROJECT_FILES)
+  const count = Array.isArray(files2) ? files2.length : 0;
+  if (!Number.isSafeInteger(count) || count < 1 || count > MAX_NATIVE_PROJECT_FILES)
     fail6(`a project supports 1\u2013${MAX_NATIVE_PROJECT_FILES} native files.`);
-  let total = 0;
+  let total = 0, projects = 0, boards = 0, sheets = 0;
   const names = /* @__PURE__ */ new Set();
   const checked = [];
-  for (const file of bundle.files) {
-    const owned = !!file && typeof file === "object" && isOwnedProjectNode(file);
-    const cachedSize = owned ? ownedNativeFileSizes.get(file) : void 0;
-    if (cachedSize === void 0 && (!file || typeof file !== "object" || Object.keys(file).some((key3) => !["name", "source", "encoding"].includes(key3)) || !safeName(file.name) || !nativeName(file.name) || typeof file.source !== "string" || file.source.includes("\0") || file.encoding !== void 0 && file.encoding !== "latin1" && file.encoding !== "fcstd" || file.encoding === "fcstd" !== ext(file.name, ".fcstd") || file.encoding === "latin1" && (/[^\x00-\xff]/.test(file.source) || /\.kicad_(?:pro|sch|pcb)$/i.test(file.name))))
-      fail6(
-        "files require a contained relative name and supported KiCad text. Native project, schematic and PCB sources must be UTF-8; Latin-1 vendor sources must contain representable characters."
-      );
-    const key2 = file.name.toLowerCase();
-    if (file.encoding === "fcstd" && key2 !== stem(bundle.entry).toLowerCase() + ".fcstd")
+  const invalidFile = "files require a contained relative name and supported KiCad text. Native project, schematic and PCB sources must be UTF-8; Latin-1 vendor sources must contain representable characters.";
+  for (let i = 0; i < count; i++) {
+    const raw = files2[i];
+    const cachedSize = ownedNativeFileSizes.get(raw);
+    if (cachedSize === void 0 && (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some((key3) => !["name", "source", "encoding"].includes(key3))))
+      fail6(invalidFile);
+    const owned = isOwnedProjectNode(raw);
+    const file = snapshot && !owned ? { ...raw } : raw;
+    const { name, source, encoding: encoding2 } = file;
+    if (cachedSize === void 0 && (!safeName(name) || !nativeName(name) || typeof source !== "string" || source.includes("\0") || encoding2 !== void 0 && encoding2 !== "latin1" && encoding2 !== "fcstd" || encoding2 === "fcstd" !== ext(name, ".fcstd") || encoding2 === "latin1" && (/[^\x00-\xff]/.test(source) || /\.kicad_(?:pro|sch|pcb)$/i.test(name))))
+      fail6(invalidFile);
+    const key2 = name.toLowerCase();
+    if (encoding2 === "fcstd" && key2 !== stem(entry).toLowerCase() + ".fcstd")
       fail6("the Assembly .FCStd must match the project entry name.");
-    if (names.has(key2)) fail6(`duplicate file ${file.name}.`);
+    if (names.has(key2)) fail6(`duplicate file ${name}.`);
     names.add(key2);
-    if (ext(file.name, ".openpe.json"))
+    if (key2.endsWith(".openpe.json"))
       fail6("Private JSON snapshots are not native KiCad project files.");
-    const size = cachedSize ?? (file.encoding === "latin1" ? file.source.length : utf8Size(file.source));
-    const fileLimit = ext(file.name, ".kicad_pcb") ? MAX_NATIVE_PCB_BYTES : MAX_PROJECT_BYTES2;
-    if (size > fileLimit) fail6(`${file.name} exceeds ${fileLimit / 1e6} MB.`);
+    const board = key2.endsWith(".kicad_pcb");
+    if (board) boards++;
+    else if (key2.endsWith(".kicad_pro")) projects++;
+    else if (key2.endsWith(".kicad_sch")) sheets++;
+    const size = cachedSize ?? (encoding2 === "latin1" ? source.length : utf8ByteLength(source));
+    const fileLimit = board ? MAX_NATIVE_PCB_BYTES : MAX_PROJECT_BYTES2;
+    if (size > fileLimit) fail6(`${name} exceeds ${fileLimit / 1e6} MB.`);
     total += size;
+    snapshot?.push(file);
     if (owned && cachedSize === void 0) checked.push({ file, size });
   }
   for (const name of names) {
@@ -13976,14 +13961,12 @@ function validateKiCadProjectFiles(input) {
     }
   }
   if (total > MAX_NATIVE_PROJECT_BYTES) fail6("project text exceeds 96 MB.");
-  if (!names.has(bundle.entry.toLowerCase())) fail6("the entry file is missing.");
-  if (bundle.files.filter((file) => ext(file.name, ".kicad_pro")).length > 1)
-    fail6("open one KiCad project at a time.");
-  if (bundle.files.filter((file) => ext(file.name, ".kicad_pcb")).length > 1)
-    fail6("a project supports one PCB layout.");
-  if (bundle.files.filter((file) => ext(file.name, ".kicad_sch")).length > maxSchematicPages)
-    fail6("a project supports up to 32 schematic files.");
+  if (!names.has(entry.toLowerCase())) fail6("the entry file is missing.");
+  if (projects > 1) fail6("open one KiCad project at a time.");
+  if (boards > 1) fail6("a project supports one PCB layout.");
+  if (sheets > maxSchematicPages) fail6("a project supports up to 32 schematic files.");
   for (const { file, size } of checked) ownedNativeFileSizes.set(file, size);
+  return entry;
 }
 function projectSettings(source) {
   let parsed;
@@ -14084,6 +14067,7 @@ var blankNativeSchematic = (name) => ({
 });
 var ownedParsedFiles = /* @__PURE__ */ new WeakMap();
 var ownedNativeSchematicFingerprints = /* @__PURE__ */ new WeakMap();
+var ownedNormalizedComponents = /* @__PURE__ */ new WeakMap();
 function nativeFieldLayout(layout) {
   const effects = layout.filter((node) => node[0] === "effects");
   if (effects.length !== 1) return layout;
@@ -14100,6 +14084,26 @@ function nativeFieldLayout(layout) {
     ["hide", "yes"]
   ];
 }
+function nativeComponent(component) {
+  if (!component.fieldLayout) return component;
+  const cached2 = ownedNormalizedComponents.get(component);
+  if (cached2) return cached2;
+  const defaultLayout = JSON.stringify([
+    ["at", String(component.position.x), String(component.position.y), "0"],
+    ["effects", ["font", ["size", "1.27", "1.27"]]],
+    ["hide", "yes"]
+  ]);
+  const fieldLayout = { ...component.fieldLayout };
+  for (const [name, layout] of Object.entries(component.fieldLayout)) {
+    const normalized = nativeFieldLayout(layout);
+    if (JSON.stringify(normalized) === defaultLayout) delete fieldLayout[name];
+    else fieldLayout[name] = normalized;
+  }
+  const result = { ...component, fieldLayout };
+  if (!Object.keys(fieldLayout).length) delete result.fieldLayout;
+  if (isOwnedProjectNode(component)) ownedNormalizedComponents.set(component, result);
+  return result;
+}
 function nativeSchematicFingerprint(project, circuit) {
   const owned = isOwnedProject(project) && isOwnedCircuit(circuit);
   const cached2 = owned ? ownedNativeSchematicFingerprints.get(circuit) : void 0;
@@ -14108,23 +14112,7 @@ function nativeSchematicFingerprint(project, circuit) {
     { ...project, schematic: circuit, pcb: null },
     true
   );
-  const components = schematic.components?.map((component) => {
-    if (!component.fieldLayout) return component;
-    const fieldLayout = { ...component.fieldLayout };
-    for (const [name, layout] of Object.entries(component.fieldLayout)) {
-      const normalized2 = nativeFieldLayout(layout);
-      const defaultLayout = [
-        ["at", String(component.position.x), String(component.position.y), "0"],
-        ["effects", ["font", ["size", "1.27", "1.27"]]],
-        ["hide", "yes"]
-      ];
-      if (JSON.stringify(normalized2) === JSON.stringify(defaultLayout)) delete fieldLayout[name];
-      else fieldLayout[name] = normalized2;
-    }
-    const normalized = { ...component, fieldLayout };
-    if (!Object.keys(fieldLayout).length) delete normalized.fieldLayout;
-    return normalized;
-  });
+  const components = schematic.components?.map(nativeComponent);
   const fingerprint = JSON.stringify([
     components ? { ...schematic, components } : schematic,
     libraries
@@ -14202,29 +14190,34 @@ function parseSchematicPages(bundle, settings) {
   }
   return pages;
 }
-function parseFiles(bundle, owner) {
-  const trustedOwner = owner && isOwnedProject(owner) && owner.nativeFiles === bundle ? owner : void 0;
-  const cached2 = trustedOwner ? ownedParsedFiles.get(bundle) : void 0;
+function parseFiles(bundle) {
+  const cached2 = ownedParsedFiles.get(bundle);
   if (cached2) return cached2;
   validateKiCadProjectFiles(bundle);
+  return parseValidatedFiles(bundle);
+}
+function parseValidatedFiles(bundle) {
+  const owned = isOwnedProjectNode(bundle);
   const projectFile = bundle.files.find((file) => ext(file.name, ".kicad_pro"));
   const settings = projectFile && projectSettings(projectFile.source);
   const componentRules = settings && nativeComponentRules(settings);
   const assembly = bundle.files.find((file) => file.encoding === "fcstd");
   const modelCad = assembly && assemblyModel(assembly.source);
+  let projectName;
+  let models3;
   if (settings) {
     nativeComponentTags(settings);
     nativePadPlacementRules(settings);
     readKiCadPCBDesignRuleLimits(settings);
-    referencedModels(settings);
+    models3 = referencedModels(settings);
     if (settings.text_variables && typeof settings.text_variables === "object" && Object.hasOwn(settings.text_variables, "OPENPE_ENCLOSURE"))
       fail6("unsupported retired enclosure data. Use current Model CAD objects.");
     if (settings.text_variables && Object.hasOwn(settings.text_variables, "OPENPE_MODEL_CAD"))
       fail6("embedded Model CAD is unsupported. Assembly uses a separate .FCStd file.");
-    nativeProjectName(settings);
+    projectName = nativeProjectName(settings);
   }
   const parsedPages = parseSchematicPages(bundle, settings);
-  const pages = trustedOwner ? parsedPages.map(
+  const pages = owned ? parsedPages.map(
     (page, index) => index === 0 ? page : { ...page, circuit: ownProjectData(page.circuit) }
   ) : parsedPages;
   const nativeSchematic = pages[0];
@@ -14235,13 +14228,22 @@ function parseFiles(bundle, owner) {
   const board = boardFile ? parseKiCadPCB(boardFile.source, boardCircuit, schematic.id).board : null;
   if (modelCad && !board) fail6("Model CAD requires its PCB layout.");
   if (!nativeSchematic && !board) fail6("no supported schematic or PCB file was found.");
-  const parsed = { schematic: nativeSchematic, pages, board, projectFile, assembly, modelCad };
-  if (trustedOwner) ownedParsedFiles.set(bundle, parsed);
+  const parsed = {
+    schematic: nativeSchematic,
+    pages,
+    board,
+    projectFile,
+    projectName,
+    models: models3,
+    assembly,
+    modelCad
+  };
+  if (owned) ownedParsedFiles.set(bundle, parsed);
   return parsed;
 }
 function projectSchematicPages2(project) {
   const bundle = project.nativeFiles;
-  const pages = bundle && hasSchematicHierarchy(project.schematic) ? parseFiles(bundle, project).pages : void 0;
+  const pages = bundle && hasSchematicHierarchy(project.schematic) ? parseFiles(bundle).pages : void 0;
   if (!pages?.length) return [{ name: project.schematic.title, circuit: project.schematic }];
   return pages.map(({ circuit, name, parentId, blockId }, index) => ({
     circuit: index === 0 ? project.schematic : circuit,
@@ -14272,9 +14274,12 @@ function schematicProjectInstances(source, original, schematic, projectName, reu
   const root = typeof source === "string" ? parseSExpr(source) : source;
   const before = typeof source === "string" ? JSON.stringify(root) : void 0;
   const originals = original ? new Map(children(original, "symbol").map((node) => [val(child(node, "uuid")), node])) : void 0;
-  const owns = (path) => val(path).toLowerCase() === ownerPath.toLowerCase();
+  const ownerKey = ownerPath.toLowerCase();
+  const owns = (path) => val(path).toLowerCase() === ownerKey;
   const parts = new Map(schematic.parts.map((part2) => [part2.id, part2]));
-  for (const symbol of children(root, "symbol")) {
+  for (let i = 0; i < root.length; i++) {
+    const symbol = root[i];
+    if (!Array.isArray(symbol) || symbol[0] !== "symbol") continue;
     const id = val(child(symbol, "uuid"));
     const part2 = parts.get(id);
     if (!part2) continue;
@@ -14282,7 +14287,7 @@ function schematicProjectInstances(source, original, schematic, projectName, reu
     const destinations = reusable ? ownedSchematicInstanceSymbols.get(part2) : void 0;
     const cached2 = destinations?.get(projectName);
     if (cached2 && cached2.original === original && cached2.schematicId === schematic.id && cached2.input.length === symbol.length && cached2.input.every((node, index2) => node === symbol[index2])) {
-      root[root.indexOf(symbol)] = cached2.symbol;
+      root[i] = cached2.symbol;
       continue;
     }
     const input = reusable ? symbol.slice() : void 0;
@@ -14294,7 +14299,7 @@ function schematicProjectInstances(source, original, schematic, projectName, reu
       const retained = block.filter(
         (node) => !Array.isArray(node) || node[0] !== "path" || !owns(node)
       );
-      if (retained.length > 2) foreign.push(structuredClone(retained));
+      if (retained.length > 2) foreign.push(copySExpr(retained));
     }
     const owner = foreign.find((block) => val(block) === projectName) ?? [
       "project",
@@ -14324,7 +14329,7 @@ function schematicProjectInstances(source, original, schematic, projectName, reu
       variants.set(projectName, { original, schematicId: schematic.id, input, symbol: owned2 });
       while (variants.size > 3) variants.delete(variants.keys().next().value);
       ownedSchematicInstanceSymbols.set(part2, variants);
-      root[root.indexOf(symbol)] = owned2;
+      root[i] = owned2;
     }
   }
   for (const sheet of children(root, "sheet")) {
@@ -14699,7 +14704,14 @@ function seedCleanBoardSource(original, generated, keepLayers, schematicId, proj
   }
 }
 var ownedNativeFiles = /* @__PURE__ */ new WeakMap();
-var ownedNativeBoardSources = /* @__PURE__ */ new WeakMap();
+function cachedNativeFiles(project, entryName) {
+  const entries = ownedNativeFiles.get(project);
+  if (!entries) return;
+  const cached2 = entries.get(entryName);
+  if (cached2 || entryName === void 0) return cached2;
+  for (const packet of entries.values()) if (packet.entry === entryName) return packet;
+}
+var ownedNativeBoards = /* @__PURE__ */ new WeakMap();
 var ownedRenamedSchematicSources = /* @__PURE__ */ new WeakMap();
 var ownedRenamedNativeFiles = /* @__PURE__ */ new WeakMap();
 var copyNativeFiles = (bundle) => ({
@@ -14716,14 +14728,13 @@ function projectNativeFilesSnapshot(project, entryName) {
   return step.value;
 }
 function* prepareNativeFilesSnapshot(project, entryName) {
-  const entries = ownedNativeFiles.get(project);
-  const cached2 = entries?.get(entryName) ?? (entryName === void 0 ? void 0 : [...entries?.values() ?? []].find((bundle2) => bundle2.entry === entryName));
+  const cached2 = cachedNativeFiles(project, entryName);
   if (cached2) return cached2;
   validateProject2(project);
   const retained = project.nativeFiles;
   if (!retained && hasSchematicHierarchy(project.schematic))
     fail6("a schematic hierarchy requires its complete native project files.");
-  const parsed = retained ? parseFiles(retained, project) : void 0;
+  const parsed = retained ? parseFiles(retained) : void 0;
   const oldProject = parsed?.projectFile;
   const oldStem = stem(
     oldProject?.name ?? retained?.entry ?? baseName(project.name ?? project.schematic.title)
@@ -14732,8 +14743,10 @@ function* prepareNativeFilesSnapshot(project, entryName) {
   const entry = entryName ?? defaultEntry;
   if (!safeName(entry) || !ext(entry, ".kicad_pro"))
     fail6("the save destination must be a .kicad_pro filename.");
-  const sameDestination = [...entries?.values() ?? []].find((bundle2) => bundle2.entry === entry);
-  if (sameDestination) return sameDestination;
+  if (entryName === void 0) {
+    const sameDestination = cachedNativeFiles(project, entry);
+    if (sameDestination) return sameDestination;
+  }
   const targetStem = stem(entry);
   const projectRenamed = targetStem !== oldStem;
   const rename = (name2) => {
@@ -14854,36 +14867,43 @@ function* prepareNativeFilesSnapshot(project, entryName) {
       ) : page.file.source
     });
   }
-  let boardSource2;
+  const owned = isOwnedProject(project);
+  let pendingBoard;
   let encodeBoardSource;
   if (project.pcb) {
     const previous2 = retained?.files.find((file) => ext(file.name, ".kicad_pcb"));
-    boardSource2 = isOwnedProject(project) ? ownedNativeBoardSources.get(project) : void 0;
-    if (boardSource2 === void 0) {
+    const name2 = previous2 ? rename(previous2.name) : targetStem + ".kicad_pcb";
+    const boardSchematic = projectSchematicSymbols3(project);
+    const generated = serializePCB(project.pcb, boardSchematic);
+    const basis = previous2 && !parsed?.schematic ? project : retained;
+    const cached3 = owned ? ownedNativeBoards.get(project.pcb) : void 0;
+    if (cached3 && cached3.basis === basis && cached3.generated === generated) {
+      files2.push(cached3.file.name === name2 ? cached3.file : { name: name2, source: cached3.file.source });
+    } else {
       const originalSchematic = parsed?.pages.length ? schematicSymbols(parsed.pages) : project.schematic;
-      const boardSchematic = projectSchematicSymbols3(project);
-      const currentBoardSource = serializePCB(project.pcb, boardSchematic);
-      const unchanged2 = parsed?.board && (previous2?.source === currentBoardSource || (parsed.boardSource ??= serializePCB(parsed.board, originalSchematic)) === currentBoardSource);
-      boardSource2 = previous2 && unchanged2 ? previous2.source : currentBoardSource;
-      if (previous2 && unchanged2)
+      const keepLayers = JSON.stringify(parsed?.board?.layers) === JSON.stringify(project.pcb.layers);
+      const unchanged2 = parsed?.board && (previous2?.source === generated || (parsed.schematic ? parsed.boardSource ??= serializePCB(parsed.board, originalSchematic) : serializePCB(parsed.board, originalSchematic)) === generated);
+      let boardSource2 = generated;
+      if (previous2 && unchanged2) {
+        boardSource2 = previous2.source;
         seedCleanBoardSource(
           previous2,
-          currentBoardSource,
-          JSON.stringify(parsed?.board?.layers) === JSON.stringify(project.pcb.layers),
+          generated,
+          keepLayers,
           originalSchematic.id,
           project,
           boardSchematic
         );
-      if (previous2 && !unchanged2) {
-        if (isOwnedProject(project) && currentBoardSource.length >= 256 * 1024) {
+      } else if (previous2) {
+        if (owned && generated.length >= 256 * 1024) {
           yield;
           materializedPCBTree(project.pcb, boardSchematic);
           yield;
         }
         boardSource2 = mergeBoardSource(
           previous2,
-          boardSource2,
-          JSON.stringify(parsed?.board?.layers) === JSON.stringify(project.pcb.layers),
+          generated,
+          keepLayers,
           originalSchematic.id,
           boardSchematic,
           project.pcb,
@@ -14892,11 +14912,9 @@ function* prepareNativeFilesSnapshot(project, entryName) {
           }
         );
       }
+      files2.push({ name: name2, source: boardSource2 });
+      if (owned && !unchanged2) pendingBoard = { basis, generated };
     }
-    files2.push({
-      name: previous2 ? rename(previous2.name) : targetStem + ".kicad_pcb",
-      source: boardSource2
-    });
     const model = modelCadFromProject(project);
     if (model) {
       files2.push({
@@ -14906,7 +14924,6 @@ function* prepareNativeFilesSnapshot(project, entryName) {
       });
     }
   }
-  const owned = isOwnedProject(project);
   const previous = owned ? new Map(retained?.files.map((file) => [rename(file.name), file])) : void 0;
   const renamedFiles = [];
   const bundle = owned ? ownProjectData({
@@ -14925,9 +14942,10 @@ function* prepareNativeFilesSnapshot(project, entryName) {
     })
   }) : { entry, files: files2 };
   validateKiCadProjectFiles(bundle);
-  if (owned && encodeBoardSource) {
+  if (pendingBoard && project.pcb) {
     const file = bundle.files.find((file2) => ext(file2.name, ".kicad_pcb"));
-    if (file) rememberNativeSourceJson(file, encodeBoardSource);
+    if (encodeBoardSource) rememberNativeSourceJson(file, encodeBoardSource);
+    ownedNativeBoards.set(project.pcb, { ...pendingBoard, file });
   }
   if (owned) {
     if (unchanged)
@@ -14938,7 +14956,6 @@ function* prepareNativeFilesSnapshot(project, entryName) {
       while (destinations.size > 3) destinations.delete(destinations.keys().next().value);
       ownedRenamedNativeFiles.set(original2, destinations);
     }
-    if (boardSource2 !== void 0) ownedNativeBoardSources.set(project, boardSource2);
     if (original && renamedSchematicSource !== void 0) {
       const destinations = ownedRenamedSchematicSources.get(schematic) ?? /* @__PURE__ */ new Map();
       destinations.set(projectName, { original: original.file, source: renamedSchematicSource });
@@ -14958,6 +14975,7 @@ function* prepareNativeFilesSnapshot(project, entryName) {
 var import_clipper_lib3 = __toESM(require_clipper(), 1);
 
 // lib/pcb-geometry-kernel.ts
+var layerBits = new Map(pcbCopperLayers.map((layer, i) => [layer, 2 ** i]));
 var pcbGeometry;
 
 // lib/pcb-clearance-sweep.ts
@@ -15476,6 +15494,7 @@ function worldZones(board) {
 }
 var clearanceArcTolerance = 1e-3;
 var clearanceArcGuard = 3 * clearanceArcTolerance + 4 * polygonResolution;
+var sweepMargin = 8 * polygonResolution;
 
 // lib/manufacturing-gerber.ts
 var import_clipper_lib4 = __toESM(require_clipper(), 1);
@@ -16363,10 +16382,9 @@ function exportSchematicNetlist(project) {
       });
   }
   const lines = [];
-  const encoder2 = new TextEncoder();
   let bytes = 0;
   const write = (line) => {
-    bytes += encoder2.encode(line).byteLength + 1;
+    bytes += utf8ByteLength(line) + 1;
     if (bytes > 32 * 1024 * 1024) throw new Error("Schematic netlist exceeds 32 MiB.");
     lines.push(line);
   };

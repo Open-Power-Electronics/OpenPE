@@ -84,10 +84,22 @@ function assertCopperModel(network: LayoutParasiticsNetwork) {
     );
   }
   assert.deepEqual(new Set(model.ports), ports);
-  const spiceLines = new Set(network.spice.split('\n'));
-  for (const { id, from, to, resistanceOhm, inductanceNh } of network.branches) {
-    assert.ok(spiceLines.has(`R${id} ${from} rl${id} ${resistanceOhm}`));
-    assert.ok(spiceLines.has(`L${id} rl${id} ${to} ${inductanceNh * 1e-9}`));
+  const aliases = new Set(network.islands.flatMap((island) => island.ports.slice(1)));
+  const node = (name: string) => (aliases.has(name) ? 'p' + name : name);
+  const lines = new Set(network.spice.split('\n'));
+  for (const { id, from, to, resistanceOhm } of network.branches)
+    assert.ok(lines.has(`R${id} ${node(from)} ${node(to)} ${resistanceOhm}`));
+  for (const { ports, peec } of network.islands) {
+    for (let i = 0; i < ports.length - 1; i++) {
+      const row = peec.inductanceNh[i],
+        port = ports[i + 1];
+      assert.ok(lines.has(`L${i + 1} ${port} p${port} ${row[i] * 1e-9}`));
+      for (let j = 0; j < i; j++) {
+        const k = row[j] / Math.sqrt(row[i] * peec.inductanceNh[j][j]);
+        assert.ok(Math.abs(k) <= 1);
+        if (k !== 0) assert.ok(lines.has(`K${i + 1}_${j + 1} L${i + 1} L${j + 1} ${k}`));
+      }
+    }
   }
   return { model, nodes, network };
 }
@@ -137,10 +149,9 @@ function assertFlybackInputJunction({
   assert.equal(junctions.length, 1, 'VIN_N has one real copper junction and one route bend');
   const [[junctionId, junction]] = junctions;
   assert.deepEqual(junction, { x: 86.469, y: 71.6, layer: 'F.Cu', name: 'n1' });
-  assert.equal(model.approximatedIslands.size, 0);
+  assert.ok(network.meshLayers.some((m) => m.layer === 'F.Cu'));
   assert.equal(model.branches.length, 3);
-  const bends = network.nodes.filter((node) => !node.pad && !node.junction);
-  assert.equal(bends.length, 1);
+
   const connectedPads = new Set<string>();
   for (const { from, to, resistanceOhm, inductanceNh } of model.branches) {
     assert.ok(from === junctionId || to === junctionId, 'Each VIN_N branch terminates at the T');
@@ -149,18 +160,15 @@ function assertFlybackInputJunction({
     assert.ok(pad);
     const label = `${pad.reference}.${pad.number}`;
     connectedPads.add(label);
-    const path =
-      label === 'J2.1' ? new Set([padId, junctionId, bends[0].id]) : new Set([padId, junctionId]);
-    const raw = network.branches.filter(({ from, to }) => path.has(from) && path.has(to));
-    assert.equal(raw.length, path.size - 1);
-    assert.equal(
-      resistanceOhm,
-      raw.reduce((sum, branch) => sum + branch.resistanceOhm, 0),
-    );
-    assert.equal(
-      inductanceNh,
-      raw.reduce((sum, branch) => sum + branch.inductanceNh, 0),
-    );
+    assert.ok(resistanceOhm > 0 && inductanceNh > 0);
+    // Each electrode is a true separator in the raw surface graph as well.
+    const seen = new Set([padId]);
+    for (const id of seen)
+      for (const edge of network.branches) {
+        const other = edge.from === id ? edge.to : edge.to === id ? edge.from : null;
+        if (other && other !== junctionId) seen.add(other);
+      }
+    assert.equal(model.ports.filter((port) => seen.has(port)).length, 1);
   }
   assert.deepEqual(connectedPads, new Set(['L1.3', 'CM2.1', 'J2.1']));
   const [island] = network.islands;
@@ -243,7 +251,8 @@ test('EMC Flyback verifies Net and Terminal parasitics for every native PCB net'
         [...baseline.keys(), 'copper-rl.kicad_sch'].sort(),
       );
       for (const [name, file] of baseline)
-        if (name.endsWith('.kicad_sch')) assert.notEqual(currentFiles.get(name)?.source, file.source);
+        if (name.endsWith('.kicad_sch'))
+          assert.notEqual(currentFiles.get(name)?.source, file.source);
 
       const restored = projectFromNativeFiles(current);
       assert.deepEqual(restored.schematic.parts, original.parts);
@@ -387,6 +396,7 @@ test('EMC Flyback verifies Net and Terminal parasitics for every native PCB net'
         assert.equal(measured.frequencyHz, frequencyHz);
         assert.ok(measured.shortestLengthMm > 0);
         assert.ok(measured.equivalentResistanceOhm > 0);
+        assert.ok(measured.equivalentInductanceNh > 0);
         assert.deepEqual(measured.spice.match(/^[RL]\d+ .+$/gm), [
           `R1 p1 rl1 ${measured.shortestResistanceOhm}`,
           `L1 rl1 p2 ${measured.routeSelfInductanceNh * 1e-9}`,

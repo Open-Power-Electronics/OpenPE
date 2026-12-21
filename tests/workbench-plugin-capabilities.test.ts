@@ -234,8 +234,33 @@ test('workbench plugin UI/Agent operations share refresh, lifecycle confirmation
       expectedRevision: '5',
     })) as ParasiticsTerminalResult & { revision: number };
     assert.equal(measured.revision, 5);
-    assert.equal(measured.shortestLengthMm, 10);
+    // The projected contacts fall between the circular tips and the
+    // intersection of the 0.5 mm trace edges with the 0.7 mm pads.
+    assert.ok(measured.shortestLengthMm >= 10 - 0.7);
+    assert.ok(measured.shortestLengthMm <= 10 - 2 * Math.sqrt(0.35 ** 2 - 0.25 ** 2));
     assert.ok(measured.equivalentResistanceOhm > 0);
+    assert.ok(measured.equivalentInductanceNh > 0);
+    const pitch = 0.2;
+    const manual = (await host.query('parasitics.measure', {
+      ...measureInput,
+      meshPitchMm: pitch,
+    })) as ParasiticsTerminalResult;
+    assert.equal(manual.meshPitchMm, pitch);
+    const custom = (await host.query('parasitics.extractNetwork', {
+      ...extractionInput,
+      meshPitchMm: pitch,
+    })) as { meshLayers: { pitchMm: number }[] };
+    assert.equal(custom.meshLayers[0].pitchMm, pitch);
+    for (const meshPitchMm of [0, 0.001, 11]) {
+      await assert.rejects(
+        host.query('parasitics.measure', { ...measureInput, meshPitchMm }),
+        /Invalid input/,
+      );
+      await assert.rejects(
+        host.execute('parasitics.importSchematic', { ...extractionInput, meshPitchMm }),
+        /Invalid input/,
+      );
+    }
     assert.deepEqual(
       await host.query('parasitics.measure', measureInput, { actor: 'agent' }),
       measured,
@@ -248,8 +273,10 @@ test('workbench plugin UI/Agent operations share refresh, lifecycle confirmation
     assert.equal(acNetwork.frequencyHz, frequencyHz);
     assert.equal(acMeasured.frequencyHz, frequencyHz);
     assert.ok(acMeasured.equivalentResistanceOhm > measured.equivalentResistanceOhm);
-    assert.equal(acMeasured.equivalentResistanceOhm, acNetwork.branches[0].resistanceOhm);
-    assert.equal(acMeasured.routeSelfInductanceNh, acNetwork.branches[0].selfPartialInductanceNh);
+    assert.ok(acNetwork.branches.length > 1);
+    assert.equal(acMeasured.shortestLengthMm, measured.shortestLengthMm);
+    assert.ok(acMeasured.routeSelfInductanceNh > 0);
+    assert.ok(acMeasured.equivalentResistanceOhm <= acMeasured.shortestResistanceOhm);
     assert.ok(acMeasured.spice.includes(`* R/L values evaluated at ${frequencyHz} Hz\n`));
     assert.ok(acMeasured.spice.includes('* p1 = J1.1\n* p2 = J2.1\n'));
     assert.ok(acMeasured.spice.includes(`R1 p1 rl1 ${acMeasured.shortestResistanceOhm}\n`));

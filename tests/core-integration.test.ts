@@ -238,6 +238,28 @@ test('capability schemas reject unsupported keywords and enforce nested choices 
     assert.equal(check(value).valid, false);
 });
 
+test('capability limits count Unicode code points and keep JSON choices distinct', () => {
+  const check = compileCapabilitySchema({
+    type: ['string', 'integer'],
+    minLength: 2,
+    maxLength: 3,
+  });
+  for (const value of ['µF', 'Ω🔌', '🔌🔌🔌', '\ud800x', 0]) assert.ok(check(value).valid);
+  for (const value of ['', '🔌', 'Ω🔌🔌V', 0.1, {}, null]) assert.ok(!check(value).valid);
+  assert.throws(() => compileCapabilitySchema({ type: 'constructor' }), /Invalid.*type/);
+  const distinct = compileCapabilitySchema({ uniqueItems: true });
+  assert.ok(distinct([1, '1', null, 'null', { a: 1 }]).valid);
+  assert.ok(
+    !distinct([
+      { a: 1, b: 2 },
+      { b: 2, a: 1 },
+    ]).valid,
+  );
+  const choice = compileCapabilitySchema({ oneOf: [{ type: 'integer' }, { type: 'number' }] });
+  assert.ok(choice(0.5).valid);
+  assert.ok(!choice(1).valid);
+});
+
 test('library catalog queries share authenticated host search and preserve bounded results', async () => {
   const core = new ProjectCore(createProject(emptyCircuit()));
   const host = createCapabilityHost();

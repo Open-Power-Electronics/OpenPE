@@ -50,13 +50,17 @@ test('schematic comparison follows stable IDs and materializes live values and g
 });
 
 test('library changes mark their instances and missing/empty sheets compare completely', () => {
-  const before = fixture(),
-    after = structuredClone(before);
+  const before = fixture();
+  before.parts.push(createPart(before, 'R', 50.8, 25.4));
+  const after = structuredClone(before);
   const part = before.parts[0];
   after.libraries[part.libId].push(['property', 'Description', 'Updated library']);
-  assert.deepEqual([...compareSchematicVersions(before, after)], [[part.id, 'changed']]);
+  assert.deepEqual(
+    [...compareSchematicVersions(before, after)],
+    before.parts.map((p) => [p.id, 'changed']),
+  );
   const added = compareSchematicVersions(undefined, before);
-  assert.equal(added.size, 5);
+  assert.equal(added.size, 6);
   assert.ok([...added.values()].every((kind) => kind === 'added'));
   assert.ok(
     [...compareSchematicVersions(before, undefined).values()].every((kind) => kind === 'removed'),

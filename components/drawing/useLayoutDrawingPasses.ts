@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createCopperTriangles, type ZoneOutlineDrawing } from '../pcbPresentationAnalysis';
+import type { ZoneOutlineDrawing } from '../pcbPresentationAnalysis';
+import { createCopperTriangles } from './copper';
 import type { BoardLayer, BoardZone, CopperLayer, Footprint, PCB } from '@/lib/pcb';
 import type { PCBDisplay } from '@/lib/pcb-display';
 import type { Polygon } from '@/lib/pcb-polygons';
@@ -7,6 +8,7 @@ import {
   stationaryExclusions,
   stationaryFootprintPasses,
   type layoutFootprintLayerPasses,
+  type layoutTrackLayerPasses,
 } from '../layoutLayerPasses';
 import { artworkPlanes } from './artwork';
 import { zoomCaptionPlanes, zoomDrillPlane, zoomOutlinePlanes } from './layoutZoom';
@@ -28,7 +30,8 @@ type Options = DrawingSelection & {
   pickup: DrawingSelection['hidden'];
   layers: PCBDisplay;
   copper: readonly CopperLayer[];
-  board: Pick<PCB, 'tracks' | 'arcTracks' | 'graphics' | 'layers' | 'zones'>;
+  board: Pick<PCB, 'graphics' | 'layers' | 'zones'>;
+  tracks: ReturnType<typeof layoutTrackLayerPasses>;
   partsById: Parameters<typeof zoomCaptionPlanes>[1];
   boardCaptions: Parameters<typeof zoomCaptionPlanes>[3];
   drillFootprints: readonly Footprint[];
@@ -58,7 +61,8 @@ function relevant(ids: ReadonlySet<string>, selected: ReadonlySet<string>) {
 /** Keep track-coordinate previews independent of pads, artwork and especially
  * static pours. These keys refer only to the current editor's display inputs. */
 export function useLayoutDrawingPasses({
-  board: { tracks, arcTracks, graphics, layers: boardLayers, zones: boardZones },
+  board: { graphics, layers: boardLayers, zones: boardZones },
+  tracks,
   footprints: { pads: allPads, graphics: allBodies, captions },
   partsById,
   boardCaptions,
@@ -139,17 +143,8 @@ export function useLayoutDrawingPasses({
     [paintFills, zones, fillGeometry, owners, locked, markedFills, highlighted, hiddenFills],
   );
   const trackInk = useMemo(
-    () =>
-      trackPlanes({
-        layers,
-        copper,
-        tracks,
-        arcTracks,
-        selected,
-        highlighted,
-        hidden: hiddenTracks,
-      }),
-    [layers, copper, tracks, arcTracks, selected, highlighted, hiddenTracks],
+    () => trackPlanes({ layers, copper, tracks, selected, highlighted, hidden: hiddenTracks }),
+    [layers, copper, tracks, selected, highlighted, hiddenTracks],
   );
   const padInk = useMemo(
     () =>

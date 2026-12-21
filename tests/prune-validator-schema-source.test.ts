@@ -1,17 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import vm from 'node:vm';
 import Ajv from 'ajv';
 import standalone from 'ajv/dist/standalone/index.js';
 import { build } from 'esbuild';
-import { pruneValidatorSchemaSource } from '../scripts/prune-validator-schema-source.mjs';
+import { validateDocument } from '../lib/project-validator.mjs';
+import { ownedValidatorSource } from '../scripts/owned-validator-source.mjs';
 import { optimizeStaticMaxLength } from '../scripts/ajv-length-guard.mjs';
 
 type Validator = ((data: unknown) => boolean) & { errors: unknown };
 async function load(source: string) {
   const result = await build({
-    stdin: { contents: source, resolveDir: process.cwd(), loader: 'js' },
+    stdin: { contents: source, resolveDir: path.resolve('lib'), loader: 'js' },
     bundle: true,
     write: false,
     platform: 'browser',
@@ -34,11 +36,16 @@ async function load(source: string) {
 }
 
 function compare(reference: Validator, pruned: Validator, value: unknown) {
-  assert.equal(pruned(value), reference(value));
-  assert.deepEqual(
-    JSON.parse(JSON.stringify(pruned.errors)),
-    JSON.parse(JSON.stringify(reference.errors)),
-  );
+  const valid = reference(value);
+  assert.equal(pruned(value), valid);
+  const errors = JSON.parse(JSON.stringify(reference.errors));
+  assert.deepEqual(JSON.parse(JSON.stringify(pruned.errors)), errors);
+  // The combined compiler moves private schema definitions. Compare the
+  // diagnostic fields that project validation exposes to callers.
+  const diagnostics = (list: typeof validateDocument.errors) =>
+    list?.map(({ instancePath, message, params }) => ({ instancePath, message, params }));
+  assert.equal(validateDocument(value), valid);
+  assert.deepEqual(diagnostics(validateDocument.errors), diagnostics(errors));
 }
 
 test('static schema pruning preserves complete native snapshot validation and errors', async () => {
@@ -56,7 +63,7 @@ test('static schema pruning preserves complete native snapshot validation and er
   );
   const source = standalone(ajv, ajv.compile(schema));
   const reference = await load(source);
-  const pruned = await load(pruneValidatorSchemaSource(source));
+  const pruned = await load(ownedValidatorSource(source));
   assert.ok(reference.bytes - pruned.bytes > 40_000, 'Unobserved schema branches are omitted.');
   const boost = JSON.parse(await readFile('lib/reference-examples.json', 'utf8'));
   const fixtures = [
@@ -72,7 +79,13 @@ test('static schema pruning preserves complete native snapshot validation and er
       ['schematic', 'components', 0, 'position', 'x'],
       ['schematic', 'components', 0, 'footprints', 0, 'side'],
       ['schematic', 'components', 0, 'footprints', 0, 'pads', 0, 'shape'],
+      ['schematic', 'components', 0, 'footprints', 0, 'graphics', 0, 'layer'],
+      ['schematic', 'nets', 0, 'pcb', 'tracks', 0, 'order'],
+      ['schematic', 'nets', 0, 'pcb', 'vias', 0, 'order'],
+      ['schematic', 'nets', 0, 'pcb', 'zones', 0, 'order'],
       ['pcb', 'graphics', 0, 'layer'],
+      ['pcb', 'zones', 0, 'order'],
+      ['nativeFiles', 'files', 0, 'encoding'],
     ]) {
       const changed = structuredClone(fixture);
       let parent = changed;
@@ -100,14 +113,19 @@ test('property membership retains all keys while enum error values retain their 
   const source = `
     const schema1 = {"properties":{"__proto__":{},"colour":{"enum":["red","green"],"description":"unused"},"other":{"type":"string"}},"description":"unused"};
     const own = Object.prototype.hasOwnProperty;
+    function validate1(data) {
+      let errors = 0;
+      if (!own.call(schema1.properties, data)) errors++;
+      return errors === 0;
+    }
     export default function validate(data) {
       return {
-        keys: Object.keys(data).map(key => own.call(schema1.properties, key)),
+        keys: Object.keys(data).map(validate1),
         error: {allowedValues: schema1.properties.colour.enum}
       };
     }
   `;
-  const pruned = pruneValidatorSchemaSource(source);
+  const pruned = ownedValidatorSource(source);
   assert.doesNotMatch(pruned, /unused|"type"/);
   const original = await load(source);
   const optimized = await load(pruned);
@@ -128,5 +146,5 @@ test('unfamiliar generated schema syntax and uses require review', () => {
     'const schema1 = {}; unknown.call(schema1.properties, key);',
     'const schema1 = {}; const error={allowedValues:schema1.properties.missing.enum};',
   ])
-    assert.throws(() => pruneValidatorSchemaSource(source));
+    assert.throws(() => ownedValidatorSource(source), /syntax errors|schema literals|Unfamiliar/);
 });

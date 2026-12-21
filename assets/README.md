@@ -8,15 +8,19 @@ Update the diagram and contract together when implemented boundaries change. `np
 
 [vision.drawio](vision.drawio) preserves the original Page-2 concept in the Original Page-2 sheet and adapts it to the current project in the Vision sheet. Solid nodes show the implemented foundation; dashed nodes describe future task goals, analytical studies and broader reviewed guidance. Future labels are conceptual directions, not registered APIs, supported features or delivery commitments. The vision retains ProjectCore transactions, native KiCad ownership, scoped tools and host execution boundaries; the current architecture and feature contracts remain authoritative for implemented behaviour.
 
-The images under `readme/` come from the OpenPE website repository
-(`Open-Power-Electronics/open-power-electronics.github.io`).
+## README images
 
-- `readme/workspace.webp` is a byte-for-byte copy of the website's `public/media/workspace.webp`. It shows the EMC Flyback layout with transformer T1 selected.
+Both READMEs share the workspace screenshot and Assembly render with the [website](https://github.com/Open-Power-Electronics/open-power-electronics.github.io/tree/main/public/media). All four views use the native [EMC Flyback project](../docs/EMC-FLYBACK.md) in the OpenPE v0.3.0 renderer in an isolated browser session. They require no Agent replies or simulation results.
 
-- `readme/schematic-simulation.jpg` comes from `public/media/clips/spice.jpg`. It shows an optocoupler and shunt-reference feedback schematic beside a VOUT transient chart comparing Baseline and Tuned traces inside a ±1% band.
+| File under `readme/`          | View in OpenPE                                                                        | File under the website’s `public/media/` |
+| ----------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `workspace.webp`              | Light theme, Layout with T1 selected, bundled plugin tools and an empty Agent session | `workspace.webp`                         |
+| `primary-loop-schematic.webp` | Schematic with **Visualization → Tags → Primary loop** selected                       | README only                              |
+| `primary-loop-layout.webp`    | Layout with the same tag active, including the saved copper pours                     | README only                              |
+| `model-cad.jpg`               | Assembly render of the populated PCB and 33 solids from `emc-flyback.FCStd`           | `openpe-workflow-demo.jpg`               |
 
-- `readme/pcb-layout.jpg` comes from `public/media/clips/layout.jpg`. It shows Before and After PCB copper around D3, D7, C18 and C19, with a small editor inset.
+Keep the 2× WebP captures lossless. The 2048 × 1152 Assembly render uses 128 samples per pixel and also supplies the website’s social preview. The first frame shows the same assembly on white without a logo, axes or scale. The OpenPE mark and name fade in with the website headline during playback. Its poster comes from the first frame of the web video. The [design attribution](../README.md#acknowledgements) applies to all four views.
 
-- `readme/model-cad.jpg` comes from `public/media/clips/case.jpg`. It shows an enclosure with the lid raised over a populated board, PCB and Lid controls, and a small Model inset.
+## Home artwork
 
 [The Home circuit texture](../public/brand/site-circuit.svg) comes from the OpenPE website's `src/assets/site-circuit.svg`. The app uses its geometry as a mask with theme-aware colours.

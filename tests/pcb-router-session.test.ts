@@ -234,13 +234,31 @@ test('gesture clearance rechecks exact coordinates, current obstacles and statio
   assert.match(reference.validate(blocked), /blocked/);
   for (const probe of [clear, blocked, clear, blocked, blocked, clear])
     assert.equal(dynamic.validate(probe), reference.validate(probe));
-  const moved = { ...pcb.tracks[0], start: { x: 21, y: 8 }, end: { x: 21, y: 12 } };
-  const overlay = createDynamicPCBRouter({ ...empty, tracks: [moved] }, options, session);
-  assert.match(overlay.validate(clear), /blocked/);
+  assert.throws(
+    () => createDynamicPCBRouter({ ...empty, tracks: [pcb.tracks[0]] }, options, session),
+    /stationary record/,
+  );
+  const moved = ownProjectData({ ...pcb.tracks[0], start: { x: 21, y: 8 }, end: { x: 21, y: 12 } });
+  for (let retry = 0; retry < 2; retry++) {
+    const overlay = createDynamicPCBRouter({ ...empty, tracks: [moved] }, options, session);
+    assert.match(overlay.validate(clear), /blocked/);
+  }
   assert.equal(dynamic.validate(clear), '');
   createPCBRouter({ ...pcb, tracks: [moved] }, options, session);
   assert.match(createDynamicPCBRouter(empty, options, session).validate(clear), /blocked/);
   assert.equal(dynamic.validate(clear), '');
+});
+
+test('a caller-frozen board edge cannot mask a broken outline in a later preparation', () => {
+  const pcb = structuredClone(board());
+  const options = { layer: 'F.Cu' as const, netId: pcb.nets[0].id, width: 0.2, clearance: 0.25 };
+  const session = createPCBRouterSession();
+  for (const edge of pcb.graphics) Object.freeze(edge);
+  createPCBRouter(pcb, options, session);
+  pcb.graphics[0].end.x -= 2;
+  assert.throws(() => createPCBRouter(pcb, options, session), /outline|closed/i);
+  pcb.graphics[0].end.x += 2;
+  assert.equal(createPCBRouter(pcb, options, session).validate([{ x: 2, y: 2 }]), '');
 });
 
 test('a reversed gesture segment charges its own ordered endpoint and obstacle checks', () => {

@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { agentName } from '@/lib/agent-providers';
 import { api, type RawKiCadSelection } from '@/lib/bridge';
 import { readChatEvents, type AgentQuestionRequest, type ReasoningEffort } from '@/lib/chat-stream';
-import { exceedsUtf8ByteLimit } from '@/lib/utf8-byte-limit';
+import { exceedsUtf8ByteLimit } from '@/api/utf8-byte-limit';
 import { selectAgentProvider, type AgentPreferences } from '@/lib/workspace-state';
 import AgentComposer from './AgentComposer';
 import AgentLogo from './AgentLogo';

@@ -55,7 +55,6 @@ const defaultOutputs = [
   'schemas/internal-project-snapshot.schema.json',
   'lib/manufacturing-font.json',
   'lib/project-validator.mjs',
-  'lib/project-document-validator.mjs',
   'server/example-models-lock.mjs',
   'server/plugin-project-format.cjs',
   'server/capability-schema-format.mjs',

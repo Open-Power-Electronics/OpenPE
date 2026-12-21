@@ -400,6 +400,20 @@ export function resolveSymbol(
   }
   return result;
 }
+/** First available positive suffix per prefix, including earlier choices in the same edit. */
+export function referenceAllocator(parts: readonly Part[], reserved: readonly string[]) {
+  const used = new Set(reserved);
+  for (const part of parts) used.add(part.ref);
+  const next = new Map<string, number>();
+  return (prefix: string) => {
+    let i = next.get(prefix) ?? 1;
+    while (used.has(prefix + i)) i++;
+    const ref = prefix + i;
+    used.add(ref);
+    next.set(prefix, i + 1);
+    return ref;
+  };
+}
 export function createLibraryPart(
   d: Circuit,
   library: SExpr,
@@ -410,15 +424,13 @@ export function createLibraryPart(
 ): Part {
   const libId = val(library);
   const prefix = propertyValue(library, 'Reference') || 'U';
-  let i = 1;
-  const shared = d.parts.find(
-    (p) => p.libId === libId && !d.parts.some((q) => q.ref === p.ref && (q.unit || 1) === unit),
-  );
-  while (reservedReferences.includes(prefix + i) || d.parts.some((p) => p.ref === prefix + i)) i++;
+  const placed = new Set<string>();
+  for (const p of d.parts) if ((p.unit || 1) === unit) placed.add(p.ref);
+  const shared = d.parts.find((p) => p.libId === libId && !placed.has(p.ref));
   return {
     id: uid(),
     libId,
-    ref: shared?.ref || prefix + i,
+    ref: shared?.ref || referenceAllocator(d.parts, reservedReferences)(prefix),
     value: shared?.value || propertyValue(library, 'Value') || libId.split(':').at(-1)!,
     x: snap(x),
     y: snap(y),

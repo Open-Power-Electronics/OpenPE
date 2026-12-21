@@ -138,8 +138,15 @@ try {
     frequencyHz: 0,
     meshLayers: [{ layer: 'F.Cu', pitchMm: 0.4, zoneIds: ['zone'], trackIds: [] }],
     islands: [
-      { id: 1, ports: ['n1', 'n5'] },
-      { id: 2, ports: ['n6'] },
+      {
+        id: 1,
+        ports: ['n1', 'n5'],
+        peec: {
+          nodes: ['n1', 'n5'],
+          inductanceNh: [[0.17 + (0.19 / 0.242) ** 2 * 0.83 + (0.052 / 0.242) ** 2 * 0.46 + 1.3]],
+        },
+      },
+      { id: 2, ports: ['n6'], peec: { nodes: [], inductanceNh: [] } },
     ],
     nodes: [
       { id: 'n1', pad: { reference: 'J1', number: '1' }, island: 1 },
@@ -213,6 +220,9 @@ try {
   assert.equal(await frequencyUnit.textContent(), 'Hz');
   await panel.getByText('Frequency', { exact: true }).waitFor();
   assert.equal(await panel.getByText('Frequency (DC)', { exact: true }).count(), 0);
+  const mesh = panel.getByRole('textbox', { name: 'Mesh pitch', exact: true });
+  assert.equal(await mesh.inputValue(), '');
+  assert.equal(await mesh.getAttribute('placeholder'), 'Auto');
   const plating = panel.getByRole('textbox', { name: 'Via plating thickness', exact: true });
   const [frequencyRow, copperRow, platingRow] = await Promise.all(
     [frequency, copper, plating].map((field) =>
@@ -461,6 +471,8 @@ try {
     startLayer: 'F.Cu',
     endLayer: 'F.Cu',
     equivalentResistanceOhm: 0.0125,
+    equivalentInductanceNh: 2.45,
+    meshPitchMm: 0.4,
     shortestLengthMm: 7.5,
     shortestResistanceOhm: 0.015,
     routeSelfInductanceNh: 3.25,
@@ -480,6 +492,7 @@ try {
   await expectRequest(9, terminalInput, '2', 'parasitics.measure');
   await reply(9, measured);
   await measurements.getByText('Equivalent resistance', { exact: true }).waitFor();
+  await measurements.getByText('Equivalent partial inductance', { exact: true }).waitFor();
   await measurements.getByText('Route length', { exact: true }).waitFor();
   assert.equal(await displayedBranches.locator('..').locator('dd').textContent(), '1');
   assert.match(await measurements.innerText(), /12\.5(?:0*)?\s*mΩ/);
@@ -612,7 +625,13 @@ try {
     ...result,
     netId: 'other',
     meshLayers: [],
-    islands: [{ id: 1, ports: ['n1', 'n5', 'n9'] }],
+    islands: [
+      {
+        id: 1,
+        ports: ['n1', 'n5', 'n9'],
+        peec: { nodes: ['n1', 'n5', 'n9', 'n2'], inductanceNh: [[2], [1, 2], [1, 1, 1]] },
+      },
+    ],
     nodes: [
       result.nodes[0],
       { id: 'n2', island: 1, junction: { layer: 'F.Cu', x: 12.5, y: 22.25 } },
@@ -635,7 +654,7 @@ try {
     const row = connections.getByRole('row').filter({ hasText: name });
     await row.getByText('n1', { exact: true }).waitFor();
   }
-  assert.equal(await connections.getByText(/use separate R and L equivalents/).count(), 0);
+  assert.equal(await connections.getByText(/Shared copper can connect pads/).count(), 0);
   await clearSelection.click();
   await clearFrames();
   assert.equal(await cancelled(14), true);
@@ -645,10 +664,21 @@ try {
   await terminalTab.click();
   await page.evaluate(() => window.updatePanel({ terminalIds: ['start', 'end'] }));
   await expectRequest(15, terminalInput, '2', 'parasitics.measure');
+  await mesh.fill('0');
+  await panel.getByRole('alert').filter({ hasText: 'Enter a mesh pitch' }).waitFor();
+  assert.equal(await cancelled(15), true);
+  assert.equal(await requests(), 16);
+  await reply(15, measured);
+  await mesh.fill('0.2');
+  await expectRequest(16, { ...terminalInput, meshPitchMm: 0.2 }, '2', 'parasitics.measure');
+  await reply(16, { ...measured, meshPitchMm: 0.2 });
+  await measurements.getByText('0.2 mm', { exact: true }).waitFor();
+  await mesh.fill('');
+  await expectRequest(17, terminalInput, '2', 'parasitics.measure');
   await close.click();
   await panel.waitFor({ state: 'detached' });
-  assert.equal(await cancelled(15), true);
-  await reply(15, measured);
+  assert.equal(await cancelled(17), true);
+  await reply(17, measured);
   assert.deepEqual(errors, []);
   console.log(
     'Layout Parasitics panel passed: Net, Terminal and Tags navigation, DC and SI frequency settings, frequency-aware extraction, measurement and import requests, pad and junction connections, SPICE copy, invalid/stale results, IME and cancellation.',

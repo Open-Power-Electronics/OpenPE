@@ -9,7 +9,8 @@ import {
   type RefObject,
 } from 'react';
 import { createDrawingController } from './controller';
-import type { DrawingBatch, PlanePaint, PlanePass } from './geometry';
+import type { DrawingBatch } from './batch';
+import type { PlanePaint, PlanePass } from './geometry';
 
 export const DrawingSurface = createContext<ReturnType<typeof createDrawingController> | null>(
   null,

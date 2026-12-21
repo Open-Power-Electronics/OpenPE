@@ -131,6 +131,28 @@ function validateAnnotationImage(value) {
   if (!data || !end) throw new Error("Incomplete annotation PNG.");
 }
 
+// api/utf8-byte-limit.ts
+var encoding;
+function countBytes(source, limit) {
+  if (!/[^\x00-\x7f]/.test(source)) return source.length;
+  const { encoder, scratch } = encoding ??= {
+    encoder: new TextEncoder(),
+    scratch: new Uint8Array(65536)
+  };
+  let read = 0;
+  let bytes = 0;
+  while (read < source.length) {
+    const next = encoder.encodeInto(source.slice(read), scratch);
+    read += next.read;
+    bytes += next.written;
+    if (bytes > limit) break;
+  }
+  return bytes;
+}
+function utf8ByteLength(source) {
+  return countBytes(source, Infinity);
+}
+
 // lib/agent-files.ts
 var maxAgentFiles = 4;
 var maxAgentTextBytes = 128 * 1024;
@@ -197,7 +219,7 @@ function validateAgentFiles(value) {
     } else {
       if (typeof item.text !== "string" || !item.text.length || item.text.length > maxAgentTextBytes || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]/u.test(item.text))
         throw new Error("Choose nonempty UTF-8 text files up to 128 KiB without binary data.");
-      bytes += new TextEncoder().encode(item.text).length;
+      bytes += utf8ByteLength(item.text);
       if (bytes > maxAgentTextBytes) throw new Error("Text attachments exceed 128 KiB in total.");
     }
   }

@@ -9,7 +9,8 @@ const bundle = await build({
     contents: `
 import * as THREE from 'three';
 import { requestModelGPUViewport } from './components/model-gpu-viewport';
-import { createModelSolderMaskSurface, createModelBoardDisplayGroups, defaultModelBoardDisplay, modelBoardDisplayColors } from './lib/model-board-display';
+import { createModelSolderMaskSurface, createModelBoardDisplayGroups } from './lib/model-board-surfaces';
+import { defaultModelBoardDisplay, modelBoardDisplayColors } from './lib/model-board-display';
 import { createModelExplodedView } from './lib/model-exploded-view';
 import { createEmptyPCB } from './lib/pcb-layout';
 window.checkMaskColors=async()=>{

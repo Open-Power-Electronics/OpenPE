@@ -10,9 +10,8 @@ import { modelVisibleBounds } from '../lib/model-visible-bounds';
 import {
   createModelBoardDisplayGroups,
   createModelSolderMaskSurface,
-  modelBoardDisplayColors,
-  defaultModelBoardDisplay,
-} from '../lib/model-board-display';
+} from '../lib/model-board-surfaces';
+import { modelBoardDisplayColors, defaultModelBoardDisplay } from '../lib/model-board-display';
 import type { ModelCadObject } from '../lib/model-cad';
 import {
   createModelCadEdgeHighlight,

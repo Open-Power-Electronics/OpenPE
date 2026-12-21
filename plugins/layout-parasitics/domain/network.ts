@@ -5,8 +5,10 @@ import {
   prepareCopperGraph,
   type CopperJunction,
   type ParasiticsGeometry,
+  type ParasiticsSettings,
 } from './analysis';
 import type { CopperMeshLayer } from './copper-sheet';
+import { meshPeec, type PeecPorts } from './peec';
 import { copperSpiceComment } from './spice';
 
 export type ParasiticsNetworkInput = ParasiticsGeometry & { netId: string };
@@ -35,9 +37,10 @@ type CopperIsland = {
   id: number;
   subcircuit: string;
   ports: string[];
+  peec: PeecPorts;
 };
 
-export type LayoutParasiticsNetwork = Required<ParasiticsGeometry> & {
+export type LayoutParasiticsNetwork = ParasiticsSettings & {
   netId: string;
   netName: string;
   nodes: CopperNode[];
@@ -85,7 +88,7 @@ export function extractLayoutParasiticsNetwork(
     const subcircuit = `openpe_copper_${netIndex + 1}_${id}`;
     const queue = [seed];
     const pads: { nodeId: string; pad: NonNullable<CopperNode['pad']> }[] = [];
-    const elements: string[] = [];
+    const startIndex = branches.length;
     nodes[seed].island = id;
     for (const from of queue) {
       const node = nodes[from];
@@ -110,14 +113,19 @@ export function extractLayoutParasiticsNetwork(
           selfPartialInductanceNh: edge.selfPartialInductanceNh,
           inductanceNh: edge.inductanceNh,
         });
-        elements.push(
-          `R${index} ${node.id} rl${index} ${edge.resistance}`,
-          `L${index} rl${index} ${other.id} ${edge.inductanceNh * 1e-9}`,
-        );
       }
     }
     const ports = pads.length ? pads.map(({ nodeId }) => nodeId) : [nodes[seed].id];
-    islands.push({ id, subcircuit, ports });
+    // Reference the first pad. Additional internal junctions are retained
+    // for the diagram but do not add external terminals to SPICE.
+    const retained = queue.filter((n) => nodes[n].pad);
+    if (retained.length > 1)
+      retained.push(...queue.filter((n) => !nodes[n].pad && nodes[n].junction));
+    const peec: PeecPorts = {
+      nodes: retained.map((n) => nodes[n].id),
+      inductanceNh: retained.length > 1 ? meshPeec(graph, queue).projectPorts(retained) : [],
+    };
+    islands.push({ id, subcircuit, ports, peec });
     spice.push('', `.subckt ${subcircuit} ${ports.join(' ')}`);
     for (const { nodeId, pad } of pads) {
       spice.push(
@@ -125,7 +133,32 @@ export function extractLayoutParasiticsNetwork(
       );
     }
     if (!pads.length) spice.push(`* ${ports[0]} = reference port for copper without pads`);
-    spice.push(...elements, `.ends ${subcircuit}`);
+    // Keep the original resistor graph. Insert one inductor per
+    // independent port before it. This avoids singular K matrices on
+    // cycles and a quadratic netlist in the number of mesh faces.
+    const aliases = new Map<string, string>();
+    if (pads.length > 1)
+      spice.push('* PEEC projection on resistive port currents, reference ' + ports[0]);
+    for (let i = 0; i < pads.length - 1; i++) {
+      const port = ports[i + 1];
+      const row = peec.inductanceNh[i];
+      aliases.set(port, 'p' + port);
+      spice.push(`L${i + 1} ${port} p${port} ${row[i] * 1e-9}`);
+      for (let j = 0; j < i; j++) {
+        const k = row[j] / Math.sqrt(row[i] * peec.inductanceNh[j][j]);
+        if (!Number.isFinite(k) || Math.abs(k) > 1 + 1e-9)
+          throw Error('Invalid PEEC port coupling.');
+        if (k !== 0)
+          spice.push(`K${i + 1}_${j + 1} L${i + 1} L${j + 1} ${Math.max(-1, Math.min(1, k))}`);
+      }
+    }
+    for (const branch of branches.slice(startIndex)) {
+      const { id, from, to, resistanceOhm } = branch;
+      spice.push(
+        ['R' + id, aliases.get(from) ?? from, aliases.get(to) ?? to, resistanceOhm].join(' '),
+      );
+    }
+    spice.push(`.ends ${subcircuit}`);
   }
   return {
     netId: net.id,

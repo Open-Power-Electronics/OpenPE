@@ -1,6 +1,7 @@
 import { Matrix4, Mesh, Vector3, type Group, type Object3D } from 'three';
 import type { PCB } from './pcb';
-import { applyModelSolderMaskExplosion, type ModelBoardDisplayGroups } from './model-board-display';
+import type { ModelBoardDisplayGroups } from './model-board-display';
+import { applyModelSolderMaskExplosion } from './model-board-surfaces';
 
 export type ModelExplodedView = {
   distance: number;

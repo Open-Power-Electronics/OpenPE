@@ -39,8 +39,14 @@ See [Datasheets](DATASHEETS.md) for the reviewed controller records and optional
 local PDFs. [EMC Flyback](EMC-FLYBACK.md) owns that example's native conversion,
 testbench and enclosure verification.
 
-Discovered Example cards show a read-only thumbnail of the native root sheet.
-The host resolves the listed example ID when the card becomes visible.
+Bundled Home cards parse just the matching native root schematic from the
+lazy-loaded catalog snapshots. Each active card prepares its read-only
+thumbnail in idle time and retains it while mounted. Folding a section or
+leaving Home cancels pending card work. Only opening creates an editable
+copy and validates the complete project, including the PCB and Assembly.
+
+For discovered Example cards the host resolves the listed ID when the card
+becomes visible and reads the native root sheet for the thumbnail.
 
 ## Reference circuit conversion
 

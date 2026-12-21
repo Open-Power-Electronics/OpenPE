@@ -4,7 +4,8 @@ import {
   type Part,
   type Wire,
   pinPositions,
-  serializeCircuit,
+  materializedCircuitTree,
+  materializeSymbol,
   snap,
   uid,
   fmt,
@@ -15,8 +16,8 @@ import {
   schematicSheetNamePosition,
   schematicSheetPorts,
 } from './schematic-hierarchy';
-import { child, children, num, parseSExpr, val, quote, type SExpr } from './sexpr';
-import { symbolAnnotation, unitGraphics } from './library';
+import { child, children, copySExpr, num, val, quote, type SExpr } from './sexpr';
+import { referenceAllocator, symbolAnnotation, unitGraphics } from './library';
 import {
   isSchematicNoteStrokeType,
   schematicOutlineBounds,
@@ -36,7 +37,7 @@ import { schematicConnectivity, SchematicConnectionConflict } from './schematic-
 import { assertSheetConnectivity } from './schematic-sheet-extract';
 import { isOwnedCircuit } from './immutable-project';
 import { documentPinKey, projectNetGroups } from './project-net-groups';
-import { fromProjectDocument, toProjectDocument } from './project-document';
+import { fromDetachedProjectDocument, toProjectDocument } from './project-document';
 
 type ConnectionNetIdentities = {
   readonly wireNets: ReadonlyMap<string, number>;
@@ -148,15 +149,14 @@ export function objectPosition(d: Circuit, id: string): Point | null {
     const p = d.parts.find((p) => p.id === field.id);
     return p ? symbolAnnotation(p, d.libraries[p.libId], field.field) : null;
   }
-  const object = [
-      ...d.parts,
-      ...d.labels,
-      ...d.junctions,
-      ...(d.noConnects || []),
-      ...schematicTexts(d.original),
-      ...schematicSheetPorts(d),
-  ].find((p) => p.id === id);
-  if (object) return object;
+  for (const objects of [d.parts, d.labels, d.junctions, d.noConnects ?? []]) {
+    const object = objects.find((p) => p.id === id);
+    if (object) return object;
+  }
+  const note = schematicTexts(d.original).find((p) => p.id === id);
+  if (note) return note;
+  const port = schematicSheetPorts(d).find((p) => p.id === id);
+  if (port) return port;
   const block = schematicSheetBlocks(d).find((sheet) => sheet.id === id);
   return block ? { x: block.x + block.width / 2, y: block.y + block.height / 2 } : null;
 }
@@ -180,10 +180,7 @@ function setFieldPosition(d: Circuit, id: string, position: Point) {
     return;
   }
   const p = d.parts.find((p) => p.id === field.id)!;
-  // Materialize just this instance, preserving imported effects and other fields.
-  const raw = children(parseSExpr(serializeCircuit(d)), 'symbol').find(
-    (s) => val(child(s, 'uuid')) === p.id,
-  )!;
+  const raw = materializeSymbol(d, p);
   const property = children(raw, 'property').find((n) => val(n) === field.field)!;
   const at = child(property, 'at')!;
   at[1] = fmt(position.x);
@@ -194,16 +191,19 @@ function setFieldPosition(d: Circuit, id: string, position: Point) {
 // Floating poses have an immutable gesture basis. Copy only objects that this
 // pose can modify so retained symbol libraries and unrelated native content keep
 // their identities. Ordinary editing functions still return detached documents.
-function selectionPoseCopy(source: Circuit, ids: readonly string[]): Circuit {
-  const selected = new Set(ids);
-  const owners = new Set(ids.map((id) => selectedField(id)?.id).filter(Boolean));
+function selectionPoseCopy(source: Circuit, selected: ReadonlySet<string>): Circuit {
+  const owners = new Set<string>();
+  for (const id of selected) {
+    const field = selectedField(id);
+    if (field) owners.add(field.id);
+  }
   const original = source.original?.map((node) => {
     if (!Array.isArray(node) ||
       (node[0] !== 'text' && node[0] !== 'sheet' && node[0] !== 'hierarchical_label'))
       return node;
     const id = val(child(node, 'uuid'));
     return selected.has(id) || (node[0] === 'sheet' && selected.has(fieldId(id, 'Sheetname')))
-      ? structuredClone(node)
+      ? copySExpr(node)
       : node;
   });
   return {
@@ -267,6 +267,25 @@ function poseSheetBlocks(
   }
   schematicSheetBlocks(d);
 }
+const translation = (delta: Point) => (p: Point) => ({
+  x: Number((p.x + delta.x).toFixed(4)),
+  y: Number((p.y + delta.y).toFixed(4)),
+});
+function poseObjects(d: Circuit, selected: ReadonlySet<string>, pose: (p: Point) => Point) {
+  for (const objects of [d.parts, d.labels, d.junctions, d.noConnects ?? []])
+    for (const p of objects) if (selected.has(p.id)) Object.assign(p, pose(p));
+  for (const w of d.wires)
+    if (selected.has(w.id)) {
+      w.a = pose(w.a);
+      w.b = pose(w.b);
+    }
+}
+function poseRecord(record: SExpr, pose: (p: Point) => Point) {
+  const at = child(record, 'at')!,
+    p = pose({ x: Number(at[1]), y: Number(at[2]) });
+  at[1] = fmt(p.x);
+  at[2] = fmt(p.y);
+}
 export function moveSelection(
   source: Circuit,
   ids: string[],
@@ -274,39 +293,22 @@ export function moveSelection(
   connected = false,
   immutablePose = false,
 ): Circuit {
-  const d = immutablePose ? selectionPoseCopy(source, ids) : structuredClone(source),
-    selected = new Set(ids);
-  const translate = (p: Point) => ({
-    x: Number((p.x + delta.x).toFixed(4)),
-    y: Number((p.y + delta.y).toFixed(4)),
-  });
-  for (const p of d.parts) if (selected.has(p.id)) Object.assign(p, translate(p));
-  for (const p of [...d.labels, ...d.junctions, ...(d.noConnects || [])])
-    if (selected.has(p.id)) Object.assign(p, translate(p));
-  for (const w of d.wires)
-    if (selected.has(w.id)) {
-      w.a = translate(w.a);
-      w.b = translate(w.b);
-    }
+  const selected = new Set(ids),
+    d = immutablePose ? selectionPoseCopy(source, selected) : structuredClone(source),
+    translate = translation(delta);
+  poseObjects(d, selected, translate);
   if (delta.x || delta.y) poseSheetBlocks(d, selected, translate);
   for (const record of [
     ...children(d.original || [], 'text'),
     ...children(d.original || [], 'hierarchical_label'),
   ])
-    if (selected.has(val(child(record, 'uuid')))) {
-      const at = child(record, 'at')!,
-        p = translate({ x: Number(at[1]), y: Number(at[2]) });
-      at[1] = fmt(p.x);
-      at[2] = fmt(p.y);
-    }
+    if (selected.has(val(child(record, 'uuid')))) poseRecord(record, translate);
   for (const id of ids) {
-    const field = selectedField(id),
-      position = objectPosition(source, id);
-    if (
-      field && position && !selected.has(field.id) &&
-      (field.field !== 'Sheetname' || delta.x || delta.y)
-    )
-      setFieldPosition(d, id, translate(position));
+    const field = selectedField(id);
+    if (!field || selected.has(field.id) || (field.field === 'Sheetname' && !delta.x && !delta.y))
+      continue;
+    const position = objectPosition(source, id);
+    if (position) setFieldPosition(d, id, translate(position));
   }
   return connected && (delta.x || delta.y)
     ? rerouteSelectionConnections(source, d, ids, immutablePose)
@@ -791,7 +793,7 @@ function routeSelectionPose(
           b: wireEndpoint(points[j]),
         };
         if (!first && w.raw) {
-          segment.raw = structuredClone(w.raw);
+          segment.raw = copySExpr(w.raw);
           child(segment.raw, 'uuid')![1] = quote(segment.id);
         }
         if (connectionMoved) affectedWires?.add(segment.id);
@@ -1089,7 +1091,7 @@ export function prepareSchematicNoteProperties(
         ? schematicTextBoxes
         : schematicPolylines;
   validate([current]);
-  const node = structuredClone(current);
+  const node = copySExpr(current);
   let changed = false;
   function setNumber(record: SExpr, at: number, value?: number) {
     if (value === undefined || num(record, at) === value) return;
@@ -1155,7 +1157,7 @@ export function saveAnnotation(source: Circuit, text: string, position: Point, i
   }
   const circuit = structuredClone(source);
   id = uid();
-  circuit.original ||= parseSExpr(serializeCircuit(circuit));
+  circuit.original ??= copySExpr(materializedCircuitTree(circuit));
   circuit.original.push([
     'text',
     quote(text),
@@ -1186,17 +1188,12 @@ export function removeSelection(source: Circuit, ids: string[]) {
   }
   return d;
 }
-function freshRaw(raw: SExpr | undefined) {
-  if (!raw) return undefined;
-  const result = structuredClone(raw);
-  const visit = (n: SExpr) => {
-    for (const c of n.filter((v): v is SExpr => Array.isArray(v))) {
-      if (c[0] === 'uuid') c[1] = quote(uid());
-      else visit(c);
-    }
-  };
-  visit(result);
-  return result;
+function refreshIds(node: SExpr) {
+  for (const item of node) {
+    if (!Array.isArray(item)) continue;
+    if (item[0] === 'uuid') item[1] = quote(uid());
+    else refreshIds(item);
+  }
 }
 export function duplicateSelection(
   source: Circuit,
@@ -1204,46 +1201,59 @@ export function duplicateSelection(
   delta: Point = { x: 10.16, y: 10.16 },
   reservedReferences: string[] = [],
 ) {
-  const d = structuredClone(source),
-    selected = new Set(ids),
-    copies: string[] = [],
-    refs = new Map<string, string>();
+  return copySelectionInto(source, source, new Set(ids), delta, reservedReferences);
+}
+
+// Copy from the selection's snapshot into a single detached copy of the live sheet.
+function copySelectionInto(
+  current: Circuit,
+  source: Circuit,
+  selected: ReadonlySet<string>,
+  delta: Point,
+  reservedReferences: string[],
+) {
+  const d = structuredClone(current);
+  const copies: string[] = [];
+  const parts = source.parts.filter((p) => selected.has(p.id));
+  if (current !== source) {
+    d.libraries = { ...source.libraries, ...d.libraries };
+    d.noConnects ??= [];
+    reservedReferences = [...reservedReferences, ...parts.map((p) => p.ref)];
+  }
+  const allocate = referenceAllocator(d.parts, reservedReferences);
+  const refs = new Map<string, string>();
   const clone = <T extends { id: string; raw?: SExpr }>(p: T): T => {
     const v = structuredClone(p);
     v.id = uid();
     if (v.raw) {
-      v.raw = freshRaw(v.raw);
-      child(v.raw!, 'uuid')![1] = quote(v.id);
+      refreshIds(v.raw);
+      child(v.raw, 'uuid')![1] = quote(v.id);
     }
     copies.push(v.id);
     return v;
   };
-  for (const p of source.parts.filter((p) => selected.has(p.id))) {
-    const c = clone(p),
-      prefix = p.ref.replace(/\d+$/, '') || 'U';
-    let i = 1;
-    while (
-      d.parts.some((p) => p.ref === prefix + i) ||
-      reservedReferences.includes(prefix + i) ||
-      [...refs.values()].includes(prefix + i)
-    )
-      i++;
-    if (!refs.has(p.ref)) refs.set(p.ref, prefix + i);
+  for (const p of parts) {
+    const c = clone(p);
+    if (!refs.has(p.ref)) refs.set(p.ref, allocate(p.ref.replace(/\d+$/, '') || 'U'));
     c.ref = refs.get(p.ref)!;
     d.parts.push(c);
   }
-  d.wires.push(...source.wires.filter((p) => selected.has(p.id)).map(clone));
-  d.labels.push(...source.labels.filter((p) => selected.has(p.id)).map(clone));
-  d.junctions.push(...source.junctions.filter((p) => selected.has(p.id)).map(clone));
-  if (source.noConnects)
-    d.noConnects!.push(...source.noConnects.filter((p) => selected.has(p.id)).map(clone));
-  for (const text of children(source.original || [], 'text'))
-    if (selected.has(val(child(text, 'uuid')))) {
-      const c = freshRaw(text)!;
-      copies.push(val(child(c, 'uuid')));
-      d.original!.push(c);
-    }
-  return { circuit: moveSelection(d, copies, delta), selection: copies };
+  for (const w of source.wires) if (selected.has(w.id)) d.wires.push(clone(w));
+  for (const p of source.labels) if (selected.has(p.id)) d.labels.push(clone(p));
+  for (const p of source.junctions) if (selected.has(p.id)) d.junctions.push(clone(p));
+  for (const p of source.noConnects ?? []) if (selected.has(p.id)) d.noConnects!.push(clone(p));
+  const translate = translation(delta);
+  poseObjects(d, new Set(copies), translate);
+  for (const text of children(source.original ?? [], 'text')) {
+    if (!selected.has(val(child(text, 'uuid')))) continue;
+    const c = copySExpr(text);
+    refreshIds(c);
+    poseRecord(c, translate);
+    copies.push(val(child(c, 'uuid')));
+    d.original ??= copySExpr(materializedCircuitTree(d));
+    d.original.push(c);
+  }
+  return { circuit: d, selection: copies };
 }
 
 /** Paste a retained same-sheet snapshot without replacing any current objects. */
@@ -1255,20 +1265,22 @@ export function pasteSchematicSelection(
   reservedReferences: string[] = [],
 ): { circuit: Circuit; selection: string[] } {
   if (snapshot.id !== current.id) throw new Error('Copy a selection from this document first.');
-  const selection = ids.filter((id) => !selectedField(id));
-  const picked = new Set(selection);
-  for (const part of snapshot.parts.filter((part) => picked.has(part.id)))
+  const picked = new Set(ids.filter((id) => !selectedField(id)));
+  const checked = new Set<string>();
+  for (const part of snapshot.parts) {
+    if (!picked.has(part.id) || checked.has(part.libId)) continue;
+    checked.add(part.libId);
     if (
       current.libraries[part.libId] &&
       JSON.stringify(current.libraries[part.libId]) !==
         JSON.stringify(snapshot.libraries[part.libId])
     )
       throw new Error('The embedded symbol changed. Copy the selection again before pasting.');
-  const source = structuredClone(current);
+  }
   // Agent snapshots cross the canonical document boundary. Normalize the copied
   // snapshot through that same mapping so GUI copies have identical native
   // metadata/default ordering; untouched live objects keep their original bytes.
-  const restored = fromProjectDocument(
+  const restored = fromDetachedProjectDocument(
     toProjectDocument({
       format: 'openpe',
       version: 1,
@@ -1279,40 +1291,48 @@ export function pasteSchematicSelection(
       extensions: {},
     }),
   ).schematic;
-  for (const key of ['parts', 'wires', 'labels', 'junctions', 'noConnects'] as const)
-    Object.assign(source, {
-      [key]: [
-        ...(source[key] || []).filter((item) => !picked.has(item.id)),
-        ...(restored[key] || []).filter((item) => picked.has(item.id)),
-      ],
-    });
-  source.libraries = { ...restored.libraries, ...source.libraries };
-  source.original = restored.original;
-  const result = duplicateSelection(
-    source,
-    selection,
-    delta,
-    [...current.parts.map((part) => part.ref), ...reservedReferences],
-  );
-  if (!result.selection.length) return { circuit: current, selection: [] };
-  const copies = new Set(result.selection),
-    next = structuredClone(current);
-  for (const key of ['parts', 'wires', 'labels', 'junctions', 'noConnects'] as const)
-    Object.assign(next, {
-      [key]: [
-        ...(next[key] || []),
-        ...(result.circuit[key] || []).filter((item) => copies.has(item.id)),
-      ],
-    });
-  next.libraries = source.libraries;
-  const texts = children(result.circuit.original || [], 'text').filter((node) =>
-    copies.has(val(child(node, 'uuid'))),
-  );
-  if (texts.length) {
-    next.original ||= parseSExpr(serializeCircuit(next));
-    next.original.push(...texts);
+  const result = copySelectionInto(current, restored, picked, delta, reservedReferences);
+  return result.selection.length ? result : { circuit: current, selection: [] };
+}
+
+function selectionCenter(d: Circuit, selected: ReadonlySet<string>): Point | null {
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
+  let count = 0;
+  const include = ({ x, y }: Point) => {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+    count++;
+  };
+  for (const objects of [
+    d.parts,
+    d.labels,
+    d.junctions,
+    d.noConnects ?? [],
+    schematicTexts(d.original),
+    schematicSheetPorts(d),
+  ])
+    for (const p of objects) if (selected.has(p.id)) include(p);
+  for (const w of d.wires)
+    if (selected.has(w.id)) {
+      include(w.a);
+      include(w.b);
+    }
+  for (const block of schematicSheetBlocks(d))
+    if (selected.has(block.id))
+      include({ x: block.x + block.width / 2, y: block.y + block.height / 2 });
+  for (const id of selected) {
+    if (!selectedField(id)) continue;
+    const field = objectPosition(d, id);
+    if (field) include(field);
   }
-  return { circuit: next, selection: result.selection };
+  if (!count) return null;
+  if (count === 1) return { x: minX, y: minY };
+  return { x: snap((minX + maxX) / 2), y: snap((minY + maxY) / 2) };
 }
 
 export function transformSelection(
@@ -1322,22 +1342,10 @@ export function transformSelection(
   pivot?: Point,
   immutablePose = false,
 ) {
-  const d = immutablePose ? selectionPoseCopy(source, ids) : structuredClone(source),
-    selected = new Set(ids);
-  const points = ids.flatMap((id) => {
-    const p = objectPosition(d, id),
-      w = d.wires.find((w) => w.id === id);
-    return p ? [p] : w ? [w.a, w.b] : [];
-  });
-  if (!points.length) return d;
-  const center =
-    pivot ??
-    (points.length === 1
-      ? points[0]
-      : {
-          x: snap((Math.min(...points.map((p) => p.x)) + Math.max(...points.map((p) => p.x))) / 2),
-          y: snap((Math.min(...points.map((p) => p.y)) + Math.max(...points.map((p) => p.y))) / 2),
-        });
+  const selected = new Set(ids),
+    d = immutablePose ? selectionPoseCopy(source, selected) : structuredClone(source),
+    center = pivot ?? selectionCenter(source, selected);
+  if (!center) return d;
   const transform = (p: Point) => {
     const next =
       operation === 'rotate'
@@ -1349,8 +1357,9 @@ export function transformSelection(
             : { x: 2 * center.x - p.x, y: p.y };
     return { x: Number(next.x.toFixed(4)), y: Number(next.y.toFixed(4)) };
   };
-  for (const p of d.parts.filter((p) => selected.has(p.id))) {
-    Object.assign(p, transform(p));
+  poseObjects(d, selected, transform);
+  for (const p of d.parts) {
+    if (!selected.has(p.id)) continue;
     if (operation === 'rotate' || operation === 'rotateReverse')
       p.rotation =
         (p.rotation + (p.mirror ? -90 : 90) * (operation === 'rotate' ? 1 : -1) + 360) % 360;
@@ -1363,34 +1372,22 @@ export function transformSelection(
       } else p.mirror = axis;
     }
   }
-  for (const p of [...d.labels, ...d.junctions, ...(d.noConnects || [])].filter((p) =>
-    selected.has(p.id),
-  ))
-    Object.assign(p, transform(p));
-  for (const l of d.labels.filter((l) => selected.has(l.id)))
-    if (operation === 'rotate' || operation === 'rotateReverse')
-      l.rotation = ((l.rotation || 0) + (operation === 'rotate' ? 90 : 270)) % 360;
-  for (const w of d.wires.filter((w) => selected.has(w.id))) {
-    w.a = transform(w.a);
-    w.b = transform(w.b);
-  }
+  if (operation === 'rotate' || operation === 'rotateReverse')
+    for (const l of d.labels)
+      if (selected.has(l.id))
+        l.rotation = ((l.rotation || 0) + (operation === 'rotate' ? 90 : 270)) % 360;
   poseSheetBlocks(d, selected, transform, operation);
   for (const id of ids) {
-    const f = selectedField(id),
-      p = objectPosition(source, id);
-    if (f && p && !selected.has(f.id)) {
-      const target = transform(p);
-      if (f.field !== 'Sheetname' || target.x !== p.x || target.y !== p.y)
-        setFieldPosition(d, id, target);
-    }
+    const field = selectedField(id);
+    if (!field || selected.has(field.id)) continue;
+    const p = objectPosition(source, id);
+    if (!p) continue;
+    const target = transform(p);
+    if (field.field !== 'Sheetname' || target.x !== p.x || target.y !== p.y)
+      setFieldPosition(d, id, target);
   }
   for (const text of children(d.original || [], 'text'))
-    if (selected.has(val(child(text, 'uuid')))) {
-      const at = child(text, 'at')!,
-        p = transform({ x: Number(at[1]), y: Number(at[2]) });
-      at[1] = fmt(p.x);
-      at[2] = fmt(p.y);
-    }
+    if (selected.has(val(child(text, 'uuid')))) poseRecord(text, transform);
   return d;
 }
 function wireEndpointIndex(wires: readonly Wire[]) {

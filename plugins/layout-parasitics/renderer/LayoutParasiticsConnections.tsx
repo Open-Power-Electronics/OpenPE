@@ -361,7 +361,8 @@ export default function LayoutParasiticsConnections({
     <Connections>
       {reduced.approximatedIslands.size > 0 && (
         <p className="layout-parasitics-parallel-note">
-          Some copper paths use separate R and L equivalents.
+          Shared copper can connect pads through equivalent branches. Inductance is shown for each
+          terminal pair. Copy SPICE to retain mutual coupling.
         </p>
       )}
       {reduced.branches.length === 0 && (
