@@ -8,7 +8,10 @@ import type { Point } from '@/lib/circuit';
 export type ComponentMode = 'canvas' | 'layout' | '3d';
 export type ComponentHighlightOrigin =
   { view: 'canvas'; sheetId: string; id: string } | { view: 'layout' | '3d'; id: string };
-export type ModelComponentFocus = { request: number; board: PCB; footprintId: string; footprintIds?: string[] };
+export type ModelComponentFocus = { request: number; board: PCB } & (
+  | { footprintId: string; footprintIds?: string[] }
+  | { solidId: string; report: (text?: string) => void }
+);
 type ComponentHighlightTarget =
   | { view: 'canvas'; sheetId: string; partId: string; location: Point }
   | { view: 'layout' | '3d'; board: PCB; footprintId: string; footprintIds?: string[]; bounds?: PCBBounds; location: Point };

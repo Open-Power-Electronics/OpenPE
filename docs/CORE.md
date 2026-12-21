@@ -401,6 +401,32 @@ Live requests use the current permissions mode. Review resolves current command 
 
 Each turn permits 32 reviews. A mounted conversation keeps up to 64 review records and 32 MiB of captured arguments. When a new review needs space, release the oldest settled captures first. Their outcomes and bounded previews remain in tool history. Pending reviews and commands being applied retain their complete arguments. Apply has independent cancellation and may remain manually actionable after bridge completion, subject to current validation. Reviews never persist. Fenced schematic proposals require successful completion, matching originating sheet/fingerprint and submission-time mode.
 
+The Workbench Agent adapter observes the first design publication inside
+each serialized document command. It compares the accepted project identities
+and checks the returned revision against that publication. Undo and Redo
+return a boolean, and a simulation run must add model references. A successful
+edit counts even if result delivery fails or a later edit supersedes it.
+Queries, navigation, drafts, external writes, unchanged designs and unsuccessful
+commands contribute nothing. Fenced proposals keep their separate Apply state.
+For batches, use returned identities or compare affected records in the two
+accepted designs. Match component operations by native ID, including additions,
+removals and changes to Value or its bound `Sim.Params`. Read the committed
+Footprint field to distinguish assignment from clearing. Resolve a rectangle
+on the original board before comparing its edges, polygon or zone. Count new
+tag members by component owner and lock edits by the changed lock flag.
+Skip missing inputs and unchanged members.
+
+Chat appends the [change summary](../DESIGN.md#agent-conversation) to the
+originating assistant message's local display state, including manual Apply
+after completion. Each entry retains the operation, a target caption shortened
+to 80 characters before the group count, the sheet or board identity and up to
+eight distinct object IDs with a flag for a longer group. A deleted tag also
+keeps its tag ID. Resolve current geometry by identity at activation. If an
+object has left its original sheet, require a unique match by native ID in
+this project before navigating to another sheet. The mounted conversation
+keeps these entries independently of evicted tool previews and review arguments.
+They never enter provider history, recovery, design or undo.
+
 ## Plugin boundary
 
 Simulation attributes and verified portable model references are Core data. Mounted

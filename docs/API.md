@@ -1734,6 +1734,10 @@ Tool envelopes accept only the listed fields and reject unknown keys, invalid na
 
 Bridge input/result budgets are 32 MiB minus 4,096 bytes of envelope headroom, with depth at most 64 and one million JSON nodes. Each turn allows four pending calls and 256 total calls. Query/observe delivery has a 60-second deadline; command execution does not impose that deadline on solver work. Each request carries a single-use response token; completion, disconnect, cancellation or project close revokes its live bridge. Switching to Auto does not execute existing reviews. Review limits and lifecycle details are in [Core](CORE.md#agent-transport-and-review).
 
+The [turn summary](CORE.md#agent-transport-and-review) uses local execution
+results from `openpe_execute`. It adds no tool arguments, result fields,
+chat events or history content.
+
 ## Browser development preview transport
 
 Next.js development serves a same-origin geometry and bundled-plugin proxy at `/api/browser-preview/*`. Its private host binds an ephemeral `127.0.0.1` port and accepts only the exact `http://127.0.0.1:3000` renderer Origin, `Sec-Fetch-Site: same-origin` and `X-OpenPE-Browser: preview`. Foreign/missing origins, foreign hosts and preflights fail without CORS headers. Bootstrap, catalog and preview responses use `Cache-Control: no-store`; SPICE streams use the transient endpoint's no-cache policy.

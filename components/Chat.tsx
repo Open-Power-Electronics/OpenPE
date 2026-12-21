@@ -40,6 +40,8 @@ import useRetiringConversationControl from './useRetiringConversationControl';
 import AgentUserMessage from './AgentUserMessage';
 import AgentToolCall from './AgentToolCall';
 import AgentTurn from './AgentTurn';
+import AgentTurnChanges, { type LocateChange } from './AgentTurnChanges';
+import type { AgentDesignChange } from '@/lib/agent-design-change';
 import AgentResponse from './AgentResponse';
 import AgentDiagnostic from './AgentDiagnostic';
 import type { ActivityAnchor } from './agent-turn-timeline';
@@ -136,6 +138,7 @@ const readingScrollAreas = [
 ].join(', ');
 
 const attentionActions = [
+  '.agent-turn-changes :is(summary, button)',
   '.agent-attention-navigation button',
   '.agent-message-retry',
   '.chat-jump-latest',
@@ -246,6 +249,7 @@ export default function Chat({
   setFiles,
   getWorkspaceContext,
   capabilities,
+  onLocateChange,
   onFind,
 }: CompletionProps & {
   doc: Circuit;
@@ -286,6 +290,7 @@ export default function Chat({
     bridged: boolean,
   ) => AgentWorkspaceContext | Promise<AgentWorkspaceContext>;
   capabilities?: AgentCapabilities;
+  onLocateChange?: LocateChange;
   onFind?: (trigger: HTMLButtonElement) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -339,6 +344,12 @@ export default function Chat({
     setQueuePaused(value);
   }
   const [toolCalls, setToolCalls] = useState<AgentToolActivity[]>([]);
+  const [turnChanges, setTurnChanges] = useState(new Map<string, AgentDesignChange[]>());
+  function recordChange(messageId: string, change: AgentDesignChange) {
+    setTurnChanges((turns) =>
+      new Map(turns).set(messageId, [...(turns.get(messageId) ?? []), change]),
+    );
+  }
   const [processEntries, setProcessEntries] = useState<AgentProcessEntry[]>([]);
   const [activityAnchors, setActivityAnchors] = useState<ActivityAnchor[]>([]);
   useEffect(() => {
@@ -787,6 +798,10 @@ export default function Chat({
       turns.size ? new Set([...turns].filter((id) => ids.has(id))) : turns,
     );
     setToolCalls((items) => items.filter((item) => ids.has(item.messageId)));
+    setTurnChanges((turns) => {
+      if (Array.from(turns.keys()).every((id) => ids.has(id))) return turns;
+      return new Map([...turns].filter(([id]) => ids.has(id)));
+    });
     setProcessEntries((items) => items.filter((item) => ids.has(item.messageId)));
     setQuestions((items) => items.filter((item) => ids.has(item.messageId)));
     setCommandReviews((items) =>
@@ -1217,6 +1232,7 @@ export default function Chat({
             execute: (name, input, options) =>
               runtime.execute(name, input, {
                 ...options,
+                onApplied: (change) => recordChange(id, change),
                 resultDelivery,
                 onAfterResult: (completion) => {
                   pendingLifecycleActions.add(completion);
@@ -1587,6 +1603,7 @@ export default function Chat({
     try {
       const result = await item.host.execute(item.command.name, item.command.input, {
         signal: control.signal,
+        onApplied: (change) => recordChange(item.messageId, change),
       });
       const cancelled =
         !!result &&
@@ -1798,7 +1815,7 @@ export default function Chat({
             if (!event.currentTarget.contains(target)) return;
             if (
               target.closest(
-                `summary, a[data-openpe-footnote], .agent-user-toggle, .agent-code-actions > button, .agent-code-disclosure, .agent-live-work-toggle, ${readingScrollAreas}`,
+                `summary, .agent-turn-changes button, a[data-openpe-footnote], .agent-user-toggle, .agent-code-actions > button, .agent-code-disclosure, .agent-live-work-toggle, ${readingScrollAreas}`,
               )
             )
               pauseFollowing('interaction');
@@ -2050,6 +2067,17 @@ export default function Chat({
                     <AgentDiagnostic label="Response diagnostic" text={m.errorText} compact />
                   ) : null}
                   {m.role === 'assistant' && !m.error && m.id !== activeId && proposal(m)}
+                  {m.role === 'assistant' &&
+                    m.id !== activeId &&
+                    onLocateChange &&
+                    turnChanges.has(m.id) && (
+                      <AgentTurnChanges
+                        changes={turnChanges.get(m.id)!}
+                        active={presentationActive && !workbenchSuspended}
+                        sessionId={sessionId}
+                        onLocate={onLocateChange}
+                      />
+                    )}
                   {m.role === 'user' && messageActions(m, messages[index + 1])}
                 </article>
               ))

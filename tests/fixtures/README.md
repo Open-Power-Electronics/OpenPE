@@ -20,6 +20,7 @@ owns the generated snapshots and pinned inputs.
 | [PCB point queries](pcb-point-queries.ts) | Exhaustive selection oracle and interleaved points from the EMC Flyback snapshot |
 | [RC circuit](../../lib/project-example.ts) | Small in-memory project for document and PCB tests, also serialized by [browser fixtures](../../scripts/format-test-project.mjs) |
 | [Switching stage](switching-stage.ts) | Ideal high-side Buck for compiler, timing, heat and opt-in solver checks |
+| [Two-unit symbol](two-unit-symbol.ts) | Distinct schematic targets for Agent references and applied changes |
 | [Model parameters](model-parameters.ts) | LM2598 copies for field editing and presentation checks |
 
 ## Agent and plugin fixtures
