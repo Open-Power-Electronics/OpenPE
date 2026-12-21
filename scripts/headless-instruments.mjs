@@ -7,17 +7,51 @@ function finite(v) {
   if (!Number.isFinite(v)) throw new Error('Non-finite instrument parameter.');
   return v;
 }
-function source(spec, stop) {
-  if (Number.isFinite(spec.value)) return 'DC ' + spec.value;
-  if (!Array.isArray(spec.pwl) || spec.pwl.length < 2 || spec.pwl[0][0] !== 0)
-    throw new Error('Specify a constant voltage or an ordered PWL waveform beginning at zero.');
+function waveform(points, stop, resistance = false) {
+  if (!Array.isArray(points) || points.length < 2 || points[0]?.[0] !== 0)
+    throw new Error('Specify an ordered PWL waveform beginning at zero.');
+  if (resistance && points.length > 512) throw new Error('Too many load transitions.');
   let previous = -1;
-  for (const [t, v] of spec.pwl) {
+  const tokens = [];
+  for (const pair of points) {
+    if (!Array.isArray(pair) || pair.length !== 2) throw new Error('Invalid PWL pair.');
+    const [t, v] = pair;
     if (finite(t) <= previous || t > stop) throw new Error('Invalid PWL time.');
     finite(v);
+    if (resistance && (v < 1e-6 || v > 1e12)) throw new Error('Invalid PWL resistance.');
+    tokens.push(t, v);
     previous = t;
   }
-  return 'PWL(' + spec.pwl.flat().join(' ') + ')';
+  return 'PWL(' + tokens.join(' ') + ')';
+}
+function source(spec, stop) {
+  if (spec.pwl === undefined) return 'DC ' + finite(spec.value);
+  if (spec.value !== undefined) throw new Error('Choose DC or PWL, not both.');
+  return waveform(spec.pwl, stop);
+}
+
+// The private control voltage is the resistance in ohms. A linear ramp in
+// resistance is not a linear ramp in conductance. Keep the control node and
+// load current meter off the submitted schematic.
+function resistanceLoad(spec, stem, stop) {
+  const stamps = [];
+  if (spec.pwl !== undefined) {
+    if (spec.value !== undefined) throw new Error('Choose constant or PWL resistance.');
+    const r = 'ohms' + stem;
+    stamps.push(
+      'V' + r + ' ' + r + ' 0 ' + waveform(spec.pwl, stop, true),
+      'B' + stem + ' ' + stem + ' 0 I={V(' + stem + ')/max(1e-6,V(' + r + '))}',
+    );
+  } else {
+    if (finite(spec.value) <= 0) throw new Error('Invalid grounded load settings.');
+    stamps.push('R' + stem + ' ' + stem + ' 0 ' + spec.value);
+  }
+  if (spec.parallelF !== undefined) {
+    const c = finite(spec.parallelF);
+    if (c < 1e-12 || c > 1e-3) throw new Error('Invalid load capacitance.');
+    stamps.push('C' + stem + ' ' + stem + ' 0 ' + c);
+  }
+  return stamps;
 }
 
 // SPICE has no single current vector for a subcircuit. Only instrument an
@@ -146,6 +180,10 @@ export function compileInstrumentBench(project, bench) {
     channels.set(vector, { label: name, vector, unit });
   }
   for (const [index, spec] of instruments.entries()) {
+    if (spec.parallelF !== undefined && spec.kind !== 'resistance')
+      throw new Error('Load capacitance requires a resistance.');
+    if (spec.pwl !== undefined && !['voltage', 'resistance'].includes(spec.kind))
+      throw new Error('PWL requires a voltage or resistance instrument.');
     if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(spec.name) || bound.has(spec.ref))
       throw new Error('Invalid or duplicate instrument.');
     bound.add(spec.ref);
@@ -182,11 +220,12 @@ export function compileInstrumentBench(project, bench) {
         channel(spec.name + 'A', 'i(' + branch + ')', 'A');
         break;
       case 'resistance':
+        stamp = [branch + ' ' + a + ' ' + stem + ' 0', ...resistanceLoad(spec, stem, stop)];
+        channel(spec.name + 'A', 'i(' + branch + ')', 'A');
+        break;
       case 'current':
       case 'power': {
         let load;
-        if (spec.kind === 'resistance' && finite(spec.value) > 0)
-          load = 'R' + stem + ' ' + stem + ' 0 ' + spec.value;
         if (spec.kind === 'current' && finite(spec.value) >= 0 && finite(spec.floor) > 0)
           load =
             'B' +

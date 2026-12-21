@@ -76,7 +76,7 @@ OpenPE 会自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 
 
 | 插件                                                  | 作用                                                                             | 边界                                     |
 | ----------------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------- |
-| [SPICE Simulation](docs/SIMULATION.md)                | 运行受支持的瞬态仿真并显示波形                                                   | 内置 ngspice 47；不作为生产验证          |
+| [SPICE Simulation](docs/SIMULATION.md)                | 运行受支持的瞬态仿真并显示波形，无头仪表支持时变负载                             | 内置 ngspice 47；不作为生产验证          |
 | [Layout Thermal](docs/THERMAL.md)                     | 用 Gmsh 和 Elmer 估算 PCB 稳态温度                                               | 是板温而非结温；不含气流模型             |
 | [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | 查看铜网络，测量两端参数或按[元件标签批量提取路径参数](docs/LAYOUT.md#measuring-tagged-routes)，生成 SPICE 子电路或在原理图中添加可编辑的 R/L 区块 | 焊盘视为理想导体，电感采用支路自部分电感 |
 | [EMC Analysis](docs/EMC.md)                           | 检查 PCB 几何中的 EMC 风险并记录报告                                             | 属于设计评审，不给出辐射或合规结论       |

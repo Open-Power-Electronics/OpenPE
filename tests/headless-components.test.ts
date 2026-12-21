@@ -451,3 +451,81 @@ test('signed C and L probes retain their physical direction across an internal s
     }
   }
 });
+
+test('grounded loads share their branch meter across a resistance schedule and capacitor', () => {
+  const session = createHeadlessProject({
+    templates: [
+      referenceTemplate('reference-lm2596-to220-5-buck', 'V1', 'src'),
+      { kind: 'R' },
+      { kind: 'GND' },
+    ],
+  });
+  session.applyDesign([
+    { ref: 'V1', template: 'src', x: 25.4, y: 50.8, value: '5', nets: { 1: 'VIN', 2: 'GND' } },
+    { ref: 'R1', template: 'R', x: 50.8, y: 50.8, value: '100', nets: { 1: 'VIN', 2: 'NODE' } },
+    { ref: 'R2', template: 'R', x: 76.2, y: 50.8, value: '100', nets: { 1: 'NODE', 2: 'GND' } },
+    { ref: '#PWR1', template: 'GND', x: 101.6, y: 50.8, nets: { 1: 'GND' } },
+  ]);
+  const project = session.project();
+  const bench = (load: object) => ({
+    stop: 0.0001,
+    step: 5e-8,
+    instruments: [
+      { kind: 'voltage', name: 'supply', ref: 'V1', value: 5 },
+      { kind: 'resistance', name: 'load', ref: 'R2', ...load },
+    ],
+  });
+  const compile = (load: object) => compileInstrumentBench(project, bench(load));
+  const pwl = [
+    [0, 100],
+    [20e-6, 100],
+    [40e-6, 300],
+    [60e-6, 300],
+    [80e-6, 100],
+  ];
+  const dynamic = compile({ pwl, parallelF: 1e-9 });
+  assert.match(dynamic.deck.netlist, /Vohmsmeter1 ohmsmeter1 0 PWL\(0 100 0.00002 100 0.00004 300/);
+  assert.match(
+    dynamic.deck.netlist,
+    /Bmeter1 meter1 0 I=\{V\(meter1\)\/max\(1e-6,V\(ohmsmeter1\)\)\}/,
+  );
+  assert.match(dynamic.deck.netlist, /Cmeter1 meter1 0 1e-9/);
+  assert.equal(Reflect.get(dynamic.measurement.vectors, 'loadA'), 'i(vmeter1)');
+  assert.equal(Reflect.get(dynamic.measurement.signs, 'loadA'), 1);
+  assert.match(compile({ value: 100, parallelF: 1e-9 }).deck.netlist, /Rmeter1 meter1 0 100/);
+  assert.doesNotMatch(compile({ value: 100 }).deck.netlist, /Cmeter1|ohmsmeter1/);
+  assert.throws(() => compile({ value: 100, pwl }), /Choose/);
+  for (const invalid of [
+    [[0, 1]],
+    [
+      [0, 5],
+      [0, 1],
+    ],
+    [
+      [0, 20],
+      [1e-6, 0],
+    ],
+    [
+      [0, 1],
+      [1e-5, Infinity],
+    ],
+    [
+      [0, 5],
+      [0.001, 5],
+    ],
+    [
+      [0, 5],
+      [1e-5, '10'],
+    ],
+    [
+      [0, 5],
+      [1e-5, 1, 2],
+    ],
+    Array.from({ length: 513 }, (_, i) => [i * 1e-7, 1]),
+  ])
+    assert.throws(() => compile({ pwl: invalid }), /PWL|Non-finite|transitions/);
+  for (const parallelF of [0, Infinity, 1e-13, 1e-2, '1n'])
+    assert.throws(() => compile({ pwl, parallelF }), /capacitance|Non-finite/);
+  assert.throws(() => compile({ kind: 'current', pwl }), /PWL/);
+  assert.throws(() => compile({ kind: 'probe', parallelF: 1e-9 }), /capacitance/);
+});
