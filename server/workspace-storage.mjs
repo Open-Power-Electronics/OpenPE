@@ -53,12 +53,13 @@ export function createWorkspaceRecoveryStore(
     if (content.length > maxBytes || Buffer.byteLength(content, 'utf8') > maxBytes)
       throw new Error('The recovery envelope exceeds its size limit.');
   };
-  const writeParsed = (value) => {
+  const writeParsed = (value, onValidated) => {
     // Keep the existing POST ordering: validate and encode before accepting a
     // queue entry, then acknowledge only the completed atomic replacement.
-    restoreWorkspace(value);
+    const workspace = restoreWorkspace(value);
     const content = JSON.stringify(value);
     checkEncoded(content);
+    onValidated?.(workspace);
     return enqueue(async () => {
       await write(file, content);
     });
@@ -66,9 +67,9 @@ export function createWorkspaceRecoveryStore(
   return {
     read: () => enqueue(() => readWorkspaceRecovery(dataDir)),
     writeParsed,
-    writeEncoded(content) {
+    writeEncoded(content, onValidated) {
       checkEncoded(content);
-      return writeParsed(JSON.parse(content));
+      return writeParsed(JSON.parse(content), onValidated);
     },
     clear() {
       checkEncoded('null');

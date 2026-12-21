@@ -8,6 +8,10 @@ import vm from 'node:vm';
 
 const mainSource = readFileSync(new URL('../electron/main.cjs', import.meta.url), 'utf8');
 const preloadSource = readFileSync(new URL('../electron/preload.cjs', import.meta.url), 'utf8');
+const notificationSource = readFileSync(
+  new URL('../electron/agent-notifications.cjs', import.meta.url),
+  'utf8',
+);
 const directorySource = readFileSync(
   new URL('../electron/project-directory.cjs', import.meta.url),
   'utf8',
@@ -22,6 +26,7 @@ test('desktop preload forwards every operation to a registered main channel and 
     [
       ...[
         mainSource,
+        notificationSource,
         directorySource,
         spicePickerSource,
         readFileSync(new URL('../electron/agent-cli-picker.cjs', import.meta.url), 'utf8'),
@@ -32,7 +37,9 @@ test('desktop preload forwards every operation to a registered main channel and 
     ].map((match) => match[1]),
   );
   const eventChannels = [
-    ...mainSource.matchAll(/(?:win\.webContents|event\.senderFrame)\.send\(\s*'([^']+)'/g),
+    ...(mainSource + notificationSource).matchAll(
+      /(?:win\.webContents|event\.senderFrame)\.send\(\s*'([^']+)'/g,
+    ),
   ].map((match) => match[1]);
   const events = new EventEmitter();
   const calls: Array<{ channel: string; args: unknown[] }> = [];
@@ -70,6 +77,9 @@ test('desktop preload forwards every operation to a registered main channel and 
   const options = { fileId: 'opaque-project-id', source: 'validated native source' };
   const operations: Array<[string, string, unknown[]]> = [
     ['connection', 'connection', []],
+    ['agentNotificationStatus', 'agent-notification-status', []],
+    ['setPresentedAgentSession', 'presented-agent-session', ['session']],
+    ['notifyAgentTurn', 'notify-agent-turn', ['session', 'completed']],
     ['configureAgentCli', 'configure-agent-cli', ['claude', 'choose']],
     ['configureAgentCli', 'configure-agent-cli', ['codex', 'automatic']],
     ['updateStatus', 'update-status', []],
@@ -140,12 +150,21 @@ test('desktop preload forwards every operation to a registered main channel and 
   assert.deepEqual(
     new Set(eventChannels),
     new Set([
+      'openpe:agent-notification',
       'openpe:update-changed',
       'openpe:open-progress',
       'openpe:recent-changed',
       'openpe:close-requested',
     ]),
   );
+  const activations: unknown[][] = [];
+  const unsubscribeNotification = (
+    bridge.onAgentNotification as (callback: (...args: unknown[]) => void) => () => void
+  )((...args) => activations.push(args));
+  events.emit('openpe:agent-notification', { sender: 'main frame' }, 'session');
+  unsubscribeNotification();
+  assert.deepEqual(activations, [['session']]);
+  assert.equal(events.listenerCount('openpe:agent-notification'), 0);
   const openChannel = 'openpe:open-progress';
   const open = bridge.open as (callback: (...args: unknown[]) => void) => Promise<unknown>;
   const firstOpenProgress: unknown[][] = [];
@@ -269,6 +288,7 @@ test('desktop bootstrap sets its OpenPE data directory before applying the appli
             './component-model-picker.cjs',
             './plugin-installer.cjs',
             './agent-cli-picker.cjs',
+            './agent-notifications.cjs',
           ].includes(specifier),
           `Unexpected bootstrap dependency: ${specifier}`,
         );

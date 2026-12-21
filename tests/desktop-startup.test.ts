@@ -62,6 +62,7 @@ function desktopStartup({
     onLoading = resolve;
   });
   const appEvents = new EventEmitter();
+  const modelIds: string[] = [];
   class TestWindow extends EventEmitter {
     readonly webContents = Object.assign(new EventEmitter(), {
       mainFrame: {},
@@ -142,6 +143,7 @@ function desktopStartup({
         getVersion: () => installedVersion,
         setPath: () => {},
         setName: () => {},
+        setAppUserModelId: (id: string) => modelIds.push(id),
         whenReady: () => ({
           then: (callback: () => Promise<void>) => (bootstrap = callback()),
         }),
@@ -213,6 +215,7 @@ function desktopStartup({
     },
     './plugin-installer.cjs': { registerPluginInstaller: () => {} },
     './agent-cli-picker.cjs': { registerAgentCliPicker: () => {} },
+    './agent-notifications.cjs': requireFromTest('../electron/agent-notifications.cjs'),
     './desktop-update-install.cjs': {
       resolveUpdateInstaller: async () => ({
         assetName: (version: string) => `OpenPE-${version}-x64.exe`,
@@ -261,6 +264,7 @@ function desktopStartup({
     loading,
     handlers,
     vendorRequests,
+    modelIds,
     external,
     lifecycle,
     quitAttempts,
@@ -300,6 +304,22 @@ test('desktop windows use the current brand icon in source and packaged builds',
 
   assert.equal(development.window.options.icon, path.resolve('public/brand/openpe-window.ico'));
   assert.equal(packaged.window.options.icon, path.resolve('out/brand/openpe-window.ico'));
+  assert.deepEqual(packaged.modelIds, ['ai.openpe.desktop']);
+  assert.deepEqual(development.modelIds, []);
+});
+
+test('desktop notification channels reject subframes before reading workspace state', async () => {
+  const startup = desktopStartup();
+  await startup.bootstrap;
+  const sender = startup.window.webContents;
+  for (const channel of [
+    'agent-notification-status',
+    'presented-agent-session',
+    'notify-agent-turn',
+  ]) {
+    const handler = startup.handlers.get('openpe:' + channel)!;
+    await assert.rejects(handler({ sender, senderFrame: {} }) as Promise<unknown>, /Unauthorized/);
+  }
 });
 
 test('desktop Home skips example preparation while explicit opens share its checked barrier', async () => {

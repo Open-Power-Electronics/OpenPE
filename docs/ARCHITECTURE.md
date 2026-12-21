@@ -212,6 +212,13 @@ configuration and designs. Its pure validator is generated from
 `lib/agent-settings.ts` by the normal atomic format build. Browser development
 uses the independent `openpe.agent-settings.v1` local-storage key.
 
+Chat observes question, review and outcome transitions for turns started
+in the mounted conversation. DesktopWorkspace coordinates title freshness
+and routes notification clicks through existing project/session selection.
+`electron/agent-notifications.cjs` owns native delivery and the in-memory
+index derived from validated workspace submissions. See the [Electron
+bridge](API.md#electron-bridge) for the bounded calls and revocation rules.
+
 `electron/agent-cli-picker.cjs` owns the native CLI picker. The desktop service
 keeps per-provider choices in `agent-clis-v1.json` under app data through
 `server/agent-cli-settings.mjs`. No project, recovery record, browser preference
@@ -930,6 +937,7 @@ include `tests/model-resource-capabilities.test.ts`,
 | Agent adapters | `tests/agent-acp.test.ts` (DeepSeek), `tests/antigravity.test.ts`, `tests/agent-provider-runtime.test.ts` |
 | Context usage by model, Codex rerouting, Claude Code model changes, tool calls, Pi retries, compaction and focus when usage clears | `tests/agent-context-usage.test.ts`, `tests/agent-codex-native.test.ts`, `tests/agent-claude-native.test.ts`, `tests/agent-provider-runtime.test.ts`, `check-agent-usage-ui.mjs`, `check-agent-tools-ui.mjs` |
 | Agent CLI discovery and selection | `tests/agent-discovery.test.ts`, `tests/agent-cli-settings.test.ts`, `scripts/check-agent-providers-ui.mjs` (mocked browser) |
+| Agent turn notifications and settings | `tests/agent-notifications.test.ts`, `tests/agent-follow-ups.test.ts`, `tests/desktop-identity.test.ts`, `tests/desktop-startup.test.ts`, `scripts/check-agent-notifications-ui.mjs` (design references across `/new` and Retry, queued turns, recovery validation, host delivery, modal drafts and project isolation with simulated streams and native notifications) |
 | Questions and answer delivery | `tests/agent-questions.test.ts`, `check-agent-questions-ui.mjs`, `check-agent-reading-ui.mjs` |
 | Transcript reading, search, Edit, prompt history and focus | `check-agent-reading-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-stop-ui.mjs` |
 | Retry after failure or Stop, including context usage and compaction | `tests/agent-retry.test.ts`, `check-agent-retry-ui.mjs`, `check-agent-usage-ui.mjs` |
