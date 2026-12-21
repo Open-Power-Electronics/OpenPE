@@ -33,6 +33,7 @@ const result = (text) =>
     type: 'result',
     subtype: 'success',
     session_id,
+    modelUsage: { fixture: { contextWindow: 200000 } },
     result: text,
   });
 
@@ -66,6 +67,62 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   }
   assert.equal(event.type, 'user');
   const text = event.message.content.find((item) => item.type === 'text').text;
+  const toolReply = /^(tool|switch|switch-missing)-(stream|snapshot)$/.exec(args[0]);
+  if (toolReply) {
+    const [, scenario, delivery] = toolReply;
+    const model = args[args.indexOf('--model') + 1];
+    const start = (message) =>
+      send({ type: 'stream_event', session_id, event: { type: 'message_start', message } });
+    send({ type: 'system', subtype: 'init', session_id, model });
+    start({
+      id: 'a',
+      model,
+      usage: {
+        input_tokens: 2000,
+        cache_read_input_tokens: 9000,
+        cache_creation_input_tokens: 1000,
+      },
+    });
+    send({
+      type: 'assistant',
+      session_id,
+      message: {
+        id: 'a',
+        model,
+        content: [{ type: 'tool_use', id: 'call', name: 'openpe_query' }],
+      },
+    });
+    const next = {
+      // Reuse the ID to distinguish a model change from an ordinary partial block.
+      id: scenario === 'switch-missing' ? 'a' : 'b',
+      model: scenario === 'tool' ? model : 'other',
+    };
+    const usage = {
+      input_tokens: 30000,
+      cache_read_input_tokens: scenario === 'switch' ? 2000 : null,
+      cache_creation_input_tokens: scenario === 'switch' ? 0 : null,
+    };
+    if (delivery === 'stream') start({ ...next, usage });
+    send({
+      type: 'assistant',
+      session_id,
+      message: {
+        ...next,
+        ...(delivery === 'snapshot' && { usage }),
+        content: [{ type: 'text', text: 'Ripple checked.' }],
+      },
+    });
+    return send({
+      type: 'result',
+      subtype: 'success',
+      session_id,
+      modelUsage: {
+        [model]: { contextWindow: 48000 },
+        ...(scenario !== 'tool' && { other: { contextWindow: 128000 } }),
+      },
+      result: 'Ripple checked.',
+    });
+  }
   if (!native) {
     assert.equal(mcp.openpe.env.OPENPE_AGENT_BRIDGE_TOKEN, 'turn-1');
     assert.match(text, /fixture previous turn/);
@@ -83,6 +140,26 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     assert.doesNotMatch(text, /fixture previous turn/);
   }
   sessionState('running');
+  if (turn > 1) {
+    send({ type: 'system', subtype: 'status', status: 'compacting', session_id });
+    send({ type: 'system', subtype: 'compact_boundary', session_id });
+    send({
+      type: 'stream_event',
+      session_id,
+      event: {
+        type: 'message_start',
+        message: {
+          id: 'reply',
+          model: 'fixture',
+          usage: {
+            input_tokens: 3500,
+            cache_read_input_tokens: 500,
+            cache_creation_input_tokens: 0,
+          },
+        },
+      },
+    });
+  }
   if (turn === 1) sessionState('idle');
   result(`Claude native fixture, turn ${turn}`);
   if (turn > 1) sessionState('idle');

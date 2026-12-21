@@ -2,6 +2,7 @@ import type { ChatOutcome, ChatTimings } from './chat-stream';
 import { annotationContext, validateAnnotations, type AgentAnnotation } from './agent-annotations';
 import { displayName } from './display-name';
 import { agentFileMetadata, validateAgentFiles, type AgentFile } from './agent-files';
+import { validateDraftReferences, type DraftReference } from './agent-references';
 import { compactSessionTitle, validSuggestedTitle, withoutSessionTitle } from './session-title';
 
 export type Message = {
@@ -16,9 +17,32 @@ export type Message = {
   outcome?: ChatOutcome;
   timings?: ChatTimings;
   model?: string;
+  references?: readonly DraftReference[];
   annotations?: AgentAnnotation[];
   files?: AgentFile[];
 };
+
+// Compare mounted messages without expanding attachments or serializing a full replay.
+export function sameChatHistory(previous: readonly Message[], current: readonly Message[]) {
+  if (previous === current) return true;
+  return (
+    previous.length === current.length &&
+    previous.every((before, index) => {
+      const after = current[index];
+      return (
+        before === after ||
+        (before.id === after.id &&
+          before.role === after.role &&
+          before.text === after.text &&
+          before.error === after.error &&
+          before.outcome === after.outcome &&
+          before.references === after.references &&
+          before.files === after.files &&
+          before.annotations === after.annotations)
+      );
+    })
+  );
+}
 
 export function chatRequestHistory(messages: readonly Message[]) {
   const history: Pick<Message, 'role' | 'text'>[] = [];
@@ -49,6 +73,7 @@ export type ChatSession = {
   name?: string;
   messages: Message[];
   draft: string;
+  references?: readonly DraftReference[];
   annotations?: AgentAnnotation[];
   files?: AgentFile[];
   pinned?: true;
@@ -179,9 +204,13 @@ export function restoreSessions(state: { sessions?: ChatSession[]; activeSession
       (typeof session.name !== 'string' || displayName(session.name) !== session.name)
     )
       throw new Error('Invalid saved conversation name. The recovery file was preserved.');
+    validateDraftReferences(session.draft, session.references);
     validateAnnotations(session.annotations);
     validateAgentFiles(session.files);
     for (const message of session.messages) {
+      if (message.role !== 'user' && message.references !== undefined)
+        throw new Error('Only user messages can have design references.');
+      validateDraftReferences(message.text, message.references);
       validateAnnotations(message.annotations);
       if (message.role !== 'user' && message.files !== undefined)
         throw new Error('Only user messages can have file attachments.');

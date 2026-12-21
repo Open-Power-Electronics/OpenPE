@@ -2,6 +2,8 @@ import type { HistoryPage } from './project-history';
 import type { agentProviderIds } from './agent-providers';
 import type { ProjectExportFormat } from './export-formats';
 import type { Circuit } from './circuit';
+import type { AgentTurnNotice } from './agent-notifications';
+export type AgentNotificationStatus = 'unknown' | 'unsupported' | 'denied' | 'failed';
 export type DiscoveredExample = {
   id: string;
   title: string;
@@ -41,6 +43,10 @@ declare global {
         action: 'choose' | 'automatic',
       ): Promise<boolean>;
       connection(): Promise<{ base: string; token: string }>;
+      agentNotificationStatus(): Promise<AgentNotificationStatus>;
+      setPresentedAgentSession(id: string | null): Promise<void>;
+      notifyAgentTurn(id: string, state: AgentTurnNotice): Promise<void>;
+      onAgentNotification(callback: (id: string) => void): () => void;
       updateStatus(): Promise<DesktopUpdate | null>;
       updateNotice(): Promise<string | null>;
       dismissUpdateNotice(): Promise<void>;

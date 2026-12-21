@@ -75,3 +75,10 @@ export function useAgentSettings() {
   }, []);
   return { ...snapshot, update };
 }
+
+// The Settings support check can initialize an OS permission prompt.
+// Wait for the explicit opt-in to reach the host before probing.
+export async function agentNotificationsEnabled() {
+  await saves;
+  return state.settings.turnNotifications === true && !state.error;
+}

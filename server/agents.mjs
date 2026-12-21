@@ -595,7 +595,10 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
           }),
       });
     const codex = retainedCodex || { transport, scope: codexScope, nextId: 0, native: false };
-    const normalize = createEventNormalizer(provider);
+    const initialClaudeModel = validAgentModelId('claude', retainedClaude?.model)
+      ? retainedClaude.model
+      : request.model;
+    const normalize = createEventNormalizer(provider, undefined, initialClaudeModel);
     let stderr = '',
       hasText = false,
       finished = false;
@@ -675,7 +678,7 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
         submit(sessionId, model) {
           clearTimeout(startupTimer);
           mark('readyMs');
-          if (model) emit({ type: 'agent-info', model });
+          if (validAgentModelId('claude', model)) emit({ type: 'agent-info', model });
           status('waiting', 'Waiting for the model…');
           sendClaudePrompt(sessionId);
         },
@@ -881,6 +884,12 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
         else sendClaudePrompt();
       }
     };
+    const activateCodexTurn = (id) => {
+      activeTurnId = id;
+      if (!activeTurnId) return;
+      registerInput();
+      for (const pending of beforeTurnAcknowledgement.splice(0)) consume(pending);
+    };
     const consume = (line) => {
       if (finished || !line.trim()) return;
       let event;
@@ -942,8 +951,14 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
       }
       if (provider === 'codex') {
         const notificationTurn = event.params?.turnId ?? event.params?.turn?.id;
+        const turnScoped =
+          codex.native ||
+          (event.id === undefined &&
+            (event.method === 'thread/tokenUsage/updated' ||
+              event.method === 'model/rerouted' ||
+              event.params?.item?.type === 'contextCompaction'));
         if (
-          codex.native &&
+          turnScoped &&
           turnStartId !== undefined &&
           !activeTurnId &&
           event.method &&
@@ -951,8 +966,8 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
           notificationTurn &&
           notificationTurn !== codex.lastTurnId
         ) {
-          // Core starts the turn before the app-server sends the RPC response. Scope
-          // those events using the exact reply ID before they can reach this run.
+          // Notifications can precede the turn ID. Replay them through the same
+          // thread and turn checks once the app-server identifies this turn.
           beforeTurnSize += line.length;
           if (beforeTurnSize > agentEventLimit || beforeTurnAcknowledgement.length >= 256)
             return fail('Codex sent too many events before acknowledging the turn.');
@@ -1072,10 +1087,8 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
             return fail('Codex did not acknowledge a new conversation turn.');
           if (activeTurnId && activeTurnId !== id)
             return fail('Codex returned conflicting turn IDs.');
-          activeTurnId = id;
           clearTimeout(startupTimer);
-          registerInput();
-          for (const pending of beforeTurnAcknowledgement.splice(0)) consume(pending);
+          activateCodexTurn(id);
           return;
         }
         if (
@@ -1086,33 +1099,30 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
           !activeTurnId &&
           notificationTurn !== codex.lastTurnId
         )
-          activeTurnId = notificationTurn;
+          activateCodexTurn(notificationTurn);
         if (
-          codex.native &&
+          turnScoped &&
           event.method !== undefined &&
           (event.params?.threadId !== threadId ||
             !activeTurnId ||
             notificationTurn !== activeTurnId)
         )
           return;
+        if (event.method === 'model/rerouted') {
+          // A reroute applies only to this turn. Keep the thread's initial model for continuation.
+          const model = event.params?.toModel;
+          if (validAgentModelId(provider, model)) emit({ type: 'agent-info', model });
+          return;
+        }
         if (codex.native && event.method === 'thread/tokenUsage/updated') {
           const window = event.params?.tokenUsage?.modelContextWindow;
           codex.modelContextWindow =
             Number.isSafeInteger(window) && window > 0 ? window : undefined;
         }
-        if (
-          codex.native &&
-          event.method === 'item/started' &&
-          event.params?.item?.type === 'contextCompaction'
-        )
-          status('compacting', 'Compacting Codex context…');
         registerInput();
       } else if (event.type === 'system' && event.subtype === 'init') {
         mark('readyMs');
         clearTimeout(startupTimer);
-        // Claude can clamp effort under managed policy and does not report the
-        // effective value in this event. A requested level is not confirmation.
-        emit({ type: 'agent-info', model: event.model });
       }
       try {
         for (const e of normalize(event)) {
@@ -1125,13 +1135,12 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
               for (const control of questionControls.values()) control.abort();
               claudeNative.complete(event.session_id);
             } else finish('completed');
-          } else if (e.type === 'process') emit(e);
-          else {
+          } else if (e.type === 'text-delta' || e.type === 'text-replace') {
             hasText = true;
             mark('firstTextMs');
             status('receiving', 'Receiving response…');
             emit(e);
-          }
+          } else emit(e);
         }
       } catch (e) {
         fail(e.message);

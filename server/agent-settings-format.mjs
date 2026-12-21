@@ -4,9 +4,12 @@
 var defaultAgentSettings = { followUpMode: "queue" };
 var agentSettingsKey = "openpe.agent-settings.v1";
 function validateAgentSettings(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 1 || !Object.hasOwn(value, "followUpMode") || !["queue", "steer"].includes(value.followUpMode))
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((key) => key !== "followUpMode" && key !== "turnNotifications") || Object.hasOwn(value, "turnNotifications") && value.turnNotifications !== true || !Object.hasOwn(value, "followUpMode") || !["queue", "steer"].includes(value.followUpMode))
     throw new Error("Invalid Agent settings.");
-  return { followUpMode: value.followUpMode };
+  return {
+    followUpMode: value.followUpMode,
+    ...Object.hasOwn(value, "turnNotifications") && { turnNotifications: true }
+  };
 }
 export {
   agentSettingsKey,

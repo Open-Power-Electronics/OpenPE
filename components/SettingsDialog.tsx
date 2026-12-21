@@ -1,5 +1,5 @@
 'use client';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   Bot,
   CheckCircle2,
@@ -25,6 +25,8 @@ import LoadingSignal from './LoadingSignal';
 import { agentProviders } from '@/lib/agent-providers';
 import { defaultAppearance } from '@/lib/appearance';
 import { useAgentSettings } from './AgentSettings';
+import { agentNotificationStatus } from './useAgentNotifications';
+import type { AgentNotificationStatus } from '@/lib/bridge';
 import Select from './Select';
 import type { FollowUpMode } from '@/lib/agent-settings';
 import ModelPreviewSettings, { ModelTransparencySettings } from './ModelPreviewSettings';
@@ -56,6 +58,22 @@ export default function SettingsDialog({
   const [switchingMode, setSwitchingMode] = useState(false);
   const [modeError, setModeError] = useState('');
   const agentSettings = useAgentSettings();
+  const [notificationStatus, setNotificationStatus] = useState<AgentNotificationStatus>();
+  const notifications = agentSettings.settings.turnNotifications === true;
+  useEffect(() => {
+    if (!window.openpe || section !== 'workspace' || !notifications) return;
+    let active = true;
+    const refresh = async () => {
+      const status = await agentNotificationStatus().catch(() => 'failed' as const);
+      if (active) setNotificationStatus(status);
+    };
+    void refresh();
+    window.addEventListener('focus', refresh);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refresh);
+    };
+  }, [section, notifications]);
   const [changingCli, setChangingCli] = useState('');
   const [cliError, setCliError] = useState('');
   const cliPending = useRef(false);
@@ -232,7 +250,10 @@ export default function SettingsDialog({
                       popupMatchWidth="content"
                       popupClassName="follow-up-mode-menu"
                       onChange={(value) =>
-                        agentSettings.update({ followUpMode: value as FollowUpMode })
+                        agentSettings.update({
+                          ...agentSettings.settings,
+                          followUpMode: value as FollowUpMode,
+                        })
                       }
                       options={[
                         {
@@ -249,6 +270,39 @@ export default function SettingsDialog({
                       ]}
                     />
                   </div>
+                  {window.openpe && (
+                    <ToggleSetting
+                      label="Agent notifications"
+                      checked={notifications}
+                      disabled={
+                        !agentSettings.ready ||
+                        (!notifications &&
+                          Boolean(notificationStatus && notificationStatus !== 'unknown'))
+                      }
+                      onChange={(enabled) => {
+                        if (composing.current) return;
+                        agentSettings.update({
+                          followUpMode: agentSettings.settings.followUpMode,
+                          ...(enabled && { turnNotifications: true }),
+                        });
+                      }}
+                    />
+                  )}
+                  {notificationStatus && notificationStatus !== 'unknown' && (
+                    <p className="agent-notification-status dialog-error" role="status">
+                      {notificationStatus === 'unsupported'
+                        ? 'Desktop notifications are unavailable on this system.'
+                        : notificationStatus === 'denied'
+                          ? 'Notifications are blocked. Allow OpenPE in system settings and restart the app.'
+                          : 'Notifications are unavailable. Check system settings and restart OpenPE.'}
+                    </p>
+                  )}
+                  {notifications && notificationStatus === 'unknown' && (
+                    <p className="agent-notification-status" role="status">
+                      Alerts show the conversation title and status. Check system settings to
+                      confirm notification access.
+                    </p>
+                  )}
                   {onEnterRawMode && (
                     <ToggleSetting
                       label="OpenPE harness"

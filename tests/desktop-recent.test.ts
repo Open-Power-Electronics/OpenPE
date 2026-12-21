@@ -96,6 +96,7 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
     },
     './plugin-installer.cjs': { registerPluginInstaller: () => {} },
     './agent-cli-picker.cjs': { registerAgentCliPicker: () => {} },
+    './agent-notifications.cjs': require('../electron/agent-notifications.cjs'),
   };
   const modules: Record<string, unknown> = {
     '../server/index.mjs': {

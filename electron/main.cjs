@@ -1,6 +1,7 @@
 const {
   app,
   BrowserWindow,
+  Notification,
   ipcMain,
   dialog,
   Menu,
@@ -29,6 +30,7 @@ const {
 } = require('../plugins/spice-simulation/electron/spice-model-picker.cjs');
 const { registerPluginInstaller } = require('./plugin-installer.cjs');
 const { registerAgentCliPicker } = require('./agent-cli-picker.cjs');
+const { registerAgentNotifications } = require('./agent-notifications.cjs');
 const fileGrants = new FileGrants();
 let win,
   service,
@@ -112,8 +114,10 @@ const serviceModules = Promise.all([
   import('../server/manufacturing-format.mjs'),
 ]);
 app.whenReady().then(async () => {
+  // Match the Start Menu shortcut installed by the Windows package.
+  if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId('ai.openpe.desktop');
   const [
-    { startServer },
+    { startServer, sessionTitle },
     { atomicWrite },
     {
       readProjectModelFile,
@@ -294,6 +298,7 @@ app.whenReady().then(async () => {
         'Wait for the current native file operation to finish before switching modes.',
       );
     service.setRawKiCadMode(value);
+    notifications.clear();
     rawMode = value;
     ++rawEpoch;
   });
@@ -337,10 +342,21 @@ app.whenReady().then(async () => {
     getWindow: () => win,
     service,
   });
+  const notifications = registerAgentNotifications({
+    ipcMain: workbenchIpc,
+    authorize: trusted,
+    win,
+    Notification,
+    sessionTitle,
+    enabled: () => !closePending && !closeApproved && service.agentNotificationsEnabled(),
+  });
   registerWorkspaceRecovery({
     ipcMain: workbenchIpc,
     authorize: trusted,
-    write: service.writeWorkspaceRecovery,
+    write: (content) => {
+      if (content === null) notifications.clear();
+      return service.writeWorkspaceRecovery(content, notifications.capture);
+    },
   });
   const projectDirectory = registerProjectDirectory({
     ipcMain: workbenchIpc,
@@ -704,6 +720,7 @@ app.whenReady().then(async () => {
     }
   });
   function revokeFiles() {
+    notifications.clear();
     pendingFile = null;
     fileGrants.clear();
     projectDirectory.clear();

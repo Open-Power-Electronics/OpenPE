@@ -6,12 +6,20 @@ const AgentMarkdown = lazy(() => import('./AgentMarkdown'));
 
 // Keep mounted Markdown and code scroll state while hidden; revealing uses the latest text.
 export default memo(
-  function AgentResponse({ text, active }: { text: string; active: boolean }) {
+  function AgentResponse({
+    text,
+    active,
+    streaming = false,
+  }: {
+    text: string;
+    active: boolean;
+    streaming?: boolean;
+  }) {
     const plain = <div className="message-text agent-markdown">{responseText(text)}</div>;
     if (!active) return plain;
     return (
       <Suspense fallback={plain}>
-        <AgentMarkdown text={text} />
+        <AgentMarkdown text={text} streaming={streaming} />
       </Suspense>
     );
   },

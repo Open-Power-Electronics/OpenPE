@@ -185,6 +185,7 @@ export function agentPromptContext(
     workspace: {
       version: workspace.version,
       capturedAt: workspace.capturedAt,
+      ...(workspace.references?.length ? { references: workspace.references } : {}),
       project: {
         id: project.id,
         name: project.name,

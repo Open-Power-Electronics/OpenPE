@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
   type KeyboardEvent,
+  type Ref,
   type RefObject,
 } from 'react';
 import {
@@ -22,7 +23,7 @@ import {
   ShieldCheck,
   ShieldAlert,
 } from 'lucide-react';
-import type { ReasoningEffort } from '@/lib/chat-stream';
+import type { ContextUsage, ReasoningEffort } from '@/lib/chat-stream';
 import type { DeepSeekReasoningPreference } from '@/lib/workspace-state';
 import { smartPunctuationEdit } from '@/lib/appearance';
 import Select from './Select';
@@ -30,6 +31,7 @@ import ModelSelect, { useAgentModelCatalog } from './ModelSelect';
 import useRetiringConversationControl from './useRetiringConversationControl';
 import { imageExtensions, textExtensions } from '@/lib/agent-files';
 import { guardButtonActivation } from './button-activation';
+import useAgentCompletions, { type CompletionProps } from './useAgentCompletions';
 import {
   agentName,
   defaultReasoningEffort,
@@ -47,7 +49,68 @@ const effortLabels: Record<ReasoningEffort, string> = {
   max: 'Max',
   ultra: 'Ultra',
 };
-export type AgentComposerProps = {
+
+function ContextIndicator({
+  ref,
+  usage: { usedTokens, windowTokens },
+  composing,
+}: {
+  ref: Ref<HTMLSpanElement>;
+  usage: ContextUsage;
+  composing: RefObject<boolean>;
+}) {
+  const detail = useId();
+  const used = usedTokens.toLocaleString('en-US');
+  const percent = windowTokens ? (usedTokens / windowTokens) * 100 : undefined;
+  return (
+    <span
+      ref={ref}
+      className="composer-context"
+      role="group"
+      aria-label="Context usage"
+      aria-describedby={detail}
+      tabIndex={0}
+      onPointerDown={(event) => {
+        if (composing.current) event.preventDefault();
+      }}
+    >
+      {percent !== undefined && (
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 16 16"
+          fill="none"
+          strokeWidth="2"
+          aria-hidden="true"
+        >
+          <circle cx="8" cy="8" r="6" stroke="var(--line)" />
+          <circle
+            cx="8"
+            cy="8"
+            r="6"
+            stroke="currentColor"
+            pathLength="100"
+            strokeDasharray={`${percent} 100`}
+            transform="rotate(-90 8 8)"
+          />
+        </svg>
+      )}
+      <span>
+        {percent === undefined
+          ? used
+          : percent > 0 && percent < 1
+            ? '<1%'
+            : `${Math.round(percent)}%`}
+      </span>
+      <span role="tooltip" id={detail}>
+        {used}
+        {windowTokens ? ` of ${windowTokens.toLocaleString('en-US')}` : ''} context tokens used
+      </span>
+    </span>
+  );
+}
+
+export type AgentComposerProps = CompletionProps & {
   provider: string;
   available: boolean;
   active?: boolean;
@@ -62,7 +125,6 @@ export type AgentComposerProps = {
   model: string;
   setModel: (value: string) => void;
   input: string;
-  setInput: (value: string) => void;
   onSubmit: (
     effort: ReasoningEffort | undefined,
     model?: string,
@@ -76,6 +138,7 @@ export type AgentComposerProps = {
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   expandableDraft?: boolean;
   observedModel?: string;
+  contextUsage?: ContextUsage & { provider: string; model: string };
   className?: string;
   inputLabel?: string;
   placeholder?: string;
@@ -90,82 +153,26 @@ export type AgentComposerProps = {
   allowSmartPunctuation?: boolean;
 };
 
-export default function AgentComposer({
+type ComposerModelProps = Pick<
+  AgentComposerProps,
+  | 'provider'
+  | 'available'
+  | 'model'
+  | 'observedModel'
+  | 'effort'
+  | 'deepseekReasoning'
+  | 'requiresAgent'
+>;
+
+export function useComposerModel({
   provider,
   available,
-  active = true,
-  agentAvailabilityKnown = true,
-  requiresAgent = true,
-  effort,
-  setEffort,
-  deepseekReasoning,
-  setDeepSeekReasoning,
-  approvalMode,
-  setApprovalMode,
   model,
-  setModel,
-  input,
-  setInput,
-  onSubmit,
-  onStop,
-  onAgentSettings,
-  onRecall,
-  busy = false,
-  autoFocus = false,
-  inputRef,
-  expandableDraft = false,
-  observedModel = '',
-  className = '',
-  inputLabel = 'Message your agent',
-  placeholder,
-  submitLabel,
-  maxLength,
-  attachments,
-  onFiles,
-  readingFiles = false,
-  hasAttachments = false,
-  followUpAction,
-  submitting = false,
-  allowSmartPunctuation = true,
-}: AgentComposerProps) {
-  const name = agentName(provider);
-  const picker = useRef<HTMLInputElement>(null);
-  const [dragging, setDragging] = useState(false);
-  useLayoutEffect(() => {
-    if (!active) setDragging(false);
-  }, [active]);
-  const ownInput = useRef<HTMLTextAreaElement>(null);
-  const field = inputRef ?? ownInput;
-  const inputId = useId();
-  const composing = useRef(false);
-  const [draftExpanded, setDraftExpanded] = useState(false);
-  const [draftOverflows, setDraftOverflows] = useState(false);
-  const focusDraft = useCallback(() => field.current?.focus({ preventScroll: true }), [field]);
-  const measureDraft = useCallback(() => {
-    const element = field.current;
-    if (element?.clientWidth) setDraftOverflows(element.scrollHeight > element.clientHeight + 1);
-  }, [field]);
-  const retainExpandControl = useRetiringConversationControl(expandableDraft, focusDraft);
-  useLayoutEffect(() => {
-    const element = field.current;
-    if (!expandableDraft || !element) return;
-    const observer = new ResizeObserver(measureDraft);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [expandableDraft, field, measureDraft]);
-  useLayoutEffect(() => {
-    if (!input) setDraftExpanded(false);
-    if (expandableDraft) measureDraft();
-  }, [input, expandableDraft, draftExpanded, measureDraft]);
-  const expandLabel = draftExpanded ? 'Collapse draft' : 'Expand draft';
-  function guardAction(event: KeyboardEvent<HTMLButtonElement>) {
-    guardButtonActivation(event, composing.current);
-  }
-  function stop() {
-    if (composing.current) return;
-    focusDraft();
-    onStop?.();
-  }
+  observedModel,
+  effort,
+  deepseekReasoning,
+  requiresAgent = true,
+}: ComposerModelProps) {
   const catalog = useAgentModelCatalog({ provider, available, value: model, observedModel });
   const selected = catalog.selected;
   const modelEfforts = selected?.efforts ?? null;
@@ -198,6 +205,152 @@ export default function AgentComposer({
       ? effort
       : providerDefaultEffort;
   const effortValue = reasoning ? (reasoningOverride ?? reasoning.currentValue) : effectiveEffort;
+  return {
+    provider,
+    available,
+    requiresAgent,
+    catalog,
+    usesNativeModel,
+    submissionBlocked,
+    effortOptions,
+    effortValue,
+    request: {
+      model: selected?.id,
+      effort: modelEfforts?.length ? effectiveEffort : undefined,
+      deepseekReasoningEffort: reasoningOverride,
+    },
+  };
+}
+
+export default function AgentComposer(props: AgentComposerProps) {
+  const selection = useComposerModel(props);
+  return <AgentComposerControls {...props} selection={selection} />;
+}
+
+export function AgentComposerControls({
+  selection,
+  active = true,
+  agentAvailabilityKnown = true,
+  setEffort,
+  setDeepSeekReasoning,
+  approvalMode,
+  setApprovalMode,
+  setModel,
+  input,
+  setInput,
+  references,
+  getReferencePages,
+  sheetDetails,
+  onNewSession,
+  projectClosing,
+  onSubmit,
+  onStop,
+  onAgentSettings,
+  onRecall,
+  busy = false,
+  autoFocus = false,
+  inputRef,
+  expandableDraft = false,
+  contextUsage,
+  className = '',
+  inputLabel = 'Message your agent',
+  placeholder,
+  submitLabel,
+  maxLength,
+  attachments,
+  onFiles,
+  readingFiles = false,
+  hasAttachments = false,
+  followUpAction,
+  submitting = false,
+  allowSmartPunctuation = true,
+}: Omit<AgentComposerProps, keyof ComposerModelProps> & {
+  selection: ReturnType<typeof useComposerModel>;
+}) {
+  const {
+    provider,
+    available,
+    requiresAgent,
+    catalog,
+    usesNativeModel,
+    submissionBlocked,
+    effortOptions,
+    effortValue,
+    request,
+  } = selection;
+  const name = agentName(provider);
+  const picker = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  useLayoutEffect(() => {
+    if (!active) setDragging(false);
+  }, [active]);
+  const ownInput = useRef<HTMLTextAreaElement>(null);
+  const field = inputRef ?? ownInput;
+  const inputId = useId();
+  const composing = useRef(false);
+  const composingKey = useRef(false);
+  const replacement = useRef<{ start: number; end: number } | undefined>(undefined);
+  const hasReferences = Boolean(references?.length);
+  useLayoutEffect(() => {
+    const element = field.current;
+    if (!element || !hasReferences) return;
+    // Native beforeinput sees the original selection, including clipboard and IME edits.
+    const capture = (event: InputEvent) => {
+      const { selectionStart: start, selectionEnd: end } = element;
+      replacement.current =
+        start < end && !event.inputType.startsWith('history') ? { start, end } : undefined;
+    };
+    element.addEventListener('beforeinput', capture);
+    return () => {
+      element.removeEventListener('beforeinput', capture);
+      replacement.current = undefined;
+    };
+  }, [field, hasReferences]);
+  const completions = useAgentCompletions({
+    field,
+    composing,
+    active,
+    input,
+    setInput,
+    references,
+    getReferencePages,
+    sheetDetails,
+    maxLength,
+    onNewSession,
+    projectClosing,
+    stop: busy && onStop ? stop : undefined,
+  });
+  const [draftExpanded, setDraftExpanded] = useState(false);
+  const [draftOverflows, setDraftOverflows] = useState(false);
+  const focusDraft = useCallback(() => field.current?.focus({ preventScroll: true }), [field]);
+  const measureDraft = useCallback(() => {
+    const element = field.current;
+    if (element?.clientWidth) setDraftOverflows(element.scrollHeight > element.clientHeight + 1);
+  }, [field]);
+  const retainExpandControl = useRetiringConversationControl(expandableDraft, focusDraft);
+  const retainUsageControl = useRetiringConversationControl(active, focusDraft);
+  useLayoutEffect(() => {
+    const element = field.current;
+    if (!expandableDraft || !element) return;
+    const observer = new ResizeObserver(measureDraft);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [expandableDraft, field, measureDraft]);
+  useLayoutEffect(() => {
+    if (!input) setDraftExpanded(false);
+    if (expandableDraft) measureDraft();
+  }, [input, expandableDraft, draftExpanded, measureDraft]);
+  const expandLabel = draftExpanded ? 'Collapse draft' : 'Expand draft';
+  function guardAction(event: KeyboardEvent<HTMLButtonElement>) {
+    guardButtonActivation(event, composing.current);
+  }
+  function stop() {
+    if (composing.current) return;
+    focusDraft();
+    onStop?.();
+  }
+  const { selected } = catalog;
+  const reasoning = selected?.deepseekReasoning;
   const hasDraft = Boolean(input.trim() || hasAttachments);
   const followUp = hasDraft && followUpAction;
   const isStop = busy && !followUp;
@@ -263,7 +416,7 @@ export default function AgentComposer({
       return;
     // Focus before dispatch so a synchronous dialog or navigation keeps its own focus.
     focusDraft();
-    onSubmit(modelEfforts?.length ? effectiveEffort : undefined, selected?.id, reasoningOverride);
+    onSubmit(request.effort, request.model, request.deepseekReasoningEffort);
   }
   return (
     <div
@@ -307,8 +460,10 @@ export default function AgentComposer({
     >
       {attachments}
       <div className="composer" data-draft-expanded={draftExpanded || undefined}>
+        {completions.popup}
         <textarea
           ref={field}
+          {...completions.attributes}
           onPaste={
             onFiles
               ? (event) => {
@@ -333,38 +488,71 @@ export default function AgentComposer({
           value={input}
           onCompositionStart={() => {
             composing.current = true;
+            completions.cancelPendingHyphen();
+            completions.close();
           }}
           onCompositionEnd={() => {
             composing.current = false;
+            composingKey.current = false;
           }}
-          onChange={(e) => {
-            const input = e.currentTarget;
+          onInput={(e) => {
+            // React's change event skips replacements with identical text.
+            const element = e.currentTarget;
             const event = e.nativeEvent as InputEvent;
+            let range = replacement.current;
+            replacement.current = undefined;
+            const { value, selectionStart: caret } = element;
+            // The Edit menu's insertText command can deliver input without beforeinput.
+            if (!range && hasReferences && event.inputType === 'insertText' && event.data) {
+              const start = caret - event.data.length;
+              const end = caret + input.length - value.length;
+              if (start >= 0 && start < end && value.slice(start, caret) === event.data)
+                range = { start, end };
+            }
             if (
               allowSmartPunctuation &&
               document.documentElement.dataset.smartPunctuation === 'true' &&
               event.inputType === 'insertText' &&
               !composing.current &&
+              !composingKey.current &&
               !event.isComposing
             ) {
-              const edit = smartPunctuationEdit(input.value, input.selectionStart);
-              setInput(edit.value);
-              if (edit.value !== input.value)
+              const edit = smartPunctuationEdit(value, caret);
+              const typedHyphen =
+                event.data === '-' &&
+                caret === element.selectionEnd &&
+                value === input.slice(0, caret - 1) + '-' + input.slice(caret - 1);
+              completions.change(edit.value, edit.caret, false, range, typedHyphen);
+              if (edit.value !== value)
                 requestAnimationFrame(() => {
                   if (
                     !composing.current &&
-                    document.activeElement === input &&
-                    input.value === edit.value
+                    document.activeElement === element &&
+                    element.value === edit.value
                   )
-                    input.setSelectionRange(edit.caret, edit.caret);
+                    element.setSelectionRange(edit.caret, edit.caret);
                 });
-            } else setInput(input.value);
+            } else
+              completions.change(
+                value,
+                caret,
+                composing.current || composingKey.current || event.isComposing,
+                range,
+              );
+          }}
+          onKeyUp={(e) => {
+            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
+              completions.cancelPendingHyphen();
+            composingKey.current = false;
           }}
           onKeyDown={(e) => {
-            if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+            composingKey.current = e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229;
+            if (!active || composing.current || composingKey.current) {
+              completions.cancelPendingHyphen();
               e.stopPropagation();
               return;
             }
+            if (completions.keyDown(e)) return;
             const plainKey = !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
             const { selectionStart, selectionEnd, value } = e.currentTarget;
             if (plainKey && onRecall && selectionStart === selectionEnd) {
@@ -514,6 +702,15 @@ export default function AgentComposer({
               </button>
             </>
           )}
+          {active &&
+            contextUsage?.provider === provider &&
+            contextUsage.model === (selected?.id ?? '') && (
+              <ContextIndicator
+                ref={retainUsageControl}
+                usage={contextUsage}
+                composing={composing}
+              />
+            )}
           <ModelSelect
             key={provider}
             active={active}

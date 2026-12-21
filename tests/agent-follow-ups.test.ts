@@ -228,6 +228,8 @@ test('Agent behavior settings persist separately from recovery and reject unsupp
     { followUpMode: 'interrupt' },
     { followUpMode: { toString: () => 'queue' } },
     { followUpMode: 'queue', extra: true },
+    { followUpMode: 'queue', turnNotifications: 'yes' },
+    { followUpMode: 'queue', turnNotifications: false },
   ])
     assert.throws(() => validateAgentSettings(value));
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'openpe-agent-settings-'));
@@ -241,6 +243,14 @@ test('Agent behavior settings persist separately from recovery and reject unsupp
       200,
     );
     assert.deepEqual(await (await fetch(url, { headers })).json(), { followUpMode: 'steer' });
+    assert.equal(service.agentNotificationsEnabled(), false);
+    const saved = { followUpMode: 'steer', turnNotifications: true };
+    assert.equal(
+      (await fetch(url, { method: 'POST', headers, body: JSON.stringify(saved) })).status,
+      200,
+    );
+    assert.equal(service.agentNotificationsEnabled(), true);
+    assert.deepEqual(await (await fetch(url, { headers })).json(), saved);
     assert.equal(
       (await fetch(url, { method: 'POST', headers, body: '{"followUpMode":"stop"}' })).status,
       400,
@@ -248,6 +258,7 @@ test('Agent behavior settings persist separately from recovery and reject unsupp
     const file = path.join(dataDir, 'agent-settings-v1.json');
     await writeFile(file, 'damaged');
     assert.equal((await fetch(url, { headers })).status, 500);
+    assert.equal(service.agentNotificationsEnabled(), false);
     assert.equal(await readFile(file, 'utf8'), 'damaged');
   } finally {
     service.close();

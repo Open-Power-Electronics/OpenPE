@@ -13,6 +13,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -398,7 +399,8 @@ type Props = {
   getComponentActions?: (id: string) => CanvasMenuAction[];
   analysisLocateRef?: RefObject<((footprintId: string) => boolean) | null>;
   analysisObjectLocateRef?: RefObject<((objectId: string) => boolean) | null>;
-  ruleFocus?: RuleCheckFocus | null;
+  ruleFocus?: (RuleCheckFocus & { netId?: string; report?: (text?: string) => void }) | null;
+  changeBlockRef?: RefObject<(() => string | undefined) | null>;
   showRuleMarker?: boolean;
   capabilityHost?: CapabilityHost;
   board?: PCB;
@@ -491,6 +493,7 @@ function LayoutEditor({
   analysisLocateRef,
   analysisObjectLocateRef,
   ruleFocus,
+  changeBlockRef,
   showRuleMarker = true,
   board,
   schematic,
@@ -770,6 +773,16 @@ function LayoutEditor({
   const propertiesActive =
     propertiesShown && propertiesExpanded && sidebarVisible && visible && active;
   const propertiesPanel = useRef<HTMLElement>(null);
+  const propertiesDraftPending = () =>
+    !!propertiesPanel.current?.querySelector('[data-pending-edit="true"]');
+  function changeBlock() {
+    if (pendingCommit.current)
+      return 'Wait for the Layout edit to finish or cancel it before locating this change.';
+    if (propertiesDraftPending())
+      return 'Apply or discard Layout Properties edits before locating this change.';
+    if (analysisPicking) return 'Finish the Layout analysis selection before locating this change.';
+  }
+  useImperativeHandle(changeBlockRef, () => changeBlock);
   const [inspectorFocus, setInspectorFocus] = useState(0);
   const focusedInspectorRequest = useRef(0);
   const outlineLayer = activeLayer;
@@ -900,9 +913,28 @@ function LayoutEditor({
     return true;
   });
   const handledRuleFocus = useRef<number | undefined>(undefined);
+  const revealedNet = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (
+      !active ||
+      !ruleFocus?.netId ||
+      revealedNet.current === ruleFocus.request ||
+      !sidebarVisible ||
+      !visualizationExpanded ||
+      appearanceTab !== 'nets' ||
+      !highlightNets.has(ruleFocus.netId)
+    )
+      return;
+    const row = appearancePanel.current?.querySelector('.layout-net-row[data-active="true"]');
+    if (!row) return;
+    revealedNet.current = ruleFocus.request;
+    row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [active, ruleFocus, sidebarVisible, visualizationExpanded, appearanceTab, highlightNets]);
   useEffect(() => {
     if (!active || !ruleFocus || handledRuleFocus.current === ruleFocus.request) return;
     handledRuleFocus.current = ruleFocus.request;
+    const blocked = ruleFocus.report && changeBlock();
+    if (blocked) return ruleFocus.report?.(blocked);
     cancelGesture();
     setTool('select');
     setRoute(null);
@@ -912,18 +944,37 @@ function LayoutEditor({
     setOutline(null);
     setInspector(false);
     setInspectedPadId('');
-    const bounds = pcbBounds(pcb);
-    const eligible = new Set(
-      selectPCBRectangle(
-        pcb,
-        layers,
-        filters,
-        { x: bounds.maxX + 1, y: bounds.minY - 1 },
-        { x: bounds.minX - 1, y: bounds.maxY + 1 },
-      ).map((target) => `${target.kind}:${target.id}`),
-    );
-    setSelection(
-      mergePCBSelection(
+    if (ruleFocus.netId) {
+      setSelection([]);
+      setHighlightNets(new Set([ruleFocus.netId]));
+      setNetSearch('');
+      setAppearanceTab('nets');
+      setSidebarSectionOpen('visualization', true);
+      onShowSidebar?.();
+    } else if (ruleFocus.report) {
+      // The turn link resolves one surviving object, including text inside a visible footprint.
+      const [id] = ruleFocus.objectIds;
+      if (eligiblePadId(id)) selectCandidate({ id: `pad:${id}`, padId: id }, 'replace');
+      else {
+        const target = allVisibleSelections(true, layers).find((item) => item.id === id);
+        setSelection(target ? [target] : []);
+        if (ruleFocus.location && !target)
+          ruleFocus.report(
+            'Centered the object. Check visibility and selection filters to select it.',
+          );
+      }
+    } else {
+      const bounds = pcbBounds(pcb);
+      const eligible = new Set(
+        selectPCBRectangle(
+          pcb,
+          layers,
+          filters,
+          { x: bounds.maxX + 1, y: bounds.minY - 1 },
+          { x: bounds.minX - 1, y: bounds.maxY + 1 },
+        ).map((target) => `${target.kind}:${target.id}`),
+      );
+      const selected = mergePCBSelection(
         [],
         ruleFocus.objectIds
           .flatMap((id) => {
@@ -941,8 +992,9 @@ function LayoutEditor({
             return visiblePad ? [{ kind: 'footprint' as const, id: owner.id }] : [];
           })
           .filter((target) => eligible.has(`${target.kind}:${target.id}`)),
-      ),
-    );
+      );
+      setSelection(selected);
+    }
     if (ruleFocus.location) {
       const { x, y } = ruleFocus.location;
       setView((current) => {
@@ -2268,22 +2320,8 @@ function LayoutEditor({
       const next = current.filter((item) => eligible.has(`${item.kind}:${item.id}`));
       return next.length === current.length ? current : next;
     });
-    const retainPad = (current: string) => {
-      if (!current || !filters.pad) return '';
-      const owner = pcb.footprints.find((footprint) =>
-        footprint.pads.some((pad) => pad.id === current),
-      );
-      const pad = owner?.pads.find((item) => item.id === current);
-      return owner &&
-        pad &&
-        (!(owner.locked || pad.locked) || filters.locked !== false) &&
-        layers.footprints &&
-        pcbPadDisplayLayers(pcb, owner, pad).some((name) => layers[name])
-        ? current
-        : '';
-    };
-    if (inspectedPadId && !retainPad(inspectedPadId)) setInspector(false);
-    setInspectedPadId(retainPad);
+    if (inspectedPadId && !eligiblePadId(inspectedPadId)) setInspector(false);
+    setInspectedPadId(eligiblePadId);
   }, [layers, filters, leftButtonDrag]);
   useEffect(() => {
     if (!annotationSelectableIds) return;
@@ -2627,7 +2665,7 @@ function LayoutEditor({
       if (hasOpenOverlay()) return 'Close the current Layout menu or dialog before importing.';
       if (fillBusy || syncStatus?.pending || syncStatus?.error)
         return 'Resolve the pending Layout operation before importing.';
-      if (propertiesPanel.current?.querySelector('[data-pending-edit="true"]'))
+      if (propertiesDraftPending())
         return 'Apply or discard the Layout Properties edits before importing.';
     };
     analysisImportBlockRef.current = getBlock;
@@ -2646,7 +2684,7 @@ function LayoutEditor({
         hasOpenOverlay() ||
         syncStatus?.pending ||
         syncStatus?.error ||
-        propertiesPanel.current?.querySelector('[data-pending-edit="true"]')
+        propertiesDraftPending()
       )
         return false;
       const track = pcb.tracks.find((item) => item.id === id);
@@ -2960,6 +2998,13 @@ function LayoutEditor({
       footprintTextValues,
       includeOwnedText,
     );
+  }
+  function eligiblePadId(id: string) {
+    if (!id || !filters.pad || !layers.footprints) return '';
+    const owner = pcb.footprints.find((footprint) => footprint.pads.some((pad) => pad.id === id));
+    const pad = owner?.pads.find((item) => item.id === id);
+    if (!owner || !pad || ((owner.locked || pad.locked) && filters.locked === false)) return '';
+    return pcbPadDisplayLayers(pcb, owner, pad).some((name) => layers[name]) ? id : '';
   }
   function hit(e: { target: EventTarget | null }) {
     const element = e.target as Element;

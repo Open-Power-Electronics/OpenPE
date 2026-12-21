@@ -406,7 +406,7 @@ export async function runPiAgent(request, prompt, launch, cwd, emit, signal, opt
     timings[key] = Math.round(performance.now() - started);
     emit({ type: 'timing', timings: { ...timings } });
   };
-  const normalize = createEventNormalizer('pi');
+  let normalize;
   const native = options.nativeSession;
   let submitted = false,
     hasText = false,
@@ -457,6 +457,7 @@ export async function runPiAgent(request, prompt, launch, cwd, emit, signal, opt
                 if (native.continuing && !automaticCompaction)
                   throw new Error('Pi automatic compaction is disabled for this session.');
               }
+              normalize = createEventNormalizer('pi', state.model?.contextWindow);
               submitted = true;
               mark('readyMs');
               emit({
@@ -488,6 +489,7 @@ export async function runPiAgent(request, prompt, launch, cwd, emit, signal, opt
               event.data?.disposition === 'handled'
             )
               throw new Error('Pi did not start a model response for this request.');
+            if (!submitted) return;
             for (const item of normalize(event)) {
               if (item.type === 'error') {
                 if (event.aborted) throw new Error('Pi interrupted this response.');

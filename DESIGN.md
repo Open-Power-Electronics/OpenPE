@@ -362,13 +362,93 @@ gap. Within a tool review, use 4 px between the summary, description and
 actions, and 8 px between detail previews. Adjacent action buttons use a 4 px
 gap. Reply and review actions wrap while retaining their minimum control height.
 
-The session header aligns with the project view strip and shows the current conversation title as a 15 px semibold heading. Select conversations through the rail. Clicking a project folder opens its newest unarchived conversation by creation order and reveals the conversation panel, retaining its messages, draft, annotations, pin and running stream. Pin order and the previously selected conversation do not affect this choice. Folder navigation never creates a conversation; New session is an explicit project context-menu action. Subordinate rings switch existing conversations. There are no Clear or New conversation buttons in the header. Unnamed conversations provisionally use the first prompt/New session, compacted to at most 24 Unicode characters with an ellipsis when shortened, preferring a word boundary. On Send, the selected CLI is asked for a brief topic label in the same answer (prefer 2–4 words or 6–12 Chinese characters, at most 24 characters, retaining essential part numbers and electrical terms). Accepted automatic titles use the same compact limit; manual names retain their full text. The first valid title from a successful response replaces the provisional title in the header and rail and persists in recovery. Existing names, including manual renames during generation, always win. Invalid, missing, cancelled or failed suggestions retain the provisional title. Names retain their full accessible text. Messages/drafts/streams are independent; preferences are shared. Disable Agent switching for the running active session.
+The session header aligns with the project view strip and shows the current conversation title as a 15 px semibold heading. Select conversations through the rail. Clicking a project folder opens its newest unarchived conversation by creation order and reveals the conversation panel, retaining its messages, draft, annotations, pin and running stream. Pin order and the previously selected conversation do not affect this choice. Folder navigation never creates a conversation; New session is available in the project context menu and through the composer. Subordinate rings switch existing conversations. There are no Clear or New conversation buttons in the header. Unnamed conversations provisionally use the first prompt/New session, compacted to at most 24 Unicode characters with an ellipsis when shortened, preferring a word boundary. On Send, the selected CLI is asked for a brief topic label in the same answer (prefer 2–4 words or 6–12 Chinese characters, at most 24 characters, retaining essential part numbers and electrical terms). Accepted automatic titles use the same compact limit; manual names retain their full text. The first valid title from a successful response replaces the provisional title in the header and rail and persists in recovery. Existing names, including manual renames during generation, always win. Invalid, missing, cancelled or failed suggestions retain the provisional title. Names retain their full accessible text. Messages/drafts/streams are independent; preferences are shared. Disable Agent switching for the running active session.
+
+**Settings → Workspace → Agent workflow → Agent notifications** is a desktop
+switch, off by default and shared across Workbench conversations. An enabled
+turn can send one system notification while the window is in the background
+or its conversation is hidden, including Home, another project or session,
+and a collapsed sidebar. Use the current conversation title and only the
+applicable status, “Turn completed.”, “Turn failed.”, “Waiting for your answer.”
+or “Waiting for your approval.” Pending questions and unapplied changes take
+priority over completion. Stop and restored history stay silent. Returning
+to the conversation before delivery cancels the alert. Changing the setting
+or hiding the conversation never replays an earlier status.
+
+Delivering an alert preserves keyboard focus. Clicking it brings OpenPE
+forward. With no modal dialog open, immediately reveal the conversation
+in its project's sidebar. Otherwise, keep the current project, conversation,
+draft and focus intact until the user closes the last modal. Then reveal
+the conversation from the most recent valid click. Turning off notifications
+cancels the pending switch.
+
+Settings shows reported denial, unsupported notifications or delivery failure and
+directs users to system settings when permission is unknown. Never request
+permission repeatedly. [Electron bridge](docs/API.md#electron-bridge) owns
+title freshness and delivery limits.
 
 When the presented conversation contains messages, Find in conversation appears in the session header after the title. Activating it toggles the Agent bar from [Panel find](#panel-find) on the rendered transcript. Closing with this button returns focus to the button. Composer composition, including key code 229, cannot activate the button. The search keeps the composer draft, disclosures and Preview viewport. It scrolls the matching rendered containers into view and leaves other readers in place. Revealing a match pauses following until the usual reading controls resume it.
 
 Composer is one rounded surface: permissions left, model/effort/Send or Stop right even at minimum width. Settings → Workspace owns Messages sent while running: Queue (default) sends follow-ups in order after successful completion; Steer injects text into the active Codex turn without interrupting it. Other Agents, connecting turns and attachments use Queue. No mode picker appears in the composer. With an empty draft, a running turn shows Stop; with a draft, show Queue or Steer beside a distinct solid Stop icon. Keep the action word at narrow widths and hide its decorative icon when the control row is 360 px or narrower. A paused queue with a new draft shows Queue without Stop. Show remaining text capacity in the last 500 characters of a Workbench draft and indicate the limit when full. The compact permission menu fits its content and uses 4 px popup insets and 6 px vertical row padding. Its options are Review changes / Confirm file and design changes and Auto-approve / Run supported commands automatically. The permission trigger uses a checked shield in the profile accent for Review and a yellow exclamation shield for Auto. Keep its 34 px target transparent and borderless. Hover and the open menu emphasize the shield stroke. Keyboard focus uses a quiet outline. Queries, observation and presentation/session controls execute directly in Review; file drafts, design edits and file writes require Apply/Reject confirmation. Agent navigation cannot implicitly apply pending Source; source.apply is a separate reviewed change. Review cards capture immutable arguments against the current project state; mode changes never run old cards. Fenced proposals retain submission mode.
 
+The Workbench composer shows Context usage beside the model picker when the
+current conversation has a report for the selected Agent and model. Start each
+turn with the requested model. If the Agent reports a different model, clear
+the indicator and wait for a new count for that model. Leave the picker
+unchanged. Switching the picker hides or reveals the latest count according
+to the exact model ID.
+
+Show the percentage of the reported window used, or the used token count alone
+when the window is unknown. Hover and keyboard focus reveal exact counts in tokens.
+Keep this read-only indicator separate from the draft character limit. Clear
+it when a turn starts, including Retry, and on confirmed compaction, Stop or
+failure. Updating the count preserves focus. If the focused indicator
+disappears, return focus to the same visible composer without scrolling or
+changing its draft or selection. Respect newer focus choices and never replay
+the return when a conversation becomes visible.
+
+After a tool call, show usage for the new Claude Code or Pi response only
+when it has its own count. Incomplete blocks of the same Claude Code message
+keep its last complete count only while the main reply uses the same model.
+Ignore models and counts reported by Claude Code subagents. Pi also clears
+usage when an automatic retry starts. Hide the indicator through missing
+reports and Pi's zero placeholders. A fresh count can equal the previous one.
+
+Compaction in progress is a temporary status. After a successful turn with
+confirmed compaction, show one quiet Earlier context compacted divider above
+that turn's Agent header. A retried turn needs its own confirmation.
+Keep the original transcript intact. Usage and dividers stay with the mounted
+conversation through navigation and remain outside recovery, history replay,
+design and undo.
+
+In the Workbench composer, `@` opens a list of accepted schematic components, nets and sheets. Use the reference shown on the canvas, including the unit suffix for multi-unit symbols such as `U1A` and `U1B`. Show the object type and owning sheet for components and nets. Distinguish sheets with the same name by their hierarchy and, when needed, their filenames. If connectivity cannot be indexed, explain why nets are unavailable and keep components and sheets selectable.
+
+Filter by typing, with prefix matches first. Keep the first 64 matches and indicate when more are available. Preserve the highlighted object when a project edit reorders the list. If the match disappears, clear the highlight and require another choice. Click or use Up, Down and Enter to insert a literal `@label` at the caret. Only a chosen match carries an identity.
+
+A comma, ellipsis (`…`), em dash (`—`) or en dash (`–`) can follow a reference without a space. Keep the inserted space before an opening parenthesis or an operator such as `+`. Editing or extending a label removes its binding. Choose again for names such as `@SW-OUT` or `@SW.OUT`. Replacing selected text clears overlapping bindings even when the pasted text looks identical.
+
+A single hyphen unlinks the reference immediately. Smart punctuation restores the link only when typing a second consecutive hyphen at the same position converts the pair to `—`. Other edits, moving the caret, changing the selection, losing focus, switching conversations or starting composition (including key code 229) cancel this opportunity.
+
+Keep [up to eight references](docs/API.md#chat-requests-and-sse) through draft changes, Edit, recall and recovery. During a run, references use Queue. Recheck only targets that are still linked before sending or queueing and again at dispatch. Explain a missing or renamed target and retain the draft or pause the queue with the entry intact.
+
+Underline references in sent user messages. Use the picker's sheet description in each link's accessible name and hover text, including the owning sheet for components and nets. Activating a link focuses the destination canvas and selects eligible geometry for a component or net. A sheet reference fits the drawing even on a return visit. Ordinary sheet navigation retains the saved viewport. Respect pending edits, visibility and selection filters. Stale references cannot redirect to another object with the same label.
+
+At the start of a line, `/` lists conversation commands. `/new` uses New session, including reuse of an existing idle conversation, and focuses the destination input. While a project closes, disable `/new` across the workspace and explain why. Keep the command in the draft if the workspace declines the request. `/stop` uses Stop generation during a run. Show unavailable commands with a reason, including `/compact` while OpenPE cannot shorten the conversation context on demand. Choosing an available command removes just the command text and preserves other draft content. Neither picker submits a prompt. Keep focus in the input. Escape dismisses the picker before Stop. Hide both lists during composition and when the conversation is hidden. Composing keys, including 229, cannot open a list or confirm a choice.
+
 Queued messages form an inset tray connected to the composer above its input, using neutral surfaces, a one-based position, a single-line text preview, a Steer action, a trash icon and a More menu with Edit message / Send next. Truncate only the message text with an ellipsis. Keep the paperclip and attachment count visible on the same line and include the count in the preview button description. Use the same upward turn arrow for Steer in the queue and composer. Activating its text opens a read-only preview of the full literal message and an independent snapshot of its captured annotations. Long text has a focusable scroll area capped at 360 px or 45% of viewport height. Attachment-only entries show their captures. While a message with attachments is queued, its preview explains why Steer is unavailable. Preserve draft text, selection and queue order during inspection. If the item leaves the queue, keep the open snapshot with No longer queued status. Closing returns focus to the opening row or to the composer when the row has retired. Hiding the conversation dismisses the preview. Deleting via a focused Remove control moves focus to the following item's Remove control, or the preceding item when deleting the last row. Each keyboard removal requires a fresh key press so holding Enter cannot remove the next row. When the queue becomes empty, focus the current composer without changing its draft or caret/selection. Reveal the focused control only within the queue's own scroll area. Background removals and newer focus choices never trigger restoration or move the conversation/editor. Steer promotes one text-only queued item into its originating active Codex turn and removes it only after native acknowledgment. Accepted steering messages append to the conversation after the response already in progress, preserving acceptance order for multiple inputs. Unavailable steering stays disabled. Edit restores the message and annotations only when the draft has zero characters and no attachments, then focuses that conversation's input with the caret at the end and the draft tail visible. Focus restoration does not scroll the conversation or editor, repeat on streamed updates, or transfer to an inactive session. Retain at most 16 queued messages, each bounded to 16,000 text characters and the normal annotation limits. Stop/failure pauses the remaining queue; Resume queue explicitly restarts it. Mounted sessions retain their own queue through navigation; queues are transient and do not survive reload or project closure. The shared default behavior persists separately from project recovery. The composer tracks compositionstart/compositionend as well as native isComposing and key code 229. Active composition cannot send, queue, steer or stop through its keyboard or pointer actions even when a key event omits its composition flag. Queue Preview, Remove, Steer, More and Resume controls use that same active-composition gate; blocked attempts retain composer focus, draft selection, queue contents/order and the paused state without opening a menu or starting delivery. Preserve intermediate text literally without smart-punctuation transforms; normal actions and punctuation resume after compositionend. A pending punctuation caret update cannot move a newly composing or changed draft.
+
+When Codex confirms every Steer request and finishes successfully, the next
+Send, queued message or Retry can continue the same native session. If Codex
+confirms only some requests, the next submission replays the eligible history
+in order. Only confirmed instructions appear in that history. With no
+confirmations, a successful reply remains eligible for normal continuation.
+
+After an accepted Steer, sending a draft from Edit on a sent message
+replays the full eligible history. This applies whether the user chose Edit
+during the reply or after it finished. The draft remains an edit through text
+changes, including clearing the field and undoing the deletion. Retry leaves
+that draft and its edit status intact. Recalling a message with Up Arrow
+replaces the draft. The original messages stay in place.
 
 Workbench shows Attach files beside Agent permissions. Accept a multiple selection, a file drop on the composer or pasted images in the message field. Preserve ordinary text paste. A selection succeeds together or leaves the draft unchanged. Block submission while reading and keep Stop available. Place files in the attachment tray with a thumbnail or document icon, filename, image dimensions or text length, Preview and Remove. Label extracted PDF text explicitly. File previews use the shared wide compact Dialog to display the actual outgoing image or literal text. Sending files without a typed prompt is allowed. Files use Queue during a run and survive Edit, history recall and session changes. The queue count includes both files and annotations. See [Chat attachments](docs/API.md#chat-attachments).
 
@@ -400,7 +480,52 @@ All runnable harnesses show pending questions in a shared panel directly above t
 
 Design edits made through Agent tools use the same project and schematic file unsaved indicators as manual edits.
 
+After a Workbench turn ends, show **Changes applied this turn** below the reply
+only if at least one tool command changed the design. Include the count and
+one row per command in application order. Each row names the operation and its
+target. Use the same unit suffix as the canvas and sent references for schematic
+symbols and their fields. Distinguish assigning a footprint from clearing it.
+Start with up to five rows expanded and longer lists folded. Keep the reader's disclosure
+choice when later approvals append to the original reply.
+The list records past applications, including edits made before Stop or failure.
+Subsequent edits and editor Undo can change the design. Keep Undo in the editor.
+
+Click a row or press Enter or Space to locate its target in Schematic, Layout
+or Assembly. For a group, name the first changed object and count the others.
+Locate the first surviving recorded object. If a longer group has no recorded
+match, say that other members may remain. A change row follows a symbol into
+an extracted sheet and keeps the eligible selection with Properties dismissed.
+A sent reference stays tied to its original sheet and reports a missing target
+if the symbol has moved to another sheet. Report a removed field as missing
+even if its symbol remains. A board net opens Nets, clears the search and
+highlights its row even without copper. Fit the net's routing in the viewport
+or center a connected pad. Fit board graphics and zones to their current
+extent. Use the drawn arc for its coordinates and zoom. Select footprint text
+independently of its owner. A pad link inspects just that pad, respecting the
+Pads filter, visible layers and both pad and footprint locks. Whole-sheet,
+board and project operations open their sheet, board or root schematic.
+
+Keep visibility and selection filters intact. The activated row reports
+missing objects, blocked navigation and Assembly loading. Label the notice
+**Last attempt** until another attempt in that list replaces or clears it.
+Neither sent references nor change rows apply Source drafts or discard
+Properties edits. Check Layout and Assembly Properties before switching
+views and again on arrival. Include retained fields in collapsed
+or hidden panels. If switching views would interrupt a pending Layout edit,
+keep the current view and let the user wait or cancel the edit in Layout.
+Once the editor accepts a change link, clear the previous Rule marker.
+In the same view, keep the report open so the user can select the finding
+again. Hiding the conversation or switching sessions preserves the current
+selection and any Properties draft started after following the link.
+Hidden conversations and composition, including key code 229, cannot activate
+rows or toggle the list. See [Core](docs/CORE.md#agent-transport-and-review)
+for attribution and retention.
+
 Sent user messages offer Edit, including annotation-only messages. Allow the pencil control to sit beside a plain bubble when it fits and below the message otherwise. Reveal it on hover or keyboard focus and keep it visible on touch devices. Reserve its space to keep the message in place. In the focused empty composer, an unmodified, non-repeated Up Arrow recalls the most recent sent user message in the current conversation. With the caret at the start of a recalled draft, Up Arrow moves to the previous message and places the caret at its start. With the caret at the end, Down Arrow moves to the next message and places the caret at its end, or returns to an empty composer after the newest message. The initial recall places the caret at the end. Text or attachment edits and hiding the conversation end history navigation and retain the current draft. Selections and carets away from the relevant boundary retain native navigation. Edit restores the complete literal text and independent copies of the captured annotations into an empty composer, using its current Agent/model/effort/permission choices. Existing draft characters (including whitespace), pending attachments or input delivery make the action unavailable. Composition and key code 229 cannot activate it; a pointer attempt during composition keeps the composer focused. Restored captures retain their original identity, bytes and earlier-capture status rather than being refreshed. The Edit button places the caret at the restored draft end and reveals its tail. Caret restoration only scrolls within the composer. A newer focus choice or hidden conversation cancels deferred caret restoration. Editing leaves the original transcript, design and queue intact and sends nothing until an explicit composer action.
+
+In Workbench, a failed or stopped turn shows Retry beside Edit on the original user message. Keep both icons visible while Retry is present. Retry starts a new turn with the original text and independent copies of all captured annotations and files, including attachment-only messages. It uses Send’s current Agent, resolved model, reasoning effort, permission mode, project context and conversation history. Recheck only the original message’s design references against the current project. Revalidate the attachments together and report any missing or invalid capture without sending a partial message. Keep the original turn, draft, selection and pending attachments intact. Return focus to the composer before dispatch.
+
+Hide Retry while the conversation is hidden, suspended, running or dispatching queued messages. Retrying leaves a paused queue paused. Apply the same availability and file-reading checks as Send. Pointer, Enter and Space activation respect composition and key code 229. Repeated activation cannot start a second concurrent turn.
 
 Escape in the message input invokes Stop for its running conversation and preserves the current draft; idle, repeated or modified Escape has no stop action. Escape in menus retains normal dismissal, and composition events including key code 229 cannot stop generation. Stop works before text and with an empty next draft, cancels only that session/capability work, preserves partial text/drafts and rejects late proposals. Stop clears the running pill and shows “Generation stopped” as plain status text below any partial reply. Successful completion alone exposes fenced Apply. Live review state reflects actual execution and actionable errors; reviews are transient.
 
@@ -409,6 +534,10 @@ Wide code blocks and block formulas show a subtle cue at each edge with more con
 Block formulas retain local KaTeX layout and accessible MathML inside a focusable Formula region capped at 360 px or 45% of the viewport height. Wide or tall formulas scroll within that region without widening the conversation; arrow keys use the native scroll area. Surviving formula viewports retain their scroll positions through hidden updates. Inline formulas stay in the text flow.
 
 Response tables keep native table semantics and Markdown column alignment. Size columns to their content within the reply width and wrap long cell content. Table rows take their natural height in the transcript. Find reveals table matches through the transcript scroll area. Streaming and hidden updates retain mounted tables.
+
+While a visible reply grows, reuse completed top-level Markdown blocks. Resume parsing only across a blank line in the original text after a paragraph, heading, table or closed code or math fence. Keep adjacent blocks together, including a table header and its pending separator. Keep lists, quotations, indented code and footnotes with possible continuations until the next independent break. Preserve blank lines inside open code and formulas. A formula that spans paragraphs must appear only once. After a correction, resume at the last unchanged break before the edit.
+
+Use earlier definitions when reading link and footnote references. A URL used as a reference label must point to the defined destination or stay plain text while unresolved. Some references may stay literal until the reply ends. Update resolved references when their definitions change and remove links to deleted targets. Keep independent tables and code between a reference and its definition in place. When the turn ends, including Stop or failure, render the complete retained text together so references resolve as they do in a reopened reply. Preserve surviving table, code and formula readers and their reading state through this final render.
 
 Code blocks show a quiet language header (at most 32 characters, or Code for unlabelled blocks), a Wrap code toggle. The language control folds and reopens the mounted reader by pointer, Enter or Space, with composition guards. Folded numbered blocks show their line count. Wrap and Go to line require the open reader. Reopening restores the same wrap mode and scroll offsets within current bounds. Folding pauses transcript following, retains focus on the disclosure and keeps the hidden reader out of keyboard navigation. Blocks of 2–2,000 logical lines show a quiet line-number gutter that stays at the left during horizontal scrolling. Wrapped continuations keep their logical line number, and blank source lines count. Numbers are presentation only and stay outside selection and keyboard navigation. Larger blocks retain their unnumbered reader. Numbered blocks offer Go to line from the toolbar or Ctrl+G / Command+G with the code reader focused. Validate against the current logical line count. A successful jump highlights the target and focuses the reader, preserving horizontal position. Reveal the line within the code reader and, if needed, the conversation. Escape returns to the previous control. Hiding the reader dismisses the dialog. Composition cannot open or confirm it. Code starts unwrapped; wrapping visually breaks long lines and identifiers within the same bounded scroll area, without changing literal code, indentation or line breaks. Each mounted block retains its wrap choice through streamed updates and conversation hiding; other blocks remain independent. Wrapped and unwrapped modes retain separate scroll offsets within that mounted block. Returning to a mode restores its earlier viewport, with native clamping to the current content bounds. Hidden Wrap activations cannot change the mode or overwrite retained positions with zero-size measurements. These offsets are transient presentation, outside recovery and design data. The toggle supports pointer, Enter and Space, with composition and key code 229 guards. Inline code stays inline. Long code scrolls within a focusable block, capped at 360 px or 45% of viewport height, without widening the conversation. Focus anywhere in the Agent conversation, including code controls, cannot invoke design undo or schematic tool shortcuts. Explicit project Save remains available through its existing global handler; composition and key code 229 block that handler.
 
@@ -1400,7 +1529,7 @@ numbered pins keyboard-reachable and clamp the nonmodal input to 340 px.
 
 Comment text stays local until Add, Update or Enter accepts it into the Agent composer. Shift+Enter inserts a newline; Escape discards the unaccepted local draft. Composition cannot commit.
 
-Accepted comments queue without auto-submission, up to four immutable screenshot attachments in the originating session. Preserve IDs/properties/view/fingerprint and stale previews; Source blocks capture/hidden geometry cannot contribute. Only the Agent composer's Send submits the message and attachments. Marks never edit/dirty/undo/export geometry.
+Accepted comments queue without auto-submission, up to four immutable screenshot attachments in the originating session. Preserve IDs/properties/view/fingerprint and stale previews; Source blocks capture/hidden geometry cannot contribute. Send submits pending attachments. Retry reuses only the attachments from the chosen message. Marks never edit/dirty/undo/export geometry.
 
 Schematic and Layout annotation element picks and object membership follow Selection eligibility. Layout element picks share Interaction's point ranking and three-screen-pixel surface tolerance. Element marquees share its directional geometry and layer eligibility. The element tool creates no annotation when a click or marquee finds no eligible objects. Changing filters clears ineligible live highlighting and rejects captures started under older eligibility. Saved screenshots and comments remain previewable. Explicit rectangle/freehand tools may capture regions without eligible elements.
 
@@ -1450,7 +1579,7 @@ offers an unchecked Launch OpenPE option.
 
 Settings uses the [shared centered dialog frame](#dialogs-and-native-actions), a category sidebar that takes 24% of the body within 100–176 px, a 640 px content maximum and a fixed footer. Below 680 px, Appearance, Workspace and Render controls stack below their labels. Render light colours stay beside their labels with intensity below. Below 440 px the category tabs keep their text and omit their icons. The right-aligned footer shows a secondary Apply button followed by the primary Done button. Appearance and Render put Reset before Apply. Apply saves valid Appearance and Render drafts and keeps the current category open. Done performs the same checks and closes Settings on success. Closing with Escape or the header button discards only pending drafts. Appearance Reset saves the default appearance, clears local appearance drafts and keeps Settings open. Workspace, Render, Agent and editor canvas preferences retain their values. Categories distinguish hover from selection; Appearance groups aligned label/field rows in quiet cards with standard control corners. All categories retain their mounted state when switching categories. Agents is the last category and lists all Agent marks/names/states in softly bordered rows without installation small print. The header shows a single refresh icon with **Detect agents** as its tooltip and accessible name. Show the CLI version and selectable path when known. In desktop Settings each row has a folder button to choose a trusted CLI. Mark a chosen path **Custom** and show a reset arrow to restore automatic detection. Both operations take effect immediately after successful verification or reset. Disable competing actions during lookup and native selection. A cancelled choice leaves the row unchanged. Display picker errors in the Agents panel and keep a missing custom path visible with its diagnostic and reset action. Long paths wrap and narrow dialogs stack the actions below the details. Runtime-unavailable diagnostics remain in accessible descriptions. About pairs the OpenPE title with an unframed 20 px Signal E mark. Its body shows the tagline “AI-Native Workbench for Power Electronic Engineer” and the build version from `package.json` on the next line. Its Close action stays in the header. Third-party licenses use a bordered disclosure with stable readable source names and load on first expansion; expanded content scrolls within the dialog.
 
-The Settings categories appear in the order Appearance, Workspace, Render and Agents. Appearance, Workspace and Render share aligned control cards. Dropdown triggers, number fields and color controls match in height and share a 128 px default width. They grow with larger text and stay within the available space. Font family menus display family names and match their triggers. The Source indentation menu sizes to its options. Agent workflow groups the follow-up message mode and OpenPE harness. The compact mode trigger opens a wider popup explaining when Queue sends a message and which inputs Steer can deliver. Layout contains Layout shadow suggestions. Assembly preview contains the three local geometry limits for editable and read-only Assembly views. Workspace also contains [Highlight transparency](docs/LAYOUT.md#assembly-tag-inspection) for Assembly. Three sliders show right-aligned percentages. Moving right increases transparency. The reset icon in the heading restores all three defaults.
+The Settings categories appear in the order Appearance, Workspace, Render and Agents. Appearance, Workspace and Render share aligned control cards. Dropdown triggers, number fields and color controls match in height and share a 128 px default width. They grow with larger text and stay within the available space. Font family menus display family names and match their triggers. The Source indentation menu sizes to its options. Agent workflow groups the follow-up message mode, desktop notifications and OpenPE harness. The compact mode trigger opens a wider popup explaining when Queue sends a message and which inputs Steer can deliver. Layout contains Layout shadow suggestions. Assembly preview contains the three local geometry limits for editable and read-only Assembly views. Workspace also contains [Highlight transparency](docs/LAYOUT.md#assembly-tag-inspection) for Assembly. Three sliders show right-aligned percentages. Moving right increases transparency. The reset icon in the heading restores all three defaults.
 
 Render groups image quality, studio colours and lighting on one page. Each studio lamp pairs its intensity slider and percentage with a colour field. In this dialog, Render edits and Reset stay local until Apply or Done. Invalid colour text in either Render or Appearance blocks both actions and opens the affected category. See [Assembly rendering](docs/LAYOUT.md#assembly-rendering-and-lifetime) for the controls and limits.
 

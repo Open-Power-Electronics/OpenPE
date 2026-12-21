@@ -15,6 +15,14 @@ contextBridge.exposeInMainWorld('openpe', {
   configureAgentCli: (provider, action) =>
     ipcRenderer.invoke('openpe:configure-agent-cli', provider, action),
   connection: () => ipcRenderer.invoke('openpe:connection'),
+  agentNotificationStatus: () => ipcRenderer.invoke('openpe:agent-notification-status'),
+  setPresentedAgentSession: (id) => ipcRenderer.invoke('openpe:presented-agent-session', id),
+  notifyAgentTurn: (id, state) => ipcRenderer.invoke('openpe:notify-agent-turn', id, state),
+  onAgentNotification: (callback) => {
+    const listener = (_event, id) => callback(id);
+    ipcRenderer.on('openpe:agent-notification', listener);
+    return () => ipcRenderer.removeListener('openpe:agent-notification', listener);
+  },
   updateStatus: () => ipcRenderer.invoke('openpe:update-status'),
   updateNotice: () => ipcRenderer.invoke('openpe:update-notice'),
   dismissUpdateNotice: () => ipcRenderer.invoke('openpe:dismiss-update-notice'),

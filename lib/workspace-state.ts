@@ -1,5 +1,6 @@
 import { importDocument, projectFilename } from './project';
 import { restoreSessions, type ChatSession } from './chat-sessions';
+export { sessionTitle } from './chat-sessions';
 import type { ReasoningEffort } from './chat-stream';
 import { validExampleKey } from './workspace-example';
 import { assertSourceDraft } from './native-source-draft';

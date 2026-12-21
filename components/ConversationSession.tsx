@@ -13,6 +13,7 @@ type Props = Omit<
   | 'sessionId'
   | 'conversationTitle'
   | 'input'
+  | 'references'
   | 'annotations'
   | 'files'
   | 'setFiles'
@@ -41,9 +42,15 @@ export default memo(function ConversationSession({
   ...props
 }: Props) {
   const id = session.id;
-  const setInput = useCallback(
-    (draft: string) =>
-      setSessions((items) => items.map((item) => (item.id === id ? { ...item, draft } : item))),
+  const setInput = useCallback<ChatProps['setInput']>(
+    (draft, references) =>
+      setSessions((items) =>
+        items.map((item) =>
+          item.id === id
+            ? { ...item, draft, references: references?.length ? references : undefined }
+            : item,
+        ),
+      ),
     [id, setSessions],
   );
   const setAnnotations = useCallback(
@@ -86,6 +93,7 @@ export default memo(function ConversationSession({
       requestTitle={session.name === undefined}
       onSuggestedTitle={onSuggestedTitle}
       input={session.draft}
+      references={session.references}
       annotations={session.annotations ?? emptyAnnotations}
       files={session.files ?? emptyFiles}
       setFiles={setFiles}

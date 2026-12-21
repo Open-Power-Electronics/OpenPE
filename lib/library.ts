@@ -479,6 +479,10 @@ export function singleSimulationParameter(params: string) {
   return match ? { prefix: match[1], value: match[2], suffix: match[3] } : null;
 }
 
+export function displayPartReference(part: Part, library: SExpr) {
+  return part.ref + (symbolUnits(library) > 1 ? String.fromCharCode(64 + (part.unit || 1)) : '');
+}
+
 export function displayPartValue(part: Part) {
   // KiCad's simulation placeholder refers to the stored field, not a literal value.
   const fields = partFields(part);

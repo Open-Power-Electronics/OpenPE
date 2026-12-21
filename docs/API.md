@@ -1740,6 +1740,10 @@ Tool envelopes accept only the listed fields and reject unknown keys, invalid na
 
 Bridge input/result budgets are 32 MiB minus 4,096 bytes of envelope headroom, with depth at most 64 and one million JSON nodes. Each turn allows four pending calls and 256 total calls. Query/observe delivery has a 60-second deadline; command execution does not impose that deadline on solver work. Each request carries a single-use response token; completion, disconnect, cancellation or project close revokes its live bridge. Switching to Auto does not execute existing reviews. Review limits and lifecycle details are in [Core](CORE.md#agent-transport-and-review).
 
+The [turn summary](CORE.md#agent-transport-and-review) uses local execution
+results from `openpe_execute`. It adds no tool arguments, result fields,
+chat events or history content.
+
 ## Browser development preview transport
 
 Next.js development serves a same-origin geometry and bundled-plugin proxy at `/api/browser-preview/*`. Its private host binds an ephemeral `127.0.0.1` port and accepts only the exact `http://127.0.0.1:3000` renderer Origin, `Sec-Fetch-Site: same-origin` and `X-OpenPE-Browser: preview`. Foreign/missing origins, foreign hosts and preflights fail without CORS headers. Bootstrap, catalog and preview responses use `Cache-Control: no-store`; SPICE streams use the transient endpoint's no-cache policy.
@@ -1812,7 +1816,7 @@ The registered method/path pairs are listed below. Inputs listed in braces are J
 | `POST /api/chat`                                       | `ChatRequest`                                                                                                                                                                | Chat SSE stream. One request/session, at most four active sessions.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `POST /api/chat/continuation/close`                    | `{sessionId,nativeSessionOwner,continuation}`                                                                                                                                | `{ok:true}`. Releases a matching idle native session for the authenticated originating Origin.                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `POST /api/chat/steer`                                 | `{runId,sessionId,requestId,token,prompt}`                                                                                                                                   | `{ok:true}` after native same-turn acknowledgment. Requires process authentication and the active input bridge's originating Origin/session/token; invalid, expired or unsupported input returns 409.                                                                                                                                                                                                                                                                                                                                                                       |
-| `GET /api/agent-settings` / `POST /api/agent-settings` | No body / exactly `{followUpMode}` (`queue` or `steer`)                                                                                                                      | Read or atomically save shared Agent behavior in `agent-settings-v1.json`, outside recovery/design/provider configuration. Missing files default to Queue; malformed files are preserved with an error.                                                                                                                                                                                                                                                                                                                                                                     |
+| `GET /api/agent-settings` / `POST /api/agent-settings` | No body / `{followUpMode,turnNotifications?:true}` with mode `queue` or `steer`                                                                                                                      | Read or atomically save shared Agent behavior in `agent-settings-v1.json`, outside recovery/design/provider configuration. Omit the notification flag to turn alerts off. Missing files default to Queue with alerts off. Malformed files are preserved with an error.                                                                                                                                                                                                                                                                                                                                                                     |
 | `POST /api/chat/answer`                                | `{runId,sessionId,requestId,token,answers:Record<string,string[]>}`                                                                                                          | `{ok:true}`; process authentication, originating Origin/session and a single-use question token. Invalid, duplicate or expired answers return 409.                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `POST /api/agent-questions/:bridgeId`                  | `{questions}`                                                                                                                                                                | `{answers:Record<string,string[]>}`; only the originating per-turn `X-OpenPE-Agent-Token`, never the process token. Normalizes against the originating provider, waits for explicit input and returns 422 on rejection/cancellation.                                                                                                                                                                                                                                                                                                                                        |
 | `POST /api/chat/tool-result`                           | `{runId,sessionId,requestId,token,result}` or the same identity fields with `error` instead of `result`                                                                      | `{ok:true}`; exactly one result/error, correct originating session/Origin and a single-use response token required.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -1981,9 +1985,39 @@ type ChatRequest = {
 
 Chat requests reject unknown top-level fields. At submission the client combines the current accepted project snapshot with the sheet fingerprint and live observations in `WorkspaceContext`. [Core](CORE.md#agent-transport-and-review) owns snapshot preparation. `AgentAnnotation` is the bounded immutable screenshot/selection structure in [`lib/agent-annotations.ts`](../lib/agent-annotations.ts); up to four annotations are accepted per message. ACP images require the session's advertised image support; unsupported attachments fail visibly. ACP model discovery reads the bounded, grouped ACP session catalog. Model IDs are opaque ACP select values with a 512-code-unit bound and no control characters. OpenPE preserves them through recovery and chat admission, rechecks membership in the new session and verifies the applied choice in the returned configuration before submitting a prompt. Provider credentials, arbitrary executable paths and shell commands are not request fields.
 
+Workbench can include up to eight explicit design references in `context.workspace.references`, in message order. Each has `kind`, `id`, `label`, `sheetId` and `sheetName`. IDs are limited to 128 UTF-16 code units and labels to 256. Sheet names and component values retain at most the first 256 code units. [Reference capture](../context/agent-reference-context.ts) uses the accepted schematic hierarchy.
+
+| `kind` | Identity and label | Additional field |
+| --- | --- | --- |
+| `component` | Symbol ID and displayed reference designator, including the unit suffix for multi-unit symbols | `value` |
+| `net` | A member ID on the indicated sheet and the connectivity index's display name | `wireCount` on that sheet |
+| `sheet` | Sheet ID and name | `componentCount` |
+
+A net must match exactly one network by sheet, display name and the originally selected member ID. Adding a label preserves the binding only if the displayed name stays the same and the original member remains on that net. Preserve the chosen ID and refresh the wire count at submission. If connectivity cannot be indexed, reject net references while still accepting valid component and sheet references.
+
+The service checks every field against the submitted project before including these records in either provider overview. Extra fields, mismatched records and stale targets fail admission. References grant no tool access. A full history replay retains earlier literal message text without resubmitting these records.
+
 Exactly one of `history` and `continuation` is required. A full submission includes the entire eligible history in order. The 32 MiB HTTP body and 1,048,576-character assembled text limits apply before model execution. A continuation submits only the current message, explicit attachments and bounded project context. The Workbench transcript stays complete while the original runtime manages and compacts the context it has already received.
 
 Workbench offers native continuation when the runtime proves that continuation and automatic compaction are available and enabled. A successful qualifying turn returns an opaque `continuation` scoped to the Origin, mounted owner, conversation, project or submitted schematic identity, provider, model, reasoning effort and capability availability. The credential is single-use and renewed on each successful qualifying turn. The service retains at most eight idle native sessions for up to 30 minutes each. Native provider session identifiers stay in the service. Every admitted turn issues its own capability, question and steering credentials. A full submission replaces the prior idle session for that owner. The renderer releases idle sessions on unmount or Workbench suspension. Renderer replacement, mode changes, plugin changes and service shutdown invalidate retained state. Desktop quit waits for pending native session disposal. A failed or stopped turn cannot issue a continuation. Raw KiCad keeps its separate one-shot transport.
+
+Workbench tracks steering by request ID until `done`. With no `input-accepted`
+events, the reply remains the last message. With every request acknowledged,
+the last distinct acknowledgment identifies the end of the transcript.
+Repeated acknowledgments do not move that boundary. If at least one input was
+accepted and another was rejected or remains unconfirmed, Workbench releases
+the continuation on the next submission and sends full history. A receipt
+before `done` resolves only its own request ID, even after a delivery error.
+Unacknowledged inputs stay out of the transcript.
+
+After accepted steering, Workbench also releases the continuation before
+submission if the conversation, provider, model or recorded messages changed,
+or if the submitted draft came from Edit on a sent message. Replacing a
+message's design references counts as a change even when its text is identical.
+The mounted conversation tracks the draft's origin independently of turn completion.
+Each queued message keeps its own origin through dispatch or restoration to
+the composer. A full submission includes accepted inputs in their
+[display order](../DESIGN.md#agent-conversation).
 
 Codex requires a supported stable 0.x app-server from 0.170.0, a confirmed ephemeral thread and a reported positive model context window. Claude Code requires 2.1.332 or later and an enabled native auto-compaction state, checked each turn. It keeps the runtime in memory and rotates the scoped MCP connection between turns. Pi requires private session-file support and an enabled automatic-compaction state from RPC. DeepSeek Harness requires ACP session resume and proof of enabled compaction for the exact isolated session. Pi and DeepSeek reopen the private session with a fresh scoped child per turn. These checks do not change provider settings on disk.
 
@@ -2061,22 +2095,84 @@ retry settings.
 
 Chat frames use `data: <JSON>\n\n`, with comment heartbeats every 15 seconds. The public event union in [`lib/chat-stream.ts`](../lib/chat-stream.ts) includes:
 
-| `type`               | Payload fields                                                                                                 |
-| -------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `status`             | `stage?`, `text`                                                                                               |
-| `input-ready`        | `runId`, `sessionId`, `token`; active same-turn text steering is available.                                    |
-| `input-accepted`     | `requestId`, `sessionId`, `prompt`; native acknowledgment, emitted before subsequent streamed text/completion. |
-| `text`               | `text`                                                                                                         |
-| `text-delta`         | `delta`                                                                                                        |
-| `text-replace`       | `text`                                                                                                         |
-| `error`              | `text`                                                                                                         |
-| `timing`             | `timings`                                                                                                      |
-| `agent-info`         | `model?`, `reasoningEffort?`                                                                                   |
-| `process`            | `id`, `text`, `append?`; provider-supplied progress, separate from final response text.                        |
-| `question-request`   | `runId`, `sessionId`, `requestId`, `token`, `questions:AgentQuestion[]`.                                       |
-| `question-closed`    | `requestId`, `sessionId`; invalidates an unanswered native request.                                            |
-| `capability-request` | `runId`, `sessionId`, `requestId`, `token`, `tool`, `arguments`                                                |
-| `done`               | `outcome?: 'completed'/'failed'/'cancelled'`, `continuation?` for a qualifying completed Workbench turn      |
+| `type`                  | Payload fields                                                                                                 |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `status`                | `stage?`, `text`                                                                                               |
+| `input-ready`           | `runId`, `sessionId`, `token`; active same-turn text steering is available.                                    |
+| `input-accepted`        | `requestId`, `sessionId`, `prompt`; native acknowledgment, emitted before subsequent streamed text/completion. |
+| `text`                  | `text`                                                                                                         |
+| `text-delta`            | `delta`                                                                                                        |
+| `text-replace`          | `text`                                                                                                         |
+| `error`                 | `text`                                                                                                         |
+| `timing`                | `timings`                                                                                                      |
+| `agent-info`            | `model?`, `reasoningEffort?`                                                                                   |
+| `context-usage`         | `usedTokens`, `windowTokens?` for the current model context.                                                   |
+| `context-usage-cleared` | No payload. Discard the previous usage report and any pending display update.                                  |
+| `context-compacted`     | No payload. The provider confirmed a compaction during this turn.                                              |
+| `process`               | `id`, `text`, `append?`; provider-supplied progress, separate from final response text.                        |
+| `question-request`      | `runId`, `sessionId`, `requestId`, `token`, `questions:AgentQuestion[]`.                                       |
+| `question-closed`       | `requestId`, `sessionId`; invalidates an unanswered native request.                                            |
+| `capability-request`    | `runId`, `sessionId`, `requestId`, `token`, `tool`, `arguments`                                                |
+| `done`                  | `outcome?: 'completed'/'failed'/'cancelled'`, `continuation?` for a qualifying completed Workbench turn        |
+
+Each turn attributes `context-usage` to the requested model until the service
+reports a valid `agent-info.model`. When that ID changes, the renderer
+immediately discards displayed and pending counts and uses the exact ID for
+subsequent reports. Missing, invalid or repeated IDs and effort-only updates
+do not invalidate a count on their own.
+Apply the [provider model ID rules](../lib/agent-providers.ts) without alias
+resolution. Codex, Claude Code and Pi IDs are bounded to 200 ASCII characters.
+DeepSeek Harness and Antigravity use the ACP limits above.
+
+Both counts are integers in tokens. The range is 0 to 9,007,199,254,740,991
+for `usedTokens` and 1 to 9,007,199,254,740,991 for `windowTokens`.
+A missing or invalid used count suppresses the report. A missing or invalid
+window leaves only the used count. Each report replaces both values.
+The service uses the following provider data and excludes cumulative billing
+totals, local estimates and compaction summaries.
+
+- Codex supplies `tokenUsage.last.totalTokens` and `modelContextWindow` on
+  `thread/tokenUsage/updated` for the active thread and turn. For that same
+  thread and turn, `model/rerouted` supplies a valid `toModel` as a model-only
+  `agent-info` update. The thread keeps its initial model for continuation.
+  Early model, usage and compaction notifications share the pending
+  event limit of 256 records and 2,000,000 UTF-16 code units in total.
+  Replay matching notifications in order once the `turn/start` response
+  identifies the turn. On full-history submissions without native continuation,
+  `turn/started` can also identify it first.
+- The service reports the model from Claude Code's `system` initialization
+  message or the retained session on continuation.
+  For both streamed `message_start` and direct `assistant` messages, the adapter
+  reads the main reply's `message.model` and `message.usage`. It ignores subagent
+  reports. A different valid model ID clears the adapter's previous count
+  even if the message ID is unchanged. The adapter sends a model-only
+  `agent-info` before any count for the new model.
+  The model change leaves the continuation settings intact.
+  Add `input_tokens`, `cache_read_input_tokens` and `cache_creation_input_tokens`
+  only when all three are valid. Incomplete blocks of the same message keep
+  its count while the model stays the same. A new message without a count
+  after a tool call retracts any remaining count with `context-usage-cleared`.
+  A successful result can only add `modelUsage[model].contextWindow` to the
+  current count for the exact valid model ID on that report. Without a match
+  the count stands alone. A result cannot restore an invalidated count.
+- DeepSeek Harness and Antigravity supply `used` and `size` on the active
+  ACP session's `usage_update`.
+- Pi supplies `usage.totalTokens` on `message_update` and the assistant
+  message in `message_end`, with `model.contextWindow` from `get_state`.
+  Ignore zero placeholders and failed or aborted message endings. Pi's
+  adapter retracts any outstanding count with `context-usage-cleared` at
+  `agent_start`, `turn_start`, assistant `message_start` or `auto_retry_start`,
+  before any waiting or retry status. A tool result leaves usage intact
+  until the next request starts. Suppress duplicates within one assistant
+  response and accept an identical count from the next response.
+
+A `compacting` status only signals work in progress. Codex confirms a
+`contextCompaction` item through `item/completed`, Claude Code sends a
+`compact_boundary` system message and Pi returns a successful
+`compaction_end` with a result. The current ACP sessions have no negotiated
+compaction notifications. A change in usage cannot establish compaction.
+Confirmation invalidates earlier counts. [Agent conversation](../DESIGN.md#agent-conversation)
+owns the successful-turn display rule.
 
 User questions use the shared `AgentQuestion` shape in `lib/chat-stream.ts`: `{id,header,question,detail?,options:{label,description}[],multiSelect}`. Codex enables `features.default_mode_request_user_input` only in the ephemeral thread configuration, leaving user configuration unchanged. Its `item/tool/requestUserInput` answers preserve question IDs and native `{answers:{[id]:{answers:string[]}}}`. Claude runs bidirectional stream-JSON with only `AskUserQuestion` enabled as a built-in tool; its `can_use_tool` control response passes the original questions plus answers keyed by question text. Every other control permission request is denied. DeepSeek uses its native `userQuestions` seam and canonical selected/custom answer items. Pi uses `openpe_ask_user` from the fixed extension. Antigravity uses the same question schema via the OpenPE MCP helper. These transports grant no document, file, shell or arbitrary network authority.
 
@@ -2163,12 +2259,16 @@ The host frames the original text with filenames and byte lengths. The mode admi
 
 ## Electron bridge
 
-[`electron/preload.cjs`](../electron/preload.cjs) exposes the required methods below on `window.openpe`, plus readonly `titleBarOverlay:boolean` and `titleBarInset:boolean`. Both are true or false from the desktop bridge: the overlay caption is shown on Windows and macOS, and `titleBarInset` is true only for the macOS traffic-light inset. Renderer and Electron use the same current bridge contract without host feature flags or method fallbacks. Browser presentation has no native bridge. The renderer-facing types are in [`lib/bridge.ts`](../lib/bridge.ts). IPC handlers in [`electron/main.cjs`](../electron/main.cjs) and its adapters validate the originating main frame. Calls return promises except the event-subscription method.
+[`electron/preload.cjs`](../electron/preload.cjs) exposes the required methods below on `window.openpe`, plus readonly `titleBarOverlay:boolean` and `titleBarInset:boolean`. Both are true or false from the desktop bridge: the overlay caption is shown on Windows and macOS, and `titleBarInset` is true only for the macOS traffic-light inset. Renderer and Electron use the same current bridge contract without host feature flags or method fallbacks. Browser presentation has no native bridge. The renderer-facing types are in [`lib/bridge.ts`](../lib/bridge.ts). IPC handlers in [`electron/main.cjs`](../electron/main.cjs) and its adapters validate the originating main frame. Calls return promises except event subscriptions.
 
 | Method                                      | Input                                                                                    | Result and behaviour                                                                                                                                                                                                                                                                            |
 | ------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `connection()`                              | None                                                                                     | `{base,token}`; authenticated service connection.                                                                                                                                                                                                                                               |
 | `configureAgentCli(provider, action)` | A supported Agent ID and `choose` or `automatic` | Desktop Workbench only. `openpe:configure-agent-cli` opens a native single-file picker or clears the override. Returns `false` on cancellation and `true` after a successful change. The host checks the main frame and document generation, validates the CLI and its version and capability probes before saving a choice, and rejects extra arguments. No path is accepted from the renderer. |
+| `agentNotificationStatus()` | None | `unknown`, `unsupported`, `denied` or `failed`. Support alone cannot establish system permission. |
+| `setPresentedAgentSession(id)` | Chat session ID or `null` | `void`. Tracks the presented conversation for the final native focus check. |
+| `notifyAgentTurn(id, state)` | Chat session ID and `completed`, `failed`, `question`, `review` or `completed-review` | `void`. Electron looks up the current title and selects the fixed body. |
+| `onAgentNotification(callback)` | Callback receiving a session ID | Unsubscribe function for `openpe:agent-notification` clicks. |
 | `writeWorkspaceRecovery(content)`           | Serialized `WorkspaceState` v2 string, or `null` to clear                                | `void` after validated, queued atomic recovery persistence.                                                                                                                                                                                                                                     |
 | `open(onProgress?)`                         | Optional project opening progress callback                                               | Native file picker; `{source,name,native:true,openId}`, an already-open `{fileId}`, or cancellation `null`.                                                                                                                                                                                     |
 | `acceptOpen(openId)`                        | The numeric request ID returned by `open()` or `openRecent()`                            | Creates an opaque grant only for the matching verified pending open; stale or missing request IDs fail; returns `fileId:string`.                                                                                                                                                                |
@@ -2192,6 +2292,43 @@ The host frames the original text with filenames and byte lengths. The mode admi
 | `exportProject(options)`                    | `{source,name,format:ProjectExportFormat}`                                               | `{name,format:ProjectExportFormat}` or cancellation `null`.                                                                                                                                                                                                                                     |
 | `exportImage(options)`                      | `{dataUrl,width,height,name}`                                                            | `{name}` or cancellation `null`.                                                                                                                                                                                                                                                                |
 | `exportEnclosure(options)`                  | `{source}` validated complete private snapshot                                           | `{name}` or cancellation `null`; native STEP picker.                                                                                                                                                                                                                                            |
+
+The trusted Workbench main frame uses `openpe:agent-notification-status`,
+`openpe:presented-agent-session` and `openpe:notify-agent-turn`. IDs match
+`[a-zA-Z0-9-]{1,80}`. Reject extra arguments, unknown notification targets
+and unsupported states. The notification request accepts no display text.
+Before delivery, the workspace flushes its current state through the ordered
+recovery writer and rechecks the live turn and title. A rename during the
+write requires a fresh flush. Failed preparation skips the alert. Electron
+indexes only eligible unarchived conversations from validated native recovery
+submissions in this document, using the same title function as the header
+and a single-line limit of 120 UTF-16 code units. No on-disk title lookup
+or additional title setter is available.
+
+Settings queries notification support after the opt-in is saved. Delivery
+queues the turn's recovery write without waiting for a separate support
+query, so a fast queued reply cannot replace the turn during that query.
+The host checks the saved opt-in, native support and window focus before
+showing an alert.
+Questions and live reviews refer to the running turn. A `completed-review`
+uses the same approval message as `review` but belongs to the most recently
+finished turn, even if a queued follow-up has started.
+Only the latest notification per conversation remains live. Raw KiCad mode,
+renderer replacement or loss, workspace clearing and window close revoke
+targets.
+
+On click, Electron brings the window forward before sending the conversation
+ID. The renderer selects the conversation immediately unless a modal dialog
+is open. It retains only the latest valid project and conversation IDs in
+memory until the last modal closes. Select once only if notifications are
+still enabled, Workbench is active, no close or quit is in progress and the
+original project still contains the unarchived conversation. Disabling
+notifications, entering Raw KiCad, quitting or losing the target clears the
+pending click.
+
+A reported native failure suspends further attempts until restart. Some
+systems silently suppress delivery. [Agent conversation](../DESIGN.md#agent-conversation)
+defines status selection and presentation.
 
 `openLibraryHomepage(site)` invokes `openpe:open-library-homepage` and resolves with
 `void` after dispatch to the system browser. The trusted main frame supplies

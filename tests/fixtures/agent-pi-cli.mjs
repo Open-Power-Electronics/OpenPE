@@ -54,7 +54,7 @@ if (process.argv.includes('--help')) {
   if (mode.startsWith('effort-')) assert.equal(requestedEffort, mode.slice('effort-'.length));
   const send = (record) => process.stdout.write(JSON.stringify(record) + '\n');
   const state = {
-    model: { provider: 'fixture', id: 'fixture-model' },
+    model: { provider: 'fixture', id: 'fixture-model', contextWindow: 64000 },
     thinkingLevel: mode === 'clamped-effort' ? 'high' : requestedEffort || 'medium',
     ...(native &&
       mode !== 'native-session-no-metadata' && {
@@ -244,6 +244,10 @@ if (process.argv.includes('--help')) {
         data: { disposition: 'started' },
       });
       send({ type: 'agent_start' });
+      if (mode === 'normal') {
+        send({ type: 'compaction_start', reason: 'threshold' });
+        send({ type: 'compaction_end', aborted: false, result: { summary: 'private' } });
+      }
       send({ type: 'message_start', message: { role: 'assistant', content: [] } });
       if (mode === 'tool')
         return send({
@@ -251,9 +255,10 @@ if (process.argv.includes('--help')) {
           toolName: 'bash',
           args: { command: 'blocked' },
         });
-      const textDelta = (delta) =>
+      const textDelta = (delta, totalTokens) =>
         send({
           type: 'message_update',
+          ...(totalTokens !== undefined && { usage: { totalTokens } }),
           assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta },
         });
       const modelFailure = (errorMessage, willRetry) => {
@@ -277,7 +282,7 @@ if (process.argv.includes('--help')) {
       }
       const retrying = mode.startsWith('retry-');
       if (retrying) {
-        textDelta('Abandoned partial');
+        textDelta('Abandoned partial', 16000);
         modelFailure('Connection error.: read ECONNRESET', true);
         send({ type: 'auto_retry_start', attempt: 1 });
         send({ type: 'agent_start' });
@@ -290,13 +295,37 @@ if (process.argv.includes('--help')) {
           return send({ type: 'agent_settled', aborted: false });
         }
       }
+      const afterTool = mode.startsWith('tool-');
+      if (afterTool) {
+        const call = {
+          role: 'assistant',
+          stopReason: 'toolUse',
+          usage: { totalTokens: 16000 },
+          content: [{ type: 'toolCall', id: 'call', name: 'openpe_query' }],
+        };
+        const tool = {
+          role: 'toolResult',
+          toolCallId: 'call',
+          toolName: 'openpe_query',
+          content: [],
+        };
+        send({ type: 'message_end', message: call });
+        send({ type: 'message_start', message: tool });
+        send({ type: 'message_end', message: tool });
+        send({ type: 'turn_end', message: call, toolResults: [tool] });
+        send({ type: 'turn_start' });
+        send({ type: 'message_start', message: { role: 'assistant', content: [] } });
+      }
       const deltas = mode === 'retry-empty' ? [] : ['电感 ', 'ripple.'];
-      for (const delta of deltas) textDelta(delta);
+      for (const delta of deltas) textDelta(delta, afterTool ? 0 : undefined);
       send({
         type: 'message_end',
         message: {
           role: 'assistant',
           stopReason: 'stop',
+          ...(mode === 'normal' && { usage: { totalTokens: 8000 } }),
+          ...((mode === 'retry-zero' || mode === 'tool-zero') && { usage: { totalTokens: 0 } }),
+          ...((mode === 'retry-same' || mode === 'tool-same') && { usage: { totalTokens: 16000 } }),
           content: deltas.length ? [{ type: 'text', text: deltas.join('') }] : [],
         },
       });

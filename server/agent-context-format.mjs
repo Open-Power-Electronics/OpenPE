@@ -14,9 +14,9 @@ var __commonJS = (cb, mod) => function __require() {
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
-    for (let key of __getOwnPropNames(from))
-      if (!__hasOwnProp.call(to, key) && key !== except)
-        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    for (let key2 of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key2) && key2 !== except)
+        __defProp(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc(from, key2)) || desc.enumerable });
   }
   return to;
 };
@@ -5428,7 +5428,12 @@ var require_clipper = __commonJS({
 });
 
 // context/agent-workspace-context.ts
-import { findSchematic, parseProject as parseProject2, projectSchematicFingerprint } from "./project-format.mjs";
+import {
+  findSchematic,
+  parseProject as parseProject2,
+  projectSchematicFingerprint,
+  projectSchematicPages as projectSchematicPages4
+} from "./project-format.mjs";
 
 // plugins/spice-simulation/manifest.json
 var manifest_default = {
@@ -5598,7 +5603,7 @@ var manifest_default6 = {
 // plugins/runtime/manifest.mjs
 var record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var text = (value, max = 200) => typeof value === "string" && value.length > 0 && value.length <= max && !value.includes("\0");
-var keys = (value, allowed) => record(value) && Object.keys(value).every((key) => allowed.includes(key));
+var keys = (value, allowed) => record(value) && Object.keys(value).every((key2) => allowed.includes(key2));
 var idPattern = /^[a-z][a-z0-9-]{0,63}@[a-z][a-z0-9-]{0,63}$/;
 var capabilityPattern = /^[a-zA-Z][a-zA-Z0-9]*(?:\.[a-zA-Z][a-zA-Z0-9]*)+$/;
 function validateExternalSchema(schema) {
@@ -8973,6 +8978,12 @@ for (const [relative, entry] of records) {
 }
 
 // lib/library.ts
+function symbolUnits(library) {
+  return Math.max(
+    1,
+    ...children(library, "symbol").map((s) => Number(val(s).match(/_(\d+)_\d+$/)?.[1] || 0))
+  );
+}
 var ownedUnitGraphics = /* @__PURE__ */ new WeakMap();
 function unitGraphics(library, unit = 1) {
   const owned = isOwnedProjectNode(library);
@@ -9011,6 +9022,9 @@ function partFields(part) {
 }
 function partFootprint(part) {
   return (partFields(part).Footprint ?? "").trim();
+}
+function displayPartReference(part, library) {
+  return part.ref + (symbolUnits(library) > 1 ? String.fromCharCode(64 + (part.unit || 1)) : "");
 }
 
 // lib/example-datasheets.ts
@@ -9091,7 +9105,7 @@ var types = {
 var canonical = (value) => value && typeof value === "object" ? JSON.stringify(
   value,
   (_key, item) => plain(item) ? Object.fromEntries(
-    Object.keys(item).sort().map((key) => [key, item[key]])
+    Object.keys(item).sort().map((key2) => [key2, item[key2]])
   ) : item
 ) : JSON.stringify(value);
 function validLength(value, min, max) {
@@ -9108,8 +9122,8 @@ function compileCapabilitySchema(schema) {
     if (raw === false) return (_value, path) => `${path} is not accepted`;
     if (!plain(raw)) throw new Error("Capability schemas must be JSON objects or booleans.");
     const s = raw;
-    for (const key of Object.keys(s))
-      if (!keywords.has(key)) throw new Error(`Unsupported capability schema keyword: ${key}.`);
+    for (const key2 of Object.keys(s))
+      if (!keywords.has(key2)) throw new Error(`Unsupported capability schema keyword: ${key2}.`);
     const accepted = s.type === void 0 ? [] : Array.isArray(s.type) ? s.type : [s.type];
     const typeChecks = Array.from(accepted, (type) => {
       if (typeof type !== "string" || !Object.hasOwn(types, type))
@@ -9117,7 +9131,7 @@ function compileCapabilitySchema(schema) {
       return types[type];
     });
     const isType = typeChecks.length > 1 ? (value) => typeChecks.some((check3) => check3(value)) : typeChecks[0];
-    for (const key of [
+    for (const key2 of [
       "minItems",
       "maxItems",
       "minProperties",
@@ -9125,16 +9139,16 @@ function compileCapabilitySchema(schema) {
       "minLength",
       "maxLength"
     ]) {
-      if (s[key] !== void 0 && (!Number.isSafeInteger(s[key]) || s[key] < 0))
-        throw new Error(`Invalid schema ${key}.`);
+      if (s[key2] !== void 0 && (!Number.isSafeInteger(s[key2]) || s[key2] < 0))
+        throw new Error(`Invalid schema ${key2}.`);
     }
-    for (const key of ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"]) {
-      if (s[key] !== void 0 && (typeof s[key] !== "number" || !Number.isFinite(s[key])))
-        throw new Error(`Invalid schema ${key}.`);
+    for (const key2 of ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"]) {
+      if (s[key2] !== void 0 && (typeof s[key2] !== "number" || !Number.isFinite(s[key2])))
+        throw new Error(`Invalid schema ${key2}.`);
     }
     if (s.multipleOf !== void 0 && (typeof s.multipleOf !== "number" || !Number.isFinite(s.multipleOf) || s.multipleOf <= 0))
       throw new Error("Invalid schema multipleOf.");
-    if (s.required !== void 0 && (!Array.isArray(s.required) || s.required.some((key) => typeof key !== "string")))
+    if (s.required !== void 0 && (!Array.isArray(s.required) || s.required.some((key2) => typeof key2 !== "string")))
       throw new Error("Invalid schema required fields.");
     if (s.properties !== void 0 && !plain(s.properties))
       throw new Error("Invalid schema properties.");
@@ -9143,14 +9157,14 @@ function compileCapabilitySchema(schema) {
     if (s.uniqueItems !== void 0 && typeof s.uniqueItems !== "boolean")
       throw new Error("Invalid schema uniqueItems.");
     const properties = new Map(
-      Object.entries(s.properties ?? {}).map(([key, value]) => [key, compile(value, depth + 1)])
+      Object.entries(s.properties ?? {}).map(([key2, value]) => [key2, compile(value, depth + 1)])
     );
     const additional = s.additionalProperties === void 0 ? null : compile(s.additionalProperties, depth + 1);
     const items = s.items === void 0 ? null : compile(s.items, depth + 1);
-    const alternatives = (key) => {
-      if (s[key] === void 0) return [];
-      if (!Array.isArray(s[key]) || !s[key].length) throw new Error(`Invalid schema ${key}.`);
-      return s[key].map((value) => compile(value, depth + 1));
+    const alternatives = (key2) => {
+      if (s[key2] === void 0) return [];
+      if (!Array.isArray(s[key2]) || !s[key2].length) throw new Error(`Invalid schema ${key2}.`);
+      return s[key2].map((value) => compile(value, depth + 1));
     };
     const any = alternatives("anyOf"), one = alternatives("oneOf"), all = alternatives("allOf");
     const not = s.not === void 0 ? null : compile(s.not, depth + 1);
@@ -9204,9 +9218,9 @@ function compileCapabilitySchema(schema) {
           for (let index = 0; index < value.length; index++) {
             if (!(index in value)) return `${path} must not contain sparse items`;
             if (unique) {
-              const key = canonical(value[index]);
-              if (unique.has(key)) return `${path} must contain unique items`;
-              unique.add(key);
+              const key2 = canonical(value[index]);
+              if (unique.has(key2)) return `${path} must contain unique items`;
+              unique.add(key2);
             }
             if (items) {
               const result = items(value[index], `${path}/${index}`, budget);
@@ -9217,17 +9231,17 @@ function compileCapabilitySchema(schema) {
           const keys3 = Object.keys(value);
           if (s.minProperties !== void 0 && keys3.length < s.minProperties || s.maxProperties !== void 0 && keys3.length > s.maxProperties)
             return `${path} has an unsupported property count`;
-          for (const key of required)
-            if (!Object.hasOwn(value, key)) return `${path} requires ${key}`;
-          for (const key of keys3) {
-            if (key === "__proto__" || key === "prototype" || key === "constructor")
+          for (const key2 of required)
+            if (!Object.hasOwn(value, key2)) return `${path} requires ${key2}`;
+          for (const key2 of keys3) {
+            if (key2 === "__proto__" || key2 === "prototype" || key2 === "constructor")
               return `${path} contains a reserved field`;
-            const property = properties.get(key);
+            const property = properties.get(key2);
             if (!property && s.additionalProperties === false)
               return `${path} must not contain additional properties`;
             const check3 = property ?? additional;
             if (check3) {
-              const result = check3(value[key], `${path}/${key.slice(0, 160)}`, budget);
+              const result = check3(value[key2], `${path}/${key2.slice(0, 160)}`, budget);
               if (result) return result;
             }
           }
@@ -9520,7 +9534,7 @@ var pcbDesignRuleLimitKeys = Object.keys(pcbDesignRuleLimits);
 var pcbDesignRuleScopeKeys = Object.keys(pcbDesignRuleScopes);
 var defaultPCBDesignRules = {
   ...Object.fromEntries(
-    pcbDesignRuleLimitKeys.map((key) => [key, pcbDesignRuleLimits[key][0]])
+    pcbDesignRuleLimitKeys.map((key2) => [key2, pcbDesignRuleLimits[key2][0]])
   ),
   scopes: pcbDesignRuleScopeKeys,
   useZoneClearance: false,
@@ -9583,8 +9597,8 @@ var spiceSourceSchema = object({
   resultBasis: { type: "string", pattern: "^[a-f0-9]{64}$" },
   config: object({
     ...Object.fromEntries(
-      ["inputId", "pwmId", "outputId", "switchId", "currentId"].map((key) => [
-        key,
+      ["inputId", "pwmId", "outputId", "switchId", "currentId"].map((key2) => [
+        key2,
         { type: "string", maxLength: 256 }
       ])
     ),
@@ -9616,7 +9630,7 @@ var thermalConfigProperties = {
 };
 var thermalConfigSchema = {
   ...object(thermalConfigProperties),
-  required: Object.keys(thermalConfigProperties).filter((key) => key !== "spiceSource")
+  required: Object.keys(thermalConfigProperties).filter((key2) => key2 !== "spiceSource")
 };
 var checkSpiceImport = compileCapabilitySchema(
   object({
@@ -9733,25 +9747,25 @@ var check = compileCapabilitySchema(
   })
 );
 function validateAgentThermalContext(value, boardId, sourcePending) {
-  const fail2 = () => {
+  const fail3 = () => {
     throw new Error("Invalid Agent thermal context.");
   };
-  if (!value || typeof value !== "object" || Array.isArray(value)) return fail2();
+  if (!value || typeof value !== "object" || Array.isArray(value)) return fail3();
   const short = value;
   if (short.status === "disabled" || short.status === "not-opened") {
-    if (Object.keys(value).length !== 1) fail2();
+    if (Object.keys(value).length !== 1) fail3();
     return;
   }
-  if (!check(value).valid) return fail2();
+  if (!check(value).valid) return fail3();
   const context = value;
   if (boardId !== void 0 && context.boardId !== boardId || sourcePending !== void 0 && context.sourcePending !== sourcePending)
-    fail2();
-  if (context.sourcePending && (context.result || context.probe)) fail2();
+    fail3();
+  if (context.sourcePending && (context.result || context.probe)) fail3();
   if (context.result) {
     const { statistics, hottest, coolest } = context.result;
     if (!context.boardId || !context.resultSettings || !["completed", "detecting", "unavailable"].includes(context.status) || statistics.minC > statistics.maxC || statistics.meanC < statistics.minC || statistics.meanC > statistics.maxC || hottest.temperatureC !== statistics.maxC || coolest.temperatureC !== statistics.minC || hottest.node >= statistics.nodeCount || coolest.node >= statistics.nodeCount || context.probe && context.probe.node >= statistics.nodeCount)
-      fail2();
-  } else if (context.probe) fail2();
+      fail3();
+  } else if (context.probe) fail3();
 }
 
 // lib/placement-distance.ts
@@ -9761,7 +9775,7 @@ var placementDistanceDirections = [
 ];
 var placementDistanceKeys = placementDistanceDirections.flat();
 function hasConflictingPlacementDistances(rule) {
-  return placementDistanceDirections.some((keys3) => keys3.every((key) => Object.hasOwn(rule, key)));
+  return placementDistanceDirections.some((keys3) => keys3.every((key2) => Object.hasOwn(rule, key2)));
 }
 
 // lib/placement-rule-targets.ts
@@ -9774,6 +9788,262 @@ function placementPadReference(pad, footprintReference2) {
 
 // lib/component-rules.ts
 import { projectSchematicPages as projectSchematicPages2, projectSchematicSymbols } from "./project-format.mjs";
+
+// lib/schematic-connectivity.ts
+var pcbPinKey = (ref, number2) => JSON.stringify([ref, number2]);
+var fail = (message) => {
+  throw new Error(message);
+};
+var key = (p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
+function conflictingSchematicReferences(pages) {
+  const references = /* @__PURE__ */ new Map();
+  for (const part of pages.flatMap(({ circuit }) => circuit.parts)) {
+    const ref = part.ref.toUpperCase();
+    const units = references.get(ref) ?? [];
+    units.push(part);
+    references.set(ref, units);
+  }
+  const conflicting = /* @__PURE__ */ new Map();
+  for (const [ref, parts] of references) {
+    if (parts.length === 1) continue;
+    if (new Set(parts.map((part) => part.ref)).size > 1 || new Set(parts.map((part) => part.libId)).size > 1 || new Set(
+      parts.map(
+        (part) => JSON.stringify([
+          part.value,
+          Object.entries(part.fields ?? {}).sort(([a], [b]) => a.localeCompare(b))
+        ])
+      )
+    ).size > 1 || new Set(parts.map((part) => part.unit || 1)).size !== parts.length) {
+      conflicting.set(ref, parts);
+    }
+  }
+  return conflicting;
+}
+function joinPageGeometry(circuit, points, firstPoint, wires, join, spend, trace) {
+  const cell = 10;
+  const bucketKey = (x, y) => `${x},${y}`;
+  const buckets = /* @__PURE__ */ new Map();
+  const long = [];
+  const segments = circuit.wires.map((wire, index) => {
+    const { a, b } = wire;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const segment = {
+      a,
+      dx,
+      dy,
+      length: Math.hypot(dx, dy),
+      minX: Math.min(a.x, b.x) - 5e-5,
+      maxX: Math.max(a.x, b.x) + 5e-5,
+      minY: Math.min(a.y, b.y) - 5e-5,
+      maxY: Math.max(a.y, b.y) + 5e-5
+    };
+    const minX = Math.floor(segment.minX / cell), maxX = Math.floor(segment.maxX / cell), minY = Math.floor(segment.minY / cell), maxY = Math.floor(segment.maxY / cell);
+    const count = (maxX - minX + 1) * (maxY - minY + 1);
+    if (!Number.isFinite(count) || count > 256) long.push(index);
+    else
+      for (let x = minX; x <= maxX; x++)
+        for (let y = minY; y <= maxY; y++) {
+          const key2 = bucketKey(x, y), candidates = buckets.get(key2) ?? [];
+          candidates.push(index);
+          buckets.set(key2, candidates);
+        }
+    return segment;
+  });
+  const coordinates = /* @__PURE__ */ new Map();
+  for (let i = firstPoint; i < points.length; i++) {
+    const p = points[i];
+    const previous = coordinates.get(key(p));
+    if (previous !== void 0) {
+      join(i, previous);
+      trace?.coincident(i, previous);
+    }
+    coordinates.set(key(p), i);
+    const nearby = buckets.get(bucketKey(Math.floor(p.x / cell), Math.floor(p.y / cell))) ?? [];
+    spend(nearby.length + long.length);
+    let local = 0, distant = 0;
+    while (local < nearby.length || distant < long.length) {
+      const j = distant === long.length || local < nearby.length && nearby[local] < long[distant] ? nearby[local++] : long[distant++];
+      const s = segments[j];
+      if (s.length > 0 && Math.abs((p.x - s.a.x) * s.dy - (p.y - s.a.y) * s.dx) / s.length < 5e-5 && p.x >= s.minX && p.x <= s.maxX && p.y >= s.minY && p.y <= s.maxY) {
+        join(i, wires[j]);
+        trace?.contact(circuit.wires[j], i);
+      }
+    }
+  }
+}
+function preferredNetNames(names, root) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const name of names) {
+    const id = root(name.index);
+    const previous = groups.get(id);
+    if (!previous || name.priority < previous[0].priority) groups.set(id, [name]);
+    else if (name.priority === previous[0].priority) previous.push(name);
+  }
+  return groups;
+}
+function schematicNetName(labels, pins) {
+  const name = labels.map(({ name: name2 }) => name2).sort()[0];
+  if (name || !pins.length) return name;
+  const first = [...pins].sort((a, b) => a.key.localeCompare(b.key))[0];
+  return `Net-(${first.part.ref}-Pad${first.number})`;
+}
+function schematicConnectivity(pages, conflictingReferences, trace) {
+  const hierarchical = pages.length > 1;
+  let partCount = 0;
+  let wireCount = 0;
+  let comparisons = 0;
+  const points = [];
+  const parents = [];
+  const add = (point) => {
+    if (points.length >= 3e4) fail("This schematic exceeds the connectivity update limit.");
+    points.push(point);
+    parents.push(parents.length);
+    return parents.length - 1;
+  };
+  const root = (n) => {
+    while (parents[n] !== n) {
+      parents[n] = parents[parents[n]];
+      n = parents[n];
+    }
+    return n;
+  };
+  const join = (a, b) => {
+    parents[root(a)] = root(b);
+  };
+  const link = (a, b, signal) => {
+    join(a, b);
+    trace?.link(a, b, signal);
+  };
+  const names = [];
+  const signals = /* @__PURE__ */ new Map();
+  const named = (signal, name) => {
+    const previous = signals.get(signal);
+    if (previous !== void 0) link(name.index, previous, signal);
+    signals.set(signal, name.index);
+    names.push(name);
+  };
+  const pins = [];
+  const physical = /* @__PURE__ */ new Map();
+  const references = /* @__PURE__ */ new Map();
+  const anchors = /* @__PURE__ */ new Map();
+  const wireAnchors = [];
+  const paths = /* @__PURE__ */ new Map();
+  const interfaces = /* @__PURE__ */ new Map();
+  const addAnchor = (anchor) => {
+    const index = add(anchor);
+    if (anchors.has(anchor.id)) fail("Duplicate schematic anchor UUID " + anchor.id + ".");
+    anchors.set(anchor.id, index);
+    return index;
+  };
+  for (const { circuit, name, parentId, blockId } of pages) {
+    partCount += circuit.parts.length;
+    wireCount += circuit.wires.length;
+    if (partCount > 2e3 || wireCount > 1e4)
+      fail("Schematic connectivity supports at most 2,000 symbols and 10,000 wires.");
+    const parent = parentId ? paths.get(parentId) : void 0;
+    const path = parent ? parent.name + name + "/" : "/";
+    const depth = parent ? parent.depth + 1 : 0;
+    paths.set(circuit.id, { name: path, depth });
+    const firstPoint = points.length;
+    const wires = circuit.wires.map((wire) => {
+      const a = addAnchor({ ...wire.a, id: wire.id });
+      join(a, add(wire.b));
+      return a;
+    });
+    wireAnchors.push(...wires);
+    const noConnects = new Set((circuit.noConnects ?? []).map(key));
+    const sheetSignals = /* @__PURE__ */ new Map();
+    const label2 = (name2, index, global) => {
+      const previous = sheetSignals.get(name2);
+      if (previous !== void 0)
+        link(index, previous, trace && JSON.stringify(["sheet", circuit.id, name2, "local"]));
+      sheetSignals.set(name2, index);
+      const local = hierarchical && !global;
+      const scope = local ? circuit.id : "";
+      named(JSON.stringify([scope, name2]), {
+        name: local && parent ? path + name2 : name2,
+        index,
+        priority: local ? depth * 2 + 1 : 0,
+        scope
+      });
+    };
+    for (const part of circuit.parts) {
+      const conflicted = conflictingReferences?.has(part.ref.toUpperCase());
+      if (hierarchical && !conflicted) {
+        const key2 = part.ref.toUpperCase();
+        const unit = part.unit || 1;
+        const known = references.get(key2);
+        if (known && (known.libId !== part.libId || known.ref !== part.ref || known.units.has(unit)))
+          fail(
+            part.ref + ": duplicate references must identify distinct units of the same symbol."
+          );
+        if (known) known.units.add(unit);
+        else references.set(key2, { ref: part.ref, libId: part.libId, units: /* @__PURE__ */ new Set([unit]) });
+      }
+      const library = circuit.libraries[part.libId];
+      const definitions = unitGraphics(library, part.unit || 1).flatMap((s) => children(s, "pin"));
+      const positions = pinPositions(part, library);
+      const power = child(library, "power");
+      definitions.forEach((pin, i) => {
+        const index = add(positions[i]);
+        const number2 = val(child(pin, "number"));
+        const pinKey = pcbPinKey(
+          conflicted ? JSON.stringify([part.ref, part.id]) : part.ref,
+          number2
+        );
+        const previous = physical.get(pinKey);
+        if (previous !== void 0) link(index, previous, trace && "pin" + pinKey);
+        physical.set(pinKey, index);
+        const powerLabel = power && definitions.length === 1 && val(pin) === "power_in";
+        pins.push({
+          key: pinKey,
+          part,
+          number: number2,
+          index,
+          noConnect: noConnects.has(key(positions[i])),
+          position: positions[i],
+          electricalType: val(pin),
+          ...powerLabel && { powerLabel: true }
+        });
+        if (powerLabel)
+          label2(part.value, index, val(power) !== "local");
+        else if (!power && val(pin) === "power_in" && (pin.includes("hide") || val(child(pin, "hide")) === "yes"))
+          label2(val(child(pin, "name")), index, true);
+      });
+    }
+    circuit.labels.forEach((item) => label2(item.text, addAnchor(item), item.scope === "global"));
+    circuit.junctions.forEach(addAnchor);
+    for (const block of schematicSheetBlocks(circuit))
+      for (const pin of block.pins)
+        interfaces.set(JSON.stringify([block.id, pin.name]), addAnchor(pin));
+    for (const port of schematicSheetPorts(circuit)) {
+      const index = addAnchor(port);
+      const parentPin = interfaces.get(JSON.stringify([blockId, port.name]));
+      if (parentPin !== void 0) link(index, parentPin);
+      named(JSON.stringify([circuit.id, "port", port.name]), {
+        name: path + port.name,
+        index,
+        priority: depth * 2 + 2
+      });
+    }
+    joinPageGeometry(
+      circuit,
+      points,
+      firstPoint,
+      wires,
+      join,
+      (count) => {
+        comparisons += count;
+        if (comparisons > 5e6)
+          fail(
+            "This schematic exceeds the connectivity update limit. Reduce its size before updating."
+          );
+      },
+      trace
+    );
+  }
+  return { pins, anchors, wireAnchors, names, root, join, points };
+}
 
 // lib/schematic-sheet-extract.ts
 var grid = 1.27;
@@ -9838,10 +10108,10 @@ function groupCircuit(circuit, joinNames = true, includeInterfaces = false) {
     const positions = pinPositions(part, library);
     definitions.forEach((pin, i) => {
       const index = add(positions[i]), number2 = val(child(pin, "number"));
-      const key = JSON.stringify([part.ref, number2]);
-      const previous = physical.get(key);
+      const key2 = JSON.stringify([part.ref, number2]);
+      const previous = physical.get(key2);
       if (previous !== void 0) join(index, previous);
-      physical.set(key, index);
+      physical.set(key2, index);
       pins.push(
         { key: documentPinKey(part.id, number2), index },
         { key: documentPhysicalPinKey(part.ref, number2), index }
@@ -9875,21 +10145,21 @@ function groupCircuit(circuit, joinNames = true, includeInterfaces = false) {
     }
     for (let x = minX; x <= maxX; x++)
       for (let y = minY; y <= maxY; y++) {
-        const key = bucketKey(x, y), list = buckets.get(key) ?? [];
+        const key2 = bucketKey(x, y), list = buckets.get(key2) ?? [];
         list.push(i);
-        buckets.set(key, list);
+        buckets.set(key2, list);
       }
   });
   const coordinates = /* @__PURE__ */ new Map();
   let comparisons = 0;
   points.forEach((p, i) => {
-    const key = `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
-    const previous = coordinates.get(key);
+    const key2 = `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
+    const previous = coordinates.get(key2);
     if (previous !== void 0) {
       join(i, previous);
       return;
     }
-    coordinates.set(key, i);
+    coordinates.set(key2, i);
     const candidates = [
       ...buckets.get(bucketKey(Math.floor(p.x / cell), Math.floor(p.y / cell))) ?? [],
       ...long
@@ -9915,9 +10185,9 @@ function groupCircuit(circuit, joinNames = true, includeInterfaces = false) {
   }
   const groups = /* @__PURE__ */ new Map();
   const group = (index) => {
-    const key = root(index);
-    if (!groups.has(key)) groups.set(key, { wires: [], junctions: [], labels: [], pins: [] });
-    return groups.get(key);
+    const key2 = root(index);
+    if (!groups.has(key2)) groups.set(key2, { wires: [], junctions: [], labels: [], pins: [] });
+    return groups.get(key2);
   };
   wires.forEach((index, i) => group(index).wires.push(i));
   junctions.forEach((index, i) => group(index).junctions.push(i));
@@ -9946,9 +10216,9 @@ var nativeSimulationFields = new Set(Object.values(simulationFieldNames));
 
 // lib/project-objects.ts
 var nativeNames = new Map(
-  Object.entries(simulationFieldNames).map(([key, name]) => [
+  Object.entries(simulationFieldNames).map(([key2, name]) => [
     name,
-    key
+    key2
   ])
 );
 
@@ -9991,12 +10261,12 @@ function effectivePadPlacementPairs(document2, routed) {
     const reciprocal = targetKind === "pad" && rule.padId > rule.targetId;
     const padId = reciprocal ? rule.targetId : rule.padId;
     const targetId = reciprocal ? rule.padId : rule.targetId;
-    const key = JSON.stringify([padId, targetKind, targetId]);
-    const pair = pairs.get(key) ?? { padId, targetId, targetKind };
+    const key2 = JSON.stringify([padId, targetKind, targetId]);
+    const pair = pairs.get(key2) ?? { padId, targetId, targetKind };
     if (typeof minimumMm === "number") pair.minimumMm = Math.max(pair.minimumMm ?? 0, minimumMm);
     if (typeof maximumMm === "number")
       pair.maximumMm = Math.min(pair.maximumMm ?? Infinity, maximumMm);
-    pairs.set(key, pair);
+    pairs.set(key2, pair);
   }
   return [...pairs.values()];
 }
@@ -10007,7 +10277,7 @@ function effectivePadRoutedPlacementRulePairs(document2) {
   return effectivePadPlacementPairs(document2, true);
 }
 function ruleObject(value, keys3) {
-  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((key) => !keys3.includes(key)))
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((key2) => !keys3.includes(key2)))
     throw new Error("Invalid pad placement rule settings.");
   return value;
 }
@@ -10032,9 +10302,9 @@ function validatePadPlacementRuleDocument(input) {
     };
     if (rule.padId === rule.targetId)
       throw new Error("Choose a different object from the rule\u2019s pad.");
-    const key = JSON.stringify([rule.padId, rule.targetKind, rule.targetId]);
-    if (directed.has(key)) throw new Error("Choose each pad placement rule target once.");
-    directed.add(key);
+    const key2 = JSON.stringify([rule.padId, rule.targetKind, rule.targetId]);
+    if (directed.has(key2)) throw new Error("Choose each pad placement rule target once.");
+    directed.add(key2);
     if (!placementDistanceKeys.some((field) => Object.hasOwn(row, field)))
       throw new Error("Choose a minimum or maximum pad distance.");
     if (hasConflictingPlacementDistances(row))
@@ -10097,9 +10367,297 @@ function describePadPlacementRules(board, rules, schematic) {
 var previewLimit = 32;
 function validateAgentPadPlacementContext(value, boardId) {
   const context = value;
-  if (!context || !boardId || context.boardId !== boardId || Object.keys(context).some((key) => !["boardId", "total", "items"].includes(key)) || !Number.isSafeInteger(context.total) || context.total <= 0 || context.total > MAX_PAD_PLACEMENT_RULES || !Array.isArray(context.items) || context.items.length !== Math.min(context.total, previewLimit))
+  if (!context || !boardId || context.boardId !== boardId || Object.keys(context).some((key2) => !["boardId", "total", "items"].includes(key2)) || !Number.isSafeInteger(context.total) || context.total <= 0 || context.total > MAX_PAD_PLACEMENT_RULES || !Array.isArray(context.items) || context.items.length !== Math.min(context.total, previewLimit))
     throw new Error("Invalid Agent pad placement context.");
   validatePadPlacementRuleDocument({ version: 1, rules: context.items });
+}
+
+// lib/agent-references.ts
+var maxAgentReferences = 8;
+function bounded2(value, limit) {
+  return typeof value === "string" && !!value && value.length <= limit && value.trim() === value && !/[\x00-\x1f\x7f]/.test(value);
+}
+function validReference(ref) {
+  return ref && ["component", "net", "sheet"].includes(ref.kind) && bounded2(ref.sheetId, 128) && bounded2(ref.id, 128) && bounded2(ref.label, 256) && (ref.kind !== "sheet" || ref.id === ref.sheetId);
+}
+
+// lib/schematic-net-highlight.ts
+function schematicNetIndex(pages) {
+  const aliases = /* @__PURE__ */ new Map();
+  const vertex = (i) => aliases.get(i) ?? i;
+  const contacts = /* @__PURE__ */ new Map();
+  const links = [];
+  const hubs = /* @__PURE__ */ new Map();
+  let count = 0;
+  const conflicting = new Set(conflictingSchematicReferences(pages).keys());
+  const { pins, anchors, points, names, root } = schematicConnectivity(pages, conflicting, {
+    coincident: (i, previous) => aliases.set(i, vertex(previous)),
+    contact(wire, i) {
+      if (++count > 15e4) throw new Error("Too many wire contacts for schematic highlighting.");
+      const ids = contacts.get(wire.id) ?? [];
+      ids.push(vertex(i));
+      contacts.set(wire.id, ids);
+    },
+    link(a, b, signal) {
+      if (signal === void 0) links.push([a, b]);
+      else {
+        let hub = hubs.get(signal);
+        if (hub === void 0) {
+          hub = -hubs.size - 1;
+          hubs.set(signal, hub);
+          links.push([hub, b]);
+        }
+        links.push([hub, a]);
+      }
+    }
+  });
+  const groups = /* @__PURE__ */ new Map();
+  function group(i) {
+    const id = root(i);
+    const net = groups.get(id) ?? { pins: [], wires: [], markers: [] };
+    groups.set(id, net);
+    return net;
+  }
+  const power = /* @__PURE__ */ new Set();
+  for (const { circuit } of pages) {
+    for (const part of circuit.parts)
+      if (child(circuit.libraries[part.libId], "power")) power.add(part.id);
+    for (const wire of circuit.wires) group(anchors.get(wire.id)).wires.push(wire);
+    for (const marker of [...circuit.labels, ...circuit.junctions])
+      group(anchors.get(marker.id)).markers.push(marker.id);
+  }
+  for (const pin of pins) group(pin.index).pins.push(pin);
+  const preferred = preferredNetNames(names, root);
+  const nets = [];
+  const unnamed = /* @__PURE__ */ new Set();
+  for (const [id, net] of groups) {
+    const labels = preferred.get(id) ?? [];
+    if (!net.wires.length && !labels.length && new Set(net.pins.map((p) => p.key)).size < 2)
+      continue;
+    const name = schematicNetName(labels, net.pins);
+    if (!name) unnamed.add(String(id));
+    nets.push({ id: String(id), name: name || "Wire " + unnamed.size });
+  }
+  const order = new Intl.Collator(void 0, { numeric: true });
+  nets.sort((a, b) => order.compare(a.name, b.name));
+  function whole(id) {
+    const net = groups.get(Number(id));
+    return {
+      net: id,
+      symbols: new Set(net.pins.map((pin) => pin.part.id)),
+      markers: new Set(net.markers),
+      wires: new Set(net.wires.map((wire) => wire.id))
+    };
+  }
+  function tagged(members, owners, color) {
+    const result = {
+      color,
+      symbols: new Map(members),
+      markers: /* @__PURE__ */ new Set(),
+      wires: /* @__PURE__ */ new Map()
+    };
+    const graph = /* @__PURE__ */ new Map();
+    const positions = /* @__PURE__ */ new Map();
+    function connect(a, b, wire) {
+      if (a === b) return;
+      const left = graph.get(a) ?? [], right = graph.get(b) ?? [];
+      left.push({ to: b, wire });
+      right.push({ to: a, wire });
+      graph.set(a, left);
+      graph.set(b, right);
+    }
+    for (const [a, b] of links) connect(vertex(a), vertex(b));
+    for (const net of groups.values()) {
+      const terminals = net.pins.filter((p) => members.has(p.part.id) && !p.noConnect);
+      if (new Set(terminals.map((pin) => owners.get(pin.part.id).id)).size < 2) continue;
+      for (const { id, a, b } of net.wires) {
+        const ids = contacts.get(id)?.slice();
+        if (!ids) continue;
+        const axis = Math.abs(b.x - a.x) > Math.abs(b.y - a.y) ? "x" : "y";
+        ids.sort((i, j) => points[i][axis] - points[j][axis]);
+        positions.set(
+          id,
+          (v) => Math.min(1, Math.max(0, (points[v][axis] - a[axis]) / (b[axis] - a[axis])))
+        );
+        for (let i = 1; i < ids.length; i++) connect(ids[i - 1], ids[i], id);
+      }
+      const start = vertex(terminals[0].index);
+      const parent = /* @__PURE__ */ new Map();
+      const queue = [start];
+      const remote = [];
+      const visit = (from, to, wire) => {
+        if (to === start || parent.has(to)) return;
+        parent.set(to, { to: from, wire });
+        queue.push(to);
+      };
+      for (let i = 0, j = 0; i < queue.length || j < remote.length; ) {
+        if (i === queue.length) {
+          const { from: from2, to } = remote[j++];
+          visit(from2, to);
+          continue;
+        }
+        const from = queue[i++];
+        for (const { wire, to } of graph.get(from) ?? []) {
+          if (wire) visit(from, to, wire);
+          else remote.push({ from, to });
+        }
+      }
+      const used = /* @__PURE__ */ new Set([start]);
+      for (const pin of terminals) {
+        let v = vertex(pin.index);
+        while (!used.has(v)) {
+          const edge = parent.get(v);
+          if (!edge)
+            throw new Error("Could not trace the schematic connection at " + pin.part.ref + ".");
+          used.add(v);
+          if (edge.wire) {
+            const segments = result.wires.get(edge.wire) ?? [];
+            const at = positions.get(edge.wire);
+            segments.push([at(v), at(edge.to)]);
+            result.wires.set(edge.wire, segments);
+          }
+          v = edge.to;
+        }
+      }
+      for (const id of net.markers) if (used.has(vertex(anchors.get(id)))) result.markers.add(id);
+      for (const pin of net.pins)
+        if (power.has(pin.part.id) && used.has(vertex(pin.index)))
+          result.symbols.set(pin.part.id, color);
+    }
+    return result;
+  }
+  function hiddenConnections(hidden) {
+    const ids = /* @__PURE__ */ new Set();
+    for (const id of hidden) {
+      const net = groups.get(Number(id));
+      if (!net) continue;
+      for (const wire of net.wires) ids.add(wire.id);
+      for (const marker of net.markers) ids.add(marker);
+    }
+    return ids;
+  }
+  function pinNets() {
+    return nets.flatMap(
+      ({ id }) => groups.get(Number(id)).pins.map(({ key: key2, part }) => ({ id, key: key2, partId: part.id }))
+    );
+  }
+  function powerLabels(id) {
+    return new Set(groups.get(Number(id)).pins.filter((p) => p.powerLabel).map((p) => p.part.id));
+  }
+  return { nets, whole, tagged, hiddenConnections, pinNets, powerLabels, unnamed, conflicting };
+}
+
+// context/agent-reference-context.ts
+function designTargets(pages, includeNets = true) {
+  const targets = [];
+  let index;
+  let netError;
+  if (includeNets) {
+    try {
+      index = schematicNetIndex(pages);
+    } catch (error) {
+      netError = "Net references unavailable. " + error.message;
+    }
+  }
+  const owners = /* @__PURE__ */ new Map();
+  for (const page of pages) {
+    const { circuit, name } = page;
+    const sheetId = circuit.id;
+    const sheetName = name.slice(0, 256);
+    for (const part of circuit.parts) {
+      targets.push({
+        reference: {
+          kind: "component",
+          sheetId,
+          sheetName,
+          id: part.id,
+          label: displayPartReference(part, circuit.libraries[part.libId]),
+          value: part.value.slice(0, 256)
+        },
+        objectIds: [part.id]
+      });
+    }
+    targets.push({
+      reference: {
+        kind: "sheet",
+        sheetId,
+        sheetName,
+        id: sheetId,
+        label: name,
+        componentCount: circuit.parts.length
+      },
+      objectIds: []
+    });
+    if (index)
+      for (const item of [
+        ...circuit.labels,
+        ...circuit.wires,
+        ...circuit.junctions,
+        ...circuit.parts
+      ])
+        owners.set(item.id, page);
+  }
+  if (index) {
+    for (const net of index.nets) {
+      const { markers, wires, symbols } = index.whole(net.id);
+      const members = /* @__PURE__ */ new Map();
+      for (const id of [...markers, ...wires, ...symbols]) {
+        const page = owners.get(id);
+        const ids = members.get(page) ?? [];
+        ids.push(id);
+        members.set(page, ids);
+      }
+      for (const [{ circuit, name }, ids] of members) {
+        const geometry2 = ids.filter((id) => !symbols.has(id));
+        targets.push({
+          reference: {
+            kind: "net",
+            id: ids[0],
+            label: net.name,
+            sheetId: circuit.id,
+            sheetName: name.slice(0, 256),
+            wireCount: ids.filter((id) => wires.has(id)).length
+          },
+          objectIds: geometry2.length ? geometry2 : ids,
+          memberIds: ids
+        });
+      }
+    }
+  }
+  return { targets: targets.filter((target) => validReference(target.reference)), netError };
+}
+function matchesDesignReference(ref, current, memberIds) {
+  return ref.kind === current.kind && ref.sheetId === current.sheetId && ref.label === current.label && (memberIds ? memberIds.includes(ref.id) : ref.id === current.id);
+}
+function resolveDesignTargets(pages, refs) {
+  if (!Array.isArray(refs) || refs.length > maxAgentReferences || !refs.every(validReference))
+    throw new Error("Invalid design references in the message.");
+  const { targets, netError } = designTargets(
+    pages,
+    refs.some((ref) => ref.kind === "net")
+  );
+  if (netError) throw new Error(netError);
+  return refs.map((ref) => {
+    const matches = targets.filter(
+      ({ reference, memberIds }) => matchesDesignReference(ref, reference, memberIds)
+    );
+    if (matches.length !== 1)
+      throw new Error(
+        `@${ref.label} is no longer available on this sheet. Remove or reselect the reference.`
+      );
+    const [target] = matches;
+    return { ...target, reference: { ...target.reference, id: ref.id } };
+  });
+}
+function validateReferenceContext(pages, refs) {
+  const targets = resolveDesignTargets(pages, refs);
+  for (const [i, { reference }] of targets.entries()) {
+    const item = refs[i];
+    if (Object.keys(item).length !== Object.keys(reference).length || Object.entries(reference).some(
+      ([key2, value]) => item[key2] !== value
+    ))
+      throw new Error("Invalid design reference context.");
+  }
 }
 
 // context/agent-prompt-context.ts
@@ -10109,7 +10667,7 @@ import { parseProject, projectSchematicPages as projectSchematicPages3, projectS
 var object3 = (properties, optional = []) => ({
   type: "object",
   properties,
-  required: Object.keys(properties).filter((key) => !optional.includes(key)),
+  required: Object.keys(properties).filter((key2) => !optional.includes(key2)),
   additionalProperties: false
 });
 var number = (minimum, maximum) => ({ type: "number", minimum, maximum });
@@ -10244,7 +10802,7 @@ var checkObject = compileCapabilitySchema(modelCadObjectSchema);
 var checkModel = compileCapabilitySchema(modelCadSchema);
 var checkShape = compileCapabilitySchema(modelCadShapeSchema);
 var checkProfile = compileCapabilitySchema(modelCadProfileSchema);
-var fail = (message) => {
+var fail2 = (message) => {
   throw new Error(`Model CAD: ${message}`);
 };
 var epsilon = 1e-6;
@@ -10268,18 +10826,18 @@ function intersects(a, b, c, d) {
 }
 function validateModelCadProfile(input, size) {
   const result = checkProfile(input);
-  if (!result.valid) return fail(`Invalid profile: ${result.error}.`);
+  if (!result.valid) return fail2(`Invalid profile: ${result.error}.`);
   if (![size.x, size.y].every((n) => Number.isFinite(n) && n >= 0.5 && n <= 1e3))
-    return fail("Profile dimensions must be between 0.5 and 1,000 mm.");
+    return fail2("Profile dimensions must be between 0.5 and 1,000 mm.");
   const profile = input;
   if (profile.kind === "circle") {
-    if (size.x !== size.y) return fail("A circular profile must have equal X and Y diameters.");
+    if (size.x !== size.y) return fail2("A circular profile must have equal X and Y diameters.");
   } else if (profile.kind === "polygon") {
     const { points } = profile;
     for (let i = 0; i < points.length; i++) {
       const a = points[i], b = points[(i + 1) % points.length];
       if (Math.hypot(b.x - a.x, b.y - a.y) <= epsilon)
-        return fail(
+        return fail2(
           "Polygon profile edges must have positive length; do not repeat the closing point."
         );
     }
@@ -10290,15 +10848,15 @@ function validateModelCadProfile(input, size) {
       for (let j = i + 1; j < points.length; j++) {
         if (j === i + 1 || i === 0 && j === points.length - 1) continue;
         if (intersects(a, b, points[j], points[(j + 1) % points.length]))
-          return fail("Polygon profiles cannot cross or touch themselves.");
+          return fail2("Polygon profiles cannot cross or touch themselves.");
       }
     }
-    if (Math.abs(area) <= epsilon) return fail("A polygon profile must enclose positive area.");
+    if (Math.abs(area) <= epsilon) return fail2("A polygon profile must enclose positive area.");
     const xs = points.map((p) => p.x), ys = points.map((p) => p.y), minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
     if (Math.abs(minX + maxX) > epsilon || Math.abs(minY + maxY) > epsilon)
-      return fail("Polygon profile bounds must be centred on the local origin.");
+      return fail2("Polygon profile bounds must be centred on the local origin.");
     if (Math.abs(maxX - minX - size.x) > epsilon || Math.abs(maxY - minY - size.y) > epsilon)
-      return fail("Polygon profile bounds must match the extrusion X and Y dimensions.");
+      return fail2("Polygon profile bounds must match the extrusion X and Y dimensions.");
   }
   return profile;
 }
@@ -10357,20 +10915,20 @@ function selectableEdges(shape) {
 }
 function validateModelCadShape(input) {
   const result = checkShape(input);
-  if (!result.valid) return fail(`Invalid shape: ${result.error}.`);
+  if (!result.valid) return fail2(`Invalid shape: ${result.error}.`);
   let operations = 0;
   let boundaryCount = 0;
   const visit = (shape, depth) => {
     if (shape.topDiameterMm !== void 0 && (shape.kind !== "cylinder" || shape.topDiameterMm >= shape.size.x - epsilon))
-      return fail("A taper requires a cylinder with a smaller top diameter.");
+      return fail2("A taper requires a cylinder with a smaller top diameter.");
     if (shape.kind === "cylinder" && shape.size.x !== shape.size.y)
-      return fail("A cylinder must have equal X and Y diameters.");
+      return fail2("A cylinder must have equal X and Y diameters.");
     if (shape.kind === "cone" && shape.size.x !== shape.size.y)
-      return fail("A cone must have equal X and Y base diameters.");
+      return fail2("A cone must have equal X and Y base diameters.");
     if (shape.kind === "sphere") {
       if (shape.size.x !== shape.size.y || shape.size.x !== shape.size.z)
-        return fail("A sphere must have equal X, Y and Z diameters.");
-      if (shape.finishes || shape.edgeTreatment) return fail("A sphere has no edges to finish.");
+        return fail2("A sphere must have equal X, Y and Z diameters.");
+      if (shape.finishes || shape.edgeTreatment) return fail2("A sphere has no edges to finish.");
     }
     if (shape.kind === "extrusion") validateModelCadProfile(shape.profile, shape.size);
     if (shape.edgeTreatment) {
@@ -10378,7 +10936,7 @@ function validateModelCadShape(input) {
       const selected = treatment.edges;
       const available = new Set(selectableEdges(shape).map((edge) => edge.id));
       if (selected.some((edge) => !available.has(edge)))
-        return fail("A selected edge is unavailable on this base shape.");
+        return fail2("A selected edge is unavailable on this base shape.");
       const d = treatment.distanceMm, count = Number(selected.some((edge) => edge.includes(":top:"))) + Number(selected.some((edge) => edge.includes(":bottom:")));
       if (count * d >= shape.size.z - epsilon || 2 * d >= Math.min(shape.size.x, shape.size.y) - epsilon) {
         const limit = Math.min(
@@ -10387,32 +10945,32 @@ function validateModelCadShape(input) {
           count ? shape.size.z / count : Infinity
         );
         const dimension = treatment.kind === "fillet" ? "fillet radius" : "chamfer distance";
-        return fail(`Use a ${dimension} below ${Number(limit.toPrecision(10))} mm.`);
+        return fail2(`Use a ${dimension} below ${Number(limit.toPrecision(10))} mm.`);
       }
     }
     for (const finish of shape.finishes ?? []) {
       boundaryCount += finish.edges.length;
-      if (boundaryCount > 448) return fail("A solid supports at most 448 finished edges.");
+      if (boundaryCount > 448) return fail2("A solid supports at most 448 finished edges.");
       for (const edge of finish.edges) {
         const { min, max } = edge;
         for (const axis of ["x", "y", "z"]) {
           const half = shape.size[axis] / 2;
           if (min[axis] > max[axis] || min[axis] < -half - 1e-5 || max[axis] > half + 1e-5)
-            return fail("The selected edge must be within its solid.");
+            return fail2("The selected edge must be within its solid.");
         }
         const span = Math.hypot(max.x - min.x, max.y - min.y, max.z - min.z);
         if (span < 1e-6 || edge.lengthMm < span - 1e-5)
-          return fail("Invalid finished edge dimensions.");
+          return fail2("Invalid finished edge dimensions.");
       }
     }
     if (shape.kind === "boolean") {
       if (depth > 4 || ++operations > 32)
-        return fail("Boolean geometry exceeds the supported depth or operation count.");
+        return fail2("Boolean geometry exceeds the supported depth or operation count.");
       for (const operand of shape.boolean.operands) visit(operand.shape, depth + 1);
       const bounds = booleanBounds(shape.boolean);
       for (const axis of ["x", "y", "z"])
         if (bounds.max[axis] <= bounds.min[axis] || bounds.min[axis] < -shape.size[axis] / 2 - epsilon || bounds.max[axis] > shape.size[axis] / 2 + epsilon)
-          return fail("The Boolean envelope must contain its positive bounded result.");
+          return fail2("The Boolean envelope must contain its positive bounded result.");
     }
   };
   visit(input, 0);
@@ -10463,11 +11021,11 @@ function modelCadOperandBounds(operand) {
   const radians = (n) => n * Math.PI / 180, [rx, ry, rz] = [operand.rotation.x, operand.rotation.y, operand.rotation.z].map(radians), [sx, sy, sz] = [rx, ry, rz].map(Math.sin), [cx, cy, cz] = [rx, ry, rz].map(Math.cos);
   if (operand.shape.kind === "cone") {
     const axis = { x: sy, y: -sx * cy, z: cx * cy };
-    for (const key of ["x", "y", "z"]) {
-      const dz = axis[key] * operand.shape.size.z / 2;
-      const span = operand.shape.size.x / 2 * Math.sqrt(Math.max(0, 1 - axis[key] ** 2));
-      min[key] = operand.position[key] + Math.min(dz, -dz - span);
-      max[key] = operand.position[key] + Math.max(dz, -dz + span);
+    for (const key2 of ["x", "y", "z"]) {
+      const dz = axis[key2] * operand.shape.size.z / 2;
+      const span = operand.shape.size.x / 2 * Math.sqrt(Math.max(0, 1 - axis[key2] ** 2));
+      min[key2] = operand.position[key2] + Math.min(dz, -dz - span);
+      max[key2] = operand.position[key2] + Math.max(dz, -dz + span);
     }
     return { min, max };
   }
@@ -10497,7 +11055,7 @@ function booleanBounds(operation) {
   return { min, max };
 }
 function validateObjectParameters(body) {
-  if (!body.name.trim()) return fail("An object name is required.");
+  if (!body.name.trim()) return fail2("An object name is required.");
   validateModelCadShape(modelCadShape(body));
   return body;
 }
@@ -10506,13 +11064,13 @@ function validateModelCad(input) {
   const model = input;
   if (validatedModels.has(model)) return model;
   const result = checkModel(input);
-  if (!result.valid) return fail(`Invalid model: ${result.error}.`);
+  if (!result.valid) return fail2(`Invalid model: ${result.error}.`);
   if (JSON.stringify(model).length > 256e3)
-    return fail("Model parameters exceed the supported 256,000-character native limit.");
+    return fail2("Model parameters exceed the supported 256,000-character native limit.");
   const identities = /* @__PURE__ */ new Set();
   for (const body of model.objects) {
     validateObjectParameters(body);
-    if (identities.has(body.id.toLowerCase())) return fail("Object identities must be unique.");
+    if (identities.has(body.id.toLowerCase())) return fail2("Object identities must be unique.");
     identities.add(body.id.toLowerCase());
   }
   if (isOwnedProjectNode(model)) validatedModels.add(model);
@@ -10525,7 +11083,7 @@ function modelCadFromProject(project) {
 
 // context/agent-prompt-context.ts
 var collectionLimit = 256;
-var bounded2 = (items) => ({
+var bounded3 = (items) => ({
   total: items.length,
   items: items.slice(0, collectionLimit),
   ...items.length > collectionLimit ? { truncated: true } : {}
@@ -10557,7 +11115,7 @@ function agentPromptContext(value, progressive = false, validatedProject) {
     if (progressive)
       return {
         ...summary,
-        selectedComponents: bounded2(
+        selectedComponents: bounded3(
           circuit.parts.filter((part) => selected.has(part.id)).map(({ id, ref, value: value2 }) => ({ id, ref, value: value2 }))
         )
       };
@@ -10568,30 +11126,30 @@ function agentPromptContext(value, progressive = false, validatedProject) {
     const groups = projectNetGroups(circuit).map((group) => ({
       ...group,
       selected: group.pins.some(
-        (key) => !key.startsWith("physical:") && selected.has(JSON.parse(key)[0])
+        (key2) => !key2.startsWith("physical:") && selected.has(JSON.parse(key2)[0])
       ) || group.wires.some((index) => selected.has(circuit.wires[index].id)) || group.labels.some((index) => selected.has(circuit.labels[index].id))
     })).sort((a, b) => Number(b.selected) - Number(a.selected));
     const byId = new Map(circuit.parts.map((part) => [part.id, part]));
     const symbols = [...new Set(visibleParts.map((part) => part.libId))];
     return {
       ...summary,
-      components: bounded2(
+      components: bounded3(
         parts.map(({ raw: _raw, fields, ...part }) => ({
           ...part,
           ...fields?.Footprint ? { footprint: fields.Footprint } : {},
           ...fields?.Description ? { description: fields.Description } : {},
           simulation: Object.fromEntries(
-            Object.entries(fields ?? {}).filter(([key]) => key.startsWith("Sim."))
+            Object.entries(fields ?? {}).filter(([key2]) => key2.startsWith("Sim."))
           )
         }))
       ),
-      connections: bounded2(
+      connections: bounded3(
         groups.map((group) => ({
           labels: [...new Set(group.labels.map((index) => circuit.labels[index].text))],
           // Tuples are [component reference, native pin number]. Geometry owns
           // grouping; drawing crossings never create a connection here.
-          pins: group.pins.filter((key) => !key.startsWith("physical:")).map((key) => {
-            const [id, pin] = JSON.parse(key);
+          pins: group.pins.filter((key2) => !key2.startsWith("physical:")).map((key2) => {
+            const [id, pin] = JSON.parse(key2);
             return [byId.get(id).ref, pin];
           })
         }))
@@ -10599,7 +11157,7 @@ function agentPromptContext(value, progressive = false, validatedProject) {
       symbolPins: Object.fromEntries(
         symbols.map((id) => [
           id,
-          bounded2(
+          bounded3(
             children(circuit.libraries[id], "symbol").flatMap(
               (unit) => children(unit, "pin").map((pin) => ({
                 unit: val(unit),
@@ -10612,23 +11170,23 @@ function agentPromptContext(value, progressive = false, validatedProject) {
         ])
       ),
       selectedGeometry: {
-        wires: bounded2(
+        wires: bounded3(
           circuit.wires.filter((wire) => selected.has(wire.id)).map(({ raw: _raw, ...wire }) => wire)
         ),
-        labels: bounded2(
+        labels: bounded3(
           circuit.labels.filter((label2) => selected.has(label2.id)).map(({ raw: _raw, ...label2 }) => label2)
         ),
-        junctions: bounded2(
+        junctions: bounded3(
           circuit.junctions.filter((point) => selected.has(point.id)).map(({ raw: _raw, ...point }) => point)
         ),
-        noConnects: bounded2(
+        noConnects: bounded3(
           (circuit.noConnects ?? []).filter((point) => selected.has(point.id)).map(({ raw: _raw, ...point }) => point)
         ),
         pins: visibleParts.filter((part) => selected.has(part.id)).map((part) => {
           const positions = pinPositions(part, circuit.libraries[part.libId]);
           return {
             componentId: part.id,
-            pins: bounded2(
+            pins: bounded3(
               unitGraphics(circuit.libraries[part.libId], part.unit || 1).flatMap((unit) => children(unit, "pin")).map((pin, index) => ({
                 number: val(child(pin, "number")),
                 ...positions[index]
@@ -10666,6 +11224,7 @@ function agentPromptContext(value, progressive = false, validatedProject) {
     workspace: {
       version: workspace.version,
       capturedAt: workspace.capturedAt,
+      ...workspace.references?.length ? { references: workspace.references } : {},
       project: {
         id: project.id,
         name: project.name,
@@ -10681,12 +11240,12 @@ function agentPromptContext(value, progressive = false, validatedProject) {
           thickness: board.thickness,
           counts: Object.fromEntries(
             ["nets", "footprints", "tracks", "vias", "zones", "graphics"].map(
-              (key) => [key, board[key].length]
+              (key2) => [key2, board[key2].length]
             )
           ),
           ...padPlacementRules ? { padPlacementRules } : {},
           ...!progressive && workspace.ui.view === "layout" ? {
-            footprints: bounded2(
+            footprints: bounded3(
               board.footprints.map(
                 ({ id, reference, libraryId, x, y, rotation, side, pads }) => ({
                   id,
@@ -10725,11 +11284,11 @@ function agentPromptContext(value, progressive = false, validatedProject) {
         active: workspace.ui.active,
         view: workspace.ui.view,
         activeSchematicId: workspace.ui.activeSchematicId,
-        selection: bounded2([...selected])
+        selection: bounded3([...selected])
       } : observedUI,
       icDatasheet: progressive ? {
         status: datasheet.status,
-        bindings: bounded2(datasheet.bindings),
+        bindings: bounded3(datasheet.bindings),
         document: datasheet.record?.datasheet
       } : datasheet,
       simulation: progressive ? { status: workspace.simulation?.status } : workspace.simulation,
@@ -10751,53 +11310,55 @@ function agentSource(draft, error) {
 function validateAgentWorkspaceContext(value, circuitId, basis) {
   if (value === void 0) return;
   const context = value;
-  const fail2 = () => {
+  const fail3 = () => {
     throw new Error("Invalid Agent workspace context.");
   };
   let nodes = 0;
   function finiteJSON(item, depth = 0) {
-    if (++nodes > 1e6 || depth > 64) fail2();
-    if (typeof item === "number" && !Number.isFinite(item)) fail2();
+    if (++nodes > 1e6 || depth > 64) fail3();
+    if (typeof item === "number" && !Number.isFinite(item)) fail3();
     else if (Array.isArray(item)) item.forEach((entry) => finiteJSON(entry, depth + 1));
     else if (item && typeof item === "object")
       Object.values(item).forEach((entry) => finiteJSON(entry, depth + 1));
-    else if (item !== null && !["string", "number", "boolean"].includes(typeof item)) fail2();
+    else if (item !== null && !["string", "number", "boolean"].includes(typeof item)) fail3();
   }
   finiteJSON(value);
   if (!context || context.version !== 1 || typeof context.capturedAt !== "string" || !Number.isFinite(Date.parse(context.capturedAt)) || !context.source || typeof context.source.pending !== "boolean" || !["", sourceError].includes(context.source.error) || context.source.draft !== null || !Number.isSafeInteger(context.source.draftCharacters) || context.source.draftCharacters < 0 || context.source.draftCharacters > 8 * 1024 * 1024 || !context.source.pending && context.source.draftCharacters !== 0 || Object.keys(context.source).some(
-    (key) => !["pending", "draft", "error", "draftCharacters"].includes(key)
+    (key2) => !["pending", "draft", "error", "draftCharacters"].includes(key2)
   ) || !context.ui || Array.isArray(context.ui) || !context.simulation)
-    fail2();
+    fail3();
   if (context.project && typeof context.project === "object" && "nativeFiles" in context.project) {
     const files2 = context.project.nativeFiles?.files;
     if (!Array.isArray(files2) || files2.some(
       (file) => !file || typeof file.name !== "string" || !isAgentWorkspaceDesignFile(file.name)
     ))
-      fail2();
+      fail3();
   }
   const project = parseProject2(JSON.stringify(context.project));
+  if (context.references !== void 0)
+    validateReferenceContext(projectSchematicPages4(project), context.references);
   if (context.padPlacementRules !== void 0)
     validateAgentPadPlacementContext(context.padPlacementRules, project.pcb?.id);
   if (!circuitId || !findSchematic(project, circuitId) || context.ui.activeSchematicId !== circuitId)
-    fail2();
+    fail3();
   if (context.icDatasheet !== void 0) {
     const canonical2 = (item) => {
       if (Array.isArray(item)) return "[" + item.map(canonical2).join(",") + "]";
       if (item && typeof item === "object")
         return "{" + Object.keys(item).sort().map(
-          (key) => JSON.stringify(key) + ":" + canonical2(item[key])
+          (key2) => JSON.stringify(key2) + ":" + canonical2(item[key2])
         ).join(",") + "}";
       return JSON.stringify(item);
     };
-    if (canonical2(context.icDatasheet) !== canonical2(projectDatasheetContext(project))) fail2();
+    if (canonical2(context.icDatasheet) !== canonical2(projectDatasheetContext(project))) fail3();
   }
   if (context.thermal !== void 0) {
     validateAgentThermalContext(context.thermal, project.pcb?.id, context.source.pending);
-    if (!project.pcb && "boardId" in context.thermal && context.thermal.boardId !== null) fail2();
+    if (!project.pcb && "boardId" in context.thermal && context.thermal.boardId !== null) fail3();
   }
   const simulation = context.simulation;
   if (["disabled", "not-opened"].includes(simulation.status)) {
-    if ("result" in simulation || "circuitId" in simulation) fail2();
+    if ("result" in simulation || "circuitId" in simulation) fail3();
     return project;
   }
   if (!("circuitId" in simulation) || ![
@@ -10810,21 +11371,21 @@ function validateAgentWorkspaceContext(value, circuitId, basis) {
     "stopped",
     "failed"
   ].includes(simulation.status))
-    fail2();
+    fail3();
   if ("circuitId" in simulation && (simulation.circuitId !== project.schematic.id || simulation.basis !== (project.nativeFiles ? projectSchematicFingerprint(project) : basis)))
-    fail2();
+    fail3();
   if ("result" in simulation && simulation.result) {
     if (context.source.pending || !["running", "completed", "stopped"].includes(simulation.status) || !["live", "completed", "partial"].includes(simulation.result.status) || simulation.result.status === "live" !== (simulation.status === "running") || simulation.result.status === "partial" !== (simulation.status === "stopped") || !Array.isArray(simulation.result.traces) || simulation.result.sampleCount < 2)
-      fail2();
+      fail3();
     const result = simulation.result;
     if (result.sampleCount > 2e5 || !Number.isInteger(result.sampleCount) || result.timeUnit !== "s" || !Array.isArray(result.timeRange) || result.timeRange.length !== 2 || result.timeRange.some((t) => typeof t !== "number" || !Number.isFinite(t)) || result.timeRange[0] < 0 || result.timeRange[0] >= result.timeRange[1] || !result.traces.length || result.traces.length > 4096 || new Set(result.traces.map((trace) => trace.vector)).size !== result.traces.length || Object.keys(result).some(
-      (key) => !["status", "sampleCount", "timeUnit", "timeRange", "sampling", "traces"].includes(key)
+      (key2) => !["status", "sampleCount", "timeUnit", "timeRange", "sampling", "traces"].includes(key2)
     ))
-      fail2();
+      fail3();
     let points = 0;
     for (const trace of result.traces) {
       if (typeof trace.vector !== "string" || !trace.vector || typeof trace.label !== "string" || !["V", "A"].includes(trace.unit) || !trace.statistics || Object.values(trace.statistics).some((v) => typeof v !== "number" || !Number.isFinite(v)) || trace.statistics.min > trace.statistics.max)
-        fail2();
+        fail3();
       for (const samples of [
         trace.samples,
         ...trace.visibleWindow ? [trace.visibleWindow.samples] : []
@@ -10832,7 +11393,7 @@ function validateAgentWorkspaceContext(value, circuitId, basis) {
         if (!Array.isArray(samples) || !samples.length || (points += samples.length) > 65e3 || samples.some(
           (pair, i) => !Array.isArray(pair) || pair.length !== 2 || pair.some((v) => typeof v !== "number" || !Number.isFinite(v)) || pair[0] < result.timeRange[0] || pair[0] > result.timeRange[1] || i > 0 && pair[0] <= samples[i - 1][0]
         ))
-          fail2();
+          fail3();
       }
     }
   }

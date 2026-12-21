@@ -4,6 +4,7 @@ import { createCapabilityHost } from '../api/capabilities';
 import { ProjectCore } from '../core/project-core';
 import { registerProjectCapabilities } from '../core/register-project';
 import { reviewHistoryEvictions } from '../lib/agent-tool-activity';
+import type { AgentDesignChange } from '../lib/agent-design-change';
 import { createProject, projectFromNativeFiles } from '../lib/project';
 import { switchingStageFixture } from './fixtures/switching-stage';
 import { registerLibraryCapabilities } from '../lib/library-capabilities';
@@ -163,6 +164,79 @@ test('Auto edits use current project data without a prior observation or revisio
     );
   } finally {
     f.host.dispose();
+  }
+});
+
+test('Agent change receipts follow commits inside the project queue and omit no-ops', async () => {
+  const { host, core, input } = fixture();
+  const runtime = agentCapabilitiesForHost(host, core.getSnapshot);
+  const changes: AgentDesignChange[] = [];
+  const options = { onApplied: (change: AgentDesignChange) => changes.push(change) };
+  try {
+    const command = input('47k');
+    const first = runtime.execute('part.properties', command, options);
+    command.partId = 'changed-after-dispatch';
+    const duplicate = runtime.execute('part.properties', input('47k'), options);
+    const move = runtime.execute(
+      'schematic.move',
+      {
+        schematicId: command.schematicId,
+        ids: [input('').partId],
+        delta: { x: 1.27, y: 0 },
+      },
+      options,
+    );
+    await Promise.all([first, duplicate, move]);
+    assert.equal(core.getSnapshot().undoDepth, 2);
+    assert.deepEqual(
+      changes.map((change) => change.operation),
+      ['Updated properties', 'Moved'],
+    );
+    assert.ok(changes.every(({ target }) => target.ids[0] === input('').partId));
+    assert.match(changes[0].label, /R1/);
+    await assert.rejects(async () => runtime.execute('part.properties', command, options));
+    await runtime.execute('source.update', { draft: null }, options);
+    assert.equal(changes.length, 2);
+    assert.equal(await runtime.execute('history.undo', {}, options), true);
+    assert.equal(changes.length, 3);
+    assert.doesNotMatch(JSON.stringify(changes), /sourceDraft|undoDepth|nativeFiles|libraries/);
+  } finally {
+    host.dispose();
+  }
+});
+
+test('a display failure cannot turn a committed Agent edit into a failed command', async (t) => {
+  const { host, core, input } = fixture();
+  t.after(() => host.dispose());
+  const report = t.mock.method(console, 'error', () => {});
+  const runtime = agentCapabilitiesForHost(host, core.getSnapshot);
+  const result = await runtime.execute('part.properties', input('47k'), {
+    onApplied: () => {
+      throw new Error('Display unavailable');
+    },
+  });
+  assert.deepEqual(result, { revision: String(core.getSnapshot().revision) });
+  assert.equal(core.getSnapshot().undoDepth, 1);
+  assert.equal(report.mock.callCount(), 1);
+});
+
+test('a completion observer can undo an edit before the Agent result is delivered', async () => {
+  const { host, core, input } = fixture();
+  const runtime = agentCapabilitiesForHost(host, core.getSnapshot);
+  const changes: AgentDesignChange[] = [];
+  const before = core.getSnapshot();
+  host.subscribe(({ type }) => {
+    if (type === 'capability.completed') core.undo();
+  });
+  try {
+    await runtime.execute('part.properties', input('100k'), {
+      onApplied: (entry) => changes.push(entry),
+    });
+    assert.equal(core.getSnapshot().project, before.project);
+    assert.equal(changes.length, 1);
+    assert.match(changes[0].label, /100k/);
+  } finally {
+    host.dispose();
   }
 });
 
