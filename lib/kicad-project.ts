@@ -79,6 +79,7 @@ import {
   type SExpr,
 } from './sexpr';
 import { readComponentTags, type ComponentTag } from './component-tags';
+import { referenceAllocator } from './library';
 import {
   validateComponentRuleDocument,
   validateComponentRuleParts,
@@ -90,7 +91,9 @@ import {
 } from './pad-placement-rules';
 import {
   hasSchematicHierarchy,
+  maxSchematicFiles,
   maxSchematicPages,
+  maxSheetDepth,
   maxSheetPins,
   schematicBranch,
   schematicInterfaceAnchors,
@@ -219,7 +222,7 @@ function checkNativeFiles(input: unknown, snapshot?: KiCadProjectFile[]): string
   if (!names.has(entry.toLowerCase())) fail('the entry file is missing.');
   if (projects > 1) fail('open one KiCad project at a time.');
   if (boards > 1) fail('a project supports one PCB layout.');
-  if (sheets > maxSchematicPages) fail('a project supports up to 32 schematic files.');
+  if (sheets > maxSchematicFiles) fail(`a project supports up to ${maxSchematicFiles} schematic files.`);
   for (const { file, size } of checked) ownedNativeFileSizes.set(file, size);
   return entry;
 }
@@ -426,6 +429,34 @@ function nativeSchematicFingerprint(project: Project, circuit: Circuit): string 
   return fingerprint;
 }
 
+// Only drawing identities are projected. KiCad annotation paths, library UUIDs
+// and unrelated metadata always refer to the original native records.
+function mapDrawingIds(root: SExpr, map: (id: string) => string): SExpr {
+  const record = (node: SExpr): SExpr => node.map((item) => {
+    if (!Array.isArray(item)) return item;
+    if (item[0] === 'uuid') return ['uuid', quote(map(val(item)))];
+    if (node[0] === 'sheet' && item[0] === 'pin') return record(item);
+    return item;
+  });
+  return root.map((item) => {
+    if (!Array.isArray(item)) return item;
+    if (item[0] === 'uuid') return ['uuid', quote(map(val(item)))];
+    return child(item, 'uuid') ? record(item) : item;
+  });
+}
+
+// A reversible UUID projection keeps a freshly placed object's editor ID
+// stable when its shared source is serialized and read back.
+function instanceId(path: string, id: string) {
+  if (!sheetIdPattern.test(id)) return fail('shared drawings require native UUIDs.');
+  const mask = nativeIdentity(path.toLowerCase());
+  return id.replace(/[a-f0-9]/gi, (digit, index) =>
+    index === 14 || index === 19
+      ? digit
+      : (parseInt(digit, 16) ^ parseInt(mask[index], 16)).toString(16),
+  );
+}
+
 function parseSchematicPages(
   bundle: KiCadProjectFiles,
   settings?: Record<string, unknown>,
@@ -436,25 +467,27 @@ function parseSchematicPages(
     projectFile.name.slice(0, projectFile.name.lastIndexOf('/') + 1) + declared.filename;
   const files = bundle.files.filter((file) => ext(file.name, '.kicad_sch'));
   if (!files.length && !declaredName) return [];
+  const ids = new Set<string>();
   const sources = files.map((file) => {
     const root = parseSExpr(file.source);
-    const circuit = parseCircuitTree(root);
-    return { file, root, circuit };
+    const id = val(child(root, 'uuid')).toLowerCase();
+    if ((files.length > 1 && !sheetIdPattern.test(id)) || ids.has(id))
+      fail('schematic pages require distinct native UUIDs.');
+    ids.add(id);
+    return { file, root, count: 0, bytes: utf8ByteLength(file.source) };
   });
   const byName = new Map(sources.map((source) => [source.file.name.toLowerCase(), source]));
   const referenced = new Set<KiCadProjectFile>();
   const targets = new Map(
     sources.map((source) => [
       source,
-      schematicSheetBlocks(source.circuit).map((block) => {
+      schematicSheetBlocks({ ...emptyCircuit(), original: source.root }).map((block) => {
         const folder = source.file.name.slice(0, source.file.name.lastIndexOf('/') + 1);
         const name = folder + block.file;
         if (!safeName(block.file) || !nativeName(name) || !ext(name, '.kicad_sch'))
           return fail('sheet references must name a contained relative schematic file.');
         const target = byName.get(name.toLowerCase());
         if (!target) return fail(`missing schematic file ${name}.`);
-        if (referenced.has(target.file))
-          return fail('a child schematic file can have one parent sheet block.');
         referenced.add(target.file);
         return { block, target };
       }),
@@ -468,40 +501,60 @@ function parseSchematicPages(
     return fail(
       'the project must have one root schematic and no unreferenced schematic files or cycles.',
     );
-  const pages: NativePage[] = [];
-  const ids = new Set<string>();
+  // Count occurrences before projecting anything. A small acyclic file graph
+  // can expand exponentially, so bound both visits and repeated drawing data.
+  type Source = (typeof sources)[number];
+  const active = new Set<Source>();
+  const visits: { source: Source; name: string; path: string; parent?: number; block?: string }[] = [];
+  let expanded = 0;
   const walk = (
-    source: (typeof sources)[number],
+    source: Source,
     name: string,
-    instancePath: string,
-    parentId?: string,
-    blockId?: string,
-    depth = 1,
+    path: string,
+    parent?: number,
+    block?: string,
   ) => {
-    const { circuit } = source;
-    if (depth > 8) fail('schematic hierarchy is limited to eight levels.');
-    if (
-      (files.length > 1 && !sheetIdPattern.test(val(child(source.root, 'uuid')))) ||
-      ids.has(circuit.id.toLowerCase())
-    )
-      fail('schematic pages require distinct native UUIDs.');
-    ids.add(circuit.id.toLowerCase());
-    pages.push({ ...source, name, instancePath, parentId, blockId });
-    for (const { block, target } of targets.get(source)!) {
-      const ports = schematicSheetPorts(target.circuit);
-      if (
-        block.pins.some(
-          (pin) => !ports.some((port) => port.name === pin.name && port.shape === pin.shape),
-        )
-      )
-        fail(
-          `sheet pins on ${block.name} require matching hierarchical labels in ${target.file.name}.`,
-        );
-      walk(target, block.name, instancePath + '/' + block.id, circuit.id, block.id, depth + 1);
-    }
+    if (active.has(source)) fail('schematic sheet cycle.');
+    if (active.size >= maxSheetDepth) fail(`schematic hierarchy is limited to ${maxSheetDepth} levels.`);
+    if (visits.length >= maxSchematicPages)
+      fail(`schematic hierarchy is limited to ${maxSchematicPages} instances.`);
+    expanded += source.bytes;
+    if (expanded > MAX_NATIVE_PROJECT_BYTES) fail('expanded schematic hierarchy is too large.');
+    const index = visits.length;
+    visits.push({ source, name, path, parent, block });
+    source.count++;
+    active.add(source);
+    for (const { block, target } of targets.get(source)!)
+      walk(target, block.name, path + '/' + block.id, index, block.id);
+    active.delete(source);
   };
-  walk(root, root.circuit.title, '/' + root.circuit.id);
-  if (pages.length !== files.length) fail('unreachable schematic files or a sheet cycle.');
+  const primary = parseCircuitTree(root.root);
+  walk(root, primary.title, '/' + primary.id);
+  if (sources.some((source) => !source.count)) fail('unreachable schematic files or a sheet cycle.');
+  const pages: NativePage[] = [];
+  const pageIds = new Set<string>();
+  for (const { source, name, path, parent, block } of visits) {
+    const owner = parent === undefined ? undefined : pages[parent];
+    // Keep an annotated surviving instance's identity after a sibling detaches.
+    const shared = source.count > 1 || (owner && children(source.root, 'symbol').some((symbol) =>
+      children(child(symbol, 'instances') ?? [], 'project').some((entry) =>
+        children(entry, 'path').some((record) =>
+          val(record).startsWith('/' + primary.id + '/') && val(record) !== path))));
+    const nativeIds = shared ? new Map<string, string>() : undefined;
+    const drawing = nativeIds ? mapDrawingIds(source.root, (id) => {
+      const projected = instanceId(path, id);
+      nativeIds.set(projected, id);
+      return projected;
+    }) : source.root;
+    const circuit = owner ? parseCircuitTree(drawing, path) : primary;
+    if (pageIds.has(circuit.id)) fail('duplicate schematic instance path.');
+    pageIds.add(circuit.id);
+    pages.push({
+      file: source.file, root: source.root, circuit, name, instancePath: path, nativeIds,
+      parentId: owner?.circuit.id,
+      blockId: owner?.nativeIds && block ? instanceId(owner.instancePath, block) : block,
+    });
+  }
   for (const page of pages.slice(1)) {
     const circuit = page.circuit;
     validateProject({
@@ -577,8 +630,11 @@ export function projectSchematicPages(project: Project): readonly SheetPage[] {
   const pages =
     bundle && hasSchematicHierarchy(project.schematic) ? parseFiles(bundle).pages : undefined;
   if (!pages?.length) return [{ name: project.schematic.title, circuit: project.schematic }];
-  return pages.map(({ circuit, name, parentId, blockId }, index) => ({
+  return pages.map(({ circuit, name, parentId, blockId, instancePath, nativeIds, file }, index) => ({
     circuit: index === 0 ? project.schematic : circuit,
+    fileName: file.name,
+    instancePath,
+    ...(nativeIds && { nativeIds: new Map(nativeIds) }),
     name,
     parentId,
     blockId,
@@ -699,16 +755,25 @@ function schematicProjectInstances(
   schematic: Circuit,
   projectName: string,
   reuseOwned = false,
-  ownerPath = '/' + schematic.id,
+  instances?: readonly Pick<NativePage, 'instancePath' | 'nativeIds' | 'circuit'>[],
+  reserved: readonly string[] = [],
 ): string {
   const root = typeof source === 'string' ? parseSExpr(source) : source;
   const before = typeof source === 'string' ? JSON.stringify(root) : undefined;
   const originals = original
     ? new Map(children(original, 'symbol').map((node) => [val(child(node, 'uuid')), node]))
     : undefined;
-  const ownerKey = ownerPath.toLowerCase();
-  const owns = (path: SExpr) => val(path).toLowerCase() === ownerKey;
-  const parts = new Map(schematic.parts.map((part) => [part.id, part]));
+  const views = (instances ?? [{
+    instancePath: '/' + schematic.id, circuit: schematic, nativeIds: undefined,
+  }]).map(({ instancePath, nativeIds, circuit }) => ({
+    path: instancePath,
+    parts: new Map(circuit.parts.map((part) => [nativeIds?.get(part.id) ?? part.id, part])),
+    refs: new Map<string, string>(),
+  }));
+  const owners = new Set(views.map(({ path }) => path.toLowerCase()));
+  const owns = (path: SExpr) => owners.has(val(path).toLowerCase());
+  const allocate = views.length > 1 ? referenceAllocator(schematic.parts, reserved) : undefined;
+  const parts = views[0].parts;
   for (let i = 0; i < root.length; i++) {
     const symbol = root[i];
     if (!Array.isArray(symbol) || symbol[0] !== 'symbol') continue;
@@ -730,6 +795,18 @@ function schematicProjectInstances(
     }
     const input = reusable ? symbol.slice() : undefined;
     const previous = originals?.get(id) ?? (!original ? part.raw : undefined);
+    if (previous && views.length > 1 && typeof source !== 'string') {
+      // The visible occurrence's reference and unit belong to its own path.
+      // A geometry change must not rewrite the shared symbol's defaults.
+      const property = (node: SExpr) =>
+        children(node, 'property').find((field) => val(field) === 'Reference');
+      const reference = property(symbol);
+      const prior = property(previous);
+      if (reference && prior) reference[2] = prior[2];
+      const unit = child(symbol, 'unit');
+      const priorUnit = child(previous, 'unit');
+      if (unit && priorUnit) unit[1] = priorUnit[1];
+    }
     const foreign: SExpr[] = [];
     const owned: SExpr[] = [];
     for (const block of children(child(previous ?? [], 'instances') ?? [], 'project')) {
@@ -744,18 +821,33 @@ function schematicProjectInstances(
       quote(projectName),
     ];
     if (!foreign.includes(owner)) foreign.push(owner);
-    const paths = owned.length ? structuredClone(owned) : [['path', quote(ownerPath)]];
-    for (const path of paths) {
-      path[1] = quote(ownerPath);
-      for (const [key, value] of [
-        ['reference', quote(part.ref)],
-        ['unit', String(part.unit || 1)],
-      ]) {
-        const field = child(path, key);
-        if (field) field[1] = value;
-        else path.push([key, value]);
+    const byPath = new Map<string, SExpr[]>();
+    for (const path of owned.length ? structuredClone(owned) : []) {
+      const key = val(path).toLowerCase();
+      const matches = byPath.get(key) ?? [];
+      matches.push(path);
+      byPath.set(key, matches);
+    }
+    for (const view of views) {
+      const instance = view.parts.get(id);
+      // Placing a new symbol in a shared drawing adds a physical component
+      // at every path. Allocate a separate annotation per sibling and package.
+      if (!instance && !view.refs.has(part.ref))
+        view.refs.set(part.ref, allocate!(part.ref.replace(/[0-9?]+$/, '')));
+      const reference = instance?.ref ?? view.refs.get(part.ref)!;
+      const paths = byPath.get(view.path.toLowerCase()) ?? [['path', quote(view.path)]];
+      for (const path of paths) {
+        path[1] = quote(view.path);
+        for (const [key, value] of [
+          ['reference', quote(reference)],
+          ['unit', String(instance?.unit || part.unit || 1)],
+        ]) {
+          const field = child(path, key);
+          if (field) field[1] = value;
+          else path.push([key, value]);
+        }
+        owner.push(path);
       }
-      owner.push(path);
     }
     const existing = children(symbol, 'instances');
     const index = existing.length ? symbol.indexOf(existing[0]) : symbol.length;
@@ -775,9 +867,9 @@ function schematicProjectInstances(
     if (!instances) continue;
     const matches = (entry: SExpr) => {
       const path = val(entry).toLowerCase();
-      return (
-        path === ownerPath.toLowerCase() ||
-        path === (ownerPath + '/' + val(child(sheet, 'uuid'))).toLowerCase()
+      return owners.has(path) || (
+        path.endsWith('/' + val(child(sheet, 'uuid')).toLowerCase()) &&
+        owners.has(path.slice(0, path.lastIndexOf('/')))
       );
     };
     const projects = children(instances, 'project');
@@ -1475,7 +1567,14 @@ export function* prepareNativeFilesSnapshot(
     }
   }
   files.push({ name: schematicName, source: source as string });
+  const childrenByFile = new Map<string, NativePage[]>();
   for (const page of parsed?.pages.slice(1) ?? []) {
+    const siblings = childrenByFile.get(page.file.name) ?? [];
+    siblings.push(page);
+    childrenByFile.set(page.file.name, siblings);
+  }
+  for (const siblings of childrenByFile.values()) {
+    const page = siblings[0];
     files.push({
       ...page.file,
       source: projectRenamed
@@ -1485,7 +1584,7 @@ export function* prepareNativeFilesSnapshot(
             page.circuit,
             projectName,
             false,
-            page.instancePath,
+            siblings,
           )
         : page.file.source,
     });
@@ -1617,14 +1716,26 @@ export function* prepareNativeFilesSnapshot(
   return bundle;
 }
 
-function editedSchematicSource(page: NativePage, circuit: Circuit, projectName: string) {
+function editedSchematicSource(page: NativePage, circuit: Circuit, projectName: string, pages: NativePage[]) {
   const syntax = exportKiCadSchematicTree({
     ...createProject(circuit),
     id: nativeIdentity(circuit.id + ':sheet-export'),
   });
   const paper = child(page.root, 'paper');
   if (paper) syntax.push(paper);
-  return schematicProjectInstances(syntax, page.root, circuit, projectName, false, page.instancePath);
+  const nativeIds = page.nativeIds && new Map(page.nativeIds);
+  const native = nativeIds
+    ? mapDrawingIds(syntax, (id) => {
+        const original = nativeIds.get(id) ?? instanceId(page.instancePath, id);
+        nativeIds.set(id, original);
+        return original;
+      })
+    : syntax;
+  const siblings = pages.filter((other) => other !== page && other.file === page.file);
+  return schematicProjectInstances(
+    native, page.root, circuit, projectName, false, [{ ...page, nativeIds, circuit }, ...siblings],
+    siblings.length ? pages.flatMap(({ circuit }) => circuit.parts.map(({ ref }) => ref)) : [],
+  );
 }
 
 export function withEditedNativeSchematic(project: Project, circuit: Circuit): Project {
@@ -1643,10 +1754,20 @@ export function withEditedNativeSchematic(project: Project, circuit: Circuit): P
     return project;
   const retained = new Map(newBlocks.map((block) => [block.id, block]));
   const removedBlocks = new Set(oldBlocks.filter(({ id }) => !retained.has(id)).map(({ id }) => id));
-  const detached = schematicBranch(pages, circuit.id, removedBlocks);
+  const detached = new Set(schematicBranch(pages, circuit.id, removedBlocks));
+  if (page.nativeIds && removedBlocks.size) {
+    for (const other of pages) {
+      if (other === page || other.file !== page.file) continue;
+      const blocks = new Set([...removedBlocks].map((id) =>
+        instanceId(other.instancePath, page.nativeIds!.get(id)!)));
+      for (const id of schematicBranch(pages, other.circuit.id, blocks)) detached.add(id);
+    }
+  }
   const removedFiles = new Set(
     pages.filter(({ circuit }) => detached.has(circuit.id)).map(({ file }) => file.name),
   );
+  for (const item of pages)
+    if (!detached.has(item.circuit.id)) removedFiles.delete(item.file.name);
   const projectFile = bundle.files.find(({ name }) => ext(name, '.kicad_pro'));
   let settingsSource: string | undefined;
   if (removedFiles.size && projectFile &&
@@ -1667,7 +1788,7 @@ export function withEditedNativeSchematic(project: Project, circuit: Circuit): P
     }
   }
   const projectName = stem(bundle.entry).split('/').at(-1)!;
-  const sources = new Map([[page.file.name, editedSchematicSource(page, circuit, projectName)]]);
+  const sources = new Map([[page.file.name, editedSchematicSource(page, circuit, projectName, pages)]]);
   for (const oldBlock of oldBlocks) {
     const newBlock = retained.get(oldBlock.id);
     if (!newBlock || newBlock.pins.length >= oldBlock.pins.length) continue;
@@ -1675,8 +1796,10 @@ export function withEditedNativeSchematic(project: Project, circuit: Circuit): P
     const removed = new Set(oldBlock.pins.filter(({ id }) => !remaining.has(id)).map(({ name }) => name));
     const childPage = pages.find(({ parentId, blockId }) => parentId === circuit.id && blockId === oldBlock.id);
     if (!childPage) return fail('this subsheet is no longer in the project.');
+    if (pages.some((other) => other !== childPage && other.file === childPage.file)) continue;
     const child = removePairedSheetPorts(childPage.circuit, removed);
-    sources.set(childPage.file.name, editedSchematicSource(childPage, child, projectName));
+    if (child === childPage.circuit) continue;
+    sources.set(childPage.file.name, editedSchematicSource(childPage, child, projectName, pages));
   }
   return {
     ...project,
@@ -1727,6 +1850,7 @@ export function prepareSchematicSheet(project: Project, input: NewSchematicSheet
   const pages = parseSchematicPages(bundle);
   const parent = pages.find((page) => page.circuit.id === input.schematicId);
   if (!parent) return fail('this schematic file is no longer in the project.');
+  if (parent.nativeIds) return fail('add sheets inside a shared drawing through native Source.');
   const { block, childRoot, filename, id, sheet } = newSheetRecords(bundle, pages, parent, input);
   const candidate = replaceSheetPair(
     bundle,
@@ -1747,7 +1871,7 @@ function newSheetRecords(
   placement?: Pick<ReturnType<typeof planSheetExtraction>, 'size' | 'parentPins' | 'childPorts'>,
 ) {
   if (pages.length >= maxSchematicPages)
-    return fail('schematic hierarchy is limited to 32 sheets.');
+    return fail(`schematic hierarchy is limited to ${maxSchematicPages} instances.`);
   const name = input.name.trim(),
     file = input.fileName.trim();
   if (!name || !safeName(file) || file.includes('/') || !ext(file, '.kicad_sch'))
@@ -1884,6 +2008,7 @@ export function extractSchematicSheet(
   const pages = parseSchematicPages(bundle);
   const parent = pages.find((page) => page.circuit.id === input.schematicId);
   if (!parent) return fail('this schematic file is no longer in the project.');
+  if (parent.nativeIds) return fail('extract sheets inside a shared drawing through native Source.');
   const plan = planSheetExtraction(pages, input.schematicId, input.ids);
   const {
     parts, moved, boundary, connectivity, position, parentRoutes, childRoutes, parentTrims,
@@ -1930,17 +2055,14 @@ export function extractSchematicSheet(
     parentTrims,
   );
   const routedChild = routeSheetWires(childRoot, parent.circuit, childRoutes, (id) => moved.has(id));
+  const extracted = { ...emptyCircuit(), id, parts };
   const childSource = schematicProjectInstances(
     routedChild,
     routedChild,
-    {
-      ...emptyCircuit(),
-      id,
-      parts,
-    },
+    extracted,
     stem(bundle.entry).split('/').at(-1)!,
     false,
-    ownerPath,
+    [{ instancePath: ownerPath, circuit: extracted }],
   );
 
   let candidate = replaceSheetPair(
@@ -2036,6 +2158,7 @@ export function updateSchematicSheet(project: Project, input: SchematicSheetUpda
   const originalBlock =
     parent && schematicSheetBlocks(parent.circuit).find(({ id }) => id === input.blockId);
   if (!parent || !page || !originalBlock) return fail('this subsheet is no longer in the project.');
+  if (parent.nativeIds) return fail('edit nested shared sheet interfaces through native Source.');
   let block = originalBlock;
   const originalPins = new Map(block.pins.map((pin) => [pin.id, pin]));
   const name = input.name === block.name ? block.name : input.name.trim();
@@ -2082,7 +2205,7 @@ export function updateSchematicSheet(project: Project, input: SchematicSheetUpda
   )!;
   property[2] = quote(name);
   const title = child(child(childRoot, 'title_block') ?? [], 'title');
-  if (title && val(title) === block.name) title[1] = quote(name);
+  if (!page.nativeIds && title && val(title) === block.name) title[1] = quote(name);
   const portNodes = children(childRoot, 'hierarchical_label').map((node) => ({
     name: val(node),
     node,
@@ -2091,6 +2214,8 @@ export function updateSchematicSheet(project: Project, input: SchematicSheetUpda
   for (const pin of children(record, 'pin')) {
     const previousName = val(pin);
     const edit = entries.get(val(child(pin, 'uuid')))!;
+    if (page.nativeIds && (edit.name !== previousName || pin[2] !== edit.shape))
+      return fail('edit shared sheet ports and their parent pins together through native Source.');
     pin[1] = quote(edit.name);
     pin[2] = edit.shape;
     for (const port of portNodes)
@@ -2119,6 +2244,8 @@ export function updateSchematicSheet(project: Project, input: SchematicSheetUpda
     block = fitted;
   }
   const additions = pins.filter(({ id }) => !id);
+  if (page.nativeIds && additions.length)
+    return fail('add shared sheet ports and their parent pins together through native Source.');
   if (additions.length) {
     const occupied = [...block.pins];
     const parentAnchors = [
@@ -2197,13 +2324,14 @@ export function updateSchematicSheet(project: Project, input: SchematicSheetUpda
       if (at) at[2] = fmt(num(at, 2) + height - block.height);
     }
   }
-  const candidate = replaceSheetPair(
-    bundle,
-    parent.file.name,
-    parentRoot,
-    page.file.name,
-    childRoot,
-  );
+  const candidate = page.nativeIds
+    ? {
+        ...bundle,
+        files: bundle.files.map((file) => file === parent.file
+          ? { ...file, source: writeSExpr(parentRoot) + '\n' }
+          : file),
+      }
+    : replaceSheetPair(bundle, parent.file.name, parentRoot, page.file.name, childRoot);
   assertSheetConnectivity(
     schematicConnectivity(pages),
     schematicConnectivity(parseSchematicPages(candidate)),

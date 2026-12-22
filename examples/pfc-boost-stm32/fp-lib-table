@@ -1,0 +1,14 @@
+(fp_lib_table
+  (version 7)
+  (lib
+    (name "MyCapacitors")
+    (type "KiCad")
+    (uri "${KIPRJMOD}/footprints/pfc-boost-stm32.pretty")
+    (options "")
+    (descr "PFC Boost STM32"))
+  (lib
+    (name "MyInductors")
+    (type "KiCad")
+    (uri "${KIPRJMOD}/footprints/pfc-boost-stm32.pretty")
+    (options "")
+    (descr "PFC Boost STM32")))

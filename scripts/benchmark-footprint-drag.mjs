@@ -29,7 +29,7 @@ if (mode === '--geometry-rust') {
 // Match the desktop fixtures. Choosing the slowest sample changed the target
 // between runs and sometimes selected a footprint that could never move.
 const boards = [
-  ['emc-flyback', 'examples/project/emc-flyback/emc-flyback.kicad_pro', 'R2'],
+  ['emc-flyback', 'examples/emc-flyback/emc-flyback.kicad_pro', 'R2'],
   ['lmr12010', 'examples/lmr12010-sot236-buck/lmr12010-sot236-buck.kicad_pro', 'J3'],
 ];
 const gestures = 9;

@@ -30,7 +30,7 @@ const filters = process.argv
   ?.split(',');
 const loadOnly = process.argv.includes('--load-only');
 const entries = [...homeExamples, ...homeRecent].filter(
-  (entry) => !filters || filters.some((filter) => entry.file.includes(filter)),
+  (entry) => entry.bench && (!filters || filters.some((filter) => entry.file.includes(filter))),
 );
 assert.ok(entries.length);
 const signal = new AbortController().signal;

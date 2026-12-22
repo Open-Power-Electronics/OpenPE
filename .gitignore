@@ -40,9 +40,9 @@ node_modules/
 
 # Prepared project assets; EMC's four authored SPICE libraries stay tracked
 /examples/**/models/
-!/examples/project/emc-flyback/models/
-/examples/project/emc-flyback/models/*
-!/examples/project/emc-flyback/models/*.lib
+!/examples/emc-flyback/models/
+/examples/emc-flyback/models/*
+!/examples/emc-flyback/models/*.lib
 /examples/**/3D/*.step
 /examples/**/footprints/*.step
 /examples/**/licenses/

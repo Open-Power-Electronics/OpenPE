@@ -40,13 +40,14 @@ const byName = (bundle: KiCadProjectFiles) => ({
 
 // Read the actual files through the ordinary native reader. No example factory,
 // Home catalog opening, provenance injection, private snapshot or solver cache.
-for (const entry of homeExampleCatalog) {
+// Hardware-only PFC has its own hierarchy, native-copy and model checks.
+for (const entry of homeExampleCatalog.filter((entry) => entry.bench)) {
   test(`${entry.file}: ordinary import and renamed native copy retain executable design inputs`, async (t) => {
     const originalPath = path.resolve(homeExampleNativePath(entry.id));
     const native = await readNativeProject(originalPath);
     const project = projectFromNativeFiles(native);
     const tags = projectComponentTags(native);
-    assert.ok(tags.every(tag => tag.id !== 'default' && tag.name !== 'Default'));
+    assert.ok(tags.every((tag) => tag.id !== 'default' && tag.name !== 'Default'));
     assert.equal(projectDatasheetContext(project).status, 'available');
     assert.deepEqual(
       byName(projectNativeFiles(project)),

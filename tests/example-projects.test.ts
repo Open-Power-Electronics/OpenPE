@@ -4,7 +4,6 @@ import {
   mkdtemp,
   readdir,
   readFile,
-  realpath,
   writeFile,
   mkdir,
   rm,
@@ -28,7 +27,7 @@ import { switchingStageFixture } from './fixtures/switching-stage';
 import { buildSpiceDeck, defaultTransient } from '../plugins/spice-simulation/domain/spice';
 import { validExampleKey } from '../lib/workspace-example';
 import { createHomeExample } from '../lib/create-home-example';
-import { homeExampleCatalog, homeExampleNativePath } from '../lib/home-examples';
+import { homeExampleCatalog, homeExampleNativePath, homeExamples } from '../lib/home-examples';
 const { FileGrants } = createRequire(import.meta.url)('../electron/file-grants.cjs');
 const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
 const { createProjectDirectoryReader } = createRequire(import.meta.url)(
@@ -38,116 +37,34 @@ const { createProjectDirectoryReader } = createRequire(import.meta.url)(
 const recentKey = 'example:emc-flyback-demo';
 const noHistory = () => ({ ensureExampleInitial: async () => {} });
 
-test('same-named projects in nested roots retain distinct keys when packaged separately', async (t) => {
-  const { root, temporary, grants } = await fixture(t, 0);
-  const projectRoot = path.join(root, 'project');
-  const bundle = projectNativeFiles(createProject(switchingStageFixture()), 'Twin.kicad_pro');
-  const writeTwin = async (parent: string) => {
-    await mkdir(path.join(parent, 'Twin'), { recursive: true });
-    for (const file of bundle.files)
-      await writeFile(path.join(parent, 'Twin', file.name), file.source);
-  };
-  await writeTwin(root);
-  await writeTwin(projectRoot);
-  const examples = new ExampleProjects(root, grants, noHistory(), projectRoot);
-  const entries = (await examples.list()).entries;
-  assert.equal(entries.length, 2);
-  assert.equal(new Set(entries.map((entry: { id: string }) => entry.id)).size, 2);
-  for (const entry of entries) {
-    const previewPath = await examples.resolvePreview(entry.id);
-    assert.equal(
-      previewPath,
-      await realpath(
-        path.join(entry.section === 'project' ? projectRoot : root, 'Twin', bundle.entry),
-      ),
-    );
-    assert.equal(grants.find(previewPath), undefined);
-    const opened = await examples.openDefault(`example:${entry.id}`);
-    assert.equal(
-      grants.get(opened.fileId),
-      path.join(entry.section === 'project' ? projectRoot : root, 'Twin', bundle.entry),
-    );
-    grants.release(opened.fileId);
-  }
-  const packagedProject = path.join(temporary, 'project-native');
-  const packagedExamples = path.join(temporary, 'examples-native');
-  await writeTwin(packagedProject);
-  await writeTwin(packagedExamples);
-  const packaged = new ExampleProjects(packagedExamples, grants, noHistory(), packagedProject);
-  assert.deepEqual((await packaged.list()).entries, entries);
-  for (const entry of entries) {
-    const opened = await packaged.openDefault(`example:${entry.id}`);
-    assert.equal(
-      grants.get(opened.fileId),
-      path.join(temporary, entry.section + '-native', 'Twin', bundle.entry),
-    );
-  }
-});
-
-test('the reserved project group cannot duplicate a native entry in either resource layout', async (t) => {
-  const { root, temporary, grants } = await fixture(t, 0);
-  const projectRoot = path.join(root, 'project');
-  const bundle = projectNativeFiles(createProject(switchingStageFixture()), 'Direct.kicad_pro');
-  for (const file of bundle.files) await writeFile(path.join(projectRoot, file.name), file.source);
-  const examples = new ExampleProjects(root, grants, noHistory());
-  const { entries, warnings } = await examples.list();
-  assert.deepEqual(warnings, []);
-  assert.equal(entries.length, 1);
-  assert.equal(entries[0].section, 'project');
-  assert.equal(entries[0].title, 'Direct');
-  const opened = await examples.openDefault(`example:${entries[0].id}`);
-  assert.equal(grants.get(opened.fileId), path.join(projectRoot, bundle.entry));
-  grants.release(opened.fileId);
-
-  const packagedRoot = path.join(temporary, 'project-native');
-  await mkdir(packagedRoot);
-  for (const file of bundle.files) await writeFile(path.join(packagedRoot, file.name), file.source);
-  const packaged = new ExampleProjects(root, grants, noHistory(), packagedRoot);
-  assert.deepEqual(await packaged.list(), { entries, warnings });
-  const packagedOpen = await packaged.openDefault(`example:${entries[0].id}`);
-  assert.equal(grants.get(packagedOpen.fileId), path.join(packagedRoot, bundle.entry));
-
-  const partial = new ExampleProjects(
-    path.join(temporary, 'missing-examples'),
-    grants,
-    noHistory(),
-    packagedRoot,
-  );
-  const listed = await partial.list();
-  assert.deepEqual(listed.entries, entries);
-  assert.match(listed.warnings.join('\n'), /Could not inspect examples resources/);
-  assert.equal((await partial.openDefault(`example:${entries[0].id}`)).fileId, packagedOpen.fileId);
-});
-
-test('an oversized root reports a limit warning without publishing a partial project list', async (t) => {
+test('an oversized root rejects discovery without publishing a partial project list', async (t) => {
   const { root, grants } = await fixture(t, 0);
   for (let index = 0; index < 256; index++)
     await writeFile(path.join(root, `test-${index}.kicad_pro`), '');
   const extra = path.join(root, 'Extra');
   await mkdir(extra);
   await writeFile(path.join(extra, 'extra.kicad_pro'), '');
-  await writeFile(path.join(root, 'project', 'available.kicad_pro'), '');
-  const { entries, warnings } = await new ExampleProjects(root, grants, noHistory()).list();
-  assert.deepEqual(
-    entries.map((entry: { title: string }) => entry.title),
-    ['available'],
+  await assert.rejects(
+    new ExampleProjects(root, grants, noHistory()).list(),
+    /Example discovery exceeds 256 projects/,
   );
-  assert.match(warnings.join('\n'), /Example discovery exceeds 256 projects/);
 });
 
-test('Default Recent projects retain their catalog identity inside the dedicated project directory', async (t) => {
-  const { root, files, grants } = await fixture(t);
+test('Default Recent projects retain their catalog identity under the single examples root', async (t) => {
+  const { root, files, grants } = await fixture(t, 2);
   const examples = new ExampleProjects(root, grants, noHistory());
   const listed = await examples.list();
-  assert.equal(listed.entries.length, 1);
-  assert.equal(listed.entries[0].id, 'emc-flyback-demo');
-  assert.equal(listed.entries[0].section, 'project');
-  const opened = await examples.openDefault(recentKey);
-  assert.equal(
-    grants.get(opened.fileId),
-    path.join(root, 'project', 'emc-flyback', 'emc-flyback.kicad_pro'),
-  );
-  assert.equal(grants.get(opened.fileId), files.get(recentKey));
+  assert.deepEqual(listed.entries.map((entry: { id: string }) => entry.id).sort(), [
+    'emc-flyback-demo',
+    'pfc-boost-stm32',
+  ]);
+  for (const entry of listed.entries) {
+    assert.equal(entry.section, 'examples');
+    const key = 'example:' + entry.id;
+    const opened = await examples.openDefault(key);
+    assert.equal(grants.get(opened.fileId), files.get(key));
+    assert.equal(path.dirname(path.dirname(grants.get(opened.fileId))), root);
+  }
 });
 
 test('dropped projects are discovered without catalog registration and use ordinary native import and simulation', async (t) => {
@@ -229,7 +146,6 @@ async function fixture(t: TestContext, count = 1) {
   });
   const root = path.join(temporary, 'examples');
   await mkdir(root);
-  await mkdir(path.join(root, 'project'));
   const files = new Map<string, string>();
   for (const { id, file: stem } of homeExampleCatalog.slice(0, count)) {
     const directory = path.dirname(path.join(temporary, homeExampleNativePath(id)));
@@ -405,7 +321,7 @@ test('invalid or missing original example files remain untouched and opening ret
   await writeFile(file, correct);
   assert.equal((await examples.openDefault(recentKey)).filename, path.basename(file));
   await assert.rejects(
-    examples.openDefault(`example:${homeExampleCatalog[1].id}`),
+    examples.openDefault(`example:${homeExamples[0].id}`),
     /ENOENT|unavailable|missing/i,
   );
   for (const invalid of ['../escape', 'C:\\arbitrary', { key: recentKey }])

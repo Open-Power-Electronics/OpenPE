@@ -13,15 +13,12 @@ import { child, parseSExpr, val } from '../lib/sexpr';
 import { footprintModels, resolveFootprintModels } from '../lib/pcb-models';
 import { previewFootprint, type PreviewFootprint } from '../lib/pcb-preview-cache';
 import {
+  appendExampleFootprintModels,
   exampleFootprintDetail,
   exampleModelBytes,
   prepareExampleFootprints,
 } from '../server/example-footprints.mjs';
-import {
-  appendEmcFootprintModels,
-  emcProjectAssets,
-  verifyEmcFlybackAssets,
-} from '../server/emc-flyback-assets.mjs';
+import { emcProjectAssets, verifyEmcFlybackAssets } from '../server/emc-flyback-assets.mjs';
 import emcManifest from '../resources/example-catalog/emc-flyback-assets.json';
 
 const prefix = '${KIPRJMOD}/models/';
@@ -57,7 +54,7 @@ test('EMC assets retain standard footprint identity and original fixed model cho
     models: [{ path: '${KICAD10_3DMODEL_DIR}/Diode_SMD.3dshapes/D_SMA.step' }],
   };
   const before = structuredClone(detail);
-  const amended = appendEmcFootprintModels(detail.id, detail);
+  const amended = appendExampleFootprintModels(detail.id, detail);
   assert.equal(amended.id, detail.id);
   assert.equal(amended.footprint, detail.footprint);
   assert.equal(child(amended.footprint, 'pad'), child(detail.footprint, 'pad'));
@@ -76,7 +73,7 @@ test('EMC assets retain standard footprint identity and original fixed model cho
       opacity: 0.25,
     },
   ]);
-  assert.equal(appendEmcFootprintModels(detail.id, amended), amended);
+  assert.equal(appendExampleFootprintModels(detail.id, amended), amended);
   const bytes = await exampleModelBytes(detail.id, 'emc-flyback-demo/D_SMA.step');
   assert.deepEqual(
     bytes,
@@ -168,7 +165,7 @@ test('EMC verification rejects missing or changed manufacturer assets', async ()
 test('board preview sees EMC standard links and every custom jack color without altering assignments', async () => {
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const previousFetch = globalThis.fetch;
-  const standard = appendEmcFootprintModels('Diode_SMD:D_SMA', {
+  const standard = appendExampleFootprintModels('Diode_SMD:D_SMA', {
     id: 'Diode_SMD:D_SMA',
     footprint: parseSExpr(`(footprint "D_SMA" (layer "F.Cu")
       (pad "1" smd rect (at -2 0) (size 1 1) (layers "F.Cu" "F.Paste" "F.Mask"))

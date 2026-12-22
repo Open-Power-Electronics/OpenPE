@@ -1,0 +1,41 @@
+{
+  "repository": "https://github.com/gabrielfbdiniz/PFC-Boost-STM32",
+  "commit": "3b108535f5bfb8243756effb59b99d3d25480fca",
+  "files": {
+    "LICENSE": "61ced98f3ca48d307365d64bdb419d4b39a8eb5171ff3cf6231865761ec9c303",
+    "hardware/3d/Capacitor_THT_L28.0mm_W11.0mm_P25.00mm.step": "c590eb4fb67b06c293be6c5655c2bcdc3690a8f70bf89b984ebf9dcdd3b40e4f",
+    "hardware/3d/Inductor_NEE-30-15-15.step": "97f9e87194924d3ef6b2baf41f184f8ecf6c22618fe75726079c1c80006de9a3",
+    "hardware/lf_rectifier.kicad_sch": "baaebdf01a5606243c3a900b858e793251e439132bdf4be00971007b143ec7ef",
+    "hardware/mcu.kicad_sch": "8a15c13f9c289250f1413f727d5cceff1305c4987c9e7f068aaaecc1a61e6de6",
+    "hardware/pfc.kicad_sch": "7cb52de4479113124e6a682207f9facef7dde2c09ea29d45177357a41a98f46c",
+    "hardware/power-supply.kicad_pcb": "4fa82839822760d1f3ad557f4c0e0d0bab4ffa80c17553c35bd310771759bdb8",
+    "hardware/power-supply.kicad_pro": "b7d9cddfe5637df8abda5d8aaacab676aa8c17443daaddeea6e3bd714da65d3a",
+    "hardware/power-supply.kicad_sch": "8e2f3618171c2346e2c7ce680a7c5a39ef23af8fde4324f02d20654e38a25702"
+  },
+  "models": {
+    "Capacitor_SMD.3dshapes/C_1206_3216Metric.step": "11e948c72c90e2b6322436b72745f40ff4e8ba0da64fb2a0df943dfa61e89c1a",
+    "Capacitor_SMD.3dshapes/C_1812_4532Metric.step": "be9e130425233dd580e42f23cf98ed84335b8e1671ef374a8d185999ab4c2d93",
+    "Capacitor_THT.3dshapes/CP_Radial_D18.0mm_P7.50mm.step": "ae2d8bf5ddd7b73271c87f1ad63a3849077d694adcf3577672131e4ba0364c02",
+    "Capacitor_THT.3dshapes/C_Rect_L18.0mm_W6.0mm_P15.00mm_FKS3_FKP3.step": "c3dfafb0df7474e3cde5a66f974b1c4cc4327951ee5c79000e9c7b346a62b7fa",
+    "Connector_JST.3dshapes/JST_PH_B4B-PH-K_1x04_P2.00mm_Vertical.step": "0703774983dd0bf32b5175315a63ebb9c9439b35cb491768770aaa13ded27934",
+    "Connector_JST.3dshapes/JST_XH_B2B-XH-A_1x02_P2.50mm_Vertical.step": "7287616fdad677e9b54cf5494f17efc4b3fb77be002659d73e215772393f20c6",
+    "Connector_JST.3dshapes/JST_XH_B5B-XH-A_1x05_P2.50mm_Vertical.step": "8af7ded5ecaefc019081b2092b15a5a7a5b727e110fed3328bc806903f5d1a63",
+    "Connector_PinSocket_2.54mm.3dshapes/PinSocket_1x20_P2.54mm_Vertical_SMD_Pin1Left.step": "119cbc8c41574547709c438fd848341c385d87411dcd530d7df751722af9d407",
+    "Converter_ACDC.3dshapes/Converter_ACDC_Hi-Link_HLK-PMxx.step": "74ba39243368fcf3e8ce7a62a328fb0fb75c6dea6c6308ec9dc63a9794cc17c5",
+    "Diode_SMD.3dshapes/D_SMA.step": "1cfddd4e3b1bf22b8fc6ee3258c2aade882ed7b85b528e23b9db42437775a1db",
+    "Diode_SMD.3dshapes/D_SOD-123.step": "b3dc4065573abc72e3d5b4cca0e908f72a24205a41b6284b1f75ccacbe99adf8",
+    "Diode_THT.3dshapes/Diode_Bridge_Vishay_GBU.step": "8031b8811f103efe801ea21c1e48def9cf6d14d909a4b82ba505562fec514beb",
+    "Package_SO.3dshapes/SOIC-14_3.9x8.7mm_P1.27mm.step": "3b9a775da256c8afcc28dcddfbc2eb3f266107fe61ce8446d96f2c52b6f44a70",
+    "Package_SO.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step": "07f46cff378d30e6c27dfd5a03092c795323f86d91c71fc7e743f4f418dc553a",
+    "Package_TO_SOT_SMD.3dshapes/SOT-223.step": "77ad6dbacc493cb619c728f26d2ddcf461eb0feb6b977b47d01d51e67016f654",
+    "Package_TO_SOT_SMD.3dshapes/SOT-23-5.step": "720a6eab0024069bbee68e7cb4c3ff1149468a34611225cdc852662c5d0ec2b7",
+    "Package_TO_SOT_SMD.3dshapes/SOT-23.step": "dd5d1711204e1d8d26cd11490923bd84340820baa69538c385a4300ec2539bc0",
+    "Package_TO_SOT_THT.3dshapes/TO-220-2_Horizontal_TabUp.step": "46c91a102b1dba8767378713356fcf393df20debf4f1a36244a56cc707cda8bf",
+    "Package_TO_SOT_THT.3dshapes/TO-220-3_Horizontal_TabUp.step": "4a435749411e28a0dbc4255a99e7e63df52c28df2854333480305f366f001922",
+    "Relay_THT.3dshapes/Relay_SPDT_SANYOU_SRD_Series_Form_C.step": "3d92616e573e298f066fde6cc7ba9cdcf7b25c78be1107297eab3af097728c71",
+    "Resistor_SMD.3dshapes/R_1206_3216Metric.step": "f5d1ea5c47935091292bd1c6c698e0df88d3d4bbf92bf66b4c97e49df5be9ebc",
+    "Resistor_SMD.3dshapes/R_2512_6332Metric.step": "76b2052a3c120193de7cdc0af99157b6f375e9a4af7721e3e3d012968c877f27",
+    "Resistor_THT.3dshapes/R_Axial_Power_L38.0mm_W6.4mm_P45.72mm.step": "51966d67b375f1d937af4f31802a04c91928a5ff21c69d04b27b42c49156d894",
+    "TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal.step": "2684469b03d2dd46f26862eb86eb283215344c311dd485db877e7139b5381497"
+  }
+}

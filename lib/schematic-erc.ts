@@ -9,7 +9,12 @@ import {
 import { unitGraphics } from './library';
 import { documentPinKey } from './project-net-groups';
 import { conflictingSchematicReferences, pcbPinKey, schematicConnectivity } from './schematic-connectivity';
-import { schematicInterfaceAnchors, type SheetPage } from './schematic-hierarchy';
+import {
+  schematicInterfaceAnchors,
+  schematicSheetBlocks,
+  schematicSheetPorts,
+  type SheetPage,
+} from './schematic-hierarchy';
 import { child, children, val } from './sexpr';
 
 const pinTypes = new Set([
@@ -163,6 +168,30 @@ export function runSchematicERC(
     assertPoint(part);
     if (!Number.isFinite(part.rotation))
       throw new Error('ERC requires finite component rotations.');
+  }
+  const parents = new Map(pages.map(({ circuit }) => [circuit.id, circuit]));
+  for (const { circuit: sheet, parentId, blockId } of pages) {
+    if (!parentId) continue;
+    const block = schematicSheetBlocks(parents.get(parentId)!).find(({ id }) => id === blockId)!;
+    const ports = schematicSheetPorts(sheet);
+    const pins = new Map(block.pins.map((pin) => [pin.name, pin]));
+    const names = new Set(ports.map((port) => port.name));
+    for (const pin of block.pins) {
+      if (!names.has(pin.name))
+        report('erc.sheet-interface', `${block.name}: pin ${pin.name} has no child port.`,
+          [pin.id], pin, { schematicId: parentId });
+    }
+    for (const port of ports) {
+      const pin = pins.get(port.name);
+      if (!pin || port.shape !== pin.shape)
+        report(
+          'erc.sheet-interface',
+          pin
+            ? `${block.name}: port ${port.name} is ${port.shape}, but its parent pin is ${pin.shape}.`
+            : `${block.name}: port ${port.name} has no parent pin.`,
+          [port.id], port, { schematicId: sheet.id },
+        );
+    }
   }
   const conflicts = conflictingSchematicReferences(pages);
   const conflicting = new Set(conflicts.keys());

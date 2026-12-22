@@ -71,10 +71,10 @@ export function exportSchematicNetlist(project: Project): string {
   const circuit = projectSchematicSymbols(project);
   const paths = new Map<string, { names: string; stamps: string }>();
   const partPaths = new Map<string, { names: string; stamps: string }>();
-  for (const { circuit: sheet, name, parentId, blockId } of pages) {
+  for (const { circuit: sheet, name, parentId, blockId, instancePath } of pages) {
     const parent = parentId ? paths.get(parentId)! : undefined;
     const path = parent
-      ? { names: `${parent.names}${name}/`, stamps: `${parent.stamps}${blockId}/` }
+      ? { names: `${parent.names}${name}/`, stamps: `${parent.stamps}${instancePath?.split('/').at(-1) ?? blockId}/` }
       : { names: '/', stamps: '/' };
     paths.set(sheet.id, path);
     for (const part of sheet.parts) partPaths.set(part.id, path);
@@ -144,7 +144,7 @@ export function exportSchematicNetlist(project: Project): string {
       const value = val(child(titleBlock, key));
       if (value) write(`        <${key}>${xml(value)}</${key}>`);
     }
-    write(`        <source>${xml(sourceFiles[index].name)}</source>`);
+    write(`        <source>${xml(pages[index].fileName ?? sourceFiles[index].name)}</source>`);
     write('      </title_block>');
     write('    </sheet>');
   }
@@ -220,7 +220,7 @@ export function exportSchematicNetlist(project: Project): string {
     for (const flag of flags) write(`      <property name="${flag}"/>`);
     const path = partPaths.get(first.id)!;
     write(`      <sheetpath names="${xml(path.names)}" tstamps="${xml(path.stamps)}"/>`);
-    write(`      <tstamps>${units.map((part) => part.id).join(' ')}</tstamps>`);
+    write(`      <tstamps>${units.map((part) => circuit.symbolPath?.(part.id)?.split('/').at(-1) ?? part.id).join(' ')}</tstamps>`);
     write('    </comp>');
   }
   write('  </components>');

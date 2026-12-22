@@ -27,9 +27,7 @@ import { tagEmcFlyback } from '../scripts/emc-flyback-tags';
 
 test('EMC primary and gate loops match the native example and keep their links in copies', () => {
   const project = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
-  const settings = JSON.parse(
-    readFileSync('examples/project/emc-flyback/emc-flyback.kicad_pro', 'utf8'),
-  );
+  const settings = JSON.parse(readFileSync('examples/emc-flyback/emc-flyback.kicad_pro', 'utf8'));
   const tags = projectComponentTags(project.nativeFiles);
   assert.deepEqual(tags, JSON.parse(settings.text_variables.OPENPE_COMPONENT_TAGS).tags);
   assert.deepEqual(
@@ -129,9 +127,9 @@ test('Home keeps EMC Flyback in Recent and restores the charge pump in Examples'
   assert.equal(homeExamples.length, 9);
   assert.deepEqual(
     homeRecent.map((entry) => entry.id),
-    ['emc-flyback-demo'],
+    ['emc-flyback-demo', 'pfc-boost-stm32'],
   );
-  assert.equal(homeExampleCatalog.length, 10);
+  assert.equal(homeExampleCatalog.length, 11);
   assert.ok(!homeExamples.some((entry) => entry.id === 'emc-flyback-demo'));
   assert.ok(homeExamples.some((entry) => entry.id === 'reference-lm27761-wson8-pump'));
   assert.ok(validExampleKey('example:reference-lm27761-wson8-pump'));
@@ -193,7 +191,7 @@ test('EMC editable copies retain native KiCad 10 geometry, independent IDs, note
   );
   assert.ok(!('OPENPE_ENCLOSURE' in settings.text_variables));
   assert.equal(settings.text_variables.OPENPE_MODEL_CAD, undefined);
-  assert.equal(bundle.files.find(f => f.encoding === 'fcstd')?.name, 'flyback.FCStd');
+  assert.equal(bundle.files.find((f) => f.encoding === 'fcstd')?.name, 'flyback.FCStd');
 });
 
 test('EMC enclosure includes a bent channel, vented cover and source mounting hardware', () => {
@@ -246,9 +244,7 @@ test('EMC enclosure exists only in Model CAD, outside PCB footprints and project
       'utf8',
     ),
   );
-  const generated = parseSExpr(
-    readFileSync('examples/project/emc-flyback/emc-flyback.kicad_pcb', 'utf8'),
-  );
+  const generated = parseSExpr(readFileSync('examples/emc-flyback/emc-flyback.kicad_pcb', 'utf8'));
   const reference = (footprint: ReturnType<typeof parseSExpr>) => {
     const property = children(footprint, 'property').find((node) => val(node) === 'Reference');
     return property
@@ -278,7 +274,7 @@ test('EMC enclosure exists only in Model CAD, outside PCB footprints and project
   );
   for (const name of ['Case_UChannel_revD', 'Cover_PMMA_revD'])
     assert.equal(
-      existsSync(`examples/project/emc-flyback/footprints/emc-flyback.pretty/${name}.kicad_mod`),
+      existsSync(`examples/emc-flyback/footprints/emc-flyback.pretty/${name}.kicad_mod`),
       false,
     );
   assert.equal(modelCadFromProject(project)!.objects.length, 33);
@@ -340,9 +336,7 @@ test('EMC enclosure exists only in Model CAD, outside PCB footprints and project
 });
 
 test('native schematic note outlines reject unsupported or malformed geometry', () => {
-  const source = parseSExpr(
-    readFileSync('examples/project/emc-flyback/emc-flyback.kicad_sch', 'utf8'),
-  );
+  const source = parseSExpr(readFileSync('examples/emc-flyback/emc-flyback.kicad_sch', 'utf8'));
   const line = children(source, 'polyline')[0];
   child(child(line, 'pts')!, 'xy')![1] = 'NaN';
   assert.throws(() => schematicPolylines(source), /Unsupported schematic polyline/);

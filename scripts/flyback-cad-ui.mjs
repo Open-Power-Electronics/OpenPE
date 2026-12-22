@@ -12,7 +12,7 @@ import { createEnclosureStep } from '../server/enclosure-step.mjs';
 
 const require = createRequire(import.meta.url);
 const { readNativeProject, writeNativeProject } = require('../electron/native-project.cjs');
-const source = path.resolve('examples/project/emc-flyback/emc-flyback.kicad_pro');
+const source = path.resolve('examples/emc-flyback/emc-flyback.kicad_pro');
 
 // This fixture opens the Home project read-only. Only the test's in-memory CAD collection is removed.
 export async function flybackFixture(installed = false) {

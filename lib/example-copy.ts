@@ -65,6 +65,14 @@ export function copyExampleSource(
     }
   }
   collect(document);
+  // Child sheet geometry and symbols may be present only in native text.
+  for (const file of document.nativeFiles?.files ?? []) {
+    if (!file.name.endsWith('.kicad_sch')) continue;
+    for (const [, id] of file.source.matchAll(
+      /\(uuid\s+"?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})"?\)/gi,
+    ))
+      if (!identifiers.has(id)) identifiers.set(id, mapIdentifier(id));
+  }
   replace(document);
   // Native backing text shares these same identifiers. Rebind UUID tokens so
   // subsequent geometry edits can still match and retain native metadata.

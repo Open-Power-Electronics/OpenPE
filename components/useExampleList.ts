@@ -63,10 +63,7 @@ export function useExampleList(active: boolean, screen: string) {
         examples:
           discovered === null
             ? homeExamples
-            : discovered.filter(
-                (entry) =>
-                  entry.section === 'examples' || !homeRecent.some((item) => item.id === entry.id),
-              ),
+            : discovered.filter((entry) => !homeRecent.some((item) => item.id === entry.id)),
       },
     ],
     [discovered, recent],

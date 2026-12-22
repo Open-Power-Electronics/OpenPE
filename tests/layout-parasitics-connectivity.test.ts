@@ -53,7 +53,7 @@ function checkEdges(network: LayoutParasiticsNetwork) {
 for (const key of [...examples, 'emc-flyback']) {
   test(`native ${key}: every copper island and R/L connection follows physical connectivity`, async (t) => {
     const flyback = key === 'emc-flyback';
-    const entry = `examples/${flyback ? 'project/' : ''}${key}/${key}.kicad_pro`;
+    const entry = `examples/${key}/${key}.kicad_pro`;
     const native = await readNativeProject(entry);
     const project = projectFromNativeFiles(native);
     const pcb = project.pcb!;

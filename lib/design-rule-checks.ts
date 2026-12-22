@@ -73,6 +73,7 @@ export type PCBDesignRuleSeverities = Partial<Record<PCBDesignRuleId, DesignRule
 export const defaultPCBRuleSeverity = 'error';
 export const schematicRuleDefinitions = {
   'erc.reference-conflict': ['Reference conflict', 'error'],
+  'erc.sheet-interface': ['Sheet pin and port mismatch', 'error'],
   'erc.pin-type-unsupported': ['Unsupported pin type', 'warning'],
   'erc.pin-type-inconsistent': ['Inconsistent pin type', 'warning'],
   'erc.pin-unconnected': ['Unconnected pin', 'error'],

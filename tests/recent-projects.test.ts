@@ -129,6 +129,35 @@ test('removing Recent preserves native files and persists an empty history', asy
   await assert.rejects(store.remove(file), /no longer listed/);
 });
 
+test('both default shortcuts keep their order and can be unpinned independently', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'openpe-recent-pair-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const defaults = ['emc-flyback-demo', 'pfc-boost-stm32'].map((id) => ({
+    id,
+    title: id,
+    file: path.join(dir, id + '.kicad_pro'),
+  }));
+  const open = () => new RecentProjects(dir, atomicWrite, defaults);
+  const state = async () =>
+    (await open().list()).entries.map((item: { id: string; pinned: boolean }) => [
+      item.id,
+      item.pinned,
+    ]);
+  const both = defaults.map((item) => [item.id, true]);
+  assert.deepEqual(await state(), both);
+  const store = open();
+  await store.remember(defaults[1].file);
+  assert.deepEqual(await state(), both);
+  await store.setPinned('default:' + defaults[0].id, false);
+  assert.deepEqual(await state(), [both[1]]);
+  await store.setPinned('default:' + defaults[1].id, false);
+  const [[id, pinned]] = await state();
+  assert.equal(pinned, false);
+  await store.setPinned(id, true);
+  await store.setPinned('default:' + defaults[0].id, true);
+  assert.deepEqual(await state(), both);
+});
+
 test('Recent pins persist, retain default EMC alongside history and protect entries from eviction', async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), 'openpe-recent-pins-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -138,7 +167,7 @@ test('Recent pins persist, retain default EMC alongside history and protect entr
     description: 'Bundled project',
     file: path.join(dir, 'emc-flyback.kicad_pro'),
   };
-  const store = new RecentProjects(dir, atomicWrite, defaultProject);
+  const store = new RecentProjects(dir, atomicWrite, [defaultProject]);
   assert.deepEqual((await store.list()).entries, [
     {
       id: defaultProject.id,
@@ -174,7 +203,7 @@ test('Recent pins persist, retain default EMC alongside history and protect entr
   await assert.rejects(store.remove(personalId), /Unpin/);
   await assert.rejects(store.remove(`default:${defaultProject.id}`), /Unpin/);
   for (let i = 0; i < 40; i++) await store.remember(path.join(dir, `${i}.kicad_pro`));
-  const reopened = new RecentProjects(dir, atomicWrite, defaultProject);
+  const reopened = new RecentProjects(dir, atomicWrite, [defaultProject]);
   const list = await reopened.list();
   assert.equal(list.entries.length, 32);
   assert.equal(list.entries[0].id, defaultProject.id);
@@ -189,7 +218,7 @@ test('Recent pins persist, retain default EMC alongside history and protect entr
   await reopened.remove(personalId);
   await reopened.setPinned(`default:${defaultProject.id}`, false);
   assert.equal(
-    (await new RecentProjects(dir, atomicWrite, defaultProject).list()).entries.some(
+    (await new RecentProjects(dir, atomicWrite, [defaultProject]).list()).entries.some(
       (entry: { id: string }) => entry.id === defaultProject.id,
     ),
     false,

@@ -6,8 +6,8 @@ import { chromium } from 'playwright';
 import manifest from '../resources/example-catalog/home-manifest.json' with { type: 'json' };
 
 const catalog = [...manifest.recent, ...manifest.examples];
-assert.equal(catalog.length, 10);
-assert.equal(new Set(catalog.map((entry) => entry.id)).size, 10);
+assert.equal(catalog.length, 11);
+assert.equal(new Set(catalog.map((entry) => entry.id)).size, catalog.length);
 const output = 'test-results/example-text-layout';
 const auditOnly = process.argv.includes('--audit');
 const bundle = await build({

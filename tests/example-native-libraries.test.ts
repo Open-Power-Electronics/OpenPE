@@ -75,7 +75,7 @@ test('Home libraries are native Source files with project-bound names and stable
       );
     }
   }
-  assert.equal(customProjects, 2, 'LM25017 and EMC both retain their actual custom packages.');
+  assert.equal(customProjects, 3, 'LM25017, EMC and PFC retain their actual custom packages.');
 });
 
 test('Save as preserves unrelated library names and table descriptions and rejects collisions', () => {

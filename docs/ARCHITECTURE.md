@@ -54,7 +54,8 @@ flowchart TB
 Arrows describe calls/responsibility, not processes. Core events and validated reads return through the shared host. Local GUI previews commit through the same transaction owner; the catalog advertises supported automation, not every pointer or camera movement.
 
 Workbench navigates the sheet tree from the accepted native file set. Core
-prepares both files for sheet commands through `lib/kicad-project.ts`.
+prepares both files for sheet commands through `lib/kicad-project.ts`, which
+projects repeated sheets by instance path and writes each drawing once.
 `lib/schematic-sheet-extract.ts` partitions the selection and checks connectivity.
 `lib/schematic-hierarchy.ts` projects the native interface
 geometry used by the canvas and wire tools.
@@ -158,7 +159,7 @@ explicitly. Layout and export use the accepted native arcs and saved contours.
 | `lib/`                            | Domain/geometry/format and explicitly named host adapters                 | [Format](FORMAT.md), [Layout](LAYOUT.md)              |
 | `plugins/`                        | Independent feature packages, shared manifest/scopes and local JS runtime | [Plugins](PLUGINS.md)                                 |
 | `server/`, `electron/`            | Service/native/providers/plugins/solvers/persistence                      | [API](API.md) and feature contracts                   |
-| `examples/`, `examples/project/`  | Nine Example projects and the EMC Flyback Recent project                  | [Examples](EXAMPLES.md), [Format](FORMAT.md)          |
+| `examples/` | Nine Example projects and two default Recent pins                  | [Examples](EXAMPLES.md), [Format](FORMAT.md)          |
 | `resources/`                      | Shared catalog, pinned sources/assets and host resources                  | [Examples](EXAMPLES.md), [Libraries](LIBRARIES.md)    |
 | `tests/`, `scripts/`              | Regressions, generators and opt-in integrations                           | [Engineering](../AGENTS.md#verification-and-delivery) |
 | `rust/pcb-geometry/`              | Import-free WebAssembly for PCB contacts and copper calculations         | [Layout](LAYOUT.md#examples-and-verification)         |
@@ -455,7 +456,7 @@ The shared GUI/Agent export command serializes current evidence and explicit
 manual decisions to a fixed-name renderer download outside project storage.
 [EMC Analysis](EMC.md) defines measurements, review contracts and incomplete coverage.
 
-EMC Flyback uses the same host-owned portable-model resolution as the other SPICE projects. Its four checked-in `examples/project/emc-flyback/models/*.lib` files provide model bodies; the pure compiler emits only fixed model IDs/includes. A generated hash lock joins the shared allowlist. Electron supplies the original or packaged project resource root to the model store; neither renderer requests nor native text select a model resource root.
+EMC Flyback uses the same host-owned portable-model resolution as the other SPICE projects. Its four checked-in `examples/emc-flyback/models/*.lib` files provide model bodies; the pure compiler emits only fixed model IDs/includes. A generated hash lock joins the shared allowlist. Electron supplies the original or packaged example root to the model store; neither renderer requests nor native text select a model resource root.
 
 EMC Flyback’s external electrical testbench is native Core-owned schematic content: V1/R21 feed VBUS, V2 supplies VCC, and R22/I1 load VOUT. The pure compiler stamps those accepted values and source waveforms instead of injecting supplies or loads. Footprint-free bench components have no PCB packages and contribute no PCB heat.
 
@@ -841,7 +842,7 @@ Save validates the complete project, resolves a grant/native picker, prepares ve
 
 `scripts/prepare-default-examples.ts` reads and validates the original native sets and verifies pinned models, packages and notices. LM25017 and EMC custom package libraries and EMC symbols/rules are native project files, owned by Core with Source/undo/recovery/history. The native adapter renames project-bound libraries/rules and their library-table URIs together on Save as. Build asset preparation supplies pinned models without overwriting native library edits or generating project notices.
 
-`server/example-discovery.mjs` scans bounded native entries in each logical example root using the native filename validator. `server/example-projects.mjs` resolves bundled and opaque discovered keys to original files. Listing reads directory entries without preparing models, creating history or granting file access. Opening reads native files and grants the selected destination. Clean recovery rereads the original files, while dirty example recovery detaches its destination. [Root mapping and packaging](EXAMPLES.md#original-project-directories-and-portable-assets) · [Opening barrier and concurrency](VERSION-HISTORY.md#opening-barrier-and-concurrency)
+`server/example-discovery.mjs` scans bounded native entries in the example root using the native filename validator. `server/example-projects.mjs` resolves bundled and opaque discovered keys to original files. Listing reads directory entries without preparing models, creating history or granting file access. Opening reads native files and grants the selected destination. Clean recovery rereads the original files, while dirty example recovery detaches its destination. A Save as copy keeps its workspace ID. Reopening its bundled source uses a distinct workspace ID if necessary and preserves it on recovery. Only a live grant or matching managed example key can reactivate an open example. [Root mapping and packaging](EXAMPLES.md#original-project-directories-and-portable-assets) · [Opening barrier and concurrency](VERSION-HISTORY.md#opening-barrier-and-concurrency)
 
 ## Storage and build boundaries
 
@@ -857,7 +858,7 @@ writes and returns opaque IDs plus display paths. Listing never reads project
 contents or creates grants. Recent opens resolve those IDs in the host and
 reuse the native reader/acceptance flow. [API](API.md) defines the protocol and
 bounds; [Design](../DESIGN.md#home-projects-and-recovery) owns presentation.
-`recent-pins.json` stores pinned native locations and the default EMC shortcut preference separately from the native-use index. Pin/Unpin and removal write only these private Recent stores. Recent and discovered
+`recent-pins.json` stores pinned native locations and the default shortcut preferences separately from the native-use index. Pin/Unpin and removal write only these private Recent stores. Recent and discovered
 Example thumbnails share one bounded IPC read queue and use the native reader
 without granting or staging a project. `HomeProjectCard` retains
 one schematic thumbnail per mounted card and reuses `CanvasContextMenu` for
@@ -874,7 +875,7 @@ keyboard/IME-safe Pin/Unpin and removal from the list.
 | Appearance and Layout preferences     | App data `appearance-v1.json` and `layout-preferences-v1.json`; independent settings                                                                                                                  |
 | Workbench lifecycle                   | App data `workbench-plugins-v1.json`, `workbench-power-integrity-v1.json` and `workbench-power-simulation-v1.json`                                                                                                                          |
 | Provider origin receipts              | App data `plugin-installations-v1.json`                                                                                                                                                               |
-| Original Home projects                | `examples/<stem>/` and `examples/project/<stem>/`, packaged as `examples-native/` and `project-native/` under the [example asset rules](EXAMPLES.md#original-project-directories-and-portable-assets) |
+| Original Home projects                | `examples/<stem>/`, packaged as `examples-native/` under the [example asset rules](EXAMPLES.md#original-project-directories-and-portable-assets) |
 | Destination-bound project history     | App data `project-history-v1/<normalized-destination-sha256>.git`; outside every project directory                                                                                                    |
 | Solver/tools and corresponding source | Versioned `resources/ngspice/`, `resources/pulsim/`, `resources/thermal/`, `resources/third-party-source/`                                                                                                                 |
 | Official libraries/models and locks   | `resources/kicad/`, private verified caches and source-controlled locks/notices                                                                                                                       |
@@ -898,7 +899,7 @@ Recovery retains optional `pinned: true` on each project and optional `pinned: t
 Recovery validates the full current envelope; a private LRU retains up to 24 successfully validated exact project and save-baseline strings and eight million characters. Envelope, session and draft checks still run on every write. Malformed current recovery is preserved; retired `workspace.json` is deleted without migration. Replacement waits for grant release; quit pauses ordinary writes and removes discarded revisions only after all decisions succeed.
 
 `scripts/example-native-files.ts` publishes the example converters' output to
-the Home catalog's explicit roots, directories and filenames. [Examples](EXAMPLES.md#regeneration-and-resource-preparation)
+the Home catalog's explicit root, directories and filenames. [Examples](EXAMPLES.md#regeneration-and-resource-preparation)
 owns generation, required KiCad versions and portable assets.
 [Test fixtures](../tests/fixtures/README.md) documents the retained regression inputs.
 

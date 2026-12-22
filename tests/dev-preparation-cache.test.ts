@@ -211,7 +211,7 @@ test('a linked cache parent never redirects cache publication outside its regula
 test('Home solver results never enter development preparation fingerprints', async (t) => {
   const f = await fixture(t);
   const paths = ['source.txt', 'generated.txt', 'examples'];
-  const project = path.join(f.root, 'examples/project/emc-flyback');
+  const project = path.join(f.root, 'examples/emc-flyback');
   const put = async (relative: string, text: string) => {
     const target = path.join(project, relative);
     await mkdir(path.dirname(target), { recursive: true });
@@ -294,7 +294,7 @@ test('first-time models and circuits outputs remain cacheable while native footp
 
 test('shared pinned model edits during preparation cannot certify a stale cache', async (t) => {
   const f = await fixture(t);
-  const model = path.join(f.root, 'examples/project/emc-flyback/models/EMC_flyback_control.lib');
+  const model = path.join(f.root, 'examples/emc-flyback/models/EMC_flyback_control.lib');
   await mkdir(path.dirname(model), { recursive: true });
   await writeFile(model, 'original model');
   await withDevPreparationCache({
@@ -315,7 +315,7 @@ test('generated formats are cacheable while pinned inputs stay distinct from dis
     await writeFile(file, text);
   };
   const font = 'resources/third-party-source/newstroke-10.0.0/newstroke_font.cpp';
-  const model = 'examples/project/emc-flyback/models/EMC_flyback_control.lib';
+  const model = 'examples/emc-flyback/models/EMC_flyback_control.lib';
   await put(font, 'pinned font');
   await put(model, 'pinned EMC model');
   await mkdir(path.join(f.root, 'lib'));

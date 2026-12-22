@@ -8,7 +8,7 @@ export type DiscoveredExample = {
   id: string;
   title: string;
   description: string;
-  section: 'project' | 'examples';
+  section: 'examples';
 };
 export type RecentProject = { id: string; title: string; description: string; pinned?: boolean };
 export type NativeProjectOpenProgress = { stage: 'reading' | 'validating'; name: string };

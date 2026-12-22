@@ -413,7 +413,9 @@ export default function DesktopWorkspace() {
               const recoveredState: DocumentState = local
                 ? {
                     ...state,
-                    id: local.id,
+                    // Keep the recovered workspace ID even when a personal copy
+                    // owns the catalog ID. Only merge a duplicate native grant.
+                    id: items.find((item) => item.fileId === local.fileId)?.state.id ?? state.id,
                     source: local.source,
                     sourceDraft: null,
                     dirty: false,
@@ -589,7 +591,11 @@ export default function DesktopWorkspace() {
           exampleKey && window.openpe
             ? await window.openpe.openDefaultExample(exampleKey)
             : undefined;
-        if (local?.id) id = local.id;
+        // Save as detaches a project but deliberately preserves its document ID.
+        // Reopening the bundled source must not select that independent copy.
+        const catalogId = local?.id;
+        if (catalogId && !documentsRef.current.some((item) => item.state.id === catalogId))
+          id = catalogId;
         if (local?.source) {
           reportOpening?.({ label: 'Validating project' });
           project = importDocument(local.source);
@@ -601,9 +607,7 @@ export default function DesktopWorkspace() {
       if (finalizingUpdate.current) return rejectRestarting(grant);
       // Another open can finish while native grant allocation is pending.
       const opened =
-        documentsRef.current.find(
-          (item) => item.state.id === id || (grant && item.fileId === grant),
-        ) ?? findExisting();
+        documentsRef.current.find((item) => grant && item.fileId === grant) ?? findExisting();
       if (opened) {
         if (grant && grant !== opened.fileId) await window.openpe?.releaseFile(grant);
         selectDocument(opened.state.id);

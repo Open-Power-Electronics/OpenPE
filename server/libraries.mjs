@@ -2,8 +2,7 @@ import { Worker } from 'node:worker_threads';
 import { mkdir, readFile, writeFile, rename, stat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { exampleFootprintDetail, exampleModelBytes } from './example-footprints.mjs';
-import { appendEmcFootprintModels } from './emc-flyback-assets.mjs';
+import { appendExampleFootprintModels, exampleFootprintDetail, exampleModelBytes } from './example-footprints.mjs';
 import { createNextPcbLibrary } from './nextpcb-library.mjs';
 import { hqPageSize } from './hq-catalog.mjs';
 import { createJlcpcbLibrary, EasyEdaCheckPause } from './jlcpcb-library.mjs';
@@ -589,7 +588,7 @@ export function createLibraryService({
   async function readLocalFootprint(message, signal) {
     const example = await exampleFootprintDetail(message.id);
     signal?.throwIfAborted();
-    return appendEmcFootprintModels(message.id, example ?? (await workerRequest(message, signal)));
+    return appendExampleFootprintModels(message.id, example ?? (await workerRequest(message, signal)));
   }
   async function catalogPart(id, kind, catalog, signal) {
     if (catalog) return online[catalog].pricingPart(id, signal);

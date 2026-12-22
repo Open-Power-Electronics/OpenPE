@@ -13,7 +13,7 @@ import { createSession } from '../lib/chat-sessions';
 import { defaultAgentPreferences, restoreWorkspace } from '../lib/workspace-state';
 import { restoreWorkspace as restoreServiceWorkspace } from '../server/workspace-format.mjs';
 
-test('Home retains nine Reference examples and prepares fixed Recent EMC separately', () => {
+test('Home retains nine Reference examples and prepares both pinned Recent examples', () => {
   assert.equal(referenceExamples.length, 9);
   assert.equal(new Set(referenceExamples.map((entry) => entry.id)).size, 9);
   assert.equal(
@@ -33,9 +33,9 @@ test('Home retains nine Reference examples and prepares fixed Recent EMC separat
   );
   assert.deepEqual(
     homeRecent.map((entry) => entry.id),
-    ['emc-flyback-demo'],
+    ['emc-flyback-demo', 'pfc-boost-stm32'],
   );
-  assert.equal(new Set(homeExampleCatalog.map((entry) => entry.id)).size, 10);
+  assert.equal(new Set(homeExampleCatalog.map((entry) => entry.id)).size, 11);
   assert.deepEqual(homeExampleCatalog, [...homeRecent, ...homeExamples]);
   for (const { id, title } of homeExampleCatalog) {
     const project = createHomeExample(id);
@@ -43,8 +43,12 @@ test('Home retains nine Reference examples and prepares fixed Recent EMC separat
     assert.ok(project.schematic.parts.length > 0, id);
     const tags = projectComponentTags(project.nativeFiles);
     assert.deepEqual(
-      tags.map(tag => tag.name),
-      id === 'emc-flyback-demo' ? ['Primary loop', 'Gate charge'] : [],
+      tags.map((tag) => tag.name),
+      id === 'emc-flyback-demo'
+        ? ['Primary loop', 'Gate charge']
+        : id === 'pfc-boost-stm32'
+          ? ['Boost commutation', 'Gate drive', 'Rectifier and inrush']
+          : [],
       id,
     );
     assert.ok(project.pcb && project.pcb.footprints.length > 0, id);

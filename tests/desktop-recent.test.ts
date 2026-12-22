@@ -146,7 +146,10 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
         }
       : result;
   };
-  assert.equal((await invoke('list-recent')).entries[0].id, 'emc-flyback-demo');
+  assert.deepEqual(
+    (await invoke('list-recent')).entries.map((item: { id: string }) => item.id),
+    ['emc-flyback-demo', 'pfc-boost-stm32'],
+  );
   assert.equal((await call('list-recent')).entries.length, 0);
   await assert.rejects(call('open', 'unbounded-id'), /Invalid project opening progress request/);
   let finishPicker!: () => void;
@@ -205,10 +208,10 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
   const hierarchy = examples.find((item: { title: string }) => item.title === 'hierarchy');
   assert.ok(hierarchy);
   const examplePreview = await call('preview-example', hierarchy.id);
-  assert.deepEqual(schematicSheetBlocks(examplePreview).map(({ name }) => name), [
-    'Input Filter',
-    'Load Stage',
-  ]);
+  assert.deepEqual(
+    schematicSheetBlocks(examplePreview).map(({ name }) => name),
+    ['Input Filter', 'Load Stage'],
+  );
   await assert.rejects(
     call('preview-example', path.resolve('tests/fixtures/schematic-hierarchy')),
     /Unknown example/,

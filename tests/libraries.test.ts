@@ -1129,7 +1129,13 @@ test('library category discovery separates local namespaces and the authenticate
     assert.deepEqual(
       await service.request({ action: 'categories', kind: 'footprints', source: 'KiCad' }),
       {
-        categories: ['EMC_Demo', 'Inductor_SMD_Wurth', 'Package_SO'].map((id) => ({
+        categories: [
+          'EMC_Demo',
+          'Inductor_SMD_Wurth',
+          'MyCapacitors',
+          'MyInductors',
+          'Package_SO',
+        ].map((id) => ({
           id,
           name: id,
           children: [],

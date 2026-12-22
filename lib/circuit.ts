@@ -410,7 +410,7 @@ export function parseCircuit(source: string): Circuit {
 }
 const supportedOwnedLibraries = new WeakSet<SExpr>();
 /** Apply the same supported-subset guard to an already materialized tree. */
-export function parseCircuitTree(root: SExpr): Circuit {
+export function parseCircuitTree(root: SExpr, instancePath?: string): Circuit {
   if (root[0] !== 'kicad_sch') throw new Error('Choose a KiCad 6 or newer .kicad_sch file.');
   const version = num(child(root, 'version'));
   if (!Number.isInteger(version) || version < 20200100 || version > Number(KICAD_SCHEMATIC_VERSION))
@@ -514,7 +514,7 @@ export function parseCircuitTree(root: SExpr): Circuit {
     if (!Object.hasOwn(d.libraries, libId)) throw new Error(`Missing embedded symbol: ${libId}`);
     const instancePaths = children(child(s, 'instances') || [], 'project')
       .flatMap((project) => children(project, 'path'))
-      .filter((instance) => val(instance) === '/' + d.id);
+      .filter((instance) => val(instance).toLowerCase() === (instancePath ?? '/' + d.id).toLowerCase());
     const instance = instancePaths[0];
     if (
       instancePaths.some(

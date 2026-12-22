@@ -61,7 +61,7 @@ const home = {
 assert.equal(manifest.examples.length, 9);
 assert.deepEqual(
   manifest.recent.map((entry) => entry.id),
-  ['emc-flyback-demo'],
+  ['emc-flyback-demo', 'pfc-boost-stm32'],
 );
 assert.equal(manifest.examples[0].id, 'reference-lm2596-to220-5-buck');
 assert.ok(manifest.examples.some((entry) => entry.id === 'reference-lm27761-wson8-pump'));
@@ -212,7 +212,7 @@ try {
     };
     await checkPlacement();
     await page.waitForFunction(
-      () => document.querySelectorAll('.home-example-preview > svg > defs').length === 10,
+      () => document.querySelectorAll('.home-example-preview > svg > defs').length === 11,
     );
     await page.screenshot({ path: 'test-results/home-update-notice.png', animations: 'disabled' });
     await page.setViewportSize({ width: 650, height: 610 });
@@ -236,20 +236,19 @@ try {
       .waitFor();
     const recent = home.getByRole('region', { name: 'Recent', exact: true });
     const examples = home.getByRole('region', { name: 'Example', exact: true });
-    assert.equal(await recent.locator('.home-example').count(), 1);
-    assert.equal(
-      await recent.locator('.home-example').getAttribute('aria-label'),
-      'Open EMC Flyback example',
+    assert.deepEqual(
+      await recent.locator('.home-example h3').allTextContents(),
+      manifest.recent.map((entry) => entry.title),
     );
     assert.deepEqual(
       await examples.locator('.home-example h3').allTextContents(),
       manifest.examples.map((entry) => entry.title),
     );
     await page.waitForFunction(
-      () => document.querySelectorAll('.home-example-preview svg').length === 10,
+      () => document.querySelectorAll('.home-example-preview svg').length === 11,
     );
     assert.equal(await page.getByTestId('schematic-canvas').count(), 0);
-    assert.equal(await home.locator('.home-example').count(), 10);
+    assert.equal(await home.locator('.home-example').count(), catalog.length);
     assert.equal(await home.locator('.home-brand').innerText(), 'OpenPE');
     await page.waitForFunction(() =>
       [...document.images].every((img) => img.complete && img.naturalWidth > 0),
@@ -422,7 +421,10 @@ try {
       'Opening and viewing embedded boards never fetches replacement packages.',
     );
     await button('Home').click();
-    assert.deepEqual(await recent.locator('.home-example h3').allTextContents(), ['EMC Flyback']);
+    assert.deepEqual(
+      await recent.locator('.home-example h3').allTextContents(),
+      manifest.recent.map((entry) => entry.title),
+    );
     const openProjects = await page
       .locator('.project-navigation:visible > [data-project-id]')
       .count();
@@ -435,7 +437,7 @@ try {
     );
     assert.deepEqual(errors, []);
     console.log(
-      'OpenPE Home: fixed Recent EMC Flyback, original nine Example entries, light/dark/compact layouts, branding, motion, direct Settings, brief handoff and all ten schematic/Layout entries passed.',
+      'OpenPE Home: pinned EMC Flyback and PFC Boost STM32, original nine Example entries, light/dark/compact layouts, branding, motion, direct Settings, brief handoff and all eleven schematic/Layout entries passed.',
     );
   }
 } finally {

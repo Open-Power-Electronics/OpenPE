@@ -96,12 +96,12 @@ function datasheetDirectory(root, catalog, example) {
 
 export async function loadDatasheetCatalog(root = repositoryRoot) {
   const catalog = await readHomeManifest(root);
-  const examples = [...catalog.examples, ...catalog.recent];
+  const examples = [...catalog.examples, ...catalog.recent].filter((entry) => entry.bench);
   const reviewed = JSON.parse(
     await readFile(path.join(root, 'resources/example-catalog/ic-datasheets.json'), 'utf8'),
   );
   if (!Array.isArray(reviewed) || reviewed.length !== examples.length)
-    throw new Error('The internal datasheet catalog must match the current example catalog.');
+    throw new Error('The internal datasheet catalog must match the simulation examples.');
   const identities = new Set(reviewed.map((record) => assertDatasheetRecord(record).example.id));
   if (identities.size !== reviewed.length)
     throw new Error('The internal datasheet catalog contains duplicate identities.');

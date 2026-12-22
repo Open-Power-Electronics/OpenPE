@@ -21,12 +21,11 @@ async function entries(directory, rooted) {
 }
 
 /** Host-owned discovery only. Keys identify files; they are never file paths or grants. */
-export async function discoverExamples(root, nativeName, keyPrefix = '', excludedDirectories = []) {
+export async function discoverExamples(root, nativeName) {
   const rooted = await canonicalDirectory(root, {
     message: 'Example discovery requires a regular, unlinked directory.',
   });
   const top = await entries(root, rooted);
-  const excluded = new Set(excludedDirectories.map(normalize));
   const projects = [],
     warnings = [];
   const inspect = (items, directory) => {
@@ -50,7 +49,7 @@ export async function discoverExamples(root, nativeName, keyPrefix = '', exclude
       if (projects.length >= 256) throw new Error('Example discovery exceeds 256 projects.');
       const relative = directory ? `${directory}/${file.name}` : file.name;
       const digest = createHash('sha256')
-        .update(keyPrefix + normalize(relative))
+        .update(normalize(relative))
         .digest('hex');
       projects.push({ key: `example:local-${digest}`, directory, filename: file.name });
     }
@@ -59,7 +58,6 @@ export async function discoverExamples(root, nativeName, keyPrefix = '', exclude
   let directories = 0;
   for (const entry of top) {
     const directory = entry.name;
-    if (excluded.has(normalize(directory))) continue;
     if (entry.isSymbolicLink()) {
       warnings.push(`Skipped linked example entry: ${directory}`);
       continue;

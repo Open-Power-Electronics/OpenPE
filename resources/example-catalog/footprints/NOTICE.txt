@@ -1,4 +1,7 @@
-KiCad library subset for the nine curated reference examples.
+KiCad library subset for the nine curated reference examples and PFC Boost STM32.
+For PFC Boost STM32 see ../sources/pfc-boost-stm32/manifest.json and the project NOTICE.txt.
+Third-party PFC models retain their original file headers, including individual GPL design exceptions.
+Blue_Pill_F103_2x20_Inverted.step is an OpenPE fit model under CERN-OHL-S-2.0. See scripts/blue-pill-step.ts in the repository and ../pfc-boost-stm32-assets.json for its pin.
 Official KiCad 10 models are copied unchanged from the pinned bundled library.
 Missing models are copied unchanged from the pinned source checkout under res/kicad/3dmodels.
 The WE-DD-7345straight footprint is extracted from the hash-pinned LM25017 expert PCB; board-instance links are removed and its model uses a project-relative reference.

@@ -43,7 +43,7 @@ const options = {
           { filter: /[\\/]lib[\\/]create-home-example\.ts$/ },
           async ({ path: file }) => {
             const original = await readFile(file, 'utf8');
-            const marker = "  return id === 'emc-flyback-demo'";
+            const marker = '  const source = projectSources.get(id);';
             assert.ok(
               original.includes(marker),
               'Instrumentation counts the real example factory.',
@@ -100,6 +100,7 @@ for (const deferred of [
   'node_modules/react-markdown/',
   'lib/reference-examples.json',
   'lib/emc-flyback-example.json',
+  'lib/pfc-boost-stm32-example.json',
 ])
   assert.ok(
     !startupInputs.some((input) => input.includes(deferred)),
@@ -150,8 +151,8 @@ const homeManifest = JSON.parse(
   await readFile('resources/example-catalog/home-manifest.json', 'utf8'),
 );
 const homeCatalog = [...homeManifest.recent, ...homeManifest.examples];
-assert.equal(homeCatalog.length, 10);
-assert.equal(new Set(homeCatalog.map((entry) => entry.id)).size, 10);
+assert.equal(homeCatalog.length, 11);
+assert.equal(new Set(homeCatalog.map((entry) => entry.id)).size, 11);
 const projectId = '00000000-0000-4000-8000-000000000001';
 let recovery = {
   version: 2,

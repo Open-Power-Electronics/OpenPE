@@ -12,10 +12,10 @@ const {
   readSpiceModelFile,
 } = require('../plugins/spice-simulation/electron/spice-model-picker.cjs');
 const emcFiles = await readNativeProject(
-  path.resolve('examples/project/emc-flyback/emc-flyback.kicad_pro'),
+  path.resolve('examples/emc-flyback/emc-flyback.kicad_pro'),
 );
 const emcModels = await readSpiceModelFile(
-  path.resolve('examples/project/emc-flyback/models/EMC_flyback_control.lib'),
+  path.resolve('examples/emc-flyback/models/EMC_flyback_control.lib'),
 );
 const lm5001Files = await readNativeProject(
   path.resolve('examples/lm5001-soic8-boost/lm5001-soic8-boost.kicad_pro'),

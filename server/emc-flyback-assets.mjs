@@ -143,18 +143,6 @@ export async function verifyEmcFlybackAssets(
   return entries.length + supplementalLicenses.length + 1;
 }
 
-/** Append fixed instance model paths while retaining official catalog identity,
- * geometry and existing model choices for shared standard footprints. */
-export function appendEmcFootprintModels(id, detail) {
-  const entry = footprints.get(id);
-  if (!entry || !detail) return detail;
-  const existing = detail.models ?? [];
-  const extra = entry.models.filter(
-    (model) => !existing.some((previous) => previous.path === model.path),
-  );
-  return extra.length ? { ...detail, models: [...existing, ...structuredClone(extra)] } : detail;
-}
-
 export async function emcFootprintDetail(id) {
   const entry = footprints.get(id);
   if (!entry?.file) return null;
@@ -188,7 +176,7 @@ export async function emcFootprintDetail(id) {
     for (const value of node) if (Array.isArray(value)) visit(value);
   };
   visit(footprint);
-  return appendEmcFootprintModels(id, {
+  return {
     id,
     library: 'EMC_Demo',
     name: id.split(':')[1],
@@ -208,7 +196,7 @@ export async function emcFootprintDetail(id) {
       scale: child(model, 'scale'),
       rotate: child(model, 'rotate'),
     })),
-  });
+  };
 }
 
 export async function emcModelBytes(id, relative) {

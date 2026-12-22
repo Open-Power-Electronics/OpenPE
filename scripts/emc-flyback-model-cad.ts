@@ -1,7 +1,7 @@
+import { box, place, round, vec } from './example-machining';
 import type { Circuit } from '../lib/circuit';
 import {
   machineModelCadSolid,
-  type MachiningShape,
   type MachiningCut,
   type MachiningPart,
 } from '../lib/model-cad-machining';
@@ -70,33 +70,6 @@ const pillars = [
   [8, 89.5],
   [98, 89.5],
 ];
-const vec = (x = 0, y = 0, z = 0) => ({ x, y, z });
-
-const place = (shape: MachiningShape, x: number, y: number, z: number): MachiningCut => ({
-  shape,
-  center: vec(x, y, z),
-  rotation: vec(),
-});
-const box = (x: number, y: number, z: number, bend?: number): MachiningShape => ({
-  kind: 'box',
-  size: vec(x, y, z),
-  ...(bend
-    ? {
-        edgeTreatment: {
-          kind: 'fillet',
-          distanceMm: bend,
-          edges: ['profile:bottom:1', 'profile:bottom:3'],
-        },
-      }
-    : {}),
-});
-const round = (diameterMm: number, heightMm: number, topDiameterMm?: number): MachiningShape => ({
-  kind: 'cylinder',
-  diameterMm,
-  heightMm,
-  ...(topDiameterMm === undefined ? {} : { topDiameterMm }),
-});
-
 function channel(slots: typeof flybackSocketLayouts.openpe, thickness: number) {
   const tools = [place(box(106, 96, 32, 3), 53, 47, 16)];
   for (const [x, y] of [...mounts, ...pillars]) {

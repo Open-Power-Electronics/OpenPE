@@ -1,0 +1,1091 @@
+{
+  "footprints": [
+    {
+      "id": "Connector_PinSocket_2.54mm:PinSocket_1x20_P2.54mm_Vertical_SMD_Pin1Left",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/PinSocket_1x20_P2.54mm_Vertical_SMD_Pin1Left.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        },
+        {
+          "path": "${KIPRJMOD}/models/Blue_Pill_F103_2x20_Inverted.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "7.62",
+              "0",
+              "7.4"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Resistor_SMD:R_2512_6332Metric_Pad1.40x3.35mm_HandSolder",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/R_2512_6332Metric.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Package_TO_SOT_SMD:SOT-223-3_TabPin2",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/SOT-223.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "MyInductors:NEE-30-15-15",
+      "footprint": "(footprint \"NEE-30-15-15\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (property \"Reference\" \"REF**\"\n    (at 0 -0.5 0)\n    (unlocked yes)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.1))))\n  (property \"Value\" \"NEE-30-15-15\"\n    (at 0 1 0)\n    (unlocked yes)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"\"\n    (at 0 0 0)\n    (unlocked yes)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Description\" \"Inductor\"\n    (at 0 0 0)\n    (unlocked yes)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property ki_fp_filters \"Choke_* *Coil* Inductor_* L_*\")\n  (units\n    (unit\n      (name \"A\")\n      (pins \"1\" \"2\")))\n  (attr smd)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_rect\n    (start -17 -16)\n    (end 17 16)\n    (stroke\n      (width 0.1)\n      (type default))\n    (fill no)\n    (layer \"F.SilkS\"))\n  (fp_rect\n    (start -12.5 -15)\n    (end 12.5 15)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (fill no)\n    (layer \"F.CrtYd\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 0 2.5 0)\n    (unlocked yes)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (pad \"1\" thru_hole roundrect\n    (at -15 -10 0)\n    (size 3 3)\n    (drill 1)\n    (layers \"*.Cu\" \"*.Mask\")\n    (remove_unused_layers no)\n    (roundrect_rratio 0.25)\n    (thermal_bridge_angle 45))\n  (pad \"2\" thru_hole roundrect\n    (at -15 10 0)\n    (size 3 3)\n    (drill 1)\n    (layers \"*.Cu\" \"*.Mask\")\n    (remove_unused_layers no)\n    (roundrect_rratio 0.25)\n    (thermal_bridge_angle 45))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/Inductor_NEE-30-15-15.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/Inductor_NEE-30-15-15.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Resistor_SMD:R_1206_3216Metric_Pad1.30x1.75mm_HandSolder",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/R_1206_3216Metric.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Connector_JST:JST_PH_B4B-PH-K_1x04_P2.00mm_Vertical",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/JST_PH_B4B-PH-K_1x04_P2.00mm_Vertical.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Capacitor_SMD:C_1206_3216Metric_Pad1.33x1.80mm_HandSolder",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/C_1206_3216Metric.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Converter_ACDC:Converter_ACDC_Hi-Link_HLK-PMxx",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/Converter_ACDC_Hi-Link_HLK-PMxx.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Capacitor_THT:C_Rect_L18.0mm_W6.0mm_P15.00mm_FKS3_FKP3",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/C_Rect_L18.0mm_W6.0mm_P15.00mm_FKS3_FKP3.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Connector_JST:JST_XH_B2B-XH-A_1x02_P2.50mm_Vertical",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/JST_XH_B2B-XH-A_1x02_P2.50mm_Vertical.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Resistor_THT:R_Axial_Power_L38.0mm_W6.4mm_P45.72mm",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/R_Axial_Power_L38.0mm_W6.4mm_P45.72mm.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Relay_THT:Relay_SPDT_SANYOU_SRD_Series_Form_C",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/Relay_SPDT_SANYOU_SRD_Series_Form_C.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Capacitor_SMD:C_1812_4532Metric_Pad1.57x3.40mm_HandSolder",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/C_1812_4532Metric.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Capacitor_THT:CP_Radial_D18.0mm_P7.50mm",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/CP_Radial_D18.0mm_P7.50mm.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Package_TO_SOT_SMD:SOT-23",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/SOT-23-dd5d1711.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "MyCapacitors:Capacitorzao",
+      "footprint": "(footprint \"Capacitorzao\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"C, Rect series, Radial, pin pitch=15.00mm, length*width=18*11mm^2, Capacitor, http://www.wima.com/EN/WIMA_FKS_3.pdf\")\n  (tags \"C Rect series Radial pin pitch 15.00mm length 18mm width 11mm Capacitor\")\n  (property \"Reference\" \"REF**\"\n    (at 27.7 -4.846377 90)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Value\" \"Capacitorzao\"\n    (at 11.5 6.75 -180)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"\"\n    (at 0 0 -180)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"Unpolarized capacitor\"\n    (at 0 0 -180)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"KiLib_Generator\" \"capacitor/THT/other\"\n    (at 0 0 -180)\n    (layer \"F.SilkS\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Link\" \"https://www.fornell.com.br/produtos/capacitor-poliester-1uf-310v-x2-mkp-f861dj105m310r-tkiyv/\"\n    (at 0 0 0)\n    (unlocked yes)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property ki_fp_filters \"C_*\")\n  (units\n    (unit\n      (name \"A\")\n      (pins \"1\" \"2\")))\n  (attr through_hole)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_line\n    (start 26.62 -5.62)\n    (end 26.62 5.5)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 26.5 5.62)\n    (end -1.62 5.62)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.62 5.62)\n    (end -1.62 -5.62)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.62 -5.62)\n    (end 26.5 -5.62)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_rect\n    (start -1.75 -5.75)\n    (end 26.75 5.75)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (fill no)\n    (layer \"F.CrtYd\"))\n  (fp_rect\n    (start -1.5 -5.5)\n    (end 26.5 5.5)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (fill no)\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 12 0 -180)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (pad \"1\" thru_hole circle\n    (at 0 0 0)\n    (size 2.4 2.4)\n    (drill 1.2)\n    (layers \"*.Cu\" \"*.Mask\")\n    (remove_unused_layers no))\n  (pad \"2\" thru_hole circle\n    (at 25 0 0)\n    (size 2.4 2.4)\n    (drill 1.2)\n    (layers \"*.Cu\" \"*.Mask\")\n    (remove_unused_layers no))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/Capacitor_THT_L28.0mm_W11.0mm_P25.00mm.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/Capacitor_THT_L28.0mm_W11.0mm_P25.00mm.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Diode_SMD:D_SMA",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/D_SMA.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Diode_THT:Diode_Bridge_Vishay_GBU",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/Diode_Bridge_Vishay_GBU.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Connector_JST:JST_XH_B5B-XH-A_1x05_P2.50mm_Vertical",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/JST_XH_B5B-XH-A_1x05_P2.50mm_Vertical.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Package_TO_SOT_SMD:SOT-23-5_HandSoldering",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/SOT-23-5.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Package_TO_SOT_THT:TO-220-3_Horizontal_TabUp",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/TO-220-3_Horizontal_TabUp.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Package_TO_SOT_SMD:SOT-23-5",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/SOT-23-5.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Package_SO:SOIC-14_3.9x8.7mm_P1.27mm",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/SOIC-14_3.9x8.7mm_P1.27mm.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Package_TO_SOT_THT:TO-220-2_Horizontal_TabUp",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/TO-220-2_Horizontal_TabUp.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Diode_SMD:D_SOD-123",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/D_SOD-123.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/SOIC-8_3.9x4.9mm_P1.27mm.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "models": {
+    "C_1206_3216Metric.step": {
+      "file": "footprints/models/Capacitor_SMD.3dshapes/C_1206_3216Metric.step",
+      "sha256": "11e948c72c90e2b6322436b72745f40ff4e8ba0da64fb2a0df943dfa61e89c1a"
+    },
+    "C_1812_4532Metric.step": {
+      "file": "footprints/models/Capacitor_SMD.3dshapes/C_1812_4532Metric.step",
+      "sha256": "be9e130425233dd580e42f23cf98ed84335b8e1671ef374a8d185999ab4c2d93"
+    },
+    "CP_Radial_D18.0mm_P7.50mm.step": {
+      "file": "footprints/models/Capacitor_THT.3dshapes/CP_Radial_D18.0mm_P7.50mm.step",
+      "sha256": "ae2d8bf5ddd7b73271c87f1ad63a3849077d694adcf3577672131e4ba0364c02"
+    },
+    "C_Rect_L18.0mm_W6.0mm_P15.00mm_FKS3_FKP3.step": {
+      "file": "footprints/models/Capacitor_THT.3dshapes/C_Rect_L18.0mm_W6.0mm_P15.00mm_FKS3_FKP3.step",
+      "sha256": "c3dfafb0df7474e3cde5a66f974b1c4cc4327951ee5c79000e9c7b346a62b7fa"
+    },
+    "JST_PH_B4B-PH-K_1x04_P2.00mm_Vertical.step": {
+      "file": "footprints/models/Connector_JST.3dshapes/JST_PH_B4B-PH-K_1x04_P2.00mm_Vertical.step",
+      "sha256": "0703774983dd0bf32b5175315a63ebb9c9439b35cb491768770aaa13ded27934"
+    },
+    "JST_XH_B2B-XH-A_1x02_P2.50mm_Vertical.step": {
+      "file": "footprints/models/Connector_JST.3dshapes/JST_XH_B2B-XH-A_1x02_P2.50mm_Vertical.step",
+      "sha256": "7287616fdad677e9b54cf5494f17efc4b3fb77be002659d73e215772393f20c6"
+    },
+    "JST_XH_B5B-XH-A_1x05_P2.50mm_Vertical.step": {
+      "file": "footprints/models/Connector_JST.3dshapes/JST_XH_B5B-XH-A_1x05_P2.50mm_Vertical.step",
+      "sha256": "8af7ded5ecaefc019081b2092b15a5a7a5b727e110fed3328bc806903f5d1a63"
+    },
+    "PinSocket_1x20_P2.54mm_Vertical_SMD_Pin1Left.step": {
+      "file": "footprints/models/Connector_PinSocket_2.54mm.3dshapes/PinSocket_1x20_P2.54mm_Vertical_SMD_Pin1Left.step",
+      "sha256": "119cbc8c41574547709c438fd848341c385d87411dcd530d7df751722af9d407"
+    },
+    "Converter_ACDC_Hi-Link_HLK-PMxx.step": {
+      "file": "footprints/models/Converter_ACDC.3dshapes/Converter_ACDC_Hi-Link_HLK-PMxx.step",
+      "sha256": "74ba39243368fcf3e8ce7a62a328fb0fb75c6dea6c6308ec9dc63a9794cc17c5"
+    },
+    "D_SMA.step": {
+      "file": "footprints/models/Diode_SMD.3dshapes/D_SMA.step",
+      "sha256": "1cfddd4e3b1bf22b8fc6ee3258c2aade882ed7b85b528e23b9db42437775a1db"
+    },
+    "D_SOD-123.step": {
+      "file": "footprints/models/Diode_SMD.3dshapes/D_SOD-123.step",
+      "sha256": "b3dc4065573abc72e3d5b4cca0e908f72a24205a41b6284b1f75ccacbe99adf8"
+    },
+    "Diode_Bridge_Vishay_GBU.step": {
+      "file": "footprints/models/Diode_THT.3dshapes/Diode_Bridge_Vishay_GBU.step",
+      "sha256": "8031b8811f103efe801ea21c1e48def9cf6d14d909a4b82ba505562fec514beb"
+    },
+    "SOIC-14_3.9x8.7mm_P1.27mm.step": {
+      "file": "footprints/models/Package_SO.3dshapes/SOIC-14_3.9x8.7mm_P1.27mm.step",
+      "sha256": "3b9a775da256c8afcc28dcddfbc2eb3f266107fe61ce8446d96f2c52b6f44a70"
+    },
+    "SOIC-8_3.9x4.9mm_P1.27mm.step": {
+      "file": "footprints/models/Package_SO.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step",
+      "sha256": "07f46cff378d30e6c27dfd5a03092c795323f86d91c71fc7e743f4f418dc553a"
+    },
+    "SOT-223.step": {
+      "file": "footprints/models/Package_TO_SOT_SMD.3dshapes/SOT-223.step",
+      "sha256": "77ad6dbacc493cb619c728f26d2ddcf461eb0feb6b977b47d01d51e67016f654"
+    },
+    "SOT-23-5.step": {
+      "file": "footprints/models/Package_TO_SOT_SMD.3dshapes/SOT-23-5.step",
+      "sha256": "720a6eab0024069bbee68e7cb4c3ff1149468a34611225cdc852662c5d0ec2b7"
+    },
+    "SOT-23-dd5d1711.step": {
+      "file": "footprints/models/Package_TO_SOT_SMD.3dshapes/SOT-23.step",
+      "sha256": "dd5d1711204e1d8d26cd11490923bd84340820baa69538c385a4300ec2539bc0"
+    },
+    "TO-220-2_Horizontal_TabUp.step": {
+      "file": "footprints/models/Package_TO_SOT_THT.3dshapes/TO-220-2_Horizontal_TabUp.step",
+      "sha256": "46c91a102b1dba8767378713356fcf393df20debf4f1a36244a56cc707cda8bf"
+    },
+    "TO-220-3_Horizontal_TabUp.step": {
+      "file": "footprints/models/Package_TO_SOT_THT.3dshapes/TO-220-3_Horizontal_TabUp.step",
+      "sha256": "4a435749411e28a0dbc4255a99e7e63df52c28df2854333480305f366f001922"
+    },
+    "Relay_SPDT_SANYOU_SRD_Series_Form_C.step": {
+      "file": "footprints/models/Relay_THT.3dshapes/Relay_SPDT_SANYOU_SRD_Series_Form_C.step",
+      "sha256": "3d92616e573e298f066fde6cc7ba9cdcf7b25c78be1107297eab3af097728c71"
+    },
+    "R_1206_3216Metric.step": {
+      "file": "footprints/models/Resistor_SMD.3dshapes/R_1206_3216Metric.step",
+      "sha256": "f5d1ea5c47935091292bd1c6c698e0df88d3d4bbf92bf66b4c97e49df5be9ebc"
+    },
+    "R_2512_6332Metric.step": {
+      "file": "footprints/models/Resistor_SMD.3dshapes/R_2512_6332Metric.step",
+      "sha256": "76b2052a3c120193de7cdc0af99157b6f375e9a4af7721e3e3d012968c877f27"
+    },
+    "R_Axial_Power_L38.0mm_W6.4mm_P45.72mm.step": {
+      "file": "footprints/models/Resistor_THT.3dshapes/R_Axial_Power_L38.0mm_W6.4mm_P45.72mm.step",
+      "sha256": "51966d67b375f1d937af4f31802a04c91928a5ff21c69d04b27b42c49156d894"
+    },
+    "TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal.step": {
+      "file": "footprints/models/TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal.step",
+      "sha256": "2684469b03d2dd46f26862eb86eb283215344c311dd485db877e7139b5381497"
+    },
+    "Capacitor_THT_L28.0mm_W11.0mm_P25.00mm.step": {
+      "file": "sources/pfc-boost-stm32/hardware/3d/Capacitor_THT_L28.0mm_W11.0mm_P25.00mm.step",
+      "sha256": "c590eb4fb67b06c293be6c5655c2bcdc3690a8f70bf89b984ebf9dcdd3b40e4f"
+    },
+    "Inductor_NEE-30-15-15.step": {
+      "file": "sources/pfc-boost-stm32/hardware/3d/Inductor_NEE-30-15-15.step",
+      "sha256": "97f9e87194924d3ef6b2baf41f184f8ecf6c22618fe75726079c1c80006de9a3"
+    },
+    "Blue_Pill_F103_2x20_Inverted.step": {
+      "file": "footprints/models/Blue_Pill_F103_2x20_Inverted.step",
+      "sha256": "e49b64261df4708fa71249b65eb3f3bb7f2da42e0c9ab202289d7504e31a9e10"
+    }
+  }
+}

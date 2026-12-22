@@ -8,7 +8,7 @@ import { createTiModelStore } from './ti-models.mjs';
 export function createSimulationModelStore(
   dataDir,
   fetcher = fetch,
-  projectRoot = fileURLToPath(new URL(`../${homeManifest.sourceRoots.project}/`, import.meta.url)),
+  examplesRoot = fileURLToPath(new URL(`../${homeManifest.sourceRoots.examples}/`, import.meta.url)),
 ) {
   const ti = createTiModelStore(dataDir, fetcher);
   return async (id, signal) => {
@@ -16,7 +16,7 @@ export function createSimulationModelStore(
     if (!model) return ti(id, signal);
     signal.throwIfAborted();
     const bytes = await readProjectModelFile(
-      path.join(projectRoot, 'emc-flyback/emc-flyback.kicad_pro'),
+      path.join(examplesRoot, 'emc-flyback/emc-flyback.kicad_pro'),
       model,
     );
     signal.throwIfAborted();

@@ -188,7 +188,7 @@ test('OpenSCAD export writes every solid kind with intrinsic XYZ poses and neste
 
 test('OpenSCAD export reproduces the EMC Flyback enclosure from its native Model CAD', async () => {
   const model = assemblyModel(readAssemblyArchive(
-    await readFile('examples/project/emc-flyback/emc-flyback.FCStd'),
+    await readFile('examples/emc-flyback/emc-flyback.FCStd'),
   ));
   const original = structuredClone(model);
   const scad = exportModelCadScad(model);

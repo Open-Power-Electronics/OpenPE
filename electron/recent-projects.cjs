@@ -16,11 +16,11 @@ const key = (file) => `recent:${createHash('sha256').update(normalize(file)).dig
 // Paths come only from successful native opens/saves, never renderer arguments.
 // This private index stores no grants, document contents or workspace recovery.
 class RecentProjects {
-  constructor(dataDir, atomicWrite, defaultProject) {
+  constructor(dataDir, atomicWrite, defaults = []) {
     this.directory = dataDir;
     this.file = path.join(dataDir, 'recent-projects.json');
     this.pinsFile = path.join(dataDir, 'recent-pins.json');
-    this.defaultProject = defaultProject;
+    this.defaults = defaults;
     this.atomicWrite = atomicWrite;
     this.queue = Promise.resolve();
     this.warning = '';
@@ -88,40 +88,44 @@ class RecentProjects {
       data.files.length + Number(data.defaultPinned) > limit ||
       !data.files.every(validFile) ||
       new Set(data.files.map(normalize)).size !== data.files.length ||
-      (this.defaultProject &&
-        data.files.some((file) => normalize(file) === normalize(this.defaultProject.file)))
+      (data.defaultPinned && data.files.some((file) => this.defaultFor(file)))
     )
       throw new Error('Invalid recent pins file.');
     return data;
   }
 
-  entries(files, pins) {
-    const defaultProject = this.defaultProject;
-    const pinned = [...pins.files];
-    const ordinary = (files ?? []).filter(
-      (file) => !pinned.some((item) => normalize(item) === normalize(file)),
+  defaultFor(file) {
+    return this.defaults.find((item) => normalize(item.file) === normalize(file));
+  }
+
+  // The boolean selects the bundled group. After individual changes, the
+  // same native pin index describes the user's exact selection.
+  defaultPins(pins) {
+    if (pins.defaultPinned) return this.defaults.slice(0, limit - pins.files.length);
+    return this.defaults.filter((item) =>
+      pins.files.some((file) => normalize(file) === normalize(item.file)),
     );
-    const entries = [...pinned, ...ordinary]
-      .filter(
-        (file) =>
-          !defaultProject ||
-          !pins.defaultPinned ||
-          normalize(file) !== normalize(defaultProject.file),
-      )
-      .map((file) => ({
+  }
+
+  entries(files, pins) {
+    const defaults = this.defaultPins(pins);
+    const pinned = pins.files.filter((file) => !this.defaultFor(file));
+    const selected = new Set([...defaults.map((item) => item.file), ...pinned].map(normalize));
+    const ordinary = (files ?? []).filter((file) => !selected.has(normalize(file)));
+    return [
+      ...defaults.map((item) => ({
+        id: item.id,
+        title: item.title,
+        description: item.file,
+        pinned: true,
+      })),
+      ...[...pinned, ...ordinary].map((file) => ({
         id: key(file),
         title: path.basename(file),
         description: file,
-        pinned: pinned.some((item) => normalize(item) === normalize(file)),
-      }));
-    if (defaultProject && pins.defaultPinned)
-      entries.unshift({
-        id: defaultProject.id,
-        title: defaultProject.title,
-        description: defaultProject.file,
-        pinned: true,
-      });
-    return entries.slice(0, limit);
+        pinned: selected.has(normalize(file)),
+      })),
+    ].slice(0, limit);
   }
 
   updatedHistory(files, pins, file) {
@@ -141,27 +145,25 @@ class RecentProjects {
       if (typeof pinned !== 'boolean') throw new Error('Invalid Recent pin state.');
       const files = await this.read();
       const pins = await this.readPins();
-      if (this.defaultProject && id === `default:${this.defaultProject.id}`) {
-        pins.defaultPinned = pinned;
-      } else {
-        const entry = this.entries(files, pins).find((entry) => entry.id === id);
-        if (!entry || !id.startsWith('recent:'))
-          throw new Error('The recent project is no longer listed. Refresh Recent.');
-        const file = entry.description;
-        if (this.defaultProject && normalize(file) === normalize(this.defaultProject.file)) {
-          pins.defaultPinned = pinned;
-        } else {
-          pins.files = pins.files.filter((item) => normalize(item) !== normalize(file));
-          if (pinned) pins.files.push(file);
-          else if (entry.pinned) {
-            const next = this.updatedHistory(files ?? [], pins, file);
-            await this.atomicWrite(this.file, JSON.stringify({ version: 1, files: next }), () =>
-              this.check(),
-            );
-          }
-        }
+      const shortcut = this.defaults.find((item) => id === 'default:' + item.id);
+      const entry = this.entries(files, pins).find((entry) => entry.id === id);
+      if (!shortcut && (!entry || !id.startsWith('recent:')))
+        throw new Error('The recent project is no longer listed. Refresh Recent.');
+      const file = shortcut?.file ?? entry.description;
+      const bundled = this.defaultFor(file);
+      if (bundled && pins.defaultPinned) {
+        pins.files.push(...this.defaultPins(pins).map((item) => item.file));
+        pins.defaultPinned = false;
       }
-      if (pins.files.length + Number(pins.defaultPinned) > limit)
+      pins.files = pins.files.filter((item) => normalize(item) !== normalize(file));
+      if (pinned) pins.files.push(file);
+      else if (!bundled && entry.pinned) {
+        const next = this.updatedHistory(files ?? [], pins, file);
+        await this.atomicWrite(this.file, JSON.stringify({ version: 1, files: next }), () =>
+          this.check(),
+        );
+      }
+      if (pins.files.length + (pins.defaultPinned ? this.defaults.length : 0) > limit)
         throw new Error('Recent supports at most 32 pinned projects.');
       await this.atomicWrite(this.pinsFile, JSON.stringify(pins), () => this.check(this.pinsFile));
       this.warning = '';
@@ -203,7 +205,7 @@ class RecentProjects {
       const files = await this.read();
       const pins = await this.readPins();
       if (
-        (this.defaultProject && id === `default:${this.defaultProject.id}` && pins.defaultPinned) ||
+        this.defaultPins(pins).some((item) => id === 'default:' + item.id) ||
         this.entries(files, pins).some((entry) => entry.id === id && entry.pinned)
       )
         throw new Error('Unpin the project before removing it from Recent.');

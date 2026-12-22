@@ -231,7 +231,7 @@ Owner is `core`; editing commands declare mutation `document`. `schematic.place`
 `schematic.sheet.create` is an object command with closed input
 `{schematicId,name,fileName,position:Point,pins:{name,shape}[]}`. The command
 snaps the position to the schematic grid. The filename is relative to the
-parent file's directory. Up to 32 named pins may use `input`, `output`,
+parent file's directory. Up to 256 named pins may use `input`, `output`,
 `bidirectional`, `tri_state` or `passive`. The result
 `{revision,schematicId,blockId}` identifies the new child sheet and its block in
 the parent. Both files share one revision and undo step.
@@ -244,7 +244,9 @@ and inferred pins. `schematic.sheet.update` is an object command with input
 `{schematicId,blockId,name,pins:{id?,name,shape}[]}`. `schematicId` identifies the
 parent sheet. Include every existing pin ID once and omit the ID for each added
 pin. The command keeps existing attachment coordinates and writes paired
-parent pins and child ports. It returns `{revision,blockId}`.
+parent pins and child ports. It returns `{revision,blockId}`. Use the instance
+IDs from `schematic.list` for repeated drawings. Shared interface changes
+follow the [native Source rules](FORMAT.md#schematic-hierarchy).
 
 `schematic.sheet.resize` is an object command with closed input
 `{schematicId,blockId,width,height,handle?}`. Dimensions are absolute millimetres.
@@ -265,7 +267,7 @@ that changes existing connectivity is rejected. It returns
 
 | ID                     | Kind / level | Input                                                                                                            | Result and behaviour                                                                                                                                                                                                                   |
 | ---------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schematic.list`       | query / —    | `{}`                                                                                                             | `{id,name,primary,parentId?,blockId?}[]` in hierarchy order. The root has `primary:true`. Children include the parent sheet and parent block UUIDs. |
+| `schematic.list`       | query / —    | `{}`                                                                                                             | `{id,name,primary,parentId?,blockId?}[]` in hierarchy order. The root has `primary:true`. Each child instance identifies its parent instance and block. |
 | `schematic.get`        | query / —    | `{schematicId:string}`                                                                                           | `CanonicalProject` for the current schematic.                                                                                                                                                                                                        |
 | `schematic.erc`        | query / —    | `{schematicId:string,settings?:{severities?:SchematicRuleSeverities}}`                                           | `RuleCheckResult & {revision:string, schematicId:string}`; checks the project schematic. See [Rule-check queries](#rule-check-queries).                                                                                            |
 | `schematic.drafting`   | query / —    | `{schematicId:string}`                                                                                           | Read-only `SchematicDraftingReport` with current revision, validated-sheet pin/body geometry and advisory label-linked physical islands. Pending Source is reported, never applied.                                                    |
@@ -1090,6 +1092,8 @@ absent from the effective map use built-in severities. Ignored rules are omitted
 from `checkedRules` and their findings are suppressed, with `complete:false`.
 Checks using the applied map reject if it changes while the check is running.
 
+The `erc.sheet-interface` rule reports missing pins, missing ports and
+direction mismatches on the affected instance. Its default severity is Error.
 ERC findings with identified components, pins or net names include
 `schematicContext` with up to 64 component entries and eight net names.
 
@@ -2387,11 +2391,11 @@ KiCad project or PCB file through the [native reader](FORMAT.md). A standalone
 PCB receives a live source grant and chooses its project destination on first
 Save.
 
-`listExamples()` invokes `openpe:list-examples` with no path arguments and returns `{entries:[{id,title,description,section}],warnings:string[]}`. Sections identify the logical resource roots, `project` or `examples`. The host scans the roots independently. Local IDs are `local-` followed by a 64-character lowercase SHA-256 digest. Listing creates no grants or histories. `openDefaultExample` resolves local keys against a fresh scan. Unknown, removed and linked entries cannot grant access. Home refreshes on activation and window focus. [Source and packaged root mapping](EXAMPLES.md#original-project-directories-and-portable-assets)
+`listExamples()` invokes `openpe:list-examples` with no path arguments and returns `{entries:[{id,title,description,section}],warnings:string[]}`. The single resource root reports `section: "examples"`. Home groups the two default shortcuts by catalog ID. Local IDs are `local-` followed by a 64-character lowercase SHA-256 digest. Listing creates no grants or histories. `openDefaultExample` resolves local keys against a fresh scan. Unknown, removed and linked entries cannot grant access. Home refreshes on activation and window focus. [Source and packaged root mapping](EXAMPLES.md#original-project-directories-and-portable-assets)
 
 `listRecent()` invokes `openpe:list-recent` without arguments and returns
-`{initialized:boolean,entries:[{id,title,description,pinned:boolean}],warnings:string[]}` with pinned entries first, then newest-first native history, at most 32 entries total. Pinned native entries retain pin order; the default EMC shortcut is first while pinned.
-For native history, `title` is the native filename and `description` its display-only absolute path. The fixed `emc-flyback-demo` shortcut uses the catalog title and its host-resolved absolute native path, and opens through `openDefaultExample`. Pin/Unpin preserves the displayed address. The shortcut remains alongside real history while pinned, without duplicating its native location. `initialized` reports whether the native-use index exists; entries always contain the complete visible list.
+`{initialized:boolean,entries:[{id,title,description,pinned:boolean}],warnings:string[]}` with pinned entries first, then newest-first native history, at most 32 entries total. Pinned native entries retain pin order; EMC Flyback and PFC Boost STM32 precede them in catalog order while pinned.
+For native history, `title` is the native filename and `description` its display-only absolute path. The fixed `emc-flyback-demo` and `pfc-boost-stm32` shortcuts use catalog titles and host-resolved native paths, and open through `openDefaultExample`. Pin/Unpin preserves the displayed address. Each pinned shortcut hides its matching native history entry. `initialized` reports whether the native-use index exists; entries always contain the complete visible list.
 
 The optional `open(onProgress)` callback receives `{stage,name}` notifications
 from `openpe:open-progress`. The host sends `reading` after selection when it
@@ -2424,10 +2428,10 @@ in this index, and listing grants no file access. Writes are serialized and
 atomically replace the index; malformed/linked data is preserved with a
 retryable error. Index-write failures surface on listing without failing an
 already-completed native open/save. Only an absent index returns `initialized:false`.
-The separate app-data `recent-pins.json` stores exactly `{version:1,files:string[],defaultPinned:boolean}` with the same path, uniqueness, link and read bounds. An absent pins file means no pinned native locations and the EMC shortcut pinned. At most 32 pins, including the shortcut, are accepted. Pins survive native history churn; accepted opens retain pinned native locations within the history bound. Unsupported pin data is preserved and fails visibly without migration. These indexes are separate
+The separate app-data `recent-pins.json` stores exactly `{version:1,files:string[],defaultPinned:boolean}` with the same path, uniqueness, link and read bounds. An absent file enables both catalog pins. With `defaultPinned` true the catalog fills available places ahead of personal pins. Editing a shortcut sets the flag to false and stores the selected pin paths explicitly. At most 32 pins are visible. Pins survive native history churn; accepted opens retain pinned native locations within the history bound. Unsupported pin data is preserved and fails visibly without migration. These indexes are separate
 from workspace recovery, Core/undo, Agent context and project dirty state.
 
-`pinRecent(id,pinned)` invokes `openpe:pin-recent` with a listed native ID or the fixed `default:emc-flyback-demo` selector and an exact boolean. Native paths are host-resolved; renderer paths are rejected. It atomically writes pin preferences and emits `openpe:recent-changed`. Unpinning a native entry first retains it at the front of ordinary history, then publishes the preference; the two files are individually atomic, not crash-atomic together. Unpinning the default removes its shortcut; an accepted native opening remains ordinary history. Re-pinning that native location restores the shortcut. No grant, design data, recovery or dirty state changes.
+`pinRecent(id,pinned)` invokes `openpe:pin-recent` with a listed native ID or a fixed `default:emc-flyback-demo` or `default:pfc-boost-stm32` selector and an exact boolean. Native paths are host-resolved; renderer paths are rejected. It atomically writes pin preferences and emits `openpe:recent-changed`. Unpinning a native entry first retains it at the front of ordinary history, then publishes the preference; the two files are individually atomic, not crash-atomic together. Unpinning either default removes its shortcut; an accepted native opening remains ordinary history. Re-pinning that native location restores the shortcut. No grant, design data, recovery or dirty state changes.
 
 `removeRecent(id)` invokes `openpe:remove-recent` and atomically removes one
 listed unpinned native ID. Pinned entries reject removal until unpinned. Removal touches only the private index, never

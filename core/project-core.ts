@@ -1429,8 +1429,10 @@ export class ProjectCore {
       const oldSheet = findSchematic(latest, next.id)!;
       const currentBlocks = new Set(schematicSheetBlocks(next).map(({ id }) => id));
       const removedSheet = schematicSheetBlocks(oldSheet).some(({ id }) => !currentBlocks.has(id));
-      const was = removedSheet ? projectSchematicSymbols(latest).parts : oldSheet.parts;
-      const now = removedSheet ? projectSchematicSymbols(replacement).parts : next.parts;
+      // A child file edit can change the packages of every instance.
+      const acrossSheets = removedSheet || next.id !== latest.schematic.id;
+      const was = acrossSheets ? projectSchematicSymbols(latest).parts : oldSheet.parts;
+      const now = acrossSheets ? projectSchematicSymbols(replacement).parts : next.parts;
       const oldParts = new Map(was.map((part) => [part.id, part]));
       const nextParts = new Map(now.map((part) => [part.id, part]));
       let survivors: Circuit['parts'] | undefined;

@@ -131,6 +131,9 @@ type PlacementEnvelope = Bounds & PlacementGeometry;
 type PlacementRuleId = (typeof pcbDesignRuleScopes.placement)[number];
 const epsilon = 0.00001;
 const curvedContourTolerance = 0.0005;
+// KiCad pours can sit 0.0005 mm inside an arc at zero project edge clearance.
+// Resolve those gaps with finer chords, retaining the polygon error allowance.
+const circularOutlineTolerance = 0.00005;
 const drillCoLocationTolerance = 0.0005;
 const maxIssues = 1000;
 const courtyardLayers = ['F.CrtYd', 'B.CrtYd'] as const;
@@ -622,13 +625,14 @@ export function runPCBDesignRules(
     let boundaryPrecision = 0;
     try {
       if (outline) {
-        const prepared = prepareBoardOutline(board, curvedContourTolerance);
+        const cubicEdge = (g: BoardLine) => g.layer === 'Edge.Cuts' && g.kind === 'curve';
+        const tolerance =
+          board.graphics.some(cubicEdge) || board.footprints.some((f) => f.graphics.some(cubicEdge))
+            ? curvedContourTolerance
+            : circularOutlineTolerance;
+        const prepared = prepareBoardOutline(board, tolerance);
         boundary = prepared.polygons;
-        const preparedBoundary = prepareBoardOutlineBoundary(
-          prepared,
-          curvedContourTolerance,
-          spend,
-        );
+        const preparedBoundary = prepareBoardOutlineBoundary(prepared, tolerance, spend);
         boundaryIndex = preparedBoundary.index;
         boundaryPrecision = preparedBoundary.precision;
       }

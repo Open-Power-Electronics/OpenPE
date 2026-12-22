@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { brotliCompressSync, constants } from 'node:zlib';
 import library from '../resources/example-catalog/footprints/manifest.json' with { type: 'json' };
+import portable from '../resources/example-catalog/pfc-boost-stm32-assets.json' with { type: 'json' };
 import emc from '../resources/example-catalog/emc-flyback-assets.json' with { type: 'json' };
 import { exampleModelBytes } from '../server/example-footprints.mjs';
 import { createStepParserPool } from '../server/libraries.mjs';
@@ -65,7 +66,7 @@ export async function prepareStepPreviews({ refreshLock = false, verify = false 
   const assets = {};
   const pool = createStepParserPool({ timeoutMs: 180_000 });
   try {
-    for (const entry of [...library.footprints, ...emc.footprints]) {
+    for (const entry of [...library.footprints, ...emc.footprints, ...portable.footprints]) {
       for (const model of entry.models) {
         const reference = typeof model === 'string' ? model : model.path;
         const source = await exampleModelBytes(entry.id, reference);

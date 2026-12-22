@@ -1,0 +1,51 @@
+PFC Boost STM32 | Hardware source and modification notice
+
+Copyright (c) 2026 Abílio Davi, Gabriel Diniz, Vinicius Moreira, Professor Colombo, Professor Eduardo Lenz
+https://github.com/gabrielfbdiniz/PFC-Boost-STM32/tree/3b108535f5bfb8243756effb59b99d3d25480fca
+SPDX-License-Identifier: CERN-OHL-S-2.0
+
+OpenPE contributors modified the hardware on 2026-12-22. Changes include
+removing the schematic-only J15 branch, reconciling controller ports and
+unused pins with the board, identifying power sources, editing annotations,
+recording DNP values, adding component groups and local libraries, clearing
+silkscreen from holes and making the model paths portable. Original routing,
+vias, saved copper fills and design rules are retained.
+
+OpenPE contributors, 2026-12-22, revision 2: centred sheet titles and moved
+the fan, encoder and I2C circuits into the MCU / Peripherals child sheet.
+The editable enclosure in pfc-boost-stm32.FCStd and original OpenPE
+Blue_Pill_F103_2x20_Inverted.step fit model are supplied under CERN-OHL-S-2.0.
+The model is based on the carrier geometry and public header data at
+https://stm32-base.org/boards/STM32F103C8T6-Blue-Pill
+It is not a manufacturer drawing. It assumes component-side headers and
+inverted installation. Verify the module variant and pinout independently.
+Do not connect USB or SWD to a live non-isolated circuit. The case is
+unqualified for insulation, cooling, strain relief and touch protection.
+See sources/blue-pill-step.ts for the editable module geometry.
+
+The complete editable hardware source accompanies this notice in the
+pfc-boost-stm32 project directory. This separate hardware design, including
+the modifications, is licensed as a whole under CERN-OHL-S-2.0 except for
+Available Components under their own terms. See CERN-OHL-S-2.0.txt and the
+original UPSTREAM-LICENSE.txt. Retain the notices, document further changes
+and supply complete corresponding source as required by the licence. If
+conveying a Product without the source, provide a compliant Source Location
+for your complete version. The upstream link identifies only the original.
+
+L1 uses the upstream Inductor_NEE-30-15-15.step under CERN-OHL-S-2.0.
+C11 and C12 use the unmodified upstream capacitor STEP, copyright (C) 2017
+kicad StepUp, GPL-3.0-or-later with the design exception in its header.
+The same GPL terms and exception are in the headers of CP_Radial_D18.0mm_P7.50mm,
+C_Rect_L18.0mm_W6.0mm_P15.00mm_FKS3_FKP3 and D_SMA. Keep all model headers.
+See GPL-3.0-only.txt for the version 3 terms.
+Official STEP source (unchanged files from the KiCad 10.0.0 library)
+https://gitlab.com/kicad/libraries/kicad-packages3D/-/tree/bc82151111e9edddf4295228e6ceb5e0584c9c3e
+Standard symbols, footprints and package models are by the KiCad library
+contributors. Embedded variants are extracted from the upstream project.
+See KICAD-LIBRARIES.txt for CC BY-SA 4.0 with the KiCad design exception.
+https://www.kicad.org/libraries/license/
+
+Provided without warranty for design study. Hazardous non-isolated voltage.
+The controller return is tied to rectified mains. The upstream 5 V relay
+description conflicts with the +12 V wiring. No firmware, electrical safety
+qualification, operating validation or manufacturing approval is supplied.

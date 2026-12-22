@@ -169,6 +169,24 @@ try {
   }
   assert.equal(emcResults.size, 32);
   console.log('EMC Flyback: 32/32 models available and tessellated offline.');
+  const portable = JSON.parse(
+    await readFile('resources/example-catalog/pfc-boost-stm32-assets.json', 'utf8'),
+  );
+  const verified = new Set();
+  for (const entry of portable.footprints) {
+    const detail = await service.request({ action: 'detail', kind: 'footprints', id: entry.id });
+    details.set(entry.id, detail);
+    for (const model of entry.models) {
+      const index = detail.models.findIndex((item) => key(item.path) === key(model.path));
+      assert.ok(index >= 0, model.path);
+      const result = await service.model(entry.id, index);
+      assert.ok(result.meshes.length, model.path);
+      renderedModels.set(entry.id + ':' + index, result);
+      verified.add(model.path);
+    }
+  }
+  assert.equal(verified.size, 27);
+  console.log('PFC Boost STM32: 27/27 models available and tessellated offline.');
   if (process.argv.includes('--render')) {
     const { build } = await import('esbuild');
     const { chromium } = await import('playwright');
@@ -285,8 +303,8 @@ try {
         await readFile('resources/example-catalog/home-manifest.json', 'utf8'),
       );
       const catalog = [...projects.recent, ...projects.examples];
-      assert.equal(catalog.length, 10);
-      assert.equal(new Set(catalog.map((entry) => entry.id)).size, 10);
+      assert.equal(catalog.length, 11);
+      assert.equal(new Set(catalog.map((entry) => entry.id)).size, 11);
       await mkdir('test-results/reference-object', { recursive: true });
       const studioResults = [];
       for (const entry of catalog) {
@@ -330,7 +348,13 @@ try {
         if (entry.id === 'emc-flyback-demo') {
           assert.equal(expectedInstances.length, 83);
           assert.equal(linked.length, 5);
-        } else assert.deepEqual(linked, []);
+        } else {
+          assert.deepEqual(linked, []);
+          if (entry.id === 'pfc-boost-stm32') {
+            assert.equal(expectedInstances.length, 90);
+            assert.equal(bodies.length, 26);
+          }
+        }
         await page.evaluate(({ project, key }) => window.preview(project, key), {
           project,
           key: entry.id,

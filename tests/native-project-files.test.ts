@@ -118,8 +118,10 @@ test('opening a named root leaves detached sheet files on disk and outside the p
     const source = '(kicad_sch (property "Sheetfile" "Missing.kicad_sch"))';
     await writeFile(detached, source);
     const opened = await readNativeProject(entry);
-    assert.deepEqual(opened.files.map(({ name }: { name: string }) => name).sort(),
-      root.files.map(({ name }) => name).sort());
+    assert.deepEqual(
+      opened.files.map(({ name }: { name: string }) => name).sort(),
+      root.files.map(({ name }) => name).sort(),
+    );
     assert.equal(await readFile(detached, 'utf8'), source);
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -150,10 +152,16 @@ test('deleting a branch preserves a differently named root on Save and reopen', 
     await writeNativeProject(entry, after, atomicWrite);
     const reopened = await readNativeProject(entry);
     assert.equal(projectFromNativeFiles(reopened).schematic.id, schematicId);
-    assert.deepEqual(reopened.files.filter(({ name }: { name: string }) => name.endsWith('.kicad_sch'))
-      .map(({ name }: { name: string }) => name), ['Drawing.kicad_sch']);
-    assert.equal(await readFile(path.join(directory, 'Stage.kicad_sch'), 'utf8'),
-      before.files.find(({ name }) => name === 'Stage.kicad_sch')!.source);
+    assert.deepEqual(
+      reopened.files
+        .filter(({ name }: { name: string }) => name.endsWith('.kicad_sch'))
+        .map(({ name }: { name: string }) => name),
+      ['Drawing.kicad_sch'],
+    );
+    assert.equal(
+      await readFile(path.join(directory, 'Stage.kicad_sch'), 'utf8'),
+      before.files.find(({ name }) => name === 'Stage.kicad_sch')!.source,
+    );
     const saveAs = projectNativeFiles(opened.getSnapshot().project!, 'renamed.kicad_pro');
     assert.equal(projectFromNativeFiles(saveAs).schematic.id, schematicId);
   } finally {
@@ -259,6 +267,16 @@ test('every checked-in Home project opens its own native design without collecti
         .sort(),
       ['kicad_pro', 'kicad_sch', 'kicad_pcb']
         .map((extension) => `${entry.file}.${extension}`)
+        .concat(
+          entry.id === 'pfc-boost-stm32'
+            ? [
+                'lf_rectifier.kicad_sch',
+                'mcu.kicad_sch',
+                'peripherals.kicad_sch',
+                'pfc.kicad_sch',
+              ]
+            : [],
+        )
         .sort(),
     );
     const project = projectFromNativeFiles(loaded);

@@ -1,7 +1,6 @@
 {
   "sourceRoots": {
-    "examples": "examples",
-    "project": "examples/project"
+    "examples": "examples"
   },
   "examples": [
     {
@@ -12,7 +11,8 @@
       "topology": "Buck",
       "package": "TO-220-5",
       "directory": "lm2596-to220-5-buck",
-      "root": "examples"
+      "root": "examples",
+      "bench": true
     },
     {
       "id": "reference-tps61046-bga6-boost",
@@ -22,7 +22,8 @@
       "topology": "Boost",
       "package": "BGA-6",
       "directory": "tps61046-bga6-boost",
-      "root": "examples"
+      "root": "examples",
+      "bench": true
     },
     {
       "id": "reference-lm2735-msop8-sepic",
@@ -32,7 +33,8 @@
       "topology": "SEPIC",
       "package": "MSOP-8",
       "directory": "lm2735-msop8-sepic",
-      "root": "examples"
+      "root": "examples",
+      "bench": true
     },
     {
       "id": "reference-lm25017-wson8-flybuck",
@@ -42,7 +44,8 @@
       "topology": "Fly-Buck",
       "package": "WSON-8",
       "directory": "lm25017-wson8-flybuck",
-      "root": "examples"
+      "root": "examples",
+      "bench": true
     },
     {
       "id": "reference-lm5001-soic8-boost",
@@ -52,7 +55,8 @@
       "topology": "Boost",
       "package": "SOIC-8",
       "directory": "lm5001-soic8-boost",
-      "root": "examples"
+      "root": "examples",
+      "bench": true
     },
     {
       "id": "reference-lm27761-wson8-pump",
@@ -62,7 +66,8 @@
       "topology": "Charge pump",
       "package": "WSON-8",
       "directory": "lm27761-wson8-pump",
-      "root": "examples"
+      "root": "examples",
+      "bench": true
     },
     {
       "id": "reference-lmr12010-sot236-buck",
@@ -72,7 +77,8 @@
       "topology": "Buck",
       "package": "SOT-23-6",
       "directory": "lmr12010-sot236-buck",
-      "root": "examples"
+      "root": "examples",
+      "bench": true
     },
     {
       "id": "reference-lmr70503-bga8-buckboost",
@@ -82,7 +88,8 @@
       "topology": "Buck-Boost",
       "package": "BGA-8",
       "directory": "lmr70503-bga8-buckboost",
-      "root": "examples"
+      "root": "examples",
+      "bench": true
     },
     {
       "id": "reference-lm2598-to220-7-buck",
@@ -92,7 +99,8 @@
       "topology": "Buck",
       "package": "TO-220-7",
       "directory": "lm2598-to220-7-buck",
-      "root": "examples"
+      "root": "examples",
+      "bench": true
     }
   ],
   "recent": [
@@ -104,7 +112,19 @@
       "topology": "Flyback",
       "package": "SOIC-8",
       "directory": "emc-flyback",
-      "root": "project"
+      "root": "examples",
+      "bench": true
+    },
+    {
+      "id": "pfc-boost-stm32",
+      "file": "pfc-boost-stm32",
+      "title": "PFC Boost STM32",
+      "description": "Boost power factor correction · STM32 sockets · Four sheets.",
+      "topology": "Boost PFC",
+      "package": "2 × 1×20",
+      "directory": "pfc-boost-stm32",
+      "root": "examples",
+      "bench": false
     }
   ]
 }

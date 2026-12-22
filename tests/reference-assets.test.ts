@@ -26,22 +26,12 @@ const exampleDirectoryEntries = (directory: string) =>
 test('example roots retain the curated projects and pinned assets', async () => {
   assert.equal(existsSync('project'), false);
   assert.equal(existsSync('recent'), false);
-  assert.deepEqual(
-    exampleDirectoryEntries('examples/project').map((entry) => entry.name),
-    ['emc-flyback'],
-  );
+  assert.equal(existsSync('examples/project'), false);
   const stems = manifest.examples.map((entry) => entry.file).sort();
   const rootEntries = exampleDirectoryEntries('examples');
   assert.deepEqual(
     rootEntries.map((entry) => entry.name).sort(),
-    Array.from(
-      new Set([
-        'project',
-        ...homeExampleCatalog
-          .filter((entry) => entry.root === 'examples')
-          .map((entry) => entry.directory.split('/')[0]),
-      ]),
-    ).sort(),
+    homeExampleCatalog.map((entry) => entry.directory).sort(),
   );
   assert.ok(rootEntries.every((entry) => entry.isDirectory()));
   for (const extension of ['kicad_pro', 'kicad_sch', 'kicad_pcb']) {
@@ -54,7 +44,8 @@ test('example roots retain the curated projects and pinned assets', async () => 
       `Native ${extension} files belong in individual circuit directories.`,
     );
   }
-  for (const entry of homeExampleCatalog) {
+  // PFC uses a four-sheet hierarchy and an independent STEP inventory.
+  for (const entry of homeExampleCatalog.filter((item) => item.bench)) {
     const directory = path.dirname(homeExampleNativePath(entry.id));
     assert.ok(existsSync(directory));
     assert.deepEqual(
@@ -91,7 +82,7 @@ test('example roots retain the curated projects and pinned assets', async () => 
   );
   const exampleFiles = homeExampleCatalog.map((entry) => entry.file + '.kicad_pro');
   assert.ok(exampleFiles.every((file) => !file.includes('reference')));
-  assert.equal(exampleFiles.length, 10);
+  assert.equal(exampleFiles.length, 11);
   assert.equal(readdirSync('examples').filter((file) => file.endsWith('.openpe.json')).length, 0);
   assert.equal(assets.footprints.length, 46);
   assert.equal(Object.keys(assets.models).length, 46);
@@ -166,7 +157,10 @@ test('KiCad searches official and pinned example footprints and STEP models toge
     );
     const models = [
       ...assets.footprints.map(({ id, models }) => ({ id, paths: models })),
-      ...emcAssets.footprints.map(({ id, models }) => ({ id, paths: models.map(({ path }) => path) })),
+      ...emcAssets.footprints.map(({ id, models }) => ({
+        id,
+        paths: models.map(({ path }) => path),
+      })),
     ];
     for (const { id, paths } of models) {
       const detail = await service.request({ action: 'detail', kind: 'footprints', id });

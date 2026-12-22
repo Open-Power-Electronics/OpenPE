@@ -118,7 +118,7 @@ function desktopStartup({
     '../server/example-projects.mjs': {
       ExampleProjects: class {
         constructor(...args: unknown[]) {
-          exampleRoots.push(args[0] as string, args[3] as string);
+          exampleRoots.push(args[0] as string);
         }
         async prepare() {
           preparations++;
@@ -346,7 +346,7 @@ test('desktop Home skips example preparation while explicit opens share its chec
     { url: cadUrl, options: { redirect: 'error', credentials: 'omit', cache: 'no-store' } },
   ]);
   assert.equal(modelPreparations.length, 0, 'Home does not read prepared model resources.');
-  assert.deepEqual(exampleRoots, [path.resolve('examples'), path.resolve('examples/project')]);
+  assert.deepEqual(exampleRoots, [path.resolve('examples')]);
   assert.deepEqual(saveRoots, exampleRoots);
   assert.equal(startup.preparations, 0, 'Loading Home does not prepare or check example assets.');
   assert.deepEqual(recent, [], 'Loading Home never records example preparation as recent use.');

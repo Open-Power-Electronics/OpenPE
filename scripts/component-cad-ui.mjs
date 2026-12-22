@@ -7,7 +7,7 @@ import { startServer } from '../server/index.mjs';
 import { FileGrants } from '../electron/file-grants.cjs';
 import { readNativeProject } from '../electron/native-project.cjs';
 
-const source = path.resolve('examples/project/emc-flyback/emc-flyback.kicad_pro');
+const source = path.resolve('examples/emc-flyback/emc-flyback.kicad_pro');
 const grants = new FileGrants();
 
 export async function loadModelExample(page) {

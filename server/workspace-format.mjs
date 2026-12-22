@@ -413,8 +413,7 @@ function restoreSessions(state) {
 // resources/example-catalog/home-manifest.json
 var home_manifest_default = {
   sourceRoots: {
-    examples: "examples",
-    project: "examples/project"
+    examples: "examples"
   },
   examples: [
     {
@@ -425,7 +424,8 @@ var home_manifest_default = {
       topology: "Buck",
       package: "TO-220-5",
       directory: "lm2596-to220-5-buck",
-      root: "examples"
+      root: "examples",
+      bench: true
     },
     {
       id: "reference-tps61046-bga6-boost",
@@ -435,7 +435,8 @@ var home_manifest_default = {
       topology: "Boost",
       package: "BGA-6",
       directory: "tps61046-bga6-boost",
-      root: "examples"
+      root: "examples",
+      bench: true
     },
     {
       id: "reference-lm2735-msop8-sepic",
@@ -445,7 +446,8 @@ var home_manifest_default = {
       topology: "SEPIC",
       package: "MSOP-8",
       directory: "lm2735-msop8-sepic",
-      root: "examples"
+      root: "examples",
+      bench: true
     },
     {
       id: "reference-lm25017-wson8-flybuck",
@@ -455,7 +457,8 @@ var home_manifest_default = {
       topology: "Fly-Buck",
       package: "WSON-8",
       directory: "lm25017-wson8-flybuck",
-      root: "examples"
+      root: "examples",
+      bench: true
     },
     {
       id: "reference-lm5001-soic8-boost",
@@ -465,7 +468,8 @@ var home_manifest_default = {
       topology: "Boost",
       package: "SOIC-8",
       directory: "lm5001-soic8-boost",
-      root: "examples"
+      root: "examples",
+      bench: true
     },
     {
       id: "reference-lm27761-wson8-pump",
@@ -475,7 +479,8 @@ var home_manifest_default = {
       topology: "Charge pump",
       package: "WSON-8",
       directory: "lm27761-wson8-pump",
-      root: "examples"
+      root: "examples",
+      bench: true
     },
     {
       id: "reference-lmr12010-sot236-buck",
@@ -485,7 +490,8 @@ var home_manifest_default = {
       topology: "Buck",
       package: "SOT-23-6",
       directory: "lmr12010-sot236-buck",
-      root: "examples"
+      root: "examples",
+      bench: true
     },
     {
       id: "reference-lmr70503-bga8-buckboost",
@@ -495,7 +501,8 @@ var home_manifest_default = {
       topology: "Buck-Boost",
       package: "BGA-8",
       directory: "lmr70503-bga8-buckboost",
-      root: "examples"
+      root: "examples",
+      bench: true
     },
     {
       id: "reference-lm2598-to220-7-buck",
@@ -505,7 +512,8 @@ var home_manifest_default = {
       topology: "Buck",
       package: "TO-220-7",
       directory: "lm2598-to220-7-buck",
-      root: "examples"
+      root: "examples",
+      bench: true
     }
   ],
   recent: [
@@ -517,7 +525,19 @@ var home_manifest_default = {
       topology: "Flyback",
       package: "SOIC-8",
       directory: "emc-flyback",
-      root: "project"
+      root: "examples",
+      bench: true
+    },
+    {
+      id: "pfc-boost-stm32",
+      file: "pfc-boost-stm32",
+      title: "PFC Boost STM32",
+      description: "Boost power factor correction \xB7 STM32 sockets \xB7 Four sheets.",
+      topology: "Boost PFC",
+      package: "2 \xD7 1\xD720",
+      directory: "pfc-boost-stm32",
+      root: "examples",
+      bench: false
     }
   ]
 };

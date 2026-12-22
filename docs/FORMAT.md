@@ -402,19 +402,32 @@ and [EMC Flyback example](EMC-FLYBACK.md#enclosure-cad).
 
 ## Schematic hierarchy
 
-Native projects admit one rooted tree of up to 32 schematic files and eight
-levels. Each child file has one parent block. Relative `Sheetfile` paths must
+Native projects admit one root and up to 96 schematic files. Several blocks
+can reference the same child file, including its nested sheets. The expanded
+tree is limited to 256 instances, 32 levels including the root and 96 MB of
+schematic text counted once per occurrence. Relative `Sheetfile` paths must
 resolve to a contained schematic in the file set. Unrelated files in a submitted
-native set, missing targets, repeated use of a child file, cycles and escaping
-paths fail admission. Desktop opening follows references from the root declared
+native set, missing targets, cycles and escaping paths fail admission.
+Desktop opening follows references from the root declared
 by KiCad 10's `schematic.top_level_sheets` or identified by the project filename.
 When deletion detaches a branch and the root has a different filename, Core
 records that root in the native setting if it was implicit. Detached sheet
-files stay on disk after a block is deleted, outside the project's native set.
+files stay on disk and leave the project's native set only after their last
+reachable instance is detached.
 The native `sheet` record retains its UUID, geometry, pin shapes, properties and
 instances. A manually positioned name uses the native `Sheetname` property
-coordinates. Each named sheet pin requires a matching name and shape in a native
-`hierarchical_label` on its child. One block can have up to 32 distinct pins.
+coordinates. One block can have up to 256 distinct pins and one drawing can
+have up to 1,024 hierarchical labels. [ERC](DESIGN-RULES.md) reports missing
+or inconsistent interfaces after opening.
+
+Each shared instance has a separate editor identity for its page, symbols
+and drawing objects. KiCad's root and sheet block UUID path selects each
+symbol's reference and unit. PCB and XML links use the native path and symbol
+UUID. The shared file is emitted once, including on Save as. Changes to
+geometry and component values affect every instance. Placing a new component
+allocates references for the other instances. Use Source to reuse a child
+filename, edit shared port definitions and their parent pins together, or
+create or extract nested sheets within a shared drawing.
 
 The root remains the primary schematic. Child edits replace the corresponding
 native file through the same Core transaction. Creating a sheet writes its
@@ -422,7 +435,8 @@ parent block and child file with matching labels in one edit. Existing sheet
 names and pin names or types can be edited with matching port records, and new
 pin/port pairs use fresh UUIDs. Moving a pin changes its parent `at` record
 while retaining the child port, pin UUID and electrical metadata. Deleting a
-pin removes its native record and matching child labels together. Sheet block
+pin removes its native record and matching child labels together on an
+unshared child. Shared child labels remain for other instances. Sheet block
 poses and deletion update the parent native file and its referenced file set
 through Core. Source supports arbitrary
 geometry edits within the admitted native format.
@@ -610,7 +624,7 @@ Equivalent supported hidden-field defaults do not rewrite custom positions,
 styles, unknown attributes or duplicate records.
 
 Save and Save as pickers choose a `.kicad_pro` destination outside the host's
-example roots. An opened example can still Save to its live granted destination
+example root. An opened example can still Save to its live granted destination
 without a picker. Save as renames the matching schematic, PCB, `.FCStd`,
 project-bound `.kicad_dru` files, `symbols/<stem>.kicad_sym` files and
 `footprints/<stem>.pretty/` directories, including supported native root library locations.

@@ -347,7 +347,7 @@ test('incremental refill matches a full refill on holes, thermals, keepouts and 
 
 test('randomized footprint drags match a full refill byte for byte', async () => {
   const projects = [
-    'examples/project/emc-flyback/emc-flyback.kicad_pro',
+    'examples/emc-flyback/emc-flyback.kicad_pro',
     'examples/lmr12010-sot236-buck/lmr12010-sot236-buck.kicad_pro',
   ];
   for (const [index, path] of projects.entries()) {

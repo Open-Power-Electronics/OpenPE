@@ -195,7 +195,7 @@ test('EMC Flyback gate resistors extract inside their original polyline outline'
   const stem = 'emc-flyback';
   const files = ['pro', 'sch', 'pcb'].map((extension) => {
     const name = `${stem}.kicad_${extension}`;
-    const source = readFileSync(new URL(`../examples/project/${stem}/${name}`, import.meta.url), 'utf8');
+    const source = readFileSync(new URL(`../examples/${stem}/${name}`, import.meta.url), 'utf8');
     return { name, source };
   });
   const core = new ProjectCore(projectFromNativeFiles({ entry: files[0].name, files }));
@@ -1036,7 +1036,7 @@ test('a nested sheet edit round-trips through snapshots and Save as without rewr
   assert.deepEqual(projectNativeFiles(core.getSnapshot().project!), before);
 });
 
-test('native hierarchy rejects missing or escaping child files and mismatched ports', () => {
+test('native hierarchy rejects missing or escaping children and reports mismatched ports in ERC', async () => {
   const initial = createBlankProject();
   const core = new ProjectCore(initial);
   core.execute('schematic.sheet.create', {
@@ -1058,8 +1058,22 @@ test('native hierarchy rejects missing or escaping child files and mismatched po
       }),
     /missing schematic file/,
   );
+  for (const [from, to, count] of [['"VIN"', '"VCC"', 2], ['(shape input)', '(shape output)', 1]] as const) {
+    const changed = {
+      ...packet,
+      files: packet.files.map((file) => file.name === 'Child.kicad_sch'
+        ? { ...file, source: file.source.replace(from, to) } : file),
+    };
+    const project = projectFromNativeFiles(changed);
+    assert.deepEqual(projectNativeFiles(project), changed);
+    const report = await new ProjectCore(project).query('schematic.erc', {
+      schematicId: project.schematic.id,
+    }) as import('../lib/design-rule-checks').RuleCheckResult;
+    const issues = report.issues.filter(({ ruleId }) => ruleId === 'erc.sheet-interface');
+    assert.equal(issues.length, count);
+    assert.ok(issues.every((issue) => issue.schematicId && issue.severity === 'error'));
+  }
   for (const [file, match, replacement, error] of [
-    ['Child.kicad_sch', '"VIN"', '"VCC"', /matching hierarchical labels/],
     [
       packet.entry.replace(/\.kicad_pro$/, '.kicad_sch'),
       '"Child.kicad_sch"',

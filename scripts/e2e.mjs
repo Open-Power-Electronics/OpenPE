@@ -486,7 +486,7 @@ async function checkHome(page) {
   }
   await closeCurrentProject(page);
   console.log(
-    'PASS: document-free Home, shared composer preference/draft handoff, recovery preservation, native opening, non-destructive project creation and all ten Home schematic/Layout projects.',
+    'PASS: document-free Home, shared composer preference/draft handoff, recovery preservation, native opening, non-destructive project creation and all eleven Home schematic/Layout projects.',
   );
   assert.equal(homeChatRequests, 0, 'Home actions transfer drafts without sending Agent requests.');
   // Later canvas tests use the switching-stage test circuit as a fixture.

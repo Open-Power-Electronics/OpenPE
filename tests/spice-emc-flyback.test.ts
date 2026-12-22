@@ -75,13 +75,13 @@ test('EMC Flyback model signatures and behavioural library bind the pinned sourc
     assert.match(deck.netlist, new RegExp(`^\\.include example-model-${index}\\.lib$`, 'm'));
     assert.equal(
       createHash('sha256')
-        .update(readFileSync(`examples/project/emc-flyback/${model.file}`))
+        .update(readFileSync(`examples/emc-flyback/${model.file}`))
         .digest('hex'),
       model.sha256,
     );
   }
   assert.deepEqual(
-    readFileSync('examples/project/emc-flyback/models/EMC_flyback_control.lib'),
+    readFileSync('examples/emc-flyback/models/EMC_flyback_control.lib'),
     readFileSync(
       'resources/example-catalog/sources/emc-flyback/simulation/EMC_flyback_control.lib',
     ),

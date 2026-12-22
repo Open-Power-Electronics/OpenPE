@@ -217,21 +217,27 @@ async function checkPackagedModules({ resources, host }) {
       powerLock.notice
   )
     throw new Error('Packaged Pulsim lock or notices changed.');
-  for (const [directory, excluded] of [
-    ['examples-native', /\.(?:pdf|lib)$/i],
-    ['project-native', /\.pdf$/i],
-  ]) {
+  {
+    const directory = 'examples-native';
+    const allowed = new Set(
+      ['EMC_ES2D.lib', 'EMC_flyback_control.lib', 'EMC_IRF520N.lib', 'EMC_SS510C.lib'].map((file) =>
+        path.join(resources, directory, 'emc-flyback', 'models', file),
+      ),
+    );
     const files = readdirSync(path.join(resources, directory), {
       recursive: true,
       withFileTypes: true,
     });
     for (const entry of files) {
       if (!entry.isFile()) continue;
-      if (excluded.test(entry.name))
+      if (/\.lib$/i.test(entry.name) && allowed.delete(path.join(entry.parentPath, entry.name)))
+        continue;
+      if (/\.(pdf|lib)$/i.test(entry.name))
         throw new Error(`Packaged ${directory} contains vendor reference assets.`);
       if (/^(?:~.*\.lck|_autosave-.*\.kicad_(?:sch|pcb))$|\.(?:kicad_prl|fcbak)$/i.test(entry.name))
         throw new Error(`Packaged ${directory} contains a local editor file: ${entry.name}`);
     }
+    if (allowed.size) throw new Error('Missing bundled EMC model.');
   }
   const libraryModels = readdirSync(path.join(resources, 'kicad', '10.0.0', 'models'), {
     recursive: true,

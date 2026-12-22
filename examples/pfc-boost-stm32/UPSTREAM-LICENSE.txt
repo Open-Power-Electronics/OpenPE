@@ -1,0 +1,9 @@
+CERN Open Hardware Licence Version 2 - Strongly Reciprocal
+Copyright (c) 2026 Abílio Davi, Gabriel Diniz, Vinicius Moreira, Professor Colombo, Professor Eduardo Lenz
+
+SPDX-License-Identifier: CERN-OHL-S-2.0
+
+Preamble
+--------
+Through this licence, CERN wishes to stimulate the open and collaborative development of hardware designs. It was drafted to ensure that all contributors to a design receive the benefits of collaborative development, while protecting the rights of creators.
+The CERN-OHL-S is a strongly reciprocal licence: all modifications to the source, and any product based directly on the design, must be released under the same terms.

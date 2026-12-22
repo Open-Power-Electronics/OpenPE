@@ -22,7 +22,7 @@ import { verifyHomeOutput } from './home-simulation-verification';
 const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
 const filters = process.argv[2]?.split(',');
 const entries = [...homeExamples, ...homeRecent].filter(
-  (entry) => !filters || filters.some((filter) => entry.file.includes(filter)),
+  (entry) => entry.bench && (!filters || filters.some((filter) => entry.file.includes(filter))),
 );
 assert.ok(entries.length, 'No bundled native projects matched.');
 const bounds: Record<string, [number, number]> = {

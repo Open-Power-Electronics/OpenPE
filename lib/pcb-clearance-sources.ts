@@ -108,6 +108,36 @@ export function pcbDRCRuleContext(project: Pick<Project, 'nativeFiles'>): PCBFil
   return { projectSource: JSON.stringify({ net_settings }), rulesSource };
 }
 
+// KiCad net-class wildcards match the entire name, including sheet separators.
+// Retry only the last star, and bound total work across all pattern/net pairs.
+function netPatternMatcher() {
+  let remaining = 8_000_000;
+  return (pattern: string[], name: string) => {
+    remaining -= name.length + pattern.length + 1;
+    if (remaining < 0) throw new Error('Net-class pattern work limit exceeded.');
+    const text = Array.from(name);
+    let token = 0,
+      index = 0,
+      star = -1,
+      restart = 0;
+    while (index < text.length) {
+      if (--remaining < 0) throw new Error('Net-class pattern work limit exceeded.');
+      if (pattern[token] === '*') {
+        star = token++;
+        restart = index;
+      } else if (pattern[token] === '?' || pattern[token] === text[index]) {
+        token++;
+        index++;
+      } else if (star >= 0) {
+        token = star + 1;
+        index = ++restart;
+      } else return false;
+    }
+    while (pattern[token] === '*') token++;
+    return token === pattern.length;
+  };
+}
+
 export function readPCBDesignRuleSourceTexts(
   pcb: Project['pcb'],
   projectSource?: string,
@@ -151,17 +181,25 @@ export function readPCBDesignRuleSourceTexts(
       }
       const patterns = settings.netclass_patterns ?? [];
       if (!Array.isArray(patterns) || patterns.length > 4096) throw new Error();
+      const matches = netPatternMatcher();
+      const assign = (name: string, netclass: string) => {
+        if (assignments.has(name) && assignments.get(name) !== netclass) {
+          notes.push('Multiple KiCad net classes assign the same net.');
+          return;
+        }
+        assignments.set(name, netclass);
+      };
       for (const entry of patterns) {
         const { pattern, netclass } = entry ?? {};
-        if (typeof pattern !== 'string' || !classes.has(netclass) || /[*?\\]/.test(pattern)) {
+        if (typeof pattern !== 'string' || !classes.has(netclass) || pattern.includes('\\')) {
           notes.push('KiCad net-class assignment requires an unsupported pattern or class.');
           continue;
         }
-        if (assignments.has(pattern) && assignments.get(pattern) !== netclass) {
-          notes.push('Multiple KiCad net classes assign the same net.');
-          continue;
+        if (!/[*?]/.test(pattern)) assign(pattern, netclass);
+        else {
+          const tokens = Array.from(pattern);
+          for (const name of netNames.values()) if (matches(tokens, name)) assign(name, netclass);
         }
-        assignments.set(pattern, netclass);
       }
       if (settings.netclass_assignments && Object.keys(settings.netclass_assignments).length)
         notes.push(

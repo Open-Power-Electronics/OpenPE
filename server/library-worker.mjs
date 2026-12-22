@@ -1,8 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { exampleFootprintDetail, exampleFootprintSearchCatalog } from './example-footprints.mjs';
-import { appendEmcFootprintModels } from './emc-flyback-assets.mjs';
+import { appendExampleFootprintModels, exampleFootprintDetail, exampleFootprintSearchCatalog } from './example-footprints.mjs';
 import { LibraryAssetUnavailable } from './library-asset-error.mjs';
 import { catalogPdfUrl } from './catalog-pdf-url.mjs';
 import {
@@ -107,7 +106,7 @@ async function readFootprintFacts(id) {
       if (!(error instanceof LibraryAssetUnavailable)) throw error;
     }
   }
-  const found = detail && appendEmcFootprintModels(id, detail);
+  const found = detail && appendExampleFootprintModels(id, detail);
   const facts = found && {
     count: footprintPadCount(found.footprint),
     hasModel: found.models.length > 0,

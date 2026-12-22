@@ -157,7 +157,7 @@ test('Save writes a managed example in place; Save as detaches only after a succ
   const dataDir = await mkdtemp(path.join(tmpdir(), 'openpe-native-save-'));
   try {
     const examplesRoot = path.join(dataDir, 'examples');
-    const file = path.join(examplesRoot, 'project', 'circuit', 'project.kicad_pro');
+    const file = path.join(examplesRoot, 'circuit', 'project.kicad_pro');
     const copy = path.join(dataDir, 'personal.kicad_pro');
     const source = serializeProject(exampleProject());
     await mkdir(path.dirname(file), { recursive: true });
@@ -177,7 +177,7 @@ test('Save writes a managed example in place; Save as detaches only after a succ
       parseProject,
       projectNativeFiles,
       fileGrants,
-      exampleRoots: [examplesRoot, path.join(examplesRoot, 'project')],
+      exampleRoots: [examplesRoot],
       showSaveDialog: async () => {
         dialogs++;
         return { canceled: cancelled, filePath: copy };
@@ -245,9 +245,7 @@ test('Save keeps picker destinations and live grants bounded before preparing or
   const fileGrants = new FileGrants();
   const fileId = fileGrants.create();
   const source = serializeProject(exampleProject());
-  const exampleRoots = ['examples-native', 'project-native'].map((name) =>
-    path.join(dataDir, name),
-  );
+  const exampleRoots = [path.join(dataDir, 'examples-native')];
   let destination = '';
   let dialogs = 0;
   let prepared = 0;
@@ -293,7 +291,7 @@ test('Save keeps picker destinations and live grants bounded before preparing or
     save({ fileId, source: JSON.stringify(invalid) }),
     /unsupported internal snapshot format/i,
   );
-  assert.equal(dialogs, 5, 'Invalid source never opens a picker.');
+  assert.equal(dialogs, exampleRoots.length + 3, 'Invalid source never opens a picker.');
   assert.equal(prepared, 0);
   destination = path.join(dataDir, 'personal.kicad_pro');
   revoke = true;

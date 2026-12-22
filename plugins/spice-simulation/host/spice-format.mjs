@@ -5514,15 +5514,15 @@ function schematicSymbols(pages) {
   const symbolLibraries = /* @__PURE__ */ new Map();
   const ids = /* @__PURE__ */ new Set();
   const parts = [];
-  for (const { circuit, parentId, blockId } of pages) {
-    const path = parentId ? `${paths.get(parentId)}/${blockId}` : `/${root.id}`;
+  for (const { circuit, parentId, blockId, instancePath, nativeIds } of pages) {
+    const path = instancePath ?? (parentId ? `${paths.get(parentId)}/${blockId}` : `/${root.id}`);
     paths.set(circuit.id, path);
     for (const part of circuit.parts) {
       const id = part.id.toLowerCase();
       if (ids.has(id)) invalid(`duplicate symbol UUID ${part.id} across sheets.`);
       ids.add(id);
       parts.push(part);
-      symbolPaths.set(part.id, `${path}/${part.id}`);
+      symbolPaths.set(part.id, `${path}/${nativeIds?.get(part.id) ?? part.id}`);
       symbolLibraries.set(part.id, circuit.libraries[part.libId]);
     }
   }
@@ -5534,7 +5534,8 @@ function schematicSymbols(pages) {
     symbolLibrary: (id) => symbolLibraries.get(id)
   });
 }
-var maxSheetPins = 32;
+var maxSheetPins = 256;
+var maxSheetPorts = 1024;
 var sheetIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 var angles = [0, 90, 180, 270];
 var invalid = (message) => {
@@ -5585,7 +5586,7 @@ function schematicSheetBlocks(circuit) {
     const nameJustify = nameEffects && child(nameEffects, "justify");
     const nameAlignment = nameJustify?.find((item) => item === "left" || item === "right");
     const nodes = children(node, "pin");
-    if (nodes.length > maxSheetPins) invalid("a sheet block supports up to 32 pins.");
+    if (nodes.length > maxSheetPins) invalid(`a sheet block supports up to ${maxSheetPins} pins.`);
     const pins = nodes.map((pin) => {
       const [px, py, angle] = geometry(child(pin, "at"), 3);
       if (!angles.includes(angle)) invalid("sheet pins must use orthogonal directions.");
@@ -5643,7 +5644,8 @@ function schematicSheetPorts(circuit) {
       shape: shapeOf(val(child(node, "shape")))
     };
   });
-  if (ports.length > 128) invalid("a schematic supports up to 128 hierarchical labels.");
+  if (ports.length > maxSheetPorts)
+    invalid(`a schematic supports up to ${maxSheetPorts} hierarchical labels.`);
   if (isOwnedCircuit(circuit)) {
     for (const port of ports) Object.freeze(port);
     ownedPorts.set(circuit, Object.freeze(ports));
@@ -6427,6 +6429,7 @@ var pcbDesignRuleScopes = {
 var pcbDesignRuleIds = Object.values(pcbDesignRuleScopes).flat();
 var schematicRuleDefinitions = {
   "erc.reference-conflict": ["Reference conflict", "error"],
+  "erc.sheet-interface": ["Sheet pin and port mismatch", "error"],
   "erc.pin-type-unsupported": ["Unsupported pin type", "warning"],
   "erc.pin-type-inconsistent": ["Inconsistent pin type", "warning"],
   "erc.pin-unconnected": ["Unconnected pin", "error"],
@@ -7214,10 +7217,10 @@ function schematicConnectivity(pages, conflictingReferences, trace) {
     circuit.junctions.forEach(addAnchor);
     for (const block of schematicSheetBlocks(circuit))
       for (const pin of block.pins)
-        interfaces.set(JSON.stringify([block.id, pin.name]), addAnchor(pin));
+        interfaces.set(JSON.stringify([circuit.id, block.id, pin.name]), addAnchor(pin));
     for (const port of schematicSheetPorts(circuit)) {
       const index = addAnchor(port);
-      const parentPin = interfaces.get(JSON.stringify([blockId, port.name]));
+      const parentPin = interfaces.get(JSON.stringify([parentId, blockId, port.name]));
       if (parentPin !== void 0) link(index, parentPin);
       named(JSON.stringify([circuit.id, "port", port.name]), {
         name: path + port.name,

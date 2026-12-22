@@ -9,6 +9,17 @@ const sources = [
   ['reference/NOTICE', 'Reference circuit notices', '/licenses/reference/NOTICE.txt'],
   ['emc-flyback/NOTICE', 'EMC Flyback notices', '/licenses/emc-flyback/NOTICE.txt'],
   ['emc-flyback/LICENSE', 'EMC Flyback license', '/licenses/emc-flyback/LICENSE.txt'],
+  ['pfc-boost-stm32/NOTICE', 'PFC Boost STM32 notices', '/licenses/pfc-boost-stm32/NOTICE.txt'],
+  [
+    'pfc-boost-stm32/CERN-OHL-S-2.0',
+    'PFC Boost STM32 hardware',
+    '/licenses/pfc-boost-stm32/CERN-OHL-S-2.0.txt',
+  ],
+  [
+    'pfc-boost-stm32/GPL-3.0-only',
+    'PFC Boost STM32 STEP models',
+    '/licenses/pfc-boost-stm32/GPL-3.0-only.txt',
+  ],
   ['ti-models', 'Texas Instruments models', '/licenses/ti-models.txt'],
   ['pulsim', 'Pulsim and Eigen', '/licenses/pulsim.txt'],
   ['ngspice', 'ngspice', '/licenses/ngspice.txt'],

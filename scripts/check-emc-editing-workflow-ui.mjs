@@ -68,7 +68,7 @@ const { createNativeSave } = require('../electron/native-save.cjs');
 const { FileGrants } = require('../electron/file-grants.cjs');
 const { readNativeProject: readNativeProjectFile } = require('../electron/native-project.cjs');
 const example = await readNativeProjectFile(
-  path.resolve('examples/project/emc-flyback/emc-flyback.kicad_pro'),
+  path.resolve('examples/emc-flyback/emc-flyback.kicad_pro'),
 );
 const source = serializeProject(projectFromNativeFiles(example));
 const fileGrants = new FileGrants();

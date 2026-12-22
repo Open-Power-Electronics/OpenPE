@@ -23,8 +23,8 @@ async function temporary(t: TestContext) {
   return directory;
 }
 
-test('all ten original examples retain their actual native filenames and parse as current projects', async () => {
-  assert.equal(homeExampleCatalog.length, 10);
+test('all eleven original examples retain their actual native filenames and parse as current projects', async () => {
+  assert.equal(homeExampleCatalog.length, 11);
   for (const entry of homeExampleCatalog) {
     const native = await readNativeProject(path.resolve(homeExampleNativePath(entry.id)));
     assert.equal(native.entry, `${entry.file}.kicad_pro`);
@@ -42,7 +42,7 @@ test('all ten original examples retain their actual native filenames and parse a
       ),
     );
   }
-  await assert.rejects(readFile('examples/project/emc-flyback/emc-flyback.scad'), {
+  await assert.rejects(readFile('examples/emc-flyback/emc-flyback.scad'), {
     code: 'ENOENT',
   });
   const reference = homeExampleCatalog.find((entry) => entry.id !== 'emc-flyback-demo')!;
@@ -61,11 +61,17 @@ test('packaging keeps original designs and excludes local state, results and ven
     examples,
     'Desktop packaging includes the same examples directory used in development.',
   );
-  const projectResources = configuration.build.extraResources.find(
+  const models = configuration.build.extraResources.find(
     (entry: { from: string; to: string }) =>
-      entry.from === 'examples/project' && entry.to === 'project-native',
+      entry.from === 'examples/emc-flyback/models' &&
+      entry.to === 'examples-native/emc-flyback/models',
   );
-  assert.ok(projectResources);
+  assert.deepEqual(models.filter, [
+    'EMC_ES2D.lib',
+    'EMC_flyback_control.lib',
+    'EMC_IRF520N.lib',
+    'EMC_SS510C.lib',
+  ]);
   const includes = (filter: string[], file: string) =>
     filter
       .filter((pattern: string) => !pattern.startsWith('!'))
@@ -80,12 +86,8 @@ test('packaging keeps original designs and excludes local state, results and ven
     'lm2596-to220-5-buck/attachments/LM2596-5.lib',
   ])
     assert.equal(includes(examples.filter, file), false, file);
-  assert.equal(includes(projectResources.filter, 'emc-flyback/datasheets/controller.pdf'), false);
-  assert.equal(
-    includes(projectResources.filter, 'emc-flyback/models/ti/hash/controller.lib'),
-    false,
-  );
-  assert.equal(includes(examples.filter, 'project'), false);
+  assert.equal(includes(examples.filter, 'emc-flyback/datasheets/controller.pdf'), false);
+  assert.equal(includes(examples.filter, 'emc-flyback/models/ti/hash/controller.lib'), false);
   for (const file of [
     'emc-flyback/emc-flyback.kicad_pro',
     'emc-flyback/emc-flyback.FCStd',
@@ -94,10 +96,11 @@ test('packaging keeps original designs and excludes local state, results and ven
     'emc-flyback/emc-flyback.kicad_dru',
     'emc-flyback/footprints/EMC_Demo.pretty/device.kicad_mod',
     'emc-flyback/models/device.step',
-    'emc-flyback/models/control.lib',
+    'pfc-boost-stm32/pfc-boost-stm32.kicad_pro',
+    'pfc-boost-stm32/models/Inductor_NEE-30-15-15.step',
+    'pfc-boost-stm32/NOTICE.txt',
   ]) {
-    assert.ok(includes(projectResources.filter, file), file);
-    assert.equal(includes(examples.filter, 'project/' + file), false, file);
+    assert.ok(includes(examples.filter, file), file);
   }
   for (const file of [
     'schematic-spice/circuit.raw',
@@ -119,7 +122,7 @@ test('packaging keeps original designs and excludes local state, results and ven
     'driver/~gate.kicad_sch.lck',
     '~circuit.kicad_pcb.LCK',
   ]) {
-    assert.equal(includes(projectResources.filter, `emc-flyback/${file}`), false, file);
+    assert.equal(includes(examples.filter, `emc-flyback/${file}`), false, file);
     assert.equal(includes(examples.filter, `lm2596-to220-5-buck/${file}`), false, file);
   }
   assert.equal(
@@ -142,7 +145,7 @@ test('packaging keeps original designs and excludes local state, results and ven
 
 test('discovery lists a wired nested schematic fixture as one project', async () => {
   const fixtures = path.resolve('tests/fixtures');
-  const { projects } = await discoverExamples(fixtures, nativeName, '');
+  const { projects } = await discoverExamples(fixtures, nativeName);
   const matches = projects.filter(({ directory }) => directory === 'schematic-hierarchy');
   assert.deepEqual(
     matches.map(({ filename }) => filename),

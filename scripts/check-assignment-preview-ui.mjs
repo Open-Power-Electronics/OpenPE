@@ -26,7 +26,7 @@ const selectedFootprint = originalProject.pcb.footprints.find(
   (f) => f.symbolId && f.models?.length,
 );
 const modelFile = path.resolve(
-  'examples/project/emc-flyback',
+  'examples/emc-flyback',
   selectedFootprint.models[0].path.slice('${KIPRJMOD}/'.length),
 );
 const imported = await server.componentModels.importFile(modelFile, new AbortController().signal);

@@ -66,7 +66,7 @@ Manual editing and supported simulation also work without an Agent. OpenPE bundl
 
 - **Native KiCad 10 files.** Edit `.kicad_pro`, `.kicad_sch` and `.kicad_pcb` in Source and save a portable project with its supporting assets. Save retains the bytes of unchanged native files.
 - **Local checks and fabrication files.** Run read-only ERC, DRC and Assembly Rule Check (ARC) and export supported Gerber X2, Excellon and board-outline DXF files without installing KiCad. See the [design rules](docs/DESIGN-RULES.md) and [export coverage](docs/FORMAT.md#manufacturing-export).
-- **Hierarchical schematics.** Connect pages with sheet pins, navigate using the sheet path or tree, and synchronize packages and nets across sheets into Layout. [Native hierarchy limits](docs/FORMAT.md#schematic-hierarchy)
+- **Hierarchical schematics.** Reuse a child sheet with separate component references for each instance. Navigate by path or tree, check pin and port mismatches in ERC, and synchronize packages and nets across sheets into Layout. [Native hierarchy limits](docs/FORMAT.md#schematic-hierarchy)
 - **Draw component.** Use Symbol for the schematic symbol, Footprint for pads and artwork, and Model for the component’s STEP geometry. Model and Assembly share [2D sketching, 3D extrusion, cuts and edge treatments](docs/LAYOUT.md#model-cad). Inspect the populated board in Assembly.
 - **Tags and nets.** Assign tags in **Properties → Setup**, then select a tag in **Visualization → Tags** to follow wires, [PCB traces and pours](docs/LAYOUT.md#tag-connections) across all three editors. Select a net in **Visualization → Nets** to inspect all its branches. [Highlight controls](DESIGN.md#properties-visualization-and-selection)
 - **Assembly files.** Keep the matching `.FCStd` beside the KiCad project, or export geometry as STEP. Save and close the project before switching between OpenPE, KiCad and [FreeCAD](docs/EMC-FLYBACK.md#edit-in-freecad-and-return-to-assembly).
@@ -100,6 +100,8 @@ Follow the [source setup](docs/DEVELOPMENT.md#run-from-source) to install Node.j
 ## Documentation
 
 The [documentation index](docs/README.md) covers editing workflows, [example projects](docs/EXAMPLES.md#catalog), analysis, native formats and architecture.
+
+Home pins EMC Flyback and PFC Boost STM32 at the top of Recent by default. Both projects live directly under `examples/`. The [PFC Boost STM32 example](docs/PFC-BOOST-STM32.md) includes five schematic sheets, a routed board, an inverted Blue Pill fit model and an editable enclosure. Its hardware source is distributed under CERN-OHL-S-2.0.
 
 ## Contributing
 

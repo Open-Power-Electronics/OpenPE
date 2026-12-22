@@ -29,7 +29,7 @@ const { readNativeProject } = createRequire(import.meta.url)('../electron/native
   readNativeProject: (entry: string) => Promise<NativeFiles>;
 };
 const nativeEntry = fileURLToPath(
-  new URL('../examples/project/emc-flyback/emc-flyback.kicad_pro', import.meta.url),
+  new URL('../examples/emc-flyback/emc-flyback.kicad_pro', import.meta.url),
 );
 const sourceFiles = (bundle: NativeFiles) => new Map(bundle.files.map((file) => [file.name, file]));
 const padLabelPart = (text: string) => text.replace(/[^A-Za-z0-9.-]+/g, '_').slice(0, 12) || 'pad';

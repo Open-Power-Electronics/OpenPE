@@ -67,19 +67,22 @@ try {
   await page.route('http://localhost/**', (route) =>
     route.fulfill({
       contentType: 'text/html',
-      body: '<div id="root"></div>',
+      body: '<style>.select-popup { position: fixed }</style><div id="root"></div>',
     }),
   );
   await page.goto('http://localhost');
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   await waitForAsync(page, () => window.fixture?.listeners.size === 1);
-  assert.deepEqual(await page.locator('#recent-heading h3').allTextContents(), ['EMC Flyback']);
+  assert.deepEqual(await page.locator('#recent-heading h3').allTextContents(), [
+    'EMC Flyback',
+    'PFC Boost STM32',
+  ]);
   assert.equal(await page.locator('#example-heading h3').count(), 9);
   const recentToggle = page.getByRole('button', { name: 'Recent', exact: true });
   const exampleToggle = page.getByRole('button', { name: 'Example', exact: true });
   await recentToggle.click();
   assert.equal(await recentToggle.getAttribute('aria-expanded'), 'false');
-  assert.equal(await page.locator('#recent-heading .home-example').isVisible(), false);
+  assert.equal(await page.locator('#recent-heading .home-example').first().isVisible(), false);
   assert.equal(await exampleToggle.getAttribute('aria-expanded'), 'true');
   await recentToggle.focus();
   await page.keyboard.press('Enter');
@@ -91,8 +94,9 @@ try {
   await exampleToggle.dispatchEvent('keyup', { key: 'Enter', isComposing: true, keyCode: 229 });
   assert.equal(await exampleToggle.getAttribute('aria-expanded'), 'false');
   await exampleToggle.click();
-  const projectActions = page.getByRole('button', { name: 'Project actions', exact: true });
-  assert.equal(await projectActions.count(), 1, 'Only a Recent card offers project actions.');
+  const actions = page.getByRole('button', { name: 'Project actions', exact: true });
+  assert.equal(await actions.count(), 2);
+  const projectActions = actions.first();
   await projectActions.focus();
   await projectActions.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
   assert.equal(await projectActions.getAttribute('aria-expanded'), 'false');
@@ -110,6 +114,11 @@ try {
     await page.getByRole('menuitem', { name: 'Remove from Recent', exact: true }).isDisabled(),
     true,
   );
+  await page.getByRole('menuitem', { name: 'Unpin', exact: true }).click();
+  await waitForAsync(page, () => document.querySelectorAll('#recent-heading h3').length === 1);
+  await page
+    .getByRole('button', { name: 'Open PFC Boost STM32 example', exact: true })
+    .click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Unpin', exact: true }).click();
   await waitForAsync(page, () => document.querySelectorAll('#recent-heading h3').length === 0);
   await page.evaluate(() => window.fixture.refresh());
@@ -194,7 +203,7 @@ try {
   await waitForAsync(page, () => document.querySelectorAll('#recent-heading h3').length === 0);
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: default pinned EMC Flyback, Pin/Unpin, protected removal, live refresh, keyboard/IME, independent discovery failures and retry.',
+    'PASS: default pinned EMC Flyback and PFC Boost STM32, Pin/Unpin, protected removal, live refresh, keyboard/IME, independent discovery failures and retry.',
   );
 } finally {
   await browser.close();

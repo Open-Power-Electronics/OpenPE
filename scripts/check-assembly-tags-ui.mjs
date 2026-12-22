@@ -17,7 +17,7 @@ import { observeGraphicsContexts, verifyGraphicsContexts } from './webgpu-test-h
 const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
 const { projectFromNativeFiles } = await tsImport('../lib/project.ts', import.meta.url);
 const { projectComponentTags } = await tsImport('../lib/kicad-project.ts', import.meta.url);
-const filename = 'examples/project/emc-flyback/emc-flyback.kicad_pro';
+const filename = 'examples/emc-flyback/emc-flyback.kicad_pro';
 const native = await readNativeProject(filename);
 const { pcb: board, schematic } = projectFromNativeFiles(native);
 const tags = projectComponentTags(native);

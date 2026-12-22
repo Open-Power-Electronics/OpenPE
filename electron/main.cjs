@@ -134,7 +134,13 @@ app.whenReady().then(async () => {
     { ProjectHistory },
     { ExampleProjects },
     { prepareExampleFootprints },
-    { parseProject, serializeNativeProject, projectFilename, projectFromNativeFiles, projectNativeFiles },
+    {
+      parseProject,
+      serializeNativeProject,
+      projectFilename,
+      projectFromNativeFiles,
+      projectNativeFiles,
+    },
     { createEnclosureStep },
     { exportProjectFile, projectExportFormats },
   ] = await serviceModules;
@@ -143,28 +149,22 @@ app.whenReady().then(async () => {
   const examplesRoot = app.isPackaged
     ? path.join(process.resourcesPath, 'examples-native')
     : path.join(__dirname, '..', sourceRoots.examples);
-  const projectRoot = app.isPackaged
-    ? path.join(process.resourcesPath, 'project-native')
-    : path.join(__dirname, '..', sourceRoots.project);
-  const modelStore = createSimulationModelStore(app.getPath('userData'), modelFetcher, projectRoot);
+  const modelStore = createSimulationModelStore(
+    app.getPath('userData'),
+    modelFetcher,
+    examplesRoot,
+  );
   history = new ProjectHistory(app.getPath('userData'), fileGrants);
   const cadResources = app.isPackaged ? process.resourcesPath : undefined;
-  const exampleProjects = new ExampleProjects(
-    examplesRoot,
-    fileGrants,
-    history,
-    projectRoot,
-    cadResources,
+  const exampleProjects = new ExampleProjects(examplesRoot, fileGrants, history, cadResources);
+  const recentProjects = new RecentProjects(
+    app.getPath('userData'),
+    atomicWrite,
+    defaultRecent.map((entry) => ({
+      ...entry,
+      file: path.join(examplesRoot, entry.directory, `${entry.file}.kicad_pro`),
+    })),
   );
-  const defaultRecentProject = defaultRecent[0];
-  const recentProjects = new RecentProjects(app.getPath('userData'), atomicWrite, {
-    ...defaultRecentProject,
-    file: path.join(
-      projectRoot,
-      defaultRecentProject.directory,
-      `${defaultRecentProject.file}.kicad_pro`,
-    ),
-  });
   let examplePreparation;
   // Example opens join one bounded preparation before granting a file.
   // Home performs no example Git/model checks.
@@ -189,8 +189,8 @@ app.whenReady().then(async () => {
     jlcpcbFetcher: modelFetcher,
     priceFetcher: modelFetcher,
     libraryModelFetcher: modelFetcher,
-    datasheetRoots: { examples: examplesRoot, project: projectRoot },
-    simulationProjectRoot: projectRoot,
+    datasheetRoots: { examples: examplesRoot },
+    simulationProjectRoot: examplesRoot,
     componentModelFiles: { resolve: (id) => fileGrants.location(id) },
     simulationModelFiles: {
       location: (fileId) => fileGrants.get(fileId),
@@ -613,7 +613,14 @@ app.whenReady().then(async () => {
     return history.create(fileId, source, message);
   });
   function requestUpdateRestart() {
-    if (win.isDestroyed() || closePending || closeApproved || nativeRequests || rawPicker || rawMode)
+    if (
+      win.isDestroyed() ||
+      closePending ||
+      closeApproved ||
+      nativeRequests ||
+      rawPicker ||
+      rawMode
+    )
       return false;
     closePending = 'update';
     try {
@@ -654,7 +661,7 @@ app.whenReady().then(async () => {
     projectNativeFiles,
     resourceRoot: cadResources,
     fileGrants,
-    exampleRoots: [examplesRoot, projectRoot],
+    exampleRoots: [examplesRoot],
     showSaveDialog: (options) => dialog.showSaveDialog(win, options),
     prepareModelSources: (project, bundle, file, sourceFile) =>
       prepareBoundTiModelFiles(project, bundle, file, sourceFile, app.getPath('userData')),
@@ -714,8 +721,7 @@ app.whenReady().then(async () => {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   const url = process.env.OPENPE_DEV_URL || service.base;
   win.webContents.on('will-navigate', (event, target) => {
-    if (installingUpdate || new URL(target).origin !== new URL(url).origin)
-      event.preventDefault();
+    if (installingUpdate || new URL(target).origin !== new URL(url).origin) event.preventDefault();
   });
   win.on('close', (event) => {
     if (!closeApproved && (dirty || closePending)) {

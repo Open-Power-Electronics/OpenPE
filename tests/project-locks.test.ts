@@ -76,7 +76,7 @@ async function checkLocked(file: string) {
 
 test('accepted EMC designs keep their write protection until project release, including .FCStd', async (t) => {
   const { dir, grants, blank } = await fixture(t);
-  const emc = path.resolve('examples/project/emc-flyback');
+  const emc = path.resolve('examples/emc-flyback');
   const files = ['kicad_pro', 'kicad_pcb', 'kicad_sch', 'FCStd'].map((ext) =>
     path.join(dir, `emc-flyback.${ext}`),
   );

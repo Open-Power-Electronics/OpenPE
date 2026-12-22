@@ -822,6 +822,50 @@ test('saved-zone clearance is applied to its fill only when selected', () => {
   );
 });
 
+test('whole-name net-class wildcards select clearances and reject ambiguous assignments', () => {
+  const pcb = fixture();
+  pcb.nets[0].name = '/Control.A/AC2';
+  pcb.tracks = [
+    track(pcb, { x: 0, y: 0 }, { x: 8, y: 0 }),
+    track(pcb, { x: 0, y: 0.7 }, { x: 8, y: 0.7 }, 1),
+  ];
+  const report = (...patterns: string[]) => {
+    const entry = 'wildcards.kicad_pro';
+    const source = JSON.stringify({
+      net_settings: {
+        classes: [
+          { name: 'Default', clearance: 0.2 },
+          { name: 'Power', clearance: 0.5 },
+        ],
+        netclass_patterns: patterns.map((pattern) => ({
+          pattern,
+          netclass: pattern === '*' ? 'Default' : 'Power',
+        })),
+      },
+    });
+    const sources = readPCBDesignRuleSources({
+      pcb,
+      nativeFiles: { entry, files: [{ name: entry, source }] },
+    });
+    return runPCBDesignRules(pcb, { useKiCadClearance: true }, undefined, sources);
+  };
+  for (const pattern of ['/Control.A/AC*', '*/AC?', '*trol.A*', '/Control.A/AC2*']) {
+    const result = report(pattern, '*AC2');
+    assert.equal(result.complete, true);
+    assert.match(report(pattern).issues[0].message, /net class Power/);
+  }
+  for (const pattern of ['AC*', '*/AC', '*/AC??', '/ControlXA/*', '*/ac?'])
+    assert.deepEqual(report(pattern).issues, []);
+  for (const result of [
+    report('*AC2', '*'),
+    report('*AC2', pcb.nets[0].name, '*'),
+    report('AC\\*'),
+  ]) {
+    assert.equal(result.complete, false);
+    assert.ok(result.issues.some((i) => i.ruleId === 'pcb.unsupported-clearance-rule'));
+  }
+});
+
 test('native net-class limits and overrides participate in clearance checks', () => {
   const pcb = fixture();
   pcb.tracks = [
@@ -1225,6 +1269,39 @@ test('copper-to-edge checks include cutouts, outside copper and trace widths', (
       (i) => i.ruleId === 'pcb.copper-edge',
     ).length,
     1,
+  );
+});
+
+test('arc edges resolve saved fills and clearance violations on either side of the limit', () => {
+  const board = fixture();
+  const start = { x: 0, y: 0 },
+    end = { x: 20, y: 0 };
+  board.graphics = [
+    { id: uid(), layer: 'Edge.Cuts', kind: 'arc', start, mid: { x: 10, y: -10 }, end, width: 0.05 },
+    { id: uid(), layer: 'Edge.Cuts', start: end, end: start, width: 0.05 },
+  ];
+  const pour = zone(board, rect(9, -10, 11, -8));
+  board.zones = [pour];
+  const check = (gap: number, minimum: number) => {
+    pour.filledPolygons = [{ points: rect(9.99, -10 + gap, 10.01, -9) }];
+    return runPCBDesignRules(board, { copperToEdge: minimum });
+  };
+  for (const minimum of [0, 0.25]) {
+    const pass = check(minimum + 0.0005, minimum);
+    assert.equal(pass.complete, true);
+    assert.deepEqual(pass.issues, []);
+    const fail = check(minimum - 0.0005, minimum);
+    assert.equal(fail.complete, true);
+    assert.deepEqual(
+      fail.issues.map((i) => i.ruleId),
+      ['pcb.copper-edge'],
+    );
+  }
+  const unresolved = check(0.25001, 0.25);
+  assert.equal(unresolved.complete, false);
+  assert.deepEqual(
+    unresolved.issues.map((i) => i.ruleId),
+    ['pcb.geometry-limit'],
   );
 });
 
@@ -1694,7 +1771,7 @@ test('courtyards preserve independent contours and cutouts and reject crossing o
 
 test('native EMC Flyback uses conditional clearance precedence and accepts session overrides', async () => {
   const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
-  const filename = 'examples/project/emc-flyback/emc-flyback.kicad_pro';
+  const filename = 'examples/emc-flyback/emc-flyback.kicad_pro';
   const native = await readNativeProject(filename);
   const project = projectFromNativeFiles(native);
   const board = project.pcb!;
@@ -1768,7 +1845,7 @@ test('native EMC Flyback uses conditional clearance precedence and accepts sessi
 
 test('EMC Flyback explicit single/all refill retains native clearance compliance and whole-project undo', async () => {
   const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
-  const filename = 'examples/project/emc-flyback/emc-flyback.kicad_pro';
+  const filename = 'examples/emc-flyback/emc-flyback.kicad_pro';
   const native = await readNativeProject(filename);
   const project = projectFromNativeFiles(native);
   const core = new ProjectCore(project);
@@ -1808,7 +1885,7 @@ test('EMC Flyback explicit single/all refill retains native clearance compliance
 
 test('EMC Flyback DRC completes after moving a track and refreshing saved fills', async () => {
   const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
-  const native = await readNativeProject('examples/project/emc-flyback/emc-flyback.kicad_pro');
+  const native = await readNativeProject('examples/emc-flyback/emc-flyback.kicad_pro');
   const project = projectFromNativeFiles(native);
   const board = project.pcb!;
   const core = new ProjectCore(project);

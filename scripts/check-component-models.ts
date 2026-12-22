@@ -18,7 +18,7 @@ try {
   const footprint = project.pcb!.footprints.find((f) => f.symbolId && f.models?.length)!;
   const existing = footprint.models![0];
   const modelFile = path.resolve(
-    'examples/project/emc-flyback',
+    'examples/emc-flyback',
     existing.path.slice('${KIPRJMOD}/'.length),
   );
   const source = await readFile(modelFile);
@@ -77,7 +77,7 @@ try {
   await server.componentModels.prepare(
     core.getSnapshot().project,
     copy,
-    path.resolve('examples/project/emc-flyback/emc-flyback.kicad_pro'),
+    path.resolve('examples/emc-flyback/emc-flyback.kicad_pro'),
   );
   const { readNativeProject, writeNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
   await writeNativeProject(copy, projectNativeFiles(core.getSnapshot().project!, 'copy.kicad_pro'), atomicWrite);

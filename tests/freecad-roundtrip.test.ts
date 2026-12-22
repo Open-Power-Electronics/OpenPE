@@ -38,7 +38,7 @@ test('placements round trip at both gimbal orientations, without dirtying equiva
   assert.throws(() => xyz({ x: 1, y: 0, z: 0, w: 1 }), /unit quaternion/);
 });
 
-const example = 'examples/project/emc-flyback/emc-flyback.FCStd';
+const example = 'examples/emc-flyback/emc-flyback.FCStd';
 
 // Compress just the XML, maintaining the ZIP directory offsets. FreeCAD
 // uses DEFLATE, whereas the distributor writes deterministic stored files.

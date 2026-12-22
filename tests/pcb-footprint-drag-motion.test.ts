@@ -50,7 +50,7 @@ function geometry(
 
 test('moving an owned group retains only stationary arrays and checks every package lock', async () => {
   const project = await projectFromNativeFiles(
-    await readNativeProject('examples/project/emc-flyback/emc-flyback.kicad_pro'),
+    await readNativeProject('examples/emc-flyback/emc-flyback.kicad_pro'),
   );
   const board = ownProjectData(project.pcb!);
   const selected = board.footprints
@@ -85,7 +85,7 @@ test('moving an owned group retains only stationary arrays and checks every pack
 test('incremental footprint clearance and partition match a full recompute on EMC Flyback', async () => {
   const project = ownProjectData(
     await projectFromNativeFiles(
-      await readNativeProject('examples/project/emc-flyback/emc-flyback.kicad_pro'),
+      await readNativeProject('examples/emc-flyback/emc-flyback.kicad_pro'),
     ),
   );
   const board = project.pcb!;
@@ -258,7 +258,7 @@ async function checkScheduledPlacement(source: string, id: string) {
 
 test('EMC Flyback placement schedules the private pose, keeps saved copper and has one native undo', () => {
   return checkScheduledPlacement(
-    'examples/project/emc-flyback/emc-flyback.kicad_pro',
+    'examples/emc-flyback/emc-flyback.kicad_pro',
     'b76c59b2-998d-4334-a859-2056b50232ca',
   );
 });

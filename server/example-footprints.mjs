@@ -1,16 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  readFile,
-  lstat,
-  realpath,
-  mkdir,
-  writeFile,
-  rename,
-  unlink,
-} from 'node:fs/promises';
+import { readFile, lstat, realpath, mkdir, writeFile, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import manifest from '../resources/example-catalog/footprints/manifest.json' with { type: 'json' };
+import portable from '../resources/example-catalog/pfc-boost-stm32-assets.json' with { type: 'json' };
 import emcManifest from '../resources/example-catalog/emc-flyback-assets.json' with { type: 'json' };
 import {
   parseSExpr,
@@ -31,6 +24,23 @@ import {
 import { canonicalDirectory } from './host-path.cjs';
 
 const root = fileURLToPath(new URL('../resources/example-catalog/footprints/', import.meta.url));
+const catalogRoot = path.dirname(path.resolve(root));
+const portablePackages = new Map(portable.footprints.map((item) => [item.id, item]));
+function portableAsset(id, reference) {
+  const model = portablePackages.get(id)?.models.find((m) => m.path === reference);
+  return model && portable.models[path.basename(model.path)];
+}
+
+export function appendExampleFootprintModels(id, detail) {
+  if (!detail) return detail;
+  const existing = detail.models ?? [];
+  const models = [...existing];
+  for (const host of [emcPackages, portablePackages])
+    for (const model of host.get(id)?.models ?? [])
+      if (!models.some((previous) => previous.path === model.path))
+        models.push(structuredClone(model));
+  return models.length === existing.length ? detail : { ...detail, models };
+}
 const packages = new Map(manifest.footprints.map((entry) => [entry.id, entry]));
 const emcPackages = new Map(emcManifest.footprints.map((entry) => [entry.id, entry]));
 
@@ -39,7 +49,7 @@ export function exampleFootprintSearchCatalog(official) {
   const entries = new Map(official.map((entry) => [entry.id, entry]));
   function include(record, modelPaths) {
     const original = entries.get(record.id);
-    if (!original && !record.file) return;
+    if (!original && !record.file && !record.footprint) return;
     const [library, name] = record.id.split(':');
     const filenames = new Set(modelPaths.map((model) => model.split('/').at(-1)));
     entries.set(record.id, {
@@ -54,9 +64,15 @@ export function exampleFootprintSearchCatalog(official) {
     });
   }
   for (const entry of packages.values())
-    include(entry, entry.models.flatMap((model) => [model, exampleModelPath(model)]));
-  for (const entry of emcPackages.values())
-    include(entry, entry.models.map((model) => model.path));
+    include(
+      entry,
+      entry.models.flatMap((model) => [model, exampleModelPath(model)]),
+    );
+  for (const entry of [...emcPackages.values(), ...portablePackages.values()])
+    include(
+      entry,
+      entry.models.map((model) => model.path),
+    );
   return [...entries.values()];
 }
 
@@ -99,9 +115,11 @@ export async function verifyExampleFootprints(assetRoot = root) {
 // become filesystem paths, and these assets never trigger network downloads.
 export async function exampleFootprintDetail(id) {
   const entry = packages.get(id);
-  if (!entry?.file) return emcFootprintDetail(id);
+  const source = portablePackages.get(id)?.footprint;
+  if (!entry?.file && !source)
+    return appendExampleFootprintModels(id, await emcFootprintDetail(id));
   const footprint = parseSExpr(
-    portableExampleModelSource((await readAsset(entry.file, entry.sha256)).toString()),
+    source ?? portableExampleModelSource((await readAsset(entry.file, entry.sha256)).toString()),
   );
   return {
     id,
@@ -126,6 +144,11 @@ export async function exampleFootprintDetail(id) {
   };
 }
 export async function exampleModelBytes(id, relative) {
+  const asset = portableAsset(
+    id,
+    relative.startsWith('${KIPRJMOD}/') ? relative : '${KIPRJMOD}/models/' + relative,
+  );
+  if (asset) return readAsset(asset.file, asset.sha256, catalogRoot);
   const emc = await emcModelBytes(id, relative);
   if (emc) return emc;
   relative = resolveExampleModelRelative(packages.get(id)?.models ?? [], relative);
@@ -136,6 +159,8 @@ export async function exampleModelBytes(id, relative) {
 }
 
 export async function portableExampleModelBytes(id, reference) {
+  const asset = portableAsset(id, reference);
+  if (asset) return readAsset(asset.file, asset.sha256, catalogRoot);
   if (emcPackages.get(id)?.models.some((model) => model.path === reference))
     return emcModelBytes(id, reference);
   const relative = packages
@@ -171,8 +196,27 @@ async function writeAsset(target, bytes, label) {
 }
 
 // Native project destinations are supplied by Electron, never the renderer.
+async function safeDirectory(dir) {
+  await mkdir(dir).catch((error) => {
+    if (error.code !== 'EEXIST') throw error;
+  });
+  await canonicalDirectory(dir, {
+    message: 'The example footprints folder must be a real directory beside the project.',
+  });
+}
+
 export async function prepareExampleFootprints(project, projectFile) {
-  const emcAssets = await emcProjectAssets(project);
+  const linked = new Map((await emcProjectAssets(project)).map(({ file, bytes }) => [file, bytes]));
+  for (const fp of project.pcb?.footprints ?? [])
+    for (const model of fp.models ?? []) {
+      const asset = portableAsset(fp.libraryId, model.path);
+      if (!asset) continue;
+      const target = 'models/' + path.basename(model.path);
+      if (!linked.has(target))
+        linked.set(target, await readAsset(asset.file, asset.sha256, catalogRoot));
+      else if (digest(linked.get(target)) !== asset.sha256)
+        throw new Error('Conflicting pinned models: ' + target);
+    }
   const nativeFiles = project.nativeFiles?.files ?? [];
   const nativeTable = nativeFiles.find((file) => file.name === 'fp-lib-table');
   const nativeLibraries = new Map(
@@ -210,16 +254,8 @@ export async function prepareExampleFootprints(project, projectFile) {
   ]
     .map((id) => packages.get(id))
     .filter(Boolean);
-  if (!entries.length && !emcAssets.length) return;
+  if (!entries.length && !linked.size) return;
   const directory = path.dirname(projectFile);
-  async function safeDirectory(dir) {
-    await mkdir(dir).catch((error) => {
-      if (error.code !== 'EEXIST') throw error;
-    });
-    await canonicalDirectory(dir, {
-      message: 'The example footprints folder must be a real directory beside the project.',
-    });
-  }
   await safeDirectory(directory);
   const files = new Map();
   for (const entry of entries) {
@@ -265,7 +301,7 @@ export async function prepareExampleFootprints(project, projectFile) {
     }
     await writeAsset(path.join(directory, file), bytes, file);
   }
-  for (const { file, bytes } of emcAssets) {
+  for (const [file, bytes] of linked) {
     let parent = directory;
     for (const part of file.split('/').slice(0, -1)) {
       parent = path.join(parent, part);

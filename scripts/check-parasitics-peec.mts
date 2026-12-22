@@ -34,8 +34,7 @@ async function run() {
   for (const key of keys) {
     const subset = refine ? refinement.get(key) : undefined;
     if (refine && !subset) continue;
-    const entry =
-      'examples/' + (key === 'emc-flyback' ? 'project/' : '') + key + '/' + key + '.kicad_pro';
+    const entry = `examples/${key}/${key}.kicad_pro`;
     const native = await readNativeProject(entry);
     const { pcb, schematic } = projectFromNativeFiles(native);
     assert.ok(pcb);

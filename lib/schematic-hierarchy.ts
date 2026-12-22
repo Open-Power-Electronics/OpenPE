@@ -20,6 +20,9 @@ export type SheetPage = {
   name: string;
   parentId?: string;
   blockId?: string;
+  fileName?: string;
+  instancePath?: string;
+  nativeIds?: ReadonlyMap<string, string>;
 };
 
 export type SchematicSymbols = Circuit & {
@@ -36,15 +39,15 @@ export function schematicSymbols(pages: readonly SheetPage[]): SchematicSymbols 
   const symbolLibraries = new Map<string, SExpr>();
   const ids = new Set<string>();
   const parts: Circuit['parts'] = [];
-  for (const { circuit, parentId, blockId } of pages) {
-    const path = parentId ? `${paths.get(parentId)}/${blockId}` : `/${root.id}`;
+  for (const { circuit, parentId, blockId, instancePath, nativeIds } of pages) {
+    const path = instancePath ?? (parentId ? `${paths.get(parentId)}/${blockId}` : `/${root.id}`);
     paths.set(circuit.id, path);
     for (const part of circuit.parts) {
       const id = part.id.toLowerCase();
       if (ids.has(id)) invalid(`duplicate symbol UUID ${part.id} across sheets.`);
       ids.add(id);
       parts.push(part);
-      symbolPaths.set(part.id, `${path}/${part.id}`);
+      symbolPaths.set(part.id, `${path}/${nativeIds?.get(part.id) ?? part.id}`);
       symbolLibraries.set(part.id, circuit.libraries[part.libId]);
     }
   }
@@ -56,8 +59,11 @@ export function schematicSymbols(pages: readonly SheetPage[]): SchematicSymbols 
     symbolLibrary: (id: string) => symbolLibraries.get(id),
   });
 }
-export const maxSchematicPages = 32;
-export const maxSheetPins = 32;
+export const maxSchematicFiles = 96;
+export const maxSchematicPages = 256;
+export const maxSheetDepth = 32;
+export const maxSheetPins = 256;
+const maxSheetPorts = 1024;
 
 export function sheetPinSide(shape: SheetPinShape) {
   return shape === 'output' || shape === 'tri_state' ? 1 : 0;
@@ -114,7 +120,7 @@ export function schematicSheetBlocks(circuit: Circuit): readonly SheetBlock[] {
     const nameJustify = nameEffects && child(nameEffects, 'justify');
     const nameAlignment = nameJustify?.find((item) => item === 'left' || item === 'right');
     const nodes = children(node, 'pin');
-    if (nodes.length > maxSheetPins) invalid('a sheet block supports up to 32 pins.');
+    if (nodes.length > maxSheetPins) invalid(`a sheet block supports up to ${maxSheetPins} pins.`);
     const pins = nodes.map((pin) => {
       const [px, py, angle] = geometry(child(pin, 'at'), 3);
       if (!angles.includes(angle)) invalid('sheet pins must use orthogonal directions.');
@@ -209,7 +215,8 @@ export function schematicSheetPorts(circuit: Circuit): readonly SheetPin[] {
       shape: shapeOf(val(child(node, 'shape'))),
     };
   });
-  if (ports.length > 128) invalid('a schematic supports up to 128 hierarchical labels.');
+  if (ports.length > maxSheetPorts)
+    invalid(`a schematic supports up to ${maxSheetPorts} hierarchical labels.`);
   if (isOwnedCircuit(circuit)) {
     for (const port of ports) Object.freeze(port);
     ownedPorts.set(circuit, Object.freeze(ports));

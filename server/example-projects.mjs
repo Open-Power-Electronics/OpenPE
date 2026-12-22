@@ -8,10 +8,6 @@ import { assertContainedPath, canonicalDirectory } from './host-path.cjs';
 
 const { readNativeProject } = nativeProject;
 const catalog = [...homeManifest.recent, ...homeManifest.examples];
-const nestedProjectDirectory = path.posix.relative(
-  homeManifest.sourceRoots.examples,
-  homeManifest.sourceRoots.project,
-);
 const defaultExampleId = (key) => {
   const hash = createHash('sha256').update(`openpe-example-v1:${key}`).digest('hex');
   return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
@@ -20,18 +16,10 @@ const defaultExampleId = (key) => {
 // Catalog keys resolve only original host-owned example folders. The directory
 // grant exposes the same native and supporting files used by ordinary projects.
 export class ExampleProjects {
-  constructor(
-    examplesRoot,
-    grants,
-    history,
-    projectRoot = path.resolve(examplesRoot, nestedProjectDirectory),
-    resourceRoot,
-  ) {
+  constructor(examplesRoot, grants, history, resourceRoot) {
     if (typeof examplesRoot !== 'string' || !path.isAbsolute(examplesRoot))
       throw new Error('The original example root must be an absolute host directory.');
-    if (typeof projectRoot !== 'string' || !path.isAbsolute(projectRoot))
-      throw new Error('The project root must be an absolute host directory.');
-    this.roots = { examples: path.resolve(examplesRoot), project: path.resolve(projectRoot) };
+    this.root = path.resolve(examplesRoot);
     this.resourceRoot = resourceRoot;
     this.grants = grants;
     this.history = history;
@@ -43,7 +31,6 @@ export class ExampleProjects {
           id: defaultExampleId(`example:${entry.id}`),
           filename: `${entry.file}.kicad_pro`,
           directory: entry.directory,
-          root: entry.root,
         },
       ]),
     );
@@ -59,39 +46,12 @@ export class ExampleProjects {
   }
 
   async #discover() {
-    const projects = [],
-      warnings = [];
-    const nestedProjectRoot = path.relative(this.roots.examples, this.roots.project);
-    // The reserved group also keeps the project/ identity prefix unambiguous
-    // when the two resource roots are siblings in a packaged build.
-    const excludedDirectories = [nestedProjectDirectory];
-    if (nestedProjectRoot === path.basename(this.roots.project))
-      excludedDirectories.push(nestedProjectRoot);
-    let scannedRoots = 0;
-    for (const [root, directory] of Object.entries(this.roots)) {
-      try {
-        const found = await discoverExamples(
-          directory,
-          nativeProject.nativeName,
-          root === 'project' ? 'project/' : '',
-          root === 'examples' ? excludedDirectories : undefined,
-        );
-        scannedRoots++;
-        projects.push(...found.projects.map((project) => ({ ...project, root })));
-        warnings.push(...found.warnings);
-      } catch (error) {
-        warnings.push(`Could not inspect ${root} resources: ${error.message}`);
-      }
-    }
-    if (scannedRoots === 0) throw new Error(warnings.join('\n'));
-    if (projects.length > 256) throw new Error('Example discovery exceeds 256 projects.');
+    const { projects, warnings } = await discoverExamples(this.root, nativeProject.nativeName);
     const next = new Map(this.fixedCatalog);
     const entries = projects.map((project) => {
       const fixed = catalog.find(
         (entry) =>
-          project.root === entry.root &&
-          project.directory === entry.directory &&
-          project.filename === `${entry.file}.kicad_pro`,
+          project.directory === entry.directory && project.filename === `${entry.file}.kicad_pro`,
       );
       const key = fixed ? `example:${fixed.id}` : project.key;
       next.set(key, { ...project, id: defaultExampleId(key) });
@@ -99,7 +59,7 @@ export class ExampleProjects {
         id: key.slice('example:'.length),
         title: fixed?.title ?? project.filename.replace(/\.kicad_(?:pro|sch|pcb)$/i, ''),
         description: fixed?.description ?? 'Native KiCad project',
-        section: project.root,
+        section: 'examples',
       };
     });
     this.catalog = next;
@@ -142,7 +102,7 @@ export class ExampleProjects {
       throw new Error('Unknown example project.');
     const entry = this.catalog.get(`example:${id}`);
     if (!entry) throw new Error('The example is no longer listed. Refresh Example.');
-    const root = this.roots[entry.root];
+    const root = this.root;
     const message = 'Example previews require a regular, unlinked project file.';
     const directory = await canonicalDirectory(root, { message });
     return assertContainedPath(directory, path.join(root, entry.directory, entry.filename), {
@@ -173,7 +133,7 @@ export class ExampleProjects {
   }
 
   async #openProject(entry, preparing) {
-    const file = path.join(this.roots[entry.root], entry.directory, entry.filename);
+    const file = path.join(this.root, entry.directory, entry.filename);
     const existingGrant = this.grants.find(file);
     let fileId;
     try {

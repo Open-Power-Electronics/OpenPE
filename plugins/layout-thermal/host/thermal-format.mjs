@@ -6342,6 +6342,7 @@ var pcbDesignRuleScopes = {
 var pcbDesignRuleIds = Object.values(pcbDesignRuleScopes).flat();
 var schematicRuleDefinitions = {
   "erc.reference-conflict": ["Reference conflict", "error"],
+  "erc.sheet-interface": ["Sheet pin and port mismatch", "error"],
   "erc.pin-type-unsupported": ["Unsupported pin type", "warning"],
   "erc.pin-type-inconsistent": ["Inconsistent pin type", "warning"],
   "erc.pin-unconnected": ["Unconnected pin", "error"],

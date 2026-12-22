@@ -301,7 +301,7 @@ test('EMC independent final pours rejoin before island checks and produce the sa
   installPCBGeometry(kernel);
   const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
   const project = projectFromNativeFiles(
-    await readNativeProject('examples/project/emc-flyback/emc-flyback.kicad_pro'),
+    await readNativeProject('examples/emc-flyback/emc-flyback.kicad_pro'),
   );
   const board = ownProjectData(project.pcb!, undefined, MAX_NATIVE_PCB_NODES);
   const plan = planCopperFill(board, undefined, undefined, pcbFillRuleContext(project));

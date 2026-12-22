@@ -113,8 +113,8 @@ Reviewed datasheets are host references outside Core native files, drafts, undo 
 Commands identify the schematic sheet or PCB explicitly. Replacement validates the complete canonical project, and native access uses [host grants](FORMAT.md#native-access-and-writes).
 
 The schematic hierarchy is derived from the accepted KiCad file set. The root
-keeps the existing canonical projection and each child is projected from its
-own native file. Core creates the parent block and child file together and
+keeps the existing canonical projection and each child instance is projected
+from its native file and path. Core creates the parent block and child file together and
 commits child drawing edits through the same revision, validation and undo
 path. Workbench owns the current sheet, path, hierarchy navigation and retained
 cameras. [Native hierarchy](FORMAT.md#schematic-hierarchy) owns file admission.
@@ -155,8 +155,8 @@ per turn, and rejects overlaps with unchanged wires on the net.
 Other parent pins and the child port keep their coordinates. Deleting a block
 removes its subtree and
 prunes its parent wire leads through the shared deletion rules in one undo edit.
-Deleting a parent pin removes its matching child ports and prunes the attached
-leads on both sheets. The shared deletion rules preserve surviving anchors and
+Deleting a parent pin on a single-use child removes matching ports and prunes
+leads on both sheets. A shared child's interface stays intact. The shared deletion rules preserve surviving anchors and
 branches. The parent and child changes share one revision and undo step.
 
 Extraction moves selected symbols, selected notes, internal wire networks and

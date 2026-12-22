@@ -37,7 +37,7 @@ test('cloned drafts keep only exact owned prefixes, array lengths and property o
 });
 
 test('generated validator reuse requires internal ownership, keeps errors fresh and never accepts invalid roots', () => {
-  const project = ownProject(createHomeExample(homeExampleCatalog[1].id, (id) => id));
+  const project = ownProject(createHomeExample('reference-lm2596-to220-5-buck', (id) => id));
   assert.equal(validateEditor(project), true);
   assert.equal(wasValidatedOwned(validateEditor, project), true);
   const document = ownProjectData(toProjectDocument(project));
@@ -133,7 +133,7 @@ test('cached and uncached validation agree for every Home project and changed in
 });
 
 test('browser bundles share the ownership registry without runtime code generation', async () => {
-  const fixture = createHomeExample(homeExampleCatalog[1].id, (id) => id);
+  const fixture = createHomeExample('reference-lm2596-to220-5-buck', (id) => id);
   const result = await build({
     stdin: {
       contents: `

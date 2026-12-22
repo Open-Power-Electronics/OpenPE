@@ -1466,9 +1466,7 @@ function parseKiCadPCBTree(
       // Keep enough precision to round-trip native board coordinates through an arbitrary angle.
       return { ...local(point(position), 12), id: val(uuid), size: number(size), layer: layerName };
     });
-    const hasPins =
-      part &&
-      children(schematic.libraries[part.libId], 'symbol').some((s) => children(s, 'pin').length);
+    const hasPins = part && symbolPins.size > 0;
     const netTiePadGroups = readPCBNetTiePadGroups(n, pads, fail);
     const [jumpers, duplicateJumpers] = children(n, 'jumper_pad_groups');
     const jumperPadGroups = jumpers?.slice(1).map((group) => {

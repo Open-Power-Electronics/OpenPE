@@ -56,6 +56,7 @@ const schematicCheckGroups = {
   ],
   'Symbols & pins': [
     'erc.reference-conflict',
+    'erc.sheet-interface',
     'erc.pin-type-unsupported',
     'erc.pin-type-inconsistent',
   ],

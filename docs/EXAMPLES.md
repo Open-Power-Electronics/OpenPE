@@ -1,23 +1,21 @@
 # OpenPE examples
 
-In the desktop app, add a native KiCad project directory under `examples/` or
-`examples/project/`, then return to Home or focus the window. Discovery exposes `.kicad_pro` entries
+In the desktop app, add a native KiCad project directory under `examples/`, then return to Home or focus the window. Discovery exposes `.kicad_pro` entries
 first, then standalone schematics if there is no project file, then standalone
 boards if there is no schematic. Each opens through the same native reader as
 File Open, using the native hierarchy and primary-board admission rules.
 The [home manifest](../resources/example-catalog/home-manifest.json) supplies
-bundled display metadata and stable identities for the nine curated projects and
-the default pinned EMC Flyback Recent entry. In `npm run dev:web`, the browser
-Home uses that bundled catalog. Desktop Recent keeps the EMC Flyback shortcut
-alongside actual opening/save history until it is unpinned, as defined in [Design](../DESIGN.md#home-projects-and-recovery).
-Other discovered projects appear under Example regardless of their source root.
+display metadata and stable identities for nine Example entries and two
+default Recent pins. EMC Flyback appears first, followed by
+[PFC Boost STM32](PFC-BOOST-STM32.md). Browser development uses the same
+catalog. Desktop Recent manages the shortcuts independently alongside
+actual opening and save history, as defined in [Design](../DESIGN.md#home-projects-and-recovery).
+Other discovered projects appear under Example.
 
 Discovery inspects directory entries without reading project contents or
 creating grants or Git history. It skips links and private/generated
 directories and permits up to 1,024 entries per directory, 128 immediate
-project directories per root and 256 projects across both roots. A failed
-root reports a warning alongside entries from the usable root. A total above
-256 projects fails the listing. The host resolves opaque `local-<SHA-256>`
+project directories and 256 projects. An oversized listing fails. The host resolves opaque `local-<SHA-256>`
 identities through discovery again on open and recovery.
 
 ## Catalog
@@ -25,6 +23,7 @@ identities through discovery again on open and recovery.
 | Home section   | File stem                 | Circuit             | Controller package |
 | -------------- | ------------------------- | ------------------- | ------------------ |
 | Recent default | `emc-flyback`             | EMC Flyback         | SOIC-8             |
+| Recent default | `pfc-boost-stm32`         | PFC Boost STM32     | Two 1×20 sockets   |
 | Example        | `lm2596-to220-5-buck`     | LM2596 Buck         | TO-220-5           |
 | Example        | `tps61046-bga6-boost`     | TPS61046 Boost      | BGA-6              |
 | Example        | `lm2735-msop8-sepic`      | LM2735 SEPIC        | MSOP-8             |
@@ -34,6 +33,9 @@ identities through discovery again on open and recovery.
 | Example        | `lmr12010-sot236-buck`    | LMR12010 Buck       | SOT-23-6           |
 | Example        | `lmr70503-bga8-buckboost` | LMR70503 Buck-Boost | BGA-8              |
 | Example        | `lm2598-to220-7-buck`     | LM2598 Buck         | TO-220-7           |
+
+The manifest's `bench` field identifies the ten simulation and reviewed
+controller fixtures. PFC Boost STM32 has independent hardware verification.
 
 See [Datasheets](DATASHEETS.md) for the reviewed controller records and optional
 local PDFs. [EMC Flyback](EMC-FLYBACK.md) owns that example's native conversion,
@@ -97,6 +99,7 @@ electrical/geometry features fail conversion. The runtime native adapter validat
 
 The nine curated examples ship without preassigned tags. EMC Flyback ships
 only the editable [Primary loop and Gate charge tags](EMC-FLYBACK.md).
+PFC Boost STM32 ships [three editable circuit groups](PFC-BOOST-STM32.md#design-review).
 The converters omit **Default**. Opening an example preserves its saved
 memberships and deletions. [Core](CORE.md#component-tags) assigns new components
 and copies in the same way as in other projects.
@@ -107,20 +110,14 @@ presentation, conversations and simulation results stay outside native designs.
 
 ## Original project directories and portable assets
 
-The home manifest's `sourceRoots` maps the logical `examples` and `project`
-roots to `examples/` and `examples/project/`. Each catalog entry selects a
-logical `root` and `directory` independently of its native `file` stem.
-The nine Example projects use `examples/<stem>/<stem>.kicad_pro` and EMC
-Flyback uses `examples/project/emc-flyback/emc-flyback.kicad_pro`. Each has
-matching KiCad 10 `.kicad_sch` and `.kicad_pcb` files. Both converters publish
-through `scripts/example-native-files.ts` using the path rule in
-`lib/home-examples.ts`.
+The single source root is `examples/`. The eleven bundled projects live at
+`examples/<stem>/<stem>.kicad_pro`. Each has a matching KiCad 10 root
+schematic and board. PFC Boost STM32 contains four child schematics across two levels below the root. Both default pins include editable FreeCAD enclosure documents.
+The converters use `scripts/example-native-files.ts` for their native files.
 
-The outer `examples` scan reserves its immediate `project` directory for the
-dedicated root. Directory listings for these roots exclude Finder metadata
-named exactly `.DS_Store`. Packaging copies the roots into sibling
-`examples-native/` and `project-native/` directories and excludes the nested
-group from `examples-native/`.
+Discovery ignores Finder metadata named exactly `.DS_Store`. Packaging maps
+this root to `examples-native/`. The only packaged SPICE libraries from
+these directories are the four explicitly listed EMC Flyback models.
 Their matching schematics, PCB, rules, libraries and supporting files retain
 their actual filenames. Source displays that same directory, including empty
 folders, editable ordinary text and existing PDFs. Packaging excludes private
@@ -167,11 +164,13 @@ npm run examples
 npm run build:format
 ```
 
-This regenerates the nine curated native project sets and EMC Flyback, their
-private regression snapshots, `lib/reference-simulation.json`, the shared
-conversion audit and notices, followed by the service formats. Set `KICAD_CLI`
+This regenerates the ten simulation projects, their private regression snapshots,
+`lib/reference-simulation.json`, the shared conversion audit and notices, and
+the PFC Boost STM32 hardware example and its browser data, followed by the service formats. Set `KICAD_CLI`
 to KiCad 10.0.1 for the TPS61046 refill and EMC conversion. Use KiCad 10 and
-`npm run examples:emc-flyback` to regenerate only EMC Flyback. Change the
+`npm run examples:emc-flyback` to regenerate only EMC Flyback. The independent
+`npm run examples:pfc-boost-stm32` conversion uses the prepared KiCad 10
+symbol and footprint libraries for native parity checks. Change the
 generator or source definitions to change the output.
 
 Prepare solver resources and original simulation sidecars separately; these
@@ -218,7 +217,7 @@ download manufacturer models.
 The [prepared display meshes](LIBRARIES.md#assembly-lifetime-and-caches) are
 losslessly encoded OCCT tessellations for viewing only. Component STEP sources,
 placements and notices remain authoritative.
-Project copies, including `examples/project/emc-flyback/models/D_SMA.step`, are
+Project copies, including `examples/emc-flyback/models/D_SMA.step`, are
 written from those pinned bytes and are not downloaded again.
 `scripts/download-example-models.ts` writes shared Home libraries such as
 `resources/example-catalog/simulation/models/lm2596-5-<sha256>.lib` from the
@@ -258,10 +257,10 @@ and thermal checks against that project's native bench. The pinned
 structural and connectivity checks for the generated files under KiCad 10.0.1.
 
 Example generation requires a complete OpenPE ERC report with zero issues
-for the nine schematics under `examples/` and EMC Flyback under `examples/project/`. The native portability test
-repeats the check through Core after a native Save as round trip. To check the
+for all eleven projects. Native portability tests exercise Save as on the ten simulation projects
+and verify a renamed native copy of PFC Boost STM32. To check the
 same designs with KiCad 10, run `kicad-cli sch erc --exit-code-violations` on
-each `.kicad_sch` in its original project directory with the standard KiCad
+each root `.kicad_sch` in its original project directory with the standard KiCad
 symbol libraries configured.
 
 [Simulation](SIMULATION.md#home-profiles-and-verification-scope) owns

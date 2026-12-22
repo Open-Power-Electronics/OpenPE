@@ -19,7 +19,7 @@ import { createEnclosureStep } from '../server/enclosure-step.mjs';
 // Explicit offline OpenCASCADE export/import verification. No Electron or solver.
 const require = createRequire(import.meta.url);
 const { readNativeProject } = require('../electron/native-project.cjs');
-const nativePath = path.resolve('examples/project/emc-flyback/emc-flyback.kicad_pro');
+const nativePath = path.resolve('examples/emc-flyback/emc-flyback.kicad_pro');
 const nativeFiles = await readNativeProject(nativePath);
 const example = projectFromNativeFiles(nativeFiles);
 assert.deepEqual(

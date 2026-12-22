@@ -70,7 +70,7 @@ for (const file of native.files) {
     'Native integration files stay within the isolated project.',
   );
   const bytes = file.encoding === 'fcstd'
-    ? await readFile(path.join('examples/project/emc-flyback', file.name))
+    ? await readFile(path.join('examples/emc-flyback', file.name))
     : Buffer.from(file.source, file.encoding ?? 'utf8');
   if (file.encoding === 'fcstd') assert.equal(readAssemblyArchive(bytes), file.source);
   await mkdir(path.dirname(destination), { recursive: true });

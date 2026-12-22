@@ -32,7 +32,7 @@ const {
   writeNativeProject,
 } = require('../electron/native-project.cjs');
 const { createNativeSave } = require('../electron/native-save.cjs');
-const original = path.resolve('examples/project/emc-flyback/emc-flyback.kicad_pro');
+const original = path.resolve('examples/emc-flyback/emc-flyback.kicad_pro');
 const archive = original.replace(/\.kicad_pro$/, '.FCStd');
 const companion = (bundle: KiCadProjectFiles) =>
   bundle.files.find((file) => file.encoding === 'fcstd');

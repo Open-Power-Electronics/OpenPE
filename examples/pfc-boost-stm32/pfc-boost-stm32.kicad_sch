@@ -1,0 +1,1905 @@
+(kicad_sch
+  (version 20260306)
+  (generator "eeschema")
+  (generator_version "10.0")
+  (uuid "7202e823-25ba-4b77-8a88-a38eb2bf69b9")
+  (title_block
+    (title "PFC Boost STM32 | System overview")
+    (date "2026-12-22")
+    (rev "OpenPE 2")
+    (comment 1 "Modified from gabrielfbdiniz/PFC-Boost-STM32 | CERN-OHL-S-2.0 | See NOTICE.txt"))
+  (lib_symbols
+    (symbol "Connector:Screw_Terminal_01x02"
+      (pin_names
+        (offset 1.016)
+        (hide yes))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "J"
+        (at 0 2.54 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "Screw_Terminal_01x02"
+        (at 0 -5.08 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Generic screw terminal, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "screw terminal"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "TerminalBlock*:*"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "Screw_Terminal_01x02_1_1"
+        (rectangle
+          (start -1.27 1.27)
+          (end 1.27 -3.81)
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type background)))
+        (polyline
+          (pts
+            (xy -0.5334 0.3302)
+            (xy 0.3302 -0.508))
+          (stroke
+            (width 0.1524)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy -0.5334 -2.2098)
+            (xy 0.3302 -3.048))
+          (stroke
+            (width 0.1524)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy -0.3556 0.508)
+            (xy 0.508 -0.3302))
+          (stroke
+            (width 0.1524)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy -0.3556 -2.032)
+            (xy 0.508 -2.8702))
+          (stroke
+            (width 0.1524)
+            (type default))
+          (fill
+            (type none)))
+        (circle
+          (center 0 0)
+          (radius 0.635)
+          (stroke
+            (width 0.1524)
+            (type default))
+          (fill
+            (type none)))
+        (circle
+          (center 0 -2.54)
+          (radius 0.635)
+          (stroke
+            (width 0.1524)
+            (type default))
+          (fill
+            (type none)))
+        (pin passive line
+          (at -5.08 0 0)
+          (length 3.81)
+          (name "Pin_1"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at -5.08 -2.54 0)
+          (length 3.81)
+          (name "Pin_2"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "PFC_Boost:HLK-PM12"
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "PS"
+        (at 0 5.08 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "HLK-PM12"
+        (at 0 -5.08 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" "Converter_ACDC:Converter_ACDC_Hi-Link_HLK-PMxx"
+        (at 0 -7.62 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" "https://h.hlktech.com/download/ACDC%E7%94%B5%E6%BA%90%E6%A8%A1%E5%9D%973W%E7%B3%BB%E5%88%97/1/%E6%B5%B7%E5%87%8C%E7%A7%913W%E7%B3%BB%E5%88%97%E7%94%B5%E6%BA%90%E6%A8%A1%E5%9D%97%E8%A7%84%E6%A0%BC%E4%B9%A6V2.8.pdf"
+        (at 10.16 -8.89 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Compact AC/DC board mount power module 3W 12V"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "AC/DC module power supply"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "Converter*ACDC*Hi?Link*HLK?PM*"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "HLK-PM12_0_1"
+        (rectangle
+          (start -7.62 3.81)
+          (end 7.62 -3.81)
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type background)))
+        (polyline
+          (pts
+            (xy -5.334 -0.635)
+            (xy -2.794 -0.635))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (arc
+          (start -4.064 0.635)
+          (mid -4.699 0.2495)
+          (end -5.334 0.635)
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (arc
+          (start -4.064 0.635)
+          (mid -3.429 1.0072)
+          (end -2.794 0.635)
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 3.81)
+            (xy 0 3.175))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 2.54)
+            (xy 0 1.905))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 1.27)
+            (xy 0 0.635))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 0)
+            (xy 0 -0.635))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 -1.27)
+            (xy 0 -1.905))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 -2.54)
+            (xy 0 -3.175))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 2.794 0.635)
+            (xy 3.302 0.635))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 2.794 -0.635)
+            (xy 5.334 -0.635))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 3.81 0.635)
+            (xy 4.318 0.635))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 4.826 0.635)
+            (xy 5.334 0.635))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "HLK-PM12_1_1"
+        (pin power_in line
+          (at -10.16 2.54 0)
+          (length 2.54)
+          (name "AC/L"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin power_in line
+          (at -10.16 -2.54 0)
+          (length 2.54)
+          (name "AC/N"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin power_out line
+          (at 10.16 -2.54 180)
+          (length 2.54)
+          (name "-Vout"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "3"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin power_out line
+          (at 10.16 2.54 180)
+          (length 2.54)
+          (name "+Vout"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "4"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "Device:C"
+      (pin_numbers
+        (hide yes))
+      (pin_names
+        (offset 0.254))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "C"
+        (at 0.635 2.54 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Value" "C"
+        (at 0.635 -2.54 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Footprint" ""
+        (at 0.9652 -3.81 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Unpolarized capacitor"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "cap capacitor"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "C_*"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "C_0_1"
+        (polyline
+          (pts
+            (xy -2.032 0.762)
+            (xy 2.032 0.762))
+          (stroke
+            (width 0.508)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy -2.032 -0.762)
+            (xy 2.032 -0.762))
+          (stroke
+            (width 0.508)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "C_1_1"
+        (pin passive line
+          (at 0 3.81 270)
+          (length 2.794)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 0 -3.81 90)
+          (length 2.794)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "power:+12V"
+      (power global)
+      (pin_numbers
+        (hide yes))
+      (pin_names
+        (offset 0)
+        (hide yes))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "#PWR"
+        (at 0 -3.81 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "+12V"
+        (at 0 3.556 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Power symbol creates a global label with name \"+12V\""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "global power"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "+12V_0_1"
+        (polyline
+          (pts
+            (xy -0.762 1.27)
+            (xy 0 2.54))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 2.54)
+            (xy 0.762 1.27))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 0)
+            (xy 0 2.54))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "+12V_1_1"
+        (pin power_in line
+          (at 0 0 90)
+          (length 0)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "power:GND"
+      (power global)
+      (pin_numbers
+        (hide yes))
+      (pin_names
+        (offset 0)
+        (hide yes))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "#PWR"
+        (at 0 -6.35 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "GND"
+        (at 0 -3.81 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "global power"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "GND_0_1"
+        (polyline
+          (pts
+            (xy 0 0)
+            (xy 0 -1.27)
+            (xy 1.27 -1.27)
+            (xy 0 -2.54)
+            (xy -1.27 -1.27)
+            (xy 0 -1.27))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "GND_1_1"
+        (pin power_in line
+          (at 0 0 270)
+          (length 0)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "power:PWR_FLAG"
+      (power global)
+      (pin_numbers
+        (hide yes))
+      (pin_names
+        (offset 0)
+        (hide yes))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "#FLG"
+        (at 0 1.905 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "PWR_FLAG"
+        (at 0 3.81 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Special symbol for telling ERC where power comes from"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "flag power"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "PWR_FLAG_0_0"
+        (pin power_out line
+          (at 0 0 90)
+          (length 0)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (symbol "PWR_FLAG_0_1"
+        (polyline
+          (pts
+            (xy 0 0)
+            (xy 0 1.27)
+            (xy -1.016 1.905)
+            (xy 0 2.54)
+            (xy 1.016 1.905)
+            (xy 0 1.27))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none))))
+      (embedded_fonts no)))
+  (junction
+    (at 147.32 72.39)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "4fbce88f-6446-45ee-a952-b2d07c369a82"))
+  (junction
+    (at 110.49 69.85)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "7f36bb4b-4a83-4b9c-9df2-959db4240008"))
+  (junction
+    (at 147.32 43.18)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "9857b27e-ab9d-4796-9318-51ec3f0b3234"))
+  (junction
+    (at 107.95 72.39)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "9f5ec708-e417-43c4-aed4-d110e92ec88a"))
+  (junction
+    (at 152.4 72.39)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "c7f4f66a-7467-486e-8232-b4ade675318d"))
+  (junction
+    (at 147.32 55.88)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "cde40cea-7ee3-404a-9725-df4d101868f4"))
+  (wire
+    (pts
+      (xy 152.4 72.39)
+      (xy 163.83 72.39))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "0cb6c307-2b86-4d37-89b7-bec6b2920201"))
+  (wire
+    (pts
+      (xy 140.97 52.07)
+      (xy 138.43 52.07))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "16f9babb-b882-43f7-8462-a5fd0bff2179"))
+  (wire
+    (pts
+      (xy 147.32 55.88)
+      (xy 140.97 55.88))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "18fa4905-5a4f-4f6a-8926-5e2db8600e00"))
+  (wire
+    (pts
+      (xy 88.9 69.85)
+      (xy 110.49 69.85))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "1d276bf2-fb35-45a5-b4c8-d5016293d21a"))
+  (wire
+    (pts
+      (xy 104.14 99.06)
+      (xy 163.83 99.06))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "1f7b52d3-1a97-4d03-898b-43c26873b3e2"))
+  (wire
+    (pts
+      (xy 140.97 43.18)
+      (xy 140.97 46.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "2725f9b1-359e-4725-9386-67634b41368c"))
+  (wire
+    (pts
+      (xy 104.14 101.6)
+      (xy 163.83 101.6))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "274e6936-3e4b-42e7-9c44-df7f7c523d33"))
+  (wire
+    (pts
+      (xy 88.9 72.39)
+      (xy 107.95 72.39))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "29a5aead-583e-4404-bac0-4e4b5abeb637"))
+  (wire
+    (pts
+      (xy 107.95 46.99)
+      (xy 107.95 72.39))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "3455d363-fcb7-4176-a254-ee1afb86122b"))
+  (wire
+    (pts
+      (xy 193.04 69.85)
+      (xy 204.47 69.85))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "3efea20e-3a52-4f69-afba-2860c80c792a"))
+  (wire
+    (pts
+      (xy 110.49 52.07)
+      (xy 110.49 69.85))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "43aaf29c-b3c3-4957-b3f9-30731308a869"))
+  (wire
+    (pts
+      (xy 147.32 55.88)
+      (xy 147.32 72.39))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "4a44a6eb-7835-4d7f-8b55-285601d39a8e"))
+  (wire
+    (pts
+      (xy 107.95 46.99)
+      (xy 118.11 46.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "50fa7cb8-4cae-48a5-acdf-86e94c0803fb"))
+  (wire
+    (pts
+      (xy 147.32 43.18)
+      (xy 147.32 40.64))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "52318743-412f-4c28-bde1-9967b32b229f"))
+  (wire
+    (pts
+      (xy 193.04 72.39)
+      (xy 204.47 72.39))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "5e1cf832-462a-4cfb-b0a1-230cf8f50799"))
+  (wire
+    (pts
+      (xy 104.14 85.09)
+      (xy 114.3 85.09))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "6054f7c4-5e1e-4e84-a55b-bebad23be747"))
+  (wire
+    (pts
+      (xy 140.97 43.18)
+      (xy 147.32 43.18))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "6c7df5d6-0889-4428-84ba-a1c3ebdf20b4"))
+  (wire
+    (pts
+      (xy 152.4 72.39)
+      (xy 152.4 74.93))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "790c0835-e44e-485d-ab96-a38258fcccb9"))
+  (wire
+    (pts
+      (xy 143.51 69.85)
+      (xy 163.83 69.85))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "7b4e83e6-787b-4d52-b659-c6c86544e3ce"))
+  (wire
+    (pts
+      (xy 147.32 43.18)
+      (xy 147.32 45.72))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "7bc1a1c4-fea8-4f11-a4f0-b28b7692f908"))
+  (wire
+    (pts
+      (xy 147.32 43.18)
+      (xy 158.75 43.18))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "7ceacb0f-d3b0-4e3c-bcd8-13edb4f1df24"))
+  (wire
+    (pts
+      (xy 140.97 46.99)
+      (xy 138.43 46.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "7d3fddc4-681a-4722-a2f9-c3dfa0d1f2f4"))
+  (wire
+    (pts
+      (xy 104.14 82.55)
+      (xy 114.3 82.55))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "8b6e2fa7-563b-4606-b2bd-e957a1beb0d9"))
+  (wire
+    (pts
+      (xy 110.49 69.85)
+      (xy 114.3 69.85))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "92a23a31-7d80-4f9a-8e9f-63e0bba2cb32"))
+  (wire
+    (pts
+      (xy 147.32 55.88)
+      (xy 158.75 55.88))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "99336852-9b6b-438b-a176-531703e19966"))
+  (wire
+    (pts
+      (xy 158.75 43.18)
+      (xy 158.75 45.72))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "9ef44a6f-c7c3-49a5-a5b5-10e8a5f9c553"))
+  (wire
+    (pts
+      (xy 104.14 93.98)
+      (xy 163.83 93.98))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "afbdef0a-1255-4367-990c-e892f2eba954"))
+  (wire
+    (pts
+      (xy 140.97 55.88)
+      (xy 140.97 52.07))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "b4f551c8-ccea-4a7b-a51a-396b89ee95e4"))
+  (wire
+    (pts
+      (xy 152.4 72.39)
+      (xy 147.32 72.39))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "b8c0c4b2-1724-4103-994e-c51ce8e92e09"))
+  (wire
+    (pts
+      (xy 158.75 53.34)
+      (xy 158.75 55.88))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "c1af9aa6-22d7-43a6-935f-f54bd3117208"))
+  (wire
+    (pts
+      (xy 147.32 53.34)
+      (xy 147.32 55.88))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "dc8e7ce8-167e-4a7a-a151-9d27148cc472"))
+  (wire
+    (pts
+      (xy 104.14 96.52)
+      (xy 163.83 96.52))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "e56ff6d5-31f9-4aa2-af83-50bf2ce3605a"))
+  (wire
+    (pts
+      (xy 143.51 72.39)
+      (xy 147.32 72.39))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "e70adb8f-2472-4160-b02e-021dd05bd03f"))
+  (wire
+    (pts
+      (xy 110.49 52.07)
+      (xy 118.11 52.07))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "e86b4693-9507-48f2-a230-7bcf2be2a17e"))
+  (wire
+    (pts
+      (xy 107.95 72.39)
+      (xy 114.3 72.39))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "eb99ad89-2b8b-4edc-a681-b88a2b4e8ef4"))
+  (label "L"
+    (at 91.44 72.39 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left bottom))
+    (uuid "040969a1-e67e-4bac-9b1a-4db1efd52bc3"))
+  (label "N"
+    (at 91.44 69.85 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left bottom))
+    (uuid "09316ba4-ee28-40ce-b486-fb3f86f17a70"))
+  (symbol
+    (lib_id "Connector:Screw_Terminal_01x02")
+    (at 83.82 72.39 180)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "0a2ddaa3-5449-41b1-93b5-e936d08df8ea")
+    (property "Reference" "J1"
+      (at 81.28 72.3901 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "KRE"
+      (at 81.28 69.8501 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal"
+      (at 83.82 72.39 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 83.82 72.39 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" "Generic screw terminal, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)"
+      (at 83.82 72.39 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "1"
+      (uuid "515bdf31-802d-4c3e-949c-b1aacae9bd56"))
+    (pin "2"
+      (uuid "4c138172-6a71-4afb-bc67-40b7c3c6f50a"))
+    (instances
+      (project "pfc-boost-stm32"
+        (path "/7202e823-25ba-4b77-8a88-a38eb2bf69b9"
+          (reference "J1")
+          (unit 1)))))
+  (symbol
+    (lib_id "Connector:Screw_Terminal_01x02")
+    (at 209.55 69.85 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "10e5de1b-0479-48f8-9f24-fcf778b8e189")
+    (property "Reference" "J10"
+      (at 212.09 69.8499 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "KRE"
+      (at 212.09 72.3899 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal"
+      (at 209.55 69.85 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 209.55 69.85 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" "Generic screw terminal, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)"
+      (at 209.55 69.85 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "1"
+      (uuid "9b9ad267-c800-4619-a66f-570d1b56d0c7"))
+    (pin "2"
+      (uuid "6532b6e0-5e1e-4bfe-8a0b-c8abefb71ca4"))
+    (instances
+      (project "pfc-boost-stm32"
+        (path "/7202e823-25ba-4b77-8a88-a38eb2bf69b9"
+          (reference "J10")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:C")
+    (at 147.32 49.53 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (fields_autoplaced yes)
+    (uuid "38887b51-5e5c-4e48-b40c-fe99a9fa4a2f")
+    (property "Reference" "C1"
+      (at 151.13 48.2599 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "1u"
+      (at 151.13 50.7999 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_1206_3216Metric_Pad1.33x1.80mm_HandSolder"
+      (at 148.2852 53.34 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 147.32 49.53 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" "Unpolarized capacitor"
+      (at 147.32 49.53 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "2"
+      (uuid "7508a2d8-9ca2-4063-8cee-699040bf66f5"))
+    (pin "1"
+      (uuid "a394faa3-d5ea-4326-9231-ad3e46a8968b"))
+    (instances
+      (project "pfc-boost-stm32"
+        (path "/7202e823-25ba-4b77-8a88-a38eb2bf69b9"
+          (reference "C1")
+          (unit 1)))))
+  (symbol
+    (lib_id "PFC_Boost:HLK-PM12")
+    (at 128.27 49.53 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (fields_autoplaced yes)
+    (uuid "65540207-3178-4e54-8845-8f022d585d0a")
+    (property "Reference" "PS1"
+      (at 128.27 40.64 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "HLK-PM12"
+      (at 128.27 43.18 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "Converter_ACDC:Converter_ACDC_Hi-Link_HLK-PMxx"
+      (at 128.27 57.15 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" "https://h.hlktech.com/download/ACDC%E7%94%B5%E6%BA%90%E6%A8%A1%E5%9D%973W%E7%B3%BB%E5%88%97/1/%E6%B5%B7%E5%87%8C%E7%A7%913W%E7%B3%BB%E5%88%97%E7%94%B5%E6%BA%90%E6%A8%A1%E5%9D%97%E8%A7%84%E6%A0%BC%E4%B9%A6V2.8.pdf"
+      (at 138.43 58.42 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" "Compact AC/DC board mount power module 3W 12V"
+      (at 128.27 49.53 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Link" "https://www.eletrodex.net/energia/fontes-de-alimentacao/modulos-de-fontes/hlk-modulo-fonte-encapsulada"
+      (at 128.27 49.53 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "3"
+      (uuid "71245fa4-0dc4-4325-8b4b-9d165ea25353"))
+    (pin "1"
+      (uuid "000ef837-b0cb-4c3b-a2da-8015fa94011c"))
+    (pin "2"
+      (uuid "631a605c-e2b1-4046-af16-bcadb2b7dff8"))
+    (pin "4"
+      (uuid "32ae5288-a627-4386-ac19-c822ea113d81"))
+    (instances
+      (project "pfc-boost-stm32"
+        (path "/7202e823-25ba-4b77-8a88-a38eb2bf69b9"
+          (reference "PS1")
+          (unit 1)))))
+  (symbol
+    (lib_id "power:GND")
+    (at 152.4 74.93 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "7cec857f-8365-47c1-a5d7-5dc7c8dde156")
+    (property "Reference" "#PWR03"
+      (at 152.4 81.28 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "GND_311V"
+      (at 148.59 79.248 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" ""
+      (at 152.4 74.93 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 152.4 74.93 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+      (at 152.4 74.93 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "1"
+      (uuid "9d37205e-887d-46e0-86cb-5f19cc86ec4e"))
+    (instances
+      (project "pfc-boost-stm32"
+        (path "/7202e823-25ba-4b77-8a88-a38eb2bf69b9"
+          (reference "#PWR03")
+          (unit 1)))))
+  (symbol
+    (lib_id "power:+12V")
+    (at 147.32 40.64 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (fields_autoplaced yes)
+    (uuid "8b1e7258-9862-464e-b50a-889346382b8f")
+    (property "Reference" "#PWR01"
+      (at 147.32 44.45 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "+12V"
+      (at 147.32 35.56 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at 147.32 40.64 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 147.32 40.64 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" "Power symbol creates a global label with name \"+12V\""
+      (at 147.32 40.64 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "1"
+      (uuid "fe3afe03-ce93-4f3a-b69a-4ac0f1d6656a"))
+    (instances
+      (project "pfc-boost-stm32"
+        (path "/7202e823-25ba-4b77-8a88-a38eb2bf69b9"
+          (reference "#PWR01")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:C")
+    (at 158.75 49.53 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (fields_autoplaced yes)
+    (uuid "8cd70e46-ed21-4af9-bb32-636240390c76")
+    (property "Reference" "C2"
+      (at 162.56 48.2599 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "1u"
+      (at 162.56 50.7999 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_1206_3216Metric_Pad1.33x1.80mm_HandSolder"
+      (at 159.7152 53.34 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 158.75 49.53 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" "Unpolarized capacitor"
+      (at 158.75 49.53 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "2"
+      (uuid "f188ce56-74c4-4c2b-ab16-0336b09c312a"))
+    (pin "1"
+      (uuid "0fbf2ad3-197f-424e-a9dd-c2573bf5fbd6"))
+    (instances
+      (project "pfc-boost-stm32"
+        (path "/7202e823-25ba-4b77-8a88-a38eb2bf69b9"
+          (reference "C2")
+          (unit 1)))))
+  (sheet
+    (at 71.755 78.74)
+    (size 32.385 25.4)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (fill
+      (color 0 0 0 0))
+    (uuid "1b29a4c7-d9b6-4960-a014-05d197c4753d")
+    (property "Sheetname" "MCU"
+      (at 87.9475 76.2 0)
+      (show_name no)
+      (do_not_autoplace yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Sheetfile" "mcu.kicad_sch"
+      (at 87.9475 106.68 0)
+      (show_name no)
+      (do_not_autoplace yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "PB10" output
+      (at 104.14 85.09 0)
+      (uuid "66a83fb6-7af2-4a36-b46c-2ee1486a765c")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "PB11" output
+      (at 104.14 82.55 0)
+      (uuid "384a2d47-6653-47ec-a546-5d03a5718939")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "PA7" input
+      (at 104.14 101.6 0)
+      (uuid "84343c9e-1655-4461-b579-4e09fd472289")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "PA2" output
+      (at 104.14 93.98 0)
+      (uuid "2c5d2633-4a7e-45c2-badd-872dda7d58c2")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "PB1" input
+      (at 104.14 99.06 0)
+      (uuid "93c57d36-536b-4319-aca5-13ec63e03405")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "PB0" input
+      (at 104.14 96.52 0)
+      (uuid "d776ceec-5cad-4f3e-8769-4478dfa7aea2")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (instances
+      (project "pfc-boost-stm32"
+        (path "/7202e823-25ba-4b77-8a88-a38eb2bf69b9"
+          (page "4")))))
+  (sheet
+    (at 114.3 67.31)
+    (size 29.21 20.32)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (fill
+      (color 0 0 0 0))
+    (uuid "2a0e619c-43f9-409a-a12a-cec26959e7f7")
+    (property "Sheetname" "Low Frequency Rectifier"
+      (at 128.905 64.77 0)
+      (show_name no)
+      (do_not_autoplace yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Sheetfile" "lf_rectifier.kicad_sch"
+      (at 128.905 90.17 0)
+      (show_name no)
+      (do_not_autoplace yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "AC1_IN" input
+      (at 114.3 72.39 180)
+      (uuid "5de30291-b5cc-4ff1-892c-2b3e28ba09d1")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "AC2_IN" input
+      (at 114.3 69.85 180)
+      (uuid "4e82808e-a6e1-4ce9-8bf3-db79b1d38dc1")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "DC_311V" output
+      (at 143.51 69.85 0)
+      (uuid "038a1340-dbe2-400c-85dd-3e36630ac677")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "GND_311V" output
+      (at 143.51 72.39 0)
+      (uuid "a0fbbb93-748c-4c44-b265-d76cb8a13484")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "RELAY_INRUSH" input
+      (at 114.3 85.09 180)
+      (uuid "529edd59-2e6c-41af-9d7a-1438c64a97e1")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "RELAY_ON_OFF" input
+      (at 114.3 82.55 180)
+      (uuid "b87f9ca3-dfdd-4712-9abb-37513ae3a59f")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "pfc-boost-stm32"
+        (path "/7202e823-25ba-4b77-8a88-a38eb2bf69b9"
+          (page "2")))))
+  (sheet
+    (at 163.83 67.31)
+    (size 29.21 36.83)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (stroke
+      (width 0.1524)
+      (type solid))
+    (fill
+      (color 0 0 0 0))
+    (uuid "47c705e2-9088-4a27-a91b-eda0316a0f42")
+    (property "Sheetname" "PFC"
+      (at 178.435 64.77 0)
+      (show_name no)
+      (do_not_autoplace yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Sheetfile" "pfc.kicad_sch"
+      (at 178.435 106.68 0)
+      (show_name no)
+      (do_not_autoplace yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "PFC_PWM" input
+      (at 163.83 93.98 180)
+      (uuid "716aec5f-1bae-44cc-bc60-38ee5c6d1547")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "DC_311V" input
+      (at 163.83 69.85 180)
+      (uuid "11915dc9-5d3f-4499-9be4-54139f2bdc55")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "SENSE_VIN" output
+      (at 163.83 99.06 180)
+      (uuid "2a47bec8-f18b-416b-af2d-1cc916456f2b")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "GND_311V" input
+      (at 163.83 72.39 180)
+      (uuid "060dcd2c-0c23-434a-b352-d5e3f5b54f01")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "SENSE_IL" output
+      (at 163.83 101.6 180)
+      (uuid "ec44628a-381d-4f4f-adec-dd91991813c0")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "SENSE_VOUT" output
+      (at 163.83 96.52 180)
+      (uuid "680b62e0-dafa-4461-b5aa-fa5cf9703ffe")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "DC_380V" output
+      (at 193.04 69.85 0)
+      (uuid "43c02f8d-5ed0-4233-bfa9-68ec01fda4a5")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "GND_380V" output
+      (at 193.04 72.39 0)
+      (uuid "cdadaf93-b6b6-40d3-9e56-7e6dc78cadef")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (instances
+      (project "pfc-boost-stm32"
+        (path "/7202e823-25ba-4b77-8a88-a38eb2bf69b9"
+          (page "3")))))
+  (sheet_instances
+    (path "/"
+      (page "1")))
+  (embedded_fonts no)
+  (label "L"
+    (at 77.47 53.34 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left bottom))
+    (uuid "2819e41a-748c-5f24-a520-6252dadbda94"))
+  (wire
+    (pts
+      (xy 77.47 53.34)
+      (xy 82.55 53.34))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "5cbcab04-2787-5375-aadc-92b69da18d5b"))
+  (label "N"
+    (at 91.44 53.34 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left bottom))
+    (uuid "a656276c-3bd5-5f4e-a890-a180a51ba4a2"))
+  (wire
+    (pts
+      (xy 91.44 53.34)
+      (xy 96.52 53.34))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "5ebcae2a-2587-504f-a4dc-89448ba17105"))
+  (symbol
+    (lib_id "power:PWR_FLAG")
+    (at 82.55 53.34 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board yes)
+    (dnp no)
+    (uuid "8810551e-bbda-58ee-a942-7bde23da68b2")
+    (property "Reference" "#FLG0101"
+      (at 82.55 55.88 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Value" "PWR_FLAG"
+      (at 82.55 48.895 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (instances
+      (project "pfc-boost-stm32"
+        (path "/7202e823-25ba-4b77-8a88-a38eb2bf69b9"
+          (reference "#FLG0101")
+          (unit 1))))
+    (property "Description" "Special symbol for telling ERC where power comes from"
+      (at 82.55 53.34 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (symbol
+    (lib_id "power:PWR_FLAG")
+    (at 96.52 53.34 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board yes)
+    (dnp no)
+    (uuid "861051f8-b9da-55c8-a342-8b9c35da8508")
+    (property "Reference" "#FLG0102"
+      (at 96.52 55.88 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Value" "PWR_FLAG"
+      (at 96.52 48.895 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (instances
+      (project "pfc-boost-stm32"
+        (path "/7202e823-25ba-4b77-8a88-a38eb2bf69b9"
+          (reference "#FLG0102")
+          (unit 1))))
+    (property "Description" "Special symbol for telling ERC where power comes from"
+      (at 96.52 53.34 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (text "PFC BOOST   /   STM32"
+    (exclude_from_sim no)
+    (at 71.12 19.05 0)
+    (effects
+      (font
+        (size 3 3))
+      (justify left top))
+    (uuid "dc67c29c-e301-599c-aef2-dc98470114f4"))
+  (text "01    AC INPUT & BIAS"
+    (exclude_from_sim no)
+    (at 71.12 33.02 0)
+    (effects
+      (font
+        (size 1.5 1.5))
+      (justify left top))
+    (uuid "9b74394d-9766-5327-a37c-7bf50746ed8f"))
+  (text "02    BOOST OUTPUT"
+    (exclude_from_sim no)
+    (at 184.15 49.53 0)
+    (effects
+      (font
+        (size 1.5 1.5))
+      (justify left top))
+    (uuid "218a7358-168c-5f47-ad50-23167f4ed1a1"))
+  (text "03    CONTROL & FEEDBACK"
+    (exclude_from_sim no)
+    (at 71.12 116.84 0)
+    (effects
+      (font
+        (size 1.5 1.5))
+      (justify left top))
+    (uuid "eca04233-6761-5772-a627-1251bd8fb3fc"))
+  (text "J5 / J7    STM32 module sockets     |     J2    Encoder     |     J14    I2C     |     J11    Fan"
+    (exclude_from_sim no)
+    (at 71.12 123.19 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left top))
+    (uuid "b7ef28b1-91ed-5860-a5af-b13373f06c46"))
+  (text "DESIGN REVIEW    /    NON-ISOLATED HIGH VOLTAGE"
+    (exclude_from_sim no)
+    (at 71.12 137.16 0)
+    (effects
+      (font
+        (size 1.8 1.8))
+      (justify left top))
+    (uuid "0cd8bf47-da4b-589e-a77d-34d9b9603d8c"))
+  (text "Controller ground is tied to the rectifier return. Do not connect grounded instruments.\nK1 / K2 coil ratings conflict with the +12 V rail. Check ratings and protection before use.\nENABLE and RESET_OC are local to the PFC logic. No controller firmware is supplied."
+    (exclude_from_sim no)
+    (at 71.12 144.78 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left top))
+    (uuid "b8980101-9012-5ea4-ae73-e253d9e119f2")))

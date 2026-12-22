@@ -9,7 +9,7 @@ import { projectFromNativeFiles, serializeProject } from '../server/project-form
 const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
 const source = serializeProject(
   projectFromNativeFiles(
-    await readNativeProject('examples/project/emc-flyback/emc-flyback.kicad_pro'),
+    await readNativeProject('examples/emc-flyback/emc-flyback.kicad_pro'),
   ),
 );
 const bundle = await build({

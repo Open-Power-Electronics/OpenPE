@@ -96,7 +96,7 @@ try {
   assert.equal(await application.evaluate(() => globalThis.startupCheck.calls), 1);
   await page.evaluate((fileId) => window.openpe.releaseFile(fileId), reopened.fileId);
   console.log(
-    'Desktop startup: Home skips example checks; explicit example IPC waits for all ten native KiCad/model/history preparations; preparation runs once.',
+    'Desktop startup: Home skips example checks; explicit example IPC waits for all eleven native KiCad/model/history preparations; preparation runs once.',
   );
 } finally {
   await application.close();

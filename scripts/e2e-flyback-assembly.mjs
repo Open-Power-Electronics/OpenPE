@@ -31,7 +31,7 @@ const entry = 'emc-flyback.kicad_pro';
 const document = 'emc-flyback.FCStd';
 const source = fixture
   ? path.join(root, fixture, 'project')
-  : path.resolve('examples/project/emc-flyback');
+  : path.resolve('examples/emc-flyback');
 console.log('Assembly edit evidence', folder);
 const native = await readNativeProject(path.join(source, entry));
 const files = native.files.map((file) => file.name);

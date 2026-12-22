@@ -9,7 +9,7 @@ const { readNativeProject } = (await import('../electron/native-project.cjs')).d
 const { projectFromNativeFiles } = await tsImport('../lib/kicad-project.ts', import.meta.url);
 const { withoutFills } = await tsImport('../components/pcbFillWorkerProtocol.ts', import.meta.url);
 const project = projectFromNativeFiles(
-  await readNativeProject('examples/project/emc-flyback/emc-flyback.kicad_pro'),
+  await readNativeProject('examples/emc-flyback/emc-flyback.kicad_pro'),
 );
 const trackId = 'e5b79686-7bce-4eeb-bc33-cc09e12ffe67';
 const otherId = '7536b140-2f7b-4625-9db7-77e8da3a4803';

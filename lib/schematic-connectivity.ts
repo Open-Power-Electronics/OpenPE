@@ -303,10 +303,10 @@ export function schematicConnectivity(
     circuit.junctions.forEach(addAnchor);
     for (const block of schematicSheetBlocks(circuit))
       for (const pin of block.pins)
-        interfaces.set(JSON.stringify([block.id, pin.name]), addAnchor(pin));
+        interfaces.set(JSON.stringify([circuit.id, block.id, pin.name]), addAnchor(pin));
     for (const port of schematicSheetPorts(circuit)) {
       const index = addAnchor(port);
-      const parentPin = interfaces.get(JSON.stringify([blockId, port.name]));
+      const parentPin = interfaces.get(JSON.stringify([parentId, blockId, port.name]));
       if (parentPin !== undefined) link(index, parentPin);
       named(JSON.stringify([circuit.id, 'port', port.name]), {
         name: path + port.name,

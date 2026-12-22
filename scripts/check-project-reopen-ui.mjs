@@ -30,7 +30,7 @@ const home = {
   recent: homeManifest.recent.map(({ id, title, directory, file }) => ({
     id,
     title,
-    description: `/fixture/examples/project/${directory}/${file}.kicad_pro`,
+    description: `/fixture/examples/${directory}/${file}.kicad_pro`,
     pinned: true,
   })),
 };
@@ -400,6 +400,55 @@ try {
     await page.evaluate(() => window.exampleCalls.length),
     0,
     'Save as recovery does not reconnect the original example folder.',
+  );
+  // A personal copy keeps its workspace ID on Save as. The same catalog
+  // ID must still open the original, including from the pinned Recent card.
+  await button('Home').click();
+  await button('Open EMC Flyback example').click();
+  await expectProjects(2);
+  const emcId = defaults.find((item) => item.key === 'example:emc-flyback-demo').id;
+  await page.evaluate(() => {
+    window.cancelSave = false;
+  });
+  await page
+    .locator('.project-navigation [data-project-id="' + emcId + '"]')
+    .click({ button: 'right' });
+  const savedCopy = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/api/state') &&
+      response.request().method() === 'POST' &&
+      response
+        .request()
+        .postDataJSON()
+        .documents.some((doc) => doc.id === emcId && doc.localExample === false),
+  );
+  await page.getByRole('menuitem', { name: 'Save as', exact: true }).click();
+  await savedCopy;
+  await button('Home').click();
+  await button('Open EMC Flyback example').click();
+  await page.getByTestId('schematic-canvas').first().waitFor();
+  assert.equal(
+    await projects().count(),
+    3,
+    'The pinned EMC original is distinct from its Save as copy.',
+  );
+  if (recovery.documents.length !== 3)
+    await page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/state') &&
+        response.request().method() === 'POST' &&
+        response.request().postDataJSON().documents.length === 3,
+    );
+  const distinct = recovery.documents.map((item) => item.id);
+  assert.equal(new Set(distinct).size, 3);
+  await page.reload();
+  for (const path of ['app/globals.css', 'app/workspace.css'])
+    await page.addStyleTag({ content: await readFile(path, 'utf8') });
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await expectProjects(3);
+  assert.deepEqual(
+    (await projects().evaluateAll((nodes) => nodes.map((node) => node.dataset.projectId))).sort(),
+    distinct.sort(),
   );
   assert.deepEqual(errors, []);
   console.log(

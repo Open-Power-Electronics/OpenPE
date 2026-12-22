@@ -45,7 +45,7 @@ const home = {
   recent: manifest.recent.map(({ id, title, directory, file }) => ({
     id,
     title,
-    description: `/fixture/examples/project/${directory}/${file}.kicad_pro`,
+    description: `/fixture/examples/${directory}/${file}.kicad_pro`,
     pinned: true,
   })),
 };

@@ -161,7 +161,7 @@ export function createDatasheetService({
     signal.throwIfAborted();
     let bytes = cache.get(record.example.id);
     if (!bytes) {
-      const root = roots?.[record.example.id === 'emc-flyback-demo' ? 'project' : 'examples'];
+      const root = roots?.examples;
       bytes = root
         ? await localPdf(
             path.join(root, record.example.file, 'datasheets', record.datasheet.filename),

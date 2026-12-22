@@ -133,7 +133,7 @@ async function mount(recover, chrome = 'overlay') {
             {
               id: 'emc-flyback-demo',
               title: 'EMC Flyback',
-              description: '/fixture/examples/project/emc-flyback/emc-flyback.kicad_pro',
+              description: '/fixture/examples/emc-flyback/emc-flyback.kicad_pro',
               pinned: true,
             },
           ],
