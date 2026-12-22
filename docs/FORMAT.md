@@ -276,7 +276,9 @@ normalization and lowercasing and contain 1–64 characters. Names and IDs
 exclude controls and leading or trailing whitespace. Colors use `#RRGGBB`.
 An untagged component has no membership entry.
 The limits are 128 tags, 4,096 total memberships
-and 512,000 characters for the variable. Absence means no tags.
+and 512,000 characters for the variable. Absence means no stored tags.
+
+SPICE and Pulsim reserve their names and IDs. **SPICE** (`openpe:spice`) reflects native symbol `exclude_from_sim` and is never serialized in the tag variable. **Pulsim** (`openpe:pulsim`, `#b65acd`) uses the same positive ID list as a custom tag. Without a record its membership is empty. The [system tag labels and highlight colors](API.md#component-tags) are independent of stored metadata. Only stored records count against the limits. Reading a project adds no records.
 Clearing the last tag removes the variable.
 Source validates the structure and retains unavailable IDs. See
 [component identity and edits](CORE.md#component-tags).

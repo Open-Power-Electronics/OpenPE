@@ -41052,7 +41052,7 @@ function exceedsUtf8ByteLimit(source, limit) {
 // plugins/spice-simulation/manifest.json
 var manifest_default = {
   id: "spice-simulation@openpe",
-  name: "SPICE Simulation",
+  name: "SPICE",
   description: "Run supported circuit transients and inspect voltage and current waveforms.",
   detail: "Simulate supported power-electronics circuits locally with the bundled ngspice solver. Configure transient timing, probe net voltages and component currents, and compare actual solver samples with waveform cursors. Supported circuits and verified model limits apply; results are not ERC, DRC or production validation.",
   version: "1.0.0",
@@ -41068,11 +41068,6 @@ var manifest_default = {
       "simulation.configure",
       "simulation.probes",
       "simulation.run",
-      "simulation.measure",
-      "simulation.measureBatch",
-      "simulation.settle",
-      "simulation.checkpoint",
-      "simulation.resume",
       "simulation.cancel",
       "simulation.presentation"
     ]
@@ -41214,6 +41209,39 @@ var manifest_default6 = {
   projectDirectory: "power-integrity"
 };
 
+// plugins/power-simulation/manifest.json
+var manifest_default7 = {
+  id: "power-simulation@openpe",
+  name: "Pulsim",
+  description: "Simulate switching networks with programmable sources and sampled controls.",
+  detail: "Connect voltage and current sources to a supported schematic. Combine sampled ADC, PI, arithmetic and sine blocks with phased or complementary PWM. Inspect switching waveforms, control outputs and load changes. Switches are idealized. MCU firmware execution is unavailable.",
+  version: "1.0.0",
+  author: "OpenPE",
+  category: "Simulation",
+  capabilities: [
+    "Switching transients",
+    "Sampled PI control",
+    "PWM and ADC",
+    "Complementary gates",
+    "Load steps",
+    "Local Pulsim"
+  ],
+  apiVersion: 1,
+  runtime: "builtin",
+  permissions: [],
+  contributes: {
+    capabilities: [
+      "powerSimulation.status",
+      "powerSimulation.configure",
+      "powerSimulation.run",
+      "powerSimulation.measure",
+      "powerSimulation.cancel",
+      "powerSimulation.presentation"
+    ]
+  },
+  projectDirectory: "power-simulation"
+};
+
 // plugins/runtime/manifest.mjs
 var record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var text = (value, max = 200) => typeof value === "string" && value.length > 0 && value.length <= max && !value.includes("\0");
@@ -41290,7 +41318,8 @@ function createPluginCatalog(manifests) {
 // plugins/catalog.mjs
 var bundledPluginSettings = [
   { filename: "workbench-plugins-v1.json", plugins: [manifest_default, manifest_default2, manifest_default3, manifest_default4, manifest_default5] },
-  { filename: "workbench-power-integrity-v1.json", plugins: [manifest_default6] }
+  { filename: "workbench-power-integrity-v1.json", plugins: [manifest_default6] },
+  { filename: "workbench-power-simulation-v1.json", plugins: [manifest_default7] }
 ];
 var bundledPlugins = createPluginCatalog(
   bundledPluginSettings.flatMap(({ plugins }) => plugins)
@@ -41301,6 +41330,7 @@ var PCB_DESIGN_PLUGIN_ID = manifest_default3.id;
 var LAYOUT_PARASITICS_PLUGIN_ID = manifest_default4.id;
 var EMC_PLUGIN_ID = manifest_default5.id;
 var POWER_INTEGRITY_PLUGIN_ID = manifest_default6.id;
+var POWER_SIMULATION_PLUGIN_ID = manifest_default7.id;
 
 // plugins/runtime/project-data.mjs
 function pluginProjectDirectory(id) {
@@ -43169,6 +43199,11 @@ function validateSimulationModels(models3) {
 }
 
 // lib/component-tags.ts
+var SPICE_TAG = "openpe:spice";
+var PULSIM_TAG = "openpe:pulsim";
+function pulsimTag(componentIds = []) {
+  return { id: PULSIM_TAG, name: "Pulsim", color: "#b65acd", componentIds };
+}
 var MAX_COMPONENT_TAGS = 128;
 var MAX_TAG_MEMBERSHIPS = 4096;
 var MAX_TAG_NAME = 64;
@@ -43199,6 +43234,8 @@ function readComponentTags(input) {
     if (!validText(name, MAX_TAG_NAME))
       throw new Error("Enter a tag name of 1\u201364 characters without leading or trailing spaces.");
     const key = name.normalize().toLowerCase();
+    if (id === SPICE_TAG || key === "spice" || (id === PULSIM_TAG ? name !== "Pulsim" || color !== pulsimTag().color : key === "pulsim"))
+      throw new Error("SPICE and Pulsim are reserved system tags.");
     if (names.has(key)) throw new Error("Use a different name for each tag.");
     names.add(key);
     if (typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color))
@@ -44840,6 +44877,10 @@ function replaceNativeProjectFile(project, name, source) {
     ...bundle,
     files: bundle.files.map((item) => item === file ? { ...item, source } : item)
   });
+}
+function projectComponentTags(files2) {
+  const file = files2?.files.find((item) => ext(item.name, ".kicad_pro"));
+  return file ? nativeComponentTags(projectSettings(file.source)) : [];
 }
 function projectWithNativeFiles(project, bundle) {
   const next = projectFromNativeFiles(bundle);
@@ -50743,6 +50784,7 @@ export {
   placeAssemblyShape,
   prepareProjectSource,
   projectBoundTiModels,
+  projectComponentTags,
   projectDocumentFootprints,
   projectFilename,
   projectFootprintSource,

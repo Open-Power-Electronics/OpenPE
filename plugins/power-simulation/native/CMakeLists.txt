@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.22)
+project(OpenPEPulsim LANGUAGES CXX)
+
+add_executable(openpe-pulsim main.cpp)
+target_compile_features(openpe-pulsim PRIVATE cxx_std_23)
+target_include_directories(openpe-pulsim PRIVATE "${PULSIM_INCLUDE}" "${EIGEN_INCLUDE}")
+target_compile_definitions(openpe-pulsim PRIVATE EIGEN_MPL2_ONLY NOMINMAX)
+if(MSVC)
+  set_property(TARGET openpe-pulsim PROPERTY MSVC_RUNTIME_LIBRARY MultiThreaded)
+  target_compile_options(openpe-pulsim PRIVATE /bigobj /utf-8 /permissive- /Zc:__cplusplus)
+endif()
+install(TARGETS openpe-pulsim RUNTIME DESTINATION .)

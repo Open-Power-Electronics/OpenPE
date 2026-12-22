@@ -55,7 +55,7 @@ function fixture() {
 test('the SPICE tab requires plugin availability and starts unmounted', () => {
   const { part } = fixture();
   const original = structuredClone(part);
-  for (const spiceAvailable of [undefined, false]) {
+  for (const spiceAvailable of [undefined, false, true]) {
     const html = renderToStaticMarkup(
       createElement(PartProperties, {
         part,
@@ -68,11 +68,13 @@ test('the SPICE tab requires plugin availability and starts unmounted', () => {
   }
   const enabled = renderToStaticMarkup(
     createElement(PartProperties, {
-      part,
+      part: { ...part, excludeFromSimulation: false },
+      powerTarget: () => {},
       spiceAvailable: true,
       onSave: () => true,
     }),
   );
+  assert.match(enabled, /aria-label="Pulsim" aria-selected="false"/);
   assert.match(enabled, /aria-label="General" aria-selected="true"/);
   assert.match(enabled, /aria-label="SPICE" aria-selected="false"/);
   assert.doesNotMatch(enabled, /role="switch"|Include .*in SPICE simulation/);

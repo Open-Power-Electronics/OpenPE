@@ -13,7 +13,7 @@ const send = (message) =>
 const reply = (request, result) => send({ id: request.id, result });
 const sessionId = 'fixture-deepseek';
 const projectTools = new Map();
-const live = mode.startsWith('live');
+const live = mode.startsWith('live') || mode === 'native-session-tools';
 const native = mode.startsWith('native-session');
 let activateFixtureAgent;
 if (live)
@@ -150,7 +150,7 @@ const fixtureAttachment = {
 record({ type: 'launch', mode, args, cwd: process.cwd(), pid: process.pid });
 let initialized = false;
 let sessionReady = false;
-let resumed = false;
+let prompted = false;
 const nativeSessionFile = path.join(process.cwd(), 'sessions', 'fixture-session.jsonl');
 let modelSet = false;
 let selectedModel;
@@ -369,7 +369,7 @@ input.on('line', async (line) => {
       },
     });
   }
-  if (request.method === 'session/new' || request.method === 'session/resume') {
+  if (request.method === 'session/new') {
     assert.equal(initialized, true);
     assert.equal(realpathSync(request.params.cwd), realpathSync(process.cwd()));
     assert.deepEqual(request.params.mcpServers, []);
@@ -381,17 +381,11 @@ input.on('line', async (line) => {
     sessionReady = true;
     selectedModel = firstModel;
     if (native) {
-      resumed = request.method === 'session/resume';
-      if (resumed) {
-        assert.equal(request.params.sessionId, sessionId);
-        assert.match(readFileSync(nativeSessionFile, 'utf8'), /First private turn/);
-      } else {
-        mkdirSync(path.dirname(nativeSessionFile));
-      }
+      mkdirSync(path.dirname(nativeSessionFile));
       await activateFixtureAgent();
     }
     return reply(request, {
-      ...(!resumed && { sessionId }),
+      sessionId,
       configOptions: configOptions(selectedModel),
     });
   }
@@ -426,13 +420,15 @@ input.on('line', async (line) => {
     assert.match(request.params.prompt[0].text, /Fixture question/);
     if (native) {
       const text = request.params.prompt[0].text;
-      if (resumed) {
-        assert.equal(mode, 'native-session');
+      if (prompted) {
+        assert.match(readFileSync(nativeSessionFile, 'utf8'), /First private turn/);
+        assert.ok(['native-session', 'native-session-tools'].includes(mode));
         assert.match(text, /Second private turn/);
         assert.doesNotMatch(text, /First private turn/);
       } else {
         assert.match(text, /First private turn/);
       }
+      prompted = true;
       appendFileSync(nativeSessionFile, text + '\n');
     }
     if (mode === 'images') {
@@ -444,7 +440,11 @@ input.on('line', async (line) => {
       );
     }
     promptRequest = request;
-    if (live) await runLiveTools();
+    if (mode === 'native-session-tools') {
+      await projectTools
+        .get('openpe_query')
+        .execute({ name: 'core.state' }, { signal: new AbortController().signal });
+    } else if (live) await runLiveTools();
     if (mode === 'tools') {
       const methods = [
         'fs/read_text_file',

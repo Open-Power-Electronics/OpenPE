@@ -15,6 +15,7 @@ import type { PCBTag, PCBTagPaths } from '@/lib/pcb-tag-paths';
 import { componentTagGroups, taggedSymbolColors, type ComponentTag } from '@/lib/component-tags';
 import { guardButtonActivation } from './button-activation';
 import TagRow from './TagRow';
+import { tagsForDisplay } from './tag-order';
 import {
   TagColorProvider,
   TagColorEditor,
@@ -43,7 +44,10 @@ export function ComponentTagProvider({
   children: ReactNode;
 }) {
   const [active, setActive] = useState<string>();
-  const groups = useMemo(() => componentTagGroups(parts ?? [], tags), [parts, tags]);
+  const groups = useMemo(
+    () => componentTagGroups(parts ?? [], tagsForDisplay(tags)),
+    [parts, tags],
+  );
   const value = useMemo(() => {
     const tag = groups.tags.find(({ id }) => id === active);
     const colors = tag ? taggedSymbolColors(groups, tag) : emptyColors;

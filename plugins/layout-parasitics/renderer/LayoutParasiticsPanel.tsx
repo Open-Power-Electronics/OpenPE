@@ -39,8 +39,8 @@ const { min: minFrequencyHz, max: maxFrequencyHz } = PARASITICS_FREQUENCY_RANGE;
 const branchValueFormat = new Intl.NumberFormat('en', { maximumSignificantDigits: 4 });
 const analysisModes = [
   ['net', 'Net'],
+  ['tags', 'Tag'],
   ['terminal', 'Terminal'],
-  ['tags', 'Tags'],
 ] as const;
 
 export type LayoutParasiticsMode = (typeof analysisModes)[number][0];
@@ -510,28 +510,33 @@ export default function LayoutParasiticsPanel({
           <section
             className="layout-property-section"
             aria-busy={current.status === 'pending'}
-            aria-label="Results"
+            aria-label={mode === 'terminal' ? 'Results' : undefined}
           >
-            <div className="layout-property-section-title">
-              <h3>Results</h3>
-              {current.status === 'pending' && (
-                <span role="status" aria-label="Calculating…">
-                  <LoadingSignal />
-                </span>
-              )}
-            </div>
-            {network && reduced && <CopperNetworkResult network={network} reduced={reduced} />}
+            {(mode === 'terminal' || current.status === 'pending') && (
+              <div className="layout-property-section-title">
+                {mode === 'terminal' && <h3>Results</h3>}
+                {current.status === 'pending' && (
+                  <span role="status" aria-label="Calculating…">
+                    <LoadingSignal />
+                  </span>
+                )}
+              </div>
+            )}
+            {network && reduced && (
+              <LayoutParasiticsConnections
+                key={network.netId}
+                board={board}
+                network={network}
+                reduced={reduced}
+              />
+            )}
             {reduction?.error && (
               <p className="dialog-error" role="alert">
                 {reduction.error}
               </p>
             )}
             {measurement && (
-              <TerminalResult
-                measurement={measurement}
-                start={terminals[0]?.label}
-                end={terminals[1]?.label}
-              />
+              <TerminalResult measurement={measurement} start={terminals[0]} end={terminals[1]} />
             )}
             {current.status === 'error' && (
               <p className="dialog-error" role="alert">
@@ -602,29 +607,20 @@ function TerminalSelection({
   end?: string;
 }) {
   return (
-    <>
-      <dl className="layout-parasitics-readout">
-        <div>
-          <dt>PCB net</dt>
-          <dd>{netName ?? '—'}</dd>
-        </div>
-        <div>
-          <dt>Terminal 1</dt>
-          <dd>{start ?? '—'}</dd>
-        </div>
-        <div>
-          <dt>Terminal 2</dt>
-          <dd>{end ?? '—'}</dd>
-        </div>
-      </dl>
-      {(!start || !end) && (
-        <p className="layout-parasitics-selection-hint">
-          {start
-            ? 'Select a second pad or via on the same net.'
-            : 'Select two pads or vias on the same net.'}
-        </p>
-      )}
-    </>
+    <dl className="layout-parasitics-readout">
+      <div>
+        <dt>PCB net</dt>
+        <dd>{netName ?? '—'}</dd>
+      </div>
+      <div>
+        <dt>Terminal 1</dt>
+        <dd>{start ?? 'Select a pad or via'}</dd>
+      </div>
+      <div>
+        <dt>Terminal 2</dt>
+        <dd>{end ?? (start ? 'Select on same net' : '—')}</dd>
+      </div>
+    </dl>
   );
 }
 
@@ -634,8 +630,8 @@ function TerminalResult({
   end,
 }: {
   measurement: ParasiticsTerminalResult;
-  start?: string;
-  end?: string;
+  start: ReturnType<typeof describeTerminal>;
+  end: ReturnType<typeof describeTerminal>;
 }) {
   return (
     <>
@@ -665,42 +661,12 @@ function TerminalResult({
       </dl>
       {start && end && (
         <TerminalConnection
-          start={start}
-          end={end}
+          start={{ name: start.label, position: start.position }}
+          end={{ name: end.label, position: end.position }}
           resistanceOhm={measurement.shortestResistanceOhm}
           inductanceNh={measurement.routeSelfInductanceNh}
         />
       )}
-    </>
-  );
-}
-
-function CopperNetworkResult({
-  network,
-  reduced,
-}: {
-  network: LayoutParasiticsNetwork;
-  reduced: ReturnType<typeof reduceCopperNetwork>;
-}) {
-  return (
-    <>
-      <dl className="layout-parasitics-readout">
-        <div>
-          <dt>Islands</dt>
-          <dd>{network.islands.length}</dd>
-        </div>
-        <div>
-          <dt>Branches</dt>
-          <dd>{reduced.branches.length}</dd>
-        </div>
-        {network.meshLayers.map(({ layer, pitchMm }) => (
-          <div key={layer}>
-            <dt>{layer} mesh pitch</dt>
-            <dd>{branchValueFormat.format(pitchMm)} mm</dd>
-          </div>
-        ))}
-      </dl>
-      <LayoutParasiticsConnections key={network.netId} network={network} reduced={reduced} />
     </>
   );
 }

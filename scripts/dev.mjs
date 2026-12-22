@@ -7,6 +7,7 @@ import { withDevPreparationCache } from './dev-preparation-cache.mjs';
 const rendererURL = 'http://127.0.0.1:3000';
 const ngspicePreparation = ['scripts/prepare-ngspice.mjs'];
 const thermalPreparation = ['scripts/prepare-thermal.mjs'];
+const pulsimPreparation = ['scripts/prepare-pulsim.mjs'];
 /** Node argument lists shared by development startup and `scripts/build.mjs`. */
 export const formatPreparation = ['Preparing project formats', [['scripts/build-format.mjs']]];
 export const examplePreparation = [
@@ -20,7 +21,7 @@ export const examplePreparation = [
 ];
 export const solverVerification = [
   'Verifying solver resources',
-  [ngspicePreparation, thermalPreparation],
+  [ngspicePreparation, thermalPreparation, pulsimPreparation],
 ];
 
 function launch(spawnProcess, args, env, logger, label, outputOptions) {
@@ -52,14 +53,16 @@ export async function prepareDevResources({
   cache = true,
   cancelled = () => false,
 } = {}) {
+  let failed = false;
   const run = async ([message, commands]) => {
-    if (cancelled()) return;
+    if (failed || cancelled()) return;
     logger.status(message);
     for (const args of commands) {
-      if (cancelled()) return;
+      if (failed || cancelled()) return;
       const task = launch(spawnProcess, args, env, logger, 'prepare', { quiet: true });
       const result = await task.done;
       if (result.error || result.code !== 0) {
+        failed = true;
         task.capture.replayStdout();
         throw failure(message, result);
       }
@@ -67,7 +70,9 @@ export async function prepareDevResources({
   };
   const thermal = run(['Verifying thermal resources', [thermalPreparation]]);
   // The two solver bundles share source archives on Linux.
-  const solvers = thermal.then(() => run(['Verifying ngspice resources', [ngspicePreparation]]));
+  const solvers = thermal.then(() =>
+    run(['Verifying ngspice and Pulsim resources', [ngspicePreparation, pulsimPreparation]]),
+  );
   const prepare = async () => {
     await run(formatPreparation);
     // Missing analytical Home models are generated with the bundled Gmsh.
@@ -163,7 +168,11 @@ export async function runDev({
       for (;;) {
         let available = false;
         try {
-          available = await Promise.race([probe(rendererURL, probing.signal), rendererExit, timeout]);
+          available = await Promise.race([
+            probe(rendererURL, probing.signal),
+            rendererExit,
+            timeout,
+          ]);
         } catch (error) {
           if (rendererResult || error.message === 'Renderer startup timed out.') throw error;
         }

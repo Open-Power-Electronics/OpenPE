@@ -106,6 +106,7 @@ const serviceModules = Promise.all([
   import('../server/example-models.mjs'),
   import('../server/project-spice-files.mjs'),
   import('../server/project-thermal-files.mjs'),
+  import('../server/project-power-files.mjs'),
   import('../server/project-history.mjs'),
   import('../server/example-projects.mjs'),
   import('../server/example-footprints.mjs'),
@@ -129,6 +130,7 @@ app.whenReady().then(async () => {
     { createSimulationModelStore },
     { createProjectSpiceStore },
     { createProjectThermalStore },
+    { createProjectPowerStore },
     { ProjectHistory },
     { ExampleProjects },
     { prepareExampleFootprints },
@@ -179,6 +181,7 @@ app.whenReady().then(async () => {
       ? path.join(process.resourcesPath, 'ngspice', '47', 'Spice64')
       : undefined,
     thermalRoot: app.isPackaged ? process.resourcesPath : undefined,
+    powerSimulationRoot: app.isPackaged ? process.resourcesPath : undefined,
     // Vendor resources follow the desktop's system proxy instead of Node's direct HTTP stack.
     simulationModelFetcher: modelFetcher,
     datasheetFetcher: modelFetcher,
@@ -201,6 +204,10 @@ app.whenReady().then(async () => {
     thermalResultFiles: {
       forProject: (fileId) =>
         fileGrants.get(fileId) ? createProjectThermalStore(() => fileGrants.get(fileId)) : null,
+    },
+    powerResultFiles: {
+      forProject: (fileId) =>
+        fileGrants.get(fileId) ? createProjectPowerStore(() => fileGrants.get(fileId)) : null,
     },
   });
   win = new BrowserWindow({

@@ -1,5 +1,5 @@
-import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
-import { Check, X } from 'lucide-react';
+import { isSystemTag } from '@/lib/component-tags';
+import { createContext, useContext, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { CapabilityHost } from '@/api/capabilities';
 import type { ComponentTag } from '@/lib/component-tags';
 import { guardButtonActivation } from './button-activation';
@@ -25,7 +25,8 @@ const Context = createContext<{
   draft?: Draft;
   setDraft: (next?: Draft) => void;
   saving: boolean;
-  apply: () => void;
+  composing: RefObject<boolean>;
+  apply: (text: string) => void;
 } | null>(null);
 
 // Keep one draft per project when switching visualization tabs and editors.
@@ -39,16 +40,18 @@ export function TagColorProvider({
   const [draft, setDraft] = useState<Draft>();
   const [saving, setSaving] = useState(false);
   const writing = useRef(false);
-  async function apply() {
+  const composing = useRef(false);
+  async function apply(text: string) {
     if (
       !editing ||
       editing.disabled ||
       !draft ||
+      composing.current ||
       writing.current ||
       draft.revision !== editing.revision
     )
       return;
-    const color = parseHexColor(draft.text);
+    const color = parseHexColor(text);
     if (!color) return;
     const { tag, revision } = draft;
     if (color === tag.color.toLowerCase()) return setDraft(undefined);
@@ -63,14 +66,14 @@ export function TagColorProvider({
       );
       setDraft(undefined);
     } catch (error) {
-      setDraft({ ...draft, error: (error as Error).message });
+      setDraft({ ...draft, text, error: (error as Error).message });
     } finally {
       writing.current = false;
       setSaving(false);
     }
   }
   return (
-    <Context.Provider value={{ editing, draft, setDraft, saving, apply }}>
+    <Context.Provider value={{ editing, draft, setDraft, saving, composing, apply }}>
       {children}
     </Context.Provider>
   );
@@ -86,23 +89,34 @@ export function useVisualizationEditing() {
 }
 
 export function TagSwatch({ tag, viewId }: { tag: ComponentTag; viewId: string }) {
-  const { editing, draft, setDraft } = useContext(Context)!;
+  const { editing, draft, setDraft, saving, composing } = useContext(Context)!;
   const swatch = (
     <span className="editor-visibility-swatch" style={{ backgroundColor: tag.color }} aria-hidden />
   );
-  if (!editing || !tag.componentIds.length)
+  if (!editing || isSystemTag(tag.id) || !tag.componentIds.length)
     return <span className="tag-color-trigger">{swatch}</span>;
   const label = 'Edit color for ' + tag.name;
+  const expanded = draft?.tag.id === tag.id;
+  const pending = draft && (draft.text !== draft.tag.color || draft.revision !== editing.revision);
   return (
     <button
       type="button"
       className="tag-color-trigger"
       aria-label={label}
       title={label + ' · ' + tag.color.toUpperCase()}
-      disabled={editing.disabled || !!draft}
-      aria-expanded={draft?.tag.id === tag.id}
-      onKeyDown={guardButtonActivation}
-      onClick={() => setDraft({ tag, revision: editing.revision, viewId, text: tag.color })}
+      disabled={saving || (!expanded && (editing.disabled || pending))}
+      aria-expanded={expanded}
+      onPointerDown={(event) => {
+        // Dismissing from the swatch must not commit the HEX field on blur first.
+        if (expanded) event.preventDefault();
+      }}
+      onKeyDown={(event) => guardButtonActivation(event, composing.current)}
+      onClick={() => {
+        if (composing.current) return;
+        setDraft(
+          expanded ? undefined : { tag, revision: editing.revision, viewId, text: tag.color },
+        );
+      }}
     >
       {swatch}
     </button>
@@ -110,19 +124,23 @@ export function TagSwatch({ tag, viewId }: { tag: ComponentTag; viewId: string }
 }
 
 export function TagColorEditor({ viewId }: { viewId: string }) {
-  const { editing, draft, setDraft, saving, apply } = useContext(Context)!;
-  const composing = useRef(false);
+  const { editing, draft, setDraft, saving, composing, apply } = useContext(Context)!;
+  // A preset changes and commits in one event, before React publishes the new draft.
+  const selected = useRef('');
   if (!draft || !editing) return null;
   const stale = draft.revision !== editing.revision;
   const disabled = editing.disabled || stale || saving;
   const color = parseHexColor(draft.text);
-  const change = (text: string) => setDraft({ ...draft, text, error: undefined });
+  const change = (text: string) => {
+    selected.current = text;
+    setDraft({ ...draft, text, error: undefined });
+  };
   const cancel = () => {
     if (!saving && !composing.current) setDraft(undefined);
   };
   return (
     <div
-      className="component-tag-editor tag-color-editor"
+      className="tag-color-editor"
       role="group"
       aria-label={'Color for ' + draft.tag.name}
       data-pending-edit
@@ -140,7 +158,7 @@ export function TagColorEditor({ viewId }: { viewId: string }) {
         label="Choose tag color"
         hexLabel="Tag color HEX"
         value={color ?? draft.tag.color}
-        text={draft.text}
+        text={draft.text === draft.tag.color ? undefined : draft.text}
         composing={composing}
         openOnMount={draft.viewId === viewId}
         disabled={disabled}
@@ -149,33 +167,17 @@ export function TagColorEditor({ viewId }: { viewId: string }) {
         onReset={() => change(draft.tag.color)}
         onEdit={change}
         onChange={change}
+        onCommit={() => apply(selected.current)}
         onCancel={cancel}
       />
-      <button
-        type="button"
-        className="icon-button"
-        title="Cancel tag color"
-        aria-label="Cancel tag color"
-        disabled={saving}
-        onClick={cancel}
-      >
-        <X size={16} aria-hidden />
-      </button>
-      <button
-        type="button"
-        className="icon-button"
-        title="Apply tag color"
-        aria-label="Apply tag color"
-        disabled={disabled || !color}
-        onClick={() => {
-          if (!composing.current) apply();
-        }}
-      >
-        <Check size={17} aria-hidden />
-      </button>
       {(stale || draft.error) && !saving && (
         <small role="alert">
-          {stale ? 'The project changed. Cancel this color edit before trying again.' : draft.error}
+          {stale ? 'The project changed. Reopen the color editor to try again.' : draft.error}
+          {stale && (
+            <button type="button" onClick={cancel}>
+              Discard draft
+            </button>
+          )}
         </small>
       )}
     </div>

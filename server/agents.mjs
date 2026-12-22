@@ -444,7 +444,7 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
     : makePrompt(
         {
           ...request,
-          ...((retainedCodex || retainedClaude) && { history: [] }),
+          ...(options.nativeSession?.continuing && { history: [] }),
           capabilities: capabilityEnabled,
           questionTool,
         },
@@ -466,7 +466,9 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
       'The Agent text and image request exceeds 32 MiB. Reduce attachments and retry.',
     );
   if (provider === 'deepseek' || provider === 'antigravity') {
-    const launch = await (options.resolve || resolveAgent)(provider);
+    const launch = options.nativeSession?.continuing
+      ? undefined
+      : await (options.resolve || resolveAgent)(provider);
     if (signal.aborted) return { outcome: 'cancelled' };
     const { runACPAgent } = await import('./agent-acp.mjs');
     return runACPAgent(
@@ -482,18 +484,19 @@ async function runAgentTransport(provider, request, cwd, emit, signal, options, 
         timeoutMs: options.timeoutMs,
         questions: options.questions,
         capabilities: capabilityEnabled ? capabilities : undefined,
-        nativeSession: raw || provider === 'antigravity' ? undefined : options.nativeSession,
+        nativeSession: raw ? undefined : options.nativeSession,
         images,
       },
     );
   }
   if (provider === 'pi') {
-    const launch = await (options.resolve || resolveAgent)(provider);
-    if (signal.aborted) return { outcome: 'cancelled' };
-    const { supportsNativeSession } = await verifyPiIsolation(launch, options);
     const nativeSession = raw ? undefined : options.nativeSession;
-    if (nativeSession?.continuing && !supportsNativeSession)
-      throw new Error('This Pi runtime no longer supports reopening the private OpenPE session.');
+    const launch = nativeSession?.continuing
+      ? undefined
+      : await (options.resolve || resolveAgent)(provider);
+    if (signal.aborted) return { outcome: 'cancelled' };
+    const supportsNativeSession =
+      nativeSession?.continuing || (await verifyPiIsolation(launch, options)).supportsNativeSession;
     return runPiAgent(request, providerPrompt, launch, cwd, emit, signal, {
       ...options,
       capabilities: capabilityEnabled ? capabilities : undefined,

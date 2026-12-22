@@ -5,6 +5,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
+import { checkTagPadEdges } from './tag-overlay-test-helpers.mjs';
 
 const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
 const { projectFromNativeFiles } = await tsImport('../lib/project.ts', import.meta.url);
@@ -62,9 +63,11 @@ const {variants,project,tags}=window.fixture;
 const {schematic}=project;
 const pages=[{circuit:schematic,name:'Root'}];
 window.captureSchematic=async()=> (await captureSchematicPNG(document.querySelector('#circuit'))).dataUrl;
-// Temporary inspection tag on two routed footprints, without changing the saved project.
+// Temporary inspection tags, without changing the saved project.
 const clampTags=color=>[...tags,{id:'clamp-check',name:'Clamp pair',color,
-  componentIds:schematic.parts.filter(p=>['C15','R9'].includes(p.ref)).map(p=>p.id)}];
+  componentIds:schematic.parts.filter(p=>['C15','R9'].includes(p.ref)).map(p=>p.id)},
+  {id:'resistor-check',name:'Clamp resistors',color,
+  componentIds:schematic.parts.filter(p=>['T1','R9','R10'].includes(p.ref)).map(p=>p.id)}];
 const host=createCapabilityHost();
 const originalQuery=host.query;
 window.measurements=[];
@@ -251,33 +254,45 @@ try {
     await page.mouse.up({ button: 'middle' });
     await settle();
     const steps = Math.round(Math.log(scale / initial.scale) / Math.log(1.12));
-    for (let i = 0; i < steps; i++) {
-      await page.mouse.wheel(0, -100);
+    for (let i = 0; i < Math.abs(steps); i++) {
+      await page.mouse.wheel(0, -100 * Math.sign(steps));
       await settle();
     }
     await page.mouse.move(4, 4);
     await settle();
   };
   const tagButton = (name) => referenceButton(drawer, 'Highlight tag ' + name);
+  const detail = async (target, scale, name) => {
+    await focus(target, scale);
+    const { x, y } = await camera(target);
+    await page.screenshot({
+      path: dir + '/' + name + '.png',
+      animations: 'disabled',
+      clip: { x: Math.round(x) - 420, y: Math.round(y) - 280, width: 840, height: 560 },
+    });
+  };
   const primary = tagButton('Primary loop');
   const gate = tagButton('Gate charge');
-  for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
-    assert.equal(
-      await gate.evaluate(
-        (el, flags) =>
-          el.dispatchEvent(
-            new KeyboardEvent('keydown', {
-              key: 'Enter',
-              bubbles: true,
-              cancelable: true,
-              ...flags,
-            }),
-          ),
-        flags,
-      ),
-      false,
-    );
-  }
+  const checkComposition = async (control) => {
+    for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+      assert.equal(
+        await control.evaluate(
+          (el, flags) =>
+            el.dispatchEvent(
+              new KeyboardEvent('keydown', {
+                key: 'Enter',
+                bubbles: true,
+                cancelable: true,
+                ...flags,
+              }),
+            ),
+          flags,
+        ),
+        false,
+      );
+    }
+  };
+  await checkComposition(gate);
   await gate.press('Enter');
   await drawing.locator('[data-tag-connection="RG1"]').first().waitFor({ state: 'attached' });
   assert.equal(await drawing.locator('[data-component-tag]').count(), 7);
@@ -287,15 +302,23 @@ try {
   assert.equal(await drawing.locator('[data-tag-airwire]').count(), 0);
   const pours = drawing.locator('[data-tag-pour]');
   assert.equal(await pours.count(), 1);
-  assert.equal(await pours.evaluate((el) => getComputedStyle(el).opacity), '0.32');
-  const copperPaths = drawing.locator('[data-tag-route-layer] [data-tag-overlay] path');
-  assert.equal(await drawing.locator('[data-tag-route-layer] [data-tag-overlay] path:not([data-tag-track])').count(), 0);
-  assert.equal(await drawing.locator('[data-tag-connection="PGND"] path').count(), 0);
+  assert.equal(await pours.evaluate((el) => getComputedStyle(el).opacity), '0.5');
+  assert.equal(await pours.locator('pattern rect').getAttribute('fill-opacity'), '0.36');
+  const copperPaths = drawing.locator('[data-tag-route-layer] [data-tag-overlay] [data-tag-track]');
+  const extraPaths = drawing.locator('[data-tag-overlay] path:not([data-tag-track]):not([data-tag-pad])');
+  assert.equal(await extraPaths.count(), 0);
+  const ground = drawing.locator('[data-tag-connection="PGND"] [data-tag-copper]');
+  assert.ok(await ground.count());
+  assert.deepEqual(await drawing.locator('[data-tag-connection="GATE"] [data-tag-copper]').evaluateAll(
+    nodes => nodes.map(n => n.getAttribute('d')),
+  ), ['M86.4 93.22L86.4 95.99', 'M86.4 95.99L85.4 95.99']);
+  assert.equal(await tagList.locator('.layout-tag-key').count(), 0);
   assert.equal(await drawing.locator('[data-tag-route-layer] [stroke-dasharray]').count(), 0);
   assert.ok(await copperPaths.evaluateAll((paths) => paths.every((path) =>
-    getComputedStyle(path).stroke === getComputedStyle(path.closest('[data-tag-overlay]')).stroke
+    getComputedStyle(path).stroke === getComputedStyle(path.parentElement).stroke
   )));
   const gateInk = await copperPaths.first().evaluate((el) => getComputedStyle(el).stroke);
+  await checkTagPadEdges(drawing.locator('[data-tag-route-layer="F.Cu"]'), 'var(--pcb-front)', gateInk);
   assert.deepEqual(
     await pours.locator('pattern rect').evaluateAll((fills) => fills.map((el) => getComputedStyle(el).fill)),
     [gateInk],
@@ -312,6 +335,7 @@ try {
     );
   }
   assert.equal(await drawer.locator('.tag-visualization [aria-pressed=true]').count(), 1);
+  await detail([86, 95.5], 56, 'gate-r5');
   await focus([86, 101], 15.1);
   await page.setViewportSize({ width: 3120, height: 940 });
   const circuit = page.locator('#circuit');
@@ -323,8 +347,13 @@ try {
     const clear = await drawing.locator('[data-component-tag] > text').evaluateAll((texts, ref) => {
       const text = texts.find((node) => node.textContent === ref);
       const x = text.getBoundingClientRect().left;
-      const pads = text.parentElement.querySelectorAll('[data-tag-pad]');
-      return pads.length === 2 && [...pads].every((pad) => pad.getBoundingClientRect().right < x);
+      const labels = text.parentElement.querySelectorAll('[data-tag-pad-label]');
+      const drawing = text.closest('[data-tag-drawing]');
+      return labels.length === 2 && [...labels].every((label) => {
+        const id = CSS.escape(label.dataset.tagPadLabel);
+        const pad = drawing.querySelector('[data-tag-pad-base="' + id + '"]');
+        return pad && pad.getBoundingClientRect().right < x;
+      });
     }, ref);
     assert.ok(clear, ref + ' stays clear of both pad numbers.');
   }
@@ -430,7 +459,8 @@ try {
   const fills = drawer.getByRole('checkbox', { name: 'Filled zones' });
   await fills.uncheck();
   assert.equal(await pours.count(), 0);
-  assert.equal(await drawing.locator('[data-tag-route-layer] [data-tag-overlay] path:not([data-tag-track])').count(), 0);
+  assert.ok(await ground.count());
+  assert.equal(await extraPaths.count(), 0);
   assert.ok(await drawing.locator('[data-tag-copper]').count());
   await fills.check();
   await tab.click();
@@ -459,10 +489,10 @@ try {
     if (index === 0) {
       await staticDrawing();
       const holes = await drawing
-        .locator('[data-tag-pad] circle[fill="var(--pcb-hole)"]')
+        .locator('[data-tag-pad-hole] circle[fill="var(--pcb-hole)"]')
         .evaluateAll((nodes) =>
           nodes.map((node) => [
-            node.closest('[data-tag-pad]').dataset.tagPad,
+            node.closest('[data-tag-pad-hole]').dataset.tagPadHole,
             Number(node.getAttribute('r')),
           ]),
         );
@@ -494,7 +524,7 @@ try {
   }
   await page.evaluate(() => window.showParasitics());
   const dock = page.getByRole('region', { name: 'Layout Parasitics', exact: true });
-  await dock.getByRole('tab', { name: 'Tags', exact: true }).click();
+  await dock.getByRole('tab', { name: 'Tag', exact: true }).click();
   const picker = dock.getByRole('combobox', { name: 'Component tag' });
   assert.match(await picker.innerText(), /Primary loop/);
   const routes = dock.getByRole('table', { name: 'Tagged routes' });
@@ -531,8 +561,8 @@ try {
   await waitResults(6);
   assert.equal(await page.evaluate(() => window.measurements.length), 11);
   const swValues = routes.locator('tbody tr').filter({ hasText: 'SW' });
-  // The tag table reports the shortest mesh path in mΩ and nH.
-  assert.deepEqual(await swValues.locator('td').allTextContents(), ['3.448', '1.322']);
+  // Default DC mesh route between T1.4 and Q1.2 in mΩ and nH.
+  assert.deepEqual(await swValues.locator('td').allTextContents(), ['2.942', '1.092']);
   assert.match(await swButton.innerText(), /T1\.4 to Q1\.2/);
   await settle();
   await page.mouse.move(4, 4);
@@ -619,13 +649,15 @@ try {
       }
     }
   };
-  await checkTracks(4);
-  assert.equal(await drawing.locator('[data-tag-connection="PGND"] path').count(), 0);
+  await checkTracks(6);
+  assert.equal(await ground.count(), 2);
   await primary.click();
   await page.evaluate(() => window.inspectClamp('#ffac35'));
   await page.getByRole('button', { name: 'Highlight tag Clamp pair', exact: true }).click();
   await drawing.locator('[data-tag-via]').first().waitFor({ state: 'attached' });
-  await checkTracks(15);
+  await checkTracks(16);
+  assert.equal(await drawing.locator('[data-tag-copper][d="M107.67 67.3L111.6 67.3"]').count(), 1);
+  assert.equal(await drawing.locator('[data-tag-copper][d="M111.6 72.7L113 72.7"]').count(), 1);
   const drills = await drawing
     .locator('[data-tag-drill]')
     .evaluateAll((nodes) =>
@@ -649,10 +681,10 @@ try {
           .evaluateAll((nodes) =>
             nodes.map((n) => [n.getAttribute('d'), n.getAttribute('stroke-width')]),
           );
-      assert.deepEqual(
-        await traces('[data-tag-overlay] path'),
-        await traces('[data-tag-connection] > path'),
-      );
+      const baseStrokes = await traces('[data-tag-connection] > path');
+      const tags = await traces('[data-tag-overlay] [data-tag-track]');
+      assert.deepEqual(tags.map(t => t[0]), baseStrokes.map(t => t[0]));
+      assert.ok(tags.every((t, i) => Number(t[1]) === Number(baseStrokes[i][1]) * 0.74));
       const stroke = await group
         .locator('[data-tag-copper]')
         .first()
@@ -665,13 +697,13 @@ try {
       .locator('[data-tag-via] > circle:first-child')
       .evaluateAll((nodes) => nodes.map((n) => n.getAttribute('fill')));
     assert.deepEqual(rings, Array(2).fill('var(--pcb-through)'));
-    for (const selector of ['[data-tag-route-layer]', '[data-tag-pad]', '[data-tag-via]']) {
+    for (const selector of ['[data-tag-track]', '[data-tag-pad]', '[data-tag-via] [data-tag-overlay]']) {
       const overlays = await drawing
-        .locator(selector + ' [data-tag-overlay]')
+        .locator(selector)
         .evaluateAll((nodes) =>
           nodes.map((n) => [
-            n.getAttribute('stroke') ?? n.getAttribute('fill'),
-            n.getAttribute('opacity'),
+            n.getAttribute('fill') ?? n.parentElement.getAttribute('stroke'),
+            n.closest('[data-tag-overlay]').getAttribute('opacity'),
           ]),
         );
       assert.ok(overlays.length);
@@ -697,12 +729,13 @@ try {
     .first()
     .waitFor({ state: 'attached' });
   await checkTint('#ffac35');
-  await checkTracks(15);
+  await checkTracks(16);
   await page.evaluate(() => window.showParasitics());
-  await dock.getByRole('tab', { name: 'Tags', exact: true }).click();
+  await dock.getByRole('tab', { name: 'Tag', exact: true }).click();
   await waitResults(2);
   const key = page.getByRole('group', { name: 'Connection layers' });
   const selectBottom = referenceButton(key, 'B.Cu');
+  await checkComposition(selectBottom);
   await selectBottom.click();
   await page.mouse.move(4, 4);
   assert.equal(await selectBottom.getAttribute('aria-pressed'), 'true');
@@ -716,7 +749,7 @@ try {
   await referenceButton(key, 'F.Cu').click();
   assert.equal(await bottom.getAttribute('opacity'), null);
   await routes.getByRole('button', { name: /^CLAMP / }).click();
-  await checkTracks(6);
+  await checkTracks(7);
   assert.equal(await drawing.locator('[data-tag-via]').count(), 2);
   await page.mouse.move(4, 4);
   await page.screenshot({ path: dir + '/native-track-clamp.png', animations: 'disabled' });
@@ -724,11 +757,17 @@ try {
   const clamp = routes.getByRole('button', { name: /^CLAMP / });
   assert.match(await clamp.innerText(), /C15\.1 to R9\.1/);
   await staticDrawing();
-  await checkTracks(6);
+  await checkTracks(7);
   await settle();
   assert.equal(await page.evaluate(() => window.measurements.length), queries);
   await dock.getByRole('button', { name: 'Close Layout Parasitics' }).click();
   await tagButton('Clamp pair').click();
+  await tagButton('Clamp resistors').click();
+  await drawing.locator('[data-tag-copper][d="M111.6 67.3L107.67 67.3"]').waitFor({ state: 'attached' });
+  assert.equal(await pours.count(), 2);
+  await detail([113.7, 69.8], 40, 'clamp-r9-r10');
+  await focus([113.7, 69.8], 15);
+  await tagButton('Clamp resistors').click();
   await page.evaluate(() => window.inspectClamp(false));
   await page.getByRole('button', { name: 'Highlight tag Primary loop', exact: true }).click();
   await drawing

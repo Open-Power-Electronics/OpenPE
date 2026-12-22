@@ -1,5 +1,5 @@
 import { fmt, type Circuit, type Point } from './circuit';
-import { componentTagGroups } from './component-tags';
+import { simulationTags, componentTagGroups } from './component-tags';
 import {
   projectComponentTags,
   projectSchematicPages,
@@ -232,7 +232,10 @@ export function locateAgentChange(
   const { view, documentId, ids } = target;
   if (
     target.tagId &&
-    !projectComponentTags(project.nativeFiles).some((tag) => tag.id === target.tagId)
+    !simulationTags(
+      projectSchematicSymbols(project).parts,
+      projectComponentTags(project.nativeFiles),
+    ).some((tag) => tag.id === target.tagId)
   )
     return;
   if (view === 'canvas') {
@@ -386,8 +389,14 @@ function assignedTargets(
   assignments: NonNullable<EditFields['assignments']>,
 ) {
   const parts = projectSchematicSymbols(after).parts;
-  const { owners, tags } = componentTagGroups(parts, projectComponentTags(after.nativeFiles));
-  const previous = componentTagGroups(parts, projectComponentTags(before.nativeFiles)).tags;
+  const { owners, tags } = componentTagGroups(
+    parts,
+    simulationTags(parts, projectComponentTags(after.nativeFiles)),
+  );
+  const previous = componentTagGroups(
+    parts,
+    simulationTags(projectSchematicSymbols(before).parts, projectComponentTags(before.nativeFiles)),
+  ).tags;
   const assigned = new Map<string, string>();
   for (const { tagId, partIds } of assignments) {
     const additions = new Set(tags.find((tag) => tag.id === tagId)?.componentIds);

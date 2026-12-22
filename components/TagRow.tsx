@@ -1,3 +1,4 @@
+import { isSystemTag } from '@/lib/component-tags';
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Trash2 } from 'lucide-react';
 import CanvasContextMenu from './CanvasContextMenu';
@@ -28,7 +29,7 @@ export default function TagRow({
       <div ref={row} tabIndex={-1} className={className} data-active={pressed}>
         {children}
       </div>
-      {editing && (
+      {editing && !isSystemTag(tag.id) && (
         <CanvasContextMenu
           target={row}
           label={'Tag actions for ' + tag.name}

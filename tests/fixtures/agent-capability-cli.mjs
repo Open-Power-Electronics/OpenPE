@@ -26,7 +26,7 @@ input.on('line', (line) => {
     const prompt = message.params.input[0].text;
     assert.match(prompt, /capabilities\.list/);
     assert.match(prompt, /Reuse definitions within the turn/);
-    assert.match(prompt, /simulation\.measure for one voltage or current/);
+    assert.match(prompt, /simulation\.status for progress, errors or waveform details/);
     assert.match(prompt, /Await the command and reuse its result/);
     send({ id: message.id, result: { turn: { id: 'turn' } } });
     send({ method: 'turn/started', params: { turn: { id: 'turn' } } });

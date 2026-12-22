@@ -38,7 +38,7 @@ test('thermal failure projection classifies native failures without returning or
 
 test('thermal public validation messages are exact and cannot carry appended native output', () => {
   for (const message of [
-    'Run SPICE Simulation again to record full-resolution heat inputs over the final 20% of the transient.',
+    'Run SPICE again to record full-resolution heat inputs over the final 20% of the transient.',
     'The SPICE heat sources are stale. Load SPICE heat sources again.',
     'SPICE heat input was changed. Reload SPICE heat sources or choose Manual.',
     'PCB thermal boundary display exceeds 250,000 triangles. Increase Mesh size.',

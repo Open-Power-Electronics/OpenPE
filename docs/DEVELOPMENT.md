@@ -4,7 +4,7 @@ OpenPE targets Windows x64, macOS arm64 and Linux x64 (glibc 2.41+, Debian 13 or
 
 ## Install the app
 
-Download the Windows x64 NSIS installer, macOS arm64 DMG, or Linux x64 AppImage or Debian package from [GitHub Releases](https://github.com/Open-Power-Electronics/OpenPE/releases). Each includes ngspice, Gmsh, Elmer, libraries and examples. Replace `<version>` in the Linux commands with the installer version.
+Download the Windows x64 NSIS installer, macOS arm64 DMG, or Linux x64 AppImage or Debian package from [GitHub Releases](https://github.com/Open-Power-Electronics/OpenPE/releases). Each includes ngspice, Pulsim, Gmsh, Elmer, libraries and examples. Replace `<version>` in the Linux commands with the installer version.
 
 For complete offline component previews, [add the official KiCad STEP library](LIBRARIES.md#add-the-official-step-library).
 
@@ -58,7 +58,8 @@ Install Node.js 24 and Git, then clone [Open-Power-Electronics/OpenPE](https://g
 
 Install Rust 1.92 or newer with Cargo and the `wasm32-unknown-unknown` target.
 With rustup and a current default toolchain, run `rustup target add wasm32-unknown-unknown`.
-Desktop installers already contain the compiled module.
+Desktop installers already contain the compiled module. Source builds also
+require the [Pulsim build tools](#pulsim-build).
 
 On Linux x64, follow the [Linux solver build steps](#maintainer-solver-builds)
 after `npm ci` and before
@@ -73,7 +74,7 @@ npm run dev
 If dependency installation skipped scripts, run `npm run postinstall` before starting Electron.
 
 `npm run dev` prepares PCB geometry, formats and Home assets, verifies or downloads the
-prebuilt solver resources, and starts Electron with renderer hot reload. Use
+prebuilt solver resources, prepares Pulsim and starts Electron with renderer hot reload. Use
 `npm run dev -- --verbose` for preparation logs. If a solver release is
 unavailable, prepare [a verified local archive or rebuild](#solver-release-access).
 
@@ -94,7 +95,7 @@ npm run dev:web
 
 Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Browser and desktop development share this port. Native file dialogs and Agent chat require Electron; authenticated CAD previews and bundled plugins follow the [browser preview boundaries](ARCHITECTURE.md#browser-development-previews).
 
-Prepare missing CAD/thermal resources with `npm run thermal:prepare`, ngspice with `npm run simulation:prepare`, and the optional full KiCad STEP collection with `npm run libraries:download-models`.
+Prepare missing CAD/thermal resources with `npm run thermal:prepare`, ngspice with `npm run simulation:prepare`, Pulsim with `npm run pulsim:prepare`, and the optional full KiCad STEP collection with `npm run libraries:download-models`.
 
 ## Checks and generation
 
@@ -146,7 +147,7 @@ To try either Linux package, follow [Install the app](#install-the-app) using th
 `package.json` supplies the version and supported package targets.
 
 macOS arm64 beta builds use a local ad hoc signature to seal the finished app
-bundle. The embedded ngspice and thermal files retain their pinned bytes inside
+bundle. The embedded ngspice, Pulsim and thermal files retain their pinned bytes inside
 that seal. This build uses no Apple signing credentials and is not notarized.
 
 ### Release candidates
@@ -201,6 +202,34 @@ designs, offline resources, corresponding sources, notices and current builds.
 The [saved plugin results](PLUGINS.md#project-data-directories) beside examples
 are independent of test output. See [Storage and build boundaries](ARCHITECTURE.md#storage-and-build-boundaries)
 for the application-owned stores and generated files.
+
+## Pulsim build
+
+Source builds need Git, CMake 3.22+ and a C++23 toolchain. On Windows x64,
+install Visual Studio 2022 Build Tools with Desktop development with C++,
+the Windows SDK and CMake. macOS arm64 targets current Xcode and Linux x64
+targets Debian 13 with GCC 14. Installed apps need no build tools.
+
+`npm run pulsim:prepare` runs during desktop development and build. It checks
+the host-specific binary, build inputs, notice and Eigen source archive.
+For a fresh build it retrieves only the [Pulsim 3.1.0](https://github.com/lgili/Pulsim/tree/e292ab0cc8460c5c8c651b5f77416ffc38fb8f8a)
+headers and license and the Eigen 3.4.0 archive, verifying the pinned hashes
+before compilation. Subsequent builds reuse `.openpe/pulsim-src/`. The build
+produces `resources/pulsim/3.1.0/` and a host-specific
+`plugins/power-simulation/host/pulsim-build.json` inside the application.
+Keep generated host binaries and this lock out of Git. The installer includes
+Eigen sources in `third-party-source/eigen-3.4.0.tar.gz`.
+`npm run pulsim:verify` performs an offline verification without rebuilding
+or running the solver.
+
+Run `npm test -- tests/power-simulation.test.ts tests/project-power-files.test.ts`
+for contracts. The isolated browser checks use
+`node scripts/check-simulation-ui.mjs --pulsim` for a sampled voltage loop
+and `node scripts/check-simulation-ui.mjs --pulsim-bridge` for two complementary
+PWM pairs. Run graphical checks singly. With explicit solver authorization, set
+`OPENPE_TEST_PULSIM=1` for these commands to include real numerical runs.
+The browser still uses a simulated desktop host. See [Pulsim](PULSIM.md)
+for circuit coverage.
 
 ## Solver release access
 

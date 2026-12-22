@@ -8,7 +8,7 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
-import { ArrowDown, CircuitBoard, Check, CheckCheck, Ellipsis, Search } from 'lucide-react';
+import { ArrowDown, CircuitBoard, Check, CheckCheck, Ellipsis, Plus } from 'lucide-react';
 import { exceedsUtf8ByteLimit, utf8ByteLength } from '@/api/utf8-byte-limit';
 import { circuitFingerprint, type Circuit } from '@/lib/circuit';
 import type { PCB } from '@/lib/pcb';
@@ -251,7 +251,6 @@ export default function Chat({
   getWorkspaceContext,
   capabilities,
   onLocateChange,
-  onFind,
 }: CompletionProps & {
   doc: Circuit;
   pcb?: PCB | null;
@@ -292,7 +291,6 @@ export default function Chat({
   ) => AgentWorkspaceContext | Promise<AgentWorkspaceContext>;
   capabilities?: AgentCapabilities;
   onLocateChange?: LocateChange;
-  onFind?: (trigger: HTMLButtonElement) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -1738,7 +1736,7 @@ export default function Chat({
           draftComposing.current &&
           event.target instanceof Element &&
           event.target.closest(
-            '.agent-message-edit, .annotation-attachments-pending button, .agent-message-queue button, .chat-conversation-search-trigger, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
+            '.agent-message-edit, .annotation-attachments-pending button, .agent-message-queue button, .chat-new-session, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
           )
         )
           event.preventDefault();
@@ -1776,7 +1774,7 @@ export default function Chat({
           (draftComposing.current || event.nativeEvent.isComposing || event.keyCode === 229) &&
           event.target instanceof Element &&
           event.target.closest(
-            '.agent-message-queue button, .chat-conversation-search-trigger, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
+            '.agent-message-queue button, .chat-new-session, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
           )
         ) {
           event.preventDefault();
@@ -1788,18 +1786,20 @@ export default function Chat({
         <div className="session-picker">
           <h2 className="session-title">{conversationTitle}</h2>
         </div>
-        {presentationActive && messages.length > 0 && onFind && (
+        {presentationActive && onNewSession && (
           <button
             type="button"
-            className="icon-button chat-conversation-search-trigger"
-            aria-label="Find in conversation"
-            aria-keyshortcuts="Control+F Meta+F"
-            title="Find in conversation"
-            onClick={(event) => {
-              if (!draftComposing.current) onFind?.(event.currentTarget);
+            className="icon-button chat-new-session"
+            aria-label="New session"
+            title="New session"
+            disabled={projectClosing}
+            onClick={() => {
+              if (draftComposing.current) return;
+              if (!messages.length && !busy) composerInput.current?.focus({ preventScroll: true });
+              onNewSession();
             }}
           >
-            <Search size={17} aria-hidden="true" />
+            <Plus size={17} aria-hidden="true" />
           </button>
         )}
       </div>

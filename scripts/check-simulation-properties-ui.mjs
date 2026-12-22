@@ -322,7 +322,7 @@ try {
   assert.equal(
     await page.getByRole('switch').count(),
     0,
-    'Participation belongs to SPICE settings.',
+    'Participation belongs to Setup tags.',
   );
 
   async function inspectSpice(part, verify, circuit = null) {

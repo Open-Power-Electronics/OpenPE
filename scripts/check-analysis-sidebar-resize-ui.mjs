@@ -423,11 +423,11 @@ try {
     canvasId: 'schematic-canvas',
     sidebar: page.getByTestId('schematic-properties-panel'),
     handleName: 'Resize properties width',
-    openName: 'SPICE Simulation',
+    openName: 'SPICE',
     closeName: 'Close simulation settings',
     minimum: 280,
   });
-  await button('SPICE Simulation').click();
+  await button('SPICE').click();
   const spiceSettings = page.getByRole('region', { name: 'Simulation settings', exact: true });
   await spiceSettings.waitFor();
   const schematicSidebar = page.getByTestId('schematic-properties-panel');

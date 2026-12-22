@@ -282,12 +282,14 @@ assigns the portable reference. Undo restores the previous model list.
 
 ## Component tags
 
+Core exposes two permanent [simulation tags](FORMAT.md#component-tags) independently of plugin state. A mixed sheet assignment updates native SPICE flags and stored memberships in the same commit. Removing the last member leaves each system tag available.
+
 Component Properties, Visualization and Agent use [`part.tags`](API.md#component-tags) to
 assign or remove a tag or edit its shared name and color in one transaction
 with the usual revision, Source and close gates. The [native variable](FORMAT.md#component-tags)
 participates in Save, recovery and history. Highlighting is presentation only.
 
-[`project.tags.delete`](API.md#component-tags) removes the named tag ID and
+[`project.tags.delete`](API.md#component-tags) removes the named custom tag ID and
 all its memberships, including unresolved ones, in one project edit. Other
 tags, symbols and connections remain intact. Clearing the last tag removes
 the native variable. Unknown IDs reject the edit.
@@ -302,7 +304,7 @@ New projects start with an empty **Default** tag (`default`, `#0aab86`).
 [Bundled examples](EXAMPLES.md#editing-and-agent-access) omit this initial tag.
 When an edit adds components on any sheet, Core adds them to that tag in
 the same undo step. This includes duplicates, pasted components and virtual
-parts. Copies receive only this initial membership. Adding another unit
+parts. Copies receive only this initial stored membership and retain their native SPICE flag. Adding another unit
 of an existing component preserves its current assignments.
 
 The tag keeps its ID through name and color edits. If that ID is absent,

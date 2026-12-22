@@ -247,9 +247,7 @@ function Results({
               ]}
             />
             {load.voltageV < 0 ? (
-              <p className={styles.warning}>
-                The modeled voltage drop exceeds the source voltage at this load current.
-              </p>
+              <p className={styles.warning}>Voltage drop exceeds the source at this current.</p>
             ) : load.meetsMinimum !== undefined ? (
               <p className={load.meetsMinimum ? styles.note : styles.warning}>
                 {load.meetsMinimum ? 'Meets minimum voltage' : 'Below minimum voltage'}
@@ -553,9 +551,7 @@ export default function PowerIntegrityPanel({
             disabled={pending}
             onChange={(voltage) => patch({ voltage })}
           />
-          {pads.byNet.size < 2 && (
-            <p className={styles.note}>The PCB needs pads on two different nets.</p>
-          )}
+          {pads.byNet.size < 2 && <p className={styles.note}>Pads on two nets required.</p>}
         </section>
         <section className="layout-property-section" aria-label="Loads">
           <div className="layout-property-section-title">
@@ -690,7 +686,7 @@ export default function PowerIntegrityPanel({
         )}
         {pending && (
           <span className="editor-analysis-status" role="status">
-            Calculating DC voltage drop…
+            Calculating…
           </span>
         )}
         <FooterAction

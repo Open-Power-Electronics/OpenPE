@@ -1,3 +1,4 @@
+import { passiveValue } from '../../../lib/passive-value';
 import { pinPositions, libraries, type Circuit, type Part, type Point } from '../../../lib/circuit';
 import { displayPartValue, partFields, unitGraphics } from '../../../lib/library';
 import {
@@ -40,7 +41,6 @@ import {
   buildEmcFlybackSpice,
 } from './spice-emc-flyback';
 export { validatedSimulationResult } from './waveform';
-export { spiceCheckpointUnavailable, validateSpiceAnalysisInput } from './spice-analysis';
 
 export type TransientConfig = {
   inputId: string;
@@ -55,16 +55,6 @@ export type TransientConfig = {
   step: number;
 };
 export type ProbeTarget = { kind: 'voltage' | 'current'; id: string; pin?: number };
-export type SpiceMeasurementInput = { target: ProbeTarget; time: number };
-export type SpiceMeasurement = {
-  time: number;
-  value: number;
-  unit: 'V' | 'A';
-  vector: string;
-  label: string;
-  bracket: [number, number];
-  version: string;
-};
 export type SpiceTrace = {
   label: string;
   unit: 'V' | 'A';
@@ -175,39 +165,6 @@ export function defaultTransient(d: Circuit): TransientConfig {
     stop: 0.002,
     step: 0.0000001,
   };
-}
-
-/** Parse engineering notation ourselves: SPICE's M means milli, whereas our UI uses SI M. */
-export function passiveValue(text: string, kind: 'R' | 'C' | 'L'): number {
-  const primary = text.split('/')[0].trim();
-  const unit = kind === 'R' ? '(?:Ω|ohms?)?' : kind === 'C' ? 'F?' : 'H?';
-  const match = primary.match(
-    new RegExp(
-      `^([+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?)\\s*(meg|[fpnuµμmkKMG])?\\s*${unit}$`,
-    ),
-  );
-  if (!match)
-    throw new Error(
-      `Unsupported ${kind} value "${text}". Use a value such as 10k, 47uF or 22uH; a rating may follow /. `,
-    );
-  const scales: Record<string, number> = {
-    f: 1e-15,
-    p: 1e-12,
-    n: 1e-9,
-    u: 1e-6,
-    µ: 1e-6,
-    μ: 1e-6,
-    m: 1e-3,
-    k: 1e3,
-    K: 1e3,
-    M: 1e6,
-    meg: 1e6,
-    G: 1e9,
-  };
-  const value = Number(match[1]) * (scales[match[2]] ?? 1);
-  if (!Number.isFinite(value) || value < 1e-15 || value > 1e12)
-    throw new Error(`Value "${text}" must be positive and between 1e-15 and 1e12.`);
-  return value;
 }
 
 function hierarchicalSpiceNets(

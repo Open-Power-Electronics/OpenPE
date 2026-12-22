@@ -135,7 +135,7 @@ preparation barrier and private Git behavior.
 
 The nine Example projects show simulation source/load components to the right of their connectors. EMC Flyback shows V1, R21, V2, R22 and I1 in a separate framed Simulation testbench area above the original circuit. All use named-rail connections with no Footprint assignment or PCB packages; source and load settings come from those native components.
 Unassigned components render as Virtual; physical/virtual classification is
-independent of model support and Include in SPICE simulation.
+independent of model support and SPICE membership.
 
 TI simulation models live in ignored `models/` sidecars. Their sources are pinned in
 [reference-models-lock.json](../resources/reference-models-lock.json) and, for

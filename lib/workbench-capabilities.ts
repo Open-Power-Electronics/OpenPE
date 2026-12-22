@@ -56,6 +56,10 @@ export type WorkbenchCapabilityPorts = {
     failed: (message: string) => void;
   };
   simulation: (visible: boolean, signal: AbortSignal) => Promise<unknown>;
+  powerSimulation?: {
+    available: () => boolean | string;
+    show: (visible: boolean, signal: AbortSignal) => Promise<unknown>;
+  };
   thermal?: (visible: boolean, signal: AbortSignal) => Promise<unknown>;
   enclosureExport?: (signal: AbortSignal) => Promise<{ name: string } | null>;
   enclosureExportAvailable?: () => boolean | string;
@@ -390,6 +394,21 @@ export function registerWorkbenchCapabilities(
     emptyCapabilityInput,
     (_, signal) => ports().simulation(false, signal),
   );
+  if (ports().powerSimulation) {
+    for (const visible of [true, false]) {
+      command(
+        visible ? 'powerSimulation.show' : 'powerSimulation.hide',
+        visible
+          ? 'Open Pulsim to configure schematic network sources, sampled controls, PWM and probes.'
+          : 'Hide Pulsim and cancel active work while retaining completed results.',
+        emptyCapabilityInput,
+        (_, signal) => ports().powerSimulation!.show(visible, signal),
+        false,
+        false,
+        () => ports().powerSimulation!.available(),
+      );
+    }
+  }
   if (ports().thermal) {
     command(
       'thermal.show',

@@ -13,6 +13,27 @@ function contextUsage(usedTokens, windowTokens) {
   ];
 }
 
+// ACP thoughts have no block IDs. Only the merged Workbench stream sees both
+// provider chunks and actual OpenPE calls from the separate HTTP bridge.
+export function createTurnEmitter(provider, write) {
+  if (provider !== 'deepseek' && provider !== 'antigravity') return write;
+  let block = 0;
+  return (event) => {
+    if (event.type === 'process') {
+      if (event.text) write({ ...event, id: `${event.id}-${block}` });
+      return;
+    }
+    if (
+      event.type === 'capability-request' ||
+      (event.type === 'text-delta' && event.delta) ||
+      (event.type === 'text' && event.text) ||
+      event.type === 'text-replace'
+    )
+      block++;
+    write(event);
+  };
+}
+
 // One decoder per run: final snapshots reconcile streamed text without duplication.
 export function createEventNormalizer(provider, modelContextWindow, initialClaudeModel) {
   if (provider === 'deepseek' || provider === 'antigravity')

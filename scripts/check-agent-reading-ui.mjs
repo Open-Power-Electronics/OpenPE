@@ -20,7 +20,7 @@ const bundle = await build({
         return <><div ref={workspace} style={{display:'contents'}}><main hidden={!active}><Chat doc={doc} agents={agents} provider="codex" effort="low" setEffort={noop}
           approvalMode="review" setApprovalMode={noop} model="fixture-model" setModel={noop} messages={messages} setMessages={setMessages}
           input={input} setInput={setInput} annotations={annotations} setAnnotations={setAnnotations} onSettings={noop} onApply={()=>false}
-          onFind={(trigger)=>findControl.current?.toggleAgent(trigger)} active={active} sessionId="reading" conversationTitle="Reading" onRunningChange={noop} capabilities={capabilities}/></main>
+          onNewSession={()=>{window.newSessionCalls=(window.newSessionCalls??0)+1;return true}} active={active} sessionId="reading" conversationTitle="Reading" onRunningChange={noop} capabilities={capabilities}/></main>
           <aside id="editor" className="editor"><textarea aria-label="Editor draft" defaultValue="Keep editor selection"/><div style={{height:1400}}>Design stays here</div></aside></div><PanelFindController workspace={workspace} control={findControl} active={active} scopeKey={String(active)}/></>}
       createRoot(document.getElementById('root')).render(<React.StrictMode><Fixture/></React.StrictMode>);`,
   },
@@ -188,15 +188,33 @@ try {
     .click();
   if (await button('Latest messages').count()) await button('Latest messages').click();
   await atBottom();
-  const findConversation = button('Find in conversation');
+  const newSession = button('New session');
+  const openConversationFind = async () => {
+    await chat.hover();
+    await page.keyboard.press('Control+f');
+  };
   const searchBar = page.getByRole('search', { name: 'Find in Agent', exact: true });
   const search = searchBar.getByRole('searchbox', { name: 'Search Agent', exact: true });
   await input.fill('Preserve this draft Ω.');
   await input.evaluate((field) => field.setSelectionRange(2, 9));
   await input.dispatchEvent('compositionstart');
+  await newSession.click();
+  assert.equal(await page.evaluate(() => window.newSessionCalls ?? 0), 0);
+  assert.equal(await input.evaluate((field) => field === document.activeElement), true);
   await input.dispatchEvent('keydown', { key: 'f', ctrlKey: true });
   assert.equal(await searchBar.count(), 0);
   await input.dispatchEvent('compositionend');
+  assert.equal(
+    await newSession.evaluate((button) =>
+      button.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Enter', keyCode: 229, bubbles: true, cancelable: true,
+      })),
+    ),
+    false,
+  );
+  await newSession.click();
+  assert.equal(await page.evaluate(() => window.newSessionCalls), 1);
+  assert.equal(await input.inputValue(), 'Preserve this draft Ω.');
   await chat.hover();
   await input.focus();
   await page.keyboard.press('Control+f');
@@ -222,7 +240,7 @@ try {
         window.conversationFindTransitions.push(event.target.hasAttribute('data-closing'));
     });
   });
-  await findConversation.click();
+  await openConversationFind();
   await search.waitFor();
   await waitForAsync(page, () => window.conversationFindTransitions.includes(false));
   await waitForAsync(page, () => {
@@ -246,16 +264,16 @@ try {
     0,
     'No such phrase'.length,
   ]);
-  await findConversation.click();
+  await search.press('Escape');
   await page
     .locator('[data-panel-find="agent"][data-closing][inert]')
     .waitFor({ state: 'attached' });
   assert.equal(
-    await findConversation.evaluate((button) => button === document.activeElement),
+    await input.evaluate((field) => field === document.activeElement),
     true,
   );
   await waitForAsync(page, () => window.conversationFindTransitions.includes(true));
-  await findConversation.click();
+  await openConversationFind();
   await search.waitFor();
   assert.equal(await search.inputValue(), '');
   await page.evaluate(() => {
@@ -296,7 +314,7 @@ try {
   await page.getByText('Converter overview.', { exact: true }).waitFor();
   assert.equal(await liveThinking.getAttribute('aria-expanded'), 'false');
   assert.equal(await liveThinking.evaluate((element) => element === document.activeElement), true);
-  await findConversation.click();
+  await openConversationFind();
   await search.fill('Original');
   await search.press('Enter');
   await search.press('Escape');
@@ -1099,9 +1117,22 @@ try {
   await phase.locator('..').evaluate(async (element) => {
     await Promise.allSettled(element.getAnimations().map((animation) => animation.finished));
   });
-  assert.equal(
-    await phase.locator('.chat-stage-label').evaluate((element) => getComputedStyle(element).textOverflow),
-    'clip',
+  assert.deepEqual(
+    await phase.evaluate((element) => {
+      const label = element.querySelector('.chat-stage-label');
+      const style = getComputedStyle(label);
+      element.style.maxWidth = '90px';
+      const result = [
+        style.whiteSpace,
+        style.textOverflow,
+        label.scrollWidth > label.clientWidth,
+        label.clientHeight <= Math.ceil(parseFloat(style.lineHeight)),
+        element.title,
+      ];
+      element.style.removeProperty('max-width');
+      return result;
+    }),
+    ['nowrap', 'ellipsis', true, true, 'Checking measurements'],
   );
   assert.ok(
     await phase.evaluate((element) => {
@@ -1824,7 +1855,7 @@ try {
   await page.getByText('Keep Ω and µH.', { exact: true }).waitFor();
   assert.equal(await expandedWork.isVisible(), false);
   assert.equal(await liveReply.locator('.message-actions').count(), 0);
-  await findConversation.click();
+  await openConversationFind();
   await search.fill('Keep Ω and µH.');
   await waitForAsync(
     page,
@@ -1903,7 +1934,7 @@ try {
     });
   const otherCode = await setUnrelatedPosition(codeReaders.first());
   const revealReaderHit = async (reader, term) => {
-    await findConversation.click();
+    await openConversationFind();
     await search.fill(term);
     await waitForAsync(
       page,
@@ -2001,7 +2032,7 @@ try {
     .getByRole('group', { name: 'spice block', exact: true })
     .last();
   await searchedCodeBlock.getByRole('button', { name: 'Collapse code', exact: true }).click();
-  await findConversation.click();
+  await openConversationFind();
   await search.fill('CODE_NEEDLE_Ω');
   await waitForAsync(
     page,
@@ -2194,7 +2225,8 @@ try {
   const resetPrompt = page.locator('[data-message-id="pi-reset-prompt"]');
   await resetPrompt.hover();
   assert.equal(await resetPrompt.getByRole('button', { name: 'Edit', exact: true }).count(), 1);
-  assert.equal(await resetPrompt.getByRole('button').count(), 1);
+  assert.equal(await resetPrompt.getByRole('button', { name: 'Retry', exact: true }).count(), 1);
+  assert.equal(await resetPrompt.getByRole('button').count(), 2);
   const panelBounds = await page.locator('.chat-panel').boundingBox();
   const replyBounds = await resetReply.boundingBox();
   assert.ok(panelBounds && replyBounds);

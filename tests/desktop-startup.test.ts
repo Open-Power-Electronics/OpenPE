@@ -109,6 +109,7 @@ function desktopStartup({
     '../server/example-models.mjs': { createSimulationModelStore: () => async () => {} },
     '../server/project-spice-files.mjs': {},
     '../server/project-thermal-files.mjs': {},
+    '../server/project-power-files.mjs': {},
     '../server/project-history.mjs': {
       ProjectHistory: class {
         close() {}

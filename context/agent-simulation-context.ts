@@ -1,9 +1,9 @@
 import type { SimulationResult, TransientConfig } from '../plugins/spice-simulation/domain/spice';
-import { waveformCursorIndex, waveformIndices } from '../plugins/spice-simulation/domain/waveform';
+import { waveformCursorIndex, waveformIndices } from '../lib/waveform-samples';
 import {
   waveformSampleWindow,
   type WaveformAxis,
-} from '../plugins/spice-simulation/domain/waveform-view';
+} from '../lib/waveform-view';
 
 export type AgentWaveformPresentation = {
   layout: string;

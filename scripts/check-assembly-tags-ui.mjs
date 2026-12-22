@@ -6,6 +6,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
+import { checkTagPadEdges } from './tag-overlay-test-helpers.mjs';
 import { acquireBenchmarkLock } from './editor-experience-safety.mjs';
 import { tsImport } from 'tsx/esm/api';
 import { exampleModelBytes } from '../server/example-footprints.mjs';
@@ -152,7 +153,9 @@ async function check(browser) {
   const drawing = page.locator('.model-tag-drawing');
   const top = drawing.locator('[data-tag-route-layer="F.Cu"]');
   const bottom = drawing.locator('[data-tag-route-layer="B.Cu"]');
-  const checkNetInk = async ({ poursOnly = false } = {}) => {
+  const opacity = (node) => node.evaluate((n) => getComputedStyle(n).opacity);
+  const checkNetInk = async () => {
+    assert.equal(await drawing.locator('[data-tag-pad-base]').count(), 0);
     assert.equal(await drawing.locator('[data-tag-color]').count(), 0);
     const copper = await drawing.evaluate((el) => getComputedStyle(el).color);
     const strokes = drawing.locator(
@@ -160,7 +163,7 @@ async function check(browser) {
     );
     const lands = drawing.locator('[data-tag-pad], [data-tag-via], [data-tag-pour] rect');
     for (const [items, key, expected] of [
-      [strokes, 'stroke', poursOnly ? [] : [copper]],
+      [strokes, 'stroke', [copper]],
       [lands, 'fill', [copper]],
     ]) {
       const inks = await items.evaluateAll(
@@ -243,9 +246,12 @@ async function check(browser) {
         assert.equal(await bottom.locator('[data-tag-pour]').count(), 0);
         const paths = drawing.locator('[data-tag-overlay] [data-tag-connection] path');
         assert.equal(await drawing.locator('[data-tag-overlay] [data-tag-connection] path:not([data-tag-track])').count(), 0);
-        assert.equal(await drawing.locator('[data-tag-connection="PGND"] path').count(), 0);
+        assert.ok(await top.locator('[data-tag-connection="PGND"] [data-tag-track]').count());
+        assert.equal(await drawer.locator('.layout-tag-key').count(), 0);
         assert.equal(await drawing.locator('[data-tag-route-layer] [stroke-dasharray]').count(), 0);
         const ink = await paths.first().evaluate((el) => getComputedStyle(el).stroke);
+        await checkTagPadEdges(top, 'var(--pcb-front)', ink);
+        await checkTagPadEdges(bottom, 'var(--pcb-back)', ink);
         assert.ok(await paths.evaluateAll(
           (paths, color) => paths.every((el) => getComputedStyle(el).stroke === color), ink,
         ));
@@ -310,7 +316,6 @@ async function check(browser) {
     const reset = button('Reset highlight transparency');
     const settings = () =>
       transparency.getByRole('slider').evaluateAll((inputs) => inputs.map((n) => n.valueAsNumber));
-    const opacity = (node) => node.evaluate((n) => getComputedStyle(n).opacity);
     const wall = drawing.locator('[data-tag-barrel]').first();
     assert.deepEqual(await settings(), [64, 88, 40]);
     assert.equal(await reset.isDisabled(), true);
@@ -376,7 +381,7 @@ async function check(browser) {
     await page.evaluate(() => window.includeClamp());
     await toggle('Clamp pair');
     await bottom.locator('[data-tag-track]').first().waitFor({ state: 'attached' });
-    assert.equal(await drawing.locator('[data-tag-track]').count(), 15);
+    assert.equal(await drawing.locator('[data-tag-track]').count(), 16);
     assert.equal(await drawing.locator('[data-tag-via]').count(), 4);
     for (const layer of [top, bottom]) {
       const copper = layer.locator('[data-tag-overlay]');
@@ -738,7 +743,7 @@ async function check(browser) {
     await button('Highlight PGND').click();
     await drawing.locator('[data-tag-pour]').first().waitFor({ state: 'attached' });
     assert.equal(await drawing.locator('[data-tag-pour]').count(), 4);
-    await checkNetInk({ poursOnly: true });
+    await checkNetInk();
     await shoot('pgnd-net');
     await search.fill('sw');
     const connectedLoads = pathLoads;

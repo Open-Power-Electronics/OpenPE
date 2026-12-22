@@ -311,7 +311,7 @@ export default function ThermalSimulation({
     if (allowed !== true) throw new Error(allowed);
     const active = origin.current;
     if (input.heatInput === 'spice' && (browserPlugins || !active.spiceAvailable))
-      throw new Error('SPICE heat input requires enabled desktop SPICE Simulation.');
+      throw new Error('SPICE heat input requires enabled desktop SPICE.');
     const suppliedSources = input.config?.heatSources !== undefined;
     const suppliedProvenance = input.config?.spiceSource !== undefined;
     if (input.heatInput === 'manual' && suppliedProvenance)
@@ -342,8 +342,7 @@ export default function ThermalSimulation({
   }
   function canImportSpice(): true | string {
     const active = origin.current;
-    if (!active.spiceAvailable)
-      return 'Install and enable SPICE Simulation in Plugins > Marketplace.';
+    if (!active.spiceAvailable) return 'Install and enable SPICE in Plugins > Marketplace.';
     if (!active.visible || active.sourcePending || !active.project.pcb)
       return 'Open Layout Thermal and apply Source edits before loading SPICE heat sources.';
     if (!active.fileId)
@@ -449,9 +448,7 @@ export default function ThermalSimulation({
     if (runControl.current) throw new Error('A thermal run is already active.');
     if (spiceControl.current) throw new Error('Wait for SPICE heat sources to finish loading.');
     if (heatInputRef.current === 'spice' && !active.spiceAvailable)
-      throw new Error(
-        'Enable SPICE Simulation or choose Manual heat input before running Layout Thermal.',
-      );
+      throw new Error('Enable SPICE or choose Manual heat input before running Layout Thermal.');
     if (detectControl.current)
       throw new Error('Solver detection is still running. Retry when detection completes.');
     if (heatInputRef.current === 'spice') {
@@ -639,7 +636,7 @@ export default function ThermalSimulation({
               : spiceControl.current
                 ? 'Wait for SPICE heat sources to finish loading.'
                 : heatInputRef.current === 'spice' && !origin.current.spiceAvailable
-                  ? 'Enable SPICE Simulation or choose Manual heat input before running Layout Thermal.'
+                  ? 'Enable SPICE or choose Manual heat input before running Layout Thermal.'
                   : detectControl.current
                     ? 'Solver detection is still running. Retry when detection completes.'
                     : current.current.solver?.available
@@ -1146,7 +1143,7 @@ export default function ThermalSimulation({
             : onClose?.()
         }
       />
-      <div className={`editor-analysis-body ${styles.body}`} aria-busy={loadingSaved}>
+      <div className="editor-analysis-body" aria-busy={loadingSaved}>
         {result && mesh && bounds && (
           <div className={styles.result} style={docked ? { display: 'none' } : undefined}>
             {!docked && resultControls}
@@ -1285,9 +1282,8 @@ export default function ThermalSimulation({
           {project.pcb?.layers.map((layer, index) =>
             field(`copper:${index}`, `${layer} thickness`, 'mm'),
           )}
+          {field('meshSizeMm', 'Mesh size', 'mm')}
         </div>
-        <h3>Mesh</h3>
-        <div className={styles.fields}>{field('meshSizeMm', 'Mesh size', 'mm')}</div>
         <section className={styles.heatInput} aria-labelledby={heatInputLabel}>
           <div className={styles.sourceRow}>
             <h3

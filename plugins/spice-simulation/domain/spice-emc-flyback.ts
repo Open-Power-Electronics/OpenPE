@@ -1,3 +1,4 @@
+import { passiveValue } from '../../../lib/passive-value';
 import { libraries, pinPositions, type Circuit, type Part } from '../../../lib/circuit';
 import { displayPartValue, partFields, partFootprint, unitGraphics } from '../../../lib/library';
 import { primitiveInitialCondition } from '../../../lib/simulation-initial-conditions';
@@ -8,7 +9,6 @@ import {
 } from '../../../lib/simulation-model-source';
 import { child, children, val } from '../../../lib/sexpr';
 import {
-  passiveValue,
   spiceLibrary,
   spiceNets,
   type SpiceCircuit,

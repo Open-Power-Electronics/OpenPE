@@ -63,10 +63,9 @@ reference/value/fields; import/round trips check references and units.
 
 New `Connector`/`Connector_*` symbols default to simulation-excluded; other
 placements honour upstream defaults. The schematic chooser places components.
-The SPICE settings Components list or `part.participation` edits
+The #SPICE tag in Properties → Setup or `part.participation` edits
 `simulation.excluded`, exported as `exclude_from_sim`, independently of model
-support. The list requires the enabled plugin; Core/Source edits remain available
-independently of plugin state.
+support, Pulsim membership and plugin state.
 
 A nonblank assigned Footprint determines physical styling and PCB participation
 through `lib/symbol-role.ts`. Instance assignment overrides library defaults;
@@ -883,6 +882,10 @@ and `linux-x64`. [Solver bundle maintenance](DEVELOPMENT.md#solver-release-acces
 owns archive access and rebuilds; [Simulation](SIMULATION.md#portable-models-and-bundled-solver)
 and [Layout Thermal](THERMAL.md#runtime-and-lifecycle) own solver configuration
 and corresponding sources.
+
+The [Pulsim build](DEVELOPMENT.md#pulsim-build) includes the upstream MIT
+notice and Eigen notices in `public/licenses/pulsim.txt` and the matching
+Eigen source archive in the installer.
 
 Full datasheet pages use pinned `pdfjs-dist` 6.5.438 (Apache-2.0) and
 `@napi-rs/canvas` 1.1.0 (MIT) in a host worker. About OpenPE includes

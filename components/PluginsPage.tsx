@@ -352,6 +352,7 @@ export default function PluginsPage({
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
+  shown.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base', numeric: true }));
   const groups = origins
     .filter((origin) => aggregate || origin.id === filter)
     .map((origin) => ({

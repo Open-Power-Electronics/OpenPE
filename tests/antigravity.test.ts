@@ -72,6 +72,42 @@ test('Antigravity never authorizes a persistent rule, unrelated MCP server, gene
   assert.equal(gate({ toolCall, options }), undefined);
 });
 
+test('Antigravity retains its ACP process with fresh tools and no transcript replay', async (t) => {
+  type Native = NonNullable<NonNullable<Parameters<typeof runAgent>[5]>['nativeSession']>;
+  const first: Native = { continuing: false };
+  const turn = (nativeSession: Native) =>
+    runAgent(
+      'antigravity',
+      {
+        ...request,
+        annotations: [annotationFixture()],
+        history: [{ role: 'user', text: 'history marker' }],
+      },
+      process.cwd(),
+      () => {},
+      new AbortController().signal,
+      {
+        ...setup('resident'),
+        nativeSession,
+        questions: { ...questions, token: (nativeSession.continuing ? 'c' : 'a').repeat(64) },
+        capabilities: {
+          ...capabilities,
+          token: (nativeSession.continuing ? 'd' : 'b').repeat(64),
+        },
+      },
+    );
+  assert.equal((await turn(first)).outcome, 'completed');
+  const session = first.session;
+  assert.ok(session);
+  t.after(() => session.close());
+  const next = { continuing: true, session };
+  assert.equal((await turn(next)).outcome, 'completed');
+  assert.equal(next.session, session);
+  await session.close();
+  assert.equal(session.isAvailable?.(), false);
+  await assert.rejects(turn(next), /verify the active OpenPE agent session/);
+});
+
 test('Antigravity reads model-specific ACP thinking levels and preserves its catalog default', async () => {
   const catalog = await list('read', 'model two');
   assert.equal(catalog.defaultModel, 'model one');

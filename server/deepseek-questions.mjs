@@ -1,4 +1,4 @@
-// Runs inside the private ACP patch, composing the harness's native question seam.
+import { turnAccess } from './agent-turn.mjs';
 import {
   agentQuestionConnection,
   agentQuestionResultBytes,
@@ -8,13 +8,14 @@ import {
 export const name = 'openpe-questions';
 export const inject = ['userQuestions'];
 export function apply(ctx) {
-  const connection = agentQuestionConnection(
-    process.env.OPENPE_QUESTIONS_URL,
-    process.env.OPENPE_QUESTIONS_TOKEN,
-  );
+  const live = turnAccess(process.env, 'questions');
+  const fixed =
+    !live &&
+    agentQuestionConnection(process.env.OPENPE_QUESTIONS_URL, process.env.OPENPE_QUESTIONS_TOKEN);
   ctx.on(
     'user-questions/request',
     async (request) => {
+      const connection = live ? live() : fixed;
       const response = await requestAgentLoopback(
         connection.url,
         {

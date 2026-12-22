@@ -83,12 +83,12 @@ try {
     .getByRole('button', { name: 'View Design tools' })
     .waitFor();
   await plugins.getByRole('button', { name: /^OpenPE / }).click();
-  await plugins.getByRole('button', { name: 'View SPICE Simulation' }).waitFor();
-  await plugins.getByRole('switch', { name: 'SPICE Simulation enabled' }).click();
+  await plugins.getByRole('button', { name: 'View SPICE' }).waitFor();
+  await plugins.getByRole('switch', { name: 'SPICE enabled' }).click();
   await page.waitForFunction(
     () =>
       document
-        .querySelector('[aria-label="SPICE Simulation enabled"]')
+        .querySelector('[aria-label="SPICE enabled"]')
         ?.getAttribute('aria-checked') === 'false',
   );
   await plugins.getByRole('button', { name: /^All plugins / }).click();

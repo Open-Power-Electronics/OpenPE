@@ -48,5 +48,6 @@ jobs:
       - run: npm run libraries:download
       - run: npm run simulation:prepare
       - run: npm run thermal:prepare
+      - run: npm run pulsim:prepare
       - run: npm run examples:prepare
       - run: npm test

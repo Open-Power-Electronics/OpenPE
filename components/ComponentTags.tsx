@@ -4,12 +4,15 @@ import type { CapabilityHost } from '@/api/capabilities';
 import { uid } from '@/lib/circuit';
 import {
   MAX_COMPONENT_TAGS,
+  isSystemTag,
+  PULSIM_TAG,
   MAX_TAG_NAME,
   type ComponentTagOption,
   type TagEdit,
 } from '@/lib/component-tags';
 import ColorField, { parseHexColor } from './ColorField';
 import TagRow from './TagRow';
+import { tagsForDisplay } from './tag-order';
 
 const colors = ['#3683ed', '#e68b22', '#b65acd', '#0aab86', '#e2506c', '#62982f'];
 
@@ -52,7 +55,10 @@ export default function ComponentTags({
       .query('part.tags.get', { partId }, { signal: request.signal })
       .then((result) => {
         if (!request.signal.aborted && getRevision?.() === revision)
-          setRead({ revision, tags: (result as { tags: ComponentTagOption[] }).tags });
+          setRead({
+            revision,
+            tags: tagsForDisplay((result as { tags: ComponentTagOption[] }).tags),
+          });
       })
       .catch((failure) => {
         if (!request.signal.aborted) setError((failure as Error).message);
@@ -126,6 +132,16 @@ export default function ComponentTags({
       aria-label="Component tags"
       data-pending-edit={!!draft || saving}
       onKeyDown={(event) => {
+        if (
+          composing.current ||
+          event.nativeEvent.isComposing ||
+          event.nativeEvent.keyCode === 229
+        ) {
+          if (event.key === ' ' || event.key === 'Enter' || event.key === 'Escape')
+            event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         if (event.key === 'Escape' && draft) {
           event.preventDefault();
           event.stopPropagation();
@@ -148,7 +164,12 @@ export default function ComponentTags({
           className="icon-button"
           aria-label="Add tag"
           title="Add tag"
-          disabled={disabled || !!draft || tags.length >= MAX_COMPONENT_TAGS}
+          disabled={
+            disabled ||
+            !!draft ||
+            tags.filter((t) => !isSystemTag(t.id) || (t.id === PULSIM_TAG && t.count)).length >=
+              MAX_COMPONENT_TAGS
+          }
           onClick={() => start()}
         >
           <Plus size={17} aria-hidden />
@@ -156,7 +177,7 @@ export default function ComponentTags({
       </div>
       {tags.map((tag) => {
         const title =
-          tag.assigned && tag.count === 1
+          !isSystemTag(tag.id) && tag.assigned && tag.count === 1
             ? 'Removing the last assignment deletes this tag.'
             : tag.name;
         return (
@@ -182,7 +203,7 @@ export default function ComponentTags({
               />
               <span>{tag.name}</span>
             </label>
-            {tag.assigned && (
+            {!isSystemTag(tag.id) && tag.assigned && (
               <button
                 type="button"
                 className="icon-button"

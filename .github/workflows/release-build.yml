@@ -118,6 +118,7 @@ jobs:
       - run: npm run libraries:download
       - run: npm run simulation:prepare
       - run: npm run thermal:prepare
+      - run: npm run pulsim:prepare
       - run: npm run examples:prepare
       - run: npm run check:docs
       - run: npx next typegen
@@ -203,6 +204,7 @@ jobs:
       - run: npm run libraries:download
       - run: npm run simulation:prepare -- --archive release/solvers/ngspice-47-linux-x64-3.tar.gz
       - run: npm run thermal:prepare -- --archive release/solvers/thermal-1-linux-x64-3.tar.gz
+      - run: npm run pulsim:prepare
       - run: npm run examples:prepare
       - run: npm run check:docs
       - run: npx next typegen

@@ -31,7 +31,7 @@ test('workbench plugin UI/Agent operations share refresh, lifecycle confirmation
     plugins: [
       {
         id: SPICE_PLUGIN_ID,
-        name: 'SPICE Simulation',
+        name: 'SPICE',
         scope: 'application',
         marketplace: 'OpenPE Marketplace',
         description: 'Bundled transient simulation.',

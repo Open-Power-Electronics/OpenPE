@@ -1,3 +1,4 @@
+import { passiveValue } from '../../../lib/passive-value';
 import { numericSimulationParameters as parameters } from '../../../lib/simulation-parameters';
 import {
   simulationSourceValues,
@@ -25,7 +26,6 @@ import { displayPartValue, partFields, unitGraphics } from '../../../lib/library
 import { child, children, val } from '../../../lib/sexpr';
 import { schematicTexts } from '../../../lib/schematic-text';
 import {
-  passiveValue,
   spiceHasNoConnects,
   spiceLibrary,
   spiceNets,

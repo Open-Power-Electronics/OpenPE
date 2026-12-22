@@ -19,14 +19,17 @@ export function simulationParts(circuit: Circuit): Part[] {
 }
 
 /** Unused connector terminals can retain their no-connect markers. */
-export function hasSimulationNoConnects(circuit: Circuit): boolean {
+export function hasSimulationNoConnects(
+  circuit: Circuit,
+  participates = participatesInSimulation,
+): boolean {
   if (!circuit.noConnects?.length) return false;
   const at = (a: { x: number; y: number }, b: { x: number; y: number }) =>
     Math.abs(a.x - b.x) < 0.0001 && Math.abs(a.y - b.y) < 0.0001;
   const pins = circuit.parts.flatMap((part) =>
     pinPositions(part, circuit.libraries[part.libId]).map((point) => ({
       ...point,
-      included: participatesInSimulation(part),
+      included: participates(part),
     })),
   );
   return (circuit.noConnects ?? []).some((marker) => {

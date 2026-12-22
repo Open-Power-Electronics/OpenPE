@@ -1,11 +1,12 @@
 import { writeFile } from 'node:fs/promises';
+import { turnAccess } from './agent-turn.mjs';
 import {
   agentCapabilityConnection,
   agentCapabilityTools,
   requestAgentCapability,
 } from './agent-capabilities.mjs';
 
-// Loaded only by OpenPE's private per-turn DeepSeek ACP patch. The installed
+// Loaded only by OpenPE's private DeepSeek ACP patch. The installed
 // harness supplies the tool registry and any native image attachment storage.
 export const name = 'openpe-tool-boundary';
 export const inject = ['tools'];
@@ -40,8 +41,10 @@ export function apply(ctx) {
   if (typeof tools?.guard !== 'function' || typeof tools.restrict !== 'function')
     throw new Error(unsupported);
   const { OPENPE_AGENT_BRIDGE_URL: url, OPENPE_AGENT_BRIDGE_TOKEN: token } = process.env;
+  const live = turnAccess(process.env, 'tools');
   const connection =
-    url === undefined && token === undefined ? undefined : agentCapabilityConnection(url, token);
+    live ||
+    (url === undefined && token === undefined ? undefined : agentCapabilityConnection(url, token));
   if (
     connection &&
     (typeof tools.register !== 'function' ||
@@ -50,7 +53,9 @@ export function apply(ctx) {
   )
     throw new Error('This DeepSeek Harness version cannot register scoped OpenPE tools safely.');
 
-  const allowQuestions = Boolean(process.env.OPENPE_QUESTIONS_URL);
+  const allowQuestions = Boolean(
+    process.env.OPENPE_QUESTIONS_URL || turnAccess(process.env, 'questions'),
+  );
   const owned = new Map();
   tools.guard((call) => {
     if (allowQuestions && call?.name === 'ask_user_question') return undefined;
@@ -79,9 +84,14 @@ export function apply(ctx) {
           },
         },
         async execute(args, execution) {
-          const { text, image } = await requestAgentCapability(connection, name, args, {
-            signal: execution.signal,
-          });
+          const { text, image } = await requestAgentCapability(
+            live ? live() : connection,
+            name,
+            args,
+            {
+              signal: execution.signal,
+            },
+          );
           return image ? attachImage(ctx, text, image, execution) : { text };
         },
       };

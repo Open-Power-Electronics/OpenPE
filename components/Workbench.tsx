@@ -226,6 +226,7 @@ import { attachOnlineFootprint } from '@/lib/library-project-assets';
 import type { FootprintSource } from '@/lib/pcb-sync';
 import SchematicLayers from './SchematicLayers';
 import SchematicVisualization, { useSchematicNetVisibility } from './SchematicVisualization';
+import { PULSIM_TAG, simulationTags, tagMemberIds } from '@/lib/component-tags';
 import { ComponentTagProvider } from './TagVisualization';
 import { LayoutTagAnalysisProvider } from './LayoutTagAnalysis';
 import type { LayoutParasiticsMode } from '../plugins/layout-parasitics/renderer/LayoutParasiticsPanel';
@@ -292,6 +293,7 @@ import {
   LAYOUT_PARASITICS_PLUGIN_ID,
   EMC_PLUGIN_ID,
   POWER_INTEGRITY_PLUGIN_ID,
+  POWER_SIMULATION_PLUGIN_ID,
   SPICE_PLUGIN_ID,
   THERMAL_PLUGIN_ID,
 } from '../plugins/catalog.mjs';
@@ -345,6 +347,7 @@ const SourceEditor = lazy(() => import('./SourceEditor'));
 const SimulationDialog = lazy(
   () => import('../plugins/spice-simulation/renderer/SimulationDialog'),
 );
+const PowerSimulation = lazy(() => import('../plugins/power-simulation/renderer/PowerSimulation'));
 const ThermalSimulation = lazy(
   () => import('../plugins/layout-thermal/renderer/ThermalSimulation'),
 );
@@ -754,12 +757,16 @@ export default function Workbench({
   );
   const [clipboard, setClipboard] = useState<{ doc: Circuit; ids: string[] } | null>(null);
   const [probe, setProbe] = useState<ProbeTarget | null>(null);
-  const [simulationEnabled, setSimulationEnabled] = useState(false);
+  const [schematicAnalysis, setSchematicAnalysis] = useState<'spice' | 'power' | null>(null);
+  const simulationEnabled = schematicAnalysis === 'spice';
   const workbenchPlugins = useWorkbenchPlugins();
   const spiceAvailable =
     !!workbenchPlugins.catalog?.plugins.some(
       (plugin) => plugin.id === SPICE_PLUGIN_ID && plugin.installed && plugin.enabled,
     );
+  const powerSimulationAvailable = !!workbenchPlugins.catalog?.plugins.some(
+    (plugin) => plugin.id === POWER_SIMULATION_PLUGIN_ID && plugin.installed && plugin.enabled,
+  );
   const thermalAvailable = !!workbenchPlugins.catalog?.plugins.some(
     (plugin) => plugin.id === THERMAL_PLUGIN_ID && plugin.installed && plugin.enabled,
   );
@@ -816,15 +823,25 @@ export default function Workbench({
   }, [thermalAvailable, closeThermal]);
   useEffect(() => {
     if (spiceAvailable) return;
-    setSimulationEnabled(false);
+    setSchematicAnalysis((current) => current === 'spice' ? null : current);
     setWaveformRequested(false);
     setProbe(null);
   }, [spiceAvailable]);
   // Keep simulation state resident after first use without preparing a netlist on startup.
   const [simulationOpened, setSimulationOpened] = useState(false);
+  const [powerSimulationOpened, setPowerSimulationOpened] = useState(false);
+  const [powerWaveforms, setPowerWaveforms] = useState(false);
+  useEffect(() => {
+    if (powerSimulationAvailable) return;
+    setSchematicAnalysis((current) => current === 'power' ? null : current);
+    setPowerSimulationOpened(false);
+    setPowerWaveforms(false);
+  }, [powerSimulationAvailable]);
   const simulationAgentContext = useRef<
     ((includeResult?: boolean) => AgentSimulationContext) | null
   >(null);
+  const [powerTarget, setPowerTarget] = useState<HTMLDivElement | null>(null);
+  useEffect(() => { if (powerTarget) setPowerSimulationOpened(true); }, [powerTarget]);
   const simulationSettingsHost = useRef<HTMLDivElement>(null);
   const waveformHost = useRef<HTMLDivElement>(null);
   const [waveformRequested, setWaveformRequested] = useState(false);
@@ -850,10 +867,6 @@ export default function Workbench({
   const workspaceElement = useRef<HTMLDivElement>(null);
   const panelFindControl = useRef<PanelFindHandle | null>(null);
   const openPanelFind = useCallback(() => panelFindControl.current?.open(), []);
-  const toggleAgentFind = useCallback(
-    (trigger: HTMLButtonElement) => panelFindControl.current?.toggleAgent(trigger),
-    [],
-  );
   const [canvasFocus, setCanvasFocus] = useState<
     | (RuleCheckFocus & {
         kind: 'erc' | 'drc';
@@ -892,7 +905,7 @@ export default function Workbench({
   );
   const [partsSize, setPartsSize] = useState<InspectorSize>({});
   const [schematicSections, setSchematicSectionOpen] = useEditorSidebarSections(
-    simulationEnabled ? SPICE_PLUGIN_ID : null,
+    simulationEnabled ? SPICE_PLUGIN_ID : schematicAnalysis === 'power' ? POWER_SIMULATION_PLUGIN_ID : null,
   );
   const [selectionFilters, setSelectionFilters] = useState(defaultSchematicSelectionFilters);
   const [hasNativeTitlebar, setHasNativeTitlebar] = useState(true);
@@ -1034,6 +1047,8 @@ export default function Workbench({
     view !== 'source' &&
     (view !== '3d' || Boolean(project?.pcb));
   const simulationVisible = spiceAvailable && simulationEnabled && view === 'canvas';
+  const powerSimulationVisible = powerSimulationAvailable && schematicAnalysis === 'power' && view === 'canvas';
+  const waveformVisible = (simulationVisible && waveformRequested) || (powerSimulationVisible && powerWaveforms);
   const thermalVisible = thermalAvailable && thermalEnabled && view === 'layout';
   const parasiticsVisible = canShowParasitics && layoutAnalysis === 'parasitics';
   const parasiticsPicking = parasiticsVisible && rightSidebarVisible;
@@ -1149,7 +1164,7 @@ export default function Workbench({
     [nativeFiles],
   );
   const ruleSettingsDraft = useRef<RuleSettingsDraft | null>(null);
-  const componentTags = useMemo(() => projectComponentTags(nativeFiles), [nativeFiles]);
+  const componentTags = useMemo(() => simulationTags(boardSchematic?.parts ?? [], projectComponentTags(nativeFiles)), [nativeFiles, boardSchematic]);
   const openRuleSettings = useEditorAction(() => {
     const snapshot = core.getSnapshot();
     if (
@@ -3279,6 +3294,13 @@ export default function Workbench({
     !confirmation &&
     !sourcePending &&
     !coreSnapshot.editingBlocked;
+  const powerMembers = useMemo(() => {
+    const tag = componentTags.find(t => t.id === PULSIM_TAG);
+    return powerSimulationAvailable && boardSchematic && tag?.componentIds.length
+      ? tagMemberIds(boardSchematic.parts, tag)
+      : undefined;
+  }, [powerSimulationAvailable, boardSchematic, componentTags]);
+  const powerMember = part && powerMembers?.has(part.id);
   const canEditProperties = () => propertiesActive && current.current === doc;
   const ruleTargetSheet = view === 'canvas' ? doc : project?.schematic;
   const canPickRuleTarget = Boolean(
@@ -3636,7 +3658,7 @@ export default function Workbench({
     drawingAvailable: () =>
       preparingDrawingSave.current ? active && !closingDocument.current : nativeActionAvailability(),
     spiceAvailable: () =>
-      spiceAvailable || 'Install and enable SPICE Simulation in Plugins > Marketplace.',
+      spiceAvailable || 'Install and enable SPICE in Plugins > Marketplace.',
     getFileId: () => (window.openpe ? fileId : undefined),
     chooseComponentModel:
       typeof window !== 'undefined' && typeof window.openpe?.chooseComponentModel === 'function'
@@ -3674,7 +3696,7 @@ export default function Workbench({
         snapshot.sourceDraft !== null &&
         ((id === 'workbench.view' && input.view !== 'source') ||
           (id === 'workbench.panel' && ['layers', 'history'].includes(String(input.panel))) ||
-          ['simulation.show', 'thermal.show'].includes(id))
+          ['simulation.show', 'powerSimulation.show', 'thermal.show'].includes(id))
       )
         throw new Error('Apply the pending Source edits before changing the workspace view.');
     },
@@ -3844,10 +3866,10 @@ export default function Workbench({
     },
     simulation: async (visible, signal) => {
       if (!spiceAvailable)
-        throw new Error('Install and enable SPICE Simulation in Plugins > Marketplace.');
+        throw new Error('Install and enable SPICE in Plugins > Marketplace.');
       if (!active && visible) throw new Error('Activate this project before opening Simulation.');
       if (!visible) {
-        setSimulationEnabled(false);
+        setSchematicAnalysis((current) => current === 'spice' ? null : current);
         return { visible: false };
       }
       if (!(await changeView('canvas', signal)))
@@ -3855,7 +3877,7 @@ export default function Workbench({
       setScreen('workspace');
       showRightSidebar();
       setSimulationOpened(true);
-      setSimulationEnabled(true);
+      setSchematicAnalysis('spice');
       setTool('select');
       setModal(null);
       // Lazy mounting is a presentation boundary. Do not report readiness until
@@ -3871,6 +3893,35 @@ export default function Workbench({
           throw new Error('Simulation could not open. Try again.');
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       }
+    },
+    powerSimulation: {
+      available: () => powerSimulationAvailable || 'Install and enable Pulsim in Plugins > Marketplace.',
+      show: async (visible, signal) => {
+        if (!visible) {
+          setSchematicAnalysis((current) => current === 'power' ? null : current);
+          return { visible: false };
+        }
+        if (!active) throw new Error('Activate this project before opening Pulsim.');
+        if (core.getSnapshot().sourceDraft !== null || !(await changeView('canvas', signal)))
+          throw new Error('Apply Source edits before opening Pulsim.');
+        signal.throwIfAborted();
+        setScreen('workspace');
+        showRightSidebar();
+        setPowerSimulationOpened(true);
+        setSchematicAnalysis('power');
+        setTool('select');
+        setModal(null);
+        const started = performance.now();
+        while (performance.now() - started < 15000) {
+          signal.throwIfAborted();
+          if (capabilityHost.catalog().some((item) => item.id === 'powerSimulation.status')) {
+            const state = await capabilityHost.query('powerSimulation.status') as { settingsVisible: boolean; loading: boolean };
+            if (state.settingsVisible && !state.loading) return { visible: true };
+          }
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        }
+        throw new Error('Pulsim could not open. Try again.');
+      },
     },
     thermal: async (visible, signal) => {
       if (!thermalAvailable)
@@ -4981,7 +5032,7 @@ export default function Workbench({
   const powerIntegritySpice = useMemo(
     () => ({
       available: !spiceAvailable
-        ? 'Install and enable SPICE Simulation before importing its results.'
+        ? 'Install and enable SPICE before importing its results.'
         : !fileId
           ? 'Save this project before importing SPICE results.'
           : (true as const),
@@ -5126,38 +5177,6 @@ export default function Workbench({
     () =>
       thermalAvailable || parasiticsAvailable || emcAvailable || powerIntegrityAvailable ? (
         <>
-          {thermalAvailable && (
-            <ToolButton
-              label="Layout Thermal"
-              active={thermalEnabled}
-              disabled={sourcePending || !project?.pcb}
-              onClick={openThermal}
-            >
-              <PluginLogo id={THERMAL_PLUGIN_ID} />
-            </ToolButton>
-          )}
-          {parasiticsAvailable && (
-            <ToolButton
-              label="Layout Parasitics"
-              active={parasiticsVisible}
-              buttonRef={parasiticsButton}
-              disabled={!canShowParasitics}
-              onKeyDown={(event) => {
-                if (
-                  schematicComposing.current ||
-                  parasiticsComposing.current ||
-                  event.nativeEvent.isComposing ||
-                  event.nativeEvent.keyCode === 229
-                ) {
-                  event.preventDefault();
-                  event.stopPropagation();
-                }
-              }}
-              onClick={openParasitics}
-            >
-              <PluginLogo id={LAYOUT_PARASITICS_PLUGIN_ID} />
-            </ToolButton>
-          )}
           {emcAvailable && (
             <ToolButton
               label="EMC Analysis"
@@ -5183,6 +5202,38 @@ export default function Workbench({
               onClick={openEmc}
             >
               <PluginLogo id={EMC_PLUGIN_ID} />
+            </ToolButton>
+          )}
+          {parasiticsAvailable && (
+            <ToolButton
+              label="Layout Parasitics"
+              active={parasiticsVisible}
+              buttonRef={parasiticsButton}
+              disabled={!canShowParasitics}
+              onKeyDown={(event) => {
+                if (
+                  schematicComposing.current ||
+                  parasiticsComposing.current ||
+                  event.nativeEvent.isComposing ||
+                  event.nativeEvent.keyCode === 229
+                ) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                }
+              }}
+              onClick={openParasitics}
+            >
+              <PluginLogo id={LAYOUT_PARASITICS_PLUGIN_ID} />
+            </ToolButton>
+          )}
+          {thermalAvailable && (
+            <ToolButton
+              label="Layout Thermal"
+              active={thermalEnabled}
+              disabled={sourcePending || !project?.pcb}
+              onClick={openThermal}
+            >
+              <PluginLogo id={THERMAL_PLUGIN_ID} />
             </ToolButton>
           )}
           {powerIntegrityAvailable && (
@@ -6347,7 +6398,6 @@ export default function Workbench({
                 workbenchSuspended={rawMode}
                 onRunningChange={onRunningChange}
                 session={session}
-                onFind={toggleAgentFind}
                 setSessions={setSessions}
                 getDesign={getChatDesign}
                 getReferencePages={getReferencePages}
@@ -6460,25 +6510,38 @@ export default function Workbench({
                               </ToolButton>
                             </div>
                           </div>
-                          {spiceAvailable && (
+                          {(spiceAvailable || powerSimulationAvailable) && (
                             <div
                               className="editor-tool-group editor-plugin-actions"
                               role="group"
                               aria-label="Plugins"
                             >
-                              <ToolButton
-                                label="SPICE Simulation"
+                              {powerSimulationAvailable && (
+                                <ToolButton
+                                  label="Pulsim"
+                                  active={schematicAnalysis === 'power'}
+                                  disabled={sourcePending}
+                                  onClick={() => {
+                                    void capabilityHost.execute('powerSimulation.show', {}, { actor: 'human' })
+                                      .catch((error) => reportError((error as Error).message));
+                                  }}
+                                >
+                                  <PluginLogo id={POWER_SIMULATION_PLUGIN_ID} />
+                                </ToolButton>
+                              )}
+                              {spiceAvailable && <ToolButton
+                                label="SPICE"
                                 active={simulationEnabled}
                                 disabled={sourcePending}
                                 onClick={() => {
                                   setModal(null);
                                   showRightSidebar();
                                   setSimulationOpened(true);
-                                  setSimulationEnabled(true);
+                                  setSchematicAnalysis('spice');
                                 }}
                               >
                                 <PluginLogo id={SPICE_PLUGIN_ID} />
-                              </ToolButton>
+                              </ToolButton>}
                             </div>
                           )}
                         </div>
@@ -6564,12 +6627,12 @@ export default function Workbench({
                       <div
                         ref={waveformHost}
                         className="simulation-host"
-                        hidden={!simulationVisible || !waveformRequested}
+                        hidden={!waveformVisible}
                       >
                         <BottomPanelResize
                           label="Resize waveform panel"
                           target={waveformHost}
-                          visible={simulationVisible && waveformRequested}
+                          visible={waveformVisible}
                         />
                       </div>
                     </div>
@@ -6591,14 +6654,14 @@ export default function Workbench({
                     role="complementary"
                     aria-label="Schematic sidebar"
                     data-testid="schematic-properties-panel"
-                    data-analysis-open={simulationVisible || undefined}
+                    data-analysis-open={simulationVisible || powerSimulationVisible || undefined}
                     hidden={!rightSidebarVisible}
                     style={{ width: planarSidebarSize.width }}
                   >
                     <div
                       ref={simulationSettingsHost}
                       className="simulation-settings-host editor-sidebar-plugin"
-                      hidden={!simulationVisible}
+                      hidden={!simulationVisible && !powerSimulationVisible}
                     />
                     <EditorDisplayDrawer
                       label="Properties"
@@ -6699,6 +6762,7 @@ export default function Workbench({
                                         canPickRuleTarget ? startRuleTargetPick : undefined
                                       }
                                       spiceAvailable={spiceAvailable}
+                                      powerTarget={powerMember ? setPowerTarget : undefined}
                                       fileId={fileId}
                                       projectSource={source}
                                       getRevision={getPropertiesRevision}
@@ -7573,6 +7637,30 @@ export default function Workbench({
             onClose={() => setModal(null)}
           />
         )}
+        {powerSimulationAvailable && powerSimulationOpened && project && (
+          <Suspense fallback={null}>
+            <PowerSimulation
+              key={project.schematic.id}
+              host={capabilityHost}
+              project={project}
+              fileId={fileId}
+              destinationRevision={gitDestination}
+              sourcePending={sourcePending}
+              componentTarget={powerMember && powerTarget?.dataset.part === part?.id ? powerTarget : null}
+              componentRef={part?.ref}
+              componentActive={propertiesActive}
+              visible={active && powerSimulationVisible && screen === 'workspace'}
+              current={() => {
+                const snapshot = core.getSnapshot();
+                return snapshot.project === project && snapshot.sourceDraft === null &&
+                  !snapshot.editingBlocked && !closingDocument.current;
+              }}
+              settingsHost={simulationSettingsHost}
+              waveformHost={waveformHost}
+              onWaveformVisibilityChange={setPowerWaveforms}
+            />
+          </Suspense>
+        )}
         {spiceAvailable && simulationProject && (
           <Suspense fallback={null}>
             <SimulationDialog
@@ -7582,70 +7670,10 @@ export default function Workbench({
               fileId={fileId}
               visible={active && simulationVisible && screen === 'workspace'}
               onCloseSettings={() => {
-                setSimulationEnabled(false);
+                setSchematicAnalysis((current) => current === 'spice' ? null : current);
               }}
               settingsHost={simulationSettingsHost}
               sourcePending={sourcePending}
-              onLocatePart={(id) => {
-                const snapshot = core.getSnapshot();
-                const target = snapshot.project && projectSchematicPages(snapshot.project).find(
-                  ({ circuit }) => circuit.parts.some((part) => part.id === id),
-                )?.circuit;
-                if (
-                  !active ||
-                  screen !== 'workspace' ||
-                  !simulationVisible ||
-                  modal ||
-                  confirmation ||
-                  snapshot.sourceDraft !== null ||
-                  snapshot.editingBlocked ||
-                  snapshot.revision !== coreSnapshot.revision ||
-                  snapshot.project?.schematic.id !== simulationProject.schematic.id ||
-                  schematicComposing.current ||
-                  propertiesDraftPending() ||
-                  !target ||
-                  !selectableSchematicIds(target, layers, selectionFilters).has(id)
-                )
-                  return false;
-                setSchematicFileId(target.id);
-                setCanvasSelection([id]);
-                setPropertiesDismissed(false);
-                setInspectedPartId(null);
-                setExplicitPropertiesId(null);
-                setTool('select');
-                if (target === doc) queueSchematicNavigation('select', id, true);
-                else setCanvasFocus({
-                  request: ++ruleFocusSequence.current,
-                  revision: snapshot.revision,
-                  kind: 'erc',
-                  objectIds: [id],
-                  sheetId: target.id,
-                });
-                return true;
-              }}
-              onParticipationChange={(partId, included) => {
-                const snapshot = core.getSnapshot();
-                const sheet = snapshot.project && projectSchematicPages(snapshot.project).find(
-                  ({ circuit }) => circuit.parts.some((part) => part.id === partId),
-                );
-                if (
-                  !active ||
-                  screen !== 'workspace' ||
-                  !simulationVisible ||
-                  modal ||
-                  confirmation ||
-                  snapshot.revision !== coreSnapshot.revision ||
-                  snapshot.project?.schematic.id !== simulationProject.schematic.id ||
-                  !sheet
-                )
-                  return false;
-                core.execute(
-                  'part.participation',
-                  { schematicId: sheet.circuit.id, partId, included },
-                  { expectedRevision: String(coreSnapshot.revision) },
-                );
-                return true;
-              }}
               probe={probe}
               waveformHost={waveformHost}
               onWaveformVisibilityChange={setWaveformRequested}

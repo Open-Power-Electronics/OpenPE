@@ -95,7 +95,7 @@ export function ChatProgress({
         ? 'Sending answers…'
         : status;
   return (
-    <span className="chat-progress" data-inline={inline || undefined}>
+    <span className="chat-progress" data-inline={inline || undefined} title={inline ? label : undefined}>
       <span className="chat-stage-icon" aria-hidden="true">
         {questionState === 'waiting' ? (
           <MessageCircleQuestion size={14} />

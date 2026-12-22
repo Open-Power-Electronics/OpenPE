@@ -41,7 +41,7 @@ Select **Attach files**, drop files into the composer or paste a screenshot. Pre
 
 [Raw KiCad mode](DESIGN.md#settings-and-appearance) sends selected native files from a chat-only view. The provider you choose receives the prompts and context you send.
 
-Manual editing and supported simulation also work without an Agent. OpenPE bundles Open CASCADE, ngspice, Gmsh and Elmer. See the [supported scope](docs/README.md#coverage-and-limits).
+Manual editing and supported simulation also work without an Agent. OpenPE bundles Open CASCADE, ngspice, Pulsim, Gmsh and Elmer. See the [supported scope](docs/README.md#coverage-and-limits).
 
 ## Highlights
 
@@ -49,7 +49,7 @@ Manual editing and supported simulation also work without an Agent. OpenPE bundl
   <tr>
     <td width="33%" valign="top">
       <img src="assets/readme/primary-loop-schematic.webp" alt="OpenPE schematic with C5, C6, T1, Q1 and R4 highlighted in the primary loop">
-      <p><b>Schematic and simulation.</b> Edit the circuit, draw custom symbols and run a supported ngspice transient.</p>
+      <p><b>Schematic and simulation.</b> Edit circuits, draw custom symbols and run ngspice transients or sampled control loops with Pulsim.</p>
     </td>
     <td width="33%" valign="top">
       <img src="assets/readme/primary-loop-layout.webp" alt="OpenPE PCB layout with the same five components, traces and copper pours highlighted">
@@ -79,7 +79,8 @@ Manual editing and supported simulation also work without an Agent. OpenPE bundl
 <!-- prettier-ignore -->
 | Plugin                                                | What it does                                                                                                                               | Limits                                                        |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| [SPICE Simulation](docs/SIMULATION.md)                | Runs supported transients and shows waveforms                                                                                              | Bundled ngspice 47; not production validation                 |
+| [SPICE](docs/SIMULATION.md)                | Runs supported transients for components tagged #SPICE in Properties → Setup                                                                                              | Bundled ngspice 47; not production validation                 |
+| [Pulsim](docs/PULSIM.md) | Simulates components tagged #Pulsim with programmable sources, sampled control blocks and phased or complementary PWM | Bounded RLC, diode and idealized switch models. No MCU firmware execution |
 | [Layout Thermal](docs/THERMAL.md)                     | Estimates steady PCB temperature with Gmsh and Elmer                                                                                       | Board temperature, not junction temperature; no airflow model |
 | [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | Inspects copper networks, measures terminal pairs or [tagged routes](docs/LAYOUT.md#measuring-tagged-routes) and produces SPICE subcircuits or editable schematic R/L blocks | Ideal pads. Pair measurements do not give loop inductance.    |
 | [EMC Analysis](docs/EMC.md)                           | Reviews PCB geometry for EMC risks and records reports                                                                                     | A design review, not an emission or compliance verdict        |
@@ -114,7 +115,7 @@ OpenPE is developed by contributors from leading universities around the world.
 
 ## Acknowledgements
 
-OpenPE builds on KiCad file formats, ngspice, Open CASCADE, Gmsh and Elmer. Their notices are in [`public/licenses/`](public/licenses/).
+OpenPE builds on KiCad file formats, ngspice, Pulsim, Eigen, Open CASCADE, Gmsh and Elmer. Their notices are in [`public/licenses/`](public/licenses/).
 
 ## License
 

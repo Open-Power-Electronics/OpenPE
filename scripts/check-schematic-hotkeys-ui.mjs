@@ -1003,7 +1003,7 @@ try {
         await t.canvas.waitFor();
         const beforePinFiles = await t.currentNativeFiles();
         const originalPin = { x: num(pinAt), y: num(pinAt, 2) };
-        await t.button('SPICE Simulation').click();
+        await t.button('SPICE').click();
         const simulation = t.page.getByRole('region', { name: 'Simulation settings', exact: true });
         await simulation.waitFor();
         await settleInspection(t.page);
@@ -4087,7 +4087,7 @@ try {
     );
 
   await run('Wire clicks never add transient probes', async (t) => {
-    await t.button('SPICE Simulation').click();
+    await t.button('SPICE').click();
     await t.page.getByRole('region', { name: 'Simulation settings', exact: true }).waitFor();
     // Opening the analysis panel requests a deferred fit before editing starts.
     await t.page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
@@ -4218,7 +4218,7 @@ try {
     'Explicit Sim.Params inspection opens Properties below Simulation settings',
     async (t) => {
       await t.click(await t.glyph(`annotation-field-${first.ref}-Sim.Params`));
-      await t.button('SPICE Simulation').click();
+      await t.button('SPICE').click();
       const settings = t.page.getByRole('region', { name: 'Simulation settings', exact: true });
       await settings.waitFor();
       await t.canvas.focus();
@@ -4233,7 +4233,7 @@ try {
         true,
         'The ordinary Properties sidebar contains the field inspector.',
       );
-      assert.equal(await t.button('SPICE Simulation').getAttribute('aria-pressed'), 'true');
+      assert.equal(await t.button('SPICE').getAttribute('aria-pressed'), 'true');
       await t.expectClean();
       await input.click();
       await input.fill('temp=40');
@@ -4249,7 +4249,7 @@ try {
 
   await run('Simulation shares the sidebar with ordinary component Properties', async (t) => {
     await t.click(first);
-    await t.button('SPICE Simulation').click();
+    await t.button('SPICE').click();
     const settings = t.page.getByRole('region', { name: 'Simulation settings', exact: true });
     await settings.waitFor();
     await t.canvas.focus();
@@ -4259,7 +4259,7 @@ try {
     assert.equal(await input.inputValue(), first.ref);
     assert.equal(await input.evaluate((node) => document.activeElement === node), true);
     assert.equal(await settings.isVisible(), true);
-    assert.equal(await t.button('SPICE Simulation').getAttribute('aria-pressed'), 'true');
+    assert.equal(await t.button('SPICE').getAttribute('aria-pressed'), 'true');
     await t.expectClean();
   });
 

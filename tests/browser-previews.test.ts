@@ -170,12 +170,13 @@ test('browser plugin routes share bundled lifecycle and delegate provider operat
     const { token } = await (await post('session')).json();
     const plugin = (action: string, body = {}) => post(`plugin/${action}`, body, token);
     const catalog: WorkbenchPluginCatalog = await (await plugin('catalog')).json();
-    assert.equal(catalog.plugins.length, 6);
+    assert.equal(catalog.plugins.length, 7);
+    assert.ok(catalog.plugins.some(({ id }) => id === 'power-simulation@openpe'));
     assert.ok(catalog.plugins.some(({ id }) => id === 'power-integrity@openpe'));
     assert.ok(catalog.plugins.every(({ installed, enabled }) => installed && enabled));
     assert.equal((await plugin('guide?document=workflow')).status, 200);
     assert.equal((await plugin('guide?document=missing')).status, 400);
-    for (const kind of ['spice', 'thermal']) {
+    for (const kind of ['spice', 'thermal', 'pulsim']) {
       assert.equal((await plugin(`${kind}-run`, { fileId: 'forged' })).status, 400);
       assert.equal(
         (await plugin(`${kind}-run`, { source: '/arbitrary/path', executable: 'fake' })).status,
@@ -208,6 +209,7 @@ test('browser plugin routes share bundled lifecycle and delegate provider operat
     for (const [action, id] of [
       ['spice-status', 'spice-simulation@openpe'],
       ['thermal-status', 'pcb-thermal@openpe'],
+      ['pulsim-status', 'power-simulation@openpe'],
     ]) {
       assert.equal((await plugin('change', { action: 'disable', id })).status, 200);
       assert.equal((await plugin(action)).status, 403);

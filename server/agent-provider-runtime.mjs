@@ -247,7 +247,7 @@ export async function verifyPiIsolation(launch, options = {}) {
       'Update Pi to a version with isolated RPC support, then detect again in Agent connections.',
     );
   return {
-    supportsNativeSession: ['--session', '--session-dir', '--session-id'].every((flag) =>
+    supportsNativeSession: ['--session-dir', '--session-id'].every((flag) =>
       new RegExp(`(?:^|\\s)${flag}(?=\\s|[,=]|$)`).test(stdout),
     ),
   };

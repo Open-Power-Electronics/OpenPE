@@ -17,8 +17,9 @@ import {
   createPcbDesignGuidance,
   registerPcbDesignGuidance,
 } from '../plugins/pe-layout-skill/host/guidance.mjs';
-import { registerSpice, spiceAnalysisRoutes } from '../plugins/spice-simulation/host/spice.mjs';
+import { registerSpice } from '../plugins/spice-simulation/host/spice.mjs';
 import { registerThermal } from '../plugins/layout-thermal/host/thermal.mjs';
+import { registerPowerSimulation } from '../plugins/power-simulation/host/power.mjs';
 import { createPluginService, registerPlugins } from './plugins.mjs';
 
 export { maxAssemblyBytes };
@@ -65,6 +66,7 @@ function mountBrowserPlugins(app, providerService) {
     fileURLToPath(new URL('../resources/example-catalog/simulation/models/', import.meta.url)),
   );
   const thermal = registerThermal(router, { plugins });
+  const powerSimulation = registerPowerSimulation(router, { plugins });
   registerWorkbenchPlugins(router, plugins);
   registerPcbDesignGuidance(router, guidance, plugins);
   const providerPlugins = registerPlugins(router, undefined, { service: providerService });
@@ -74,9 +76,10 @@ function mountBrowserPlugins(app, providerService) {
     ['guide', ['GET', '/api/pcb-design/guide']],
     ['spice-status', ['GET', '/api/simulation/status']],
     ['spice-run', ['POST', '/api/simulation/transient']],
-    ...spiceAnalysisRoutes.map((route) => [`spice-${route.split('/').at(-1)}`, ['POST', route]]),
     ['thermal-status', ['GET', '/api/thermal/status']],
     ['thermal-run', ['POST', '/api/thermal/run']],
+    ['pulsim-status', ['GET', '/api/power-simulation/status']],
+    ['pulsim-run', ['POST', '/api/power-simulation/run']],
     ['provider-list', ['GET', '/api/plugins']],
     ['provider-change', ['POST', '/api/plugins']],
   ]);
@@ -87,9 +90,7 @@ function mountBrowserPlugins(app, providerService) {
     const search = new URL(req.originalUrl, 'http://127.0.0.1').search;
     if (search && req.params.action !== 'guide' && req.params.action !== 'provider-list')
       return res.status(400).json({ error: 'Plugin endpoint does not accept query parameters.' });
-    const running =
-      ['spice-run', 'thermal-run'].includes(req.params.action) ||
-      spiceAnalysisRoutes.includes(route);
+    const running = ['spice-run', 'thermal-run', 'pulsim-run'].includes(req.params.action);
     express.json({ limit: running ? MAX_PROJECT_REQUEST_BYTES : '1kb' })(req, res, (error) => {
       if (error) return next(error);
       if (
@@ -105,6 +106,7 @@ function mountBrowserPlugins(app, providerService) {
   });
   return () => {
     thermal.close();
+    powerSimulation.close();
     simulations.close();
     guidance.close();
     providerPlugins.close();

@@ -44,20 +44,23 @@ export async function prepareAntigravity(directory) {
   };
 }
 
-export function antigravityServers(capabilities, questions) {
+export function antigravityServers(capabilities, questions, access) {
   if (!capabilities && !questions) return [];
   const ask = questions && agentQuestionConnection(questions.url, questions.token);
   const env = {
     ELECTRON_RUN_AS_NODE: '1',
-    ...(capabilities && {
-      OPENPE_AGENT_BRIDGE_URL: capabilities.url,
-      OPENPE_AGENT_BRIDGE_TOKEN: capabilities.token,
-    }),
-    ...(ask && {
-      OPENPE_MCP_QUESTIONS: '1',
-      OPENPE_QUESTIONS_URL: ask.url,
-      OPENPE_QUESTIONS_TOKEN: ask.token,
-    }),
+    ...access?.env,
+    ...(!access &&
+      capabilities && {
+        OPENPE_AGENT_BRIDGE_URL: capabilities.url,
+        OPENPE_AGENT_BRIDGE_TOKEN: capabilities.token,
+      }),
+    ...(!access &&
+      ask && {
+        OPENPE_MCP_QUESTIONS: '1',
+        OPENPE_QUESTIONS_URL: ask.url,
+        OPENPE_QUESTIONS_TOKEN: ask.token,
+      }),
   };
   return [
     {

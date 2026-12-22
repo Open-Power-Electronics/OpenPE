@@ -1,3 +1,4 @@
+import { createTurnAccess } from './agent-turn.mjs';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
@@ -16,7 +17,7 @@ import {
   agentCapabilityLimits,
   agentCapabilityTools,
 } from './agent-capabilities.mjs';
-import { assertCanonicalParent, assertContainedPath, canonicalDirectory } from './host-path.cjs';
+import { assertContainedPath, canonicalDirectory } from './host-path.cjs';
 import { stopOwnedProcess } from './owned-process.mjs';
 import { createEventNormalizer } from './agent-events.mjs';
 import { verifyAntigravity } from './agent-provider-runtime.mjs';
@@ -34,6 +35,9 @@ const bridgeEnvironment = new Set([
   'OPENPE_QUESTIONS_TOKEN',
   'OPENPE_DSH_COMPACTION_PROOF',
   'OPENPE_MCP_QUESTIONS',
+  'OPENPE_TURN_FILE',
+  'OPENPE_TURN_KEY',
+  'OPENPE_TURN_SCOPE',
 ]);
 const acpRecordLimit = 32_000_000;
 // A native tool update can JSON-escape the bounded result again and include
@@ -43,39 +47,12 @@ const projectToolNames = new Set(agentCapabilityTools.map(({ name }) => name));
 const acpPhase = new Map([
   ['initialize', 'startup'],
   ['session/new', 'ACP session creation'],
-  ['session/resume', 'ACP session resumption'],
   ['session/set_config_option', 'model selection'],
   ['session/prompt', 'the model turn'],
   ['session/close', 'ACP session closure'],
 ]);
-const acpSessions = new WeakSet();
-const acpSessionError = 'DeepSeek Harness could not verify the private OpenPE session.';
-
-async function verifyACPWorkspace(directory, questions) {
-  const root = { logical: directory, canonical: directory };
-  try {
-    await assertCanonicalParent(directory, directory, acpSessionError);
-    await Promise.all([
-      assertContainedPath(root, path.join(directory, 'sessions'), {
-        kind: 'directory',
-        message: acpSessionError,
-      }),
-      ...[
-        'openpe.patch.yml',
-        'boundary.mjs',
-        'agent-capabilities.mjs',
-        ...(questions ? ['questions.mjs'] : []),
-      ].map((file) =>
-        assertContainedPath(root, path.join(directory, file), {
-          kind: 'file',
-          message: acpSessionError,
-        }),
-      ),
-    ]);
-  } catch {
-    throw new Error(acpSessionError);
-  }
-}
+const acpSessions = new WeakMap();
+const acpSessionError = 'Could not verify the active OpenPE agent session.';
 
 async function hasACPCompactionProof(directory, proofFile, sessionId) {
   const target = path.join(directory, proofFile);
@@ -170,6 +147,10 @@ export async function prepareACPWorkspace(provider, questions = undefined) {
     await writeFile(
       path.join(directory, 'agent-capabilities.mjs'),
       await readFile(new URL('./agent-capabilities.mjs', import.meta.url)),
+    );
+    await writeFile(
+      path.join(directory, 'agent-turn.mjs'),
+      await readFile(new URL('./agent-turn.mjs', import.meta.url)),
     );
     if (questions)
       await writeFile(
@@ -324,6 +305,13 @@ async function selectModel(provider, call, sessionId, session, requested) {
 
 async function withACPSession(provider, signal, options, task) {
   if (signal.aborted) throw new Error('Agent request cancelled.');
+  const native = options.nativeSession;
+  if (native?.continuing) {
+    const current = acpSessions.get(native.session);
+    if (!current || current.provider !== provider || !native.session.isAvailable())
+      throw new Error(acpSessionError);
+    return current.run(signal, options, task);
+  }
   const antigravity = provider === 'antigravity';
   if (antigravity)
     await verifyAntigravity(options.launch, { signal, timeoutMs: options.timeoutMs });
@@ -331,15 +319,8 @@ async function withACPSession(provider, signal, options, task) {
     ? agentCapabilityConnection(options.capabilities.url, options.capabilities.token)
     : undefined;
   const rawRecordLimit = capabilities ? acpToolEchoLimit : acpRecordLimit;
-  const mcpServers = antigravity ? antigravityServers(capabilities, options.questions) : [];
-  const toolGate = mcpServers.length
-    ? antigravityToolGate(mcpServers[0], capabilities, options.questions)
-    : undefined;
-  const native = antigravity ? undefined : options.nativeSession;
-  const saved = native?.continuing ? native.session : undefined;
-  if (native?.continuing && !acpSessions.has(saved)) throw new Error(acpSessionError);
-  const workspace = saved?.workspace ?? (await prepareACPWorkspace(provider, options.questions));
-  const proofFile = native && `openpe-compaction-${randomUUID()}`;
+  const workspace = await prepareACPWorkspace(provider, options.questions);
+  const proofFile = !antigravity && native && `openpe-compaction-${randomUUID()}`;
   const closeWorkspace = async () => {
     try {
       await rm(workspace.directory, {
@@ -355,7 +336,11 @@ async function withACPSession(provider, signal, options, task) {
   let retained = false;
   let proc;
   try {
-    if (saved) await verifyACPWorkspace(workspace.directory, options.questions);
+    const access = native && createTurnAccess(workspace.directory, options);
+    const mcpServers = antigravity
+      ? antigravityServers(capabilities, options.questions, access)
+      : [];
+    let toolGate;
     if (signal.aborted) throw new Error('Agent request cancelled.');
     proc = spawn(options.launch.file, [...options.launch.args, ...workspace.args], {
       cwd: workspace.directory,
@@ -367,10 +352,14 @@ async function withACPSession(provider, signal, options, task) {
         ),
         ...(!antigravity && {
           DSH_TELEMETRY_DISABLED: '1',
-          OPENPE_AGENT_BRIDGE_URL: capabilities?.url,
-          OPENPE_AGENT_BRIDGE_TOKEN: capabilities?.token,
-          OPENPE_QUESTIONS_URL: options.questions?.url,
-          OPENPE_QUESTIONS_TOKEN: options.questions?.token,
+          ...(access
+            ? access.env
+            : {
+                OPENPE_AGENT_BRIDGE_URL: capabilities?.url,
+                OPENPE_AGENT_BRIDGE_TOKEN: capabilities?.token,
+                OPENPE_QUESTIONS_URL: options.questions?.url,
+                OPENPE_QUESTIONS_TOKEN: options.questions?.token,
+              }),
           OPENPE_DSH_COMPACTION_PROOF: proofFile,
         }),
       },
@@ -416,8 +405,12 @@ async function withACPSession(provider, signal, options, task) {
       kill();
     }
     signal.addEventListener('abort', abort, { once: true });
+    const timeout = options.timeoutMs || 30000;
     const pendingPhase = () => pending.values().next().value?.phase ?? 'startup';
-    proc.stdin.on('error', (error) => rejectAll(acpFailure(provider, pendingPhase(), error)));
+    proc.stdin.on('error', (error) => {
+      rejectAll(acpFailure(provider, pendingPhase(), error));
+      kill();
+    });
     proc.on('error', (error) => rejectAll(acpFailure(provider, pendingPhase(), error)));
     const exited = new Promise((resolve) =>
       proc.on('close', (code) => {
@@ -497,7 +490,7 @@ async function withACPSession(provider, signal, options, task) {
             });
         } else if (message.method) {
           try {
-            notify(message);
+            if (pending.values().next().value?.method === 'session/prompt') notify(message);
           } catch (error) {
             rejectAll(error);
             kill();
@@ -512,8 +505,9 @@ async function withACPSession(provider, signal, options, task) {
         }
       }
     });
-    function call(method, params, timeoutMs = options.timeoutMs || 30000) {
-      if (closed || signal.aborted) return Promise.reject(new Error('Agent connection is closed.'));
+    function call(method, params, timeoutMs = timeout) {
+      if (closed || stopping || signal.aborted)
+        return Promise.reject(new Error('Agent connection is closed.'));
       return new Promise((resolve, reject) => {
         const id = ++nextId;
         const phase =
@@ -532,83 +526,106 @@ async function withACPSession(provider, signal, options, task) {
         send({ jsonrpc: '2.0', id, method, params });
       });
     }
-    let sessionId,
-      automaticCompaction = false,
-      closedSession = false,
-      result;
+    let sessionId, session, initialized, closing;
+    let active = false;
+    const available = () =>
+      !active &&
+      !fragmentLength &&
+      !pending.size &&
+      !closing &&
+      !closed &&
+      !stopping &&
+      !proc.stdin.destroyed &&
+      proc.exitCode === null &&
+      proc.signalCode === null;
+    const close = () =>
+      (closing ??= (async () => {
+        if (sessionId && !closed && !signal.aborted && !stopping && !active)
+          await call('session/close', { sessionId }, 5000).catch(() => {});
+        signal.removeEventListener('abort', abort);
+        if (!proc.stdin.destroyed) proc.stdin.end();
+        kill();
+        let timer;
+        await Promise.race([
+          exited,
+          new Promise((resolve) => {
+            timer = setTimeout(resolve, 5000);
+          }),
+        ]);
+        clearTimeout(timer);
+        rejectAll(new Error('Agent connection closed.'));
+        if (!closed) throw new Error(`${agentName(provider)} could not close its private session.`);
+        await closeWorkspace();
+      })());
+    const handle = Object.freeze({ isAvailable: available, close });
+    async function run(nextSignal, turn, execute) {
+      if (!available()) throw new Error(acpSessionError);
+      active = true;
+      signal = nextSignal;
+      signal.addEventListener('abort', abort, { once: true });
+      try {
+        signal.throwIfAborted();
+        toolGate = mcpServers.length
+          ? antigravityToolGate(mcpServers[0], turn.capabilities, turn.questions)
+          : undefined;
+        return await execute({
+          call: async (method, params, limit) => {
+            if (method === 'session/prompt') access?.bind(turn);
+            const response = await call(method, params, limit);
+            if (method === 'session/set_config_option') session = response;
+            return response;
+          },
+          session,
+          sessionId,
+          initialized,
+          listen(handler) {
+            notify = handler;
+          },
+        });
+      } finally {
+        signal.removeEventListener('abort', abort);
+        notify = () => {};
+        toolGate = undefined;
+        active = false;
+        access?.clear();
+      }
+    }
     try {
-      const initialized = await call('initialize', {
+      initialized = await call('initialize', {
         protocolVersion: 1,
         clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
         clientInfo: { name: 'openpe', version: '0.1.0' },
       });
       if (initialized?.protocolVersion !== 1)
         throw new Error('This Agent does not support ACP version 1.');
-      const resume = initialized.agentCapabilities?.sessionCapabilities?.resume;
-      const canResume = Boolean(resume && typeof resume === 'object' && !Array.isArray(resume));
-      if (saved && !canResume) throw new Error(acpSessionError);
       const params = {
         cwd: workspace.directory,
         mcpServers,
-        ...(toolGate && { _meta: { antigravity: { eagerMcpServers: [mcpServers[0].name] } } }),
+        ...(mcpServers.length > 0 && {
+          _meta: { antigravity: { eagerMcpServers: [mcpServers[0].name] } },
+        }),
       };
-      const session = saved
-        ? await call('session/resume', { ...params, sessionId: saved.id })
-        : await call('session/new', params);
-      sessionId = saved?.id ?? session?.sessionId;
+      session = await call('session/new', params);
+      sessionId = session?.sessionId;
       if (typeof sessionId !== 'string' || !sessionId || sessionId.length > 128)
         throw new Error('Agent did not create an ACP session.');
-      if (proofFile && canResume)
-        automaticCompaction = await hasACPCompactionProof(
-          workspace.directory,
-          proofFile,
-          sessionId,
-        );
-      if (saved && !automaticCompaction)
-        throw new Error('DeepSeek Harness could not verify automatic compaction for this session.');
-      result = await task({
-        call,
-        session,
-        sessionId,
-        initialized,
-        listen: (handler) => {
-          notify = handler;
-        },
-      });
+      const persistent =
+        native &&
+        (antigravity || (await hasACPCompactionProof(workspace.directory, proofFile, sessionId)));
+      const result = await run(signal, options, task);
+      if (persistent && !signal.aborted && available()) {
+        acpSessions.set(handle, { provider, run });
+        native.session = handle;
+        retained = true;
+        proc.once('close', () => void close().catch(() => {}));
+      }
+      return result;
     } finally {
-      if (sessionId && !closed && !signal.aborted && !stopping) {
-        closedSession = await call('session/close', { sessionId }, 5000).then(
-          () => true,
-          () => false,
-        );
-      }
-      signal.removeEventListener('abort', abort);
-      if (!proc.stdin.destroyed) proc.stdin.end();
-      kill();
-      let exitTimer;
-      await Promise.race([
-        exited,
-        new Promise((resolve) => {
-          exitTimer = setTimeout(resolve, 5000);
-        }),
-      ]);
-      clearTimeout(exitTimer);
-      rejectAll(new Error('Agent connection closed.'));
+      if (!retained) await close();
     }
-    if (closedSession && closed && !signal.aborted && automaticCompaction) {
-      if (!saved) {
-        const session = Object.freeze({ workspace, id: sessionId, close: closeWorkspace });
-        acpSessions.add(session);
-        native.session = session;
-      }
-      retained = true;
-    } else if (saved && !signal.aborted) {
-      throw new Error('DeepSeek Harness could not close its private session.');
-    }
-    return result;
-  } finally {
-    // workspace.directory is an exact mkdtemp result, never a user/renderer path.
-    if (!saved && !retained) await closeWorkspace();
+  } catch (error) {
+    if (!proc) await closeWorkspace();
+    throw error;
   }
 }
 

@@ -8,7 +8,7 @@ import {
   validWaveformAxis,
   validWaveformTime,
   type WaveformAxis,
-} from '@/plugins/spice-simulation/domain/waveform-view';
+} from '@/lib/waveform-view';
 
 export default function WaveformAxisDialog({
   axis,
@@ -21,7 +21,7 @@ export default function WaveformAxisDialog({
   onClose,
 }: {
   axis: WaveformAxis;
-  unit: 's' | 'V' | 'A';
+  unit: 's' | 'V' | 'A' | '%' | '';
   time?: number[];
   title: string;
   anchorRef: RefObject<HTMLElement | null>;

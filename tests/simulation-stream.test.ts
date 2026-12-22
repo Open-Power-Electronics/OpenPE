@@ -7,8 +7,8 @@ import {
   appendSimulationSamples,
   readSimulationEvents,
 } from '../plugins/spice-simulation/renderer/simulation-stream';
+import { waveformCursorIndex } from '../lib/waveform-samples';
 import {
-  waveformCursorIndex,
   validatedSimulationResult,
 } from '../plugins/spice-simulation/domain/waveform';
 import {

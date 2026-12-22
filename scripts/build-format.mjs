@@ -1315,6 +1315,15 @@ await Promise.all([
     'plugins/layout-thermal/host/thermal-format.d.mts',
     declaration('../domain/thermal'),
   ),
+  service(
+    'plugins/power-simulation/domain/power.ts',
+    'plugins/power-simulation/host/power-format.mjs',
+    [sharedProject],
+  ),
+  writeGeneratedFile(
+    'plugins/power-simulation/host/power-format.d.mts',
+    declaration('../domain/power'),
+  ),
   service('lib/model-cad.ts', 'server/model-cad-format.mjs', [sharedProject]),
   service('lib/component-step.ts', 'server/component-step-format.mjs', [sharedModelCad]),
   writeGeneratedFile('server/model-cad-format.d.mts', declaration('../lib/model-cad')),

@@ -133,7 +133,6 @@ import { pcbBounds, footprintPoint, createEmptyPCB } from '@/lib/pcb-layout';
 import { padHasElectricalPin } from '@/lib/pcb-pad-role';
 import { cloneModelInstance, disposeModelGroup, modelMeshGroupAsync } from '@/lib/model-mesh';
 import { useAssemblyRoutes } from './useAssemblyRoutes';
-import { TagLayerProvider } from './TagRouteKey';
 import ModelTagDrawing, { type TagProjection } from './ModelTagDrawing';
 import { createModelSelection, highlightOpacity } from '@/lib/model-selection';
 import { inactiveNetOpacity } from './PCBSelectionPaint';
@@ -4386,9 +4385,9 @@ function PCBModelPreview({
       </div>
     </section>
   );
-  return <TagLayerProvider>
+  return (
     <OperationErrors.Provider value={operationErrors.publish}>{preview}</OperationErrors.Provider>
-  </TagLayerProvider>;
+  );
 }
 
 export default memo(PCBModelPreview, (previous, next) => {

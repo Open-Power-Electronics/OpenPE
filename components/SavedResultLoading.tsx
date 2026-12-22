@@ -6,15 +6,17 @@ export default function SavedResultLoading({
   analysis,
   stage,
 }: {
-  analysis: 'spice' | 'thermal';
+  analysis: 'spice' | 'thermal' | 'power';
   stage: SavedResultLoadingStage;
 }) {
   const message =
     stage === 'reading'
       ? analysis === 'spice'
         ? 'Loading saved SPICE results…'
-        : 'Loading saved thermal results…'
-      : analysis === 'spice'
+        : analysis === 'power'
+          ? 'Loading saved Pulsim results…'
+          : 'Loading saved thermal results…'
+      : analysis !== 'thermal'
         ? 'Preparing saved waveforms…'
         : 'Preparing temperature view…';
   return (

@@ -121,9 +121,9 @@ export function validWaveformTime(time: number[], axis: WaveformAxis) {
   return validWaveformAxis(axis) && axis.min >= time[0] && axis.max <= time.at(-1)! && first < last;
 }
 /** Strict engineering notation, with an optional matching physical unit. */
-export function parseWaveformNumber(text: string, unit: 's' | 'V' | 'A'): number {
+export function parseWaveformNumber(text: string, unit: 's' | 'V' | 'A' | '%' | ''): number {
   let value = text.trim();
-  if (value.endsWith(unit)) value = value.slice(0, -unit.length).trim();
+  if (unit && value.endsWith(unit)) value = value.slice(0, -unit.length).trim();
   const match = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*(meg|[pnuµμmkKMG])?$/i.exec(value);
   if (!match) return NaN;
   const suffix = match[2] ?? '';

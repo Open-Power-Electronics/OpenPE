@@ -29,6 +29,7 @@ import {
   simulationSourceProperties,
   type FieldRow,
 } from '@/lib/part-properties';
+import { participatesInSimulation } from '@/lib/simulation-participation';
 import { isSimulationField } from '@/lib/simulation-fields';
 import { storagePrimitive, initialConditionField } from '@/lib/simulation-initial-conditions';
 import {
@@ -160,7 +161,8 @@ function PartProperties({
   capabilityHost,
   active = true,
   locked = false,
-  spiceAvailable = false,
+  powerTarget,
+  spiceAvailable: spiceEnabled = false,
   fileId,
   projectSource,
   getRevision,
@@ -174,7 +176,8 @@ function PartProperties({
   circuit?: Circuit;
   active?: boolean;
   locked?: boolean;
-  /** Shared component controls owned by the installed and enabled SPICE plugin. */
+  /** The Pulsim plugin supplies the fields and owns its analysis draft. */
+  powerTarget?: (element: HTMLDivElement | null) => void;
   spiceAvailable?: boolean;
   fileId?: string;
   projectSource?: string;
@@ -190,6 +193,7 @@ function PartProperties({
     footprintDetail?: FootprintDetail,
   ) => boolean;
 }) {
+  const spiceAvailable = spiceEnabled && participatesInSimulation(part);
   const fields = partFields(part);
   const footprintId = partFootprint(part);
   const footprintLibrary = onlineFootprintLibrary(footprintId);
@@ -1136,6 +1140,11 @@ function PartProperties({
               />
             )}
           </PropertyTab>
+          {powerTarget && (
+            <PropertyTab label="Pulsim" icon={Activity}>
+              <div className="pulsim-settings" data-part={part.id} ref={powerTarget} />
+            </PropertyTab>
+          )}
           {spiceAvailable && (
             <PropertyTab label="SPICE" icon={Activity}>
               <div className="property-simulation">
@@ -1210,6 +1219,7 @@ export default memo(
     previous.onRequestSave === next.onRequestSave &&
     previous.active === next.active &&
     previous.locked === next.locked &&
+    previous.powerTarget === next.powerTarget &&
     previous.spiceAvailable === next.spiceAvailable &&
     previous.fileId === next.fileId &&
     previous.projectSource === next.projectSource &&

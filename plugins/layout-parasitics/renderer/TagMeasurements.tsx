@@ -222,7 +222,7 @@ export function TagResults({
                       }}
                     >
                       {name}
-                      <small>{label}</small>
+                      <span className="layout-parasitics-branch-label">{label}</span>
                     </button>
                   </th>
                   {!('steps' in pair) ? (

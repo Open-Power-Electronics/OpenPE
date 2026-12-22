@@ -224,6 +224,7 @@ test('development preparation overlaps solver checks and formats without racing 
       'download-manufacturer-models.mjs',
       'download-example-models.ts',
       'prepare-default-examples.ts',
+      'prepare-pulsim.mjs',
     ],
   );
   for (const call of calls) {

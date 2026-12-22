@@ -139,13 +139,10 @@ const browserPluginEndpoints = new Map([
   ['POST plugins', 'provider-change'],
   ['GET simulation/status', 'spice-status'],
   ['POST simulation/transient', 'spice-run'],
-  ['POST simulation/measure', 'spice-measure'],
-  ['POST simulation/measure-batch', 'spice-measure-batch'],
-  ['POST simulation/settle', 'spice-settle'],
-  ['POST simulation/checkpoint', 'spice-checkpoint'],
-  ['POST simulation/resume', 'spice-resume'],
   ['GET thermal/status', 'thermal-status'],
   ['POST thermal/run', 'thermal-run'],
+  ['GET power-simulation/status', 'pulsim-status'],
+  ['POST power-simulation/run', 'pulsim-run'],
 ]);
 async function browserPreviewRequest(route: string, options: RequestInit) {
   const unavailable = () => new Error('Use the Electron desktop app to connect to local services.');

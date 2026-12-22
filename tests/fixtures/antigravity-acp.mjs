@@ -1,3 +1,4 @@
+import { turnAccess } from '../../server/agent-turn.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -52,7 +53,8 @@ const delta = (id, text) =>
       update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } },
     },
   });
-let pending, serverName;
+let pending, serverName, tools, questions;
+let turns = 0;
 const permission = (id, tool, session = sessionId, callId = id) =>
   send({
     id,
@@ -74,14 +76,21 @@ for await (const line of createInterface({ input: process.stdin })) {
       fs: { readTextFile: false, writeTextFile: false },
       terminal: false,
     });
-    reply({ protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true } } });
+    reply({
+      protocolVersion: 1,
+      agentCapabilities: {
+        promptCapabilities: { image: true },
+        sessionCapabilities: { close: {} },
+      },
+    });
   } else if (method === 'session/new') {
+    assert.equal(params.sessionId, undefined);
     assert.equal(path.relative(params.cwd, process.cwd()), '');
     if (mode === 'auth') {
       send({ id, error: { code: -32000, message: 'secret provider error' } });
       continue;
     }
-    if (mode === 'raw' || mode === 'bridged') {
+    if (mode === 'raw' || mode === 'bridged' || mode === 'resident') {
       const [mcp] = params.mcpServers;
       assert.equal(params.mcpServers.length, 1);
       assert.match(mcp.name, /^openpe[a-f0-9]{16}$/);
@@ -90,9 +99,17 @@ for await (const line of createInterface({ input: process.stdin })) {
       assert.equal(mcp.command, process.execPath);
       assert.equal(path.basename(mcp.args[0]), 'agent-mcp.mjs');
       const env = Object.fromEntries(mcp.env.map(({ name, value }) => [name, value]));
-      assert.equal(env.OPENPE_MCP_QUESTIONS, '1');
-      assert.equal(env.OPENPE_QUESTIONS_TOKEN, 'a'.repeat(64));
-      assert.equal(env.OPENPE_AGENT_BRIDGE_TOKEN, mode === 'raw' ? undefined : 'b'.repeat(64));
+      if (mode === 'resident') {
+        assert.equal(env.OPENPE_AGENT_BRIDGE_TOKEN, undefined);
+        assert.equal(env.OPENPE_QUESTIONS_TOKEN, undefined);
+        tools = turnAccess(env, 'tools');
+        questions = turnAccess(env, 'questions');
+        assert.throws(tools, /no longer active/);
+      } else {
+        assert.equal(env.OPENPE_MCP_QUESTIONS, '1');
+        assert.equal(env.OPENPE_QUESTIONS_TOKEN, 'a'.repeat(64));
+        assert.equal(env.OPENPE_AGENT_BRIDGE_TOKEN, mode === 'raw' ? undefined : 'b'.repeat(64));
+      }
     } else assert.deepEqual(params.mcpServers, []);
     reply({ sessionId, ...config() });
   } else if (method === 'session/set_config_option') {
@@ -104,6 +121,12 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
     reply(config());
   } else if (method === 'session/prompt') {
+    if (mode === 'resident') {
+      assert.equal(questions().token, (turns ? 'c' : 'a').repeat(64));
+      assert.equal(tools().token, (turns ? 'd' : 'b').repeat(64));
+      if (turns++) assert.doesNotMatch(params.prompt[0].text, /history marker/);
+      else assert.match(params.prompt[0].text, /history marker/);
+    }
     assert.equal(currentModel, 'model two');
     assert.equal(effort, 'xhigh');
     assert.equal(params.sessionId, sessionId);
@@ -119,7 +142,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       permission('unauthorized', 'run_command');
     }
     send({ id: 'deny', method: 'session/request_permission', params: { sessionId } });
-  } else if (id === 'ask' || (id === 'query' && mode === 'bridged')) {
+  } else if (id === 'ask' || (id === 'query' && mode !== 'raw')) {
     assert.deepEqual(result.outcome, { outcome: 'selected', optionId: 'allow' });
   } else if (['foreign', 'query', 'replay', 'unauthorized'].includes(id)) {
     assert.equal(result.outcome.outcome, 'cancelled');

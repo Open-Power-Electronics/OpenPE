@@ -144,7 +144,7 @@ test('Pi uses isolated RPC with context-only instructions, reconciles snapshots 
   );
 });
 
-test('Pi reopens the exact private native session only while automatic compaction is enabled', async (t) => {
+test('Pi retains the same RPC process and rechecks session identity and automatic compaction', async (t) => {
   type NativeSession = NonNullable<NonNullable<Parameters<typeof runAgent>[5]>['nativeSession']>;
   const first: NativeSession = { continuing: false };
   const run = (prompt: string, mode: string, nativeSession: NativeSession, events: any[] = []) =>
@@ -169,11 +169,20 @@ test('Pi reopens the exact private native session only while automatic compactio
     'completed',
   );
   for (const [mode, error] of [
-    ['native-session-auto-off', /automatic compaction is disabled/],
+    ['native-session-disable', /automatic compaction is disabled/],
     ['native-session-wrong', /verify the private OpenPE session/],
   ] as const) {
     const events: any[] = [];
-    assert.equal((await run('Second private turn', mode, continued, events)).outcome, 'failed');
+    const candidate: NativeSession = { continuing: false };
+    assert.equal((await run('First private turn', mode, candidate)).outcome, 'completed');
+    const handle = candidate.session;
+    assert.ok(handle);
+    t.after(() => handle.close());
+    assert.equal(
+      (await run('Second private turn', mode, { continuing: true, session: handle }, events))
+        .outcome,
+      'failed',
+    );
     assert.match(events.find((event) => event.type === 'error').text, error);
     assert.equal(
       events.some((event) => event.type === 'text-delta'),

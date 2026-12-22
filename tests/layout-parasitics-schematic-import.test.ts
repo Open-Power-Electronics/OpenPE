@@ -1,3 +1,4 @@
+import { passiveValue } from '../lib/passive-value';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ProjectCore } from '../core/project-core';
@@ -23,7 +24,6 @@ import {
   parasiticsSchematicBranchCapacity,
   prepareParasiticsSchematicImport,
 } from '../plugins/layout-parasitics/domain/schematic-import';
-import { passiveValue } from '../plugins/spice-simulation/domain/spice';
 import { assertTaggedSheetImport } from '../scripts/child-sheet-test-helpers.mjs';
 
 const fixture = 'reference-lm2596-to220-5-buck';

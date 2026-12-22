@@ -16,7 +16,7 @@ GUI/Agent parity covers design, simulation and project-file operations through s
 | Net deletion | `project.net.delete.preview`, `project.net.delete` | Review and remove linked schematic and PCB connections in one edit |
 | Project component clearance and component placement rules                                          | `part.rules.get`, `part.rules`, `layout.drc.settings`                                 | Shared component rule preparation, native settings and whole-project undo                          |
 | Pad placement rules                                                                              | `pad.rules.get`, `pad.rules.list`, `pad.rules`                                         | Shared rule validation, native PCB object IDs and whole-project undo                               |
-| SPICE and Layout Thermal settings, probes, Run/Stop and supported result operations               | `simulation.*`, `thermal.*`, `part.spiceModel.*`, `part.sourceType`                    | Same mounted plugin handlers, saved-destination gates and automatic verified result restoration      |
+| SPICE, Pulsim and Layout Thermal settings, probes, Run/Stop and results               | `simulation.*`, `powerSimulation.*`, `thermal.*`, `part.spiceModel.*`, `part.sourceType`                    | Same mounted plugin handlers, saved-destination gates and automatic verified result restoration      |
 | Layout parasitic analysis and EMC review/report export                                            | `parasitics.*`, `emc.*`                                                              | Evidence from accepted board data and shared plugin validation                                        |
 | Native Source, Save/Save as, export and local history                                             | `workbench.sourceFile`, `source.*`, `project.save`, `project.export`, `workbench.export*Image`, `versions.*` | Same Source/revision gates, native grants and history restoration                      |
 | New/open/example/close/Explorer and ordinary project text                                         | `project.new/open/openExample/close/reveal`, `project.examples`, `project.files.*`   | Origin-bound workspace actions and existing file drafts/native pickers                               |
@@ -33,6 +33,7 @@ Model contents and logs remain unavailable to Agents, including explicit project
 - [Library capabilities](#library-capabilities)
 - [Plugin lifecycle capabilities](#plugin-lifecycle-capabilities)
 - [SPICE capabilities](#spice-capabilities)
+- [Pulsim capabilities](#pulsim-capabilities)
 - [Layout Thermal capabilities](#layout-thermal-capabilities)
 - [Layout Parasitics capabilities](#layout-parasitics-capabilities)
 - [EMC Analysis capabilities](#emc-analysis-capabilities)
@@ -112,7 +113,7 @@ validation still checks object associations, aggregate limits and native geometr
 
 Inputs/results must be finite JSON. Defaults are 32 MiB per input/result, nesting depth at most 128, 64 KiB per event and 256 retained events. Host options can change `maxDataBytes`, `maxEventBytes`, `eventLimit` (clamped to 1–2,000), `now` and `revision`. Inputs use the bounded interpreted JSON Schema subset in [`api/capability-schema.ts`](../api/capability-schema.ts); unsupported keywords fail registration. Results are checked as bounded JSON; there is no registered output-schema field.
 
-The mounted host rejects a project-dependent command whose supplied `expectedRevision` differs from the current Core revision, checking again after synchronous availability and start observers before calling the handler. Core checks direct calls too; asynchronous library handlers recheck after loading. `simulation.cancel` declares `revision: 'independent'`: Stop changes only the originating project's simulation session and ignores project revision hints, while retaining schema, review, availability, cancellation and close/disposal gates. Other commands retain the default project policy. Revisions are **strings at this boundary**, including changes to Source drafts and editing barriers. A revision does not version all presentation/plugin state. Actor metadata does not bypass review, Source gates, plugin lifecycle or native grants.
+The mounted host rejects a project-dependent command whose supplied `expectedRevision` differs from the current Core revision, checking again after synchronous availability and start observers before calling the handler. Core checks direct calls too; asynchronous library handlers recheck after loading. `simulation.cancel` and `powerSimulation.cancel` declare `revision: 'independent'`: Stop changes only the originating project's simulation session and ignores project revision hints, while retaining schema, review, availability, cancellation and close/disposal gates. Other commands retain the default project policy. Revisions are **strings at this boundary**, including changes to Source drafts and editing barriers. A revision does not version all presentation/plugin state. Actor metadata does not bypass review, Source gates, plugin lifecycle or native grants.
 
 Successful invocation emits `capability.started` and then `capability.completed`; handler failure/cancellation emits `capability.failed`/`capability.cancelled`. These events contain `{id, requestId, actor}` and failure/cancellation adds a bounded `message`. Pre-handler validation failures can reject before `started`. Registration, unregistration, suspension and resumption emit their own events. Cancellation is cooperative: adapters must honour the supplied signal; it is not a rollback of completed external writes.
 
@@ -290,7 +291,7 @@ that changes existing connectivity is rejected. It returns
 | `project.net.delete` | command / P | `{side,name}` | [Affected connections](#net-deletion) and string revision. |
 | `part.rules.get`       | query / —    | `{fileId, partId}`                                                                                               | `ComponentRuleState`; reads inherited limits, local rules and eligible targets.                                                                                                                                                         |
 | `part.rules`           | command / O  | `{fileId, partId, rules:ComponentRule[]}`                                                                         | `EditResult`; validates and replaces the component's placement rules in one undo edit.                                                                                                                                                 |
-| `part.participation`   | command / O  | `{schematicId, partId, included:boolean}`                                                                        | `EditResult`; updates Include in SPICE simulation independently of plugin installation and physical connectivity.                                                                                                                      |
+| `part.participation`   | command / O  | `{schematicId, partId, included:boolean}`                                                                        | `EditResult`; updates SPICE tag membership independently of plugin installation and physical connectivity.                                                                                                                      |
 
 `NoteProperties` accepts a nonempty subset of the applicable fields below.
 Use the retained note UUID from `schematic.get`. Omitted fields and the native
@@ -936,20 +937,18 @@ type PadPlacementRuleState = {
 `part.tags.get` takes the native schematic `partId` and returns
 `{tags: [{id, name, color, assigned, count}]}`. Each row includes the
 component's membership and the number of current components with that tag.
-The query lists stored project tags, including the
-[initial Default tag](CORE.md#component-tags). It returns `{tags: []}` if the
-project has none. For an untagged component every row has `assigned: false`.
+The first rows are **#SPICE** (`openpe:spice`, `#009fce`) and **#Pulsim** (`openpe:pulsim`, `#f05b3a`). Both remain available even with no plugins enabled or no members. Supply only the ID for these tags. Deletion, renaming and recoloring are rejected. Stored custom tags follow, including the [initial Default tag](CORE.md#component-tags).
 
 `part.tags` takes `{partId, tagId, assigned, name?, color?}`. To create a
 tag, supply a unique ID, `assigned: true`, a name and a six-digit RGB color
 with a leading #. To assign or remove an existing tag, omit the name and color.
-Removing the final assignment removes that tag. To rename or recolor an
+Removing the final assignment removes a custom tag. To rename or recolor an
 already assigned tag, supply `assigned: true` and the changed fields. This
 changes the shared label or color for every member. The command returns a
 string revision. An unchanged request creates no undo entry. See the
 [native limits](FORMAT.md#component-tags) and [ownership rules](CORE.md#component-tags).
 
-`project.tags.delete` takes the existing `tagId` and removes the entire tag
+`project.tags.delete` takes a custom `tagId` and removes the entire tag
 and all memberships. It returns a string revision.
 
 `schematic.tags.assign` accepts 1–128 assignment rows, one per tag ID, and
@@ -972,7 +971,7 @@ fields plus `revision`.
 
 ## Rule-check queries
 
-`schematic.erc` and `layout.drc` are Core-owned queries with mutation `false`, review `none` and no abstraction level. The Schematic and Layout controls invoke the same capability handlers available to Agent `openpe_query`; both checks are independent of SPICE Simulation and Layout Thermal. Both schemas reject extra keys. `schematicId` and `boardId` are required current project identities, each 1–200 characters. ERC checks the entire schematic tree. Supply any current sheet identity. Multi-sheet issues include a `schematicId` for their location. DRC targets the current PCB.
+`schematic.erc` and `layout.drc` are Core-owned queries with mutation `false`, review `none` and no abstraction level. The Schematic and Layout controls invoke the same capability handlers available to Agent `openpe_query`; both checks are independent of SPICE and Layout Thermal. Both schemas reject extra keys. `schematicId` and `boardId` are required current project identities, each 1–200 characters. ERC checks the entire schematic tree. Supply any current sheet identity. Multi-sheet issues include a `schematicId` for their location. DRC targets the current PCB.
 
 `workbench.rules.get` reads the applied `{erc,drc,arc}` severity maps for the
 mounted project. `workbench.rules.configure` accepts `{erc?,drc?,arc?}`, requires at
@@ -1149,6 +1148,7 @@ defines the selection categories.
 | `project.examples`                                                  | query / false                          | `{}`                                                 | Current `{entries:[{id,title,description,section}],warnings}` from the host, without paths/grants.                                                                                                                                                                |
 | `project.new` / `project.open` / `project.close` / `project.reveal` | command / session (`reveal`: external) | `{}`                                                 | `{status:'requested'}`; shared new-project flow, native picker, unsaved-work close confirmation or Explorer action.                                                                                                                                               |
 | `project.openExample`                                               | command / session                      | `{id:string}`                                        | `{status:'requested'}`; identity must come from `project.examples`; host re-resolves it before admission.                                                                                                                                                         |
+| `powerSimulation.show` / `powerSimulation.hide` | command / session | `{}` | `{visible:boolean}` after opening or hiding [Pulsim](#pulsim-capabilities). Opening requires active project and applied Source. Hiding stops active work. |
 | `simulation.show`                                                   | command / document                     | `{}`                                                 | `{visible:true}` after enabled plugin settings/capabilities mount; review none; Agent navigation requires applied Source and the originating project to be active.                                                                                                |
 | `simulation.hide`                                                   | command / session                      | `{}`                                                 | `{visible:false}`; cancels active work and retains completed/stopped state.                                                                                                                                                                                       |
 
@@ -1414,23 +1414,16 @@ The result is `{document,source,revision,license,attribution,documents:string[],
 
 | ID                        | Kind / mutation    | Input                                                         | Result and behaviour                                                                                                        |
 | ------------------------- | ------------------ | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `simulation.status`       | query / false      | `{}`                                                          | `SimulationContext` with `analysisProbes` and `quickResults`.                                                               |
+| `simulation.status`       | query / false      | `{}`                                                          | `SimulationContext`.                                                                                                       |
 | `simulation.configure`    | command / session  | `{config?:SimulationConfigChanges, drafts?:SimulationDrafts}` | Updated `SimulationContext`. Configuration keys depend on the supported circuit.                                            |
 | `simulation.probes`       | command / session  | `{target?:ProbeTarget/null, selected?:string[]}`              | Updated `SimulationContext`. `null` clears the probe. Selected vectors are unique, up to 256.                               |
 | `simulation.run`          | command / document | `{}`                                                          | `SimulationContext` after completion or explicit Stop. Newly verified model references can enter the project in one undo edit. |
-| `simulation.measure`      | command / session  | `{target:ProbeTarget,time:number}`                             | `SpiceMeasurement`.                                                                                                        |
-| `simulation.measureBatch` | command / session  | `{points:{target:ProbeTarget,time:number}[]}`                 | `{measurements:SpiceMeasurement[],cached:boolean}`.                                                                        |
-| `simulation.settle`       | command / session  | `SpiceSettleInput`                                           | `SpiceSettlingResult`.                                                                                                     |
-| `simulation.checkpoint`   | command / session  | `{time:number,probes:ProbeTarget[]}`                          | `SpiceCheckpoint` for the ideal high-side Buck.                                                                              |
-| `simulation.resume`       | command / session  | `{id:string,points:{target:ProbeTarget,time:number}[]}`        | `SpiceResumeResult` for a matching checkpoint.                                                                               |
 | `simulation.cancel`       | command / session  | `{}`                                                          | `{cancelled:boolean}`. Requests Stop. A waveform Run retains validated received samples as a stopped partial result.         |
 | `simulation.presentation` | command / session  | `SimulationPresentationChanges`                               | Current `WaveformPresentation`. Requires resident waveform controls and applicable traces/results.                          |
 
-Live Agents use `simulation.measure` for one value, `simulation.measureBatch`
-for several points on the same transient, and `simulation.run` for waveforms.
-They await the command and reuse its result. They query the
+Live Agents await `simulation.run` and reuse its result. They query the
 already-discovered `simulation.status` only when current progress, errors,
-probes or measurements are needed, including a human-started run. Instructions
+probes or waveform details are needed, including a human-started run. Instructions
 discourage tight polling, duplicate pending runs and using `capabilities.list`
 as a progress check, waiting loop or keepalive.
 
@@ -1487,56 +1480,90 @@ type WaveformPresentation = {
 
 Numeric config uses V, Hz, percent and seconds; `stop` and `step` accept any finite positive value. Text drafts use the UI card's displayed units and may be incomplete. Configure requires at least one nonempty config/drafts object, disallows the same numeric key in both, and is blocked while running. It preserves existing completed/stopped waveforms and their `resultConfig` until Run. Schema acceptance does not make an unsupported circuit parameter editable.
 
-`simulation.measure` and `simulation.measureBatch` use the current accepted settings with
-`0 <= time <= config.stop`. Each target must resolve to a compiler-supported
-voltage or current trace. Each measurement is
-`{time,value,unit:'V'|'A',vector,label,bracket:[number,number],version}`.
-`time` and both bracket entries use seconds. The bracket contains the native
-samples used for the returned value. Both entries coincide for a single native
-sample. A batch contains 1–16 distinct probe/time pairs and returns the
-measurements in request order. Its `cached` flag reports reuse of one matching
-completed sample set.
-
-`SpiceSettleInput` is `{target,startTime,period,cycles,meanTolerance,rippleLimit}`.
-`startTime` is the nonnegative time after the last relevant input change, `period`
-is positive and both use seconds. `cycles` is an integer from 2 through 64. The
-limits are finite nonnegative numbers in the probe unit. The requested window
-must fit in Duration. `SpiceSettlingResult` contains
-`{settled,stoppedEarly,cycles,label,unit,version}` and may include
-`{start,end,mean,min,max,ripple,meanDrift}` for a complete window.
-`stoppedEarly:boolean` reports whether a qualifying window terminated the active
-solver process. A naturally completed solve can report `settled:true`.
-
-`SpiceCheckpoint` contains `{id,time,stop,probes,version,traces}`, with traces
-given as `{vector,label,unit}`. Capture takes 1–16 probes and a requested time
-strictly between zero and Duration. The returned `time` is the actual pause.
-Resume takes the opaque `id` and 1–16 distinct probe/time pairs on its saved
-probes after the actual pause. `SpiceResumeResult` adds
-`{resumedFrom,simulatedThrough}` in seconds to the batch result. The exact
-types and closed schemas are defined in
-[`spice-analysis.ts`](../plugins/spice-simulation/domain/spice-analysis.ts).
-
-Quick operations execute directly in Review, share the Run and Stop lifecycle
-gates and return results only after completion. See
-[Quick measurements](SIMULATION.md#quick-measurements) for sampling, cache
-identity, checkpoint support and session limits.
-
 Presentation requires at least one property. `view` must include `vector` and at least one setting. Axis bounds must be finite/increasing and meaningful for actual samples; optional axis step is positive. Cursor time uses seconds and must be valid for the current result. `view` and `navigate` cannot be combined in one command. Vector/target identities are validated against the active sheet and current result.
 
 `SimulationContext` contains `circuitId`, `basis`, settings/waveform visibility, status, displayed settings, `config`, optional `resultConfig`, errors, probe/selected vectors, presentation and optional result. Status is `idle`, `detecting`, `unavailable`, `blocked`, `running`, `completed`, `stopped` or `failed`. A result has status `live`, `completed` or `partial`, sample count, seconds-based time range and traces with units, native extrema/endpoints, reduced curves and optional visible-window/cursor/delta observations. Exact types and reduction are in [`context/agent-simulation-context.ts`](../context/agent-simulation-context.ts).
-
-`simulation.status` adds `analysisProbes`, up to 256
-`{target,vector,label,unit}` entries from the current compiled circuit, and
-`quickResults` for matching resident results. `quickResults` is `null` or an
-object with optional `measure-batch`, `settle`, `checkpoint` and `resume`
-entries. The `resume` entry contains `{id,result:SpiceResumeResult}` for the
-originating checkpoint.
 
 Run requires active visible Schematic settings, applied Source, supported inputs,
 enabled SPICE, verified models/solver and a saved desktop destination. Stop
 retains validated partial samples; automatic cancellation discards live previews.
 There is no solver runtime timeout. Load-only restore/settings/waveform behavior
 follows [Simulation](SIMULATION.md#execution-streaming-and-completed-results).
+
+## Pulsim capabilities
+
+Open the Schematic panel with `powerSimulation.show`. Refresh status after
+loading and use its node, gate and vector IDs. The [Pulsim contract](PULSIM.md)
+defines the supported symbols, source conventions, control laws, timing,
+[measurements and persistence](PULSIM.md#results). These handlers are scoped
+to one project and use the same validated inputs for the GUI and Agent.
+
+| ID | Kind / mutation | Input | Result |
+| --- | --- | --- | --- |
+| `powerSimulation.status` | query | `{}` | `settingsVisible`, `loading`, `running`, `available`, `version`, `error`, `circuit`, `signals`, `initialSignals`, `config`, `summary`, `traces` and `selected`. Hidden or inactive panels expose no circuit, settings or results. |
+| `powerSimulation.configure` | command / session | `{config?:Partial<PowerConfig>,draft?:PowerForm,selected?:string[]}` | Updated status. Supply at least one key. Numeric changes merge at the top level and replace each supplied array in full. An Agent update must leave a runnable model. Only humans can submit a complete form with numeric drafts up to 128 characters each. A draft and config are mutually exclusive. |
+| `powerSimulation.run` | command / external | `{}` | `{circuit,config,summary,samples}` or `{status:'cancelled'}`. |
+| `powerSimulation.cancel` | command / session | `{}` | `{cancelled:boolean}`. Independent of revision, affects only the originating session. |
+| `powerSimulation.measure` | query | `{times:number[]}` | One row per requested time (1–32 positions in seconds in the completed interval), with the nearest grid time and every trace value. |
+| `powerSimulation.presentation` | command / session | `SimulationPresentationChanges` | Current `WaveformPresentation` for the shared viewer. |
+
+`circuit` contains `nodes` and `gates` as `{id,label}[]`, and branches as
+`{ref,kind,a,b,value,gate}[]`. Branch kinds are `R`, `L`, `C`, `D` and `S`.
+The terminal IDs are `a` and `b`. Ground is `0`. `signals` lists
+`{vector,label,unit}` entries for `v:<node>`, `v:<pair ID>`, `i:<ref>` on resistors or
+inductors, `source:<source ID>` for delivered current, `duty:<primary gate>`
+and `gate:<gate>`. The first four forms are analog inputs.
+`initialSignals` lists eligible capacitor nodes and inductors. The numeric
+form can be incomplete before Run. Invalid text makes `config` null.
+Use `selected` to display up to 32 distinct recorded probes or block IDs.
+
+### PowerConfig
+
+Every field is required in a complete configuration. Use finite SI values,
+duty fractions in [0, 1] and phase in turns in [0, 1). Omitted sections
+in a partial update keep their current values. Arrays can be empty except
+`probes`. Supply at least one source or initial state.
+
+| Field | Constraints |
+| --- | --- |
+| `frequency`, `cycles`, `stepsPerCycle`, `sampleStep`, `windowCycles` | Common carrier 1 Hz to 2 MHz, 1–40,000 cycles, 4–512 steps per cycle, a sample strictly inside a cycle, and 0–`cycles` measurement cycles. Counts and indices are integers. |
+| `onResistance`, `diodeDrop` | 1 µΩ to 100 Ω and 0–20 V. |
+| `sources` | Up to 8 rows `{id,kind,positive,negative,shape,value}`. IDs `S1` through `S8`. Kind `voltage` or `current`. Shape `dc` needs no extra fields. `step` also requires `atCycle,final`. `sine` and `rectified` require `frequency,offset,phase` and at least four grid steps per source period. |
+| `pairs` | Up to 8 differential voltages `{id,positive,negative}` with distinct IDs `V1` through `V8`. The two terminal IDs must differ. |
+| `loads`, `initial` | Up to 8 `{positive,negative,resistance,atCycle}` and 32 distinct `{signal,value}`. `atCycle` is an integer from 1 through `cycles - 1`. Terminals must be distinct. |
+| `blocks` | Up to 16 ordered control blocks with distinct IDs `B1` through `B16`. Inputs reference analog signals or earlier blocks. ADC inputs are analog only. |
+| `pwm` | Up to 8 `{gate,complement,drive,duty,phase,deadTime}`. Use an empty complement for a single gate. Dead time is zero for a single gate and less than half a period for a pair. Empty drive selects fixed duty. Otherwise bind a block with output bounds in [0, 1]. Duty sets the initial compare. |
+| `probes` | 1–16 distinct signal IDs from `signals`. Block outputs are automatic. |
+
+Each block has `id` and `kind` plus exactly the listed fields.
+
+| Kind | Fields |
+| --- | --- |
+| `adc` | `input,low,high,bits,average,initial`. Resolution 2–24 bits and moving mean 1–40,000 samples. |
+| `pi` | `input,reference,target,kp,ki,low,high,initial,ramp`. Empty reference selects a constant target. Otherwise target scales the reference. At least one gain is nonzero. Ramp is 0–`cycles`. |
+| `math` | `input,operation,other,gain,offset,low,high`. Use empty `other` for `gain` and `abs`. Bind another input for `add`, `subtract`, `multiply` or `divide`. |
+| `sine` | `value,frequency,offset,phase`. Value is peak amplitude. |
+
+The [settings schema](../plugins/power-simulation/domain/settings.ts) also
+bounds levels and gains. The [compiler](../plugins/power-simulation/domain/plan.ts)
+accepts up to 160 participating symbols, 64 branches, 32 non-ground nodes,
+8 gate nets, 12 switches including diodes and load steps, and 48 state rows.
+A run has at most 200,000 intervals, 8,000,000 state samples and 1,000,000
+recorded values including control outputs.
+
+The HTTP-only `PowerResult` contains `values` in probe order with
+`cycles * stepsPerCycle + 1` finite samples per probe, `outputs` with one
+value per block per cycle and `clipped` with a count per block (zero for
+non-ADCs). Raw gate values are 0 or 1. Raw duty is a fraction. The viewer,
+measurements and summary report gates and duty in percent. Summary contains
+`samples,start,end,traces,clipping`. Each probe row has
+`vector,mean,rms,min,max,peak,peakToPeak,last` and each ADC reports `id,count`.
+
+Desktop run and restore require a live saved-project `fileId`. The service
+validates the project, rebuilds the network and compiles the ordered
+bindings. Requests accept no query parameters, scripts, executable paths,
+decks, solver plans or firmware. Disconnect, Stop and plugin shutdown
+cancel work. A second concurrent Pulsim run receives HTTP 409.
 
 ## Layout Thermal capabilities
 
@@ -1555,7 +1582,7 @@ Seven resident capabilities belong to `plugin: 'pcb-thermal@openpe'`. All measur
 | `thermal.presentation` | `{surface?:'front'/'back',shown?:boolean,outlinesShown?:boolean,probing?:boolean}` | Returns the resulting full presentation. Requires a visible current field and applied Source. Docked Layout supplies the overlay, outlines and probe mode. Changing surfaces clears the probe. Hiding the overlay exits probe mode. |
 | `thermal.exportImage` | `{}`                               | Exports the current temperature map through the desktop image picker. External mutation with optional review. |
 
-`ThermalConfig` is defined in [`plugins/layout-thermal/domain/thermal.ts`](../plugins/layout-thermal/domain/thermal.ts): ambient °C, front/back/edge convection W/(m²·K), each copper-layer thickness mm, dielectric/copper conductivity W/(m·K), plating and mesh size mm, and per-footprint W into the PCB. Optional `spiceSource:{config:TransientConfig,startS,endS,resultBasis}` records host-verified imported sample provenance. Run and lookup revalidate it. Selecting Manual or supplying explicit `heatSources` without `spiceSource` clears provenance. Selecting SPICE requires enabled desktop SPICE Simulation and defers import until requested or Run. Materials, all imported heat into pads and equal dielectric gaps are explicit assumptions. `thermal.changed` events and optional workspace `thermal` context are bounded observations. The result's original settings remain available when current settings change. First opening a saved project's panel restores the latest matching verified field and its configuration through the load-only result route. Results and settings stay outside Core design state, undo, recovery and dirty state. See [Layout Thermal](THERMAL.md) for geometry, persistence, lifecycle and numerical verification.
+`ThermalConfig` is defined in [`plugins/layout-thermal/domain/thermal.ts`](../plugins/layout-thermal/domain/thermal.ts): ambient °C, front/back/edge convection W/(m²·K), each copper-layer thickness mm, dielectric/copper conductivity W/(m·K), plating and mesh size mm, and per-footprint W into the PCB. Optional `spiceSource:{config:TransientConfig,startS,endS,resultBasis}` records host-verified imported sample provenance. Run and lookup revalidate it. Selecting Manual or supplying explicit `heatSources` without `spiceSource` clears provenance. Selecting SPICE requires enabled desktop SPICE and defers import until requested or Run. Materials, all imported heat into pads and equal dielectric gaps are explicit assumptions. `thermal.changed` events and optional workspace `thermal` context are bounded observations. The result's original settings remain available when current settings change. First opening a saved project's panel restores the latest matching verified field and its configuration through the load-only result route. Results and settings stay outside Core design state, undo, recovery and dirty state. See [Layout Thermal](THERMAL.md) for geometry, persistence, lifecycle and numerical verification.
 
 ## Layout Parasitics capabilities
 
@@ -1630,7 +1657,7 @@ on either form. The command defaults to the root, while the dock supplies the
 current sheet. It shares the project, Source, plugin and revision gates. It
 creates a native child for the reduced Net connections or shortest Terminal route
 and commits the parent block in the same project transaction. Net `branchCount`
-matches the dock’s Branches value. Net `portCount` counts external pad terminals. Terminal returns
+counts the reduced connections imported into the child. Net `portCount` counts external pad terminals. Terminal returns
 `branchCount: 1` and `portCount: 2`.
 The result is `{schematicId,blockId,blockTitle,bounds,branchCount,portCount,frequencyHz,revision}`.
 `schematicId` identifies the new child and `blockId` its native parent block.
@@ -1720,11 +1747,11 @@ Windows DeepSeek Harness npm lookup resolves `node_modules/@deepseek-ai/dsh/lib/
 
 `installed` reports detection of a local CLI; `available` reports whether the detected integration can run under OpenPE's restrictions. Authentication remains `unknown`.
 
-Install [Antigravity CLI](https://antigravity.google/docs/cli/getting-started), sign in with `agy login`, then use **Settings → Agents → Detect agents**. Detection checks the CLI's ACP flags. Each discovery or turn starts a fresh `agy acp` in a temporary directory with a uniquely named workspace agent. The definition excludes default components and built-in tools. The adapter disables default customizations and exposes no client terminal or filesystem capabilities. When the turn has project or question access, it registers only the fixed OpenPE MCP helper under a fresh server name and requests eager schemas. During that session’s prompt it acknowledges a single call only for an exact, fully qualified tool name issued for that turn. Repeated call IDs, generic MCP dispatch, persistent grants and other permission requests are denied. The helper validates the scoped endpoint and the host still applies the normal review and project gates. Discovery attaches no servers. The CLI owns its authentication and any native account or conversation data. OpenPE closes the ACP session and removes its temporary workspace without retaining a native continuation.
+Install [Antigravity CLI](https://antigravity.google/docs/cli/getting-started), sign in with `agy login`, then use **Settings → Agents → Detect agents**. Detection checks the CLI's ACP flags. Each discovery or new conversation starts a fresh `agy acp` in a temporary directory with a uniquely named workspace agent. The definition excludes default components and built-in tools. The adapter disables default customizations and exposes no client terminal or filesystem capabilities. When the turn has project or question access, it registers only the fixed OpenPE MCP helper under a unique session server name and requests eager schemas. During that session’s prompt it acknowledges a single call only for an exact, fully qualified tool name registered in that session. Repeated call IDs within a turn, generic MCP dispatch, persistent grants and other permission requests are denied. The helper validates the scoped endpoint and the host still applies the normal review and project gates. Discovery attaches no servers. The CLI owns its authentication and any native account or conversation data. OpenPE closes the ACP session and removes its temporary workspace when [native continuation](#chat-requests-and-sse) ends.
 
-DeepSeek ACP disables client filesystem and terminal capabilities, rejects permission requests and starts with an empty MCP server list. A private per-turn patch registers the three project tools through the native tool registry when the Workbench capability bridge is present. Before ACP startup, the patch verifies that the registry resolves each name to its registered definition and that an unknown tool is denied. When the harness creates the session, its scoped registry excludes built-in tool schemas outside the allowlist. The execution guard admits only the registered OpenPE definitions and the native `ask_user_question` tool when the separate question bridge is present. An incompatible tool-registration, scoping or guard interface fails the turn.
+DeepSeek ACP disables client filesystem and terminal capabilities, rejects permission requests and starts with an empty MCP server list. A private session patch registers the three project tools through the native tool registry when the Workbench capability bridge is present. Before ACP startup, the patch verifies that the registry resolves each name to its registered definition and that an unknown tool is denied. When the harness creates the session, its scoped registry excludes built-in tool schemas outside the allowlist. The execution guard admits only the registered OpenPE definitions and the native `ask_user_question` tool when the separate question bridge is present. An incompatible tool-registration, scoping or guard interface fails the turn.
 
-Pi uses a private no-session RPC process with built-in tools, discovered and configured extensions, skills, prompt templates, context files and MCP disabled. OpenPE copies its sole allowed extension, `server/pi-tools.mjs`, to a private temporary directory and removes it after the RPC session. The extension registers the three project tools for a bridged Workbench turn and `openpe_ask_user` for a turn with the separate question bridge. The CLI keeps `--no-tools` and receives a fixed `--tools` allowlist for turns with the extension. The extension checks the exact active tool set and blocks other tool calls. OpenPE requires the extension's RPC proof of that set before sending the prompt.
+Pi uses an isolated RPC process with built-in tools, discovered and configured extensions, skills, prompt templates, context files and MCP disabled. OpenPE copies its sole allowed extension, `server/pi-tools.mjs`, to a private temporary directory and removes it after the RPC session. The extension registers the three project tools for a bridged Workbench turn and `openpe_ask_user` for a turn with the separate question bridge. The CLI keeps `--no-tools` and receives a fixed `--tools` allowlist for turns with the extension. The extension checks the exact active tool set and blocks other tool calls. OpenPE requires the extension's RPC proof of that set before sending the prompt.
 
 All Workbench adapters expose the three OpenPE tools below when the turn has a capability bridge. The transports bind each request to its run, session, project and Origin. The per-project host applies the same discovery, validation, permissions and review rules for every adapter. The separate question tool remains available on turns with a question bridge.
 
@@ -1768,13 +1795,12 @@ Authenticated `POST /api/browser-preview/price` uses the [shared price request a
 Authenticated `POST /api/browser-preview/datasheet` uses the
 [shared datasheet request and result](#http-routes).
 
-Authenticated `POST /api/browser-preview/plugin/<action>` exposes fourteen fixed
-actions. `catalog`, `guide`, `spice-status`, `thermal-status` and
+Authenticated `POST /api/browser-preview/plugin/<action>` exposes sixteen fixed
+actions. `catalog`, `guide`, `spice-status`, `pulsim-status`, `thermal-status` and
 `provider-list` require an empty JSON object. `guide` accepts the optional
 `document` query. `provider-list` accepts the existing provider and refresh
 query. `change` and `provider-change` use the existing bundled and provider
-lifecycle schemas. These bodies are capped at 1 KiB. `spice-run`, `spice-measure`,
-`spice-measure-batch`, `spice-settle`, `spice-checkpoint`, `spice-resume` and
+lifecycle schemas. These bodies are capped at 1 KiB. `spice-run`, `pulsim-run` and
 `thermal-run` accept the corresponding desktop schemas with `fileId` excluded
 and the project request body limit. They share
 existing validation, cancellation, lifecycle gates and output formats. Solver
@@ -1826,16 +1852,14 @@ The registered method/path pairs are listed below. Inputs listed in braces are J
 | `POST /api/thermal/spice-sources`                      | `{source,fileId:string}`                                                                                                                                                     | `{heatSources,spiceSource,losses,assumptions}` from the latest matching saved SPICE settings and verified full-resolution native power summary over the final 20%. Requires both plugins; load-only, no solve/download. Watt sources use stable footprint IDs; `losses` supplies reference, W and compiler method.                                                                                                                                                                                                                                                          |
 | `POST /api/power-integrity/spice-inputs` | `{source,fileId:string,selection?}` | Catalog or requested values from the matching saved waveform. Requires the accepted PCB, both plugins and a live saved-project grant. [Query contract](#power-integrity-capability) |
 | `POST /api/thermal/result`                             | `{source,fileId:string,config?:ThermalConfig}`                                                                                                                               | `{result:ThermalResult,config:ThermalConfig}` or `{result:null}`; load-only latest lookup matching complete PCB input, artifact hashes and verified runtime.                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `GET /api/power-simulation/status` | None | `{available:boolean,version?:string,diagnostic?:string}` for the bundled Pulsim runtime. |
+| `POST /api/power-simulation/run` | `{source,config:PowerConfig,fileId?:string}` | `{config,result:PowerResult}` after [verified execution](#pulsim-capabilities) and desktop publication. |
+| `POST /api/power-simulation/result` | `{source,fileId:string,config?:PowerConfig}` | `{config,result:PowerResult}` or `{result:null}`. Omit config to discover the latest matching settings. No solve. |
 | `GET /api/simulation/status`                           | None                                                                                                                                                                         | `{available:true,version}` or `{available:false,error}`; plugin installed/enabled gate precedes detection.                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `POST /api/simulation/ti-model-search`                 | `{fileId:string,partNumber:string}`                                                                                                                                          | `{partNumber,models}` from a live TI product lookup. Requires a live desktop grant and enabled SPICE.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `POST /api/simulation/ti-model`                        | `{fileId:string,archive:string}`                                                                                                                                             | `{libraries:SpiceModelCatalog[]}` from the selected current TI search result. Requires a live desktop grant and enabled SPICE.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `POST /api/simulation/result`                          | `{source,config?:TransientConfig,fileId?:string}`                                                                                                                            | `{result:SimulationResult,config:TransientConfig}` or `{result:null}`; omitted config discovers the latest saved configuration; explicit config requires an exact match. Load-only.                                                                                                                                                                                                                                                                                                                                                                                         |
-| `POST /api/simulation/transient`                       | `{source,config:TransientConfig,fileId?:string}`; optional `Accept: text/event-stream`                                                                                       | JSON `SimulationResult` or simulation SSE; successful response can include `simulationModels` references. Shares the active solver lock with measurement.                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `POST /api/simulation/measure`                         | `{source,config:TransientConfig,fileId?:string,measurement:{target:ProbeTarget,time:number}}` | JSON `SpiceMeasurement`. |
-| `POST /api/simulation/measure-batch`                   | `{source,config:TransientConfig,fileId?:string,input:{points:{target:ProbeTarget,time:number}[]}}` | JSON `{measurements:SpiceMeasurement[],cached:boolean}`. |
-| `POST /api/simulation/settle`                          | `{source,config:TransientConfig,fileId?:string,input:SpiceSettleInput}` | JSON `SpiceSettlingResult`. |
-| `POST /api/simulation/checkpoint`                      | `{source,config:TransientConfig,fileId?:string,input:{time:number,probes:ProbeTarget[]}}` | JSON `SpiceCheckpoint`. |
-| `POST /api/simulation/resume`                          | `{source,config:TransientConfig,fileId?:string,input:{id:string,points:{target:ProbeTarget,time:number}[]}}` | JSON `SpiceResumeResult`. |
+| `POST /api/simulation/transient`                       | `{source,config:TransientConfig,fileId?:string}`; optional `Accept: text/event-stream`                                                                                       | JSON `SimulationResult` or simulation SSE; successful response can include `simulationModels` references.                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 Library query lengths are `q/library ≤ 200`, `id ≤ 500`; offset is 1–6 decimal digits, default 0. Model index is 1–2 decimal digits. Model resolution accepts a catalog ID/index, never a URL; fixed official package/model resources can be downloaded according to [Libraries](LIBRARIES.md). Workspace and appearance structures are defined by [`lib/workspace-state.ts`](../lib/workspace-state.ts) and [`lib/appearance.ts`](../lib/appearance.ts).
 
@@ -1897,7 +1921,7 @@ appearance and simulation results stay outside recovery. Example identities
 must be explicit and supported. Conversations must use the current record
 format. Existing malformed recovery remains on disk and fails validation.
 
-JSON requests default to 8 MiB. Simulation and quick analysis, thermal run,
+JSON requests default to 8 MiB. SPICE, Pulsim run and result, thermal run,
 result and SPICE heat import, and the assigned component model endpoint allow
 twice the 48,000,000-byte native snapshot ceiling plus 2 MiB for settings and
 identity. The factor of two covers escaping an already serialized JSON source
@@ -1926,7 +1950,7 @@ Completed manifests require the complete run configuration separately from nativ
 
 SPICE manifests require complete transient settings, `identityVersion: 2` and the actual executable's `solverSha256`; installation paths and timestamps are excluded from that identity. Ordered vectors/units remain execution inputs, while returned labels and probe targets are rebound to the current compiled circuit. Both explicit Run and automatic lookup require the current complete identity. Other identity versions, installation-path identities and settings reconstructed from execution decks are unsupported.
 
-Saved results use `openpe-spice-v2` / `openpe-thermal-v2` manifests, with `project` bound to the native basename and direct `schematic-spice/<stem>.*` / `layout-thermal/<stem>.*` artifacts. SPICE `files` entries are `{name,file}`; Layout Thermal entries also include `size` and `sha256`. Physical names prefix the logical artifact basename with the native stem; execution keys use logical input identities. Store instances share a per-directory queue, publish individual files with the manifest last and roll back failed writes through private sibling `*-backups` folders. Unknown sidecars and conflicting/damaged files remain protected; this is not filesystem-wide crash atomicity. Retired nested records are ignored without loading or migration. See [SPICE persistence](SIMULATION.md#execution-streaming-and-completed-results) and [Layout Thermal records](THERMAL.md#completed-desktop-records).
+SPICE and Layout Thermal results use `openpe-spice-v2` / `openpe-thermal-v2` manifests, with `project` bound to the native basename and direct `schematic-spice/<stem>.*` / `layout-thermal/<stem>.*` artifacts. SPICE `files` entries are `{name,file}`; Layout Thermal entries also include `size` and `sha256`. Physical names prefix the logical artifact basename with the native stem; execution keys use logical input identities. Store instances share a per-directory queue, publish individual files with the manifest last and roll back failed writes through private sibling `*-backups` folders. Unknown sidecars and conflicting/damaged files remain protected; this is not filesystem-wide crash atomicity. Retired nested records are ignored without loading or migration. See [SPICE persistence](SIMULATION.md#execution-streaming-and-completed-results) and [Layout Thermal records](THERMAL.md#completed-desktop-records).
 
 Layout Thermal requests accept private validated project Source, settings and an opaque file ID, never meshes, scripts, paths, executables or URLs. Layout Thermal lookup revalidates saved configuration against the current PCB and compares the complete prepared model. SPICE-derived configurations also require matching verified electrical samples and watts through the shared read-only SPICE completed-result port. Only compiler-declared dissipative paths are averaged; reactive energy, sources and unmodelled losses are excluded. An optional caller configuration must also match. Lookup never solves, downloads or edits design data. Electron resolves the opaque file ID and rechecks it before publication/removal. Completed artifacts are direct `layout-thermal/<stem>.*` files; no records enter native Source, undo or recovery. Thermal lookup cancellation returns 409 with `Thermal result lookup cancelled.` while the response remains open. The thermal plugin gate applies before lookup, compilation or resource verification. SPICE is independently gated; disabling it cancels coupled thermal work while manual thermal runs remain independent.
 
@@ -1999,7 +2023,7 @@ The service checks every field against the submitted project before including th
 
 Exactly one of `history` and `continuation` is required. A full submission includes the entire eligible history in order. The 32 MiB HTTP body and 1,048,576-character assembled text limits apply before model execution. A continuation submits only the current message, explicit attachments and bounded project context. The Workbench transcript stays complete while the original runtime manages and compacts the context it has already received.
 
-Workbench offers native continuation when the runtime proves that continuation and automatic compaction are available and enabled. A successful qualifying turn returns an opaque `continuation` scoped to the Origin, mounted owner, conversation, project or submitted schematic identity, provider, model, reasoning effort and capability availability. The credential is single-use and renewed on each successful qualifying turn. The service retains at most eight idle native sessions for up to 30 minutes each. Native provider session identifiers stay in the service. Every admitted turn issues its own capability, question and steering credentials. A full submission replaces the prior idle session for that owner. The renderer releases idle sessions on unmount or Workbench suspension. Renderer replacement, mode changes, plugin changes and service shutdown invalidate retained state. Desktop quit waits for pending native session disposal. A failed or stopped turn cannot issue a continuation. Raw KiCad keeps its separate one-shot transport.
+Workbench offers native continuation when the runtime meets the provider-specific requirements below. A successful qualifying turn returns an opaque `continuation` scoped to the Origin, mounted owner, conversation, project or submitted schematic identity, provider, model, reasoning effort and capability availability. The credential is single-use and renewed on each successful qualifying turn. The service retains at most eight idle native sessions for up to 30 minutes each. Native provider session identifiers stay in the service. Every admitted turn issues its own capability, question and steering credentials. A full submission replaces the prior idle session for that owner. The renderer releases idle sessions on unmount or Workbench suspension. Renderer replacement, mode changes, plugin changes and service shutdown invalidate retained state. Desktop quit waits for pending native session disposal. A failed or stopped turn cannot issue a continuation. Raw KiCad keeps its separate one-shot transport.
 
 Workbench tracks steering by request ID until `done`. With no `input-accepted`
 events, the reply remains the last message. With every request acknowledged,
@@ -2019,7 +2043,11 @@ Each queued message keeps its own origin through dispatch or restoration to
 the composer. A full submission includes accepted inputs in their
 [display order](../DESIGN.md#agent-conversation).
 
-Codex requires a supported stable 0.x app-server from 0.170.0, a confirmed ephemeral thread and a reported positive model context window. Claude Code requires 2.1.332 or later and an enabled native auto-compaction state, checked each turn. It keeps the runtime in memory and rotates the scoped MCP connection between turns. Pi requires private session-file support and an enabled automatic-compaction state from RPC. DeepSeek Harness requires ACP session resume and proof of enabled compaction for the exact isolated session. Pi and DeepSeek reopen the private session with a fresh scoped child per turn. These checks do not change provider settings on disk.
+Codex requires a supported stable 0.x app-server from 0.170.0, a confirmed ephemeral thread and a reported positive model context window. Claude Code requires 2.1.332 or later and an enabled native auto-compaction state, checked each turn. It keeps the runtime in memory and rotates the scoped MCP connection between turns. Pi requires private session-file support. Each turn checks the session ID, private file, model, effort and automatic-compaction state through RPC. DeepSeek Harness requires proof of enabled compaction when its isolated ACP session starts. Antigravity does not expose a verified automatic-compaction setting. Long conversations can reach the provider context limit. These checks do not change provider settings on disk.
+
+All five adapters keep the original process for qualifying Workbench turns. DeepSeek and Antigravity reuse the live ACP session after an end-of-turn response. Pi waits for successful settlement and checks the same private session before sending another prompt. No process is shared across conversations. A stopped, failed or unavailable process cannot receive another prompt. Model discovery and Raw KiCad use separate short-lived processes.
+
+The DeepSeek patch, Pi extension and Antigravity MCP helper keep a fixed tool set for the session. Immediately before each prompt, the service writes the validated loopback endpoints and single-turn credentials to an exclusive temporary file encrypted with AES-256-GCM using a fresh nonce and a process-specific key supplied to the helper. Each invocation reads and authenticates one binding before dispatch. The service removes it at settlement and revokes the underlying bridges. Missing or invalid bindings reject calls. Idle processes have no active bridge.
 
 An unavailable or mismatched continuation returns HTTP 409 with `code: 'OPENPE_AGENT_CONTINUATION_UNAVAILABLE'` before model execution. Workbench then makes one full submission. Once a resumed turn is admitted, any runtime failure is shown as that turn's failure.
 
@@ -2122,7 +2150,7 @@ subsequent reports. Missing, invalid or repeated IDs and effort-only updates
 do not invalidate a count on their own.
 Apply the [provider model ID rules](../lib/agent-providers.ts) without alias
 resolution. Codex, Claude Code and Pi IDs are bounded to 200 ASCII characters.
-DeepSeek Harness and Antigravity use the ACP limits above.
+DeepSeek Harness and Antigravity use the ACP limits above. In Workbench, each uses one `process` ID for consecutive thought chunks. The next thought after an OpenPE capability request or reply text starts a new block. Status and usage updates leave the block intact.
 
 Both counts are integers in tokens. The range is 0 to 9,007,199,254,740,991
 for `usedTokens` and 1 to 9,007,199,254,740,991 for `windowTokens`.
@@ -2188,12 +2216,6 @@ Steering is text-only, nonblank and bounded to 16,000 characters, with at most 3
 
 HTTP simulation `source` is a validated private project snapshot string. It is not a renderer-supplied SPICE deck, executable, filename or filesystem path. `fileId` is an opaque desktop grant; desktop runs require a saved native destination.
 
-Point, batch, settling, checkpoint and resume requests share the transient
-route's active solver lock and require a live saved-project grant in desktop.
-They use verified offline models and private temporary files. Disconnect
-cancels the operation. [SPICE capabilities](#spice-capabilities) defines their
-input and output shapes.
-
 ```ts
 type TransientConfig = {
   inputId: string;
@@ -2235,7 +2257,7 @@ type SimulationResult = {
 };
 ```
 
-The optional completed-result `dissipation` summary integrates signed V·I over every full-resolution solver output row before display reduction, over the final 20% of the requested duration. Its exact interval, original row count and ordered current vectors must match the current deck. Layout Thermal import requires this verified summary and rejects negative dissipative averages; live, partial and display-only results without this summary cannot supply heat. Heat-summary version and vector/node metadata participate in completed-run cache identity. See [SPICE Simulation](SIMULATION.md#full-resolution-dissipative-power) for excluded losses and the distinct approximate EMC Flyback model.
+The optional completed-result `dissipation` summary integrates signed V·I over every full-resolution solver output row before display reduction, over the final 20% of the requested duration. Its exact interval, original row count and ordered current vectors must match the current deck. Layout Thermal import requires this verified summary and rejects negative dissipative averages; live, partial and display-only results without this summary cannot supply heat. Heat-summary version and vector/node metadata participate in completed-run cache identity. See [SPICE](SIMULATION.md#full-resolution-dissipative-power) for excluded losses and the distinct approximate EMC Flyback model.
 
 With `Accept: text/event-stream`, transient events are:
 
@@ -2612,7 +2634,8 @@ native design and undo intact. [EMC reports](EMC.md#manual-review-exceptions-and
 | Official libraries                                   | [`lib/library-capabilities.ts`](../lib/library-capabilities.ts), [`lib/library.ts`](../lib/library.ts)                                                                                                                                                                                                                                                                                                                                           |
 | Embedded symbol/footprint authoring                  | [`lib/symbol-drawing.ts`](../lib/symbol-drawing.ts), [`lib/footprint-drawing.ts`](../lib/footprint-drawing.ts)                                                                                                                                                                                                                                                                                                                                   |
 | Bundled/provider lifecycle                           | [`lib/workbench-plugins.ts`](../lib/workbench-plugins.ts), [`lib/provider-plugin-capabilities.ts`](../lib/provider-plugin-capabilities.ts)                                                                                                                                                                                                                                                                                                       |
-| Resident simulation and waveform handlers            | [`plugins/spice-simulation/renderer/simulation-capabilities.ts`](../plugins/spice-simulation/renderer/simulation-capabilities.ts), [`plugins/spice-simulation/renderer/SimulationDialog.tsx`](../plugins/spice-simulation/renderer/SimulationDialog.tsx), [`plugins/spice-simulation/renderer/SimulationWaveforms.tsx`](../plugins/spice-simulation/renderer/SimulationWaveforms.tsx)                                                            |
+| Resident simulation and waveform handlers            | [`plugins/spice-simulation/renderer/simulation-capabilities.ts`](../plugins/spice-simulation/renderer/simulation-capabilities.ts), [`plugins/spice-simulation/renderer/SimulationDialog.tsx`](../plugins/spice-simulation/renderer/SimulationDialog.tsx), [`components/SimulationWaveforms.tsx`](../components/SimulationWaveforms.tsx)                                                            |
+| Resident Pulsim handlers | [Power simulation](../plugins/power-simulation/renderer/power-capabilities.ts) and [shared waveform commands](../components/waveform-capabilities.ts) |
 | Resident Layout Thermal handlers                     | [`plugins/layout-thermal/renderer/thermal-capabilities.ts`](../plugins/layout-thermal/renderer/thermal-capabilities.ts), [`plugins/layout-thermal/renderer/ThermalSimulation.tsx`](../plugins/layout-thermal/renderer/ThermalSimulation.tsx), [`plugins/layout-thermal/domain/thermal.ts`](../plugins/layout-thermal/domain/thermal.ts)                                                                                                          |
 | Layout Parasitics                                    | [`plugins/layout-parasitics/renderer/capabilities.ts`](../plugins/layout-parasitics/renderer/capabilities.ts), [`domain/copper-sheet.ts`](../plugins/layout-parasitics/domain/copper-sheet.ts), [`domain/analysis.ts`](../plugins/layout-parasitics/domain/analysis.ts), [`domain/network.ts`](../plugins/layout-parasitics/domain/network.ts), [`LayoutParasiticsPanel.tsx`](../plugins/layout-parasitics/renderer/LayoutParasiticsPanel.tsx) |
 | Agent tool envelopes and review                      | [`server/agent-capabilities.mjs`](../server/agent-capabilities.mjs), [`lib/chat-stream.ts`](../lib/chat-stream.ts)                                                                                                                                                                                                                                                                                                                               |

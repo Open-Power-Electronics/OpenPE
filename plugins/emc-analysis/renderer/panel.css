@@ -47,7 +47,6 @@
 }
 .emc-section h4 {
   margin-top: 8px;
-  font-size: var(--font-small);
 }
 .emc-section .layout-field,
 .emc-results > .layout-field {
@@ -107,7 +106,6 @@
 }
 .emc-intent span {
   color: var(--muted);
-  font-size: var(--font-small);
   overflow-wrap: anywhere;
 }
 .emc-intent > .tool-button {
@@ -118,7 +116,6 @@
 .emc-coverage p,
 .emc-exception p {
   margin: 0;
-  font-size: var(--font-small);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -147,7 +144,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 12px;
-  font-size: var(--font-small);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -161,7 +157,6 @@
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
-  font-size: var(--font-small);
   margin-bottom: 4px;
 }
 .emc-finding-group > h3 > span {
@@ -194,7 +189,6 @@
 }
 .emc-finding > span,
 .emc-finding > em {
-  font-size: var(--font-small);
   font-style: normal;
   color: var(--muted);
 }
@@ -222,11 +216,9 @@
 .emc-confidence {
   width: fit-content;
   color: var(--muted);
-  font-size: var(--font-small);
 }
 .emc-readout {
   margin: 0;
-  font-size: var(--font-small);
 }
 .emc-readout > div {
   display: grid;
@@ -251,7 +243,6 @@
 .emc-exception,
 .emc-coverage {
   min-width: 0;
-  font-size: var(--font-small);
 }
 .emc-exception[open] > summary,
 .emc-coverage[open] > summary {
@@ -280,6 +271,5 @@
   display: block;
   margin-left: 16px;
   color: var(--muted);
-  font-size: var(--font-small);
   font-weight: 400;
 }

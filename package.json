@@ -38,6 +38,8 @@
     "libraries:verify": "node scripts/verify-libraries.mjs",
     "simulation:prepare": "node scripts/prepare-ngspice.mjs",
     "simulation:verify": "node scripts/prepare-ngspice.mjs --verify",
+    "pulsim:prepare": "node scripts/prepare-pulsim.mjs",
+    "pulsim:verify": "node scripts/prepare-pulsim.mjs --verify",
     "simulation:check-examples": "node --import tsx scripts/check-example-simulations.ts",
     "simulation:build-emc-flyback": "node --import tsx scripts/build-emc-flyback-simulation.ts && node scripts/build-format.mjs && node --import tsx scripts/prepare-emc-flyback-models.ts",
     "simulation:check-emc-flyback": "node --import tsx scripts/check-emc-flyback-simulation.ts",
@@ -151,6 +153,11 @@
       "signExecutable": false,
       "extraResources": [
         {
+          "from": "resources/pulsim/3.1.0",
+          "to": "pulsim/3.1.0",
+          "filter": ["openpe-pulsim.exe"]
+        },
+        {
           "from": "resources/ngspice/47",
           "to": "ngspice/47",
           "filter": [
@@ -190,11 +197,16 @@
       "icon": "build/openpe.icns",
       "category": "public.app-category.developer-tools",
       "identity": "-",
-      "signIgnore": ["/Contents/Resources/(ngspice/47|thermal/1)/"],
+      "signIgnore": ["/Contents/Resources/(ngspice/47|thermal/1|pulsim/3.1.0)/"],
       "hardenedRuntime": false,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "extraResources": [
+        {
+          "from": "resources/pulsim/3.1.0",
+          "to": "pulsim/3.1.0",
+          "filter": ["openpe-pulsim"]
+        },
         {
           "from": "resources/ngspice/47",
           "to": "ngspice/47",
@@ -247,6 +259,11 @@
         {
           "from": "build/desktop-update-debian.sh",
           "to": "desktop-update-debian.sh"
+        },
+        {
+          "from": "resources/pulsim/3.1.0",
+          "to": "pulsim/3.1.0",
+          "filter": ["openpe-pulsim"]
         },
         {
           "from": "resources/ngspice/47",
@@ -306,6 +323,7 @@
           "!**/schematic-spice/**",
           "!**/thermal/**",
           "!**/layout-thermal/**",
+          "!**/power-simulation/**",
           "!**/*.[pP][dD][fF]",
           "!**/.*",
           "!**/.*/**",
@@ -335,6 +353,7 @@
           "!**/schematic-spice/**",
           "!**/thermal/**",
           "!**/layout-thermal/**",
+          "!**/power-simulation/**",
           "!**/*.[pP][dD][fF]",
           "!**/models/ti/**",
           "!**/.*",
@@ -354,6 +373,11 @@
           "!**/*.pfx",
           "!**/*.p12"
         ]
+      },
+      {
+        "from": "resources/pulsim/3.1.0",
+        "to": "pulsim/3.1.0",
+        "filter": ["NOTICE.txt"]
       },
       {
         "from": "resources/thermal/1",
@@ -386,6 +410,7 @@
           "README.txt",
           "newstroke-10.0.0/**/*",
           "ngspice-47.tar.gz",
+          "eigen-3.4.0.tar.gz",
           "libsndfile-1.2.2.tar.gz",
           "libsamplerate-0.2.2.tar.gz",
           "gcc-14_14.2.0.orig.tar.gz",

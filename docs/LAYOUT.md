@@ -586,8 +586,8 @@ from the field waits for success before saving. Rejection or cancellation keeps 
 without writing. Applying a corner fillet also waits for acceptance.
 Linked footprints share Schematic's symbol identity, editable Reference/Value,
 field table and Footprint chooser. SPICE controls belong only to Schematic's
-installed and enabled SPICE Simulation plugin. Layout and Assembly retain
-native simulation attributes without showing the SPICE tab or participation switches. PCB pose and side follow
+installed and enabled SPICE plugin. Layout and Assembly retain
+native simulation attributes with participation in Setup and simulation parameter tabs in Schematic. PCB pose and side follow
 the shared form, with Delete in the upper-right action row. Empty inspection uses the same
 icon and placeholder layout. Other object fields retain their labelled sections.
 Controls share typography, spacing and surfaces with 12 px content insets.
@@ -822,23 +822,30 @@ require a plated contact.
 
 The search minimizes travel outside sheets along traces and land contacts.
 On ties it prefers smaller unpainted land offsets, then fewer sheets.
-It allows contacts where only the trace widths overlap if needed, so rounded
-ends cannot bypass a routed bend. Competing terminals on one footprint can
+It prefers trace centerlines that meet each other and enter the land. Width-only
+contacts remain eligible when needed, so a rounded end grazing a pad leaves
+a routed bend visible. Competing terminals on one footprint can
 use different pads. Untagged copper can carry a connection, but unused
 branches and longer alternatives stay dim.
 
 Per-layer traces split at junctions, land contacts and fill boundaries.
-Solid highlights stop where a trace centerline enters a sheet. Each exposed
-interval retains its native trace ID, layer, centerline and width. Via rings
-and holes use their board dimensions. Layout and Assembly shade the entire
-participating sheet once, even when several connections share it. Buried
-traces receive no additional highlight. Holes, clearances and unvisited
-islands on the same net remain unshaded. Hiding fills in Layout removes the
-sheet overlay and keeps exposed intervals visible. Viewing never edits copper.
+After the tree selects a sheet's entry and exit, a second search follows
+actual traces between those contacts on that layer. If the pour alone
+bridges a gap, the entering and leaving segments continue to their own
+ends inside the sheet. No stroke spans missing track geometry. Each
+interval retains its native trace ID, layer, centerline and width. The
+[layer-colored edge](../DESIGN.md#properties-visualization-and-selection)
+continues around the pad shape on that layer. For a pad on several layers,
+Layout prefers a visible layer where the path enters the pad, giving priority
+to the emphasized layer. Assembly draws each land on its own layer. Via rings
+and holes use their board dimensions. Layout and Assembly shade each
+participating sheet once, even when several connections share it. Holes,
+clearances and unvisited islands remain unshaded. Hiding fills in Layout
+removes the sheet overlay and keeps the routed strokes. Viewing never edits copper.
 The geometry does not measure current distribution, impedance or DRC routed length.
 
 The [layer key](../DESIGN.md#properties-visualization-and-selection) in Layout
-Parasitics and Assembly Nets emphasizes one layer at a time without changing
+Parasitics emphasizes one layer at a time without changing
 board visibility. Layout Parasitics lists the pads in reference order. Each
 chain starts in the first pair's measurement order. Within a tag, two routes
 meeting at one pad continue in the same direction. Two ends on distinct nets
@@ -1276,8 +1283,8 @@ Single pads still receive a highlight. As in Layout, net inspection preserves
 the native colors. Components retain their material colors. Traces, lands,
 plated walls, participating pours and exploded pin guides use the Assembly copper
 material color. Dashed gaps use Layout's focused airwire color.
-As in [Tags](#tag-connections), the overlay shades each participating pour
-once and ends trace highlights at its boundary. The same airwire rules apply.
+The [tag connection search](#tag-connections) also supplies the net's
+routed intervals inside pours, shared sheet contours and airwires.
 Net focus is local to Assembly. The [shared highlight rules](../DESIGN.md#properties-visualization-and-selection)
 apply when switching between nets and tags.
 
@@ -2281,12 +2288,12 @@ sizing. An explicit Layout Parasitics pitch allows up to 24,576 base
 cells per net, counted across the bounding grids of all copper regions.
 This cap applies before clipping and local refinement. The graph and work limits below still apply.
 Exceeding the limit rejects the request. The chosen pitch applies to Net,
-Terminal, Tags and schematic import. Changing it invalidates stale results.
+Tag, Terminal and schematic import. Changing it invalidates stale results.
 The automatic target pitch is at most 1 mm and starts at
 half the narrowest trace width exposed outside saved fill. The grid coarsens
 to fit 1,536 candidate cells per net, doubling up to 1 mm and then in powers
 of two. Each region uses a centered grid and can use half its longest
-dimension as its pitch. Polygon clipping uses a 0.0001 mm grid. Results
+dimension as its pitch. Polygon clipping uses a 0.0001 mm grid. API results
 report nominal pitch, zone IDs and track IDs by layer. Narrow conductors and
 closely spaced terminals can be under-resolved at the budget limit.
 Through-via barrels connect their layer nodes with
@@ -2450,13 +2457,11 @@ vias and record the evaluation frequency when it is positive.
 
 ### Measuring tagged routes
 
-In Layout Parasitics → Tags, select a project tag. The selector is disabled
-when the project has no tags. The
-dock uses the same [connection pairs](#tag-connections) as Visualization. Each
+In Layout Parasitics → Tag, select a project tag. The dock uses the same [connection pairs](#tag-connections) as Visualization. Each
 resolved copper pair becomes a [two-terminal measurement](#two-terminal-measurement)
 at the current frequency, mesh pitch, copper thickness and via plating. The dock runs
 one pair at a time and shows the route resistance and partial inductance for each.
-Selecting a row isolates the corresponding exposed trace intervals and sheets and
+Selecting a row isolates the corresponding routed intervals and sheets and
 shows the nominal mesh pitch, route length, equivalent resistance and equivalent partial inductance. Airwires have no
 conductive path to measure. A failed measurement reports its error separately.
 
@@ -2470,7 +2475,7 @@ to the selected, successfully measured pair using the Terminal commands.
 
 The dock and scoped Agent command import from the same accepted PCB and
 analysis settings. Net import adds one editable series resistor and inductor
-per branch counted in **Branches**. Terminal
+per reduced connection. Terminal
 import adds one series R/L pair for the shortest modeled path. Both imports
 store the native R/L Values rounded to two significant digits with engineering
 prefixes. The analysis and SPICE copy retain their calculated precision.
@@ -2504,7 +2509,7 @@ voltages, drops, modeled currents and copper loss. Settings and completed GUI
 results remain in the project editor session. Board or revision changes
 invalidate results.
 
-With SPICE Simulation enabled, **Import from SPICE** reads the latest matching
+With SPICE enabled, **Import from SPICE** reads the latest matching
 completed transient from the saved project. Choose the positive voltage trace
 and its reference trace or SPICE ground. Choose a current trace and direction
 for each load to update. The editable time interval starts at the final 20%
@@ -2611,7 +2616,7 @@ Passing the bundled PCB directly compares against its saved contours.
 | `tests/layout-parasitics-schematic-import.test.ts` | Native sheet topology, frequency-specific values, retained project bytes, import limits and whole-project undo |
 | `node scripts/check-layout-tag-paths-ui.mjs` | Flyback tag switching, static copper and fills, disconnected pads, DC and AC route measurements, layer emphasis, cancellation and selected-pair copy and import |
 | `node scripts/check-assembly-tags-ui.mjs` | [Flyback tag inspection](EMC-FLYBACK.md#loop-tags) with camera, exploded pin guides, plated walls and visibility |
-| `node scripts/check-thermal-workbench-ui.mjs --parasitics-dock` | Layout Net, Terminal and Output tag selection, pad connectivity, measurements and dock switching with mocked host services |
+| `node scripts/check-thermal-workbench-ui.mjs --parasitics-dock` | Layout Net, Output tag and Terminal selection, pad connectivity, measurements and dock switching with mocked host services |
 | `node scripts/check-thermal-workbench-ui.mjs --parasitics-import` / `--parasitics-import-mixed` | Direct Layout picking, named pad connections, schematic creation, native Source and undo with mocked host services |
 | `node scripts/check-component-delete-ui.mjs`, `node scripts/check-model-cad-ui.mjs --delete-actions`                                                                                                                             | Shared upper-right actions; Assembly component/CAD removal, Agent parity, IME/Source/draft gates and native undo                                                                                                                                     |
 | `node scripts/check-copper-fill-ui.mjs`                                                                                                                                                                                          | Properties fill, selected-zone Core/native clearance, Source and undo                                                                                                                                                                             |

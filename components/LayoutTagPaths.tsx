@@ -1,45 +1,46 @@
 import { useTagLayer } from './TagRouteKey';
-import { tagOpacity, line, TagPlanes, TagTraceStrokes, tagRoutes } from './TagRoutes';
-import { padInk } from './drawing/layout';
+import {
+  tagOpacity,
+  line,
+  type TagLand,
+  TagLands,
+  TagPlanes,
+  TagTraceStrokes,
+  tagPadPaths,
+  tagRoutes,
+} from './TagRoutes';
 import type { Part } from '@/lib/circuit';
 import type { CopperLayer, Footprint, Pad, PCB } from '@/lib/pcb';
 import { padCopperLayers } from '@/lib/pcb-connectivity';
 import { pcbLayerColor, type PCBDisplay } from '@/lib/pcb-display';
 import { footprintPoint, padPosition, padRotation, type PCBBounds } from '@/lib/pcb-layout';
-import { borrowPCBPadCopperContour, borrowPCBPadOutline } from '@/lib/pcb-pad-contour';
-import { polygonPath } from '@/lib/pcb-polygons';
+import { borrowPCBPadOutline } from '@/lib/pcb-pad-contour';
 import type { PCBTagPaths } from '@/lib/pcb-tag-paths';
-import { useLayoutTagAnalysis, type TagConnection } from './LayoutTagAnalysis';
+import type { TagConnection } from './LayoutTagAnalysis';
 import { PadDrillGraphic } from './PadDrillGraphic';
 import PCBGraphic from './PCBGraphic';
 
-function HighlightedPad({
+function HighlightedDrill({
   footprint,
   pad,
   layer,
-  color,
 }: {
   footprint: Footprint;
   pad: Pad;
   layer: CopperLayer;
-  color: string;
 }) {
-  const d = polygonPath([borrowPCBPadCopperContour(footprint, pad)]);
-  const at = pad.drill ? padPosition(footprint, pad) : null;
+  const at = padPosition(footprint, pad);
   return (
-    <>
-      <path d={d} fillRule="evenodd" fill={padInk(pad, layer)} />
-      <path data-tag-overlay="" d={d} fillRule="evenodd" fill={color} opacity={tagOpacity} />
-      {at && (
-        <g transform={`translate(${at.x} ${at.y}) rotate(${-padRotation(footprint, pad)})`}>
-          <PadDrillGraphic
-            pad={pad}
-            surface={layer === 'F.Cu' ? 'front' : layer === 'B.Cu' ? 'back' : undefined}
-            fill="var(--pcb-hole)"
-          />
-        </g>
-      )}
-    </>
+    <g
+      data-tag-pad-hole={pad.id}
+      transform={`translate(${at.x} ${at.y}) rotate(${-padRotation(footprint, pad)})`}
+    >
+      <PadDrillGraphic
+        pad={pad}
+        surface={layer === 'F.Cu' ? 'front' : layer === 'B.Cu' ? 'back' : undefined}
+        fill="var(--pcb-hole)"
+      />
+    </g>
   );
 }
 
@@ -62,10 +63,10 @@ export function LayoutTagDrawing({
   colors: ReadonlyMap<string, string>;
   bounds: ReadonlyMap<string, PCBBounds | null>;
 }) {
-  const layer = useTagLayer();
-  const chosenLayer = useLayoutTagAnalysis() ? layer : undefined;
+  const chosenLayer = useTagLayer(paths);
   const {
     contacts,
+    terminals,
     viaColors,
     byLayer,
     connections: routes,
@@ -87,7 +88,29 @@ export function LayoutTagDrawing({
       </g>
     );
   });
-  const visible = [...byLayer].reverse().filter(([, nets]) => nets.length);
+  const lands = new Map<CopperLayer, TagLand[]>();
+  const paintedPads = new Set<string>();
+  const drills = [];
+  for (const f of board.footprints) {
+    for (const p of f.pads) {
+      const color = contacts.get(p.id);
+      if (!color) continue;
+      const copper = padCopperLayers(board, f, p).filter((l) => layers[l]);
+      // In plan view use the layer entering a plated pad, preferring the focused route.
+      const used = terminals.get(p.id);
+      const layer =
+        chosenLayer && copper.includes(chosenLayer) && used?.has(chosenLayer)
+          ? chosenLayer
+          : (copper.find((l) => used?.has(l)) ?? copper[0]);
+      if (!layer) continue;
+      const group = lands.get(layer) ?? [];
+      group.push(tagPadPaths(f, p, layer, color));
+      lands.set(layer, group);
+      paintedPads.add(p.id);
+      if (p.drill) drills.push(<HighlightedDrill key={p.id} footprint={f} pad={p} layer={layer} />);
+    }
+  }
+  const visible = [...byLayer].reverse().filter(([layer, nets]) => nets.length || lands.has(layer));
   const emphasis = visible.some(([layer]) => layer === chosenLayer);
   if (emphasis) visible.sort(([a], [b]) => Number(a === chosenLayer) - Number(b === chosenLayer));
   const marked = board.footprints.flatMap((f) => {
@@ -106,8 +129,27 @@ export function LayoutTagDrawing({
       strokeLinecap="round"
       strokeLinejoin="round"
     >
+      {connections}
+      {marked.map(({ f, color }) => {
+        const artwork = f.graphics.filter(
+          (g) =>
+            layers[g.layer] &&
+            g.kind !== 'text' &&
+            g.kind !== 'dimension' &&
+            /\.(Fab|SilkS)$/.test(g.layer),
+        );
+        const fab = artwork.filter((g) => g.layer.endsWith('.Fab'));
+        return (
+          <g key={f.id} transform={`translate(${f.x} ${f.y}) rotate(${-f.rotation})`}>
+            {(fab.length ? fab : artwork).map((g) => (
+              <PCBGraphic key={g.id} graphic={g} color={color} width={Math.max(0.1, g.width)} />
+            ))}
+          </g>
+        );
+      })}
       {visible.map(([layer, nets]) => {
         const dim = emphasis && chosenLayer !== layer;
+        const pads = lands.get(layer) ?? [];
         return (
           <g
             key={layer}
@@ -115,33 +157,25 @@ export function LayoutTagDrawing({
             stroke={pcbLayerColor(layer)}
             opacity={dim ? 0.16 : undefined}
           >
-            {layers.copper && <TagPlanes nets={nets} back={layer === 'B.Cu'} />}
+            {layers.copper && <TagPlanes nets={nets} layer={layer} />}
+            <TagLands lands={pads} layer={layer} />
             {nets.map(({ key, name, color, steps }) => (
               <g key={key} data-tag-connection={name} data-tag-color={color}>
-                <TagTraceStrokes steps={steps} base />
-                <g data-tag-overlay="" stroke={color} opacity={tagOpacity}>
-                  <TagTraceStrokes steps={steps} />
-                </g>
+                <TagTraceStrokes steps={steps} pass="layer" />
               </g>
             ))}
+            <g data-tag-overlay="" opacity={tagOpacity}>
+              {nets.map(({ key, color, steps }) => (
+                <g key={key} stroke={color}>
+                  <TagTraceStrokes steps={steps} pass="tag" />
+                </g>
+              ))}
+              <TagLands lands={pads} />
+            </g>
           </g>
         );
       })}
-      {connections}
-      {contacts.size > 0 &&
-        board.footprints.map((f) => {
-          if (f.symbolId && colors.has(f.symbolId)) return null;
-          return f.pads.map((p) => {
-            const color = contacts.get(p.id);
-            const layer = padCopperLayers(board, f, p).find((l) => layers[l]);
-            if (!color || !layer) return null;
-            return (
-              <g key={p.id} data-tag-pad={p.id}>
-                <HighlightedPad footprint={f} pad={p} layer={layer} color={color} />
-              </g>
-            );
-          });
-        })}
+      {drills}
       {marked.map(({ f, ref, b, color: tagColor }) => {
         const center = footprintPoint(f, { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 });
         const short = Math.min(b.maxX - b.minX, b.maxY - b.minY);
@@ -169,58 +203,35 @@ export function LayoutTagDrawing({
           }
           if (crowded) labelX = right + 0.4;
         }
-        const artwork = f.graphics.filter(
-          (g) =>
-            layers[g.layer] &&
-            g.kind !== 'text' &&
-            g.kind !== 'dimension' &&
-            /\.(Fab|SilkS)$/.test(g.layer),
-        );
-        const fab = artwork.filter((g) => g.layer.endsWith('.Fab'));
         return (
           <g key={f.id} data-component-tag={f.id} data-tag-color={tagColor}>
-            <g transform={`translate(${f.x} ${f.y}) rotate(${-f.rotation})`}>
-              {(fab.length ? fab : artwork).map((g) => (
-                <PCBGraphic
-                  key={g.id}
-                  graphic={g}
-                  color={tagColor}
-                  width={Math.max(0.1, g.width)}
-                />
-              ))}
-            </g>
-            {f.pads.map((p) => {
-              const color = contacts.get(p.id);
-              if (!color) return null;
-              const layer = padCopperLayers(board, f, p).find((l) => layers[l]);
-              if (!layer) return null;
-              const pos = padPosition(f, p);
-              return (
-                <g key={p.id} data-tag-pad={p.id}>
-                  <HighlightedPad footprint={f} pad={p} layer={layer} color={color} />
-                  {layers.padNumbers && (
-                    <text
-                      x={pos.x}
-                      y={pos.y}
-                      textAnchor="middle"
-                      dominantBaseline="central"
-                      fill="var(--pcb-pad-label)"
-                      stroke="var(--pcb-hole)"
-                      strokeWidth={0.075}
-                      paintOrder="stroke"
-                      fontWeight={650}
-                      fontSize={Math.min(
-                        0.75,
-                        p.size.y * 0.52,
-                        p.size.x / Math.max(1, p.number.length),
-                      )}
-                    >
-                      {p.number}
-                    </text>
-                  )}
-                </g>
-              );
-            })}
+            {layers.padNumbers &&
+              f.pads.map((p) => {
+                if (!paintedPads.has(p.id)) return null;
+                const pos = padPosition(f, p);
+                return (
+                  <text
+                    key={p.id}
+                    data-tag-pad-label={p.id}
+                    x={pos.x}
+                    y={pos.y}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fill="var(--pcb-pad-label)"
+                    stroke="var(--pcb-hole)"
+                    strokeWidth={0.075}
+                    paintOrder="stroke"
+                    fontWeight={650}
+                    fontSize={Math.min(
+                      0.75,
+                      p.size.y * 0.52,
+                      p.size.x / Math.max(1, p.number.length),
+                    )}
+                  >
+                    {p.number}
+                  </text>
+                );
+              })}
             <text
               x={labelX}
               y={center.y}

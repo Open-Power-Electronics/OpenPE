@@ -28,6 +28,8 @@ node_modules/
 /resources/kicad/
 /resources/ngspice/
 /resources/thermal/
+/resources/pulsim/
+/plugins/power-simulation/host/pulsim-build.json
 /resources/examples/
 /resources/assembly-previews/
 /resources/third-party-source/*
@@ -53,6 +55,7 @@ node_modules/
 /examples/**/schematic-spice/
 /examples/**/spice-simulation/
 /examples/**/layout-thermal/
+/examples/**/power-simulation/
 /examples/**/spice/
 /examples/**/thermal/
 /examples/**/*-backups/
@@ -61,6 +64,7 @@ node_modules/
 /tests/fixtures/**/schematic-spice/
 /tests/fixtures/**/spice-simulation/
 /tests/fixtures/**/layout-thermal/
+/tests/fixtures/**/power-simulation/
 /tests/fixtures/**/spice/
 /tests/fixtures/**/thermal/
 /tests/fixtures/**/*-backups/

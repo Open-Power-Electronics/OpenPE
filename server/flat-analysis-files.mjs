@@ -16,7 +16,7 @@ const safeName = (name) =>
   !/[<>:"/\\|?*\x00-\x1f]/.test(name) &&
   !/[. ]$/.test(name) &&
   !/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(name);
-const sameFile = (a, b) =>
+export const sameFile = (a, b) =>
   a.dev === b.dev &&
   a.ino === b.ino &&
   a.size === b.size &&
@@ -51,7 +51,7 @@ export function withAnalysisFiles(directory, operation) {
   return pending;
 }
 
-async function regularDirectory(directory) {
+export async function regularDirectory(directory) {
   const info = await lstat(directory);
   if (
     !info.isDirectory() ||
@@ -61,7 +61,7 @@ async function regularDirectory(directory) {
     throw new Error('Analysis folders must be real directories without links.');
 }
 
-async function regularFile(file) {
+export async function regularFile(file) {
   const info = await lstat(file);
   if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1)
     throw new Error('Analysis artifacts must be regular files without links.');

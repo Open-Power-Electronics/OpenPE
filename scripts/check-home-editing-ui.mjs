@@ -510,14 +510,13 @@ try {
       if (entry.id === 'reference-lm2596-to220-5-buck') {
         for (const [index, included] of [false, true].entries()) {
           await button('Schematic').click();
-          await button('SPICE Simulation').click();
-          const toggle = page.getByRole('switch', {
-            name: 'Include ' + part.ref + ' in SPICE simulation',
-            exact: true,
-          });
-          assert.equal(await toggle.getAttribute('aria-checked'), String(!included));
-          await toggle.click();
-          assert.equal(await toggle.getAttribute('aria-checked'), String(included));
+          await page.getByTestId('schematic-canvas').locator('[data-selection-id="' + part.id + '"]').first().dblclick();
+          await page.getByRole('tab', { name: 'Setup', exact:true }).click();
+          const toggle = page.getByRole('checkbox', {name:'Assign tag #SPICE'});
+          await toggle.waitFor();
+          assert.equal(await toggle.isChecked(), !included);
+          await toggle.setChecked(included);
+          await page.getByRole('tab',{name:'SPICE',exact:true}).waitFor({state:included?'visible':'detached'});
           const changed = projectFromNativeFiles(await native());
           assert.equal(
             participatesInSimulation(changed.schematic.parts.find((item) => item.id === part.id)),

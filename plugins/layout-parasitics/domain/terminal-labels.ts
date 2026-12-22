@@ -1,5 +1,6 @@
 import type { Circuit } from '../../../lib/circuit';
 import type { PCB } from '../../../lib/pcb';
+import { padPosition } from '../../../lib/pcb-layout';
 
 const coordinateFormat = new Intl.NumberFormat('en', {
   maximumFractionDigits: 3,
@@ -23,7 +24,13 @@ export function findCopperTerminal(board: PCB, schematic: Pick<Circuit, 'parts'>
       schematic.parts.find((part) => part.id === footprint.symbolId)?.ref ??
       footprint.reference ??
       footprint.libraryId;
-    return { kind: 'pad' as const, reference, number: pad.number, netId: pad.netId };
+    return {
+      kind: 'pad' as const,
+      reference,
+      number: pad.number,
+      netId: pad.netId,
+      ...padPosition(footprint, pad),
+    };
   }
 }
 
@@ -36,5 +43,5 @@ export function describeTerminal(
   if (!terminal) return;
   const label =
     terminal.kind === 'via' ? viaLabel(terminal) : padLabel(terminal.reference, terminal.number);
-  return { label, netId: terminal.netId };
+  return { label, netId: terminal.netId, position: { x: terminal.x, y: terminal.y } };
 }

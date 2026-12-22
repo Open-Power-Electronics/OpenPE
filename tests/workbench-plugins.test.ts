@@ -20,7 +20,7 @@ test('bundled SPICE lifecycle persists independently of projects and reinstalls 
   const dir = await mkdtemp(path.join(os.tmpdir(), 'openpe-workbench-plugins-'));
   try {
     const plugins = createWorkbenchPlugins(dir);
-    assert.equal((await plugins.list()).plugins[0].name, 'SPICE Simulation');
+    assert.equal((await plugins.list()).plugins[0].name, 'SPICE');
     await plugins.require('spice-simulation@openpe');
     assert.deepEqual(await readdir(dir), [], 'Default initialization does not write settings.');
     const events: boolean[] = [];

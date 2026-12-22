@@ -169,7 +169,7 @@ test('the scoped DC worker shares GUI and Agent inputs and cancels changed or un
       controlsVersion: 1,
       plugins: [
         { id: POWER_INTEGRITY_PLUGIN_ID, name: 'Power Integrity', installed: true, enabled },
-        { id: SPICE_PLUGIN_ID, name: 'SPICE Simulation', installed: true, enabled: spiceEnabled },
+        { id: SPICE_PLUGIN_ID, name: 'SPICE', installed: true, enabled: spiceEnabled },
       ],
       updatedAt: Date.now(),
     });

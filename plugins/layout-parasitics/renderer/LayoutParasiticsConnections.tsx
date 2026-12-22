@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import type { LayoutParasiticsNetwork } from '../domain/network';
 import {
   type reduceCopperNetwork,
@@ -6,15 +6,22 @@ import {
   type CopperConnectionValues,
 } from '../domain/connection-simplification';
 import { padLabel } from '../domain/terminal-labels';
+import type { Point } from '../../../lib/circuit';
+import type { PCB } from '../../../lib/pcb';
+import { padPosition } from '../../../lib/pcb-layout';
+import {
+  arrangeConnectionNodes,
+  connectionPath,
+  diagramWidth,
+  type EndpointLabel,
+} from './connection-diagram';
 
-type EndpointLabel = { name: string; detail?: string };
 type NamedEndpoint = EndpointLabel & { id: string };
 type Island = {
   id: number;
   pads: NamedEndpoint[];
 };
 
-const diagramWidth = 264;
 const padOrder = new Intl.Collator('en', { numeric: true });
 const branchValueFormat = new Intl.NumberFormat('en', { maximumSignificantDigits: 4 });
 const coordinateFormat = new Intl.NumberFormat('en', {
@@ -22,7 +29,12 @@ const coordinateFormat = new Intl.NumberFormat('en', {
   useGrouping: false,
 });
 
-function groupPads(network: LayoutParasiticsNetwork) {
+function groupPads(board: PCB, network: LayoutParasiticsNetwork) {
+  const padIds = new Set(network.nodes.flatMap(({ pad }) => (pad ? [pad.id] : [])));
+  const positions = new Map<string, Point>();
+  for (const footprint of board.footprints)
+    for (const pad of footprint.pads)
+      if (padIds.has(pad.id)) positions.set(pad.id, padPosition(footprint, pad));
   const islands = network.islands.map<Island>(({ id }) => ({
     id,
     pads: [],
@@ -42,14 +54,18 @@ function groupPads(network: LayoutParasiticsNetwork) {
   for (const node of network.nodes) {
     const island = node.island === null ? undefined : byId.get(node.island);
     const name = names.get(node.id);
-    if (!name) continue;
+    if (!name || !node.pad) continue;
     let label = name;
     if (nameCounts.get(name)! > 1) {
       const land = (lands.get(name) ?? 0) + 1;
       lands.set(name, land);
       label = `${name} (land ${land})`;
     }
-    (island?.pads ?? isolatedPads).push({ id: node.id, name: label });
+    (island?.pads ?? isolatedPads).push({
+      id: node.id,
+      name: label,
+      position: positions.get(node.pad.id)!,
+    });
   }
   const byName = (a: NamedEndpoint, b: NamedEndpoint) => padOrder.compare(a.name, b.name);
   for (const { pads } of islands) pads.sort(byName);
@@ -68,19 +84,9 @@ function topology(
     endpoints[0].id,
   );
   const seen = new Set([root]);
-  const levels = [[root]];
-  for (const level of levels) {
-    const next: string[] = [];
-    for (const id of level)
-      for (const other of neighbors.get(id)?.keys() ?? []) {
-        if (seen.has(other)) continue;
-        seen.add(other);
-        next.push(other);
-      }
-    if (next.length) levels.push(next);
-  }
+  for (const id of seen) for (const other of neighbors.get(id)?.keys() ?? []) seen.add(other);
   if (seen.size !== neighbors.size) return;
-  const orderedNodes = levels.flat();
+  const orderedNodes = [...seen];
   const order = new Map(orderedNodes.map((id, index) => [id, index]));
   const edges = orderedNodes.flatMap((from, index) =>
     [...(neighbors.get(from) ?? [])]
@@ -90,64 +96,16 @@ function topology(
   );
   if (edges.length > 26) return;
   const labels = new Map(endpoints.map((endpoint) => [endpoint.id, endpoint]));
-  const diagram = arrangeConnectionNodes(levels, labels);
+  const diagram = arrangeConnectionNodes(labels, edges);
   if (diagram) return { diagram, edges, labels };
 }
 
-function arrangeConnectionNodes(levels: string[][], labels: ReadonlyMap<string, EndpointLabel>) {
-  const ranks = levels.map((level) =>
-    level.map((id) => {
-      const label = labels.get(id)!;
-      const { name } = label;
-      const width = Array.from(name).reduce(
-        (sum, char) => sum + (/^[\u0020-\u00FF]$/.test(char) ? 8 : 13),
-        16,
-      );
-      return { id, ...label, width };
-    }),
-  );
-  const points = new Map<string, EndpointLabel & { x: number; y: number; width: number }>();
-  const rowGaps = ranks.map(
-    (entries) =>
-      (diagramWidth - entries.reduce((sum, { width }) => sum + width, 0)) / (entries.length + 1),
-  );
-  const rankHeight = 27;
-  const heightFor = (rows: number) => 38 + (rows - 1) * rankHeight;
-  if (ranks.length <= 8 && rowGaps.every((gap) => gap >= 6)) {
-    for (const [row, entries] of ranks.entries()) {
-      const gap = rowGaps[row];
-      let left = gap;
-      for (const { id, ...entry } of entries) {
-        const { width } = entry;
-        points.set(id, { x: left + width / 2, y: 18 + row * rankHeight, ...entry });
-        left += width + gap;
-      }
-    }
-    return { height: heightFor(ranks.length), points, horizontal: false };
-  }
-
-  // Lay out shallow fan-outs with siblings stacked vertically when a row
-  // cannot fit their complete endpoint labels.
-  const columns = ranks.map((entries) => Math.max(...entries.map(({ width }) => width)));
-  const rows = Math.max(...ranks.map(({ length }) => length));
-  const gap = (diagramWidth - columns.reduce((sum, width) => sum + width, 0)) / (ranks.length + 1);
-  if (rows > 8 || gap < 6) return;
-  let left = gap;
-  for (const [column, entries] of ranks.entries()) {
-    const x = left + columns[column] / 2;
-    const top = 18 + ((rows - entries.length) * rankHeight) / 2;
-    for (const [row, { id, ...entry }] of entries.entries())
-      points.set(id, { x, y: top + row * rankHeight, ...entry });
-    left += columns[column] + gap;
-  }
-  return { height: heightFor(rows), points, horizontal: true };
-}
-
 function prepareCopperConnections(
+  board: PCB,
   network: LayoutParasiticsNetwork,
   reduced: ReturnType<typeof reduceCopperNetwork>,
 ) {
-  const { connected, isolatedPads, padlessCount } = groupPads(network);
+  const { connected, isolatedPads, padlessCount } = groupPads(board, network);
   const layouts = connected.map((island) => {
     const neighbors = reduced.byIsland.get(island.id);
     const junctions: NamedEndpoint[] = [];
@@ -156,7 +114,7 @@ function prepareCopperConnections(
       if (!junction) continue;
       const { name, layer, x, y } = junction;
       const detail = `${layer} · ${coordinateFormat.format(x)}, ${coordinateFormat.format(y)} mm`;
-      junctions.push({ id, name, detail });
+      junctions.push({ id, name, detail, position: { x, y } });
     }
     const endpoints = [...island.pads, ...junctions];
     return { island, junctions, endpoints, drawing: neighbors && topology(endpoints, neighbors) };
@@ -178,15 +136,7 @@ function ConnectionDiagram({
   description: string;
   activeEdge?: string;
 }) {
-  const { height, points, horizontal } = diagram;
-  const edgePath = ({ from, to }: CopperConnectionBranch) => {
-    const a = points.get(from)!;
-    const b = points.get(to)!;
-    if (horizontal ? a.x !== b.x : a.y !== b.y) return `M ${a.x} ${a.y} L ${b.x} ${b.y}`;
-    const x = (a.x + b.x) / 2 + (horizontal ? (a.x < diagramWidth / 2 ? 24 : -24) : 0);
-    const y = (a.y + b.y) / 2 - (horizontal ? 0 : 24);
-    return `M ${a.x} ${a.y} Q ${x} ${y} ${b.x} ${b.y}`;
-  };
+  const { height, points } = diagram;
   return (
     <svg
       className="layout-parasitics-topology"
@@ -196,7 +146,11 @@ function ConnectionDiagram({
     >
       <desc>{description}</desc>
       {edges.map((edge) => (
-        <path key={edgeKey(edge)} d={edgePath(edge)} data-active={edgeKey(edge) === activeEdge} />
+        <path
+          key={edgeKey(edge)}
+          d={connectionPath(points, edge.from, edge.to)}
+          data-active={edgeKey(edge) === activeEdge}
+        />
       ))}
       {[...points].map(([id, { name, detail, width, x, y }]) => (
         <g key={id} data-copper-junction={detail ? '' : undefined}>
@@ -265,7 +219,16 @@ function ConnectionView({
                     <span title={from?.detail}>{from?.name}</span> ↔{' '}
                     <span title={to?.detail}>{to?.name}</span>
                   </span>
-                  {edge.parallelEquivalent && <small>Parallel</small>}
+                  {edge.parallelEquivalent && (
+                    <span
+                      className="layout-parasitics-branch-label"
+                      title={
+                        frequencyHz === 0 ? 'DC resistance and low-frequency inductance' : undefined
+                      }
+                    >
+                      Parallel
+                    </span>
+                  )}
                 </th>
                 <td>{branchValueFormat.format(edge.resistanceOhm * 1e3)}</td>
                 <td>{branchValueFormat.format(edge.inductanceNh)}</td>
@@ -274,11 +237,6 @@ function ConnectionView({
           })}
         </tbody>
       </table>
-      {frequencyHz === 0 && edges.some(({ parallelEquivalent }) => parallelEquivalent) && (
-        <p className="layout-parasitics-parallel-note">
-          Parallel rows show DC R and low-frequency L.
-        </p>
-      )}
     </>
   );
 }
@@ -298,22 +256,22 @@ export function TerminalConnection({
   resistanceOhm,
   inductanceNh,
 }: {
-  start: string;
-  end: string;
+  start: EndpointLabel;
+  end: EndpointLabel;
   resistanceOhm: number;
   inductanceNh: number;
 }) {
   const labels = new Map([
-    ['1', { name: start }],
-    ['2', { name: end }],
+    ['1', start],
+    ['2', end],
   ]);
   const edges = [{ from: '1', to: '2', resistanceOhm, inductanceNh, parallelEquivalent: false }];
   return (
     <Connections>
       <div className="layout-parasitics-pad-group">
         <ConnectionView
-          diagram={arrangeConnectionNodes([['1'], ['2']], labels)}
-          description={`Shortest copper route from ${start} to ${end}.`}
+          diagram={arrangeConnectionNodes(labels, edges)}
+          description={`Shortest copper route from ${start.name} to ${end.name}.`}
           edges={edges}
           labels={labels}
         />
@@ -348,23 +306,22 @@ function EndpointList({
 }
 
 export default function LayoutParasiticsConnections({
+  board,
   network,
   reduced,
 }: {
+  board: PCB;
   network: LayoutParasiticsNetwork;
   reduced: ReturnType<typeof reduceCopperNetwork>;
 }) {
-  const { layouts, isolatedPads, padlessCount } = prepareCopperConnections(network, reduced);
+  const { layouts, isolatedPads, padlessCount } = useMemo(
+    () => prepareCopperConnections(board, network, reduced),
+    [board, network, reduced],
+  );
   const { frequencyHz, islands } = network;
   const islandCount = islands.length;
   return (
     <Connections>
-      {reduced.approximatedIslands.size > 0 && (
-        <p className="layout-parasitics-parallel-note">
-          Shared copper can connect pads through equivalent branches. Inductance is shown for each
-          terminal pair. Copy SPICE to retain mutual coupling.
-        </p>
-      )}
       {reduced.branches.length === 0 && (
         <p className="layout-parasitics-padless">No connections between pads.</p>
       )}

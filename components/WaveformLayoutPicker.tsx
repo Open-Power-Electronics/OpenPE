@@ -6,7 +6,7 @@ import {
   waveformGrid,
   waveformGridColumns,
   waveformGridRows,
-} from '@/plugins/spice-simulation/domain/waveform-layout';
+} from '@/lib/waveform-layout';
 import { scrollMovesAnchor } from '@/lib/popup-scroll';
 
 const describe = (rows: number, columns: number) =>

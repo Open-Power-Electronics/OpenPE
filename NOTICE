@@ -18,6 +18,11 @@ kicad-irdrop, licensed under the Apache License, Version 2.0. OpenPE groups its
 own modeled branch losses by copper layer or via and ranks their shares of the
 total. Upstream: https://github.com/firedanceio/kicad-irdrop/blob/f1dc4b63ee128876d9d0b257dada8aa996031322/src/kicad_irdrop/solver.py
 
+The Pulsim plugin uses Pulsim 3.1.0 under the MIT license.
+Copyright (c) 2024-2026 Luiz Carlos Gili and Pulsim contributors.
+It also includes Eigen 3.4.0 with EIGEN_MPL2_ONLY. See the bundled
+pulsim/3.1.0/NOTICE.txt and third-party-source/eigen-3.4.0.tar.gz.
+
 The Layout renderer includes QR Code Generator for JavaScript.
 Copyright (c) 2009 Kazuhiko Arase.
 It also includes bwip-js, Copyright (c) 2011-2026 Mark Warren.

@@ -207,6 +207,16 @@ async function checkPackagedModules({ resources, host }) {
   const asarPath = path.join(resources, 'app.asar');
   const unpackedPath = `${asarPath}.unpacked`;
   if (!existsSync(asarPath)) throw new Error(`Packaged archive is missing: ${asarPath}`);
+  const { pulsimResources, pulsimVersion, sha256 } =
+    await import('../plugins/power-simulation/host/pulsim-resources.mjs');
+  const { lock: powerLock } = await pulsimResources(resources);
+  const packagedLock = path.join(asarPath, 'plugins/power-simulation/host/pulsim-build.json');
+  if (
+    JSON.stringify(JSON.parse(readFileSync(packagedLock, 'utf8'))) !== JSON.stringify(powerLock) ||
+    sha256(readFileSync(path.join(resources, 'pulsim', pulsimVersion, 'NOTICE.txt'))) !==
+      powerLock.notice
+  )
+    throw new Error('Packaged Pulsim lock or notices changed.');
   for (const [directory, excluded] of [
     ['examples-native', /\.(?:pdf|lib)$/i],
     ['project-native', /\.pdf$/i],

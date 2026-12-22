@@ -1,3 +1,4 @@
+import { participatesInSimulation } from '../lib/simulation-participation';
 import { compileCapabilitySchema, type CapabilityValidation } from '../api/capability-schema';
 import type { CapabilityLevel } from '../api/capabilities';
 import { assertPCBGroupLockEdits, assertPCBLockedEdits } from '../lib/pcb-lock';
@@ -44,6 +45,12 @@ import {
   MAX_COMPONENT_TAGS,
   MAX_TAG_MEMBERSHIPS,
   assignComponentTags,
+  SPICE_TAG,
+  PULSIM_TAG,
+  simulationTags,
+  isSystemTag,
+  pulsimTag,
+  tagComponents,
   componentTagState,
   editComponentTag,
   type TagAssignment,
@@ -575,12 +582,12 @@ export const coreCommandDefinitions: CoreDefinition[] = [
   ),
   objectCommand(
     'project.tags.delete',
-    'Delete one entire project tag and all its component assignments in one undo edit. Use part.tags with assigned false to unassign only one component. Components and other tags are preserved.',
+    'Delete one entire custom project tag and all its component assignments in one undo edit. Use part.tags with assigned false to unassign only one component. Components and other tags are preserved.',
     object({ tagId: identity }, ['tagId']),
   ),
   objectCommand(
     'part.tags',
-    'Assign or remove one tag on a schematic component. Read part.tags.get first. Create with a unique tagId, assigned true, name and #RRGGBB color. Edits to an assigned name or color affect all its members. Removing the last assignment deletes the tag.',
+    'Assign or remove one tag on a schematic component. Read part.tags.get first. Create with a unique tagId, assigned true, name and #RRGGBB color. Edits to an assigned name or color affect all its members. Removing the last assignment deletes a custom tag. SPICE and Pulsim are permanent system tags with fixed names and colors.',
     object(
       {
         partId: identity,
@@ -964,7 +971,7 @@ export const coreCommandDefinitions: CoreDefinition[] = [
   ),
   objectCommand(
     'part.participation',
-    'Set Include in simulation for a component and its shared units independently of plugin availability.',
+    'Set SPICE membership for a component and its shared units independently of plugin availability.',
     object({ ...sheet, partId: identity, included: { type: 'boolean' } }, [
       'schematicId',
       'partId',
@@ -1004,6 +1011,30 @@ function withReconciledPCBPlacementRules(previous: Project | null, next: Project
   if (retainedComponentRules !== componentRules)
     reconciled = setProjectComponentRules(reconciled, retainedComponentRules);
   return reconciled === next ? next : ownProject(reconciled, next);
+}
+
+function setSpiceMembers(project: Project, ids: string[], included: boolean) {
+  const owners = tagComponents(projectSchematicSymbols(project).parts);
+  const selected = new Set(
+    ids.map((id) => {
+      const owner = owners.get(id);
+      if (!owner) throw new Error('Choose a current schematic component.');
+      return owner.id;
+    }),
+  );
+  const changed = new Set<string>();
+  let next = project;
+  for (const { circuit } of projectSchematicPages(project)) {
+    const parts = circuit.parts.map((part) => {
+      const owner = owners.get(part.id)!.id;
+      if (!selected.has(owner) || participatesInSimulation(part) === included) return part;
+      changed.add(owner);
+      return { ...part, excludeFromSimulation: !included };
+    });
+    if (parts.some((part, i) => part !== circuit.parts[i]))
+      next = replaceSchematic(next, { ...circuit, parts });
+  }
+  return { next, count: changed.size };
 }
 
 /** Framework-independent authoritative project state, transactions and Source.
@@ -2017,7 +2048,10 @@ export class ProjectCore {
       return {
         tags: componentTagState(
           projectSchematicSymbols(project).parts,
-          projectComponentTags(project.nativeFiles),
+          simulationTags(
+            projectSchematicSymbols(project).parts,
+            projectComponentTags(project.nativeFiles),
+          ),
           args.partId,
         ),
       };
@@ -2178,6 +2212,7 @@ export class ProjectCore {
       return { revision: String(this.revision), ...plan.summary };
     }
     if (id === 'project.tags.delete') {
+      if (isSystemTag(args.tagId)) throw new Error('System tags cannot be deleted.');
       const tags = projectComponentTags(project.nativeFiles);
       const remaining = tags.filter((tag) => tag.id !== args.tagId);
       if (remaining.length === tags.length) throw new Error('This tag is no longer in the project.');
@@ -2185,8 +2220,21 @@ export class ProjectCore {
       return { revision: String(this.revision) };
     }
     if (id === 'part.tags') {
+      if (isSystemTag(args.tagId) && (args.name !== undefined || args.color !== undefined))
+        throw new Error('System tags have fixed names and colors.');
+      if (args.tagId === SPICE_TAG) {
+        const { next } = setSpiceMembers(project, [args.partId], args.assigned);
+        if (next !== project) this.commitProject(next);
+        return { revision: String(this.revision) };
+      }
       const tags = projectComponentTags(project.nativeFiles);
-      const updated = editComponentTag(projectSchematicSymbols(project).parts, tags, args as TagEdit);
+      if (args.tagId === PULSIM_TAG && args.assigned && !tags.some((t) => t.id === PULSIM_TAG))
+        tags.push(pulsimTag());
+      const updated = editComponentTag(
+        projectSchematicSymbols(project).parts,
+        tags,
+        args as TagEdit,
+      );
       const next = setProjectComponentTags(project, updated);
       if (next !== project) this.commitProject(next);
       return { revision: String(this.revision) };
@@ -2287,13 +2335,35 @@ export class ProjectCore {
     const schematic = findSchematic(project, args.schematicId);
     if (!schematic) throw new Error('This schematic file is no longer in the project.');
     if (id === 'schematic.tags.assign') {
-      const { tags, assigned } = assignComponentTags(
-        projectSchematicSymbols(project).parts,
+      const rows = args.assignments as TagAssignment[];
+      if (rows.reduce((n, row) => n + row.partIds.length, 0) > MAX_TAG_MEMBERSHIPS)
+        throw new Error('Too many component assignments in one plan.');
+      const spice = rows.filter((row) => row.tagId === SPICE_TAG);
+      const stored = projectComponentTags(project.nativeFiles);
+      if (rows.some((row) => row.tagId === PULSIM_TAG) && !stored.some((t) => t.id === PULSIM_TAG))
+        stored.push(pulsimTag());
+      const parts = projectSchematicSymbols(project).parts;
+      const { tags, assigned: ordinary } = assignComponentTags(
+        parts,
         schematic,
-        projectComponentTags(project.nativeFiles),
-        args.assignments as TagAssignment[],
+        stored,
+        rows.filter((row) => row.tagId !== SPICE_TAG),
       );
-      if (assigned) this.commitProject(setProjectComponentTags(project, tags));
+      let next = ordinary ? setProjectComponentTags(project, tags) : project;
+      let assigned = ordinary;
+      if (spice.length) {
+        if (
+          spice.length !== 1 ||
+          spice[0].name !== undefined ||
+          spice[0].color !== undefined ||
+          spice[0].partIds.some((id) => !schematic.parts.some((p) => p.id === id))
+        )
+          throw new Error('Assign SPICE once by ID to components on the current sheet.');
+        const changed = setSpiceMembers(next, spice[0].partIds, true);
+        assigned += changed.count;
+        next = changed.next;
+      }
+      if (assigned) this.commitProject(next);
       return { revision: String(this.revision), assigned };
     }
     let next: Circuit;

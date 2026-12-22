@@ -1,4 +1,5 @@
 import { createInterface } from 'node:readline';
+import { turnAccess } from './agent-turn.mjs';
 import { pathToFileURL } from 'node:url';
 import {
   agentCapabilityConnection,
@@ -24,16 +25,20 @@ export function startAgentMCP({
   env = process.env,
   request,
 } = {}) {
+  const liveQuestions = turnAccess(env, 'questions');
+  const liveTools = turnAccess(env, 'tools');
   const questions =
-    env.OPENPE_MCP_QUESTIONS === '1'
+    liveQuestions ??
+    (env.OPENPE_MCP_QUESTIONS === '1'
       ? agentQuestionConnection(env.OPENPE_QUESTIONS_URL, env.OPENPE_QUESTIONS_TOKEN)
-      : undefined;
+      : undefined);
   const connection =
-    !questions ||
+    liveTools ??
+    (!questions ||
     env.OPENPE_AGENT_BRIDGE_URL !== undefined ||
     env.OPENPE_AGENT_BRIDGE_TOKEN !== undefined
       ? agentMCPConnection(env)
-      : undefined;
+      : undefined);
   const { name, description, parameters: inputSchema } = agentQuestionTool;
   const tools = [
     ...(connection ? agentCapabilityTools : []),
@@ -87,8 +92,12 @@ export function startAgentMCP({
         throw new Error('Unknown OpenPE capability tool.');
       const content =
         questions && name === agentQuestionTool.name
-          ? await requestAgentQuestion(questions, args, control.signal)
-          : await requestAgentCapability(connection, name, args, {
+          ? await requestAgentQuestion(
+              liveQuestions ? liveQuestions() : questions,
+              args,
+              control.signal,
+            )
+          : await requestAgentCapability(liveTools ? liveTools() : connection, name, args, {
               signal: control.signal,
               request,
             });

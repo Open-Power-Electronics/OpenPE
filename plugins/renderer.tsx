@@ -5,6 +5,7 @@ import GuidanceIcon from './pe-layout-skill/renderer/Icon';
 import ParasiticsIcon from './layout-parasitics/renderer/Icon';
 import EmcIcon from './emc-analysis/renderer/Icon';
 import PowerIntegrityIcon from './power-integrity/renderer/Icon';
+import PowerSimulationIcon from './power-simulation/renderer/Icon';
 import {
   SPICE_PLUGIN_ID,
   THERMAL_PLUGIN_ID,
@@ -12,6 +13,7 @@ import {
   LAYOUT_PARASITICS_PLUGIN_ID,
   EMC_PLUGIN_ID,
   POWER_INTEGRITY_PLUGIN_ID,
+  POWER_SIMULATION_PLUGIN_ID,
 } from './catalog.mjs';
 
 export const pluginIcons: Record<string, ComponentType> = {
@@ -21,4 +23,5 @@ export const pluginIcons: Record<string, ComponentType> = {
   [LAYOUT_PARASITICS_PLUGIN_ID]: ParasiticsIcon,
   [EMC_PLUGIN_ID]: EmcIcon,
   [POWER_INTEGRITY_PLUGIN_ID]: PowerIntegrityIcon,
+  [POWER_SIMULATION_PLUGIN_ID]: PowerSimulationIcon,
 };

@@ -9,7 +9,6 @@ import {
   buildSpiceDeck,
   spiceCircuitForPages,
   validatedSimulationResult,
-  validateSpiceAnalysisInput,
 } from './spice-format.mjs';
 import { validateSpiceConfig } from '../../../server/project-spice-files.mjs';
 import { createSimulationModelStore } from '../../../server/example-models.mjs';
@@ -22,22 +21,9 @@ import { spiceModelDeclarations } from './spice-model-declarations.cjs';
 import { searchTiModels, tiProductNumber } from './ti-model-search.mjs';
 import { importTiModelArchive, TiEncryptedModelError } from './ti-model-import.mjs';
 import { createSpiceResultCache } from './spice-cache.mjs';
-import { createSpiceRawReader, liveSpiceNetlist, readNativeSpiceRows } from './spice-raw.mjs';
+import { createSpiceRawReader, liveSpiceNetlist } from './spice-raw.mjs';
 import { sendSpiceEvent } from './spice-events.mjs';
 import { readNativeSpiceDissipation, readWaveforms } from './spice-waveforms.mjs';
-import {
-  createSpiceMeasurementCache,
-  measurementDeck,
-  measurementTrace,
-  readSpiceMeasurements,
-} from './spice-measurement.mjs';
-import { createSpiceSettleMonitor, validateSpiceSettleWindow } from './spice-settle.mjs';
-import {
-  captureSpiceCheckpoint,
-  checkpointSupportError,
-  createSpiceCheckpoints,
-  resumeSpiceCheckpoint,
-} from './spice-checkpoint.mjs';
 import { adaptSpiceModels } from './spice-model-adapters.mjs';
 export { parseWaveforms } from './spice-waveforms.mjs';
 import { spiceFailure, publicSpiceFailure } from './spice-errors.mjs';
@@ -50,10 +36,6 @@ import {
 
 const exec = promisify(execFile);
 const completedResults = createSpiceResultCache();
-const analysisOperations = ['measure', 'measure-batch', 'settle', 'checkpoint', 'resume'];
-export const spiceAnalysisRoutes = analysisOperations.map(
-  (operation) => `/api/simulation/${operation}`,
-);
 const installMessage =
   'The bundled ngspice solver is missing or cannot start. Repair the OpenPE installation, or run npm run simulation:prepare in a development checkout, then restart OpenPE.';
 
@@ -203,7 +185,7 @@ async function withSpiceDirectory(prepared, signal, run) {
   }
 }
 
-function launchSpice(deck, solver, runtime, directory, signal, samples, earlyStop) {
+function launchSpice(deck, solver, runtime, directory, signal, samples) {
   return new Promise((resolve, reject) => {
     const child = spawn(
       solver.executable,
@@ -232,10 +214,6 @@ function launchSpice(deck, solver, runtime, directory, signal, samples, earlySto
       child.kill();
     };
     const cancel = () => stop('Simulation cancelled.');
-    const finish = () => {
-      if (!failure && child.exitCode === null && child.signalCode === null)
-        earlyStop.stopped = child.kill();
-    };
     const samplePoll = samples
       ? setInterval(() => {
           void samples.poll().catch((error) => stop(error.message, error.code));
@@ -243,7 +221,6 @@ function launchSpice(deck, solver, runtime, directory, signal, samples, earlySto
       : undefined;
     signal.addEventListener('abort', cancel, { once: true });
     if (signal.aborted) cancel();
-    earlyStop?.signal.addEventListener('abort', finish, { once: true });
     const capture = (chunk) => {
       solverFailed ||= /simulation\(s\) aborted|timestep too small|fatal error|error on line/i.test(
         output.slice(-256) + chunk.toString(),
@@ -265,120 +242,13 @@ function launchSpice(deck, solver, runtime, directory, signal, samples, earlySto
         await samples?.close();
       } catch (error) {
         failure ||= error.message;
-      } finally {
-        earlyStop?.signal.removeEventListener('abort', finish);
       }
-      if (failure || solverFailed || (code !== 0 && !earlyStop?.stopped))
+      if (failure || solverFailed || code !== 0)
         reject(
           Object.assign(spiceFailure(output, failure), failureCode ? { code: failureCode } : {}),
         );
       else resolve(output);
     });
-  });
-}
-
-/** @returns {Promise<import('../domain/spice').SpiceMeasurement>} */
-export async function runSpiceMeasurement(deck, input, signal, modelStore, root) {
-  const { measurements } = await runSpiceMeasurementBatch(
-    deck,
-    { points: [input] },
-    signal,
-    modelStore,
-    root,
-  );
-  return measurements[0];
-}
-
-/** @returns {Promise<import('../domain/spice-analysis').SpiceMeasurementBatch>} */
-export async function runSpiceMeasurementBatch(deck, input, signal, modelStore, root, cache) {
-  validateSpiceAnalysisInput('measure-batch', input);
-  const points = input.points.map((point) => ({
-    time: point.time,
-    trace: measurementTrace(deck, point),
-  }));
-  const prepared = await prepareSimulation(deck, signal, modelStore, root);
-  const hit = cache?.store.get(cache.scope, prepared.key, points);
-  if (hit) return { measurements: hit, cached: true };
-  const { solver } = prepared;
-  const runtime = spiceRuntime(root);
-  const traces = [...new Map(points.map(({ trace }) => [trace.vector, trace])).values()];
-  const times = points.map(({ time }) => time);
-  const measurements = await withSpiceDirectory(prepared, signal, async (directory) => {
-    const raw = path.join(directory, 'waveforms.raw');
-    const { deck: accepted } = await runSpiceAttempts(
-      prepared.decks.map((candidate) =>
-        measurementDeck(candidate, traces, Math.min(...times), Math.max(...times)),
-      ),
-      signal,
-      async (candidate, index) => {
-        if (index) await rm(raw, { force: true });
-        await writeFile(path.join(directory, 'circuit.cir'), candidate.netlist, 'utf8');
-        return launchSpice(candidate, solver, runtime, directory, signal);
-      },
-    );
-    await stat(raw).catch(() => {
-      throw new Error('ngspice produced no measurement samples.');
-    });
-    const results = await readSpiceMeasurements(raw, accepted, points, signal);
-    return results.map((result) => ({ ...result, version: solver.version }));
-  });
-  signal.throwIfAborted();
-  cache?.store.set(cache.scope, prepared.key, measurements);
-  return { measurements, cached: false };
-}
-
-/** @returns {Promise<import('../domain/spice-analysis').SpiceSettlingResult>} */
-export async function runSpiceSettle(deck, input, signal, modelStore, root) {
-  validateSpiceAnalysisInput('settle', input);
-  validateSpiceSettleWindow(input, deck.stop);
-  const trace = measurementTrace(deck, { target: input.target, time: input.startTime });
-  const prepared = await prepareSimulation(deck, signal, modelStore, root);
-  const { solver } = prepared;
-  const runtime = spiceRuntime(root);
-  return withSpiceDirectory(prepared, signal, async (directory) => {
-    const raw = path.join(directory, 'waveforms.raw');
-    let result;
-    let stoppedEarly = false;
-    const candidates = prepared.decks.map((candidate) =>
-      measurementDeck(candidate, [trace], input.startTime, candidate.stop),
-    );
-    await runSpiceAttempts(candidates, signal, async (candidate, index) => {
-      if (index) await rm(raw, { force: true });
-      await writeFile(path.join(directory, 'circuit.cir'), candidate.netlist, 'utf8');
-      const finish = new AbortController();
-      const earlyStop = { signal: finish.signal, stopped: false };
-      const monitor = createSpiceSettleMonitor(input);
-      const inspect =
-        index === 0 && candidates.length > 1
-          ? convergenceProgress(prepared.decks[index])
-          : undefined;
-      const samples = createSpiceRawReader(raw, candidate, undefined, (time, row) => {
-        if (finish.signal.aborted) return;
-        inspect?.(time);
-        if (monitor.accept(row)) finish.abort();
-      });
-      const log = await launchSpice(
-        candidate,
-        solver,
-        runtime,
-        directory,
-        signal,
-        samples,
-        earlyStop,
-      );
-      stoppedEarly = earlyStop.stopped;
-      signal.throwIfAborted();
-      if (monitor.result.settled) result = monitor.result;
-      else {
-        // A short run may finish before the first live poll.
-        const complete = createSpiceSettleMonitor(input);
-        await readNativeSpiceRows(raw, candidate, (row) => complete.accept(row), signal, null);
-        result = complete.result;
-      }
-      return log;
-    });
-    const { label, unit } = trace;
-    return { ...result, stoppedEarly, label, unit, version: solver.version };
   });
 }
 
@@ -475,8 +345,6 @@ export function registerSpice(
   resultLoader = findSimulationResult,
   projectRoot,
   preparedModelRoot,
-  measure,
-  analysisRoot,
 ) {
   const modelStore = dataDir
     ? createSimulationModelStore(dataDir, modelFetcher, projectRoot, preparedModelRoot)
@@ -501,8 +369,6 @@ export function registerSpice(
   const modelSelections = new Map();
   const modelSearches = new Map();
   const encryptedTiImports = new Set();
-  const measurements = createSpiceMeasurementCache();
-  const checkpoints = createSpiceCheckpoints();
   const unsubscribe = plugins?.subscribe((_id, state) => {
     if (_id !== 'spice-simulation@openpe') return;
     if (state.installed && state.enabled) return;
@@ -511,19 +377,14 @@ export function registerSpice(
     for (const control of lookups) control.abort();
     for (const control of modelSelections.values()) control.abort();
     modelSearches.clear();
-    measurements.clear();
-    checkpoints.clear();
   });
-  function prepareRequest(body, mode = 'run', inputField) {
+  function prepareRequest(body, mode = 'run') {
     const loadOnly = mode === 'load';
-    const readOnly = mode !== 'run';
     if (
       !body ||
       typeof body !== 'object' ||
       Array.isArray(body) ||
-      Object.keys(body).some(
-        (key) => !['source', 'config', 'fileId'].includes(key) && key !== inputField,
-      ) ||
+      Object.keys(body).some((key) => !['source', 'config', 'fileId'].includes(key)) ||
       typeof body.source !== 'string' ||
       (body.fileId !== undefined &&
         (typeof body.fileId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.fileId)))
@@ -537,11 +398,11 @@ export function registerSpice(
         ? undefined
         : buildSpiceDeck(spiceCircuitForPages(projectSchematicPages(project)), config);
     const store = (id, signal) =>
-      (readOnly || project.simulationModels?.some((model) => model.id === id)
+      (loadOnly || project.simulationModels?.some((model) => model.id === id)
         ? offlineModelStore
         : modelStore)?.(id, signal);
     const files =
-      readOnly && modelFiles ? { read: modelFiles.read, write: async () => {} } : modelFiles;
+      loadOnly && modelFiles ? { read: modelFiles.read, write: async () => {} } : modelFiles;
     const projectModels = projectSimulationModels(project, store, files, body.fileId);
     let projectResults;
     if (resultFiles) {
@@ -749,7 +610,7 @@ export function registerSpice(
       const status = await detector(control.signal);
       if (control.signal.aborted)
         return res.status(409).json({
-          error: 'Simulation cancelled. Check SPICE Simulation in Plugins > Marketplace.',
+          error: 'Simulation cancelled. Check SPICE in Plugins > Marketplace.',
         });
       res.json(
         status.available
@@ -762,115 +623,6 @@ export function registerSpice(
       detections.delete(control);
     }
   });
-  async function runAnalysis(operation, deck, input, signal, store, scope) {
-    if (operation === 'measure' && measure) return measure(deck, input, signal, store);
-    if (operation === 'measure' || operation === 'measure-batch') {
-      const batch = operation === 'measure' ? { points: [input] } : input;
-      const result = await runSpiceMeasurementBatch(deck, batch, signal, store, analysisRoot, {
-        store: measurements,
-        scope,
-      });
-      return operation === 'measure' ? result.measurements[0] : result;
-    }
-    if (operation === 'settle') return runSpiceSettle(deck, input, signal, store, analysisRoot);
-    const unsupported = checkpointSupportError(deck);
-    if (unsupported) throw new Error(unsupported);
-    const prepared = await prepareSimulation(deck, signal, store, analysisRoot);
-    const runtime = spiceRuntime(analysisRoot);
-    const launch = async (directory, netlist) => {
-      await writeFile(path.join(directory, 'circuit.cir'), netlist, { encoding: 'utf8', signal });
-      return launchSpice(prepared.deck, prepared.solver, runtime, directory, signal);
-    };
-    if (operation === 'checkpoint') {
-      const traces = input.probes.map((target) =>
-        measurementTrace(deck, { target, time: input.time }),
-      );
-      let checkpoint;
-      await runSpiceAttempts(prepared.decks, signal, async (candidate) => {
-        checkpoint = await captureSpiceCheckpoint(
-          { ...prepared, deck: candidate },
-          { traces, time: input.time },
-          signal,
-          launch,
-        );
-        return '';
-      });
-      signal.throwIfAborted();
-      return checkpoints.save(scope, prepared.key, checkpoint, input.probes);
-    }
-    const checkpoint = checkpoints.read(scope, input.id, prepared.key);
-    const points = input.points.map((point) => ({
-      time: point.time,
-      trace: measurementTrace(deck, point),
-    }));
-    const result = await resumeSpiceCheckpoint(
-      checkpoint,
-      { points, end: Math.max(...points.map(({ time }) => time)) },
-      signal,
-      launch,
-    );
-    return { ...result, cached: false };
-  }
-  async function analysisRequest(operation, req, res) {
-    res.setHeader('Cache-Control', 'no-store');
-    try {
-      await plugins?.require('spice-simulation@openpe');
-    } catch (error) {
-      return res.status(403).json({ error: error.message });
-    }
-    if (active)
-      return res
-        .status(409)
-        .json({ error: 'A simulation is already running. Stop it or wait for it to finish.' });
-    let prepared, input, location;
-    const inputField = operation === 'measure' ? 'measurement' : 'input';
-    try {
-      input = validateSpiceAnalysisInput(operation, req.body?.[inputField]);
-      prepared = prepareRequest(req.body, 'analysis', inputField);
-      if (operation === 'measure') measurementTrace(prepared.deck, input);
-      location = req.body.fileId && modelFiles?.location?.(req.body.fileId);
-    } catch (error) {
-      return res.status(400).json({ error: error.message });
-    }
-    const control = new AbortController();
-    active = control;
-    res.once('close', () => control.abort());
-    if (res.destroyed) control.abort();
-    try {
-      const scope = JSON.stringify([
-        req.body.fileId ?? null,
-        location ?? null,
-        prepared.project.id,
-      ]);
-      const result = await runAnalysis(
-        operation,
-        prepared.deck,
-        input,
-        control.signal,
-        prepared.projectModels.store,
-        scope,
-      );
-      control.signal.throwIfAborted();
-      await plugins?.require('spice-simulation@openpe');
-      control.signal.throwIfAborted();
-      if (
-        (resultFiles && !resultFiles.forProject(req.body.fileId)) ||
-        (req.body.fileId && modelFiles?.location?.(req.body.fileId) !== location)
-      )
-        throw new Error('The saved project destination changed. Start the analysis again.');
-      if (!res.destroyed) res.json(result);
-    } catch (error) {
-      if (!res.destroyed) {
-        const { message, ...details } = publicSpiceFailure(error);
-        res.status(control.signal.aborted ? 409 : 422).json({ error: message, ...details });
-      }
-    } finally {
-      if (active === control) active = null;
-    }
-  }
-  for (const [index, route] of spiceAnalysisRoutes.entries()) {
-    app.post(route, (req, res) => analysisRequest(analysisOperations[index], req, res));
-  }
   app.post('/api/simulation/transient', async (req, res) => {
     try {
       await plugins?.require('spice-simulation@openpe');
@@ -926,7 +678,7 @@ export function registerSpice(
         res.end(`data: ${JSON.stringify({ type: 'error', message: 'Simulation cancelled.' })}\n\n`);
       } else if (!res.destroyed)
         res.status(409).json({
-          error: 'Simulation cancelled. Check SPICE Simulation in Plugins > Marketplace.',
+          error: 'Simulation cancelled. Check SPICE in Plugins > Marketplace.',
         });
     } catch (error) {
       if (!res.destroyed) {
@@ -979,8 +731,6 @@ export function registerSpice(
       for (const c of detections) c.abort();
       for (const c of lookups) c.abort();
       for (const c of modelSelections.values()) c.abort();
-      measurements.clear();
-      checkpoints.clear();
     },
   };
 }

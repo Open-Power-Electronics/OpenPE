@@ -23,10 +23,7 @@ const { reduceCopperNetwork } = await tsImport(
   '../plugins/layout-parasitics/domain/connection-simplification.ts',
   import.meta.url,
 );
-const { passiveValue } = await tsImport(
-  '../plugins/spice-simulation/domain/spice.ts',
-  import.meta.url,
-);
+const { passiveValue } = await tsImport('../lib/passive-value.ts', import.meta.url);
 const { prepareThermalModel } = await tsImport(
   '../plugins/layout-thermal/domain/thermal.ts',
   import.meta.url,
@@ -191,10 +188,6 @@ async function expectCompactOutputDiagram(dock, diagram, extraction) {
     },
     'The /VOUT illustration should collapse serial track splits and keep the C2 pad fanout.',
   );
-  const islands = dock.getByText('Islands', { exact: true }).locator('..').locator('dd');
-  assert.equal(await islands.textContent(), '1');
-  const branchCount = dock.getByText('Branches', { exact: true }).locator('..').locator('dd');
-  assert.equal(await branchCount.textContent(), '3');
   const table = dock.getByRole('table', { name: 'Connection values' });
   await table.getByRole('columnheader', { name: 'R (mΩ)', exact: true }).waitFor();
   await table.getByRole('columnheader', { name: 'L (nH)', exact: true }).waitFor();
@@ -391,10 +384,7 @@ async function checkParasiticsImport(page) {
     );
   const display = await expectCopperConnections(dock, extraction, true);
   const { branches, junctions, approximatedIslands } = reduceCopperNetwork(extraction);
-  assert.equal(
-    await dock.getByText('Branches', { exact: true }).locator('..').locator('dd').textContent(),
-    String(branches.length),
-  );
+  assert.equal(await dock.locator('.layout-parasitics-branch-values tbody tr').count(), branches.length);
   assert.ok(branches.length < extraction.branches.length);
   if (!mixedParasiticsImport) {
     assert.ok(
@@ -833,7 +823,7 @@ async function runChecks() {
     );
     assert.ok(Math.abs((await parasitics.boundingBox()).width - nativeWidth) <= 2);
     assert.ok(Math.abs((await drawing.boundingBox()).width - nativeDrawingWidth) <= 1);
-    await parasitics.getByRole('tab', { name: 'Tags', exact: true }).click();
+    await parasitics.getByRole('tab', { name: 'Tag', exact: true }).click();
     assert.equal(await layout.getAttribute('data-layout-tag-pick'), 'true');
     assert.equal(await layout.getAttribute('data-layout-edit'), null);
     await parasitics.getByRole('combobox', { name: 'Component tag' }).click();
@@ -889,7 +879,7 @@ async function runChecks() {
     );
     await parasitics.waitFor();
     assert.equal(
-      await parasitics.getByRole('region', { name: 'Results' }).count(),
+      await parasitics.getByRole('region', { name: 'Connections' }).count(),
       1,
       'Net extraction keeps ordinary Layout camera controls.',
     );

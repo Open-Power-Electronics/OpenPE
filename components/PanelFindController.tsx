@@ -13,8 +13,7 @@ import { findScopeAtPoint, isPanelFindShortcut, type FindScope } from './panel-f
 import { hasOpenOverlay } from './openOverlay';
 
 export type PanelFindHandle = {
-  open: (scope?: FindScope) => void;
-  toggleAgent: (trigger: HTMLButtonElement) => void;
+  open: () => void;
 };
 type FindState = {
   scope: FindScope;
@@ -51,28 +50,22 @@ export default memo(function PanelFindController({
     );
     return element?.getClientRects().length ? element : null;
   }
-  function close(state: FindState, target = state.origin) {
-    if (target?.isConnected) target.focus({ preventScroll: true });
+  function close(state: FindState) {
+    if (state.origin?.isConnected) state.origin.focus({ preventScroll: true });
     setFind(state.scope === 'agent' ? { ...state, closing: true } : null);
   }
-  function open(explicit?: FindScope, trigger?: HTMLButtonElement) {
+  function open() {
     if (!active || composing.current || hasOpenOverlay()) return;
-    if (trigger && find?.scope === 'agent' && !find.closing && find.anchor.contains(trigger)) {
-      close(find, trigger);
-      return;
-    }
     const agent = pane('agent');
     const preview = pane('preview');
-    const focused = trigger ?? document.activeElement;
+    const focused = document.activeElement;
     const fallback = focused && agent?.contains(focused) ? 'agent' : 'preview';
-    const scope =
-      explicit ??
-      findScopeAtPoint(
-        pointer.current,
-        agent?.getBoundingClientRect() ?? null,
-        preview?.getBoundingClientRect() ?? null,
-        fallback,
-      );
+    const scope = findScopeAtPoint(
+      pointer.current,
+      agent?.getBoundingClientRect() ?? null,
+      preview?.getBoundingClientRect() ?? null,
+      fallback,
+    );
     if (!scope) return;
     const element = scope === 'agent' ? agent : preview;
     if (!element) return;
@@ -115,7 +108,7 @@ export default memo(function PanelFindController({
     });
   }
   useLayoutEffect(() => {
-    control.current = { open, toggleAgent: (trigger) => open('agent', trigger) };
+    control.current = { open };
     return () => {
       control.current = null;
     };

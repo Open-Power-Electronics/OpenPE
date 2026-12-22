@@ -10,6 +10,8 @@ import { pcbTagPaths, type PCBTag } from '../lib/pcb-tag-paths';
 import { projectComponentTags } from '../lib/kicad-project';
 import { parseProject } from '../lib/project';
 import { reversedTagReferences } from '../components/tag-route-direction';
+import { tagRoutes } from '../components/TagRoutes';
+import { defaultPCBDisplay } from '../lib/pcb-display';
 
 const tag: PCBTag = { id: 'loop', symbolIds: ['a', 'b', 'c'], color: '#41a9ef' };
 function fixture() {
@@ -122,7 +124,7 @@ test('Tagged copper follows a shortest path and drops side stubs, loops and unta
   assert.deepEqual(pcbTagPaths(board, { ...tag, symbolIds: ['a'] }).nets, []);
 });
 
-test('Tag paint keeps native elbows and widths until one filled island covers the connection', () => {
+test('Tag paint keeps routed elbows and widths inside a pour and excludes unused branches', () => {
   const { board, pad, track, read } = fixture();
   pad('a', 1, 1);
   pad('b', 8, 5);
@@ -144,8 +146,9 @@ test('Tag paint keeps native elbows and widths until one filled island covers th
     thermalBridge: 0.25,
     filledPolygons: [{ points: outer }],
   };
+  const traces = read().copper[0].steps;
   assert.deepEqual(
-    read().copper[0].steps,
+    traces,
     board.tracks.slice(0, 3).map(({ layer, start, end, id, width }) => ({
       layer,
       start,
@@ -159,8 +162,35 @@ test('Tag paint keeps native elbows and widths until one filled island covers th
   assert.equal(result.error, undefined);
   const { steps, length } = result.copper[0];
   assert.equal(length, undefined);
-  assert.deepEqual(steps, [{ layer: 'F.Cu', plane: steps[0].plane }]);
+  assert.deepEqual(steps, [{ layer: 'F.Cu', plane: steps[0].plane }, ...traces]);
   assert.deepEqual(new Set(steps[0].plane!.outer), new Set(outer));
+  const layers = { ...defaultPCBDisplay(), copper: false };
+  const routes = () => tagRoutes(board, pcbTagPaths(board, tag), { layers }).byLayer;
+  assert.deepEqual(routes().get('F.Cu')![0].steps, traces);
+  layers['F.Cu'] = false;
+  assert.deepEqual(routes().get('F.Cu'), []);
+});
+
+test('A grazing land contact only terminates a highlight when no routed elbow enters the land', () => {
+  const { board, pad, track, read } = fixture();
+  pad('a', 1, 1);
+  pad('b', 1.5, 5);
+  track(1, 1, 1, 5);
+  track(1, 5, 4, 5);
+  assert.deepEqual(
+    read().copper[0].steps.map((s) => [s.trackId, s.end]),
+    [
+      ['t0', { x: 1, y: 5 }],
+      ['t1', { x: 1.5, y: 5 }],
+    ],
+  );
+  board.tracks.pop();
+  const result = read();
+  assert.deepEqual(result.airwires, []);
+  assert.deepEqual(
+    result.copper[0].steps.map((s) => s.trackId),
+    ['t0'],
+  );
 });
 
 test('Overlapping end caps do not bypass the routed chamfer, and overlaps never create a painted chord', () => {
@@ -183,7 +213,7 @@ test('Overlapping end caps do not bypass the routed chamfer, and overlaps never 
   );
 });
 
-test('A mixed connection ends each native stroke at the edge of the whole fill', () => {
+test('A pour bridges two native trace ends without extending either beyond its actual endpoint', () => {
   const { board, pad, track, read } = fixture();
   pad('a', 0, 1);
   pad('b', 10, 3);
@@ -205,18 +235,19 @@ test('A mixed connection ends each native stroke at the edge of the whole fill',
   const result = read();
   assert.equal(result.error, undefined);
   assert.deepEqual(
-    result.copper[0].steps.map((s) => [s.trackId, s.start, s.end]),
+    result.copper[0].steps.filter((s) => s.trackId).map((s) => [s.trackId, s.start, s.end]),
     [
       ['t0', { x: 0, y: 1 }, { x: 2, y: 1 }],
-      ['t1', { x: 2, y: 1 }, { x: 4, y: 1 }],
-      [undefined, undefined, undefined],
-      ['t2', { x: 7, y: 3 }, { x: 10, y: 3 }],
+      ['t1', { x: 2, y: 1 }, { x: 5, y: 1 }],
+      ['t2', { x: 6, y: 3 }, { x: 10, y: 3 }],
     ],
   );
-  assert.deepEqual(new Set(result.copper[0].steps[2].plane!.outer), new Set(outer));
+  const sheets = result.copper[0].steps.filter((s) => s.plane);
+  assert.equal(sheets.length, 1);
+  assert.deepEqual(new Set(sheets[0].plane!.outer), new Set(outer));
 });
 
-test('Nets and tags collapse only touching fills and retain the exposed part of a trace', () => {
+test('Nets and tags collapse only touching fills and retain the continuous native trace', () => {
   const { board, pad, track, read } = fixture();
   board.nets[0].name = 'VBUS';
   pad('a', 1, 1);
@@ -238,19 +269,25 @@ test('Nets and tags collapse only touching fills and retain the exposed part of 
   const { steps } = read().copper[0];
   assert.deepEqual(net().copper, read().copper);
   assert.equal(steps.length, 3);
-  assert.ok(steps[0].plane && steps[2].plane && steps[0].plane !== steps[2].plane);
-  assert.deepEqual(steps[1], {
+  const sheets = steps.filter((s) => s.plane);
+  assert.equal(sheets.length, 2);
+  assert.notEqual(sheets[0].plane, sheets[1].plane);
+  const trace = steps.find((s) => s.trackId);
+  assert.deepEqual(trace, {
     trackId: 't0',
     layer: 'F.Cu',
     width: 0.4,
-    start: { x: 4, y: 1 },
-    end: { x: 6, y: 1 },
+    start: { x: 1, y: 1 },
+    end: { x: 9, y: 1 },
   });
   // The new copper connects the islands away from the straight trace.
   board.zones.push({ ...zone, id: 'bridge', filledPolygons: [{ points: rect(3, 3, 7, 4) }] });
   const merged = read().copper[0].steps;
-  assert.equal(merged.length, 1);
-  assert.ok(merged[0].plane && !merged[0].start);
+  assert.equal(merged.filter((s) => s.plane).length, 1);
+  assert.deepEqual(
+    merged.filter((s) => s.trackId),
+    [trace],
+  );
   assert.deepEqual(net().copper, read().copper);
 });
 
@@ -495,11 +532,60 @@ test('Flyback gate charge uses one shared PGND sheet without a detour through th
     const steps = net.copper.flatMap((p) => p.steps).filter((s) => s.plane);
     if (net.name === 'PGND') {
       assert.equal(steps.length, 3);
-      assert.ok(net.copper.every((p) => p.steps.length === 1 && p.vias.length === 0));
+      assert.ok(net.copper.every((p) => p.vias.length === 0 && p.length === undefined));
+      assert.ok(net.copper.flatMap((p) => p.steps).every((s) => s.layer === 'F.Cu'));
+      assert.ok(net.copper.some((p) => p.steps.some((s) => s.trackId)));
       assert.ok(steps.every((s) => s.layer === 'F.Cu' && !s.start && !s.end));
       assert.equal(new Set(steps.map((s) => s.plane)).size, 1);
     } else assert.equal(steps.length, 0);
   }
+  const gate = nets.find((n) => n.name === 'GATE')!.copper[0];
+  assert.deepEqual(
+    gate.steps.map((s) => [s.start, s.end]),
+    [
+      [
+        { x: 86.4, y: 93.22 },
+        { x: 86.4, y: 95.99 },
+      ],
+      [
+        { x: 86.4, y: 95.99 },
+        { x: 85.4, y: 95.99 },
+      ],
+    ],
+  );
+});
+
+test('Flyback traces enter R9 through the fill and stop at R10 before the untagged R20 branch', () => {
+  const project = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
+  const board = project.pcb!;
+  const before = JSON.stringify(board);
+  const symbolIds = project.schematic.parts
+    .filter((p) => ['R9', 'R10', 'T1'].includes(p.ref))
+    .map((p) => p.id);
+  const { nets, warnings } = pcbTagPaths(board, { ...tag, symbolIds });
+  assert.deepEqual(warnings, []);
+  assert.equal(nets.length, 2);
+  for (const net of nets) {
+    assert.equal(net.error, undefined);
+    assert.deepEqual(net.airwires, []);
+    const steps = net.copper.flatMap((p) => p.steps);
+    const sheets = steps.filter((s) => s.plane);
+    assert.equal(new Set(sheets.map((s) => s.plane)).size, 1);
+    const tracks = steps.filter((s) => s.trackId !== undefined);
+    const y = net.name === 'VBUS' ? 66.89 : 72.7;
+    assert.ok(
+      tracks.some((s) => s.start.x === 120 && s.start.y === y && s.end.x === 113 && s.end.y === y),
+    );
+    assert.ok(tracks.every((s) => s.layer === 'F.Cu' && Math.max(s.start.x, s.end.x) <= 120));
+    if (net.name === 'VBUS') {
+      assert.ok(
+        tracks.some(
+          (s) => s.start.x === 111.6 && s.start.y === 67.3 && s.end.x === 107.67 && s.width === 1,
+        ),
+      );
+    }
+  }
+  assert.equal(JSON.stringify(board), before);
 });
 
 test('Flyback Primary loop includes only the nearest transformer winding terminals and two saved-plane links', () => {

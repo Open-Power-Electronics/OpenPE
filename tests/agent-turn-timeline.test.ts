@@ -6,7 +6,9 @@ import {
   type ActivityAnchor,
 } from '../components/agent-turn-timeline';
 import type { AgentToolActivity } from '../lib/agent-tool-activity';
-import { responseText } from '../lib/chat-stream';
+import { responseText, type ChatEvent } from '../lib/chat-stream';
+import { updateAgentProcess, type AgentProcessEntry } from '../lib/agent-process';
+import { createEventNormalizer, createTurnEmitter } from '../server/agent-events.mjs';
 
 const tool = (id: string): AgentToolActivity => ({
   id,
@@ -22,6 +24,61 @@ const anchor = (kind: ActivityAnchor['kind'], id: string, offset = 0): ActivityA
   id,
   offset,
 });
+
+for (const provider of ['deepseek', 'antigravity']) {
+  test(`${provider} keeps streamed thoughts on the correct side of each OpenPE tool batch`, () => {
+    const normalize = createEventNormalizer(provider);
+    const anchors: ActivityAnchor[] = [];
+    let progress: AgentProcessEntry[] = [];
+    let text = '';
+    const emit = createTurnEmitter(provider, (event: ChatEvent) => {
+      if (event.type === 'text-delta') text += event.delta;
+      if (event.type === 'capability-request')
+        anchors.push(anchor('tool', event.requestId, text.length));
+      if (event.type === 'process') {
+        if (!progress.some((item) => item.id === event.id))
+          anchors.push(anchor('process', event.id, text.length));
+        progress = updateAgentProcess(progress, 'turn', event);
+      }
+    });
+    const chunk = (value: string, sessionUpdate = 'agent_thought_chunk') =>
+      normalize({
+        method: 'session/update',
+        params: { update: { sessionUpdate, content: { type: 'text', text: value } } },
+      }).forEach(emit);
+    const calls = ['one', 'two', 'three'].map(tool);
+    const call = (requestId: string) => emit({ type: 'capability-request', requestId });
+    chunk('Read');
+    emit({ type: 'status', text: 'Thinking' });
+    chunk(' board');
+    call('one');
+    chunk('');
+    call('two');
+    chunk('Check nets');
+    chunk('Intermediate.', 'agent_message_chunk');
+    chunk('Inspect pads');
+    call('three');
+    chunk('Summarize');
+    chunk('Answer.', 'agent_message_chunk');
+    const { work, answer } = agentTurnSections(agentTurnTimeline(text, anchors, progress, calls));
+    assert.deepEqual(
+      work.map((part) => {
+        if (part.kind === 'tools') return part.entries.map((entry) => entry.id);
+        return part.kind === 'process' ? part.entry.text : part.text;
+      }),
+      [
+        'Read board',
+        ['one', 'two'],
+        'Check nets',
+        'Intermediate.',
+        'Inspect pads',
+        ['three'],
+        'Summarize',
+      ],
+    );
+    assert.equal(answer?.text, 'Answer.');
+  });
+}
 
 test('one work disclosure contains intermediate text while the latest answer stays outside', () => {
   const text = 'Before.\n\nBetween.\n\nFinal answer.';

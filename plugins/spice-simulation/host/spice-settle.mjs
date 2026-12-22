@@ -34,19 +34,6 @@ function validateWindow({ startTime, period, cycles, meanTolerance, rippleLimit 
     throw new Error('The steady measurement window is not representable.');
 }
 
-/** @param {SettleWindow} window @param {number} duration */
-export function validateSpiceSettleWindow(window, duration) {
-  validateWindow(window);
-  const { startTime, period, cycles } = window;
-  const end = startTime + cycles * period;
-  if (!Number.isFinite(duration) || duration <= 0 || end - duration > boundarySlack(period, end))
-    throw new Error('The steady measurement window must fit inside the configured Duration.');
-  if (!(duration - period < duration))
-    throw new Error(
-      'The steady measurement period is too small to resolve at the configured Duration.',
-    );
-}
-
 const interpolate = (first, last, fraction) =>
   first === last ? first : (1 - fraction) * first + fraction * last;
 const boundarySlack = (period, time) => Math.min(period * 1e-8, 8 * Number.EPSILON * time);

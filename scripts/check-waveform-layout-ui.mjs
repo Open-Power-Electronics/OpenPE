@@ -9,7 +9,9 @@ const bundle = await build({
   stdin: {
     contents: `import React, {useState} from 'react';
       import {createRoot} from 'react-dom/client';
-      import Waveforms from './plugins/spice-simulation/renderer/SimulationWaveforms';
+      import Waveforms from './components/SimulationWaveforms';
+      import manifest from './plugins/spice-simulation/manifest.json';
+      const owner = { manifest, id: 'simulation.presentation' };
       import {createCapabilityHost} from './api/capabilities';
       import {loadWorkbenchPlugins} from './lib/workbench-plugins';
       const host = createCapabilityHost();
@@ -24,7 +26,7 @@ const bundle = await build({
         const [selected, setSelected] = useState(result.traces.map(t => t.vector));
         const [currentResult, setCurrentResult] = useState(result);
         React.useEffect(() => { window.resetWaveformResult = () => setCurrentResult({...result, time: result.time.map(t => t / 2)}); }, []);
-        return <Waveforms visible result={currentResult} selected={selected} onSelected={setSelected}
+        return <Waveforms owner={owner} visible result={currentResult} selected={selected} onSelected={setSelected}
           capabilityHost={host} presentationRef={presentation}
           frequency={2000} running={false} message=""/>;
       }

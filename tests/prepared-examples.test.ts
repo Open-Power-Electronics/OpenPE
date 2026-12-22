@@ -103,6 +103,7 @@ test('packaging keeps original designs and excludes local state, results and ven
     'schematic-spice/circuit.raw',
     'spice-simulation/circuit.raw',
     'layout-thermal/circuit.vtu',
+    'power-simulation/circuit.manifest.json',
     'schematic-spice/circuit.example-model-0.lib',
     'schematic-spice/other-results/circuit.cir',
     '.git/config',
@@ -217,6 +218,28 @@ test('packaging includes KiCad symbols, footprints and only the three starter ST
     assert.ok(includes(file), file);
   assert.equal(includes('models/Package_SO.3dshapes/SOIC-8.step'), false);
   assert.equal(includes('models/openpe-source.json'), false);
+});
+
+test('Pulsim packaging pairs the host binary with its application lock, notices and Eigen sources', async () => {
+  const { build } = JSON.parse(await readFile('package.json', 'utf8'));
+  const files = (entries: { from: string; to: string; filter: string[] }[]) =>
+    entries.find((entry) => entry.from === 'resources/pulsim/3.1.0' && entry.to === 'pulsim/3.1.0')
+      ?.filter;
+  assert.deepEqual(files(build.win.extraResources), ['openpe-pulsim.exe']);
+  for (const target of [build.mac, build.linux])
+    assert.deepEqual(files(target.extraResources), ['openpe-pulsim']);
+  assert.deepEqual(files(build.extraResources), ['NOTICE.txt']);
+  assert.ok(
+    build.files.some((pattern: string) =>
+      path.matchesGlob('plugins/power-simulation/host/pulsim-build.json', pattern),
+    ),
+  );
+  assert.ok(
+    build.extraResources.some(
+      (entry: { to: string; filter?: string[] }) =>
+        entry.to === 'third-party-source' && entry.filter?.includes('eigen-3.4.0.tar.gz'),
+    ),
+  );
 });
 
 test('ngspice packaging matches each platform lock and keeps Windows files on win', async () => {

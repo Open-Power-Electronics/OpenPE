@@ -58,10 +58,11 @@ const defaultOutputs = [
   'server/example-models-lock.mjs',
   'server/plugin-project-format.cjs',
   'server/capability-schema-format.mjs',
-  ...['spice-simulation/host/spice', 'layout-thermal/host/thermal'].flatMap((name) => [
-    `plugins/${name}-format.mjs`,
-    `plugins/${name}-format.d.mts`,
-  ]),
+  ...[
+    'spice-simulation/host/spice',
+    'layout-thermal/host/thermal',
+    'power-simulation/host/power',
+  ].flatMap((name) => [`plugins/${name}-format.mjs`, `plugins/${name}-format.d.mts`]),
   'plugins/spice-simulation/host/spice-model-entrypoints.cjs',
   ...[
     'simulation-model',
@@ -83,6 +84,7 @@ const resultDirectories = nativeExampleDirectories.flatMap((directory) => [
   `${directory}/${spiceProjectDirectory}`,
   `${directory}/spice-simulation`,
   `${directory}/layout-thermal`,
+  `${directory}/power-simulation`,
 ]);
 const workspace = fileURLToPath(new URL('../', import.meta.url));
 const missing = (error) => error.code === 'ENOENT';
@@ -198,6 +200,7 @@ async function snapshot(root, paths, outputs, cancelled) {
     await scanInputs(level, cancelled, async ({ relative, checkedParent }) => {
       const local = normalized(relative.replaceAll('\\', '/'));
       if (
+        local === 'plugins/power-simulation/host/pulsim-build.json' ||
         resultDirectories.some(
           (directory) =>
             local === normalized(directory) || local.startsWith(normalized(directory) + '/'),

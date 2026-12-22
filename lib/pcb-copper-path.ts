@@ -98,10 +98,12 @@ function boundary(polygon: Polygon, spend: Spend) {
   return { contains, cuts, nearestContact, bounds: index };
 }
 type Boundary = ReturnType<typeof boundary>;
+type Edge = { node: Node; track?: Track; layer: CopperLayer; overlap: boolean; cover?: Region };
 type Node = {
   point: Point;
   regions: Region[];
-  edges: { node: Node; track?: Track; layer: CopperLayer; overlap: boolean }[];
+  edges: Edge[];
+  covered?: Edge[];
   padId?: string;
   viaId?: string;
 };
@@ -110,45 +112,62 @@ type Arrival = {
   node: Node;
   from?: Arrival;
   region?: Region;
-  edge?: Node['edges'][number];
+  edge?: Edge;
   distance: number;
   length: number;
   offset: number;
   sheets: number;
 };
 
-function describe(arrival: Arrival) {
+function describe(arrival: Arrival, spend: Spend) {
   const steps: CopperStep[] = [];
   const vias: { id: string; point: Point }[] = [];
   const throughPads: string[] = [];
-  let current = arrival;
-  while (current.from) {
-    const { edge, region, from } = current;
-    const start = from.node.point,
-      end = current.node.point;
-    const track = edge?.track;
-    if (track && squaredDistance(start, end) > eps ** 2) {
-      const last = steps.at(-1);
-      if (last && last.trackId === track.id && squaredDistance(end, last.start) < eps ** 2)
-        last.start = start;
-      else
-        steps.push({
-          layer: track.layer,
-          start,
-          end,
-          trackId: track.id,
-          width: track.width,
-        });
-    } else if (region) {
-      steps.push({ layer: region.layer, plane: region.polygon });
+  let last: CopperStep | undefined;
+  function stroke(track: Track, start: Point, end: Point) {
+    if (squaredDistance(start, end) <= eps ** 2) return;
+    if (last && last.trackId === track.id && squaredDistance(end, last.start) < eps ** 2)
+      last.start = start;
+    else {
+      last = { layer: track.layer, start, end, trackId: track.id, width: track.width };
+      steps.push(last);
     }
+  }
+  function contact(from: Arrival, end: Point, after: CopperLayer) {
     const before = from.region?.layer ?? from.edge?.layer;
-    const after = region?.layer ?? edge!.layer;
     // A land used only as a coincident junction should not light a spare pad.
     if (from.from && (before !== after || squaredDistance(from.from.node.point, end) > eps ** 2)) {
       if (from.node.viaId) vias.push({ id: from.node.viaId, point: from.node.point });
       if (from.node.padId) throughPads.push(from.node.padId);
     }
+  }
+  let current = arrival;
+  let outgoing: Track | undefined;
+  while (current.from) {
+    const { edge, region, from } = current;
+    const start = from.node.point,
+      end = current.node.point;
+    if (edge?.track) stroke(edge.track, start, end);
+    if (region) {
+      // The sheet has already selected its two contacts. Recover real copper
+      // between them without changing the terminal tree or charging sheet length.
+      const route = routedPath([from.node], [current.node], spend, region);
+      if (route) {
+        for (let at = route; at.from; at = at.from) {
+          if (at.edge?.track) stroke(at.edge.track, at.from.node.point, at.node.point);
+          contact(at.from, at.node.point, region.layer);
+        }
+      } else {
+        // A pour alone may bridge the ends of two traces. Only extend those
+        // native segments inside this sheet, never draw a line across the gap.
+        if (outgoing) stroke(outgoing, continuation(current.node, outgoing, region, spend), end);
+        const incoming = from.edge?.track;
+        if (incoming) stroke(incoming, start, continuation(from.node, incoming, region, spend));
+      }
+      steps.push({ layer: region.layer, plane: region.polygon });
+    }
+    contact(from, end, region?.layer ?? edge!.layer);
+    outgoing = edge?.track;
     current = from;
   }
   return {
@@ -161,20 +180,44 @@ function describe(arrival: Arrival) {
   };
 }
 
-// Each connected sheet is one junction. All its contacts have equal cost,
-// so straight-line distance is a lower bound only on nets without fills.
+function continuation(start: Node, track: Track, region: Region, spend: Spend) {
+  let here = start,
+    previous: Node | undefined;
+  while (here.covered) {
+    spend(here.covered.length);
+    const next = here.covered.find(
+      (e) => e.cover === region && e.track === track && e.node !== previous,
+    );
+    if (!next) break;
+    previous = here;
+    here = next.node;
+  }
+  return here.point;
+}
+
+type Scope = 'traces' | 'board' | Region;
+function routedPath(sources: Node[], targets: Node[], spend: Spend, scope: Scope) {
+  return (
+    shortest(sources, targets, spend, 'routed', scope) ??
+    shortest(sources, targets, spend, 'overlap', scope)
+  );
+}
+
+// Each connected sheet is one junction in the board search. For the trace
+// search inside one sheet there are no free transfers across its surface.
 function shortest(
   sources: Node[],
   targets: Node[],
   spend: Spend,
   mode: 'routed' | 'overlap',
-  hasFills: boolean,
+  scope: Scope,
 ) {
+  const within = typeof scope === 'object' ? scope : undefined;
   const goals = new Set(targets);
   const expanded = new Set<Region>();
   const estimates = new Map<Node, number>();
   function estimate(n: Node) {
-    if (hasFills) return 0;
+    if (scope === 'board') return 0;
     let best = estimates.get(n);
     if (best !== undefined) return best;
     spend(targets.length);
@@ -186,7 +229,7 @@ function shortest(
   // On equal cost prefer real trace intervals over land offsets, then avoid
   // unnecessary transitions through other sheets on the same net.
   const queue = new PCBPathQueue<Arrival>(
-    hasFills ? (a, b) => a.offset - b.offset || a.sheets - b.sheets : undefined,
+    scope === 'traces' ? undefined : (a, b) => a.offset - b.offset || a.sheets - b.sheets,
   );
   for (const node of sources)
     queue.add({ node, distance: 0, length: estimate(node), offset: 0, sheets: 0 });
@@ -196,9 +239,9 @@ function shortest(
     spend();
     const { node } = here;
     if (settled.has(node)) continue;
-    if (goals.has(node)) return describe(here);
+    if (goals.has(node)) return here;
     settled.add(node);
-    const offer = (next: Node, edge?: Node['edges'][number], viaRegion?: Region) => {
+    const offer = (next: Node, edge?: Edge, viaRegion?: Region) => {
       if (++offers > 150000) throw new Error('Too many candidate copper paths.');
       const interval = viaRegion ? 0 : distance(node.point, next.point);
       const d = here.distance + interval;
@@ -216,7 +259,19 @@ function shortest(
     spend(node.edges.length);
     for (const edge of node.edges) {
       if (mode === 'routed' && edge.overlap) continue;
+      if (within) {
+        // Keep land-to-trace contacts and routed junctions. Overlapping lands
+        // alone (e.g. a via in a pad) must not bypass a real trace in the pour.
+        if (edge.layer !== within.layer || !edge.node.regions.includes(within)) continue;
+        if ((node.viaId || node.padId) && (edge.node.viaId || edge.node.padId)) continue;
+      }
       if (!settled.has(edge.node)) offer(edge.node, edge);
+    }
+    if (within) {
+      spend(node.covered?.length ?? 0);
+      for (const edge of node.covered ?? [])
+        if (edge.cover === within && !settled.has(edge.node)) offer(edge.node, edge);
+      continue;
     }
     for (const nextRegion of node.regions) {
       if (expanded.has(nextRegion)) continue;
@@ -240,11 +295,13 @@ function join(
   a: Node,
   b: Node,
   layer: CopperLayer,
-  { track, overlap = false }: { track?: Track; overlap?: boolean } = {},
+  { track, overlap = false, cover }: { track?: Track; overlap?: boolean; cover?: Region } = {},
 ) {
   if (a === b) return;
-  a.edges.push({ node: b, layer, track, overlap });
-  b.edges.push({ node: a, layer, track, overlap });
+  const left = cover ? (a.covered ??= []) : a.edges;
+  const right = cover ? (b.covered ??= []) : b.edges;
+  left.push({ node: b, layer, track, overlap, cover });
+  right.push({ node: a, layer, track, overlap, cover });
 }
 
 type Land = { node: Node; shape: Polygon };
@@ -322,7 +379,9 @@ function wireTraces(
       0.000001,
       (trace) => {
         const point = contact(trace.track, land, spend);
-        if (point) join(land.node, cut(trace, point), layer);
+        // A grazing stroke must not hide a routed elbow into the pad.
+        if (point)
+          join(land.node, cut(trace, point), layer, { overlap: !land.outline.contains(point) });
       },
       spend,
     );
@@ -407,7 +466,8 @@ function wireTraces(
       if (cover) {
         attach(cover, a);
         attach(cover, b);
-      } else join(a, b, layer, { track });
+      }
+      join(a, b, layer, { track, cover });
     }
   }
 }
@@ -420,7 +480,7 @@ export function copperPathFinder(
   fills: Map<string, Polygon[]>,
   spend: Spend,
 ) {
-  const hasFills = fills.size > 0;
+  const scope = fills.size ? 'board' : 'traces';
   const pads = new Map<string, Node>();
   const layers = new Map(
     board.layers.map((layer) => [layer, { lands: [] as Land[], traces: [] as Trace[] }]),
@@ -466,10 +526,8 @@ export function copperPathFinder(
   return (start: string[], end: string[]) => {
     const sources = start.map((id) => pads.get(id)!);
     const targets = end.map((id) => pads.get(id)!);
-    const path =
-      shortest(sources, targets, spend, 'routed', hasFills) ??
-      shortest(sources, targets, spend, 'overlap', hasFills);
+    const path = routedPath(sources, targets, spend, scope);
     if (!path) throw new Error('A connected path could not be resolved at polygon precision.');
-    return path;
+    return describe(path, spend);
   };
 }

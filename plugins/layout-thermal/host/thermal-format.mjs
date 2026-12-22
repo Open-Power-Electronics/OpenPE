@@ -7132,7 +7132,7 @@ function deriveThermalSpiceSources(circuit, board, deck, input) {
   const summary = result.dissipation;
   if (!summary || summary.startS !== deck.stop * 0.8 || summary.endS !== deck.stop)
     throw new Error(
-      "Run SPICE Simulation again to record full-resolution heat inputs over the final 20% of the transient."
+      "Run SPICE again to record full-resolution heat inputs over the final 20% of the transient."
     );
   const window2 = { startS: summary.startS, endS: summary.endS };
   const losses = [];

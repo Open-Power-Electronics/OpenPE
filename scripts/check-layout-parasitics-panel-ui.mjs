@@ -10,8 +10,10 @@ const bundle = await build({
     contents: `import React,{useRef,useState}from'react';import{createRoot}from'react-dom/client';
 import LayoutParasiticsPanel from './plugins/layout-parasitics/renderer/LayoutParasiticsPanel';
 const board={id:'board',nets:[{id:'net',name:'SIGNAL'},{id:'other',name:'OTHER'}],vias:[],
-  footprints:[{id:'left',reference:'J1',pads:[{id:'start',netId:'net',number:'1'}]},
-    {id:'right',reference:'U1',pads:[{id:'end',netId:'net',number:'2'}]}]};
+  footprints:[{id:'left',reference:'J1',x:3,y:20,rotation:90,pads:[{id:'start',netId:'net',number:'1',x:-2.25,y:0}]},
+    {id:'right',reference:'U1',x:22,y:22.25,rotation:0,pads:[{id:'end',netId:'net',number:'2',x:0,y:0}]},
+    {id:'top',reference:'C3',x:12.5,y:13,rotation:0,pads:[{id:'third',netId:'other',number:'1',x:0,y:0}]},
+    {id:'isolated',reference:'R5',x:24,y:12,rotation:0,pads:[{id:'separate',netId:'net',number:'1',x:0,y:0}]}]};
 window.requests=[];window.imports=[];window.imported=[];window.copies=[];
 Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.copies.push(text)}});
 const host={
@@ -85,7 +87,8 @@ try {
   const retry = panel.getByRole('button', { name: 'Retry analysis' });
   const calculating = panel.getByRole('status', { name: 'Calculating…' });
   const expectResultSections = async (pane) => {
-    const sections = ['Selection', 'Parameters', 'Results'];
+    const sections = ['Selection', 'Parameters'];
+    if (pane === terminalPanel) sections.push('Results');
     const headings = await pane.getByRole('heading').allTextContents();
     assert.deepEqual(
       headings.filter((heading) => sections.includes(heading)),
@@ -149,13 +152,13 @@ try {
       { id: 2, ports: ['n6'], peec: { nodes: [], inductanceNh: [] } },
     ],
     nodes: [
-      { id: 'n1', pad: { reference: 'J1', number: '1' }, island: 1 },
+      { id: 'n1', pad: { id: 'start', reference: 'J1', number: '1' }, island: 1 },
       { id: 'n2', island: 1 },
       { id: 'n3', island: 1 },
-      { id: 'n5', pad: { reference: 'U1', number: '2' }, island: 1 },
+      { id: 'n5', pad: { id: 'end', reference: 'U1', number: '2' }, island: 1 },
       { id: 'n6', island: 2 },
       { id: 'n7', island: 2 },
-      { id: 'n8', pad: { reference: 'R5', number: '1' }, island: null },
+      { id: 'n8', pad: { id: 'separate', reference: 'R5', number: '1' }, island: null },
     ],
     branches: [
       {
@@ -271,7 +274,9 @@ try {
   await diagram.getByText('J1.1', { exact: true }).waitFor();
   await diagram.getByText('U1.2', { exact: true }).waitFor();
   const displayedBranches = panel.getByText('Branches', { exact: true });
-  assert.equal(await displayedBranches.locator('..').locator('dd').textContent(), '1');
+  assert.equal(await displayedBranches.count(), 0);
+  assert.equal(await netPanel.getByRole('heading', { name: 'Results' }).count(), 0);
+  assert.equal(await netPanel.locator('.layout-parasitics-readout').count(), 0);
   assert.equal(await diagram.locator('path,line,polyline').count(), 1);
   assert.equal(await diagram.locator('circle').count(), 0);
   await connections.getByText('One copper island has no pads.', { exact: true }).waitFor();
@@ -285,11 +290,15 @@ try {
   assert.equal(await valueRows.count(), 1);
   assert.match(await valueRows.first().innerText(), /J1\.1[\s\S]*U1\.2/);
   await valueRows.first().getByText('Parallel', { exact: true }).waitFor();
-  await connections
-    .getByText('Parallel rows show DC R and low-frequency L.', {
-      exact: true,
-    })
-    .waitFor();
+  assert.equal(
+    await connections.getByTitle('DC resistance and low-frequency inductance').count(),
+    1,
+  );
+  assert.equal(
+    await connections.locator('p:not(.layout-parasitics-padless)').count(),
+    0,
+    'No notes below the connection data.',
+  );
   // Independently combine the corrected graph inductance of the two middle
   // parallel branches and the two series lead segments in the fixture.
   const parallelResistance = (0.052 * 0.19) / (0.052 + 0.19);
@@ -318,7 +327,6 @@ try {
   await page.keyboard.press('Tab');
   assert.equal(await isFocused(), false);
   assert.equal(await stroke.getAttribute('data-active'), 'false');
-  await panel.getByText('F.Cu mesh pitch', { exact: true }).waitFor();
   await assertFooterActions(panel.locator('footer'), [
     'Clear selection',
     'Copy SPICE subcircuits',
@@ -417,16 +425,15 @@ try {
   await retry.click();
   await expectRequest(5, updated, '2');
   await calculating.waitFor();
-  await netTab.press('End');
-  const tagsTab = tabList.getByRole('tab', { name: 'Tags', exact: true });
-  await panel.getByRole('tabpanel', { name: 'Tags' }).waitFor();
-  assert.equal(await tagsTab.getAttribute('aria-selected'), 'true');
+  assert.deepEqual(await tabList.getByRole('tab').allTextContents(), ['Net', 'Tag', 'Terminal']);
+  await netTab.press('ArrowRight');
+  const tagTab = tabList.getByRole('tab', { name: 'Tag', exact: true });
+  await panel.getByRole('tabpanel', { name: 'Tag' }).waitFor();
+  assert.equal(await tagTab.getAttribute('aria-selected'), 'true');
   assert.equal(await requests(), 6);
-  await tagsTab.press('ArrowLeft');
+  await tagTab.press('End');
   await terminalPanel.waitFor();
-  await terminalPanel
-    .getByText('Select two pads or vias on the same net.', { exact: true })
-    .waitFor();
+  await terminalPanel.getByText('Select a pad or via', { exact: true }).waitFor();
   await terminalPanel.getByText('Terminal 1', { exact: true }).waitFor();
   await terminalPanel.getByText('Terminal 2', { exact: true }).waitFor();
   assert.equal(await measurements.count(), 0);
@@ -436,15 +443,13 @@ try {
   await reply(5);
   assert.equal(await connections.count(), 0);
   assert.equal(await requests(), 6);
-  assert.equal(await copper.inputValue(), '0.07', 'Both tabs share copper geometry.');
+  assert.equal(await copper.inputValue(), '0.07', 'The tabs share copper geometry.');
   await page.evaluate(() => window.updatePanel({ terminalIds: ['start'] }));
   await terminalPanel.getByText('J1.1', { exact: true }).waitFor();
   await terminalPanel.getByText('SIGNAL', { exact: true }).waitFor();
   assert.equal(await clearSelection.isEnabled(), true);
   assert.equal(await copy.isDisabled(), true);
-  await terminalPanel
-    .getByText('Select a second pad or via on the same net.', { exact: true })
-    .waitFor();
+  await terminalPanel.getByText('Select on same net', { exact: true }).waitFor();
   await clearFrames();
   assert.equal(await requests(), 6, 'A single terminal cannot start measurement.');
   await page.evaluate(() => window.updatePanel({ terminalIds: ['start', 'end'] }));
@@ -571,13 +576,13 @@ try {
   await resolveImport(2, 1);
 
   await netTab.click();
-  assert.equal(await frequency.inputValue(), '250', 'Both tabs share the frequency.');
+  assert.equal(await frequency.inputValue(), '250', 'The tabs share the frequency.');
   const acInput = { ...updated, frequencyHz: 250_000 };
   await expectRequest(12, acInput, '2');
   await reply(12, { ...result, netId: 'other', frequencyHz: 250_000 });
   await connections.waitFor();
   assert.equal(
-    await connections.getByText('Parallel rows show DC R and low-frequency L.').count(),
+    await connections.getByTitle('DC resistance and low-frequency inductance').count(),
     0,
   );
   await importButton.click();
@@ -636,7 +641,7 @@ try {
       result.nodes[0],
       { id: 'n2', island: 1, junction: { layer: 'F.Cu', x: 12.5, y: 22.25 } },
       result.nodes[3],
-      { id: 'n9', island: 1, pad: { reference: 'C3', number: '1' } },
+      { id: 'n9', island: 1, pad: { id: 'third', reference: 'C3', number: '1' } },
     ],
     branches: ['n1', 'n5', 'n9'].map((from, index) => ({
       ...result.branches[0],
@@ -650,11 +655,26 @@ try {
   const junction = junctionDiagram.locator('[data-copper-junction]');
   assert.equal(await junction.locator('title').textContent(), 'n1 · F.Cu · 12.5, 22.25 mm');
   assert.equal(await junctionDiagram.locator('path').count(), 3);
+  const centers = await junctionDiagram.locator('text').evaluateAll((labels) =>
+    Object.fromEntries(
+      labels.map((label) => [
+        label.textContent,
+        {
+          x: Number(label.getAttribute('x')),
+          y: Number(label.getAttribute('y')),
+        },
+      ]),
+    ),
+  );
+  assert.ok(centers['J1.1'].x < centers.n1.x && centers.n1.x < centers['U1.2'].x);
+  assert.equal(centers['J1.1'].y, centers.n1.y, 'Rotated pad stays level with the junction.');
+  assert.equal(centers['C3.1'].x, centers.n1.x);
+  assert.ok(centers['C3.1'].y < centers.n1.y);
   for (const name of ['J1.1', 'U1.2', 'C3.1']) {
     const row = connections.getByRole('row').filter({ hasText: name });
     await row.getByText('n1', { exact: true }).waitFor();
   }
-  assert.equal(await connections.getByText(/Shared copper can connect pads/).count(), 0);
+  assert.equal(await connections.locator('p:not(.layout-parasitics-padless)').count(), 0);
   await clearSelection.click();
   await clearFrames();
   assert.equal(await cancelled(14), true);
@@ -681,7 +701,7 @@ try {
   await reply(17, measured);
   assert.deepEqual(errors, []);
   console.log(
-    'Layout Parasitics panel passed: Net, Terminal and Tags navigation, DC and SI frequency settings, frequency-aware extraction, measurement and import requests, pad and junction connections, SPICE copy, invalid/stale results, IME and cancellation.',
+    'Layout Parasitics panel passed: Net, Tag and Terminal navigation, DC and SI frequency settings, frequency-aware extraction, measurement and import requests, pad and junction connections, SPICE copy, invalid/stale results, IME and cancellation.',
   );
 } finally {
   await browser.close();

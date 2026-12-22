@@ -50,7 +50,8 @@ because it chooses the shortest connection to a footprint on each net.
 The [route display](LAYOUT.md#tag-connections) uses saved board geometry.
 **Gate charge** has nine connections across VCC, PGND, DRV, RG1, GATE and
 CSRAW. Three PGND connections share one continuous F.Cu pour. The whole
-sheet is shaded once, with no centerline or detour to B.Cu. The highlighted geometry
+sheet is shaded once. Routed PGND segments remain visible on F.Cu.
+The GATE highlight follows the elbow from Q1.1 into R5.2. The highlighted geometry
 does not determine switch state or model current through the jumper.
 For **Primary loop** on the saved board,
 [Layout](LAYOUT.md#tag-connections) shows two VBUS links, two PGND links through
@@ -65,10 +66,12 @@ Interrupting SW produces one dashed link.
 Removing traces, vias and zones produces eight tag airwires. The check also
 exercises [tag measurements](LAYOUT.md#measuring-tagged-routes) on all three
 boards and imports the SW route at 100 kHz in memory. A temporary C15 and R9
-tag checks the native layers, widths and endpoints of 15 exposed trace
-intervals. Isolating CLAMP keeps six intervals and two vias. The check changes
-one tag color across both native layers, brings each layer forward in the
-Parasitics dock and verifies static highlighting. It checks that measurements stay intact,
+tag checks the native layers, widths and endpoints of 16 trace intervals,
+including the VBUS entry into R9.2. Isolating CLAMP keeps seven intervals and
+two vias. Close-ups cover R5 and the traces between R9 and R10 inside the
+two pours. The check changes one tag color across both native layers, brings
+layers forward in the Parasitics dock and verifies static
+highlighting. It checks that measurements stay intact,
 clears the highlight and compares the original native files with their initial
 bytes.
 

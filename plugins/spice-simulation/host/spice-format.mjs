@@ -2092,10 +2092,10 @@ var require_clipper = __commonJS({
         }
         return true;
       };
-      ClipperLib.ClipperBase.prototype.AddPaths = function(ppg, polyType, closed2) {
+      ClipperLib.ClipperBase.prototype.AddPaths = function(ppg, polyType, closed) {
         var result = false;
         for (var i = 0, ilen = ppg.length; i < ilen; ++i)
-          if (this.AddPath(ppg[i], polyType, closed2))
+          if (this.AddPath(ppg[i], polyType, closed))
             result = true;
         return result;
       };
@@ -5302,14 +5302,14 @@ var require_clipper = __commonJS({
         }
         return results;
       };
-      ClipperLib.JS.PerimeterOfPath = function(path, closed2, scale) {
+      ClipperLib.JS.PerimeterOfPath = function(path, closed, scale) {
         if (typeof path === "undefined") return 0;
         var sqrt = Math.sqrt;
         var perimeter = 0;
         var p1, p2, p1x = 0, p1y = 0, p2x = 0, p2y = 0;
         var j = path.length;
         if (j < 2) return 0;
-        if (closed2) {
+        if (closed) {
           path[j] = path[0];
           j++;
         }
@@ -5322,14 +5322,14 @@ var require_clipper = __commonJS({
           p2y = p2.Y;
           perimeter += sqrt((p1x - p2x) * (p1x - p2x) + (p1y - p2y) * (p1y - p2y));
         }
-        if (closed2) path.pop();
+        if (closed) path.pop();
         return perimeter / scale;
       };
-      ClipperLib.JS.PerimeterOfPaths = function(paths, closed2, scale) {
+      ClipperLib.JS.PerimeterOfPaths = function(paths, closed, scale) {
         if (!scale) scale = 1;
         var perimeter = 0;
         for (var i = 0; i < paths.length; i++) {
-          perimeter += ClipperLib.JS.PerimeterOfPath(paths[i], closed2, scale);
+          perimeter += ClipperLib.JS.PerimeterOfPath(paths[i], closed, scale);
         }
         return perimeter;
       };
@@ -5426,6 +5426,39 @@ var require_clipper = __commonJS({
     })();
   }
 });
+
+// lib/passive-value.ts
+function passiveValue(text2, kind) {
+  const primary = text2.split("/")[0].trim();
+  const unit = kind === "R" ? "(?:\u03A9|ohms?)?" : kind === "C" ? "F?" : "H?";
+  const match = primary.match(
+    new RegExp(
+      `^([+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?)\\s*(meg|[fpnu\xB5\u03BCmkKMG])?\\s*${unit}$`
+    )
+  );
+  if (!match)
+    throw new Error(
+      `Unsupported ${kind} value "${text2}". Use a value such as 10k, 47uF or 22uH; a rating may follow /. `
+    );
+  const scales = {
+    f: 1e-15,
+    p: 1e-12,
+    n: 1e-9,
+    u: 1e-6,
+    \u00B5: 1e-6,
+    \u03BC: 1e-6,
+    m: 1e-3,
+    k: 1e3,
+    K: 1e3,
+    M: 1e6,
+    meg: 1e6,
+    G: 1e9
+  };
+  const value2 = Number(match[1]) * (scales[match[2]] ?? 1);
+  if (!Number.isFinite(value2) || value2 < 1e-15 || value2 > 1e12)
+    throw new Error(`Value "${text2}" must be positive and between 1e-15 and 1e12.`);
+  return value2;
+}
 
 // lib/immutable-project-ownership.mjs
 var ownedNodes = /* @__PURE__ */ new WeakMap();
@@ -5635,13 +5668,13 @@ function participatesInSimulation(part) {
 function simulationParts(circuit) {
   return circuit.parts.filter(participatesInSimulation);
 }
-function hasSimulationNoConnects(circuit) {
+function hasSimulationNoConnects(circuit, participates = participatesInSimulation) {
   if (!circuit.noConnects?.length) return false;
   const at = (a, b) => Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) < 1e-4;
   const pins = circuit.parts.flatMap(
-    (part) => pinPositions(part, circuit.libraries[part.libId]).map((point2) => ({
-      ...point2,
-      included: participatesInSimulation(part)
+    (part) => pinPositions(part, circuit.libraries[part.libId]).map((point) => ({
+      ...point,
+      included: participates(part)
     }))
   );
   return (circuit.noConnects ?? []).some((marker) => {
@@ -6036,7 +6069,7 @@ var junctionDefaults = nativeDefaults([
 // plugins/spice-simulation/manifest.json
 var manifest_default = {
   id: "spice-simulation@openpe",
-  name: "SPICE Simulation",
+  name: "SPICE",
   description: "Run supported circuit transients and inspect voltage and current waveforms.",
   detail: "Simulate supported power-electronics circuits locally with the bundled ngspice solver. Configure transient timing, probe net voltages and component currents, and compare actual solver samples with waveform cursors. Supported circuits and verified model limits apply; results are not ERC, DRC or production validation.",
   version: "1.0.0",
@@ -6052,11 +6085,6 @@ var manifest_default = {
       "simulation.configure",
       "simulation.probes",
       "simulation.run",
-      "simulation.measure",
-      "simulation.measureBatch",
-      "simulation.settle",
-      "simulation.checkpoint",
-      "simulation.resume",
       "simulation.cancel",
       "simulation.presentation"
     ]
@@ -6198,6 +6226,39 @@ var manifest_default6 = {
   projectDirectory: "power-integrity"
 };
 
+// plugins/power-simulation/manifest.json
+var manifest_default7 = {
+  id: "power-simulation@openpe",
+  name: "Pulsim",
+  description: "Simulate switching networks with programmable sources and sampled controls.",
+  detail: "Connect voltage and current sources to a supported schematic. Combine sampled ADC, PI, arithmetic and sine blocks with phased or complementary PWM. Inspect switching waveforms, control outputs and load changes. Switches are idealized. MCU firmware execution is unavailable.",
+  version: "1.0.0",
+  author: "OpenPE",
+  category: "Simulation",
+  capabilities: [
+    "Switching transients",
+    "Sampled PI control",
+    "PWM and ADC",
+    "Complementary gates",
+    "Load steps",
+    "Local Pulsim"
+  ],
+  apiVersion: 1,
+  runtime: "builtin",
+  permissions: [],
+  contributes: {
+    capabilities: [
+      "powerSimulation.status",
+      "powerSimulation.configure",
+      "powerSimulation.run",
+      "powerSimulation.measure",
+      "powerSimulation.cancel",
+      "powerSimulation.presentation"
+    ]
+  },
+  projectDirectory: "power-simulation"
+};
+
 // plugins/runtime/manifest.mjs
 var record = (value2) => value2 !== null && typeof value2 === "object" && !Array.isArray(value2);
 var text = (value2, max = 200) => typeof value2 === "string" && value2.length > 0 && value2.length <= max && !value2.includes("\0");
@@ -6274,7 +6335,8 @@ function createPluginCatalog(manifests) {
 // plugins/catalog.mjs
 var bundledPluginSettings = [
   { filename: "workbench-plugins-v1.json", plugins: [manifest_default, manifest_default2, manifest_default3, manifest_default4, manifest_default5] },
-  { filename: "workbench-power-integrity-v1.json", plugins: [manifest_default6] }
+  { filename: "workbench-power-integrity-v1.json", plugins: [manifest_default6] },
+  { filename: "workbench-power-simulation-v1.json", plugins: [manifest_default7] }
 ];
 var bundledPlugins = createPluginCatalog(
   bundledPluginSettings.flatMap(({ plugins }) => plugins)
@@ -6285,6 +6347,7 @@ var PCB_DESIGN_PLUGIN_ID = manifest_default3.id;
 var LAYOUT_PARASITICS_PLUGIN_ID = manifest_default4.id;
 var EMC_PLUGIN_ID = manifest_default5.id;
 var POWER_INTEGRITY_PLUGIN_ID = manifest_default6.id;
+var POWER_SIMULATION_PLUGIN_ID = manifest_default7.id;
 
 // plugins/runtime/project-data.mjs
 function pluginProjectDirectory(id) {
@@ -6971,7 +7034,7 @@ var fail = (message) => {
   throw new Error(message);
 };
 var key = (p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
-function joinPageGeometry(circuit, points2, firstPoint, wires, join, spend, trace) {
+function joinPageGeometry(circuit, points, firstPoint, wires, join, spend, trace) {
   const cell = 10;
   const bucketKey = (x, y) => `${x},${y}`;
   const buckets = /* @__PURE__ */ new Map();
@@ -7002,8 +7065,8 @@ function joinPageGeometry(circuit, points2, firstPoint, wires, join, spend, trac
     return segment;
   });
   const coordinates = /* @__PURE__ */ new Map();
-  for (let i = firstPoint; i < points2.length; i++) {
-    const p = points2[i];
+  for (let i = firstPoint; i < points.length; i++) {
+    const p = points[i];
     const previous = coordinates.get(key(p));
     if (previous !== void 0) {
       join(i, previous);
@@ -7028,11 +7091,11 @@ function schematicConnectivity(pages, conflictingReferences, trace) {
   let partCount = 0;
   let wireCount = 0;
   let comparisons = 0;
-  const points2 = [];
+  const points = [];
   const parents = [];
-  const add2 = (point2) => {
-    if (points2.length >= 3e4) fail("This schematic exceeds the connectivity update limit.");
-    points2.push(point2);
+  const add2 = (point) => {
+    if (points.length >= 3e4) fail("This schematic exceeds the connectivity update limit.");
+    points.push(point);
     parents.push(parents.length);
     return parents.length - 1;
   };
@@ -7080,7 +7143,7 @@ function schematicConnectivity(pages, conflictingReferences, trace) {
     const path = parent ? parent.name + name + "/" : "/";
     const depth = parent ? parent.depth + 1 : 0;
     paths.set(circuit.id, { name: path, depth });
-    const firstPoint = points2.length;
+    const firstPoint = points.length;
     const wires = circuit.wires.map((wire) => {
       const a = addAnchor({ ...wire.a, id: wire.id });
       join(a, add2(wire.b));
@@ -7164,7 +7227,7 @@ function schematicConnectivity(pages, conflictingReferences, trace) {
     }
     joinPageGeometry(
       circuit,
-      points2,
+      points,
       firstPoint,
       wires,
       join,
@@ -7178,7 +7241,7 @@ function schematicConnectivity(pages, conflictingReferences, trace) {
       trace
     );
   }
-  return { pins, anchors, wireAnchors, names, root, join, points: points2 };
+  return { pins, anchors, wireAnchors, names, root, join, points };
 }
 
 // lib/schematic-sheet-extract.ts
@@ -18290,10 +18353,10 @@ var ownedPartPins = /* @__PURE__ */ new WeakMap();
 function pinPositions(part, library) {
   const owned = isOwnedProjectNode(part) && isOwnedProjectNode(library);
   const cached = owned ? ownedPartPins.get(part) : void 0;
-  if (cached && cached.library === library) return cached.points.map((point2) => ({ ...point2 }));
+  if (cached && cached.library === library) return cached.points.map((point) => ({ ...point }));
   const a = -part.rotation * Math.PI / 180;
   const cosine = Math.cos(a), sine = Math.sin(a);
-  const points2 = unitGraphics(library, part.unit || 1).flatMap((s) => children(s, "pin")).map((p) => {
+  const points = unitGraphics(library, part.unit || 1).flatMap((s) => children(s, "pin")).map((p) => {
     const at = child(p, "at");
     const x = num(at), y = -num(at, 2);
     return {
@@ -18301,9 +18364,9 @@ function pinPositions(part, library) {
       y: Number((part.y + (part.mirror === "x" ? -1 : 1) * (x * sine + y * cosine)).toFixed(4))
     };
   });
-  if (owned && points2.every((point2) => Number.isFinite(point2.x) && Number.isFinite(point2.y)))
-    ownedPartPins.set(part, { library, points: points2.map((point2) => ({ ...point2 })) });
-  return points2;
+  if (owned && points.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y)))
+    ownedPartPins.set(part, { library, points: points.map((point) => ({ ...point })) });
+  return points;
 }
 
 // lib/simulation-parameters.ts
@@ -20502,70 +20565,6 @@ function validatedSimulationResult(value2, deck) {
   };
 }
 
-// plugins/spice-simulation/domain/spice-analysis.ts
-var spiceProbeTargetSchema = {
-  type: "object",
-  required: ["kind", "id"],
-  properties: {
-    kind: { enum: ["voltage", "current"] },
-    id: { type: "string", minLength: 1, maxLength: 128 },
-    pin: { type: "number" }
-  },
-  additionalProperties: false
-};
-var nonnegative = { type: "number", minimum: 0 };
-var point = {
-  type: "object",
-  required: ["target", "time"],
-  properties: { target: spiceProbeTargetSchema, time: nonnegative },
-  additionalProperties: false
-};
-var boundedList = (items) => ({
-  type: "array",
-  minItems: 1,
-  maxItems: 16,
-  uniqueItems: true,
-  items
-});
-var points = boundedList(point);
-var closed = (properties) => ({
-  type: "object",
-  required: Object.keys(properties),
-  properties,
-  additionalProperties: false
-});
-var spiceAnalysisSchemas = {
-  measure: point,
-  "measure-batch": closed({ points }),
-  settle: closed({
-    target: spiceProbeTargetSchema,
-    startTime: nonnegative,
-    period: { type: "number", exclusiveMinimum: 0 },
-    cycles: { type: "integer", minimum: 2, maximum: 64 },
-    meanTolerance: nonnegative,
-    rippleLimit: nonnegative
-  }),
-  checkpoint: closed({
-    time: { type: "number", exclusiveMinimum: 0 },
-    probes: boundedList(spiceProbeTargetSchema)
-  }),
-  resume: closed({ id: { type: "string", pattern: "^[a-f0-9-]{36}$" }, points })
-};
-var validateInputs = Object.fromEntries(
-  Object.entries(spiceAnalysisSchemas).map(([name, schema]) => [
-    name,
-    compileCapabilitySchema(schema)
-  ])
-);
-function validateSpiceAnalysisInput(operation, value2) {
-  const validation = validateInputs[operation](value2);
-  if (!validation.valid) throw new Error(`Invalid SPICE analysis input. ${validation.error}`);
-  return value2;
-}
-function spiceCheckpointUnavailable(deck) {
-  return !deck.netlist.startsWith("OpenPE ideal switching transient\n") || deck.modelId || deck.modelIds?.length || deck.compatibility ? "Checkpoints are available for the ideal switching Buck profile." : "";
-}
-
 // plugins/spice-simulation/domain/spice.ts
 var SPICE_PORT = "Connector_Generic:Conn_01x01";
 var SPICE_SWITCH = "Transistor_FET:Q_NMOS_GDS";
@@ -20631,37 +20630,6 @@ function defaultTransient(d) {
     step: 1e-7
   };
 }
-function passiveValue(text2, kind) {
-  const primary = text2.split("/")[0].trim();
-  const unit = kind === "R" ? "(?:\u03A9|ohms?)?" : kind === "C" ? "F?" : "H?";
-  const match = primary.match(
-    new RegExp(
-      `^([+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?)\\s*(meg|[fpnu\xB5\u03BCmkKMG])?\\s*${unit}$`
-    )
-  );
-  if (!match)
-    throw new Error(
-      `Unsupported ${kind} value "${text2}". Use a value such as 10k, 47uF or 22uH; a rating may follow /. `
-    );
-  const scales = {
-    f: 1e-15,
-    p: 1e-12,
-    n: 1e-9,
-    u: 1e-6,
-    \u00B5: 1e-6,
-    \u03BC: 1e-6,
-    m: 1e-3,
-    k: 1e3,
-    K: 1e3,
-    M: 1e6,
-    meg: 1e6,
-    G: 1e9
-  };
-  const value2 = Number(match[1]) * (scales[match[2]] ?? 1);
-  if (!Number.isFinite(value2) || value2 < 1e-15 || value2 > 1e12)
-    throw new Error(`Value "${text2}" must be positive and between 1e-15 and 1e12.`);
-  return value2;
-}
 function hierarchicalSpiceNets(d, pages, groundNames) {
   const { pins, anchors, root, join } = schematicConnectivity(pages);
   const grounds = pins.filter(({ part }) => {
@@ -20714,10 +20682,10 @@ function hierarchicalSpiceNets(d, pages, groundNames) {
 }
 function spiceNets(d, groundNames = []) {
   if (d.pages) return hierarchicalSpiceNets(d, d.pages, groundNames);
-  const points2 = [];
+  const points = [];
   const parent = [];
   const add2 = (p) => {
-    points2.push(p);
+    points.push(p);
     parent.push(parent.length);
     return parent.length - 1;
   };
@@ -20750,8 +20718,8 @@ function spiceNets(d, groundNames = []) {
   const labels = d.labels.map((l) => add2(l));
   d.junctions.forEach(add2);
   const pointIndex = makeBoundsIndex(
-    points2.map((point2, index) => ({
-      ...edgeBounds([point2, point2]),
+    points.map((point, index) => ({
+      ...edgeBounds([point, point]),
       index
     }))
   );
@@ -20766,7 +20734,7 @@ function spiceNets(d, groundNames = []) {
     if (++work > 2e6)
       throw new Error("Simulation netlist exceeds its connectivity work limit.");
   };
-  points2.forEach((p, i) => {
+  points.forEach((p, i) => {
     const bounds = edgeBounds([p, p]);
     const nearbyPoints = [];
     queryBoundsIndex(
@@ -20774,7 +20742,7 @@ function spiceNets(d, groundNames = []) {
       bounds,
       1e-4,
       ({ index }) => {
-        if (index < i && samePoint(p, points2[index])) nearbyPoints.push(index);
+        if (index < i && samePoint(p, points[index])) nearbyPoints.push(index);
       },
       spend
     );
@@ -20840,7 +20808,7 @@ function spiceNets(d, groundNames = []) {
         ([number2, index], i) => addTarget(index, p.id, i, `${p.ref}:${number2}`)
       )
     );
-    const junctionStart = points2.length - d.junctions.length;
+    const junctionStart = points.length - d.junctions.length;
     d.junctions.forEach((j, i) => addTarget(junctionStart + i, j.id));
     return entries;
   };
@@ -21100,14 +21068,11 @@ export {
   SPICE_SWITCH,
   buildSpiceDeck,
   defaultTransient,
-  passiveValue,
   simulationSpiceNets,
   simulationSupportError,
-  spiceCheckpointUnavailable,
   spiceCircuitForPages,
   spiceHasNoConnects,
   spiceLibrary,
   spiceNets,
-  validateSpiceAnalysisInput,
   validatedSimulationResult
 };

@@ -6,15 +6,6 @@
   z-index: 25;
   box-shadow: var(--shadow-floating);
 }
-.body h3 {
-  margin: 16px 0 8px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line-soft);
-  font-size: var(--font-small);
-  font-weight: 600;
-  color: var(--text-strong);
-  line-height: 1.4;
-}
 .setupAction {
   margin-block-end: 12px;
 }
@@ -38,8 +29,10 @@
   flex: 1;
   min-width: 0;
   margin: 0;
-  padding: 0;
-  border: 0;
+  color: var(--text-strong);
+  font-size: var(--font-control);
+  font-weight: 600;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 .sourceRow > :global(.select-trigger) {
@@ -54,7 +47,7 @@
   justify-content: space-between;
   gap: var(--properties-label-gap);
   min-height: 30px;
-  font-size: var(--font-small);
+  font-size: var(--font-control);
   color: var(--muted);
   line-height: 1.4;
 }

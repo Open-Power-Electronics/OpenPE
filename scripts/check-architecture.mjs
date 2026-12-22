@@ -30,6 +30,7 @@ const hostDeclarationSources = new Map([
   ['server/manufacturing-format.d.mts', 'lib/manufacturing-export.ts'],
   ['plugins/spice-simulation/host/spice-format.d.mts', 'plugins/spice-simulation/domain/spice.ts'],
   ['plugins/layout-thermal/host/thermal-format.d.mts', 'plugins/layout-thermal/domain/thermal.ts'],
+  ['plugins/power-simulation/host/power-format.d.mts', 'plugins/power-simulation/domain/power.ts'],
   ['server/model-cad-format.d.mts', 'lib/model-cad.ts'],
   ['server/workspace-format.d.mts', 'lib/workspace-state.ts'],
 ]);

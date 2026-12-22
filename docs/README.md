@@ -11,7 +11,7 @@ Read the [v0.3.0 upgrade notes](releases/v0.3.0.md#before-upgrading) before open
 | Work with an Agent | [Conversation](../DESIGN.md#agent-conversation) · [Attachments](API.md#chat-attachments) · [Tools and providers](API.md#agent-tools) |
 | Edit circuits and components | [Schematic](../DESIGN.md#schematic-canvas) · [Sheet hierarchy](FORMAT.md#schematic-hierarchy) · [Libraries](LIBRARIES.md) · [Datasheets](DATASHEETS.md) |
 | Inspect and edit a board | [Layout](LAYOUT.md#layout-tools-and-navigation) · [Tags and nets](../DESIGN.md#properties-visualization-and-selection) · [Assembly](LAYOUT.md#assembly-rendering-and-lifetime) · [Model CAD](LAYOUT.md#model-cad) |
-| Check and analyze a design | [ERC, DRC and ARC](DESIGN-RULES.md) · [SPICE](SIMULATION.md) · [Layout Thermal](THERMAL.md) · [PCB parasitics](LAYOUT.md#layout-parasitics) · [Power Integrity](LAYOUT.md#power-integrity) · [EMC Analysis](EMC.md) |
+| Check and analyze a design | [ERC, DRC and ARC](DESIGN-RULES.md) · [SPICE](SIMULATION.md) · [Pulsim](PULSIM.md) · [Layout Thermal](THERMAL.md) · [PCB parasitics](LAYOUT.md#layout-parasitics) · [Power Integrity](LAYOUT.md#power-integrity) · [EMC Analysis](EMC.md) |
 | Save, compare and export | [KiCad 10 files and Source](FORMAT.md) · [Version history](VERSION-HISTORY.md) · [Manufacturing files](FORMAT.md#manufacturing-export) |
 
 ## Developing OpenPE

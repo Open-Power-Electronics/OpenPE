@@ -1,3 +1,4 @@
+import { turnAccess } from './agent-turn.mjs';
 import {
   agentCapabilityConnection,
   agentCapabilityTools,
@@ -41,7 +42,9 @@ export default function install(pi) {
     questionUrl !== undefined || questionToken !== undefined
       ? agentQuestionConnection(questionUrl, questionToken)
       : null;
-  const names = piToolNames(capabilities, questions);
+  const liveTools = turnAccess(process.env, 'tools');
+  const liveQuestions = turnAccess(process.env, 'questions');
+  const names = piToolNames(liveTools || capabilities, liveQuestions || questions);
   let ready = false;
   const register = (tool, execute) => {
     pi.registerTool({
@@ -59,15 +62,17 @@ export default function install(pi) {
       },
     });
   };
-  if (capabilities) {
+  if (liveTools || capabilities) {
     for (const { name, description, inputSchema } of agentCapabilityTools) {
       register({ name, label: name, description, parameters: inputSchema }, (input, signal) =>
-        requestAgentCapability(capabilities, name, input, { signal }),
+        requestAgentCapability(liveTools ? liveTools() : capabilities, name, input, { signal }),
       );
     }
   }
-  if (questions)
-    register(agentQuestionTool, (input, signal) => requestAgentQuestion(questions, input, signal));
+  if (liveQuestions || questions)
+    register(agentQuestionTool, (input, signal) =>
+      requestAgentQuestion(liveQuestions ? liveQuestions() : questions, input, signal),
+    );
   pi.on('session_start', () => {
     ready = false;
     pi.setActiveTools([...names]);

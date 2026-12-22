@@ -5,13 +5,12 @@ import type { Part } from '@/lib/circuit';
 import type { PCBNetFocus, PCBTagPaths } from '@/lib/pcb-tag-paths';
 import type { ModelHighlight } from '@/lib/model-selection';
 import { modelBoardDisplayColors } from '@/lib/model-board-display';
-import { pcbPadBodyLayers } from '@/lib/pcb-display';
+import { pcbLayerColor, pcbPadBodyLayers } from '@/lib/pcb-display';
 import { pcbViaCopperLayers } from '@/lib/pcb-native-via';
 import { pcbPadOnLayer, pcbViaDiameter } from '@/lib/pcb-padstack';
 import { displayPadPolygons, padDrillPolygon, polygonPath } from '@/lib/pcb-polygons';
 import { padDrillPosition, padPosition, pcbBounds } from '@/lib/pcb-layout';
-import { useTagLayer } from './TagRouteKey';
-import { TagPlanes, TagTraceStrokes, tagRoutes } from './TagRoutes';
+import { TagLands, TagPlanes, TagTraceStrokes, tagPadPaths, tagRoutes } from './TagRoutes';
 import { padTube, tubeProjector, viaTube } from './model-barrels';
 
 export type TagScene = {
@@ -66,11 +65,10 @@ export default memo(function ModelTagDrawing({
 }) {
   const root = useRef<HTMLDivElement>(null);
   const clip = useId();
-  const chosen = useTagLayer();
   const layers = board.layers;
   const { byLayer, pads, vias, viaColors, barrels, holesById, gaps, terminals, padLayers } =
     useMemo(() => {
-      const { contacts, viaColors, byLayer, connections } = tagRoutes(board, paths, {
+      const { contacts, terminals, viaColors, byLayer, connections } = tagRoutes(board, paths, {
         hiddenNets,
       });
       const pads = board.footprints.flatMap((f) =>
@@ -85,11 +83,6 @@ export default memo(function ModelTagDrawing({
           p.id,
           layers.find((l) => l === (f.side === 'front' ? 'F.Cu' : 'B.Cu')) ?? layers[0],
         ]),
-      );
-      const terminals = new Set(
-        connections.flatMap(({ net }) =>
-          net.copper.flatMap((pair) => [pair.startPadId, pair.endPadId]),
-        ),
       );
       const gaps = connections.flatMap(({ net, wires }) =>
         wires.map((w) => ({
@@ -130,7 +123,6 @@ export default memo(function ModelTagDrawing({
         padLayers,
       };
     }, [board, paths, whole, hiddenNets]);
-  const emphasis = whole && chosen && byLayer.get(chosen)?.length ? chosen : undefined;
   const pins =
     exploded && modelsVisible
       ? pads.flatMap(({ f, p, color }) => {
@@ -262,10 +254,7 @@ export default memo(function ModelTagDrawing({
         if (z === undefined) return;
         plane.style.transform = planeTransform(viewport, z);
         const rank = layers.indexOf(layer);
-        plane.style.zIndex = String(
-          layer === emphasis ? layers.length + 1 : top ? layers.length - rank : rank + 1,
-        );
-        plane.style.opacity = emphasis && layer !== emphasis ? '0.16' : '1';
+        plane.style.zIndex = String(top ? layers.length - rank : rank + 1);
       });
       const projectTube = tubeProjector(viewport);
       tubes.forEach(({ group, gradients, inside, wall, rim }, i) => {
@@ -398,6 +387,9 @@ export default memo(function ModelTagDrawing({
             (v) => pcbViaCopperLayers(layers, v).includes(layer) && pcbViaDiameter(v, layer) > 0,
           );
           if (!nets.length && !lands.length && !rings.length) return null;
+          const tagged = whole
+            ? []
+            : lands.map(({ f, p, color }) => tagPadPaths(f, p, layer, color));
           const holes = [
             ...lands
               .filter(({ p }) => p.drill)
@@ -426,9 +418,17 @@ export default memo(function ModelTagDrawing({
                 </defs>
               )}
               <g clipPath={holes.length ? 'url(#' + id + ')' : undefined}>
-                <TagPlanes nets={nets} back={layer === 'B.Cu'} />
+                <TagPlanes nets={nets} layer={layer} />
                 {/* Fade each copper layer once, including the trace ends inside lands. */}
                 <g data-tag-overlay="">
+                  {!whole && (
+                    <g stroke={pcbLayerColor(layer)}>
+                      <TagLands lands={tagged} layer={layer} />
+                      {nets.map(({ key, steps }) => (
+                        <TagTraceStrokes key={key} steps={steps} pass="layer" />
+                      ))}
+                    </g>
+                  )}
                   {nets.map(({ key, name, color, steps }) => (
                     <g
                       key={key}
@@ -436,18 +436,20 @@ export default memo(function ModelTagDrawing({
                       data-tag-color={color}
                       stroke={color ?? 'currentColor'}
                     >
-                      <TagTraceStrokes steps={steps} />
+                      <TagTraceStrokes steps={steps} pass={color ? 'tag' : 'net'} />
                     </g>
                   ))}
-                  {lands.map(({ f, p, color }) => (
-                    <path
-                      key={p.id}
-                      data-tag-pad={p.id}
-                      fill={color}
-                      fillRule="evenodd"
-                      d={polygonPath(displayPadPolygons(f, pcbPadOnLayer(p, layer)))}
-                    />
-                  ))}
+                  <TagLands lands={tagged} />
+                  {whole &&
+                    lands.map(({ f, p, color }) => (
+                      <path
+                        key={p.id}
+                        data-tag-pad={p.id}
+                        fill={color}
+                        fillRule="evenodd"
+                        d={polygonPath(displayPadPolygons(f, pcbPadOnLayer(p, layer)))}
+                      />
+                    ))}
                   {rings.map((v) => (
                     <circle
                       key={v.id}

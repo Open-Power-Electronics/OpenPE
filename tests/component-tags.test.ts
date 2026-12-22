@@ -23,6 +23,11 @@ import { createEmptyPCB } from '../lib/pcb-layout';
 import { createProject, parseProject } from '../lib/project';
 import { schematicTagContext } from '../lib/schematic-drafting';
 
+const systemTags = [
+  { id: 'openpe:spice', name: '#SPICE', color: '#009fce', assigned: true, count: 2 },
+  { id: 'openpe:pulsim', name: '#Pulsim', color: '#f05b3a', assigned: false, count: 0 },
+];
+
 function fixture() {
   const schematic = emptyCircuit();
   const first = createPart(schematic, 'NMOS', 25.4, 25.4);
@@ -38,7 +43,10 @@ function fixture() {
     color: tags[0].color,
   };
   const expected = {
-    tags: [{ id: tags[0].id, name: args.name, color: args.color, assigned: true, count: 1 }],
+    tags: [
+      ...systemTags,
+      { id: tags[0].id, name: args.name, color: args.color, assigned: true, count: 1 },
+    ],
   };
   return { project, tags, schematic, first, args, expected };
 }
@@ -207,6 +215,7 @@ test('Sheet tag assignment preserves existing groups, matches Agent bytes and un
     const reopened = new ProjectCore(projectFromNativeFiles(saved));
     assert.deepEqual(reopened.query('part.tags.get', query), {
       tags: [
+        ...systemTags,
         { id: args.tagId, name: args.name, color: args.color, assigned: true, count: 2 },
         { id: 'switch', name: 'Switch', color: '#ffac28', assigned: true, count: 1 },
       ],
@@ -259,7 +268,7 @@ test('Component Setup commits tags once with matching GUI and Agent native bytes
   const dispose = registerProjectCapabilities(host, agent);
   const query = { partId: args.partId };
   try {
-    assert.deepEqual(await host.query('part.tags.get', query), { tags: [] });
+    assert.deepEqual(await host.query('part.tags.get', query), { tags: systemTags });
     assert.deepEqual(agent.getNativeFiles(), before);
     const result = gui.execute('part.tags', args);
     assert.deepEqual(await host.execute('part.tags', args, { actor: 'agent' }), result);
@@ -295,7 +304,7 @@ test('Component Setup commits tags once with matching GUI and Agent native bytes
     assert.ok(gui.redo());
     assert.deepEqual(gui.getNativeFiles(), saved);
     gui.execute('part.tags', { ...query, tagId: args.tagId, assigned: false });
-    assert.deepEqual(gui.query('part.tags.get', query), { tags: [] });
+    assert.deepEqual(gui.query('part.tags.get', query), { tags: systemTags });
     const cleared = gui.getNativeFiles().files.find((item) => item.name === saved.entry)!;
     assert.deepEqual(JSON.parse(cleared.source).text_variables, { ...settings.text_variables });
   } finally {
@@ -337,7 +346,7 @@ test('Component tags validate Source, stale, close and target gates and follow d
   assert.deepEqual(core.getNativeFiles(), saved);
   core.execute('schematic.delete', { schematicId: schematic.id, ids: [first.id] });
   assert.deepEqual(core.query('part.tags.get', { partId: schematic.parts[1].id }), {
-    tags: [],
+    tags: [{ ...systemTags[0], count: 1 }, systemTags[1]],
   });
   assert.equal(core.getSnapshot().undoDepth, 2);
   assert.ok(core.undo());
@@ -351,7 +360,7 @@ test('Assigning another component, editing shared color and removing one members
   const second = { partId: schematic.parts[1].id };
   core.execute('part.tags', args);
   assert.deepEqual(core.query('part.tags.get', second), {
-    tags: [{ ...expected.tags[0], assigned: false }],
+    tags: [...systemTags, { ...expected.tags[2], assigned: false }],
   });
   core.execute('part.tags', { ...second, tagId: args.tagId, assigned: true });
   const shared = core.getNativeFiles();
@@ -363,7 +372,7 @@ test('Assigning another component, editing shared color and removing one members
     color: '#113355',
   });
   assert.deepEqual(core.query('part.tags.get', first), {
-    tags: [{ ...expected.tags[0], name: 'Shared', color: '#113355', count: 2 }],
+    tags: [...systemTags, { ...expected.tags[2], name: 'Shared', color: '#113355', count: 2 }],
   });
   core.undo();
   assert.deepEqual(core.getNativeFiles(), shared);
@@ -371,23 +380,26 @@ test('Assigning another component, editing shared color and removing one members
   assert.deepEqual(core.query('part.tags.get', first), expected);
 });
 
-test('Unassigned components have no implicit tag or highlight, including after clearing and undo', () => {
+test('Only system tags survive clearing custom tags, including after clearing and undo', () => {
   const { project, tags, schematic, args, first } = fixture();
   const core = new ProjectCore(project);
   const query = { partId: first.id };
   const read = () => core.query('part.tags.get', query);
-  assert.deepEqual(read(), { tags: [] });
+  assert.deepEqual(read(), { tags: systemTags });
   assert.equal(core.getSnapshot().undoDepth, 0);
   core.execute('part.tags', args);
   const other = { ...args, name: 'Switches', tagId: uid() };
   core.execute('part.tags', other);
   core.execute('part.tags', { ...query, tagId: args.tagId, assigned: false });
   const remaining = {
-    tags: [{ id: other.tagId, name: other.name, color: other.color, assigned: true, count: 1 }],
+    tags: [
+      ...systemTags,
+      { id: other.tagId, name: other.name, color: other.color, assigned: true, count: 1 },
+    ],
   };
   assert.deepEqual(read(), remaining);
   core.execute('part.tags', { ...query, tagId: other.tagId, assigned: false });
-  assert.deepEqual(read(), { tags: [] });
+  assert.deepEqual(read(), { tags: systemTags });
   core.undo();
   assert.deepEqual(read(), remaining);
 
@@ -439,4 +451,55 @@ test('Tags share multi-unit identity and only the selected tag colors the units'
   );
   assert.throws(() => readComponentTags({ version: 2, tags }), /version 1/);
   assert.throws(() => readComponentTags({ version: 1, tags, extra: true }), /Invalid/);
+});
+
+test('Simulation tags are independent, permanent, undoable and share native bytes with Agent', async () => {
+  const { project, first, schematic } = fixture();
+  const gui = new ProjectCore(project);
+  const agent = new ProjectCore(project);
+  const host = createCapabilityHost({ revision: () => String(agent.getSnapshot().revision) });
+  const dispose = registerProjectCapabilities(host, agent);
+  const query = { partId: first.id };
+  const before = gui.getNativeFiles();
+  try {
+    for (const { id: tagId } of systemTags) {
+      assert.throws(() => gui.execute('project.tags.delete', { tagId }), /System tags/);
+      assert.throws(
+        () => gui.execute('part.tags', { ...query, tagId, assigned: true, name: 'Custom' }),
+        /System tags/,
+      );
+    }
+    for (const [tagId, assigned] of [
+      ['openpe:spice', false],
+      ['openpe:pulsim', true],
+    ] as const) {
+      const input = { ...query, tagId, assigned };
+      gui.execute('part.tags', input);
+      await host.execute('part.tags', input, { actor: 'agent' });
+      assert.deepEqual(agent.getNativeFiles(), gui.getNativeFiles());
+    }
+    const saved = gui.getNativeFiles();
+    const restored = new ProjectCore(projectFromNativeFiles(saved));
+    assert.deepEqual(restored.query('part.tags.get', query), {
+      tags: [
+        { ...systemTags[0], assigned: false, count: 1 },
+        { ...systemTags[1], assigned: true, count: 1 },
+      ],
+    });
+    const result = gui.execute('schematic.tags.assign', {
+      schematicId: schematic.id,
+      assignments: [
+        { tagId: 'openpe:spice', partIds: [first.id] },
+        { tagId: 'openpe:pulsim', partIds: [schematic.parts[1].id] },
+      ],
+    });
+    assert.deepEqual(result, { revision: String(gui.getSnapshot().revision), assigned: 2 });
+    assert.ok(gui.undo());
+    assert.deepEqual(gui.getNativeFiles(), saved);
+    gui.undo();
+    gui.undo();
+    assert.deepEqual(gui.getNativeFiles(), before);
+  } finally {
+    dispose();
+  }
 });

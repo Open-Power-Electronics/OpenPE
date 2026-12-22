@@ -11,7 +11,7 @@ import {
   waveformSampleWindow,
   waveformTicks,
   zoomWaveformAxis,
-} from '../plugins/spice-simulation/domain/waveform-view';
+} from '../lib/waveform-view';
 
 test('axis inputs accept engineering values without evaluating expressions', () => {
   assert.equal(parseWaveformNumber('100us', 's'), 0.0001);

@@ -43,7 +43,7 @@ OpenPE 会自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 
 
 [Raw KiCad 模式](DESIGN.md#settings-and-appearance)在纯对话视图中发送选定的原生文件。你选择的服务商会收到你发送的提示词和上下文。
 
-未连接 Agent 时也可以手动编辑和运行受支持的仿真。OpenPE 内置 Open CASCADE、ngspice、Gmsh 和 Elmer。详见[支持范围](docs/README.md#coverage-and-limits)。
+未连接 Agent 时也可以手动编辑和运行受支持的仿真。OpenPE 内置 Open CASCADE、ngspice、Pulsim、Gmsh 和 Elmer。详见[支持范围](docs/README.md#coverage-and-limits)。
 
 ## 亮点
 
@@ -51,7 +51,7 @@ OpenPE 会自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 
   <tr>
     <td width="33%" valign="top">
       <img src="assets/readme/primary-loop-schematic.webp" alt="OpenPE 原理图中高亮的原边回路，包括 C5、C6、T1、Q1 和 R4">
-      <p><b>原理图与仿真。</b>编辑电路、绘制自定义符号，并运行受支持的 ngspice 瞬态仿真。</p>
+      <p><b>原理图与仿真。</b>编辑电路、绘制自定义符号，运行 ngspice 瞬态仿真或 Pulsim 数字控制闭环仿真。</p>
     </td>
     <td width="33%" valign="top">
       <img src="assets/readme/primary-loop-layout.webp" alt="OpenPE PCB 布局中高亮的同一组元件、走线和铺铜">
@@ -81,7 +81,8 @@ OpenPE 会自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 
 <!-- prettier-ignore -->
 | 插件                                                  | 作用                                                                             | 边界                                     |
 | ----------------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------- |
-| [SPICE Simulation](docs/SIMULATION.md)                | 运行受支持的瞬态仿真并显示波形                                                   | 内置 ngspice 47；不作为生产验证          |
+| [SPICE](docs/SIMULATION.md)                | 对在 Properties → Setup 中勾选 #SPICE 标签的元件运行受支持的瞬态仿真                                                   | 内置 ngspice 47；不作为生产验证          |
+| [Pulsim](docs/PULSIM.md) | 为标有 #Pulsim 的元件配置激励源、采样控制模块、移相或互补 PWM，进行闭环仿真 | 支持限定范围的 RLC、二极管和理想化开关模型，不执行 MCU 固件 |
 | [Layout Thermal](docs/THERMAL.md)                     | 用 Gmsh 和 Elmer 估算 PCB 稳态温度                                               | 是板温而非结温；不含气流模型             |
 | [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | 查看铜网络，测量两端参数或按[元件标签批量提取路径参数](docs/LAYOUT.md#measuring-tagged-routes)，生成 SPICE 子电路或在原理图中添加可编辑的 R/L 区块 | 焊盘视为理想导体，单条路径的部分电感不等于回路电感 |
 | [EMC Analysis](docs/EMC.md)                           | 检查 PCB 几何中的 EMC 风险并记录报告                                             | 属于设计评审，不给出辐射或合规结论       |
@@ -116,7 +117,7 @@ OpenPE 由来自全球多所知名高校的贡献者共同开发。
 
 ## 致谢
 
-OpenPE 基于 KiCad 文件格式、ngspice、Open CASCADE、Gmsh 和 Elmer 构建，它们的许可声明位于 [`public/licenses/`](public/licenses/)。
+OpenPE 基于 KiCad 文件格式、ngspice、Pulsim、Eigen、Open CASCADE、Gmsh 和 Elmer 构建，它们的许可声明位于 [`public/licenses/`](public/licenses/)。
 
 ## 许可证
 

@@ -24,18 +24,18 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import Select from '../../../components/Select';
-import WaveformLayoutPicker from '../../../components/WaveformLayoutPicker';
-import WaveformAxisDialog from '../../../components/WaveformAxisDialog';
-import type { SimulationResult } from '@/plugins/spice-simulation/domain/spice';
+import Select from './Select';
+import WaveformLayoutPicker from './WaveformLayoutPicker';
+import WaveformAxisDialog from './WaveformAxisDialog';
 import type { AgentWaveformPresentation } from '@/context/agent-simulation-context';
 import { createCapabilityHost, type CapabilityHost } from '@/api/capabilities';
 import {
   registerSimulationPresentationCapability,
   type SimulationPresentationInput,
-} from '@/plugins/spice-simulation/renderer/simulation-capabilities';
-import { waveformCursorIndex, waveformIndices } from '@/plugins/spice-simulation/domain/waveform';
-import { waveformRows } from '@/plugins/spice-simulation/domain/waveform-layout';
+  type WaveformOwner,
+} from './waveform-capabilities';
+import { waveformCursorIndex, waveformIndices } from '@/lib/waveform-samples';
+import { waveformRows } from '@/lib/waveform-layout';
 import {
   changeWaveformView,
   initialWaveformHistory,
@@ -51,8 +51,12 @@ import {
   type WaveformAxis,
   type WaveformView,
   type WaveformHistory,
-} from '@/plugins/spice-simulation/domain/waveform-view';
+} from '@/lib/waveform-view';
 import { isCommandModifier } from '@/lib/command-modifier';
+export type WaveformResult = {
+  time: number[];
+  traces: { vector: string; label: string; unit: 'V' | 'A' | '%' | ''; values: number[] }[];
+};
 const formatted = (v: number) => Number(v.toPrecision(5)).toString();
 type CursorPair = [number | null, number | null];
 
@@ -71,9 +75,9 @@ function minorGridTicks(axis: WaveformAxis, majorTicks: number[], divisions: num
   }).filter((value) => !major.has(value));
 }
 
-function scaleFor(value: number) {
+function scaleFor(value: number, unit = 's') {
   const magnitude = Math.abs(value);
-  if (!magnitude) return { factor: 1, prefix: '' };
+  if (!magnitude || !unit || unit === '%') return { factor: 1, prefix: '' };
   const exponent = Math.max(-12, Math.min(9, Math.floor(Math.log10(magnitude) / 3) * 3));
   const prefix = (
     {
@@ -90,7 +94,8 @@ function scaleFor(value: number) {
   return { factor: 10 ** exponent, prefix };
 }
 const measured = (value: number, unit: string) => {
-  const scale = scaleFor(value);
+  if (!unit) return formatted(value);
+  const scale = scaleFor(value, unit);
   return `${formatted(value / scale.factor)} ${scale.prefix}${unit}`;
 };
 
@@ -110,8 +115,8 @@ function Waveform({
   resultKey,
   presentationRef,
 }: {
-  result: SimulationResult;
-  trace: SimulationResult['traces'][number];
+  result: WaveformResult;
+  trace: WaveformResult['traces'][number];
   timeAxis: WaveformAxis;
   valueAxis?: WaveformAxis;
   zoomMode: boolean;
@@ -232,8 +237,8 @@ function Waveform({
       min,
       max,
       ticks,
-      minorTicks: minorGridTicks(axis, ticks, divisions),
-      minorTimeTicks: minorGridTicks(timeAxis, timeTicks, timeDivisions),
+      minorTicks: bottom - top < 62 ? [] : minorGridTicks(axis, ticks, divisions),
+      minorTimeTicks: right - left < 220 ? [] : minorGridTicks(timeAxis, timeTicks, timeDivisions),
       left,
       right,
       top,
@@ -245,7 +250,7 @@ function Waveform({
       timeTicks,
       timeAt: (x: number) => timeAxis.min + ((x - left) / (right - left)) * span,
       valueAt: (y: number) => high - ((y - top) / (bottom - top)) * (high - low),
-      scale: scaleFor(Math.max(Math.abs(low), Math.abs(high))),
+      scale: scaleFor(Math.max(Math.abs(low), Math.abs(high)), trace.unit),
       timeScale: scaleFor(timeAxis.max),
       path: indices
         .map((i, j) => `${j ? 'L' : 'M'}${x(i).toFixed(2)},${y(trace.values[i]).toFixed(2)}`)
@@ -769,6 +774,7 @@ function Waveform({
 }
 
 export default function SimulationWaveforms({
+  owner,
   visible,
   result,
   selected,
@@ -784,7 +790,7 @@ export default function SimulationWaveforms({
   capabilityAvailability,
 }: {
   visible: boolean;
-  result: SimulationResult | null;
+  result: WaveformResult | null;
   selected: string[];
   onSelected: (vectors: string[]) => void;
   frequency: number | null;
@@ -794,6 +800,7 @@ export default function SimulationWaveforms({
   resultKey?: number;
   duration?: number;
   presentationRef?: RefObject<AgentWaveformPresentation | null>;
+  owner: WaveformOwner;
   capabilityHost?: CapabilityHost;
   capabilityAvailability?: () => boolean | string;
 }) {
@@ -820,7 +827,7 @@ export default function SimulationWaveforms({
   const [axisDialog, setAxisDialog] = useState<{
     vector: string | null;
     axis: WaveformAxis;
-    unit: 's' | 'V' | 'A';
+    unit: 's' | 'V' | 'A' | '%' | '';
     title: string;
     origin: string;
     anchor: RefObject<HTMLElement | null>;
@@ -915,8 +922,8 @@ export default function SimulationWaveforms({
     });
   }
   function changePresentation(input: SimulationPresentationInput) {
-    void host.execute('simulation.presentation', input, { actor: 'human' }).catch((failure) => {
-      host.emit('simulation.presentation.failed', { message: (failure as Error).message });
+    void host.execute(owner.id, input, { actor: 'human' }).catch((failure) => {
+      host.emit(owner.id + '.failed', { message: (failure as Error).message });
     });
   }
   function changeView(vector: string, next: WaveformView) {
@@ -990,7 +997,7 @@ export default function SimulationWaveforms({
   };
   useLayoutEffect(
     () =>
-      registerSimulationPresentationCapability(host, {
+      registerSimulationPresentationCapability(host, owner, {
         available: () => {
           const availability = capabilityAvailabilityRef.current?.() ?? true;
           return availability === true && !resultAvailableRef.current
@@ -999,16 +1006,16 @@ export default function SimulationWaveforms({
         },
         apply: (input, signal) => applyPresentationRef.current!(input, signal),
       }),
-    [host, capabilityHost],
+    [host, owner],
   );
   useLayoutEffect(() => {
-    host.emit('simulation.presentation.changed', {
+    host.emit(owner.id + '.changed', {
       layout,
       linked: cursorState.linked,
       visibleCursors,
       selectedCount: selected.length,
     });
-  }, [host, layout, cursorState, visibleCursors, histories, zoomModes, selected]);
+  }, [host, owner, layout, cursorState, visibleCursors, histories, zoomModes, selected]);
   useLayoutEffect(() => {
     for (const waiter of presentationWaiters.current.splice(0)) {
       waiter.signal.removeEventListener('abort', waiter.abort);
@@ -1118,7 +1125,9 @@ export default function SimulationWaveforms({
           >
             {traces.length === 0 && (
               <p className="simulation-probe-status">
-                Click a wire for voltage or a component for current.
+                {owner.id === 'simulation.presentation'
+                  ? 'Click a wire for voltage or a component for current.'
+                  : 'Use Add waveform to select an output.'}
               </p>
             )}
             {rows.map((columns, row) => {

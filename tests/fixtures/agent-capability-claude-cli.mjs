@@ -18,7 +18,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   if (event.type !== 'user') return;
   const prompt = event.message.content[0].text;
   assert.match(prompt, /Reuse definitions within the turn/);
-  assert.match(prompt, /simulation\.measure for one voltage or current/);
+  assert.match(prompt, /simulation\.status for progress, errors or waveform details/);
   assert.match(prompt, /Await the command and reuse its result/);
   const child = spawn(server.command, server.args, {
     env: { ...process.env, ...server.env },

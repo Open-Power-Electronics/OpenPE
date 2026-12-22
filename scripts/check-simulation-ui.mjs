@@ -7,6 +7,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
+import { waitForAsync } from './async-browser-test-helpers.mjs';
 
 import { tsImport } from 'tsx/esm/api';
 import { readSource, fillSource } from './source-editor-test-helpers.mjs';
@@ -47,10 +48,17 @@ const { appearanceVariables, defaultAppearance } = await tsImport(
   '../lib/appearance.ts',
   import.meta.url,
 );
-// Isolated renderer with deterministic solver fixtures; no desktop or real solver.
+// Isolated renderer with deterministic solver fixtures. Only the explicit
+// OPENPE_TEST_PULSIM opt-in below runs a native Pulsim transient.
 await mkdir('test-results', { recursive: true });
-const circuit = switchingStageFixture();
-const source = serializeProject(createProject(circuit));
+const bridgeCheck = process.argv.includes('--pulsim-bridge');
+const powerFixture = bridgeCheck
+  ? (await tsImport('../tests/fixtures/pulsim.ts', import.meta.url)).bridgeExample()
+  : process.argv.includes('--pulsim')
+    ? (await tsImport('../tests/fixtures/pulsim.ts', import.meta.url)).buckExample()
+    : undefined;
+const circuit = powerFixture?.circuit ?? switchingStageFixture();
+const source = serializeProject(powerFixture ? (await tsImport('../tests/fixtures/pulsim.ts', import.meta.url)).powerProject(circuit) : createProject(circuit));
 let expectedSource = source;
 const workbench = bundledWorkbenchCatalog();
 let state = {
@@ -91,7 +99,7 @@ const bundle = await build({
         plugin.onLoad({ filter: /[\\/]components[\\/]Workbench\.tsx$/ }, async ({ path: file }) => {
           const original = await readFile(file, 'utf8');
           const marker = 'const { project, sourceDraft, sourceError } = coreSnapshot;';
-          const hostMarker = 'const doc = project?.schematic ?? null;';
+          const hostMarker = 'const resourcePorts = useRef<LibraryCapabilityPorts>({});';
           assert.ok(
             original.includes(marker) && original.includes(hostMarker),
             'Observe the real Workbench Core and capability host.',
@@ -141,11 +149,12 @@ async function checkSimulationUi() {
     };
   });
   let requests = 0;
+  const powerRequests = [];
+  let holdPower = false;
+  let releasePower;
   let constantValue = null;
   let holdRun = false;
   let heldRoute;
-  const quickRequests = [];
-  const checkpointId = '00000000-0000-4000-8000-000000000002';
   await page.route('http://localhost/**', async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/workbench-plugins') {
@@ -178,80 +187,43 @@ async function checkSimulationUi() {
     if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
     if (url.pathname === '/api/models')
       return route.fulfill({ json: { models: [], defaultModel: '' } });
+    if (url.pathname === '/api/power-simulation/status')
+      return route.fulfill({ json: { available: true, version: 'fixture' } });
+    if (url.pathname === '/api/power-simulation/result')
+      return route.fulfill({ json: { result: null } });
+    if (url.pathname === '/api/power-simulation/run') {
+      const { source: snapshot, config, fileId } = route.request().postDataJSON();
+      assert.equal(typeof fileId, 'string');
+      assert.deepEqual(JSON.parse(snapshot), JSON.parse(expectedSource));
+      powerRequests.push(config);
+      const { compilePowerPlan, powerCircuit, validatePowerConfig } =
+        await import('../plugins/power-simulation/host/power-format.mjs');
+      const plan = compilePowerPlan(
+        powerCircuit(parseProject(snapshot)),
+        validatePowerConfig(config),
+      );
+      if (holdPower) {
+        await new Promise((resolve) => {
+          releasePower = resolve;
+        });
+      } else if (process.env.OPENPE_TEST_PULSIM === '1') {
+        const { runPulsim } = await import('../plugins/power-simulation/host/pulsim-runtime.mjs');
+        const { result } = await runPulsim(plan, config, new AbortController().signal);
+        return route.fulfill({ json: { config, result } });
+      }
+      const count = config.cycles * config.stepsPerCycle + 1;
+      const result = {
+        values: config.probes.map((key) =>
+          Array(count).fill(key.startsWith('v:') ? 12 : key.startsWith('duty:') ? 0.5 : 1),
+        ),
+        outputs: config.blocks.map((b) => Array(config.cycles).fill(b.kind === 'adc' ? 12 : 0.5)),
+        clipped: config.blocks.map(() => 0),
+      };
+      return route.fulfill({ json: { config, result } });
+    }
     if (url.pathname === '/api/simulation/status')
       return route.fulfill({ json: { available: true, version: 'fixture ngspice' } });
     if (url.pathname === '/api/simulation/result') return route.fulfill({ json: { result: null } });
-    const operation = /^\/api\/simulation\/(measure-batch|settle|checkpoint|resume)$/.exec(
-      url.pathname,
-    )?.[1];
-    if (operation) {
-      const { source: snapshot, config, input } = route.request().postDataJSON();
-      assert.deepEqual(JSON.parse(snapshot), JSON.parse(expectedSource));
-      const deck = buildSpiceDeck(parseProject(snapshot).schematic, config);
-      const cached =
-        operation === 'measure-batch' &&
-        quickRequests.some(
-          (previous) =>
-            previous.operation === operation &&
-            JSON.stringify(previous.input) === JSON.stringify(input),
-        );
-      quickRequests.push({ operation, input });
-      function traceFor(target) {
-        const trace = deck.traces.find((trace) =>
-          trace.targets?.some(
-            ({ kind, id, pin }) => kind === target.kind && id === target.id && pin === target.pin,
-          ),
-        );
-        assert.ok(trace, 'Quick measurements use compiler-selected probe targets.');
-        return { label: trace.label, unit: trace.unit, vector: trace.vector };
-      }
-      const version = 'fixture ngspice';
-      if (operation === 'checkpoint')
-        return route.fulfill({
-          json: {
-            id: checkpointId,
-            time: input.time,
-            stop: config.stop,
-            probes: input.probes,
-            traces: input.probes.map(traceFor),
-            version,
-          },
-        });
-      if (operation === 'settle') {
-        const { label, unit } = traceFor(input.target);
-        return route.fulfill({
-          json: {
-            settled: true,
-            cycles: input.cycles,
-            start: input.startTime,
-            end: input.startTime + input.cycles * input.period,
-            mean: 5,
-            min: 4.99,
-            max: 5.01,
-            ripple: 0.02,
-            meanDrift: 0.001,
-            label,
-            unit,
-            version,
-          },
-        });
-      }
-      if (operation === 'resume') assert.equal(input.id, checkpointId);
-      const measurements = input.points.map(({ target, time }, index) => ({
-        ...traceFor(target),
-        version,
-        time,
-        bracket: [time, time],
-        value: 5 + index,
-      }));
-      return route.fulfill({
-        json: {
-          cached,
-          measurements,
-          ...(operation === 'resume' ? { resumedFrom: 0.001, simulatedThrough: config.stop } : {}),
-        },
-      });
-    }
     if (url.pathname === '/api/simulation/transient') {
       const payload = route.request().postDataJSON();
       assert.deepEqual(JSON.parse(payload.source), JSON.parse(expectedSource));
@@ -313,7 +285,7 @@ async function checkSimulationUi() {
   const composer = page.getByPlaceholder('Work with Codex', { exact: true });
   await composer.fill('Keep this Agent draft while probing.');
   async function openSimulation() {
-    if (!(await settings.isVisible())) await button('SPICE Simulation').click();
+    if (!(await settings.isVisible())) await button('SPICE').click();
   }
   const sourceSnapshot = () =>
     page.evaluate(() => {
@@ -344,113 +316,230 @@ async function checkSimulationUi() {
       .click();
     return name;
   }
-  async function checkQuickMeasurements() {
+  if (powerFixture) {
+    async function switchSettings(ref) {
+      const part = circuit.parts.find(p => p.ref === ref);
+      await page.getByTestId('schematic-canvas').locator('[data-selection-id="' + part.id + '"]').first().dblclick();
+      await page.getByRole('tab',{ name: 'Pulsim', exact: true }).click();
+      return page.getByRole('group',{ name: ref + ' output', exact:true });
+    }
+    const power = page.getByRole('region', { name: 'Pulsim settings' });
+    const run = power.getByRole('button', { name: 'Run', exact: true });
+    const status = () =>
+      page.evaluate(() => window.simulationTestHost.query('powerSimulation.status'));
+    const action = (name, args = {}) =>
+      page.evaluate(
+        ([name, args]) =>
+          window.simulationTestHost.execute('powerSimulation.' + name, args, { actor: 'agent' }),
+        [name, args],
+      );
+    const ready = () =>
+      waitForAsync(page, async () => {
+        const state = await window.simulationTestHost.query('powerSimulation.status');
+        return state.settingsVisible && !state.loading && !state.running;
+      });
     const before = await sourceSnapshot();
-    await openSimulation();
-    const toggle = settings.locator('summary').filter({ hasText: /^Quick measurements$/ });
-    await toggle.click();
-    const quickPanel = toggle.locator('..');
-    const chooseAnalysis = async (label) => {
-      await quickPanel.getByRole('combobox', { name: 'Analysis', exact: true }).click();
-      await page.getByRole('option', { name: label, exact: true }).click();
+    await button('Pulsim').click();
+    await power.waitFor();
+    await ready();
+    const choose = async (label, name, scope = power) => {
+      const combo = scope.getByRole('combobox', { name: label, exact: true });
+      await combo.scrollIntoViewIfNeeded();
+      await combo.click();
+      try {
+        await page.getByRole('option', { name }).click({ timeout: 5000 });
+      } catch (error) {
+        console.error(
+          label,
+          await page.getByRole('option').allTextContents(),
+          (await status()).config,
+          errors,
+        );
+        await page.screenshot({ path: 'test-results/pulsim-menu-diagnostic.png' });
+        throw error;
+      }
     };
-    const field = (name) => quickPanel.getByRole('textbox', { name, exact: true });
-    const action = (name) => quickPanel.getByRole('button', { name, exact: true });
-    const results = quickPanel.getByRole('table', { name: 'Measured values' });
-    const enterSuppressed = await action('Measure').evaluate(
-      (control) =>
-        !control.dispatchEvent(
-          new KeyboardEvent('keydown', {
-            key: 'Enter',
-            keyCode: 229,
-            isComposing: true,
-            bubbles: true,
-            cancelable: true,
-          }),
-        ),
-    );
-    assert.equal(enterSuppressed, true, 'An IME key cannot start a measurement.');
-    await field('Time 1').fill('0.4 ms');
-    await action('Add measurement').click();
-    await field('Time 2').fill('0.8 ms');
-    await action('Measure').click();
-    await results.getByText('800 µs', { exact: true }).waitFor();
-    assert.equal(await results.locator('tbody tr').count(), 2);
-    const [batch] = quickRequests;
-    assert.equal(batch.operation, 'measure-batch');
+    const numberField = (name) => power.getByRole('textbox', { name, exact: true });
+    const tool = (name) => power.getByRole('button', { name, exact: true });
+    await page.setViewportSize({ width: 1720, height: 1050 });
+    const start = await status();
+    const capture = async (name) => {
+      if (process.env.OPENPE_TEST_PULSIM !== '1') return;
+      await power.locator('.simulation-settings-body').evaluate((el) => (el.scrollTop = 0));
+      await button('Toggle sidebar').click();
+      await chat.waitFor({ state: 'hidden' });
+      await runCanvasAction(page, 'Fit to canvas');
+      await page.screenshot({
+        path: 'test-results/pulsim-' + name + '.png',
+        animations: 'disabled',
+      });
+    };
+    if (bridgeCheck) {
+      assert.deepEqual(
+        start.circuit.gates.map((g) => g.id),
+        ['Q1', 'Q2', 'Q3', 'Q4'],
+      );
+      const config = powerFixture.config;
+      await action('configure', {
+        config: { ...config, pairs: [], pwm: start.config.pwm, probes: ['i:L1'] },
+      });
+      await power.getByRole('button', { name: /Differential voltages/ }).click();
+      await tool('Add voltage pair').click();
+      const pair = power.getByRole('group', { name: 'V1 voltage pair' });
+      await choose('Negative', /^B\s*D3\.2/, pair);
+      await choose('Positive', /^A\s*D1\.2/, pair);
+      assert.deepEqual((await status()).config.pairs, config.pairs);
+      for (const [gate, partner, drive] of [
+        ['Q1', 'Q2', 'B1'],
+        ['Q3', 'Q4', 'B2'],
+      ]) {
+        const row = await switchSettings(gate);
+        await choose('Complement', new RegExp('^' + partner), row);
+        await choose('Drive', new RegExp('^' + drive), row);
+        await row.getByRole('textbox', { name: 'Initial duty', exact: true }).fill('0.5');
+        await row.getByRole('textbox', { name: 'Dead time', exact: true }).fill('2e-6');
+      }
+      assert.deepEqual((await status()).config.pwm, config.pwm);
+      await action('configure', {
+        config: { probes: config.probes },
+        selected: ['i:L1', 'duty:Q1', 'duty:Q3', 'B2', 'v:V1'],
+      });
+      await run.click();
+      await power.getByText('Completed run').waitFor();
+      const last = await status();
+      assert.equal(last.summary.samples, 40001);
+      if (process.env.OPENPE_TEST_PULSIM === '1') {
+        assert.ok(Math.abs(last.summary.traces[0].rms - 1.5862) < 0.001);
+        assert.ok(last.summary.traces[0].min < -2 && last.summary.traces[0].max > 2);
+      }
+      await dock.getByLabel('B2 · MATH waveform', { exact: true }).waitFor();
+      await dock.getByLabel('V(A − B) · V1 waveform', { exact: true }).waitFor();
+      await action('presentation', {
+        linked: true,
+        cursor: { vector: 'i:L1', which: 0, time: 0.025 },
+      });
+      await capture('bridge');
+      const row = await switchSettings('Q1');
+      await choose('Complement', 'None', row);
+      const unpaired = await status();
+      assert.equal(unpaired.summary, null);
+      assert.equal(unpaired.config.pwm.find((p) => p.gate === 'Q1').deadTime, 0);
+      assert.equal(unpaired.config.pwm.find((p) => p.gate === 'Q2').duty, 0);
+      assert.deepEqual(await sourceSnapshot(), before);
+      assert.equal(requests, 0);
+      assert.deepEqual(errors, []);
+      console.log(
+        'Pulsim bridge pairing, gate timing, multi-channel traces, unitless controls and split outputs passed.',
+      );
+      return;
+    }
     assert.deepEqual(
-      batch.input.points.map(({ time }) => time),
-      [0.0004, 0.0008],
+      start.circuit.nodes.map((n) => n.id),
+      ['C1.1', 'C2.1', 'D1.1'],
     );
-    const reused = await page.evaluate(
-      (input) =>
-        window.simulationTestHost.execute('simulation.measureBatch', input, { actor: 'agent' }),
-      batch.input,
-    );
-    assert.equal(reused.cached, true);
-    await quickPanel.getByText('Reused measurements', { exact: true }).waitFor();
-
-    await chooseAnalysis('Check steady state');
-    await quickPanel.getByRole('combobox', { name: 'Steady-state probe', exact: true }).click();
-    await page.getByRole('option', { name: /^V\(/ }).first().click();
-    await field('Period').fill('50 µs');
-    await field('After last input change').fill('0.25 ms');
-    await field('Consecutive cycles').fill('4');
-    await field('Mean drift limit').fill('10 mV');
-    await field('Peak-to-peak ripple limit').fill('25 mV');
-    await action('Check steady state').click();
-    await quickPanel.getByText('Steady within limits', { exact: false }).waitFor();
-    const steady = quickRequests.at(-1);
-    assert.equal(steady.operation, 'settle');
-    const { target, ...steadyInputs } = steady.input;
-    assert.equal(target.kind, 'voltage');
-    assert.deepEqual(steadyInputs, {
-      period: 0.00005,
-      startTime: 0.00025,
-      cycles: 4,
-      meanTolerance: 0.01,
-      rippleLimit: 0.025,
+    assert.equal(start.circuit.gates[0].id, 'Q1');
+    assert.equal(start.config.sources.length, 0);
+    assert.equal(await run.isEnabled(), false);
+    await tool('Add source').click();
+    const field = numberField('Value');
+    await field.fill('-');
+    assert.equal(await run.isEnabled(), false);
+    await openSimulation();
+    await settings.waitFor();
+    assert.equal(await power.isVisible(), false);
+    await action('show');
+    await ready();
+    assert.equal(await field.inputValue(), '-');
+    await field.fill('24');
+    assert.equal(await run.isEnabled(), true);
+    await choose('Add control block', 'ADC');
+    await choose('Input', /V\(VOUT/);
+    await choose('Add control block', 'PI controller');
+    await numberField('Proportional gain').fill('');
+    await numberField('Proportional gain').pressSequentially('0.02');
+    assert.equal(await numberField('Proportional gain').inputValue(), '0.02');
+    await numberField('Reference ramp').fill('300');
+    await choose('Drive', /B2 · PI/, await switchSettings('Q1'));
+    await tool('Remove probe v:C1.1').click();
+    assert.equal(await run.isEnabled(), false);
+    await choose('Add probe', /V\(VOUT/);
+    await choose('Add probe', /I\(L1/);
+    await choose('Add probe', /PWM duty/);
+    const setup = await status();
+    assert.equal(setup.config.blocks[0].input, 'v:C2.1');
+    assert.equal(setup.config.blocks[1].input, 'B1');
+    assert.equal(setup.config.pwm[0].drive, 'B2');
+    assert.deepEqual(setup.config.probes, ['v:C2.1', 'i:L1', 'duty:Q1']);
+    await action('configure', {
+      config: { cycles: 1500, loads: powerFixture.config.loads },
+      selected: [...setup.config.probes, 'B1'],
     });
-
-    await chooseAnalysis('Checkpoint and resume');
-    await field('Checkpoint time').fill('1 ms');
-    await action('Create checkpoint').click();
-    await quickPanel.getByText(/^Checkpoint at 1 ms/).waitFor();
-    const checkpoint = quickRequests.at(-1);
-    assert.equal(checkpoint.operation, 'checkpoint');
-    assert.equal(checkpoint.input.time, 0.001);
-    assert.equal(checkpoint.input.probes.length, 1);
-    await field('Time 1').fill('1.7 ms');
-    await action('Resume and measure').click();
-    await results.getByText('1.7 ms', { exact: true }).waitFor();
-    const resume = quickRequests.at(-1);
-    assert.equal(resume.operation, 'resume');
-    assert.deepEqual(resume.input, {
-      id: checkpointId,
-      points: [{ target: checkpoint.input.probes[0], time: 0.0017 }],
+    await assert.rejects(action('configure', { config: { probes: ['i:orphan'] } }));
+    await assert.rejects(action('configure', { draft: setup.config }));
+    assert.equal((await status()).config.cycles, 1500);
+    assert.equal(
+      await run.evaluate(
+        (element) =>
+          !element.dispatchEvent(
+            new KeyboardEvent('keydown', {
+              key: 'Enter',
+              keyCode: 229,
+              bubbles: true,
+              cancelable: true,
+            }),
+          ),
+      ),
+      true,
+    );
+    assert.equal(powerRequests.length, 0);
+    await run.click();
+    await power.getByText('Completed run').waitFor();
+    assert.equal(await run.isEnabled(), true);
+    const completed = await status();
+    assert.equal(completed.summary.samples, 48001);
+    assert.ok(Math.abs(completed.summary.traces[0].mean - 12) < 0.04);
+    assert.equal(powerRequests[0].cycles, 1500);
+    assert.equal(powerRequests[0].sources[0].value, 24);
+    await dock.getByLabel('PWM duty · Q1 waveform', { exact: true }).waitFor();
+    await action('presentation', {
+      linked: true,
+      cursor: { vector: 'duty:Q1', which: 0, time: 0.0075 },
     });
-    assert.equal(requests, 0, 'Quick measurements use their bounded analysis routes.');
-    assert.equal(await dock.count(), 0, 'Quick measurements reserve no waveform space.');
-    assert.deepEqual(
-      await sourceSnapshot(),
-      before,
-      'Quick measurements leave design and undo intact.',
+    const measured = await page.evaluate(() =>
+      window.simulationTestHost.query('powerSimulation.measure', { times: [0.015] }),
     );
-    await toggle.click();
-    await button('Close simulation settings').click();
-    console.log(
-      'Quick measurements passed for batch, cached Agent results, steady state, checkpoint, and resume.',
-    );
-  }
-  try {
-    await checkQuickMeasurements();
-  } catch (error) {
-    const feedback = await settings.getByRole('alert').allTextContents();
-    console.error('Quick measurement fixture feedback', { quickRequests, feedback, errors });
-    throw error;
-  }
-  if (process.argv.includes('--quick-measurements')) {
+    assert.ok(Math.abs(measured[0]['duty:Q1'] - 50) < 3);
+    assert.ok(Math.abs(measured[0].B1 - 12) < 0.2);
+    await choose('Measured signal', /I\(L1/);
+    await capture('network');
+    holdPower = true;
+    await run.click();
+    await power.getByRole('button', { name: 'Stop' }).click();
+    await ready();
+    releasePower();
+    assert.deepEqual((await status()).summary, completed.summary);
+    await action('hide');
+    await power.waitFor({ state: 'hidden' });
+    assert.equal((await status()).summary, null);
+    await action('show');
+    await ready();
+    await action('configure', { config: { frequency: 90000 } });
+    assert.equal((await status()).summary, null);
+    await action('configure', { config: { frequency: 100000 } });
+    assert.deepEqual((await status()).summary, completed.summary);
+    await tool('Remove B1').click();
+    assert.equal(await run.isEnabled(), false);
+    assert.equal((await status()).config.blocks[0].input, 'B1');
+    assert.equal((await status()).summary, null);
+    await choose('Add control block', 'Sine generator');
+    assert.equal((await status()).config.blocks[1].id, 'B3');
+    assert.equal(await run.isEnabled(), false);
+    assert.equal(requests, 0);
+    assert.deepEqual(await sourceSnapshot(), before);
     assert.deepEqual(errors, []);
+    console.log(
+      'Pulsim source, ADC, PI, PWM, probes, measurements, hidden drafts, IME, Stop and native state passed.',
+    );
     return;
   }
   assert.equal(
@@ -507,8 +596,8 @@ async function checkSimulationUi() {
   );
   await openSimulation();
   await assertSidebarWidth(ordinarySidebarWidth, 'Simulation keeps the ordinary sidebar width.');
-  await assertCameraRetained(retainedCamera, 'Opening Simulation preserves the current camera');
-  await button('SPICE Simulation').click();
+  await assertCameraRetained(retainedCamera, 'Opening SPICE preserves the current camera');
+  await button('SPICE').click();
   await assertCameraRetained(
     retainedCamera,
     'Clicking Simulation again preserves the current camera',
@@ -539,7 +628,7 @@ async function checkSimulationUi() {
   );
   await assertCameraRetained(
     resizedCamera,
-    'Opening Simulation after resizing preserves the camera',
+    'Opening SPICE after resizing preserves the camera',
   );
   await button('Close simulation settings').click();
   await propertiesSidebar.waitFor();
@@ -778,7 +867,7 @@ async function checkSimulationUi() {
   await properties.waitFor();
   assert.equal(await settings.isVisible(), true, 'Simulation settings remain resident.');
   await propertiesDisclosure.click();
-  await button('SPICE Simulation').click();
+  await button('SPICE').click();
   assert.equal(
     await settings.isVisible(),
     true,
@@ -801,7 +890,7 @@ async function checkSimulationUi() {
     tracesBeforeSidebar,
     'Hiding the sidebar preserves the waveform dock below the drawing.',
   );
-  assert.equal(await button('SPICE Simulation').getAttribute('aria-pressed'), 'true');
+  assert.equal(await button('SPICE').getAttribute('aria-pressed'), 'true');
   await rightSidebarToggle.click();
   await settings.waitFor();
   await dock.getByText('I(L1)', { exact: true }).waitFor();
@@ -969,7 +1058,7 @@ async function checkSimulationUi() {
   assert.equal(await dock.count(), 1, 'Mode switching keeps waveforms visible.');
   await button('Close simulation settings').click();
   assert.equal(await dock.count(), 0, 'Closing the window exits simulation and hides waveforms.');
-  assert.equal(await button('SPICE Simulation').getAttribute('aria-pressed'), 'false');
+  assert.equal(await button('SPICE').getAttribute('aria-pressed'), 'false');
   await canvas.press('Space');
   // Fit is intentionally deferred until canvas resize settles.
   await page.waitForTimeout(120);
@@ -1311,15 +1400,15 @@ async function checkSimulationUi() {
   }));
   await button('Plugins').click();
   await page.getByRole('button', { name: /^Marketplace / }).click();
-  await page.getByRole('switch', { name: 'SPICE Simulation enabled' }).click();
+  await page.getByRole('switch', { name: 'SPICE enabled' }).click();
   await page.waitForFunction(
     () =>
       document
-        .querySelector('[aria-label="SPICE Simulation enabled"]')
+        .querySelector('[aria-label="SPICE enabled"]')
         ?.getAttribute('aria-checked') === 'false',
   );
   await button('Return to workspace').click();
-  assert.equal(await button('SPICE Simulation').count(), 0);
+  assert.equal(await button('SPICE').count(), 0);
   assert.equal(await settings.count(), 0);
   assert.equal(await dock.count(), 0);
   assert.deepEqual(
@@ -1328,15 +1417,15 @@ async function checkSimulationUi() {
     'Plugin changes preserve complete design data and dirty state.',
   );
   await button('Plugins').click();
-  await page.getByRole('switch', { name: 'SPICE Simulation enabled' }).click();
+  await page.getByRole('switch', { name: 'SPICE enabled' }).click();
   await page.waitForFunction(
     () =>
       document
-        .querySelector('[aria-label="SPICE Simulation enabled"]')
+        .querySelector('[aria-label="SPICE enabled"]')
         ?.getAttribute('aria-checked') === 'true',
   );
   await button('Return to workspace').click();
-  await button('SPICE Simulation').waitFor();
+  await button('SPICE').waitFor();
   await openSimulation();
   await settings.waitFor();
   assert.deepEqual(errors, []);

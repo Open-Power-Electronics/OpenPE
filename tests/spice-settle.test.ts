@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createSpiceSettleMonitor,
-  validateSpiceSettleWindow,
 } from '../plugins/spice-simulation/host/spice-settle.mjs';
 
 const window = {
@@ -89,7 +88,6 @@ test('partial startup cycles and gaps cannot supply complete consecutive cycles'
 
 test('decimal cycle boundaries can coincide with the final solver time', () => {
   const definition = { ...window, period: 0.1, cycles: 3 };
-  assert.doesNotThrow(() => validateSpiceSettleWindow(definition, 0.3));
   const monitor = createSpiceSettleMonitor(definition);
   for (const time of [0, 0.1, 0.2]) assert.equal(monitor.accept([time, 1]), null);
   assert.equal(monitor.accept([0.3, 1])?.settled, true);
@@ -106,9 +104,7 @@ test('steady measurement rejects invalid timing, tolerances and native results',
     { meanTolerance: Number.NaN },
     { rippleLimit: -1 },
   ])
-    assert.throws(() => validateSpiceSettleWindow({ ...window, ...overrides }, 2));
-  assert.throws(() => validateSpiceSettleWindow(window, 1.9), /Duration/);
-  assert.throws(() => validateSpiceSettleWindow({ ...window, period: Number.MIN_VALUE }, 1));
+    assert.throws(() => createSpiceSettleMonitor({ ...window, ...overrides }));
   const monitor = createSpiceSettleMonitor(window);
   assert.throws(() => monitor.accept([-1, 1]), /waveform sample/);
   assert.throws(() => monitor.accept([0, Infinity]), /waveform sample/);

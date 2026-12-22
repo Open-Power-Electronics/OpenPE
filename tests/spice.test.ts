@@ -1,3 +1,4 @@
+import { passiveValue } from '../lib/passive-value';
 import { switchingStageFixture } from './fixtures/switching-stage';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,15 +10,14 @@ import { createProject, serializeProject } from '../lib/project';
 import {
   buildSpiceDeck,
   defaultTransient,
-  passiveValue,
   spiceCircuitForPages,
   spiceNets,
 } from '../plugins/spice-simulation/domain/spice';
 import { ProjectCore } from '../core/project-core';
 import { projectSchematicPages } from '../lib/kicad-project';
+import { waveformIndices } from '../lib/waveform-samples';
 import {
   validatedSimulationResult,
-  waveformIndices,
 } from '../plugins/spice-simulation/domain/waveform';
 import { parseWaveforms, runSimulation } from '../plugins/spice-simulation/host/spice.mjs';
 import { startServer } from '../server/index.mjs';
@@ -360,187 +360,6 @@ test('simulation API validates before running, rejects parallel runs, and aborts
     await rm(directory, { recursive: true, force: true });
   }
 });
-
-test('measurement API validates targets and shares the transient lock and disconnect lifecycle', async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'openpe-spice-measure-api-'));
-  const circuit = switchingStageFixture();
-  const config = defaultTransient(circuit);
-  const deck = buildSpiceDeck(circuit, config);
-  const trace = deck.traces.find(({ unit, targets }) => unit === 'V' && targets?.length)!;
-  const input = { target: trace.targets![0], time: config.stop };
-  const body = { source: serializeProject(createProject(circuit)), config };
-  const fileId = 'c0c6a9c5-f98c-49cc-9cca-994cf3b3bd67';
-  const started = Promise.withResolvers<void>();
-  const stopped = Promise.withResolvers<void>();
-  let calls = 0;
-  const server = await startServer({
-    dataDir: directory,
-    simulationResultFiles: {
-      forProject: (id: string) => {
-        assert.equal(id, fileId);
-        return {
-          assertDestination: () => assert.fail('Measurement should not inspect a saved result.'),
-          read: () => assert.fail('Measurement should not read completed artifacts.'),
-          readSettings: () => assert.fail('Measurement should use the current settings.'),
-          readWithWaveform: () => assert.fail('Measurement should not read saved waveforms.'),
-          write: () => assert.fail('Measurement should not publish artifacts.'),
-        };
-      },
-    },
-    simulationMeasurementRunner: async (accepted, request, signal: AbortSignal) => {
-      assert.equal(accepted.stop, config.stop);
-      assert.deepEqual(request, input);
-      const { unit, vector, label } = trace;
-      if (++calls === 1)
-        return {
-          time: input.time,
-          value: 5,
-          unit,
-          vector,
-          label,
-          bracket: [input.time, input.time],
-          version: 'test solver',
-        };
-      started.resolve();
-      await new Promise<void>((resolve) => {
-        signal.addEventListener('abort', () => resolve(), { once: true });
-      });
-      stopped.resolve();
-      signal.throwIfAborted();
-      throw new Error('Unreachable');
-    },
-  });
-  const request = (route: string, payload: unknown, signal?: AbortSignal, token = server.token) =>
-    fetch(server.base + '/api/simulation/' + route, {
-      method: 'POST',
-      headers: { 'X-OpenPE-Token': token, 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal,
-    });
-  const payload = { ...body, fileId, measurement: input };
-  try {
-    assert.equal((await request('measure', payload, undefined, 'foreign')).status, 401);
-    for (const invalid of [
-      { ...payload, fileId: undefined },
-      { ...payload, executable: 'ngspice' },
-      { ...payload, measurement: { ...input, time: config.stop * 2 } },
-      { ...payload, measurement: { ...input, target: { ...input.target, id: 'foreign' } } },
-    ])
-      assert.equal((await request('measure', invalid)).status, 400);
-    assert.equal(calls, 0);
-    const response = await request('measure', payload);
-    assert.equal(response.status, 200);
-    assert.equal((await response.json()).value, 5);
-    const control = new AbortController();
-    const pending = assert.rejects(request('measure', payload, control.signal), /abort/i);
-    await started.promise;
-    assert.equal((await request('transient', { ...body, fileId })).status, 409);
-    assert.equal((await request('measure', payload)).status, 409);
-    control.abort();
-    await pending;
-    await stopped.promise;
-  } finally {
-    await server.close();
-    await rm(directory, { recursive: true, force: true });
-  }
-});
-
-test(
-  'real quick analysis shares batch reuse, early stop and native continuation over the authenticated service',
-  { skip: !process.env.OPENPE_TEST_NGSPICE },
-  async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'openpe-spice-quick-api-'));
-    const circuit = switchingStageFixture();
-    const project = createProject(circuit);
-    const config = defaultTransient(circuit);
-    const deck = buildSpiceDeck(circuit, config);
-    const voltage = deck.traces.find(({ unit, targets }) => unit === 'V' && targets?.length)!;
-    const current = deck.traces.find(({ unit, targets }) => unit === 'A' && targets?.length)!;
-    const supply = deck.traces.flatMap(({ targets }) =>
-      (targets ?? []).filter(({ kind, id }) => kind === 'voltage' && id === config.inputId),
-    )[0];
-    assert.ok(supply, 'Ideal stage has a constant input-voltage probe.');
-    const targets = [voltage.targets![0], current.targets![0]];
-    const points = [
-      { target: targets[0], time: 0.00055 },
-      { target: targets[1], time: 0.00061 },
-    ];
-    const server = await startServer({ dataDir: directory });
-    const post = (
-      route: string,
-      input: unknown,
-      overrides: { source?: string; config?: typeof config } = {},
-    ) =>
-      fetch(server.base + '/api/simulation/' + route, {
-        method: 'POST',
-        headers: { 'X-OpenPE-Token': server.token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: serializeProject(project), config, input, ...overrides }),
-      });
-    const completed = async (response: Response) => {
-      const result = await response.json();
-      assert.equal(response.status, 200, JSON.stringify(result));
-      return result;
-    };
-    try {
-      const batch = await completed(await post('measure-batch', { points }));
-      assert.equal(batch.cached, false);
-      assert.deepEqual(
-        batch.measurements.map(({ time }: { time: number }) => time),
-        points.map(({ time }) => time),
-      );
-      const reused = await completed(await post('measure-batch', { points: [points[1]] }));
-      assert.deepEqual(reused, { cached: true, measurements: [batch.measurements[1]] });
-      const checkpoint = await completed(
-        await post('checkpoint', { time: 0.0004, probes: targets }),
-      );
-      assert.ok(checkpoint.time > 0.0004 && checkpoint.time < points[0].time);
-      const resumed = await completed(await post('resume', { id: checkpoint.id, points }));
-      assert.equal(resumed.resumedFrom, checkpoint.time);
-      assert.ok(resumed.simulatedThrough < config.stop);
-      for (const [index, measured] of resumed.measurements.entries()) {
-        assert.equal(measured.time, points[index].time);
-        assert.ok(Math.abs(measured.value - batch.measurements[index].value) < 0.002);
-      }
-      const unrelated = await post(
-        'resume',
-        { id: checkpoint.id, points },
-        {
-          source: serializeProject(createProject(circuit)),
-        },
-      );
-      assert.equal(unrelated.status, 422);
-      const changed = await post(
-        'resume',
-        { id: checkpoint.id, points },
-        {
-          config: { ...config, step: config.step * 2 },
-        },
-      );
-      assert.equal(changed.status, 422);
-      const settle = await completed(
-        await post(
-          'settle',
-          {
-            target: supply,
-            startTime: 0.00001,
-            period: 0.00001,
-            cycles: 3,
-            meanTolerance: 1e-6,
-            rippleLimit: 1e-6,
-          },
-          { config: { ...config, stop: 0.2 } },
-        ),
-      );
-      assert.equal(settle.settled, true);
-      assert.equal(settle.stoppedEarly, true);
-      assert.ok(Math.abs(settle.mean - config.voltage) < 1e-6);
-      assert.ok(Math.abs(settle.end - 0.00004) < 1e-12);
-    } finally {
-      await server.close();
-      await rm(directory, { recursive: true, force: true });
-    }
-  },
-);
 
 test(
   'real ngspice Buck transient responds to duty cycle',

@@ -13,7 +13,8 @@ Each built-in plugin has an independent root:
 
 | Directory                    | Feature                                                      |
 | ---------------------------- | ------------------------------------------------------------ |
-| `plugins/spice-simulation/`  | SPICE compiler, waveforms, UI and native solver adapters     |
+| `plugins/spice-simulation/`  | SPICE compiler, probes, UI and native solver adapters     |
+| `plugins/power-simulation/` | Pulsim topology validation, digital control, native adapter and UI |
 | `plugins/layout-thermal/`    | Thermal model, field UI, mesh and solver adapters            |
 | `plugins/pe-layout-skill/`   | Guidance capability, verified upstream resources and service |
 | `plugins/layout-parasitics/` | Pure copper network analysis, SPICE serialization and panel query |
@@ -40,7 +41,8 @@ named by its built-in manifest's `projectDirectory`:
 
 | Plugin            | Project files                                                          |
 | ----------------- | ---------------------------------------------------------------------- |
-| SPICE Simulation  | `schematic-spice/<native-stem>.*` for completed results               |
+| SPICE  | `schematic-spice/<native-stem>.*` for completed results               |
+| Pulsim | `power-simulation/<native-stem>.manifest.json` for the latest completed transient |
 | Layout Thermal    | `layout-thermal/<native-stem>.*` for completed results                 |
 | PE Layout Skill   | `pe-layout-skill/` when project-owned data is needed; currently none   |
 | Layout Parasitics | Session-local R/L results and copyable SPICE subcircuits. An explicit import adds an editable R/L block to the project schematic. |
@@ -106,7 +108,8 @@ uses a native picker, never a renderer-supplied path/source or Agent tool.
 
 | Plugin                                           | Catalog ID                 | Workbench entry                                                | Output                                                                             |
 | ------------------------------------------------ | -------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| [SPICE Simulation](SIMULATION.md)                | `spice-simulation@openpe`  | Schematic Plugins toolbar group and component SPICE Properties | Transient waveforms and probe readouts                                             |
+| [SPICE](SIMULATION.md)                | `spice-simulation@openpe`  | Schematic Plugins toolbar group and component SPICE Properties | Transient waveforms and probe readouts                                             |
+| [Pulsim](PULSIM.md) | `power-simulation@openpe` | Schematic Plugins toolbar group | Network sources, sampled controls, phased PWM and probe measurements |
 | [Layout Thermal](THERMAL.md)                     | `pcb-thermal@openpe`       | Layout Plugins toolbar group                                   | Board temperature map, probes and image export                                     |
 | [PE Layout Skill](#pe-layout-skill)              | `ai-pcb-layout@openpe`     | Plugin details and scoped Agent guidance                       | Verified bundled workflow and references                                           |
 | [Layout Parasitics](LAYOUT.md#layout-parasitics) | `layout-parasitics@openpe` | Layout Plugins toolbar group                                   | Copper R/L extraction, terminal and [tag measurements](LAYOUT.md#measuring-tagged-routes) and native schematic import |
@@ -116,7 +119,9 @@ uses a native picker, never a renderer-supplied path/source or Agent tool.
 Toolbar groups appear when an installed and enabled plugin contributes an
 action. Use the shared [toolbar order and spacing](../DESIGN.md#toolbars-and-tool-settings).
 The shared PluginLogo uses 17 px in toolbars and 64 px in details, with a
-4-unit outline on its 64-unit viewBox. Layout Parasitics depicts two plated
+4-unit outline on its 64-unit viewBox. Pulsim shows two staggered PWM pulses
+without a frame. SPICE shows a waveform across a chip with pins.
+Layout Parasitics depicts two plated
 pad rings joined by parallel traces, with one trace in signal green.
 EMC Analysis depicts two pairs of signal-green wavefronts radiating from a
 single point.
@@ -154,7 +159,7 @@ Align the search field, local install and refresh on one line beside the title.
 Below 552 px of catalog width, move the whole toolbar under the title and let
 the search field fill the remaining space. All plugins shows a heading for
 each origin with matching entries. A category shows its own list below the
-page title. Each softly bordered row shows a 44 px mark,
+page title. Sort each list alphabetically by display name, ignoring case and comparing embedded numbers numerically. Each softly bordered row shows a 44 px mark,
 name and short description. Installed rows expose a detail action and a separate
 enabled switch where the provider confirms the state. Details show
 publisher, version, source, origin, scope and available actions. Install
@@ -166,13 +171,14 @@ loading, warnings and recoverable errors.
 ## Analysis docks and footers
 
 The four Layout panels follow the [shared analysis dock](../DESIGN.md#analysis-dock).
-SPICE settings also keeps its header and footer fixed around a scrolling
-body in the Schematic sidebar.
+SPICE and Pulsim share the Schematic sidebar and waveform viewer. Each owns its
+settings and result session. Only one panel is visible at a time, with a fixed
+header and footer around a scrolling body.
 
-SPICE and Thermal settings rows use 4 px gaps and 64% value columns with a
+SPICE, Pulsim and Thermal settings rows use 4 px gaps and 64% value columns with a
 112 px minimum. Power Integrity and Layout Thermal place **Import from SPICE**
 before the first setting. It uses the outlined secondary button with the
-bundled SPICE Simulation mark.
+bundled SPICE mark.
 
 ## Shared capability interface
 
@@ -193,6 +199,7 @@ See [Agent tools](API.md#agent-tools) for provider transports.
 | `powerIntegrity.solveDc` | [DC supply and return solve on the accepted PCB](API.md#power-integrity-capability) |
 | `powerIntegrity.spiceInputs` | [Steady-state input values from a matching completed SPICE run](API.md#power-integrity-capability) |
 | `simulation.*`                       | [SPICE settings, runs, probes and waveforms](SIMULATION.md#shared-simulation-capabilities)                                           |
+| `powerSimulation.*` | [Pulsim settings, switching runs, measurements and waveforms](API.md#pulsim-capabilities) |
 | `thermal.*`                          | [Layout Thermal settings, runs, probes and images](THERMAL.md#interface)                                                             |
 
 Discover exact schemas and live availability with `capabilities.list`. Review
@@ -213,18 +220,19 @@ packaged plugins remain available to install in the OpenPE category.
 
 `plugins/catalog.mjs` validates the built-in manifests. Installed local packages
 extend the catalog without rebuilding OpenPE.
-In `dev:web`, all six bundled plugins start installed and enabled. The
+In `dev:web`, all bundled plugins start installed and enabled. The
 development host keeps plugin changes in process memory and resets them
 on restart. Layout Parasitics uses the renderer, PE Layout Skill serves bundled
-guidance, and the solver plugins use the bundled runtimes. SPICE and manual
+guidance, and the solver plugins use the bundled runtimes. SPICE, Pulsim and manual
 thermal runs keep results in the current renderer session. Codex and Claude
 Code plugin management uses the same provider adapters and OpenPE receipts as
 desktop. Native project result operations require the desktop host.
 
 `server/workbench-plugins.mjs` atomically persists installation and enabled flags
-in application data. `workbench-plugins-v1.json` owns SPICE Simulation, Layout
+in application data. `workbench-plugins-v1.json` owns SPICE, Layout
 Thermal, PE Layout Skill, Layout Parasitics and EMC Analysis.
-`workbench-power-integrity-v1.json` owns Power Integrity. Each record requires
+`workbench-power-integrity-v1.json` owns Power Integrity.
+`workbench-power-simulation-v1.json` owns Pulsim. Each record requires
 exactly one explicit row per assigned plugin. Each missing file initializes its
 own bundled defaults. A partial, obsolete or malformed file is preserved and
 blocks catalog access and capability gates that depend on that record.
@@ -236,13 +244,11 @@ blocks catalog access and capability gates that depend on that record.
 
 Uninstall retains native documents, model/footprint files, completed analysis
 records, verified caches and bundled runtimes. Component simulation attributes
-remain native design data editable through Source; the Schematic SPICE Simulation
-action, Properties parameter section and settings-dock participation switches require the plugin to be installed
-and enabled. These controls appear only in Schematic.
+remain native design data editable through Source. Simulation tags remain available independently of installation. Each enabled plugin exposes its own toolbar action and a Properties tab for its tagged components. These controls appear only in Schematic.
 All solver/detection/model/result routes independently check
 service-owned lifecycle state; stale responses cannot restore disabled UI.
-SPICE and Layout Thermal cancellation remain independent. Their run/restore and panel
-retention rules belong in [Simulation](SIMULATION.md) and [Layout Thermal](THERMAL.md).
+[SPICE](SIMULATION.md), [Pulsim](PULSIM.md) and [Layout Thermal](THERMAL.md)
+manage cancellation, restoration and result retention independently.
 Disabling or uninstalling Layout Parasitics removes its Layout action, closes
 its dock and cancels scoped extraction, including pending tag measurements. [Copper R/L networks](LAYOUT.md#copper-rl-networks)
 
@@ -251,7 +257,7 @@ queries. It has no project files or solver resources to remove.
 [EMC Analysis](EMC.md) owns measurements, evidence limits and reference licensing.
 
 Disabling or uninstalling Power Integrity closes its dock, discards the session
-result and cancels its Worker and SPICE import. Disabling SPICE Simulation
+result and cancels its Worker and SPICE import. Disabling SPICE
 cancels the import. [Power Integrity](LAYOUT.md#power-integrity) owns the
 electrical model and bounds.
 
@@ -376,8 +382,8 @@ inventories are limited to 2,000 displayed entries per provider.
 | `tests/pcb-design-plugin.test.ts`                                                                                      | Bundled hashes, trusted instructions, incomplete catalogs and turn cancellation                                                  |
 | `tests/plugins.test.ts`                                                                                                | Installed lists, receipts, provider/scope/policy isolation, bounds and concurrency                                               |
 | `tests/browser-previews.test.ts`, `tests/browser-previews-bridge.test.ts`                                              | Browser authentication, fixed plugin endpoints and desktop-only project grants                                                   |
-| `node scripts/check-thermal-workbench-ui.mjs --parasitics-dock`                                                        | Net, Terminal and Output tag picking, pad connectivity, native file preservation and dock switching in the Workbench with mocked host services |
-| `node scripts/check-layout-parasitics-panel-ui.mjs`                                                                    | Net and Terminal tabs, pad connectivity, geometry validation, request cancellation, SPICE copy, retryable measurement and import, and IME guards |
+| `node scripts/check-thermal-workbench-ui.mjs --parasitics-dock`                                                        | Net, Output tag and Terminal picking, pad connectivity, native file preservation and dock switching in the Workbench with mocked host services |
+| `node scripts/check-layout-parasitics-panel-ui.mjs`                                                                    | Net, Tag and Terminal tabs, pad connectivity, geometry validation, request cancellation, SPICE copy, retryable measurement and import, and IME guards |
 | `tests/chat.test.ts`, `tests/agent-acp.test.ts`, `tests/agent-provider-runtime.test.ts` | Model discovery, native protocol transport, streaming and cancellation |
 | `tests/capabilities.test.ts`, `tests/agent-capabilities.test.ts`                                                       | Schemas, review/revisions, cancellation and synthetic scoped transports                                                          |
 | `node scripts/check-plugins-ui.mjs`, `node scripts/check-agent-tools-ui.mjs`, `node scripts/check-agent-effort-ui.mjs` | Isolated mocked lists, controls, Agent commands and model-specific effort selection                   |

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readFile, rmdir, writeFile } from 'node:fs/promises';
+import { createTurnAccess, turnAccess } from '../server/agent-turn.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -473,6 +474,39 @@ test('SSE permits bounded complete Source tool commands above 2 MB while regular
     1,
   );
   await assert.rejects(parse({ type: 'text', text: source }), /2 MB/);
+});
+
+test('resident helpers reject idle, altered and out-of-scope turn bindings', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'openpe-turn-test-'));
+  const questions = {
+    url: 'http://127.0.0.1:1234/api/agent-questions/11111111-1111-1111-1111-111111111111',
+    token: 'a'.repeat(64),
+  };
+  const access = createTurnAccess(directory, { questions });
+  const current = turnAccess(access.env, 'questions');
+  const file = access.env.OPENPE_TURN_FILE;
+  assert.ok(current && file);
+  try {
+    assert.equal(turnAccess(access.env, 'tools'), undefined);
+    assert.throws(current, /no longer active/);
+    assert.throws(() => access.bind({ capabilities: questions }), /scope/);
+    access.bind({ questions });
+    const first = current();
+    assert.deepEqual(first, questions);
+    const bytes = await readFile(file);
+    assert.equal(bytes.includes(questions.token), false);
+    bytes[bytes.length - 1] ^= 1;
+    await writeFile(file, bytes);
+    assert.throws(current, /no longer active/);
+    access.clear();
+    assert.throws(current, /no longer active/);
+    access.bind({ questions: { ...questions, token: 'b'.repeat(64) } });
+    assert.equal(current().token, 'b'.repeat(64));
+    assert.equal(first.token, questions.token);
+  } finally {
+    access.clear();
+    await rmdir(directory);
+  }
 });
 
 test('Claude MCP adapter has a fixed ephemeral loopback target and exposes only the three capability tools', async () => {

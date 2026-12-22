@@ -10,6 +10,7 @@ const sources = [
   ['emc-flyback/NOTICE', 'EMC Flyback notices', '/licenses/emc-flyback/NOTICE.txt'],
   ['emc-flyback/LICENSE', 'EMC Flyback license', '/licenses/emc-flyback/LICENSE.txt'],
   ['ti-models', 'Texas Instruments models', '/licenses/ti-models.txt'],
+  ['pulsim', 'Pulsim and Eigen', '/licenses/pulsim.txt'],
   ['ngspice', 'ngspice', '/licenses/ngspice.txt'],
   ['quickjs', 'QuickJS plugin runtime', '/licenses/quickjs.txt'],
   ['thermal', 'Layout Thermal tools', '/licenses/thermal.txt'],

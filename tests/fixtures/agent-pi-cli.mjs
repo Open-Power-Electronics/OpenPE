@@ -30,23 +30,13 @@ if (process.argv.includes('--help')) {
     const index = process.argv.indexOf(flag);
     return index >= 0 ? process.argv[index + 1] : undefined;
   };
-  const resumed = native && argument('--session');
-  const sessionId =
-    native &&
-    (resumed
-      ? path
-          .basename(resumed)
-          .split('_')[1]
-          .replace(/\.jsonl$/, '')
-      : argument('--session-id'));
+  assert.equal(argument('--session'), undefined);
+  const sessionId = native && argument('--session-id');
   const sessionFile =
-    native &&
-    (resumed ??
-      path.join(argument('--session-dir'), `2026-11-29T10-00-00-000Z_${sessionId}.jsonl`));
-  if (resumed) assert.match(readFileSync(sessionFile, 'utf8'), /First private turn/);
+    native && path.join(argument('--session-dir'), `2026-11-29T10-00-00-000Z_${sessionId}.jsonl`);
   assert.equal(process.argv[process.argv.indexOf('--mode') + 1], 'rpc');
   assert.ok(!process.argv.includes('--approve'));
-  const scoped = mode.startsWith('scoped-');
+  const scoped = mode.startsWith('scoped-') || mode === 'native-session-tools';
   assert.equal(process.argv.includes('--extension'), scoped);
   const requestedEffort = process.argv.includes('--thinking')
     ? process.argv[process.argv.indexOf('--thinking') + 1]
@@ -58,7 +48,7 @@ if (process.argv.includes('--help')) {
     thinkingLevel: mode === 'clamped-effort' ? 'high' : requestedEffort || 'medium',
     ...(native &&
       mode !== 'native-session-no-metadata' && {
-        sessionId: mode === 'native-session-wrong' ? 'unexpected' : sessionId,
+        sessionId,
         sessionFile,
         autoCompactionEnabled: mode !== 'native-session-auto-off',
       }),
@@ -109,6 +99,14 @@ if (process.argv.includes('--help')) {
     const event = JSON.parse(line);
     if (event.type === 'get_state') {
       if (mode === 'handshake-hang') return;
+      if (mode === 'native-session-tools') {
+        await assert.rejects(
+          tools.get('openpe_query').execute('idle', { name: 'core.state' }),
+          /no longer active/,
+        );
+      }
+      if (prompted && mode === 'native-session-wrong') state.sessionId = 'unexpected';
+      if (prompted && mode === 'native-session-disable') state.autoCompactionEnabled = false;
       send({ id: event.id, type: 'response', command: event.type, success: true, data: state });
     } else if (event.type === 'get_available_models') {
       setTimeout(
@@ -150,14 +148,15 @@ if (process.argv.includes('--help')) {
         20,
       );
     } else if (event.type === 'prompt') {
-      assert.equal(prompted, false, 'The OpenPE RPC turn submits its prompt once.');
+      const continued = prompted;
+      if (!native) assert.equal(prompted, false);
       prompted = true;
       assert.notEqual(mode, 'clamped-effort', 'A clamped effort must fail before prompting');
       if (native) {
-        assert.notEqual(mode, 'native-session-wrong');
         assert.notEqual(mode, 'native-session-no-metadata');
-        if (resumed) {
-          assert.equal(mode, 'native-session');
+        if (continued) {
+          assert.match(readFileSync(sessionFile, 'utf8'), /First private turn/);
+          assert.ok(['native-session', 'native-session-tools'].includes(mode));
           assert.match(event.message, /Second private turn/);
           assert.doesNotMatch(event.message, /First private turn/);
         } else {
@@ -165,7 +164,9 @@ if (process.argv.includes('--help')) {
         }
         appendFileSync(sessionFile, event.message + '\n');
       }
-      if (scoped) {
+      if (mode === 'native-session-tools') {
+        await tools.get('openpe_query').execute('query', { name: 'core.state' });
+      } else if (scoped) {
         const largeText = 'x'.repeat(2_050_000);
         if (mode === 'scoped-endless-echo') {
           const chunk = 'x'.repeat(1024 * 1024);

@@ -65,7 +65,7 @@ export function registerThermal(
     await plugins.require('spice-simulation@openpe');
     if (!prepared.fileId || !readSpice)
       throw new Error(
-        'Save the project and complete SPICE Simulation before loading its heat sources.',
+        'Save the project and complete SPICE before loading its heat sources.',
       );
     spiceControls.add(control);
     try {
@@ -81,7 +81,7 @@ export function registerThermal(
       await plugins.require('spice-simulation@openpe');
       if (!completed.result)
         throw new Error(
-          'No matching completed SPICE result. Run SPICE Simulation for this project first.',
+          'No matching completed SPICE result. Run SPICE for this project first.',
         );
       const derived = deriveThermalSpiceSources(
         projectSchematicSymbols(prepared.project),

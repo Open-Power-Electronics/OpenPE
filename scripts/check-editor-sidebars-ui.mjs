@@ -626,7 +626,7 @@ try {
   };
   await assertWindowActions(
     page.getByRole('group', { name: 'Schematic tools', exact: true }),
-    'SPICE Simulation',
+    'SPICE',
   );
   await assertEditorViewControls(page, 'Schematic');
   const rightToggle = button('Toggle right sidebar');
@@ -1176,7 +1176,7 @@ try {
   assert.equal(
     await layoutProperties.getByRole('switch', { name: /^Include .*in SPICE simulation$/ }).count(),
     0,
-    'SPICE participation stays in plugin settings.',
+    'Simulation membership uses Setup tags.',
   );
   assert.equal(
     await layoutProperties

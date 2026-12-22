@@ -1,5 +1,34 @@
 import type { Circuit, Part } from './circuit';
 
+import { participatesInSimulation } from './simulation-participation';
+
+export const SPICE_TAG = 'openpe:spice';
+export const PULSIM_TAG = 'openpe:pulsim';
+export const isSystemTag = (id: string) => id === SPICE_TAG || id === PULSIM_TAG;
+
+export function pulsimTag(componentIds: string[] = []): ComponentTag {
+  return { id: PULSIM_TAG, name: 'Pulsim', color: '#b65acd', componentIds };
+}
+
+// System labels and highlight colors are presentation metadata. Keep native records unchanged.
+export function simulationTags(parts: Part[], stored: ComponentTag[]): ComponentTag[] {
+  return [
+    {
+      id: SPICE_TAG,
+      name: '#SPICE',
+      color: '#009fce',
+      componentIds: parts.filter(participatesInSimulation).map((p) => p.id),
+    },
+    {
+      id: PULSIM_TAG,
+      name: '#Pulsim',
+      color: '#f05b3a',
+      componentIds: stored.find((t) => t.id === PULSIM_TAG)?.componentIds ?? [],
+    },
+    ...stored.filter((t) => t.id !== PULSIM_TAG),
+  ];
+}
+
 export const MAX_COMPONENT_TAGS = 128;
 export const MAX_TAG_MEMBERSHIPS = 4096;
 export const MAX_TAG_NAME = 64;
@@ -55,6 +84,12 @@ export function readComponentTags(input: unknown): ComponentTag[] {
     if (!validText(name, MAX_TAG_NAME))
       throw new Error('Enter a tag name of 1–64 characters without leading or trailing spaces.');
     const key = name.normalize().toLowerCase();
+    if (
+      id === SPICE_TAG ||
+      key === 'spice' ||
+      (id === PULSIM_TAG ? name !== 'Pulsim' || color !== pulsimTag().color : key === 'pulsim')
+    )
+      throw new Error('SPICE and Pulsim are reserved system tags.');
     if (names.has(key)) throw new Error('Use a different name for each tag.');
     names.add(key);
     if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color))
@@ -74,7 +109,7 @@ export function readComponentTags(input: unknown): ComponentTag[] {
 
 // Share a tag across distinct units of the same symbol. Conflicting references
 // stay independently addressable. Footprints always use their native symbolId.
-function tagComponents(parts: Circuit['parts']) {
+export function tagComponents(parts: Circuit['parts']) {
   const groups = new Map<string, Part[]>();
   for (const part of parts) {
     const group = groups.get(part.ref);
@@ -169,6 +204,14 @@ export function componentTagGroups(parts: Part[], tags: ComponentTag[]) {
     return { ...tag, componentIds: [...members] };
   });
   return { owners, tags: resolved };
+}
+
+export function tagMemberIds(parts: Part[], tag: ComponentTag) {
+  const owners = tagComponents(parts);
+  const members = new Set(tag.componentIds.map((id) => owners.get(id)?.id ?? id));
+  return new Set(
+    parts.filter((part) => members.has(owners.get(part.id)!.id)).map((part) => part.id),
+  );
 }
 
 export function componentTagState(parts: Part[], tags: ComponentTag[], partId: string) {

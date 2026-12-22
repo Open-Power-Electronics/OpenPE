@@ -124,7 +124,7 @@
 }
 /* Keep the sheet behind the full-strength trace and land highlights in Layout. */
 [data-tag-drawing] [data-tag-pour] {
-  opacity: 0.32;
+  opacity: 0.5;
 }
 .model-tag-drawing {
   position: absolute;
@@ -1417,6 +1417,11 @@
   gap: 8px;
 }
 
+.editor-analysis-body .layout-field,
+.editor-analysis-body .dialog-error {
+  font-size: var(--font-control);
+}
+
 .layout-parasitics-body .dialog-error {
   margin: 0;
 }
@@ -1459,12 +1464,6 @@
 }
 
 .layout-parasitics-import-limit {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--font-caption);
-}
-
-.layout-parasitics-selection-hint {
   margin: 0;
   color: var(--muted);
   font-size: var(--font-control);
@@ -1524,11 +1523,10 @@
 }
 
 .layout-parasitics-pad-group > h4,
-.layout-parasitics-padless,
-.layout-parasitics-parallel-note {
+.layout-parasitics-padless {
   margin: 0;
   color: var(--muted);
-  font-size: var(--font-caption);
+  font-size: var(--font-control);
 }
 
 .layout-parasitics-branch-values {
@@ -1546,7 +1544,6 @@
 
 .layout-parasitics-branch-values thead {
   color: var(--muted);
-  font-size: var(--font-caption);
 }
 
 .layout-parasitics-branch-values th:first-child {
@@ -1570,10 +1567,9 @@
   color: var(--text-strong);
 }
 
-.layout-parasitics-branch-values small {
+.layout-parasitics-branch-label {
   display: block;
   color: var(--muted);
-  font-size: var(--font-caption);
 }
 
 .layout-parasitics-branch-values tr:focus {

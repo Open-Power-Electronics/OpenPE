@@ -1190,3 +1190,5 @@ export function exportKiCadSchematicTree(project: Project, schematicId?: string)
   }
   return root;
 }
+
+export { projectComponentTags } from './kicad-project';

@@ -1,0 +1,31 @@
+{
+  "id": "power-simulation@openpe",
+  "name": "Pulsim",
+  "description": "Simulate switching networks with programmable sources and sampled controls.",
+  "detail": "Connect voltage and current sources to a supported schematic. Combine sampled ADC, PI, arithmetic and sine blocks with phased or complementary PWM. Inspect switching waveforms, control outputs and load changes. Switches are idealized. MCU firmware execution is unavailable.",
+  "version": "1.0.0",
+  "author": "OpenPE",
+  "category": "Simulation",
+  "capabilities": [
+    "Switching transients",
+    "Sampled PI control",
+    "PWM and ADC",
+    "Complementary gates",
+    "Load steps",
+    "Local Pulsim"
+  ],
+  "apiVersion": 1,
+  "runtime": "builtin",
+  "permissions": [],
+  "contributes": {
+    "capabilities": [
+      "powerSimulation.status",
+      "powerSimulation.configure",
+      "powerSimulation.run",
+      "powerSimulation.measure",
+      "powerSimulation.cancel",
+      "powerSimulation.presentation"
+    ]
+  },
+  "projectDirectory": "power-simulation"
+}

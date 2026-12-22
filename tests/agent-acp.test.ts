@@ -158,7 +158,7 @@ test('DeepSeek ACP model discovery reads provider session catalogs without submi
   await mock.assertCleaned();
 });
 
-test('DeepSeek resumes its private ACP session only after the runtime proves automatic compaction', async (t) => {
+test('DeepSeek retains one ACP process and session only with proven automatic compaction', async (t) => {
   type NativeSession = NonNullable<NonNullable<Parameters<typeof runAgent>[5]>['nativeSession']>;
   const first: NativeSession = { continuing: false };
   const enabled = await fixture(t, 'native-session');
@@ -180,33 +180,93 @@ test('DeepSeek resumes its private ACP session only after the runtime proves aut
   assert.equal((await run('Second private turn', continued)).outcome, 'completed');
   const enabledRecords = await enabled.records();
   const launches = enabledRecords.filter((entry) => entry.type === 'launch');
-  assert.equal(launches.length, 2);
-  assert.equal(launches[0].cwd, launches[1].cwd);
-  assert.notEqual(launches[0].pid, launches[1].pid);
+  assert.equal(launches.length, 1);
   assert.deepEqual(
     enabledRecords.filter((entry) => entry.type === 'request').map((entry) => entry.method),
-    [
-      'initialize',
-      'session/new',
-      'session/prompt',
-      'session/close',
-      'initialize',
-      'session/resume',
-      'session/prompt',
-      'session/close',
-    ],
+    ['initialize', 'session/new', 'session/prompt', 'session/prompt'],
   );
-  await assert.rejects(
-    run('Second private turn', continued, disabled),
-    /could not verify automatic compaction/,
-  );
-  assert.ok(!(await disabled.records()).some((entry) => entry.method === 'session/prompt'));
+  assert.ok(session.isAvailable?.());
   const noCompaction: NativeSession = { continuing: false };
   assert.equal((await run('First private turn', noCompaction, disabled)).outcome, 'completed');
   assert.equal(noCompaction.session, undefined);
   await session.close();
+  assert.equal(session.isAvailable?.(), false);
+  assert.equal((await enabled.records()).at(-1).method, 'session/close');
   await enabled.assertCleaned();
 });
+
+for (const provider of ['deepseek', 'pi'] as const) {
+  test(`${provider} rotates live tool credentials without launching a second child`, async (t) => {
+    const calls: unknown[] = [];
+    const stop = new AbortController();
+    const bridge = await startBridge(t, (req, res) => {
+      calls.push([req.url, req.headers['x-openpe-agent-token']]);
+      req.resume();
+      if (calls.length === 3) return stop.abort();
+      res.end(JSON.stringify({ result: { ok: true } }));
+    });
+    const mock = await fixture(t, 'native-session-tools');
+    const launch =
+      provider === 'deepseek'
+        ? mock.launch
+        : {
+            ...mock.launch,
+            args: [path.resolve('tests/fixtures/agent-pi-cli.mjs'), 'native-session-tools'],
+          };
+    type Owner = NonNullable<NonNullable<Parameters<typeof runAgent>[5]>['nativeSession']>;
+    const owner: Owner = { continuing: false };
+    t.after(async () => {
+      await owner.session?.close();
+    });
+    for (const turn of ['First', 'Second']) {
+      const continued = turn === 'Second';
+      const result = await runAgent(
+        provider,
+        { ...request, prompt: `Fixture question — ${turn} private turn` },
+        mock.directory,
+        () => {},
+        new AbortController().signal,
+        {
+          nativeSession: owner,
+          resolve: async () => {
+            assert.equal(continued, false);
+            return launch;
+          },
+          capabilities: continued
+            ? {
+                ...bridge,
+                url: bridge.url.replace('aaaaaaaa-', 'bbbbbbbb-'),
+                token: 'b'.repeat(64),
+              }
+            : bridge,
+        },
+      );
+      assert.equal(result.outcome, 'completed');
+      assert.ok(owner.session?.isAvailable?.());
+      owner.continuing = true;
+    }
+    assert.deepEqual(calls, [
+      [bridgeRoute, bridgeToken],
+      [bridgeRoute.replace('aaaaaaaa-', 'bbbbbbbb-'), 'b'.repeat(64)],
+    ]);
+    const stopped = await runAgent(
+      provider,
+      { ...request, prompt: 'Fixture question — Second private turn cancelled' },
+      mock.directory,
+      () => {},
+      stop.signal,
+      {
+        nativeSession: owner,
+        resolve: async () => assert.fail('Continuation must not restart the CLI.'),
+        capabilities: { ...bridge, token: 'c'.repeat(64) },
+      },
+    );
+    assert.equal(stopped.outcome, 'cancelled');
+    assert.equal(owner.session?.isAvailable?.(), false);
+    await owner.session?.close();
+    assert.equal(owner.session?.isAvailable?.(), false);
+  });
+}
 
 test('DeepSeek discovers native reasoning on the current and explicitly queried models without prompting', async (t) => {
   for (const [mode, model] of [

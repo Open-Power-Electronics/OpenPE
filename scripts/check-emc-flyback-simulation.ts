@@ -1,3 +1,4 @@
+import { passiveValue } from '../lib/passive-value';
 import assert from 'node:assert/strict';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -11,7 +12,6 @@ import {
   defaultTransient,
   simulationSupportError,
   type SpiceDeck,
-  passiveValue,
 } from '../plugins/spice-simulation/domain/spice';
 import { runSimulation } from '../plugins/spice-simulation/host/spice.mjs';
 import { projectSimulationModels } from '../server/project-models.mjs';

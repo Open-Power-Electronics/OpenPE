@@ -25,6 +25,7 @@ import {
   validDeepSeekReasoningOverride,
 } from './agent-provider-format.mjs';
 import { createAgentCapabilityBridge } from './agent-capabilities.mjs';
+import { createTurnEmitter } from './agent-events.mjs';
 import { agentQuestions, createAgentQuestionBridge } from './agent-questions.mjs';
 import { createAgentInputBridge } from './agent-input.mjs';
 import { createAgentNativeSessions, validContinuation } from './agent-native-sessions.mjs';
@@ -52,12 +53,12 @@ import { createAgentCliSettings } from './agent-cli-settings.mjs';
 import {
   registerSpice,
   runSimulation,
-  runSpiceMeasurement,
-  spiceAnalysisRoutes,
   detectSpice,
   findSimulationResult,
 } from '../plugins/spice-simulation/host/spice.mjs';
 import { registerThermal } from '../plugins/layout-thermal/host/thermal.mjs';
+import { registerPowerSimulation } from '../plugins/power-simulation/host/power.mjs';
+import { detectPulsim, runPulsim } from '../plugins/power-simulation/host/pulsim-runtime.mjs';
 import {
   powerIntegritySpiceInputsRoute,
   registerPowerIntegritySpice,
@@ -84,11 +85,13 @@ export async function startServer({
   libraryModelFetcher = fetch,
   priceFetcher = fetch,
   simulationRunner = runSimulation,
-  simulationMeasurementRunner = /** @type {typeof runSpiceMeasurement | undefined} */ (undefined),
   simulationDetector = detectSpice,
   simulationResultLoader = findSimulationResult,
   simulationRoot = undefined,
   thermalRoot = undefined,
+  powerSimulationRoot = undefined,
+  powerRunner = runPulsim,
+  powerDetector = detectPulsim,
   thermalRunner = runThermalSimulation,
   thermalDetector = detectThermal,
   modelCadPreviewFactory = createModelCadPreviewService,
@@ -110,6 +113,9 @@ export async function startServer({
     undefined
   ),
   thermalResultFiles = /** @type {{ forProject(fileId: string): ReturnType<typeof import('./project-thermal-files.mjs').createProjectThermalStore> | null } | undefined} */ (
+    undefined
+  ),
+  powerResultFiles = /** @type {{ forProject(fileId: string): ReturnType<typeof import('./project-power-files.mjs').createProjectPowerStore> | null } | undefined} */ (
     undefined
   ),
 }) {
@@ -249,10 +255,11 @@ export async function startServer({
     [
       '/api/simulation/transient',
       '/api/simulation/result',
-      ...spiceAnalysisRoutes,
       '/api/thermal/run',
       '/api/thermal/result',
       '/api/thermal/spice-sources',
+      '/api/power-simulation/run',
+      '/api/power-simulation/result',
       powerIntegritySpiceInputsRoute,
       '/api/component-model',
     ],
@@ -298,6 +305,13 @@ export async function startServer({
     if (id === pcbDesignPluginId && (!state.installed || !state.enabled))
       for (const control of pcbDesignTurns) control.abort();
   });
+  const powerSimulation = registerPowerSimulation(app, {
+    plugins: workbenchPlugins,
+    resourceRoot: powerSimulationRoot,
+    runner: powerRunner,
+    detector: powerDetector,
+    resultFiles: powerResultFiles ?? { forProject: () => null },
+  });
   const thermal = registerThermal(app, {
     plugins: workbenchPlugins,
     resourceRoot: thermalRoot,
@@ -319,12 +333,6 @@ export async function startServer({
     (deck, signal, store, resultFiles) =>
       simulationResultLoader(deck, signal, store, simulationRoot, resultFiles),
     simulationProjectRoot,
-    undefined,
-    simulationMeasurementRunner
-      ? (deck, input, signal, store) =>
-          simulationMeasurementRunner(deck, input, signal, store, simulationRoot)
-      : undefined,
-    simulationRoot,
   );
   const closePowerIntegritySpice = registerPowerIntegritySpice(app, {
     plugins: workbenchPlugins,
@@ -770,9 +778,9 @@ export async function startServer({
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders();
-    const emit = (event) => {
+    const emit = createTurnEmitter(b.provider, (event) => {
       if (!res.destroyed) res.write(`data: ${JSON.stringify(event)}\n\n`);
-    };
+    });
     const bridge = b.capabilities
       ? createAgentCapabilityBridge({
           sessionId,
@@ -921,6 +929,7 @@ export async function startServer({
       closePowerIntegritySpice();
       simulations.close();
       thermal.close();
+      powerSimulation.close();
       modelCadPreviews.close();
       closeComponentModels();
       closeAgentPdf();

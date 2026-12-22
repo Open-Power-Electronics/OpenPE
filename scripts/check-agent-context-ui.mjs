@@ -294,7 +294,7 @@ try {
   context = await send('Read live controls', true);
   assert.equal(context.ui.mode, 'interaction');
   assert.ok(
-    context.ui.presentation.controls.some((control) => control.label === 'SPICE Simulation'),
+    context.ui.presentation.controls.some((control) => control.label === 'SPICE'),
   );
   const observedReads = await page.evaluate(() => window.agentProjectReads.length);
   // Keep the submitted draft unchanged while editing: the retained conversation
@@ -334,7 +334,7 @@ try {
     context.ui.presentation.drawings.some((drawing) => drawing.label === 'PCB layout editor'),
   );
   await button('Schematic').click();
-  await button('SPICE Simulation').click();
+  await button('SPICE').click();
   await button('Run').click();
   await button('Stop').waitFor({ state: 'hidden' });
   const target = project.schematic.parts.find((part) => part.ref === 'J3');
@@ -392,7 +392,7 @@ try {
   assert.equal(context.simulation.waveformsVisible, false);
   assert.equal(context.simulation.result.status, 'completed');
   const completedConfig = context.simulation.config;
-  await button('SPICE Simulation').click();
+  await button('SPICE').click();
   await page.getByLabel('Input voltage (V)', { exact: true }).fill('18');
   context = await send('Edited setup keeps the previous result configuration', true);
   assert.equal(context.simulation.config.voltage, 18);

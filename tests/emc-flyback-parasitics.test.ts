@@ -1,3 +1,4 @@
+import { passiveValue } from '../lib/passive-value';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
@@ -15,7 +16,6 @@ import type { ParasiticsTerminalResult } from '../plugins/layout-parasitics/doma
 import type { LayoutParasiticsNetwork } from '../plugins/layout-parasitics/domain/network';
 import type { prepareParasiticsSchematicImport } from '../plugins/layout-parasitics/domain/schematic-import';
 import { registerLayoutParasiticsCapability } from '../plugins/layout-parasitics/renderer/capabilities';
-import { passiveValue } from '../plugins/spice-simulation/domain/spice';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 import { assertTaggedSheetImport } from '../scripts/child-sheet-test-helpers.mjs';
 

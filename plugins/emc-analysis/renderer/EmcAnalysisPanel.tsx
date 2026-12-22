@@ -22,11 +22,7 @@ import {
   type EmcReviewInput,
   type EmcReviewResult,
 } from '../domain/review';
-import {
-  EMC_MANUAL_CHECKS,
-  type EmcManualReview,
-  type EmcException,
-} from '../domain/report';
+import { EMC_MANUAL_CHECKS, type EmcManualReview, type EmcException } from '../domain/report';
 import './panel.css';
 
 type Tab = 'setup' | 'findings' | 'checklist';
@@ -675,8 +671,9 @@ export default function EmcAnalysisPanel({
               ))}
             </details>
             <details className="emc-section">
-              <summary>Engineering limits</summary>
-              <p className="emc-note">User review budgets, independent of regulatory limits.</p>
+              <summary title="User review budgets only. Regulatory limits are outside this check.">
+                Engineering limits
+              </summary>
               {limitFields.map(([key, label, unit]) => unitField(key, label, unit))}
             </details>
             {parsed.error && (
@@ -684,20 +681,13 @@ export default function EmcAnalysisPanel({
                 {parsed.error}
               </p>
             )}
-            {!hasIntent && (
-              <p className="emc-note">Assign a net, connector or decoupling pair to review.</p>
-            )}
           </div>
         )}
         {tab === 'findings' &&
           (!result ? (
             <div className="emc-empty">
               <ScanLine size={22} />
-              <p>
-                {pending
-                  ? 'Reviewing the current layout…'
-                  : 'Set design intent and run a layout check.'}
-              </p>
+              <p>{pending ? 'Reviewing the current layout…' : 'Run a check to see findings.'}</p>
             </div>
           ) : (
             <div className="emc-results" aria-label="Layout review results">
@@ -750,13 +740,9 @@ export default function EmcAnalysisPanel({
                 </section>
               ))}
               {!visibleFindings.length && (
-                <p className="emc-note">No findings match this filter. Coverage remains partial.</p>
+                <p className="emc-note">No matches. Coverage is partial.</p>
               )}
-              {result.truncated && (
-                <p className="emc-note">
-                  Finding details are truncated. Review coverage before drawing conclusions.
-                </p>
-              )}
+              {result.truncated && <p className="emc-note">Details truncated. Check coverage.</p>}
               {selectedFinding && (
                 <div className="emc-finding-detail" ref={detail} aria-label="Finding details">
                   <div className="emc-detail-heading">
@@ -867,7 +853,7 @@ export default function EmcAnalysisPanel({
         {tab === 'checklist' &&
           (!result ? (
             <div className="emc-empty">
-              <p>Run a layout check before recording reviews.</p>
+              <p>Run a check to start the review.</p>
             </div>
           ) : (
             <div className="emc-checklist" aria-label="Manual layout review">
@@ -969,6 +955,7 @@ export default function EmcAnalysisPanel({
           variant="quiet"
           busy={pending}
           busyLabel="Checking…"
+          title={hasIntent ? undefined : 'Assign a net, connector or decoupling pair first.'}
           disabled={!canCheck}
           onClick={() => void check()}
         />

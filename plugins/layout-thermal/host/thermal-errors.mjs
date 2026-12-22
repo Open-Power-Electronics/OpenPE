@@ -1,7 +1,7 @@
 const safeValidationMessages = new Set([
-  'Save the project and complete SPICE Simulation before loading its heat sources.',
-  'No matching completed SPICE result. Run SPICE Simulation for this project first.',
-  'Run SPICE Simulation again to record full-resolution heat inputs over the final 20% of the transient.',
+  'Save the project and complete SPICE before loading its heat sources.',
+  'No matching completed SPICE result. Run SPICE for this project first.',
+  'Run SPICE again to record full-resolution heat inputs over the final 20% of the transient.',
   'The SPICE heat sources are stale. Load SPICE heat sources again.',
   'SPICE heat input was changed. Reload SPICE heat sources or choose Manual.',
   'Thermal results do not match this board and its solver.',
@@ -20,7 +20,7 @@ const fallback = {
   result:
     'Saved thermal results could not be verified. Check their integrity or run Layout Thermal again.',
   spice:
-    'SPICE heat sources could not be loaded. Complete SPICE Simulation for the current project and try again.',
+    'SPICE heat sources could not be loaded. Complete SPICE for the current project and try again.',
 };
 
 /** Never return native output, exception details or paths from an async host failure.

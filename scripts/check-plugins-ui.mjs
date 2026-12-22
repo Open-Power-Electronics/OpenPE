@@ -211,7 +211,7 @@ try {
       .getByRole('button', { name: new RegExp(`^${name} `) })
       .locator('.plugins-count')
       .innerText();
-  await category('OpenPE').getByRole('button', { name: 'View SPICE Simulation' }).waitFor();
+  await category('OpenPE').getByRole('button', { name: 'View SPICE' }).waitFor();
   await category('Codex').getByRole('button', { name: 'View Design tools' }).waitFor();
   assert.equal(
     await nav.getByRole('button', { name: /^All plugins / }).getAttribute('aria-current'),
@@ -270,15 +270,15 @@ try {
   assert.ok(nativeMutations.every((row) => row.id === 'ai-pcb-layout@openpe'));
   nativeMutations.length = 0;
   await page.getByRole('button', { name: 'Back to plugins', exact: true }).click();
-  await category('OpenPE').getByRole('switch', { name: 'SPICE Simulation enabled' }).click();
+  await category('OpenPE').getByRole('switch', { name: 'SPICE enabled' }).click();
   await page.waitForFunction(
     () =>
       document
-        .querySelector('[aria-label="SPICE Simulation enabled"]')
+        .querySelector('[aria-label="SPICE enabled"]')
         ?.getAttribute('aria-checked') === 'false',
   );
   assert.equal(await page.getByRole('dialog').count(), 0);
-  await category('OpenPE').getByRole('button', { name: 'View SPICE Simulation' }).click();
+  await category('OpenPE').getByRole('button', { name: 'View SPICE' }).click();
   await page.getByRole('button', { name: 'Enable', exact: true }).click();
   await page.getByText('Enabled', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Uninstall', exact: true }).click();
@@ -290,12 +290,12 @@ try {
   await page.getByRole('button', { name: 'Back to plugins', exact: true }).click();
   await choose('All plugins');
   assert.equal(
-    await category('OpenPE').getByRole('button', { name: 'View SPICE Simulation' }).count(),
+    await category('OpenPE').getByRole('button', { name: 'View SPICE' }).count(),
     0,
   );
   await choose('OpenPE');
   await category('OpenPE').getByRole('button', { name: 'Install', exact: true }).click();
-  await category('OpenPE').getByRole('switch', { name: 'SPICE Simulation enabled' }).waitFor();
+  await category('OpenPE').getByRole('switch', { name: 'SPICE enabled' }).waitFor();
   assert.deepEqual(
     nativeMutations.map((row) => row.action),
     ['disable', 'enable', 'uninstall', 'install'],
@@ -438,7 +438,7 @@ try {
   await page.getByRole('button', { name: 'Return to workspace' }).click();
   await page.getByRole('region', { name: 'Plugins', exact: true }).waitFor({ state: 'detached' });
   await page.evaluate(() => window.mountPlugins());
-  await category('OpenPE').getByRole('button', { name: 'View SPICE Simulation' }).waitFor();
+  await category('OpenPE').getByRole('button', { name: 'View SPICE' }).waitFor();
   await choose('Claude Code');
   await category('Claude Code').getByRole('button', { name: 'View Design tools' }).waitFor();
   assert.deepEqual(reads, before);

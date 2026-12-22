@@ -70,6 +70,7 @@ test('production build verifies solvers concurrently and checks architecture aft
   await build.finish('prepare-ngspice.mjs');
   await build.finish('prepare-default-examples.ts');
   await build.finish('prepare-thermal.mjs');
+  await build.finish('prepare-pulsim.mjs');
   await build.finish('build-pcb-geometry.mjs');
   await build.finish('next');
   assert.equal(await result, 0);
@@ -90,13 +91,19 @@ test('production build verifies solvers concurrently and checks architecture aft
       'check-architecture.mjs',
       'prepare-default-examples.ts',
       'prepare-thermal.mjs',
+      'prepare-pulsim.mjs',
       'build-pcb-geometry.mjs',
     ].every((step) => build.events.indexOf(`finish ${step}`) < build.events.indexOf('start next')),
   );
   for (const { step, options } of build.launches) {
     assert.equal(options.windowsHide, true);
     assert.notEqual(options.shell, true);
-    const buffered = ['check-architecture.mjs', 'prepare-ngspice.mjs', 'prepare-thermal.mjs'];
+    const buffered = [
+      'check-architecture.mjs',
+      'prepare-ngspice.mjs',
+      'prepare-thermal.mjs',
+      'prepare-pulsim.mjs',
+    ];
     assert.equal(options.stdio === 'inherit', !buffered.includes(step), step);
   }
   assert.match(build.output(), /Architecture output/);
@@ -107,6 +114,7 @@ for (const failing of [
   'check-architecture.mjs',
   'prepare-default-examples.ts',
   'prepare-thermal.mjs',
+  'prepare-pulsim.mjs',
   'build-pcb-geometry.mjs',
 ])
   test(`production build stops before the renderer when ${failing} fails`, async () => {
@@ -114,6 +122,7 @@ for (const failing of [
     const result = runBuild({ spawnProcess: build.spawnProcess, output: build.sink });
     await build.finish('prepare-ngspice.mjs');
     await build.finish('prepare-thermal.mjs');
+    if (failing !== 'prepare-thermal.mjs') await build.finish('prepare-pulsim.mjs');
     await build.finish('build-format.mjs');
     if (failing !== 'build-format.mjs')
       for (const step of [

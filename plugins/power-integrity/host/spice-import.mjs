@@ -94,7 +94,7 @@ export function registerPowerIntegritySpice(app, { plugins, prepareWaveform }) {
         await Promise.all(pluginIds.map((id) => plugins.require(id)));
       } catch {
         return res.status(403).json({
-          error: 'Install and enable Power Integrity and SPICE Simulation to import SPICE inputs.',
+          error: 'Install and enable Power Integrity and SPICE to import SPICE inputs.',
         });
       }
       control.signal.throwIfAborted();

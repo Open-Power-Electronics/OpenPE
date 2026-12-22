@@ -35,5 +35,5 @@ Real provider and solver checks require separate opt-in.
 | [Agent CLI](agent-cli.mjs), [plugin CLI](plugin-cli.mjs), [plugin toggle](plugin-toggle.mjs) | Provider discovery, plugin changes and cancellation |
 | [Codex tools](agent-capability-cli.mjs), [Claude tools](agent-capability-claude-cli.mjs) | Scoped query, execute and observe calls |
 | [Codex sessions](agent-codex-native-cli.mjs), [Claude sessions](agent-claude-native-cli.mjs) | Native conversation continuation |
-| [DeepSeek ACP](agent-acp-cli.mjs), [Pi RPC](agent-pi-cli.mjs), [Antigravity ACP](antigravity-acp.mjs) | Provider-specific model discovery, tool restrictions and cancellation |
+| [DeepSeek ACP](agent-acp-cli.mjs), [Pi RPC](agent-pi-cli.mjs), [Antigravity ACP](antigravity-acp.mjs) | Provider-specific model discovery, process reuse, credential rotation, tool restrictions and cancellation |
 | [Workbench plugins](workbench-plugins.ts) | Bundled plugin catalog for renderer capability tests |
