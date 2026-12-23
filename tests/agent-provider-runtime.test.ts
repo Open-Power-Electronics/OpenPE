@@ -327,6 +327,18 @@ test('Pi model discovery accepts a state-first response and marks non-text model
   assert.equal(result.models[4].textInput, false);
 });
 
+test('Pi model discovery accepts aggregated catalogs larger than 500 models', async () => {
+  const result = await listAgentModels('pi', cwd, new AbortController().signal, {
+    resolve: async () => launch('large-catalog'),
+  });
+  assert.equal(result.defaultModel, 'fixture/fixture-model');
+  assert.equal(result.models.length, 605);
+  assert.equal(result.models[0].id, 'fixture/catalog-model-0');
+  assert.equal(result.models[599].id, 'fixture/catalog-model-599');
+  assert.equal(result.models[600].id, 'fixture/fixture-model');
+  assert.ok(result.models.every((item: any) => item.id !== 'fixture/--bad'));
+});
+
 test('Pi refuses to prompt when the selected provider-qualified model was not applied', async () => {
   const events: any[] = [];
   const result = await runAgent(
