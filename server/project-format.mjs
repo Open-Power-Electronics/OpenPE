@@ -4220,21 +4220,21 @@ var require_clipper = __commonJS({
           }
         }
       };
-      ClipperLib.Clipper.GetBounds = function(paths) {
-        var i = 0, cnt = paths.length;
-        while (i < cnt && paths[i].length === 0) i++;
+      ClipperLib.Clipper.GetBounds = function(paths2) {
+        var i = 0, cnt = paths2.length;
+        while (i < cnt && paths2[i].length === 0) i++;
         if (i === cnt) return new ClipperLib.IntRect(0, 0, 0, 0);
         var result = new ClipperLib.IntRect();
-        result.left = paths[i][0].X;
+        result.left = paths2[i][0].X;
         result.right = result.left;
-        result.top = paths[i][0].Y;
+        result.top = paths2[i][0].Y;
         result.bottom = result.top;
         for (; i < cnt; i++)
-          for (var j = 0, jlen = paths[i].length; j < jlen; j++) {
-            if (paths[i][j].X < result.left) result.left = paths[i][j].X;
-            else if (paths[i][j].X > result.right) result.right = paths[i][j].X;
-            if (paths[i][j].Y < result.top) result.top = paths[i][j].Y;
-            else if (paths[i][j].Y > result.bottom) result.bottom = paths[i][j].Y;
+          for (var j = 0, jlen = paths2[i].length; j < jlen; j++) {
+            if (paths2[i][j].X < result.left) result.left = paths2[i][j].X;
+            else if (paths2[i][j].X > result.right) result.right = paths2[i][j].X;
+            if (paths2[i][j].Y < result.top) result.top = paths2[i][j].Y;
+            else if (paths2[i][j].Y > result.bottom) result.bottom = paths2[i][j].Y;
           }
         return result;
       };
@@ -4667,20 +4667,20 @@ var require_clipper = __commonJS({
       ClipperLib.Clipper.MinkowskiSum = function(pattern, path_or_paths, pathIsClosed) {
         if (!(path_or_paths[0] instanceof Array)) {
           var path = path_or_paths;
-          var paths = ClipperLib.Clipper.Minkowski(pattern, path, true, pathIsClosed);
+          var paths2 = ClipperLib.Clipper.Minkowski(pattern, path, true, pathIsClosed);
           var c = new ClipperLib.Clipper();
-          c.AddPaths(paths, ClipperLib.PolyType.ptSubject, true);
-          c.Execute(ClipperLib.ClipType.ctUnion, paths, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
-          return paths;
+          c.AddPaths(paths2, ClipperLib.PolyType.ptSubject, true);
+          c.Execute(ClipperLib.ClipType.ctUnion, paths2, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+          return paths2;
         } else {
-          var paths = path_or_paths;
+          var paths2 = path_or_paths;
           var solution = new ClipperLib.Paths();
           var c = new ClipperLib.Clipper();
-          for (var i = 0; i < paths.length; ++i) {
-            var tmp = ClipperLib.Clipper.Minkowski(pattern, paths[i], true, pathIsClosed);
+          for (var i = 0; i < paths2.length; ++i) {
+            var tmp = ClipperLib.Clipper.Minkowski(pattern, paths2[i], true, pathIsClosed);
             c.AddPaths(tmp, ClipperLib.PolyType.ptSubject, true);
             if (pathIsClosed) {
-              var path = ClipperLib.Clipper.TranslatePath(paths[i], pattern[0]);
+              var path = ClipperLib.Clipper.TranslatePath(paths2[i], pattern[0]);
               c.AddPath(path, ClipperLib.PolyType.ptClip, true);
             }
           }
@@ -4700,18 +4700,18 @@ var require_clipper = __commonJS({
         return outPath;
       };
       ClipperLib.Clipper.MinkowskiDiff = function(poly1, poly2) {
-        var paths = ClipperLib.Clipper.Minkowski(poly1, poly2, false, true);
+        var paths2 = ClipperLib.Clipper.Minkowski(poly1, poly2, false, true);
         var c = new ClipperLib.Clipper();
-        c.AddPaths(paths, ClipperLib.PolyType.ptSubject, true);
-        c.Execute(ClipperLib.ClipType.ctUnion, paths, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
-        return paths;
+        c.AddPaths(paths2, ClipperLib.PolyType.ptSubject, true);
+        c.Execute(ClipperLib.ClipType.ctUnion, paths2, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+        return paths2;
       };
       ClipperLib.Clipper.PolyTreeToPaths = function(polytree) {
         var result = new Array();
         ClipperLib.Clipper.AddPolyNodeToPaths(polytree, ClipperLib.Clipper.NodeType.ntAny, result);
         return result;
       };
-      ClipperLib.Clipper.AddPolyNodeToPaths = function(polynode, nt, paths) {
+      ClipperLib.Clipper.AddPolyNodeToPaths = function(polynode, nt, paths2) {
         var match = true;
         switch (nt) {
           case ClipperLib.Clipper.NodeType.ntOpen:
@@ -4723,9 +4723,9 @@ var require_clipper = __commonJS({
             break;
         }
         if (polynode.m_polygon.length > 0 && match)
-          paths.push(polynode.m_polygon);
+          paths2.push(polynode.m_polygon);
         for (var $i3 = 0, $t3 = polynode.Childs(), $l3 = $t3.length, pn = $t3[$i3]; $i3 < $l3; $i3++, pn = $t3[$i3])
-          ClipperLib.Clipper.AddPolyNodeToPaths(pn, nt, paths);
+          ClipperLib.Clipper.AddPolyNodeToPaths(pn, nt, paths2);
       };
       ClipperLib.Clipper.OpenPathsFromPolyTree = function(polytree) {
         var result = new ClipperLib.Paths();
@@ -4802,9 +4802,9 @@ var require_clipper = __commonJS({
             this.m_lowest = new ClipperLib.IntPoint2(this.m_polyNodes.ChildCount() - 1, k);
         }
       };
-      ClipperLib.ClipperOffset.prototype.AddPaths = function(paths, joinType, endType) {
-        for (var i = 0, ilen = paths.length; i < ilen; i++)
-          this.AddPath(paths[i], joinType, endType);
+      ClipperLib.ClipperOffset.prototype.AddPaths = function(paths2, joinType, endType) {
+        for (var i = 0, ilen = paths2.length; i < ilen; i++)
+          this.AddPath(paths2[i], joinType, endType);
       };
       ClipperLib.ClipperOffset.prototype.FixOrientations = function() {
         if (this.m_lowest.X >= 0 && !ClipperLib.Clipper.Orientation(this.m_polyNodes.Childs()[this.m_lowest.X].m_polygon)) {
@@ -5109,28 +5109,28 @@ var require_clipper = __commonJS({
         }
       };
       ClipperLib.JS = {};
-      ClipperLib.JS.AreaOfPolygon = function(poly, scale) {
-        if (!scale) scale = 1;
-        return ClipperLib.Clipper.Area(poly) / (scale * scale);
+      ClipperLib.JS.AreaOfPolygon = function(poly, scale2) {
+        if (!scale2) scale2 = 1;
+        return ClipperLib.Clipper.Area(poly) / (scale2 * scale2);
       };
-      ClipperLib.JS.AreaOfPolygons = function(poly, scale) {
-        if (!scale) scale = 1;
+      ClipperLib.JS.AreaOfPolygons = function(poly, scale2) {
+        if (!scale2) scale2 = 1;
         var area = 0;
         for (var i = 0; i < poly.length; i++) {
           area += ClipperLib.Clipper.Area(poly[i]);
         }
-        return area / (scale * scale);
+        return area / (scale2 * scale2);
       };
-      ClipperLib.JS.BoundsOfPath = function(path, scale) {
-        return ClipperLib.JS.BoundsOfPaths([path], scale);
+      ClipperLib.JS.BoundsOfPath = function(path, scale2) {
+        return ClipperLib.JS.BoundsOfPaths([path], scale2);
       };
-      ClipperLib.JS.BoundsOfPaths = function(paths, scale) {
-        if (!scale) scale = 1;
-        var bounds = ClipperLib.Clipper.GetBounds(paths);
-        bounds.left /= scale;
-        bounds.bottom /= scale;
-        bounds.right /= scale;
-        bounds.top /= scale;
+      ClipperLib.JS.BoundsOfPaths = function(paths2, scale2) {
+        if (!scale2) scale2 = 1;
+        var bounds = ClipperLib.Clipper.GetBounds(paths2);
+        bounds.left /= scale2;
+        bounds.bottom /= scale2;
+        bounds.right /= scale2;
+        bounds.top /= scale2;
         return bounds;
       };
       ClipperLib.JS.Clean = function(polygon, delta) {
@@ -5302,7 +5302,7 @@ var require_clipper = __commonJS({
         }
         return results;
       };
-      ClipperLib.JS.PerimeterOfPath = function(path, closed, scale) {
+      ClipperLib.JS.PerimeterOfPath = function(path, closed, scale2) {
         if (typeof path === "undefined") return 0;
         var sqrt = Math.sqrt;
         var perimeter = 0;
@@ -5323,59 +5323,59 @@ var require_clipper = __commonJS({
           perimeter += sqrt((p1x - p2x) * (p1x - p2x) + (p1y - p2y) * (p1y - p2y));
         }
         if (closed) path.pop();
-        return perimeter / scale;
+        return perimeter / scale2;
       };
-      ClipperLib.JS.PerimeterOfPaths = function(paths, closed, scale) {
-        if (!scale) scale = 1;
+      ClipperLib.JS.PerimeterOfPaths = function(paths2, closed, scale2) {
+        if (!scale2) scale2 = 1;
         var perimeter = 0;
-        for (var i = 0; i < paths.length; i++) {
-          perimeter += ClipperLib.JS.PerimeterOfPath(paths[i], closed, scale);
+        for (var i = 0; i < paths2.length; i++) {
+          perimeter += ClipperLib.JS.PerimeterOfPath(paths2[i], closed, scale2);
         }
         return perimeter;
       };
-      ClipperLib.JS.ScaleDownPath = function(path, scale) {
+      ClipperLib.JS.ScaleDownPath = function(path, scale2) {
         var i, p;
-        if (!scale) scale = 1;
+        if (!scale2) scale2 = 1;
         i = path.length;
         while (i--) {
           p = path[i];
-          p.X = p.X / scale;
-          p.Y = p.Y / scale;
+          p.X = p.X / scale2;
+          p.Y = p.Y / scale2;
         }
       };
-      ClipperLib.JS.ScaleDownPaths = function(paths, scale) {
+      ClipperLib.JS.ScaleDownPaths = function(paths2, scale2) {
         var i, j, p;
-        if (!scale) scale = 1;
-        i = paths.length;
+        if (!scale2) scale2 = 1;
+        i = paths2.length;
         while (i--) {
-          j = paths[i].length;
+          j = paths2[i].length;
           while (j--) {
-            p = paths[i][j];
-            p.X = p.X / scale;
-            p.Y = p.Y / scale;
+            p = paths2[i][j];
+            p.X = p.X / scale2;
+            p.Y = p.Y / scale2;
           }
         }
       };
-      ClipperLib.JS.ScaleUpPath = function(path, scale) {
+      ClipperLib.JS.ScaleUpPath = function(path, scale2) {
         var i, p, round3 = Math.round;
-        if (!scale) scale = 1;
+        if (!scale2) scale2 = 1;
         i = path.length;
         while (i--) {
           p = path[i];
-          p.X = round3(p.X * scale);
-          p.Y = round3(p.Y * scale);
+          p.X = round3(p.X * scale2);
+          p.Y = round3(p.Y * scale2);
         }
       };
-      ClipperLib.JS.ScaleUpPaths = function(paths, scale) {
+      ClipperLib.JS.ScaleUpPaths = function(paths2, scale2) {
         var i, j, p, round3 = Math.round;
-        if (!scale) scale = 1;
-        i = paths.length;
+        if (!scale2) scale2 = 1;
+        i = paths2.length;
         while (i--) {
-          j = paths[i].length;
+          j = paths2[i].length;
           while (j--) {
-            p = paths[i][j];
-            p.X = round3(p.X * scale);
-            p.Y = round3(p.Y * scale);
+            p = paths2[i][j];
+            p.X = round3(p.X * scale2);
+            p.Y = round3(p.Y * scale2);
           }
         }
       };
@@ -5405,14 +5405,14 @@ var require_clipper = __commonJS({
       };
       ClipperLib.JS.ExPolygonsToPaths = function(expolygons) {
         var a, i, alen, ilen;
-        var paths = new ClipperLib.Paths();
+        var paths2 = new ClipperLib.Paths();
         for (a = 0, alen = expolygons.length; a < alen; a++) {
-          paths.push(expolygons[a].outer);
+          paths2.push(expolygons[a].outer);
           for (i = 0, ilen = expolygons[a].holes.length; i < ilen; i++) {
-            paths.push(expolygons[a].holes[i]);
+            paths2.push(expolygons[a].holes[i]);
           }
         }
-        return paths;
+        return paths2;
       };
       ClipperLib.JS.PolyTreeToExPolygons = function(polytree) {
         var expolygons = new ClipperLib.ExPolygons();
@@ -5664,14 +5664,14 @@ var sheetPinShapes = ["input", "output", "bidirectional", "tri_state", "passive"
 function schematicSymbols(pages) {
   const root = pages[0].circuit;
   if (pages.length === 1) return root;
-  const paths = /* @__PURE__ */ new Map();
+  const paths2 = /* @__PURE__ */ new Map();
   const symbolPaths = /* @__PURE__ */ new Map();
   const symbolLibraries = /* @__PURE__ */ new Map();
   const ids = /* @__PURE__ */ new Set();
   const parts = [];
   for (const { circuit, parentId, blockId, instancePath, nativeIds } of pages) {
-    const path = instancePath ?? (parentId ? `${paths.get(parentId)}/${blockId}` : `/${root.id}`);
-    paths.set(circuit.id, path);
+    const path = instancePath ?? (parentId ? `${paths2.get(parentId)}/${blockId}` : `/${root.id}`);
+    paths2.set(circuit.id, path);
     for (const part2 of circuit.parts) {
       const id = part2.id.toLowerCase();
       if (ids.has(id)) invalid(`duplicate symbol UUID ${part2.id} across sheets.`);
@@ -5746,8 +5746,8 @@ function schematicSheetBlocks(circuit) {
     const nodes = children(node, "pin");
     if (nodes.length > maxSheetPins) invalid(`a sheet block supports up to ${maxSheetPins} pins.`);
     const pins = nodes.map((pin) => {
-      const [px, py, angle2] = geometry(child(pin, "at"), 3);
-      if (!angles.includes(angle2)) invalid("sheet pins must use orthogonal directions.");
+      const [px, py, angle3] = geometry(child(pin, "at"), 3);
+      if (!angles.includes(angle3)) invalid("sheet pins must use orthogonal directions.");
       const withinX = px >= x - 1e-5 && px <= x + width + 1e-5;
       const withinY = py >= y - 1e-5 && py <= y + height + 1e-5;
       if (!withinX || !withinY || ![px - x, px - x - width, py - y, py - y - height].some((d) => Math.abs(d) <= 1e-5))
@@ -5758,7 +5758,7 @@ function schematicSheetBlocks(circuit) {
         shape: shapeOf(val(pin, 2)),
         x: px,
         y: py,
-        angle: angle2
+        angle: angle3
       };
     });
     if (new Set(pins.map(({ name }) => name)).size !== pins.length)
@@ -5791,13 +5791,13 @@ function schematicSheetPorts(circuit) {
   const cached2 = ownedPorts.get(circuit);
   if (cached2) return cached2;
   const ports = children(circuit.original ?? [], "hierarchical_label").map((node) => {
-    const [x, y, angle2] = geometry(child(node, "at"), 3);
-    if (!angles.includes(angle2)) invalid("hierarchical ports must use orthogonal directions.");
+    const [x, y, angle3] = geometry(child(node, "at"), 3);
+    if (!angles.includes(angle3)) invalid("hierarchical ports must use orthogonal directions.");
     return {
       id: uuid(node),
       x,
       y,
-      angle: angle2,
+      angle: angle3,
       name: labelName(val(node)),
       shape: shapeOf(val(child(node, "shape")))
     };
@@ -6360,12 +6360,12 @@ function symbolAnnotation(part2, library, field) {
       anchor: justify?.includes("left") ? "start" : justify?.includes("right") ? "end" : "middle"
     };
   }
-  const angle2 = -part2.rotation * Math.PI / 180, x = num(at), y = -num(at, 2);
+  const angle3 = -part2.rotation * Math.PI / 180, x = num(at), y = -num(at, 2);
   if (val(child(property2, "do_not_autoplace")) !== "yes") {
     const points2 = [];
     const add3 = (px, py) => points2.push({
-      x: part2.x + (part2.mirror === "y" ? -1 : 1) * (px * Math.cos(angle2) + py * Math.sin(angle2)),
-      y: part2.y + (part2.mirror === "x" ? -1 : 1) * (px * Math.sin(angle2) - py * Math.cos(angle2))
+      x: part2.x + (part2.mirror === "y" ? -1 : 1) * (px * Math.cos(angle3) + py * Math.sin(angle3)),
+      y: part2.y + (part2.mirror === "x" ? -1 : 1) * (px * Math.sin(angle3) - py * Math.cos(angle3))
     });
     for (const unit of unitGraphics(library, part2.unit || 1)) {
       for (const primitive2 of unit.filter((n) => Array.isArray(n))) {
@@ -6405,8 +6405,8 @@ function symbolAnnotation(part2, library, field) {
     }
   }
   return {
-    x: part2.x + x * Math.cos(angle2) - y * Math.sin(angle2),
-    y: part2.y + x * Math.sin(angle2) + y * Math.cos(angle2),
+    x: part2.x + x * Math.cos(angle3) - y * Math.sin(angle3),
+    y: part2.y + x * Math.sin(angle3) + y * Math.cos(angle3),
     anchor: "middle"
   };
 }
@@ -6516,22 +6516,22 @@ function pngGeometry(data, reject) {
   let widthPPI = 300;
   let imageData = false;
   let density = false;
-  for (let offset = 33; offset + 12 <= bytes.length; ) {
-    const length = uint32(offset);
-    const kind = bytes.slice(offset + 4, offset + 8);
-    const end = offset + length + 12;
+  for (let offset2 = 33; offset2 + 12 <= bytes.length; ) {
+    const length = uint32(offset2);
+    const kind = bytes.slice(offset2 + 4, offset2 + 8);
+    const end = offset2 + length + 12;
     if (end > bytes.length) return reject();
     if (kind === "IEND" && !length && end === bytes.length && imageData)
       return { width, height, widthPPI };
     if (kind === "IDAT") imageData ||= length > 0;
     if (kind === "pHYs") {
-      if (density || imageData || length !== 9 || bytes.charCodeAt(offset + 16) > 1)
+      if (density || imageData || length !== 9 || bytes.charCodeAt(offset2 + 16) > 1)
         return reject();
       density = true;
-      const ppi = Math.round(uint32(offset + 8) * 0.0254);
-      if (bytes.charCodeAt(offset + 16) === 1 && ppi > 1) widthPPI = ppi;
+      const ppi = Math.round(uint32(offset2 + 8) * 0.0254);
+      if (bytes.charCodeAt(offset2 + 16) === 1 && ppi > 1) widthPPI = ppi;
     }
-    offset = end;
+    offset2 = end;
   }
   return reject();
 }
@@ -6543,11 +6543,11 @@ function readKiCadEmbeddedPng(node, reject) {
     return reject();
   const x = num(at);
   const y = num(at, 2);
-  const scale = scaleRecord ? num(scaleRecord) : 1;
-  if (![x, y, scale].every(Number.isFinite) || scale <= 0) return reject();
+  const scale2 = scaleRecord ? num(scaleRecord) : 1;
+  if (![x, y, scale2].every(Number.isFinite) || scale2 <= 0) return reject();
   const encoded = data.slice(1).map((_, i) => val(data, i + 1)).join("");
   const png = pngGeometry(encoded, reject);
-  const mmPerPixel = scale * 25.4 / png.widthPPI;
+  const mmPerPixel = scale2 * 25.4 / png.widthPPI;
   const width = png.width * mmPerPixel;
   const height = png.height * mmPerPixel;
   if (width < 1e-6 || height < 1e-6 || Math.abs(x) + width / 2 > 1e5 || Math.abs(y) + height / 2 > 1e5)
@@ -6572,9 +6572,9 @@ var invalidImage = () => {
 function readImage(node) {
   const cached2 = cachedImages.get(node);
   if (cached2) return cached2;
-  const scale = child(node, "scale");
+  const scale2 = child(node, "scale");
   const uuid2 = child(node, "uuid");
-  if (node.length !== (scale ? 5 : 4) || uuid2?.length !== 2) return invalidImage();
+  if (node.length !== (scale2 ? 5 : 4) || uuid2?.length !== 2) return invalidImage();
   const id = val(uuid2);
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return invalidImage();
   const image = { id, ...readKiCadEmbeddedPng(node, invalidImage) };
@@ -7165,6 +7165,28 @@ function pcbNativeCopperLayerId(layer) {
 }
 
 // lib/pcb-collision.ts
+function makeBoundsIndex(items, spend) {
+  const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const item of items) {
+    spend?.();
+    bounds.minX = Math.min(bounds.minX, item.minX);
+    bounds.maxX = Math.max(bounds.maxX, item.maxX);
+    bounds.minY = Math.min(bounds.minY, item.minY);
+    bounds.maxY = Math.max(bounds.maxY, item.maxY);
+  }
+  if (items.length <= 8) return { ...bounds, items };
+  const horizontal = bounds.maxX - bounds.minX >= bounds.maxY - bounds.minY;
+  items.sort((a, b) => {
+    spend?.();
+    return horizontal ? a.minX + a.maxX - b.minX - b.maxX : a.minY + a.maxY - b.minY - b.maxY;
+  });
+  const middle = Math.floor(items.length / 2);
+  return {
+    ...bounds,
+    left: makeBoundsIndex(items.slice(0, middle), spend),
+    right: makeBoundsIndex(items.slice(middle), spend)
+  };
+}
 var squaredDistance = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 function pointSegmentDistance(p, a, b) {
   const length = squaredDistance(a, b);
@@ -7222,6 +7244,9 @@ function readPCBTextLineSpacing(font, fail9) {
     return fail9("Invalid native PCB text line spacing.");
   return { lineSpacing: value || 0 };
 }
+function pcbTextLineAdvance(text2) {
+  return text2.size.y * 1.25 * (text2.lineSpacing ?? 1);
+}
 function readPCBTextFont(text2, font, fail9) {
   const faces = children(font, "face");
   const caches = children(text2, "render_cache");
@@ -7263,6 +7288,9 @@ function writePCBTextRenderCache(cache) {
   );
   return ` (render_cache ${quote(cache.value)} ${cache.rotation}${polygons.join("")})`;
 }
+function pcbTextDisplayValue(text2) {
+  return text2.nativeExpansion?.source === text2.value ? text2.nativeExpansion.value : text2.value;
+}
 function footprintTextPlacement(node, fail9) {
   const at = child(node, "at");
   const inPosition = at?.at(-1) === "unlocked";
@@ -7291,6 +7319,37 @@ function readPCBPadRoundRectRatio(node, fail9) {
   if (duplicate || record3.length !== 2 || typeof raw !== "string" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw) || !(ratio >= 0 && ratio <= 0.5))
     fail9("Pad corner ratio must be between 0 and 0.5.");
   return ratio || 0;
+}
+function transformPCBGraphic(g, point3, angle3 = (n) => n) {
+  return {
+    ...g,
+    start: point3(g.start),
+    end: point3(g.end),
+    ...g.mid ? { mid: point3(g.mid) } : {},
+    ...g.points ? { points: g.points.map(point3) } : {},
+    ...g.polygonArcs ? { polygonArcs: g.polygonArcs.map((arc) => ({ ...arc, mid: point3(arc.mid) })) } : {},
+    ...g.text ? { text: { ...g.text, rotation: angle3(g.text.rotation) } } : {},
+    ...g.textBox?.outline ? { textBox: { ...g.textBox, outline: g.textBox.outline.map(point3) } } : {},
+    ...g.dimension?.caption ? {
+      dimension: {
+        ...g.dimension,
+        caption: {
+          ...g.dimension.caption,
+          ...point3(g.dimension.caption),
+          rotation: angle3(g.dimension.caption.rotation)
+        }
+      }
+    } : {}
+  };
+}
+function transformPCBZone(z, point3) {
+  return {
+    ...z,
+    outline: z.outline.map(point3),
+    ...z.nativeOutlineArcs ? { nativeOutlineArcs: z.nativeOutlineArcs.map((arc) => ({ ...arc, mid: point3(arc.mid) })) } : {},
+    ...z.holes ? { holes: z.holes.map((h) => h.map(point3)) } : {},
+    ...z.filledPolygons ? { filledPolygons: z.filledPolygons.map((p) => ({ ...p, points: p.points.map(point3) })) } : {}
+  };
 }
 function pcbZoneCircle(zone) {
   if (!zone.nativeCircularOutline) return void 0;
@@ -7326,13 +7385,27 @@ function pcbZoneSelectionVertices(zone) {
     const divisions = Math.ceil(Math.abs(arc.delta) / (Math.PI / 24));
     return Array.from({ length: divisions }, (_, i) => {
       if (!i) return start;
-      const angle2 = arc.start + arc.delta * i / divisions;
+      const angle3 = arc.start + arc.delta * i / divisions;
       return {
-        x: arc.center.x + arc.radius * Math.cos(angle2),
-        y: arc.center.y + arc.radius * Math.sin(angle2)
+        x: arc.center.x + arc.radius * Math.cos(angle3),
+        y: arc.center.y + arc.radius * Math.sin(angle3)
       };
     });
   });
+}
+function pcbCenterMarkStrokes({
+  start,
+  end
+}) {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  return [
+    [{ x: start.x - dx, y: start.y - dy }, { ...end }],
+    [
+      { x: start.x + dy, y: start.y - dx },
+      { x: start.x - dy, y: start.y + dx }
+    ]
+  ];
 }
 function pcbArc(g) {
   const a = g.start, b = g.mid, c = g.end;
@@ -7356,14 +7429,132 @@ function pcbArcBoundsPoints(g) {
   if (!arc) return points2;
   const tau = Math.PI * 2;
   const direction = Math.sign(arc.delta);
-  for (const angle2 of [0, Math.PI / 2, Math.PI, 3 * Math.PI / 2]) {
-    if ((direction * (angle2 - arc.start) + tau * 2) % tau > Math.abs(arc.delta)) continue;
+  for (const angle3 of [0, Math.PI / 2, Math.PI, 3 * Math.PI / 2]) {
+    if ((direction * (angle3 - arc.start) + tau * 2) % tau > Math.abs(arc.delta)) continue;
     points2.push({
-      x: arc.center.x + arc.radius * Math.cos(angle2),
-      y: arc.center.y + arc.radius * Math.sin(angle2)
+      x: arc.center.x + arc.radius * Math.cos(angle3),
+      y: arc.center.y + arc.radius * Math.sin(angle3)
     });
   }
   return points2;
+}
+function pcbRoundedRectArcs(g) {
+  const radius = g.roundedRectRadius;
+  const vertices = [g.start, ...g.points, g.end];
+  return vertices.map((vertex, i) => {
+    const offset2 = (neighbor) => {
+      const dx = neighbor.x - vertex.x, dy = neighbor.y - vertex.y;
+      const length = Math.hypot(dx, dy);
+      return { x: dx * radius / length, y: dy * radius / length };
+    };
+    const before = offset2(vertices[(i + 3) % 4]);
+    const after = offset2(vertices[(i + 1) % 4]);
+    return {
+      start: { x: vertex.x + before.x, y: vertex.y + before.y },
+      center: { x: vertex.x + before.x + after.x, y: vertex.y + before.y + after.y },
+      clockwise: before.x * after.y - before.y * after.x < 0,
+      end: { x: vertex.x + after.x, y: vertex.y + after.y }
+    };
+  });
+}
+function pcbBezierIsStationary(g) {
+  const { start, end } = g;
+  return [end, ...g.points].every((point3) => point3.x === start.x && point3.y === start.y);
+}
+function pcbBezierVertices(g, tolerance = 5e-3) {
+  if (pcbBezierIsStationary(g)) return [g.start, g.end];
+  const maxDepth2 = 16;
+  const vertices = [g.start];
+  const half = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const subdivide = (start, first2, second2, end, depth) => {
+    const flat = Math.max(pointSegmentDistance(first2, start, end), pointSegmentDistance(second2, start, end)) <= tolerance ** 2;
+    if (flat && (depth < maxDepth2 || start.x !== end.x || start.y !== end.y)) {
+      if (vertices.length >= 16384) throw new Error("B\xE9zier subdivision exceeds the vertex limit.");
+      vertices.push(end);
+      return;
+    }
+    if (!depth) throw new Error("B\xE9zier subdivision cannot meet the requested geometry tolerance.");
+    const a = half(start, first2), b = half(first2, second2), c = half(second2, end);
+    const d = half(a, b), e = half(b, c);
+    const middle = half(d, e);
+    subdivide(start, a, d, middle, depth - 1);
+    subdivide(middle, e, c, end, depth - 1);
+  };
+  const [first, second] = g.points;
+  subdivide(g.start, first, second, g.end, maxDepth2);
+  return vertices;
+}
+function pcbBezierBoundsPoints(g) {
+  const [first, second] = g.points;
+  const parameters = /* @__PURE__ */ new Set();
+  for (const axis of ["x", "y"]) {
+    const c = first[axis] - g.start[axis];
+    const d = second[axis] - first[axis];
+    const e = g.end[axis] - second[axis];
+    const a = c - 2 * d + e;
+    const b = 2 * (d - c);
+    const discriminant = b * b - 4 * a * c;
+    if (a === 0) {
+      if (b !== 0) parameters.add(-c / b);
+    } else if (discriminant >= 0) {
+      const root = Math.sqrt(discriminant);
+      parameters.add((-b + root) / (2 * a));
+      parameters.add((-b - root) / (2 * a));
+    }
+  }
+  const extrema = [...parameters].filter((t) => t > 0 && t < 1).map((t) => {
+    const s = 1 - t;
+    const at = (axis) => s ** 3 * g.start[axis] + 3 * s ** 2 * t * first[axis] + 3 * s * t ** 2 * second[axis] + t ** 3 * g.end[axis];
+    return { x: at("x"), y: at("y") };
+  });
+  return [g.start, ...extrema, g.end];
+}
+function pcbGraphicPoints(g) {
+  if (g.text?.hidden) return [];
+  if (g.dimension?.type === "center") return pcbCenterMarkStrokes(g).flat();
+  if (g.kind === "point") {
+    const { x, y } = g.start;
+    const r = g.width / 2;
+    return [
+      { x: x - r, y: y - r },
+      { x: x + r, y: y + r }
+    ];
+  }
+  if (g.kind === "curve") return pcbBezierBoundsPoints(g);
+  if (g.kind === "circle" || g.kind === "arc") {
+    const arc = g.kind === "arc" ? pcbArc(g) : null, center = arc?.center ?? g.start, r = arc?.radius ?? Math.hypot(g.end.x - g.start.x, g.end.y - g.start.y);
+    return [
+      { x: center.x - r, y: center.y - r },
+      { x: center.x + r, y: center.y + r }
+    ];
+  }
+  const points2 = [g.start, g.end, ...g.points ?? [], ...g.mid ? [g.mid] : []];
+  if (g.polygonArcs) {
+    const vertices = [g.start, ...g.points ?? [], g.end];
+    for (const { vertex, mid } of g.polygonArcs)
+      points2.push(
+        ...pcbArcBoundsPoints({ start: vertices[vertex], mid, end: vertices[vertex + 1] })
+      );
+  }
+  const t = g.text ?? g.dimension?.caption;
+  if (t) {
+    const lines = pcbTextDisplayValue(t).split("\n");
+    const at = g.dimension?.caption ?? g.start, w = Math.max(...lines.map((s) => s.length)) * t.size.x * 0.7, h = t.size.y + (lines.length - 1) * pcbTextLineAdvance(t);
+    const r = Math.hypot(w, h);
+    points2.push({ x: at.x - r, y: at.y - r }, { x: at.x + r, y: at.y + r });
+  }
+  return points2;
+}
+var pcbPadCorners = [
+  { x: -1, y: -1, name: "top_left" },
+  { x: 1, y: -1, name: "top_right" },
+  { x: 1, y: 1, name: "bottom_right" },
+  { x: -1, y: 1, name: "bottom_left" }
+];
+function pcbPadChamferEndpoints({ x, y }, size, cut) {
+  const horizontal = { x: x * (size.x / 2 - cut), y: y * size.y / 2 };
+  const vertical = { x: x * size.x / 2, y: y * (size.y / 2 - cut) };
+  return x === y ? [vertical, horizontal] : [horizontal, vertical];
 }
 var halfPCBUnit = (value) => Math.trunc(Math.round(value * 1e6) / 2);
 var isNativePadDelta = (value) => Number.isFinite(value) && Math.abs(value) <= 1e5 && Math.abs(value - Number(value.toFixed(6))) <= 1e-9;
@@ -7432,12 +7623,12 @@ function readPCBPadPostMachining(pad, fail9) {
 function writePCBPadPostMachining(machining) {
   const records2 = [];
   for (const side of ["front", "back"]) {
-    const operation = machining[side];
-    if (!operation) continue;
+    const operation2 = machining[side];
+    if (!operation2) continue;
     const values = ["size", "depth", "angle"].flatMap(
-      (key) => operation[key] === void 0 ? [] : [` (${key} ${operation[key]})`]
+      (key) => operation2[key] === void 0 ? [] : [` (${key} ${operation2[key]})`]
     );
-    records2.push(`(${side}_post_machining ${operation.mode}${values.join("")})`);
+    records2.push(`(${side}_post_machining ${operation2.mode}${values.join("")})`);
   }
   return records2;
 }
@@ -7462,20 +7653,20 @@ function readPadDrill(node, fail9 = (message) => {
 }, surfaceMount = false) {
   if (!node) return {};
   const oval = val(node) === "oval";
-  const offset = child(node, "offset");
-  const dimensions = node.slice(1, offset ? -1 : void 0);
-  const validDimensions = surfaceMount ? dimensions.length === 0 && offset : oval ? dimensions.length === 3 : dimensions.length === 1 || dimensions.length === 2;
+  const offset2 = child(node, "offset");
+  const dimensions = node.slice(1, offset2 ? -1 : void 0);
+  const validDimensions = surfaceMount ? dimensions.length === 0 && offset2 : oval ? dimensions.length === 3 : dimensions.length === 1 || dimensions.length === 2;
   const offsetValue = (n, i) => {
     const raw = val(n, i), value = Number(raw);
     if (!raw || !Number.isFinite(value) || Math.abs(value) > 1e5 || Math.abs(value - Number(value.toFixed(6))) > 1e-9)
       fail9("Pad drill needs finite dimensions at 0.000001 mm precision.");
     return value;
   };
-  if (!validDimensions || dimensions.some(Array.isArray) || offset && (node.at(-1) !== offset || offset.length !== 3 || offset.slice(1).some(Array.isArray)))
+  if (!validDimensions || dimensions.some(Array.isArray) || offset2 && (node.at(-1) !== offset2 || offset2.length !== 3 || offset2.slice(1).some(Array.isArray)))
     fail9("Use a round or oval drill with at most one XY offset.");
-  const drillOffset = offset && {
-    x: -offsetValue(offset, 1) || 0,
-    y: -offsetValue(offset, 2) || 0
+  const drillOffset = offset2 && {
+    x: -offsetValue(offset2, 1) || 0,
+    y: -offsetValue(offset2, 2) || 0
   };
   if (surfaceMount) return { drillOffset };
   const x = offsetValue(node, oval ? 2 : 1);
@@ -7681,6 +7872,11 @@ function readPCBViaTreatment(node, fail9) {
   }
   return Object.keys(treatment).length ? treatment : void 0;
 }
+function pcbViaHasTreatment(treatment) {
+  return Boolean(
+    treatment?.capping || treatment?.filling || sides.some((side) => treatment?.covering?.[side] || treatment?.plugging?.[side])
+  );
+}
 function writePCBViaTreatment(treatment) {
   const flag2 = (value) => value ? "yes" : "no";
   return ["capping", "covering", "plugging", "filling"].flatMap((key) => {
@@ -7736,12 +7932,12 @@ function readPCBPadstack(node, fail9) {
     const zoneConnect = zones.length ? readNumericAtoms(zones[0], 1, fail9)[0] : void 0;
     if (zoneConnect !== void 0 && (!Number.isInteger(zoneConnect) || zoneConnect < -1 || zoneConnect > 3))
       return fail9("Invalid native padstack zone connection.");
-    const offset = offsets[0] ? readNumericAtoms(offsets[0], 2, fail9) : void 0;
+    const offset2 = offsets[0] ? readNumericAtoms(offsets[0], 2, fail9) : void 0;
     return {
       shape: shape2,
       size: { x, y },
       ...zoneConnect !== void 0 ? { zoneConnect } : {},
-      ...offset ? { offset: { x: offset[0], y: offset[1] } } : {}
+      ...offset2 ? { offset: { x: offset2[0], y: offset2[1] } } : {}
     };
   };
   const records2 = children(node, "padstack");
@@ -7794,7 +7990,7 @@ function writeLayerStack(data, writeLayer) {
   return `(padstack (mode front_inner_back) (layer ${quote("Inner")} ${writeLayer(data.inner)}) (layer ${quote("B.Cu")} ${writeLayer(data.back)}))`;
 }
 function writePCBPadstack(stack) {
-  const writeShape = ({ shape: shape2, size, zoneConnect, offset }) => `(shape ${shape2}) (size ${format(size.x)} ${format(size.y)})${offset ? ` (offset ${format(offset.x)} ${format(offset.y)})` : ""}${zoneConnect === void 0 ? "" : ` (zone_connect ${zoneConnect})`}`;
+  const writeShape = ({ shape: shape2, size, zoneConnect, offset: offset2 }) => `(shape ${shape2}) (size ${format(size.x)} ${format(size.y)})${offset2 ? ` (offset ${format(offset2.x)} ${format(offset2.y)})` : ""}${zoneConnect === void 0 ? "" : ` (zone_connect ${zoneConnect})`}`;
   return "mode" in stack ? `(padstack (mode custom) ${stack.layers.map((geometry2) => `(layer ${quote(geometry2.layer)} ${writeShape(geometry2)})`).join(" ")})` : writeLayerStack(stack, writeShape);
 }
 function writePCBViaPadstack(stack) {
@@ -7943,7 +8139,7 @@ function mergePadRectangles(pad, polygons, reject) {
   const height = nativeNanometres(Number(val(size, 2)), reject);
   if (size?.length !== 3 || width <= 0 || height <= 0 || width % 2 || height % 2)
     reject("Compound custom pads require a rectangular anchor on the native grid.");
-  const paths = polygons.map((polygon) => {
+  const paths2 = polygons.map((polygon) => {
     const points2 = polygon.map(({ x, y }) => ({
       x: nativeNanometres(x, reject),
       y: nativeNanometres(y, reject)
@@ -7957,11 +8153,11 @@ function mergePadRectangles(pad, polygons, reject) {
       reject("Compound custom pad primitives must be axis-aligned rectangles.");
     return rectanglePath(xs[0], ys[0], xs[1], ys[1]);
   });
-  paths.unshift(rectanglePath(-width / 2, -height / 2, width / 2, height / 2));
+  paths2.unshift(rectanglePath(-width / 2, -height / 2, width / 2, height / 2));
   const clipper = new import_clipper_lib.default.Clipper();
   clipper.StrictlySimple = true;
   const tree = new import_clipper_lib.default.PolyTree();
-  clipper.AddPaths(paths, import_clipper_lib.default.PolyType.ptSubject, true);
+  clipper.AddPaths(paths2, import_clipper_lib.default.PolyType.ptSubject, true);
   clipper.Execute(
     import_clipper_lib.default.ClipType.ctUnion,
     tree,
@@ -8039,6 +8235,45 @@ function entersAnchor(a, b, half) {
     end = Math.min(end, Math.max(first, last));
   }
   return start < end;
+}
+function padBoundPoints(pad) {
+  const { size, outline, nativeCustomPad } = pad;
+  if (pad.shape === "trapezoid") return pcbPadTrapezoid(pad);
+  if (nativeCustomPad) {
+    const shapes = nativeCustomPadShapes(nativeCustomPad, (message) => {
+      throw new Error(message);
+    });
+    const points2 = [
+      { x: -size.x / 2, y: -size.y / 2 },
+      { x: size.x / 2, y: size.y / 2 },
+      ...shapes.flatMap(
+        (shape2) => pcbGraphicPoints({ ...shape2, id: "", layer: "F.Cu" }).flatMap(({ x, y }) => [
+          { x: x - shape2.width / 2, y: y - shape2.width / 2 },
+          { x: x + shape2.width / 2, y: y + shape2.width / 2 }
+        ])
+      )
+    ];
+    const minX = Math.min(...points2.map(({ x }) => x)), maxX = Math.max(...points2.map(({ x }) => x));
+    const minY = Math.min(...points2.map(({ y }) => y)), maxY = Math.max(...points2.map(({ y }) => y));
+    return [
+      { x: minX, y: minY },
+      { x: minX, y: maxY },
+      { x: maxX, y: minY },
+      { x: maxX, y: maxY }
+    ];
+  }
+  return outline ?? [
+    { x: -size.x / 2, y: -size.y / 2 },
+    { x: size.x / 2, y: -size.y / 2 },
+    { x: size.x / 2, y: size.y / 2 },
+    { x: -size.x / 2, y: size.y / 2 }
+  ];
+}
+function padReach(pad) {
+  const { size, outline, nativeCustomPad } = pad;
+  if (nativeCustomPad || pad.shape === "trapezoid")
+    return Math.max(...padBoundPoints(pad).map(({ x, y }) => Math.hypot(x, y)));
+  return outline ? Math.max(...outline.map(({ x, y }) => Math.hypot(x, y))) : Math.hypot(size.x, size.y) / 2;
 }
 function validateCustomPad({
   shape: shape2,
@@ -8199,12 +8434,23 @@ function readPCBPadFabricationProperty(node, fail9) {
 
 // lib/pcb-layout.ts
 var round = (n) => Number(n.toFixed(6)) + 0;
+var angle = (n) => round((n % 360 + 360) % 360);
 function footprintPoint(footprint, local) {
   const radians = -footprint.rotation * Math.PI / 180;
   return {
     x: round(footprint.x + local.x * Math.cos(radians) - local.y * Math.sin(radians)),
     y: round(footprint.y + local.x * Math.sin(radians) + local.y * Math.cos(radians))
   };
+}
+var padPosition = (footprint, pad) => footprintPoint(footprint, pad);
+var padRotation = (footprint, pad) => angle(footprint.rotation + pad.rotation);
+function padDrillPosition(footprint, pad) {
+  return footprintPoint(footprint, pad.drillOffset ? footprintPoint(pad, pad.drillOffset) : pad);
+}
+function padDrillLine(footprint, pad) {
+  const at = { ...padDrillPosition(footprint, pad), rotation: padRotation(footprint, pad) };
+  const [start, end] = localPadDrillLine({ drill: pad.drill, drillSlot: pad.drillSlot });
+  return [footprintPoint(at, start), footprintPoint(at, end)];
 }
 
 // lib/pcb-zone-settings.ts
@@ -8217,8 +8463,10 @@ var pcbPadZoneOverrideFields = [
   ["thermal_gap", "thermalGap"],
   ["thermal_bridge_width", "thermalBridge"]
 ];
+var defaultPCBIslandAreaMin = 10;
 var maxPCBZonePriority = 2147483647;
 var pcbPlacementSourceKinds = ["sheetname", "component_class", "group"];
+var pcbZoneLayerActive = (board, layer) => !layer.endsWith(".Cu") || board.layers.some((copper) => copper === layer);
 var pcbZoneHatchNumericFields = [
   ["hatch_thickness", "thickness"],
   ["hatch_gap", "gap"],
@@ -8228,6 +8476,18 @@ var pcbZoneHatchNumericFields = [
   ["hatch_smoothing_value", "smoothingValue"]
 ];
 var pcbZoneHatchBorderAlgorithms = ["hatch_thickness", "min_thickness"];
+var pcbPadCopperClearance = (footprint, pad) => pad.copperClearance ?? footprint.copperClearance;
+function pcbPadZoneConnection(footprint, pad, zone) {
+  const override = pad.zoneConnect ?? -1;
+  const connection = override === -1 ? footprint.zoneConnect ?? -1 : override;
+  if (connection === 0) return "none";
+  if (connection === 1) return "thermal";
+  if (connection === 2) return "solid";
+  if (connection === 3 || zone.padConnection === "thru_hole_only")
+    return pad.type === "thru_hole" ? "thermal" : "solid";
+  if (zone.padConnection === "no") return "none";
+  return zone.padConnection === "yes" ? "solid" : "thermal";
+}
 
 // lib/pcb-teardrop-settings.ts
 var pcbTeardropDimensionFields = {
@@ -8410,11 +8670,130 @@ function pcbBarcodes(records2) {
   if (records2.length > 32) return unsupported();
   return records2.map(readBarcode);
 }
+function hasPCBPhysicalBarcode(records2) {
+  return pcbBarcodes(records2).some(({ layer }) => layer.endsWith(".Cu") || layer === "Edge.Cuts");
+}
 
 // lib/pcb.ts
 function fmt2(n) {
   const text2 = String(n);
   return text2.length <= 14 && !text2.includes("e") ? text2 : String(Number(n.toFixed(12)));
+}
+function samePCBTrackCopper(a, b) {
+  return a.id === b.id && a.netId === b.netId && a.layer === b.layer && a.maskLayer === b.maskLayer && a.solderMaskMargin === b.solderMaskMargin && a.width === b.width && a.start.x === b.start.x && a.start.y === b.start.y && a.end.x === b.end.x && a.end.y === b.end.y;
+}
+function pcbFillInputsChanged(previous, next) {
+  if (previous === next) return false;
+  if (previous.tracks !== next.tracks && (previous.tracks.length !== next.tracks.length || previous.tracks.some((track, index) => !samePCBTrackCopper(track, next.tracks[index]))))
+    return true;
+  if (previous.arcTracks !== next.arcTracks) {
+    const before = previous.arcTracks ?? [];
+    const after = next.arcTracks ?? [];
+    if (before.length !== after.length || before.some(
+      (arc, index) => !samePCBTrackCopper(arc, after[index]) || arc.mid.x !== after[index].mid.x || arc.mid.y !== after[index].mid.y
+    ))
+      return true;
+  }
+  if (previous.footprints !== next.footprints && (previous.footprints.length !== next.footprints.length || previous.footprints.some((f, index) => {
+    const other = next.footprints[index];
+    return f.x !== other.x || f.y !== other.y || f.rotation !== other.rotation || f.side !== other.side;
+  })))
+    return true;
+  const zoneInput = ({ filledPolygons: _filled, ...zone }) => zone;
+  const zoneInputs = (zones) => zones.filter((zone) => zone.outline.length && (zone.keepout || zone.fillEnabled !== false)).map(zoneInput);
+  const copperGraphics = (graphics) => graphics.filter((g) => g.layer === "Edge.Cuts" || g.layer.endsWith(".Cu"));
+  const inputs = (board) => JSON.stringify(
+    [
+      board.layers,
+      board.tuningPatterns,
+      board.vias,
+      copperGraphics(board.graphics),
+      zoneInputs(board.zones),
+      board.footprints.map((f) => [
+        f.x,
+        f.y,
+        f.rotation,
+        f.side,
+        f.copperClearance,
+        f.zoneConnect,
+        f.netTiePadGroups,
+        f.jumperPadGroups,
+        f.pads,
+        copperGraphics(f.graphics),
+        zoneInputs(f.zones ?? [])
+      ])
+    ],
+    (key, value) => key === "locked" ? void 0 : value
+  );
+  return inputs(previous) !== inputs(next);
+}
+function requireSupportedPCBCopper(board, operation2, mode) {
+  const inspection = mode === "inspection";
+  if (!inspection && hasUnassignedSavedCopperZones(board))
+    throw new Error(`${operation2} is unavailable on boards with unassigned native copper fills.`);
+  if (!inspection && hasPCBTrackMask(board))
+    throw new Error(
+      `${operation2} is unavailable on boards with native solder-mask track openings.`
+    );
+  if (!inspection && board.arcTracks?.length)
+    throw new Error(`${operation2} is unavailable on boards with imported arc tracks.`);
+  if (!inspection && board.tracks.some((track) => !track.netId))
+    throw new Error(`${operation2} is unavailable on boards with unassigned native tracks.`);
+  if (!inspection && hasNativeCustomPads(board))
+    throw new Error(
+      `${operation2} is unavailable on boards with imported native custom pad primitives.`
+    );
+  if (!inspection && hasNativePCBPadPruning(board))
+    throw new Error(
+      `${operation2} is unavailable on boards with connection-dependent pad copper layers.`
+    );
+  if (hasNativePCBPadMachining(board))
+    throw new Error(
+      `${operation2} is unavailable on boards with native pad machining or press-fit settings.`
+    );
+  if (!inspection && hasNativePCBPadstacks(board))
+    throw new Error(`${operation2} is unavailable on boards with native layer-specific padstacks.`);
+  if (!inspection && hasNativeCopperText(board))
+    throw new Error(
+      `${operation2} is unavailable on boards with native copper text boxes, named fonts, or knockout text.`
+    );
+  const footprintConnections = inspection ? hasJumpers(board.footprints) && "jumper groups" : nativePCBFootprintConnections(board);
+  if (footprintConnections)
+    throw new Error(
+      `${operation2} is unavailable on boards with native footprint ${footprintConnections}.`
+    );
+  if (!inspection && hasNativePCBGraphicCopper(board))
+    throw new Error(
+      `${operation2} is unavailable on boards with native net or mask copper graphics.`
+    );
+  if (!inspection && hasNativePCBCurvedCopper(board))
+    throw new Error(
+      `${operation2} is unavailable with native curved polygons or B\xE9zier graphics on copper or Edge.Cuts.`
+    );
+  if (!inspection && hasNativePCBCurvedRuleAreas(board))
+    throw new Error(`${operation2} is unavailable with native curved rule areas.`);
+  if (hasNativePCBTableOutput(board))
+    throw new Error(`${operation2} is unavailable with native tables on a fabrication layer.`);
+  if (hasPCBPhysicalBarcode(board.barcodes))
+    throw new Error(`${operation2} is unavailable with native barcodes on copper or Edge.Cuts.`);
+  if (!inspection && board.vias.some((via) => via.removeUnusedLayers))
+    throw new Error(
+      `${operation2} is unavailable on boards with connection-dependent via copper layers.`
+    );
+  if (inspection ? board.vias.some((via) => via.span?.kind === "micro" || pcbViaHasTreatment(via.treatment)) : hasNativePCBViaAuthority(board))
+    throw new Error(
+      `${operation2} is unavailable on boards with native non-through, treated, or unassigned vias.`
+    );
+  if (!inspection && hasEnabledZoneSmoothing(board))
+    throw new Error(
+      `${operation2} is unavailable on boards with enabled native zone corner smoothing.`
+    );
+}
+function hasNativePCBTableOutput(board) {
+  return (board.nativeTables ?? []).some((table) => {
+    const layer = val(child(table, "layer"));
+    return layer === "Edge.Cuts" || /\.(?:Cu|SilkS|Mask|Paste)$/.test(layer);
+  });
 }
 function cachedSome(matches) {
   const results = /* @__PURE__ */ new WeakMap();
@@ -8443,8 +8822,17 @@ function copperZoneTest(matches) {
   return (board) => onZones(board.zones) || onFootprints(board.footprints);
 }
 var hasAssignedGraphic = cachedSome((graphic) => graphic.netId !== void 0);
+function hasNativePCBGraphicCopper(board) {
+  return hasAssignedGraphic(board.graphics) || hasPCBGraphicMask(board);
+}
+function hasPCBTrackMask(board) {
+  return board.tracks.some((track) => track.maskLayer) || Boolean(board.arcTracks?.some((track) => track.maskLayer));
+}
 function isUnassignedSavedCopperZone(zone) {
   return zone.nativeUnassignedFill === true;
+}
+function isNativePCBEdgeCutFill(zone) {
+  return zone.layer === "Edge.Cuts" && Boolean(zone.filledPolygons?.length);
 }
 var hasUnassignedSavedCopperZones = copperZoneTest(isUnassignedSavedCopperZone);
 var hasEnabledZoneSmoothing = copperZoneTest(
@@ -8456,6 +8844,14 @@ var hasNativePCBCurvedCopper = copperGraphicTest(
 var hasNativePCBCurvedRuleAreas = copperZoneTest(
   (zone) => zone.nativeCircularOutline || zone.nativeOutlineArcs
 );
+function hasNativePCBViaGeometry(board) {
+  return board.vias.some(
+    (via) => via.span !== void 0 || via.backdrills || via.startEndOnly || pcbViaHasTreatment(via.treatment)
+  );
+}
+function hasNativePCBViaAuthority(board) {
+  return hasNativePCBViaGeometry(board) || board.vias.some((via) => !via.netId || via.removeUnusedLayers);
+}
 var hasPadstacks = footprintPadTest((pad) => pad.padstack);
 var hasMachining = footprintPadTest(
   (pad) => pad.postMachining || pad.fabricationProperty === "pad_prop_pressfit"
@@ -8463,13 +8859,50 @@ var hasMachining = footprintPadTest(
 var hasCustomPads = footprintPadTest((pad) => pad.nativeCustomPad);
 var hasPadPruning = footprintPadTest((pad) => pad.removeUnusedLayers);
 var hasPadTeardrops = footprintPadTest((pad) => pad.teardrops?.enabled === true);
+function hasNativePCBPadstacks(board) {
+  return board.vias.some((via) => via.padstack) || hasPadstacks(board.footprints);
+}
+function hasNativePCBPadMachining(board) {
+  return hasMachining(board.footprints);
+}
 var hasPCBGraphicMask = copperGraphicTest((graphic) => graphic.maskLayer);
 var hasNetTies = cachedSome((footprint) => footprint.netTiePadGroups?.length);
 var hasJumpers = cachedSome((footprint) => footprint.jumperPadGroups?.length);
+function nativePCBFootprintConnections(board) {
+  return hasNetTies(board.footprints) ? "net ties" : hasJumpers(board.footprints) ? "jumper groups" : null;
+}
+function hasNativeCustomPads(board) {
+  return hasCustomPads(board.footprints);
+}
+function hasNativePCBPadPruning(board) {
+  return hasPadPruning(board.footprints);
+}
 var hasNativeCopperText = copperGraphicTest((graphic) => {
   const text2 = graphic.text ?? graphic.dimension?.caption;
   return graphic.layer.endsWith(".Cu") && !text2?.hidden && Boolean(graphic.textBox || text2?.fontFace || text2?.knockout);
 });
+function hasNativePCBTeardrops(board) {
+  return board.zones.some((zone) => zone.teardrop !== void 0) || board.vias.some((via) => via.teardrops?.enabled === true) || hasPadTeardrops(board.footprints);
+}
+function invalidatePCBFill(previous, next) {
+  if (previous === next || !next.zones.some((zone) => zone.filledPolygons !== void 0) && !next.footprints.some(
+    (footprint) => footprint.zones?.some((zone) => zone.filledPolygons !== void 0)
+  ) || !pcbFillInputsChanged(previous, next))
+    return next;
+  const clear = (z) => {
+    if (z.teardrop || z.filledPolygons === void 0 || isUnassignedSavedCopperZone(z) || isNativePCBEdgeCutFill(z))
+      return z;
+    const { filledPolygons: _filled, ...rest } = z;
+    return rest;
+  };
+  return {
+    ...next,
+    zones: next.zones.map(clear),
+    footprints: next.footprints.map(
+      (f) => f.zones?.some((z) => z.filledPolygons !== void 0) ? { ...f, zones: f.zones.map(clear) } : f
+    )
+  };
+}
 function resolvePCBGraphic(g, reference, value) {
   if (!g.text) return g;
   const text2 = g.text.property === "Reference" ? reference : g.text.property === "Value" ? value : g.text.value.replaceAll("${REFERENCE}", reference).replaceAll("${VALUE}", value);
@@ -8558,8 +8991,8 @@ function serializePCBContent(board, schematic, parts) {
       const box = g.textBox;
       const t = g.text;
       const boundary = box.outline ? `(pts ${box.outline.map((point3) => `(xy ${xy(point3)})`).join(" ")})` : `(start ${xy(g.start)}) (end ${xy(g.end)})`;
-      const angle2 = t.rotation ? ` (angle ${fmt2(t.rotation)})` : "";
-      return `(${prefix}_text_box ${quote(t.value)}${g.locked ? " (locked yes)" : ""} ${boundary} (margins ${box.margins.map(fmt2).join(" ")})${angle2} (layer ${quote(g.layer)}) (uuid ${quote(g.id)}) ${effects(t)} (border ${box.border ? "yes" : "no"}) (stroke (width ${fmt2(box.strokeWidth)}) (type ${g.stroke ?? "default"})) (knockout ${t.knockout ? "yes" : "no"})${writePCBTextRenderCache(t.renderCache)})`;
+      const angle3 = t.rotation ? ` (angle ${fmt2(t.rotation)})` : "";
+      return `(${prefix}_text_box ${quote(t.value)}${g.locked ? " (locked yes)" : ""} ${boundary} (margins ${box.margins.map(fmt2).join(" ")})${angle3} (layer ${quote(g.layer)}) (uuid ${quote(g.id)}) ${effects(t)} (border ${box.border ? "yes" : "no"}) (stroke (width ${fmt2(box.strokeWidth)}) (type ${g.stroke ?? "default"})) (knockout ${t.knockout ? "yes" : "no"})${writePCBTextRenderCache(t.renderCache)})`;
     }
     if (g.kind === "text") {
       const t = g.text;
@@ -8736,13 +9169,13 @@ function serializePCBContent(board, schematic, parts) {
             );
           if (pad.teardrops) extras.push(writePCBTeardropSettings(pad.teardrops));
           if (pad.padstack) extras.push(writePCBPadstack(pad.padstack));
-          const offset = pad.drillOffset;
-          const anchor = offset ? footprintPoint(pad, offset) : pad;
+          const offset2 = pad.drillOffset;
+          const anchor = offset2 ? footprintPoint(pad, offset2) : pad;
           const dimensions = pad.drill === void 0 ? [] : pad.drillSlot ? [`oval ${xy(padDrillSize(pad))}`] : [
             fmt2(pad.drill),
             ...pad.nativeRoundDrillY === void 0 ? [] : [fmt2(pad.nativeRoundDrillY)]
           ];
-          const drillFields = offset ? [...dimensions, `(offset ${fmt2(-offset.x)} ${fmt2(-offset.y)})`] : dimensions;
+          const drillFields = offset2 ? [...dimensions, `(offset ${fmt2(-offset2.x)} ${fmt2(-offset2.y)})`] : dimensions;
           const drill = drillFields.length ? ` (drill ${drillFields.join(" ")})` : "";
           lines2.push(
             `    (pad ${quote(pad.number)} ${pad.nativeConnect ? "connect" : pad.type} ${pad.shape} (at ${xy(anchor)} ${fmt2(pad.rotation + f.rotation)}) (size ${xy(pad.size)})${drill} (layers ${layers})${pad.netId ? ` (net ${quote(netName.get(pad.netId))})` : ""} ${extras.join(" ")} (uuid ${quote(pad.id)}))`
@@ -38446,9 +38879,9 @@ var strokeTypes = ["default", "solid", "dash", "dot", "dash_dot", "dash_dot_dot"
 var fail2 = () => {
   throw new Error("KiCad PCB: Unsupported native PCB table geometry or cell fields.");
 };
-function fields3(record3, offset, names) {
+function fields3(record3, offset2, names) {
   const result = /* @__PURE__ */ new Map();
-  for (const entry of record3.slice(offset)) {
+  for (const entry of record3.slice(offset2)) {
     if (!Array.isArray(entry) || typeof entry[0] !== "string" || !names.includes(entry[0]) || result.has(entry[0]))
       return fail2();
     result.set(entry[0], entry);
@@ -38547,8 +38980,8 @@ function readNativePCBTable(record3) {
       const end = point(cellFields.get("end"));
       corners = [start, { x: end.x, y: start.y }, end, { x: start.x, y: end.y }];
     }
-    const angle2 = cellFields.has("angle") ? number(cellFields.get("angle")) : 0;
-    const rad = angle2 * Math.PI / 180;
+    const angle3 = cellFields.has("angle") ? number(cellFields.get("angle")) : 0;
+    const rad = angle3 * Math.PI / 180;
     const [topLeft, topRight, bottomRight, bottomLeft] = corners;
     const w = widths[index % columns];
     const h = heights[Math.floor(index / columns)];
@@ -38618,7 +39051,7 @@ function readNativePCBTable(record3) {
 
 // lib/kicad-pcb.ts
 var round2 = (n) => Number(n.toFixed(6));
-var angle = (n) => round2((n % 360 + 360) % 360);
+var angle2 = (n) => round2((n % 360 + 360) % 360);
 var fail3 = (message) => {
   throw new Error(`KiCad PCB: ${message}`);
 };
@@ -39007,7 +39440,7 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
         val(n, kind === "property" || n[0] === "fp_text" ? 2 : 1),
         placement2.at
       );
-      t.rotation = angle(t.rotation - (footprintRotation ?? 0));
+      t.rotation = angle2(t.rotation - (footprintRotation ?? 0));
       if (kind === "property") t.property = val(n);
       return {
         ...common,
@@ -39611,10 +40044,10 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
         { type, shape: shape2, size, drillOffset: drill.drillOffset },
         fail3
       );
-      const padRotation = angle(number2(child(p, "at"), 3, 0) - rotation);
+      const padRotation2 = angle2(number2(child(p, "at"), 3, 0) - rotation);
       const anchor = point2(child(p, "at"));
-      const offset = drill.drillOffset;
-      const copper = offset ? footprintPoint({ ...anchor, rotation: padRotation }, { x: -offset.x, y: -offset.y }) : anchor;
+      const offset2 = drill.drillOffset;
+      const copper = offset2 ? footprintPoint({ ...anchor, rotation: padRotation2 }, { x: -offset2.x, y: -offset2.y }) : anchor;
       const teardrops = readPCBTeardropSettings(p, fail3);
       const padId = id(p, `fp:${fi}:pad:${pi}`);
       const roundrectRatio = readPCBPadRoundRectRatio(p, fail3);
@@ -39629,7 +40062,7 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
         ...val(p, 2) === "connect" ? { nativeConnect: true } : {},
         shape: shape2,
         ...copper,
-        rotation: padRotation,
+        rotation: padRotation2,
         ...drill,
         size,
         ...roundrectRatio === void 0 ? {} : { roundrectRatio },
@@ -40111,11 +40544,11 @@ function packFootprint(footprint, order) {
     order,
     ...models3 ? {
       models: models3.map((model) => {
-        const { offset, scale, rotation, ...rest } = model;
+        const { offset: offset2, scale: scale2, rotation, ...rest } = model;
         return {
           ...rest,
-          ...!vector(offset, 0) ? { offset } : {},
-          ...!vector(scale, 1) ? { scale } : {},
+          ...!vector(offset2, 0) ? { offset: offset2 } : {},
+          ...!vector(scale2, 1) ? { scale: scale2 } : {},
           ...!vector(rotation, 0) ? { rotation } : {}
         };
       })
@@ -40510,8 +40943,8 @@ function ungroupProjectDocument(document2, sheet = ungroupProjectSchematic(docum
 
 // lib/project-document.ts
 var details = (node, excluded) => {
-  const offset = node[0] === "property" ? 3 : ["label", "global_label"].includes(String(node[0])) ? 2 : 1;
-  return node.slice(offset).flatMap((v) => {
+  const offset2 = node[0] === "property" ? 3 : ["label", "global_label"].includes(String(node[0])) ? 2 : 1;
+  return node.slice(offset2).flatMap((v) => {
     if (Array.isArray(v)) return excluded.includes(String(v[0])) ? [] : [v];
     if (node[0] === "property" && v === "hide") return [["hide", "yes"]];
     throw new Error(
@@ -41504,6 +41937,10 @@ function nativeRuleObject(value) {
     throw new Error("KiCad board settings and constraints must be JSON objects.");
   return value;
 }
+function loadKiCadPCBDesignRuleLimits(source, defaults) {
+  const project = nativeRuleObject(source === void 0 ? void 0 : JSON.parse(source));
+  return readKiCadPCBDesignRuleLimits(project, defaults);
+}
 function readKiCadPCBDesignRuleLimits(project, defaults) {
   const board = nativeRuleObject(project.board);
   const design = nativeRuleObject(board.design_settings);
@@ -42205,22 +42642,22 @@ function modelCadOperandBounds(operand) {
       }
   return { min, max };
 }
-function booleanBounds(operation) {
-  const [target, tool] = operation.operands.map(modelCadOperandBounds);
-  if (operation.operation === "difference") return target;
+function booleanBounds(operation2) {
+  const [target, tool] = operation2.operands.map(modelCadOperandBounds);
+  if (operation2.operation === "difference") return target;
   const min = { ...target.min }, max = { ...target.max };
   for (const axis of ["x", "y", "z"]) {
-    min[axis] = operation.operation === "union" ? Math.min(min[axis], tool.min[axis]) : Math.max(min[axis], tool.min[axis]);
-    max[axis] = operation.operation === "union" ? Math.max(max[axis], tool.max[axis]) : Math.min(max[axis], tool.max[axis]);
+    min[axis] = operation2.operation === "union" ? Math.min(min[axis], tool.min[axis]) : Math.max(min[axis], tool.min[axis]);
+    max[axis] = operation2.operation === "union" ? Math.max(max[axis], tool.max[axis]) : Math.min(max[axis], tool.max[axis]);
   }
   return { min, max };
 }
-function modelCadBooleanOperand(target, tool, operation) {
+function modelCadBooleanOperand(target, tool, operation2) {
   const operands = [
     { ...target, position: { ...target.position } },
     { ...tool, position: { ...tool.position } }
   ];
-  const bounds = booleanBounds({ operation, operands });
+  const bounds = booleanBounds({ operation: operation2, operands });
   const position2 = {
     x: (bounds.min.x + bounds.max.x) / 2,
     y: (bounds.min.y + bounds.max.y) / 2,
@@ -42234,12 +42671,12 @@ function modelCadBooleanOperand(target, tool, operation) {
   for (const operand of operands)
     for (const axis of ["x", "y", "z"]) operand.position[axis] -= position2[axis];
   return {
-    shape: { kind: "boolean", size, boolean: { operation, operands } },
+    shape: { kind: "boolean", size, boolean: { operation: operation2, operands } },
     position: position2,
     rotation: { x: 0, y: 0, z: 0 }
   };
 }
-function newModelCadBooleanObject(target, tool, operation, resultId = uid()) {
+function newModelCadBooleanObject(target, tool, operation2, resultId = uid()) {
   validateModelCadObject(target);
   validateModelCadObject(tool);
   if (target.id === tool.id) return fail4("Choose two different bodies for a Boolean operation.");
@@ -42248,10 +42685,10 @@ function newModelCadBooleanObject(target, tool, operation, resultId = uid()) {
     position: { ...body.position },
     rotation: { ...body.rotation }
   });
-  const result = modelCadBooleanOperand(operand(target), operand(tool), operation);
+  const result = modelCadBooleanOperand(operand(target), operand(tool), operation2);
   return validateModelCadObject({
     id: resultId,
-    name: `${target.name.slice(0, 65)} ${operation}`,
+    name: `${target.name.slice(0, 65)} ${operation2}`,
     ...result.shape,
     position: result.position,
     rotation: result.rotation,
@@ -42414,8 +42851,8 @@ function buildMachinedSolid(input, original) {
   const groups = [];
   if (original && unrotated(stock.center) && cuts.length === original.part.cuts.length) {
     let revise2 = function(tool) {
-      const operation = tool.shape.boolean;
-      if (!operation) {
+      const operation2 = tool.shape.boolean;
+      if (!operation2) {
         const previous = original.part.cuts[index];
         const member = tools[index++];
         const position3 = { ...tool.position };
@@ -42425,8 +42862,8 @@ function buildMachinedSolid(input, original) {
         return { ...member, position: position3 };
       }
       const operands = [
-        revise2(operation.operands[0]),
-        revise2(operation.operands[1])
+        revise2(operation2.operands[0]),
+        revise2(operation2.operands[1])
       ];
       const size = { ...tool.shape.size };
       for (const operand of operands) {
@@ -42436,7 +42873,7 @@ function buildMachinedSolid(input, original) {
           if (extent > size[axis] + 1e-9) size[axis] = extent;
         }
       }
-      return { ...tool, shape: { ...tool.shape, size, boolean: { ...operation, operands } } };
+      return { ...tool, shape: { ...tool.shape, size, boolean: { ...operation2, operands } } };
     };
     var revise = revise2;
     let index = 0;
@@ -42507,9 +42944,9 @@ function modelCadMachining(body) {
 function machiningDefinition(body) {
   const { id, name, material, color, opacity, position: position2, rotation } = body;
   const cuts = [];
-  function collect(tool, offset) {
+  function collect(tool, offset2) {
     if (tool.shape.finishes) return false;
-    const center = add(offset, tool.position);
+    const center = add(offset2, tool.position);
     if (tool.shape.boolean)
       return unrotated(tool.rotation) && tool.shape.boolean.operation === "union" && tool.shape.boolean.operands.every((child2) => collect(child2, center));
     const shape3 = editableShape(tool.shape);
@@ -42659,7 +43096,7 @@ var freeCadBoxEdges = [
 var identity2 = () => ({ position: zero2(), rotation: zero2() });
 var plain2 = (shape2) => !shape2.finishes && (shape2.kind === "box" || !shape2.edgeTreatment && ["sphere", "cone", "cylinder"].includes(shape2.kind));
 function primitive(name, label, shape2, pose) {
-  const offset = primitiveOffset(shape2);
+  const offset2 = primitiveOffset(shape2);
   const type = shape2.kind === "box" ? "Part::Box" : shape2.kind === "sphere" ? "Part::Sphere" : shape2.kind === "cone" || shape2.topDiameterMm !== void 0 ? "Part::Cone" : "Part::Cylinder";
   const geometry2 = { ...shape2 };
   delete geometry2.edgeTreatment;
@@ -42668,9 +43105,9 @@ function primitive(name, label, shape2, pose) {
     label,
     type,
     shape: geometry2,
-    offset,
+    offset: offset2,
     pose: {
-      position: minus(pose.position, rotate(offset, pose.rotation)),
+      position: minus(pose.position, rotate(offset2, pose.rotation)),
       rotation: pose.rotation
     }
   };
@@ -43009,17 +43446,17 @@ function readAssemblyArchive(bytes) {
   if (bytes.length > maxAssemblyBytes) invalid3();
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const decoder = new TextDecoder("utf-8", { fatal: true });
-  let offset = 0;
+  let offset2 = 0;
   function read(name, limit, binary = false) {
-    if (offset + 30 > bytes.length || view.getUint32(offset, true) !== 67324752 || view.getUint16(offset + 8, true) !== 0 || view.getUint16(offset + 26, true) !== name.length || view.getUint16(offset + 28, true) !== 0)
+    if (offset2 + 30 > bytes.length || view.getUint32(offset2, true) !== 67324752 || view.getUint16(offset2 + 8, true) !== 0 || view.getUint16(offset2 + 26, true) !== name.length || view.getUint16(offset2 + 28, true) !== 0)
       return invalid3();
-    const length = view.getUint32(offset + 18, true);
-    const start = offset + 30 + name.length;
+    const length = view.getUint32(offset2 + 18, true);
+    const start = offset2 + 30 + name.length;
     if (!length || length > limit || start + length > bytes.length) return invalid3();
     try {
-      if (decoder.decode(bytes.subarray(offset + 30, start)) !== name) return invalid3();
-      offset = start + length;
-      return binary ? "" : decoder.decode(bytes.subarray(start, offset));
+      if (decoder.decode(bytes.subarray(offset2 + 30, start)) !== name) return invalid3();
+      offset2 = start + length;
+      return binary ? "" : decoder.decode(bytes.subarray(start, offset2));
     } catch {
       return invalid3();
     }
@@ -44234,8 +44671,8 @@ function schematicProjectInstances(source, original, schematic, projectName, reu
       if (!instance && !view.refs.has(part2.ref))
         view.refs.set(part2.ref, allocate(part2.ref.replace(/[0-9?]+$/, "")));
       const reference = instance?.ref ?? view.refs.get(part2.ref);
-      const paths = byPath.get(view.path.toLowerCase()) ?? [["path", quote(view.path)]];
-      for (const path of paths) {
+      const paths2 = byPath.get(view.path.toLowerCase()) ?? [["path", quote(view.path)]];
+      for (const path of paths2) {
         path[1] = quote(view.path);
         for (const [key, value] of [
           ["reference", quote(reference)],
@@ -44269,14 +44706,14 @@ function schematicProjectInstances(source, original, schematic, projectName, reu
       return owners.has(path) || path.endsWith("/" + val(child(sheet, "uuid")).toLowerCase()) && owners.has(path.slice(0, path.lastIndexOf("/")));
     };
     const projects = children(instances2, "project");
-    const paths = projects.flatMap((block) => children(block, "path").filter(matches));
-    if (!paths.length || projects.some((block) => val(block) === projectName && children(block, "path").some(matches)))
+    const paths2 = projects.flatMap((block) => children(block, "path").filter(matches));
+    if (!paths2.length || projects.some((block) => val(block) === projectName && children(block, "path").some(matches)))
       continue;
     const retained = projects.map(
       (block) => block.filter((item) => !Array.isArray(item) || item[0] !== "path" || !matches(item))
     ).filter((block) => block.length > 2);
     const replacement = sheet.map(
-      (item) => item === instances2 ? ["instances", ...retained, ["project", quote(projectName), ...paths]] : item
+      (item) => item === instances2 ? ["instances", ...retained, ["project", quote(projectName), ...paths2]] : item
     );
     root[root.indexOf(sheet)] = replacement;
   }
@@ -44694,7 +45131,7 @@ function* prepareNativeFilesSnapshot(project, entryName) {
   const renameLibraryTable = (file) => {
     if (!projectRenamed || !["fp-lib-table", "sym-lib-table"].includes(file.name))
       return file.source;
-    const paths = new Map(
+    const paths2 = new Map(
       [
         ["", ".pretty"],
         ["", ".kicad_sym"],
@@ -44711,7 +45148,7 @@ function* prepareNativeFilesSnapshot(project, entryName) {
     );
     return file.source.replace(
       /(\(uri\s+)("(?:[^"\\]|\\.)*"|[^\s()]+)/g,
-      (match, prefix, uri) => paths.has(uri) ? prefix + paths.get(uri) : match
+      (match, prefix, uri) => paths2.has(uri) ? prefix + paths2.get(uri) : match
     );
   };
   const files2 = (retained?.files ?? []).filter(
@@ -45091,15 +45528,1566 @@ function projectFootprintSource(project, id) {
   return { id, footprint, projectAssets: true };
 }
 function projectPackageModelPaths(project) {
-  const paths = /* @__PURE__ */ new Set();
+  const paths2 = /* @__PURE__ */ new Set();
   for (const file of project.nativeFiles?.files ?? []) {
     if (!onlinePackageFile.test(file.name)) continue;
     for (const model of children(parseSExpr(file.source), "model")) {
       const path = val(model);
-      if (portableModel.test(path)) paths.add(path);
+      if (portableModel.test(path)) paths2.add(path);
     }
   }
-  return [...paths];
+  return [...paths2];
+}
+
+// lib/pcb-polygons.ts
+var import_clipper_lib3 = __toESM(require_clipper(), 1);
+
+// lib/pcb-geometry-kernel.ts
+var layerBits = new Map(pcbCopperLayers.map((layer, i) => [layer, 2 ** i]));
+var pcbGeometry;
+function pcbSegmentDistance(a, b, c, d) {
+  return pcbGeometry ? pcbGeometry.segmentDistance(a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y) : segmentDistance(a, b, c, d);
+}
+
+// lib/pcb-clearance-sweep.ts
+var import_clipper_lib2 = __toESM(require_clipper(), 1);
+var { TopX } = import_clipper_lib2.default.Clipper;
+function sweepCopper(engine, tree, kind, fill) {
+  const kernel = pcbGeometry;
+  if (!kernel) {
+    engine.Execute(kind, tree, fill, fill);
+    return;
+  }
+  const sweep = engine;
+  const ordinary = sweep.BuildIntersectList;
+  const edges = [];
+  const x = [];
+  const ordinaryTop = sweep.ProcessEdgesAtTopOfScanbeam;
+  const simple = !sweep.StrictlySimple && !import_clipper_lib2.default.use_xyz;
+  let active = 0;
+  let ending = null;
+  let failed = false;
+  sweep.BuildIntersectList = (topY) => {
+    if (failed) throw new Error("Copper clipping did not complete.");
+    let count = 0;
+    let unique = simple;
+    ending = null;
+    let previous = -Infinity;
+    let inverted = false;
+    for (let edge = sweep.m_ActiveEdges; edge; edge = edge.NextInAEL) {
+      if (edge.Top.Y === topY) {
+        if (ending || !edge.NextInLML || edge.NextInLML.Delta.Y === 0) unique = false;
+        ending = edge;
+      }
+      const at = TopX(edge, topY);
+      if (at < previous) inverted = true;
+      previous = at;
+      edge.Curr.X = at;
+      x[count] = at;
+      edges[count++] = edge;
+    }
+    active = unique ? count : 0;
+    if (!inverted) return;
+    failed = true;
+    const complete = kernel.crossings(x, count, (a, b) => {
+      const left = edges[a], right = edges[b];
+      const at = { X: 0, Y: 0 };
+      sweep.IntersectPoint(left, right, at);
+      if (at.Y < topY) {
+        at.X = x[a];
+        at.Y = topY;
+      }
+      sweep.m_IntersectList.push({ Edge1: left, Edge2: right, Pt: at });
+    });
+    if (!complete) {
+      active = 0;
+      ordinary.call(sweep, topY);
+    }
+    failed = false;
+  };
+  sweep.ProcessEdgesAtTopOfScanbeam = (topY) => {
+    const count = active;
+    active = 0;
+    if (!count || sweep.m_SortedEdges) return ordinaryTop.call(sweep, topY);
+    for (let i = 0; i < count; i++) edges[i].Curr.Y = topY;
+    if (ending) {
+      if (ending.OutIdx >= 0) sweep.AddOutPt(ending, ending.Top);
+      sweep.UpdateEdgeIntoAEL(ending);
+    }
+  };
+  if (!sweep.Execute(kind, tree, fill, fill) || failed)
+    throw new Error("Copper clipping did not complete.");
+}
+function expandClearance(engine, tree, delta) {
+  const offset2 = engine;
+  offset2.FixOrientations();
+  offset2.DoOffset(delta);
+  const clipper = new import_clipper_lib2.default.Clipper();
+  if (!clipper.AddPaths(offset2.m_destPolys, import_clipper_lib2.default.PolyType.ptSubject, true)) return;
+  sweepCopper(clipper, tree, import_clipper_lib2.default.ClipType.ctUnion, import_clipper_lib2.default.PolyFillType.pftPositive);
+}
+
+// lib/pcb-pad-contour.ts
+var ownedContours = /* @__PURE__ */ new WeakMap();
+var canRetain = (footprint, pad) => isOwnedProjectNode(footprint) && isOwnedProjectNode(pad) && footprint.pads.includes(pad);
+function freezeContour(polygon) {
+  for (const ring of [polygon.outer, ...polygon.holes]) {
+    for (const point3 of ring) Object.freeze(point3);
+    Object.freeze(ring);
+  }
+  Object.freeze(polygon.holes);
+  Object.freeze(polygon);
+}
+function padContours(footprint, pad) {
+  const owned = canRetain(footprint, pad);
+  const contours = owned ? ownedContours.get(footprint) : void 0;
+  const saved = contours?.get(pad);
+  if (saved) return saved;
+  const result = { outline: padPolygon(footprint, pad), retained: owned };
+  if (owned) {
+    freezeContour(result.outline);
+    const next = contours ?? /* @__PURE__ */ new Map();
+    next.set(pad, result);
+    if (!contours) ownedContours.set(footprint, next);
+  }
+  return result;
+}
+function borrowPCBPadCopperContour(footprint, pad) {
+  const contours = padContours(footprint, pad);
+  if (contours.copper) return contours.copper;
+  const polygon = pad.drill ? {
+    outer: contours.outline.outer,
+    holes: [...contours.outline.holes, padDrillPolygon(footprint, pad)]
+  } : contours.outline;
+  if (contours.retained && pad.drill) freezeContour(polygon);
+  contours.copper = polygon;
+  return polygon;
+}
+
+// lib/pcb-connectivity.ts
+var epsilon2 = 1e-6;
+function bodyEdges(points2, polygon) {
+  if (polygon) return polygonEdges(polygon);
+  return points2.length === 1 ? [[points2[0], points2[0]]] : points2.slice(1).map((point3, index) => [points2[index], point3]);
+}
+function padCopperLayers(board, footprint, pad) {
+  if (pad.type === "np_thru_hole") return [];
+  const layers = pad.layers;
+  if (layers && !layers.includes("*.Cu"))
+    return board.layers.filter((layer) => layers.includes(layer));
+  if (layers || pad.type === "thru_hole") return [...board.layers];
+  return [footprint.side === "front" ? "F.Cu" : "B.Cu"];
+}
+function edgeTree(body, spend) {
+  if (body.edgeTree) return body.edgeTree;
+  const shared = body.sharedContour;
+  if (shared?.tree) {
+    spend(shared.tree.workUnits);
+    return body.edgeTree = shared.tree.value;
+  }
+  let workUnits = 0;
+  const charge = shared ? () => {
+    spend();
+    workUnits++;
+  } : spend;
+  const lengths = body.polygon ? [body.polygon.outer, ...body.polygon.holes].map((ring2) => ring2.length) : [body.edges.length];
+  let ring = 0;
+  let ringEnd = lengths[0];
+  const tree = makeBoundsIndex(
+    body.edges.map((points2, index) => {
+      charge();
+      while (index >= ringEnd && ring < lengths.length - 1) ringEnd += lengths[++ring];
+      return {
+        points: points2,
+        ring,
+        minX: Math.min(points2[0].x, points2[1].x),
+        minY: Math.min(points2[0].y, points2[1].y),
+        maxX: Math.max(points2[0].x, points2[1].x),
+        maxY: Math.max(points2[0].y, points2[1].y)
+      };
+    }),
+    charge
+  );
+  if (shared) shared.tree = { value: tree, workUnits };
+  return body.edgeTree = tree;
+}
+function boundaryTouches(a, b, spend) {
+  const [query, indexed] = a.edges.length <= b.edges.length ? [a, b] : [b, a];
+  const tree = edgeTree(indexed, spend);
+  const radius = a.radius + b.radius + epsilon2;
+  for (const [p, q] of query.edges) {
+    spend();
+    const minX = Math.min(p.x, q.x) - radius, minY = Math.min(p.y, q.y) - radius, maxX = Math.max(p.x, q.x) + radius, maxY = Math.max(p.y, q.y) + radius;
+    const visit = (node) => {
+      spend();
+      if (maxX < node.minX || node.maxX < minX || maxY < node.minY || node.maxY < minY)
+        return false;
+      if (!node.items) return visit(node.left) || visit(node.right);
+      for (const edge of node.items) {
+        spend();
+        if (maxX < edge.minX || edge.maxX < minX || maxY < edge.minY || edge.maxY < minY) continue;
+        spend();
+        const [c, d] = edge.points;
+        if (pcbSegmentDistance(p, q, c, d) <= radius ** 2) return true;
+      }
+      return false;
+    };
+    if (visit(tree)) return true;
+  }
+  return false;
+}
+function containsRepresentative(body, point3, spend) {
+  const { x, y } = point3;
+  if (x < body.minX || x > body.maxX || y < body.minY || y > body.maxY) return false;
+  const crossings = /* @__PURE__ */ new Set();
+  const visit = (node) => {
+    spend();
+    if (x > node.maxX || y < node.minY || y > node.maxY) return;
+    if (!node.items) {
+      visit(node.left);
+      visit(node.right);
+      return;
+    }
+    for (const {
+      points: [a, b],
+      ring,
+      maxX
+    } of node.items) {
+      spend();
+      if (x > maxX || a.y > y === b.y > y) continue;
+      if (x < (a.x - b.x) * (y - b.y) / (a.y - b.y) + b.x) {
+        if (!crossings.delete(ring)) crossings.add(ring);
+      }
+    }
+  };
+  visit(edgeTree(body, spend));
+  return crossings.size === 1 && crossings.has(0);
+}
+function touches(a, b, spend) {
+  if (a.maxY + epsilon2 < b.minY || b.maxY + epsilon2 < a.minY || !a.layers.some((layer) => b.layers.includes(layer)))
+    return false;
+  if (a.polygon && containsRepresentative(a, b.points[0], spend)) return true;
+  if (b.polygon && containsRepresentative(b, a.points[0], spend)) return true;
+  return boundaryTouches(a, b, spend);
+}
+function copperGroups(items, spend) {
+  const parents = items.map((_, i) => i);
+  const find = (i) => {
+    while (parents[i] !== i) {
+      parents[i] = parents[parents[i]];
+      i = parents[i];
+    }
+    return i;
+  };
+  const barrels = /* @__PURE__ */ new Map();
+  for (const [i, item] of items.entries()) {
+    if (!item.barrel) continue;
+    spend();
+    const anchor = barrels.get(item.barrel);
+    if (anchor === void 0) barrels.set(item.barrel, i);
+    else parents[i] = anchor;
+  }
+  const sorted = items.map((body, i) => ({ body, i })).sort((a, b) => a.body.minX - b.body.minX);
+  for (let i = 0; i < sorted.length; i++)
+    for (let j = i + 1; j < sorted.length && sorted[j].body.minX <= sorted[i].body.maxX + epsilon2; j++) {
+      spend();
+      const a = sorted[i], b = sorted[j];
+      if (find(a.i) !== find(b.i) && touches(a.body, b.body, spend)) parents[find(b.i)] = find(a.i);
+    }
+  return find;
+}
+function routingNetBodies(tracks, anchors, spend) {
+  const nets = /* @__PURE__ */ new Map();
+  const add3 = (id, netId, points2, radius, layers, polygon) => {
+    spend(points2.length);
+    const items = nets.get(netId) ?? [];
+    items.push({
+      id,
+      points: points2,
+      radius,
+      layers,
+      polygon,
+      edges: bodyEdges(points2, polygon),
+      minX: Math.min(...points2.map((point3) => point3.x)) - radius,
+      maxX: Math.max(...points2.map((point3) => point3.x)) + radius,
+      minY: Math.min(...points2.map((point3) => point3.y)) - radius,
+      maxY: Math.max(...points2.map((point3) => point3.y)) + radius
+    });
+    nets.set(netId, items);
+  };
+  for (const track of tracks)
+    add3(track.id, track.netId, [track.start, track.end], track.width / 2, [track.layer]);
+  for (const anchor of anchors)
+    add3(anchor.id, anchor.netId, anchor.polygon.outer, 0, anchor.layers, anchor.polygon);
+  return nets;
+}
+function publishGroups(items, group, partition) {
+  items.forEach((item, index) => partition.set(item.id, items[group(index)].id));
+}
+function partitionPCBRoutingCopper(tracks, anchors, spend) {
+  const partition = /* @__PURE__ */ new Map();
+  for (const items of routingNetBodies(tracks, anchors, spend).values())
+    publishGroups(items, copperGroups(items, spend), partition);
+  return partition;
+}
+
+// lib/pcb-clearance-sources.ts
+function compileCondition(source) {
+  const token = /\s*(\|\||&&|==|!=|[().]|[A-Za-z]+|'[^'\r\n]*')/gy;
+  const tokens = [];
+  const invalid4 = () => new Error("Unsupported clearance condition.");
+  source = source.trim();
+  while (token.lastIndex < source.length) {
+    const match = token.exec(source);
+    if (!match || tokens.length >= 192) throw invalid4();
+    tokens.push(match[1]);
+  }
+  let i = 0;
+  function take(value) {
+    if (tokens[i] !== value) return false;
+    i++;
+    return true;
+  }
+  function expect(value) {
+    if (!take(value)) throw invalid4();
+  }
+  function literal() {
+    const value = tokens[i++];
+    if (!value?.startsWith("'") || /[*?\\]/.test(value)) throw invalid4();
+    return value.slice(1, -1);
+  }
+  function predicate() {
+    if (take("(")) {
+      const nested = expression();
+      expect(")");
+      return nested;
+    }
+    const side = tokens[i++];
+    if (side !== "A" && side !== "B") throw invalid4();
+    const operand = (a, b) => side === "A" ? a : b;
+    expect(".");
+    const member = tokens[i++];
+    if (member === "intersectsCourtyard") {
+      expect("(");
+      const reference = literal();
+      expect(")");
+      return (a, b) => operand(a, b).intersectsCourtyard(reference);
+    }
+    if (member !== "NetClass" && member !== "Type") throw invalid4();
+    const equal = take("==");
+    if (!equal) expect("!=");
+    const value = literal();
+    const key = member === "NetClass" ? "netClass" : "type";
+    return (a, b) => operand(a, b)[key] === value === equal;
+  }
+  function conjunction() {
+    const terms = [predicate()];
+    while (take("&&")) terms.push(predicate());
+    return (a, b) => terms.every((term) => term(a, b));
+  }
+  function expression() {
+    const terms = [conjunction()];
+    while (take("||")) terms.push(conjunction());
+    return (a, b) => terms.some((term) => term(a, b));
+  }
+  const matches = expression();
+  if (i !== tokens.length) throw invalid4();
+  return matches;
+}
+function netPatternMatcher() {
+  let remaining = 8e6;
+  return (pattern, name) => {
+    remaining -= name.length + pattern.length + 1;
+    if (remaining < 0) throw new Error("Net-class pattern work limit exceeded.");
+    const text2 = Array.from(name);
+    let token = 0, index = 0, star = -1, restart = 0;
+    while (index < text2.length) {
+      if (--remaining < 0) throw new Error("Net-class pattern work limit exceeded.");
+      if (pattern[token] === "*") {
+        star = token++;
+        restart = index;
+      } else if (pattern[token] === "?" || pattern[token] === text2[index]) {
+        token++;
+        index++;
+      } else if (star >= 0) {
+        token = star + 1;
+        index = ++restart;
+      } else return false;
+    }
+    while (pattern[token] === "*") token++;
+    return token === pattern.length;
+  };
+}
+function readPCBDesignRuleSourceTexts(pcb, projectSource, rulesSource) {
+  const netNames = new Map(pcb?.nets.map(({ id, name }) => [id, name]));
+  const zones = [];
+  for (const zone of [
+    ...pcb?.zones ?? [],
+    ...pcb?.footprints.flatMap((f) => f.zones ?? []) ?? []
+  ]) {
+    if (zone.keepout || zone.fillEnabled === false) continue;
+    const net = zone.netId && netNames.get(zone.netId);
+    zones.push({
+      key: `zone:${zone.id}`,
+      label: `${net || "Zone"} \xB7 ${zone.layer}`,
+      clearance: zone.clearance
+    });
+  }
+  const notes = [];
+  const classes = /* @__PURE__ */ new Map();
+  const assignments = /* @__PURE__ */ new Map();
+  const rules = [];
+  try {
+    const projectSettings2 = projectSource === void 0 ? void 0 : JSON.parse(projectSource);
+    const settings = projectSettings2?.net_settings;
+    if (settings) {
+      const entries = settings.classes ?? [];
+      if (!Array.isArray(entries) || entries.length > 128) throw new Error();
+      for (const entry of entries) {
+        const { name, clearance } = entry ?? {};
+        if (typeof name !== "string" || !name || name.length > 190 || classes.has(name) || !validPCBDesignRuleLimit(clearance))
+          throw new Error();
+        classes.set(name, { key: `class:${name}`, label: name, clearance });
+      }
+      const patterns = settings.netclass_patterns ?? [];
+      if (!Array.isArray(patterns) || patterns.length > 4096) throw new Error();
+      const matches = netPatternMatcher();
+      const assign = (name, netclass) => {
+        if (assignments.has(name) && assignments.get(name) !== netclass) {
+          notes.push("Multiple KiCad net classes assign the same net.");
+          return;
+        }
+        assignments.set(name, netclass);
+      };
+      for (const entry of patterns) {
+        const { pattern, netclass } = entry ?? {};
+        if (typeof pattern !== "string" || !classes.has(netclass) || pattern.includes("\\")) {
+          notes.push("KiCad net-class assignment requires an unsupported pattern or class.");
+          continue;
+        }
+        if (!/[*?]/.test(pattern)) assign(pattern, netclass);
+        else {
+          const tokens = Array.from(pattern);
+          for (const name of netNames.values()) if (matches(tokens, name)) assign(name, netclass);
+        }
+      }
+      if (settings.netclass_assignments && Object.keys(settings.netclass_assignments).length)
+        notes.push(
+          "KiCad explicit net-class assignments are outside the supported pattern format."
+        );
+    }
+  } catch {
+    classes.clear();
+    assignments.clear();
+    notes.push("KiCad net-class clearances could not be read.");
+  }
+  if (projectSource !== void 0 && !classes.has("Default"))
+    classes.set("Default", { key: "class:Default", label: "Default", clearance: 0.2 });
+  if (rulesSource !== void 0) {
+    try {
+      const nodes = parseSExpr(`(${rulesSource.replace(/^\s*#[^\r\n]*/gm, "")})`, 131072);
+      const [version, ...entries] = nodes;
+      if (!Array.isArray(version) || version[0] !== "version" || version[1] !== "1" || version.length !== 2 || entries.length > 64)
+        throw new Error();
+      for (const node of entries) {
+        const label = Array.isArray(node) ? val(node) : "";
+        try {
+          if (!Array.isArray(node) || node[0] !== "rule" || !label || label.length > 190 || rules.some((rule) => rule.label === label))
+            throw new Error();
+          const clauses = node.slice(2);
+          if (clauses.some(
+            (clause) => !Array.isArray(clause) || clause[0] !== "condition" && clause[0] !== "constraint"
+          ))
+            throw new Error();
+          const conditions = clauses.filter(
+            (clause) => Array.isArray(clause) && clause[0] === "condition"
+          );
+          const constraints = clauses.filter(
+            (clause) => Array.isArray(clause) && clause[0] === "constraint"
+          );
+          if (conditions.length > 1 || constraints.length !== 1) throw new Error();
+          const [, type, minimum, ...rest] = constraints[0];
+          if (type !== "clearance" || rest.length || !Array.isArray(minimum) || minimum[0] !== "min" || minimum.length !== 2)
+            throw new Error();
+          const value = /^(\d+(?:\.\d*)?|\.\d+)(mm|mil)?$/.exec(val(minimum));
+          const clearance = value ? Number(value[1]) * (value[2] === "mil" ? 0.0254 : 1) : NaN;
+          if (!validPCBDesignRuleLimit(clearance) || conditions[0] && conditions[0].length !== 2)
+            throw new Error();
+          const condition = conditions[0] ? val(conditions[0]) : "";
+          const matches = conditions[0] ? compileCondition(condition) : () => true;
+          rules.push({ key: `rule:${label}`, label, clearance, condition, matches });
+        } catch {
+          notes.push(
+            label ? `Unsupported KiCad rule \u201C${label}\u201D.` : "Unsupported KiCad rule entry."
+          );
+        }
+      }
+    } catch {
+      notes.push("KiCad custom rules could not be read as a bounded version 1 rule file.");
+    }
+  }
+  return {
+    zones,
+    classes,
+    assignments,
+    netNames,
+    rules,
+    notes: [...new Set(notes)]
+  };
+}
+function pcbRuleNetClass(sources, netId) {
+  const name = netId ? sources?.netNames.get(netId) : void 0;
+  return name && sources?.assignments.get(name) || "Default";
+}
+function matchingPCBClearanceRule(rules, a, b, visit = () => {
+}) {
+  for (const rule of rules) {
+    visit();
+    if (rule.matches(a, b) || rule.matches(b, a)) return rule;
+  }
+}
+
+// lib/pcb-polygons.ts
+var polygonResolution = 1e-4;
+var scale = 1 / polygonResolution;
+var maxContourVertices = 2e4;
+var integer = (points2) => points2.map((p) => ({ X: Math.round(p.x * scale), Y: Math.round(p.y * scale) }));
+var decimal = (points2) => points2.map((p) => ({ x: p.X / scale, y: p.Y / scale }));
+function oriented(points2, positive = true) {
+  const path = integer(points2);
+  return import_clipper_lib3.default.Clipper.Orientation(path) === positive ? path : path.reverse();
+}
+var paths = (polygons) => polygons.flatMap((p) => [oriented(p.outer), ...p.holes.map((h) => oriented(h, false))]);
+var fromTree = (tree) => import_clipper_lib3.default.JS.PolyTreeToExPolygons(tree).map((p) => ({
+  outer: decimal(p.outer),
+  holes: p.holes.map(decimal)
+}));
+function operation(subject, clip, type, { strictlySimple = false, pour = false } = {}) {
+  if (!subject.length) return [];
+  const engine = new import_clipper_lib3.default.Clipper(), tree = new import_clipper_lib3.default.PolyTree();
+  engine.StrictlySimple = strictlySimple;
+  engine.AddPaths(paths(subject), import_clipper_lib3.default.PolyType.ptSubject, true);
+  engine.AddPaths(paths(clip), import_clipper_lib3.default.PolyType.ptClip, true);
+  if (pour) sweepCopper(engine, tree, type, import_clipper_lib3.default.PolyFillType.pftNonZero);
+  else engine.Execute(type, tree, import_clipper_lib3.default.PolyFillType.pftNonZero, import_clipper_lib3.default.PolyFillType.pftNonZero);
+  return fromTree(tree);
+}
+var subtractPolygons = (a, b) => operation(a, b, import_clipper_lib3.default.ClipType.ctDifference);
+var intersectPolygons = (a, b, strictlySimple = false) => operation(a, b, import_clipper_lib3.default.ClipType.ctIntersection, { strictlySimple });
+function prepareOffset(polygons, arcTolerance) {
+  const engine = new import_clipper_lib3.default.ClipperOffset(2, arcTolerance * scale);
+  engine.AddPaths(paths(polygons), import_clipper_lib3.default.JoinType.jtRound, import_clipper_lib3.default.EndType.etClosedPolygon);
+  return engine;
+}
+function offset(polygons, amount, arcTolerance = 0.01) {
+  if (!amount) return polygons;
+  const tree = new import_clipper_lib3.default.PolyTree();
+  prepareOffset(polygons, arcTolerance).Execute(tree, amount * scale);
+  return fromTree(tree);
+}
+function circleSideCount(radius) {
+  return Math.min(128, Math.max(24, Math.ceil(Math.PI * Math.sqrt(Math.max(radius, 0.01) / 0.01))));
+}
+var circleDirections = /* @__PURE__ */ new Map();
+function unitCircle(count) {
+  let directions = circleDirections.get(count);
+  if (!directions) {
+    directions = Array.from({ length: count }, (_, i) => ({
+      x: Math.cos(i * Math.PI * 2 / count),
+      y: Math.sin(i * Math.PI * 2 / count)
+    }));
+    circleDirections.set(count, directions);
+  }
+  return directions;
+}
+function boundedArcSegments(sweep, radius, tolerance) {
+  if (!(radius > 0)) throw new Error("A circular contour has a degenerate radius.");
+  const segmentAngle = 4 * Math.asin(Math.sqrt(Math.min(0.5, tolerance / (2 * radius))));
+  const count = Math.ceil(Math.abs(sweep) / segmentAngle);
+  if (!Number.isSafeInteger(count) || count >= maxContourVertices)
+    throw new Error("Arc subdivision exceeds the contour vertex limit.");
+  return Math.max(1, count);
+}
+function circlePolygon(at, radius, tolerance) {
+  const count = tolerance === void 0 ? circleSideCount(radius) : Math.max(3, boundedArcSegments(2 * Math.PI, radius, tolerance));
+  if (count <= 128)
+    return unitCircle(count).map((direction) => ({
+      x: at.x + radius * direction.x,
+      y: at.y + radius * direction.y
+    }));
+  return Array.from({ length: count }, (_, i) => ({
+    x: at.x + radius * Math.cos(i * Math.PI * 2 / count),
+    y: at.y + radius * Math.sin(i * Math.PI * 2 / count)
+  }));
+}
+function padDrillPolygon(footprint, pad) {
+  const radius = pad.drill / 2;
+  if (!pad.drillSlot) return circlePolygon(padDrillPosition(footprint, pad), radius);
+  const [start, end] = padDrillLine(footprint, pad);
+  const angle3 = Math.atan2(end.y - start.y, end.x - start.x);
+  const steps = Math.ceil(circleSideCount(radius) / 2);
+  return [end, start].flatMap(
+    (point3, i) => Array.from({ length: steps + 1 }, (_, j) => {
+      const theta = angle3 + (i - 0.5 + j / steps) * Math.PI;
+      return { x: point3.x + radius * Math.cos(theta), y: point3.y + radius * Math.sin(theta) };
+    })
+  );
+}
+function strokedPath(points2, width, closed, arcTolerance = 0.01) {
+  if (points2.length < 2 || width <= 0) return [];
+  const engine = new import_clipper_lib3.default.ClipperOffset(2, arcTolerance * scale), tree = new import_clipper_lib3.default.PolyTree();
+  engine.AddPath(
+    integer(points2),
+    import_clipper_lib3.default.JoinType.jtRound,
+    closed ? import_clipper_lib3.default.EndType.etClosedLine : import_clipper_lib3.default.EndType.etOpenRound
+  );
+  engine.Execute(tree, width * scale / 2);
+  return import_clipper_lib3.default.JS.PolyTreeToExPolygons(tree).map((p) => ({
+    outer: decimal(p.outer),
+    holes: p.holes.map(decimal)
+  }));
+}
+function strokePolygon(points2, width) {
+  return strokedPath(points2, width, false);
+}
+function graphicVertices(g, curveTolerance) {
+  if (g.roundedRectRadius !== void 0) {
+    const radius = g.roundedRectRadius;
+    const count = curveTolerance === void 0 ? Math.min(512, Math.max(8, Math.ceil(Math.PI / 2 * Math.sqrt(radius / 0.01)))) : boundedArcSegments(Math.PI / 2, radius, curveTolerance);
+    if (count * 4 + 4 > maxContourVertices)
+      throw new Error("Rounded rectangle subdivision exceeds the contour vertex limit.");
+    return pcbRoundedRectArcs(g).flatMap((arc) => {
+      const angle3 = Math.atan2(arc.start.y - arc.center.y, arc.start.x - arc.center.x);
+      const step = (arc.clockwise ? 1 : -1) * Math.PI / (2 * count);
+      return [
+        arc.start,
+        ...Array.from({ length: count - 1 }, (_, index) => ({
+          x: arc.center.x + radius * Math.cos(angle3 + step * (index + 1)),
+          y: arc.center.y + radius * Math.sin(angle3 + step * (index + 1))
+        })),
+        arc.end
+      ];
+    });
+  }
+  if (g.kind === "circle")
+    return circlePolygon(
+      g.start,
+      Math.hypot(g.end.x - g.start.x, g.end.y - g.start.y),
+      curveTolerance
+    );
+  const arcVertices = (segment) => {
+    const arc = pcbArc(segment);
+    if (!arc) throw new Error("The board outline contains a degenerate arc.");
+    const count = curveTolerance === void 0 ? Math.min(512, Math.max(8, Math.ceil(Math.abs(arc.delta) * Math.sqrt(arc.radius / 0.01)))) : boundedArcSegments(arc.delta, arc.radius, curveTolerance);
+    return [
+      segment.start,
+      ...Array.from({ length: count - 1 }, (_, i) => ({
+        x: arc.center.x + arc.radius * Math.cos(arc.start + arc.delta * (i + 1) / count),
+        y: arc.center.y + arc.radius * Math.sin(arc.start + arc.delta * (i + 1) / count)
+      })),
+      segment.end
+    ];
+  };
+  if (g.kind === "arc") return arcVertices(g);
+  if (g.kind === "curve") return pcbBezierVertices(g, curveTolerance);
+  if (g.polygonArcs) {
+    const vertices = [g.start, ...g.points ?? [], g.end];
+    const arcs = new Map(g.polygonArcs.map(({ vertex, mid }) => [vertex, mid]));
+    const points2 = [];
+    for (let vertex = 0; vertex < vertices.length; vertex++) {
+      const start = vertices[vertex];
+      const mid = arcs.get(vertex);
+      points2.push(
+        ...mid ? arcVertices({ start, mid, end: vertices[vertex + 1] }).slice(0, -1) : [start]
+      );
+      if (curveTolerance !== void 0 && points2.length > maxContourVertices)
+        throw new Error("Arc subdivision exceeds the contour vertex limit.");
+    }
+    return points2;
+  }
+  return [g.start, ...g.points ?? [], g.end];
+}
+function boardPolygons(board) {
+  return prepareBoardOutline(board).polygons;
+}
+function pcbOutlineGraphics(board) {
+  return [
+    ...board.graphics.filter((graphic) => graphic.layer === "Edge.Cuts"),
+    ...board.footprints.flatMap(
+      (footprint) => footprint.graphics.filter((graphic) => graphic.layer === "Edge.Cuts").map(
+        (graphic) => transformPCBGraphic(graphic, (point3) => footprintPoint(footprint, point3))
+      )
+    )
+  ];
+}
+function prepareBoardOutline(board, curveTolerance) {
+  const edges = pcbOutlineGraphics(board);
+  if (!edges.length) throw new Error("Draw a closed board outline before previewing copper or 3D.");
+  const contours = closedGraphicContours(edges, "board outline", curveTolerance);
+  const polygons = polygonsFromContours(contours);
+  if (!polygons.length) throw new Error("The board outline does not enclose a positive area.");
+  return { edges, polygons, contours };
+}
+function closedGraphicContours(edges, context, curveTolerance) {
+  if (edges.length > 5e3) throw new Error(`The ${context} exceeds the graphic limit.`);
+  const loops = [], segments = [];
+  let vertexCount = 0;
+  for (const g of edges) {
+    if (g.kind === "text" || g.kind === "dimension")
+      throw new Error(`Unsupported ${context} geometry.`);
+    const pts = graphicVertices(g, curveTolerance);
+    if (g.kind === "curve" && pts.length === 2 && squaredDistance(pts[0], pts[1]) === 0) continue;
+    vertexCount += pts.length;
+    if (vertexCount > maxContourVertices)
+      throw new Error(`The ${context} exceeds the geometry limit.`);
+    if (g.kind === "circle" || g.kind === "polygon") loops.push(pts);
+    else segments.push(pts);
+  }
+  const same = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < 11e-5;
+  while (segments.length) {
+    const loop = segments.shift();
+    while (!same(loop[0], loop[loop.length - 1])) {
+      const end = loop[loop.length - 1];
+      const matching = segments.map((s, i) => same(s[0], end) || same(s[s.length - 1], end) ? i : -1).filter((i) => i >= 0);
+      if (matching.length !== 1)
+        throw new Error(`The ${context} is open or ambiguous. Join its endpoints.`);
+      const next = segments.splice(matching[0], 1)[0];
+      loop.push(...(same(next[0], end) ? next : next.reverse()).slice(1));
+    }
+    loops.push(loop.slice(0, -1));
+  }
+  return loops;
+}
+function polygonsFromContours(loops) {
+  const engine = new import_clipper_lib3.default.Clipper(), tree = new import_clipper_lib3.default.PolyTree();
+  engine.AddPaths(loops.map(integer), import_clipper_lib3.default.PolyType.ptSubject, true);
+  engine.Execute(
+    import_clipper_lib3.default.ClipType.ctUnion,
+    tree,
+    import_clipper_lib3.default.PolyFillType.pftEvenOdd,
+    import_clipper_lib3.default.PolyFillType.pftEvenOdd
+  );
+  return import_clipper_lib3.default.JS.PolyTreeToExPolygons(tree).map((p) => ({
+    outer: decimal(p.outer),
+    holes: p.holes.map(decimal)
+  }));
+}
+var padCornerSegments = 8;
+var padCornerStep = Math.PI / 2 / padCornerSegments;
+var padCornerDirections = pcbPadCorners.map((_, i) => {
+  const start = Math.PI + i * Math.PI / 2;
+  return Array.from({ length: padCornerSegments + 1 }, (_2, j) => ({
+    x: Math.cos(start + j * padCornerStep),
+    y: Math.sin(start + j * padCornerStep)
+  }));
+});
+function padCornerRadius(p) {
+  const side = Math.min(p.size.x, p.size.y);
+  if (p.shape === "oval") return side / 2;
+  if (p.shape === "roundrect") return side * (p.roundrectRatio ?? 0);
+  return 0;
+}
+function padPolygon(f, p) {
+  const w = p.size.x, h = p.size.y;
+  let local;
+  if (p.outline) local = p.outline;
+  else if (p.shape === "trapezoid") local = pcbPadTrapezoid(p);
+  else if (p.shape === "circle") local = circlePolygon({ x: 0, y: 0 }, w / 2);
+  else {
+    const radius = padCornerRadius(p);
+    local = pcbPadCorners.flatMap((c, i) => {
+      const cut = p.chamfer?.includes(c.name) ? Math.min(w, h) * (p.chamferRatio ?? 0) : 0;
+      if (p.chamfer?.includes(c.name))
+        return cut ? pcbPadChamferEndpoints(c, p.size, cut) : [{ x: c.x * w / 2, y: c.y * h / 2 }];
+      if (!radius) return [{ x: c.x * w / 2, y: c.y * h / 2 }];
+      return padCornerDirections[i].map((direction) => ({
+        x: c.x * (w / 2 - radius) + radius * direction.x,
+        y: c.y * (h / 2 - radius) + radius * direction.y
+      }));
+    });
+    if (p.chamfer?.length)
+      local = local.filter((point3, i) => {
+        const previous = local[(i + local.length - 1) % local.length];
+        return point3.x !== previous.x || point3.y !== previous.y;
+      });
+  }
+  const at = padPosition(f, p), radians = -padRotation(f, p) * Math.PI / 180, cos = Math.cos(radians), sin = Math.sin(radians);
+  return {
+    outer: local.map((v) => ({
+      x: at.x + v.x * cos - v.y * sin,
+      y: at.y + v.x * sin + v.y * cos
+    })),
+    holes: []
+  };
+}
+var nativePadChordTolerance = 5e-4;
+var nativeCustomPadCopperTolerance = 2 * (nativePadChordTolerance + polygonResolution);
+function worldZones(board) {
+  return [
+    ...board.zones.filter((zone) => zone.outline.length),
+    ...board.footprints.flatMap(
+      (f) => (f.zones ?? []).filter((zone) => zone.outline.length && pcbZoneLayerActive(board, zone.layer)).map((z) => transformPCBZone(z, (p) => footprintPoint(f, p)))
+    )
+  ];
+}
+var zonePolygon = (z) => ({ outer: z.outline, holes: z.holes ?? [] });
+var pourKeepoutPolygons = (zone) => offset([zonePolygon(zone)], zone.clearance);
+var defaultCopperFillClearance = 0.25;
+var fillRuleSources = /* @__PURE__ */ new WeakMap();
+function compileFillSources(board, context) {
+  const { nets, zones, footprints } = board;
+  const reusable = isOwnedProjectNode(nets) && isOwnedProjectNode(zones) && isOwnedProjectNode(footprints);
+  const saved = reusable ? fillRuleSources.get(nets) : void 0;
+  if (saved && saved.zones.deref() === zones && saved.footprints.deref() === footprints && saved.projectSource === context?.projectSource && saved.rulesSource === context?.rulesSource)
+    return saved.sources;
+  const sources = readPCBDesignRuleSourceTexts(board, context?.projectSource, context?.rulesSource);
+  if (sources.notes.length)
+    throw new Error(`Cannot refill unsupported KiCad clearance rules: ${sources.notes.join(" ")}`);
+  if (reusable)
+    fillRuleSources.set(nets, {
+      zones: new WeakRef(zones),
+      footprints: new WeakRef(footprints),
+      sources,
+      projectSource: context?.projectSource,
+      rulesSource: context?.rulesSource
+    });
+  return sources;
+}
+function preparePCBFillRules(board, context) {
+  const sources = compileFillSources(board, context);
+  const limits = context ? loadKiCadPCBDesignRuleLimits(context.projectSource, workbenchPCBDesignRules) : { clearance: 0, copperToEdge: 0, copperToHole: 0 };
+  const rules = sources.rules.toReversed();
+  let work = 0;
+  const spend = (amount = 1) => {
+    work += amount;
+    if (work > 2e6)
+      throw new Error("Copper fill clearance rules exceed the geometry work limit.");
+  };
+  const courtyards = /* @__PURE__ */ new Map();
+  const operand = (type, netId, geometry2) => {
+    const hits = /* @__PURE__ */ new Map();
+    return {
+      type,
+      netClass: pcbRuleNetClass(sources, netId),
+      intersectsCourtyard(reference) {
+        if (!geometry2)
+          throw new Error("Copper fill does not support courtyard conditions on Zone operands.");
+        if (hits.has(reference)) return hits.get(reference);
+        let target = courtyards.get(reference);
+        if (!target) {
+          spend(board.footprints.length);
+          const footprint = board.footprints.find((item) => item.reference === reference);
+          target = footprint ? ["F.CrtYd", "B.CrtYd"].flatMap((layer) => {
+            const graphics = footprint.graphics.filter(
+              (graphic) => graphic.layer === layer && graphic.kind !== "text" && graphic.kind !== "dimension"
+            );
+            spend(graphics.length ** 2);
+            return graphics.length ? polygonsFromContours(
+              closedGraphicContours(
+                graphics.map(
+                  (graphic) => transformPCBGraphic(graphic, (point3) => footprintPoint(footprint, point3))
+                ),
+                "courtyard"
+              )
+            ) : [];
+          }) : [];
+          courtyards.set(reference, target);
+        }
+        const hit = geometry2().some(
+          (shape2) => target.some((boundary) => {
+            spend();
+            if (shape2.outer.some((point3) => insidePolygon(point3, boundary, spend)) || boundary.outer.some((point3) => insidePolygon(point3, shape2, spend)))
+              return true;
+            return polygonEdges(shape2).some(
+              ([a, b]) => polygonEdges(boundary).some(([c, d]) => {
+                spend();
+                return segmentDistance(a, b, c, d) <= 1e-10;
+              })
+            );
+          })
+        );
+        hits.set(reference, hit);
+        return hit;
+      }
+    };
+  };
+  const gap = (a, b, minimum) => {
+    const local = Math.max(a.localClearance ?? 0, b.localClearance ?? 0);
+    if (local > 0) return Math.max(minimum, limits.clearance, local);
+    const custom = matchingPCBClearanceRule(rules, a, b, spend);
+    return Math.max(
+      minimum,
+      limits.clearance,
+      custom ? custom.clearance : Math.max(
+        sources.classes.get(a.netClass)?.clearance ?? 0,
+        sources.classes.get(b.netClass)?.clearance ?? 0
+      )
+    );
+  };
+  return {
+    edge: limits.copperToEdge,
+    hole: limits.copperToHole,
+    zone: (zone) => operand("Zone", zone.netId),
+    track: (track) => operand(
+      "Track",
+      track.netId,
+      () => strokedPath([track.start, track.end], track.width, false)
+    ),
+    via: (via) => operand("Via", via.netId, () => [{ outer: circlePolygon(via, via.diameter / 2), holes: [] }]),
+    pad: (footprint, pad) => ({
+      ...operand("Pad", pad.netId, () => [padPolygon(footprint, pad)]),
+      localClearance: pcbPadCopperClearance(footprint, pad)
+    }),
+    gap
+  };
+}
+function planCopperFill(board, zoneId, clearance = defaultCopperFillClearance, rules) {
+  if (zoneId === void 0) {
+    requireFillNets(board);
+    return { board, minimumClearance: clearance, rules };
+  }
+  const zone = board.zones.find((item) => item.id === zoneId);
+  if (!zone || zone.keepout || !zone.layer.endsWith(".Cu"))
+    throw new Error("Select an existing board copper zone to fill.");
+  if (!zone.outline.length) throw new Error("A zone needs an outline before it can be filled.");
+  const enabled = invalidatePCBFill(board, {
+    ...board,
+    zones: board.zones.map(
+      (item) => item.id === zoneId ? { ...item, fillEnabled: true, clearance: Math.max(item.clearance, clearance) } : item
+    )
+  });
+  requireFillNets(enabled);
+  const changed = pcbFillInputsChanged(board, enabled);
+  const targets = /* @__PURE__ */ new Set([
+    zoneId,
+    ...worldZones(board).filter(
+      (item) => !item.keepout && item.fillEnabled !== false && item.filledPolygons !== void 0 && (changed || item.layer === zone.layer)
+    ).map((item) => item.id)
+  ]);
+  return {
+    board: enabled,
+    minimumClearance: clearance,
+    affectedLayers: changed ? void 0 : /* @__PURE__ */ new Set([zone.layer]),
+    targets,
+    rules
+  };
+}
+var strokedTrackObstacles = /* @__PURE__ */ new WeakMap();
+function foreignTrackObstacle(track, clearance) {
+  const key = String(clearance);
+  if (isOwnedProjectNode(track)) {
+    const saved = strokedTrackObstacles.get(track)?.get(key);
+    if (saved) return saved;
+  }
+  const polygons = strokedPath(
+    [track.start, track.end],
+    track.width + 2 * (clearance + clearanceArcGuard),
+    false,
+    clearanceArcTolerance
+  );
+  if (isOwnedProjectNode(track)) {
+    const bucket = strokedTrackObstacles.get(track) ?? /* @__PURE__ */ new Map();
+    if (bucket.size >= 64) bucket.delete(bucket.keys().next().value);
+    bucket.set(key, polygons);
+    strokedTrackObstacles.set(track, bucket);
+  }
+  return polygons;
+}
+var zoneFillMemory = /* @__PURE__ */ new WeakMap();
+function fillNumber(value) {
+  if (!Number.isFinite(value)) throw new Error("Copper fill input is not finite.");
+  return Object.is(value, -0) ? 0 : value;
+}
+var fillPoint = (point3) => [fillNumber(point3.x), fillNumber(point3.y)];
+function fillEdge(graphic) {
+  if (graphic.layer !== "Edge.Cuts") return [];
+  return [
+    {
+      kind: graphic.kind ?? "line",
+      start: fillPoint(graphic.start),
+      end: fillPoint(graphic.end),
+      mid: graphic.mid ? fillPoint(graphic.mid) : null,
+      points: graphic.points ? graphic.points.map(fillPoint) : null,
+      roundedRectRadius: graphic.roundedRectRadius ?? null,
+      polygonArcs: graphic.polygonArcs?.map(({ vertex, mid }) => [vertex, fillPoint(mid)])
+    }
+  ];
+}
+function fillZone(zone) {
+  return {
+    id: zone.id,
+    netId: zone.netId,
+    layer: zone.layer,
+    outline: zone.outline.map(fillPoint),
+    holes: (zone.holes ?? []).map((hole) => hole.map(fillPoint)),
+    clearance: fillNumber(zone.clearance),
+    minThickness: fillNumber(zone.minThickness),
+    thermalGap: fillNumber(zone.thermalGap),
+    thermalBridge: fillNumber(zone.thermalBridge),
+    priority: zone.priority ?? 0,
+    padConnection: zone.padConnection ?? null,
+    islandRemovalMode: zone.islandRemovalMode ?? 0,
+    islandAreaMin: zone.islandAreaMin ?? defaultPCBIslandAreaMin,
+    fillEnabled: zone.fillEnabled !== false,
+    keepout: zone.keepout ? { copperpour: zone.keepout.copperpour } : null
+  };
+}
+function fillPad(pad) {
+  const offset2 = pad.drillOffset ?? { x: 0, y: 0 };
+  return {
+    x: fillNumber(pad.x),
+    y: fillNumber(pad.y),
+    rotation: fillNumber(pad.rotation),
+    type: pad.type,
+    shape: pad.shape,
+    size: fillPoint(pad.size),
+    outline: pad.outline?.map(fillPoint),
+    trapezoidDelta: pad.trapezoidDelta && fillPoint(pad.trapezoidDelta),
+    drill: pad.drill === void 0 ? null : fillNumber(pad.drill),
+    drillSlot: pad.drillSlot ? [pad.drillSlot.axis, fillNumber(pad.drillSlot.length)] : null,
+    netId: pad.netId,
+    layers: pad.layers ?? null,
+    drillOffset: [fillNumber(offset2.x), fillNumber(offset2.y)],
+    roundrectRatio: pad.shape === "roundrect" ? pad.roundrectRatio ?? 0 : null,
+    chamferRatio: pad.chamferRatio === void 0 ? null : fillNumber(pad.chamferRatio),
+    chamfer: pad.chamfer ?? null,
+    thermalBridgeAngle: pad.thermalBridgeAngle ?? 90,
+    zoneConnect: pad.zoneConnect === void 0 ? null : pad.zoneConnect,
+    copperClearance: pad.copperClearance,
+    thermalGap: pad.thermalGap,
+    thermalBridge: pad.thermalBridge
+  };
+}
+function copperFillFingerprint(board, minimumClearance, rules) {
+  return JSON.stringify({
+    clearance: fillNumber(minimumClearance),
+    rules,
+    nets: board.nets,
+    layers: board.layers,
+    edges: board.graphics.flatMap(fillEdge),
+    zones: board.zones.map(fillZone),
+    footprints: board.footprints.map((footprint) => ({
+      reference: footprint.reference,
+      x: fillNumber(footprint.x),
+      y: fillNumber(footprint.y),
+      rotation: fillNumber(footprint.rotation),
+      side: footprint.side,
+      zoneConnect: footprint.zoneConnect,
+      copperClearance: footprint.copperClearance,
+      edges: footprint.graphics.flatMap(fillEdge),
+      pads: footprint.pads.map(fillPad),
+      zones: (footprint.zones ?? []).map(fillZone)
+    })),
+    tracks: board.tracks.map((track) => ({
+      netId: track.netId,
+      layer: track.layer,
+      width: fillNumber(track.width),
+      start: fillPoint(track.start),
+      end: fillPoint(track.end)
+    })),
+    vias: board.vias.map((via) => ({
+      netId: via.netId,
+      x: fillNumber(via.x),
+      y: fillNumber(via.y),
+      diameter: fillNumber(via.diameter),
+      drill: fillNumber(via.drill)
+    }))
+  });
+}
+function fillAnchors(board) {
+  return [board.tracks, board.vias, board.graphics, board.zones, board.footprints, board.layers];
+}
+function recallFill(board, fingerprint) {
+  for (const anchor of fillAnchors(board)) {
+    const memory = zoneFillMemory.get(anchor);
+    if (memory?.fingerprint === fingerprint) return memory;
+  }
+  return void 0;
+}
+function retainFill(board, memory) {
+  for (const anchor of fillAnchors(board)) zoneFillMemory.set(anchor, memory);
+}
+var clearanceArcTolerance = 1e-3;
+var clearanceArcGuard = 3 * clearanceArcTolerance + 4 * polygonResolution;
+function clearanceOffset(polygons, gap) {
+  const amount = gap + clearanceArcGuard;
+  if (!pcbGeometry || !polygons.some((p) => p.outer.length >= 512 || p.holes.length))
+    return offset(polygons, amount, clearanceArcTolerance);
+  const tree = new import_clipper_lib3.default.PolyTree();
+  expandClearance(prepareOffset(polygons, clearanceArcTolerance), tree, amount * scale);
+  return fromTree(tree);
+}
+function ringBounds(points2) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const { x, y } of points2) {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  }
+  return { minX, minY, maxX, maxY };
+}
+var sweepMargin = 8 * polygonResolution;
+function pourObstacles(region, obstacles) {
+  if (!region.length) return [];
+  let minY = Infinity, maxY = -Infinity;
+  for (const { outer } of region) {
+    const bounds = ringBounds(outer);
+    minY = Math.min(minY, bounds.minY - sweepMargin);
+    maxY = Math.max(maxY, bounds.maxY + sweepMargin);
+  }
+  if (pcbGeometry) return pcbGeometry.filter(obstacles, minY, maxY, 0);
+  return obstacles.filter(({ outer }) => {
+    const bounds = ringBounds(outer);
+    return bounds.maxY >= minY && bounds.minY <= maxY;
+  });
+}
+function pruneCopperCores(cores, thickness) {
+  if (pcbGeometry) return pcbGeometry.filter(cores, -Number.MAX_VALUE, Number.MAX_VALUE, thickness);
+  return cores.filter(({ outer }) => {
+    const { minX, minY, maxX, maxY } = ringBounds(outer);
+    return Math.max(maxX - minX, maxY - minY) + polygonResolution >= thickness;
+  });
+}
+function circularClearance(at, radius) {
+  const enclosingRadius = radius / Math.cos(Math.PI / circleSideCount(radius));
+  return { outer: circlePolygon(at, enclosingRadius + 4 * polygonResolution), holes: [] };
+}
+function polygonArea(polygon) {
+  const area = (ring) => Math.abs(import_clipper_lib3.default.Clipper.Area(integer(ring))) / scale ** 2;
+  return area(polygon.outer) - polygon.holes.reduce((total, hole) => total + area(hole), 0);
+}
+function applyCopperIslandPolicy(board, zones, fills, selected) {
+  const targets = zones.filter(
+    (zone) => (!selected || selected.has(zone.id)) && fills.get(zone.id)?.length
+  );
+  if (!targets.length) return;
+  const nets = new Set(targets.map((zone) => zone.netId));
+  const pads = board.footprints.flatMap(
+    (footprint) => footprint.pads.flatMap((pad) => {
+      if (!pad.netId || !nets.has(pad.netId)) return [];
+      const layers = padCopperLayers(board, footprint, pad);
+      return layers.length ? [
+        {
+          id: pad.id,
+          netId: pad.netId,
+          layers,
+          polygon: borrowPCBPadCopperContour(footprint, pad)
+        }
+      ] : [];
+    })
+  );
+  if (!pads.length) return;
+  const vias = board.vias.flatMap(
+    (via) => via.netId && nets.has(via.netId) ? [
+      {
+        id: via.id,
+        netId: via.netId,
+        layers: board.layers,
+        polygon: {
+          outer: circlePolygon(via, via.diameter / 2),
+          holes: [circlePolygon(via, via.drill / 2)]
+        }
+      }
+    ] : []
+  );
+  const saved = selected ? filledCopperPolygons(board) : void 0;
+  const piecesByZone = new Map(
+    zones.flatMap((zone) => {
+      const netId = zone.netId;
+      if (!netId || !nets.has(netId)) return [];
+      const polygons = !selected || selected.has(zone.id) ? fills.get(zone.id) ?? saved?.get(zone.id) : saved?.get(zone.id);
+      return [
+        [
+          zone.id,
+          (polygons ?? []).map((polygon, index) => ({
+            id: `fill:${zone.id}:${index}`,
+            netId,
+            layers: [zone.layer],
+            polygon
+          }))
+        ]
+      ];
+    })
+  );
+  let work = 0;
+  const partition = partitionPCBRoutingCopper(
+    board.tracks.filter((track) => nets.has(track.netId)),
+    [...pads, ...vias, ...[...piecesByZone.values()].flat()],
+    (units = 1) => {
+      work += units;
+      if (work > 2e6) throw new Error("Copper island detection exceeds the geometry limit.");
+    }
+  );
+  const connected = new Set(pads.map((pad) => partition.get(pad.id)));
+  for (const zone of targets) {
+    const pieces = piecesByZone.get(zone.id);
+    if (!pieces.some((piece) => connected.has(partition.get(piece.id)))) continue;
+    fills.set(
+      zone.id,
+      pieces.flatMap((piece) => {
+        if (connected.has(partition.get(piece.id))) return [piece.polygon];
+        const retain = zone.islandRemovalMode === 1 || zone.islandRemovalMode === 2 && polygonArea(piece.polygon) >= (zone.islandAreaMin ?? defaultPCBIslandAreaMin);
+        return retain ? [{ ...piece.polygon, island: true }] : [];
+      })
+    );
+  }
+}
+function clipCopperZone({
+  region,
+  priority,
+  obstacles,
+  thickness
+}) {
+  const blocked = [];
+  for (const source of priority)
+    blocked.push(
+      ...Array.isArray(source) ? source : clearanceOffset(source.polygons, source.gap)
+    );
+  region = operation(
+    region,
+    pourObstacles(region, blocked.concat(obstacles)),
+    import_clipper_lib3.default.ClipType.ctDifference,
+    { pour: true }
+  );
+  const radius = thickness / 2;
+  const cores = pruneCopperCores(offset(region, -radius), thickness);
+  return intersectPolygons(offset(cores, radius), region);
+}
+function priorityClipWeight(job) {
+  const count = (polygons) => polygons.reduce((n, p) => n + p.outer.length + p.holes.reduce((s, h) => s + h.length, 0), 0);
+  let total = 0;
+  let largest = 0;
+  for (const source of job.priority) {
+    const points2 = count(Array.isArray(source) ? source : source.polygons);
+    if (!Array.isArray(source)) largest = Math.max(largest, points2);
+    total += points2;
+  }
+  return largest >= 2048 && total + count(job.region) + count(job.obstacles) <= 1e5 ? largest : 0;
+}
+function prepareCopperPolygons(board, minimumClearance, affectedLayers, targets, reuse = false, rules, parallel = false) {
+  if (hasNativePCBTeardrops(board))
+    throw new Error("Copper refill on boards with native teardrops requires KiCad.");
+  requireSupportedPCBCopper(board, "Copper refill");
+  const nativeHatch = (zone) => zone.outline.length && zone.fillEnabled !== false && (zone.hatchPosition || zone.hatchFill);
+  if (board.zones.some(nativeHatch) || board.footprints.some((footprint) => footprint.zones?.some(nativeHatch)))
+    throw new Error("Copper refill for native hatch settings requires KiCad.");
+  if (board.tuningPatterns?.length)
+    throw new Error("Copper refill on boards with native tuning patterns requires KiCad.");
+  const empty = {
+    polygons: /* @__PURE__ */ new Map(),
+    reusedContours: /* @__PURE__ */ new Map()
+  };
+  if (!Number.isFinite(minimumClearance) || minimumClearance < 1e-4 || minimumClearance > 1e3)
+    throw new Error("Copper fill clearance must be from 0.0001 to 1000 mm.");
+  const zones = worldZones(board).filter((z) => z.layer.endsWith(".Cu"));
+  const fills = zones.filter((z) => !z.keepout && z.fillEnabled !== false);
+  const result = /* @__PURE__ */ new Map();
+  const reusedContours = /* @__PURE__ */ new Map();
+  const independent = [];
+  const fresh = /* @__PURE__ */ new Set();
+  const active = (zone) => !affectedLayers || affectedLayers.has(zone.layer);
+  const ordered2 = fills.filter(active).sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+  if (!ordered2.length) return { finish: () => empty };
+  const fingerprint = reuse ? copperFillFingerprint(board, minimumClearance, rules) : void 0;
+  const remembered = fingerprint ? recallFill(board, fingerprint) : void 0;
+  const reusable = remembered && ordered2.every((zone) => {
+    const record3 = remembered.zones.get(zone.id);
+    const restores = !targets || targets.has(zone.id);
+    return !!record3 && (!restores || !!record3.contours);
+  }) ? remembered : void 0;
+  if (reusable) {
+    for (const zone of ordered2) {
+      if (targets && !targets.has(zone.id)) continue;
+      const record3 = reusable.zones.get(zone.id);
+      if (!record3?.contours) throw new Error("Copper fill reuse is missing its saved contours.");
+      reusedContours.set(zone.id, record3.contours);
+    }
+    return { finish: () => ({ polygons: result, reusedContours }) };
+  }
+  const layers = /* @__PURE__ */ new Map();
+  const zoneWork = /* @__PURE__ */ new Map();
+  for (const zone of zones) {
+    if (!active(zone)) continue;
+    const layer = zone.layer;
+    const layerZones = layers.get(layer) ?? [];
+    layerZones.push(zone);
+    layers.set(layer, layerZones);
+    zoneWork.set(
+      layer,
+      (zoneWork.get(layer) ?? 0) + zone.outline.length + (zone.holes ?? []).reduce((count, hole) => count + hole.length, 0)
+    );
+  }
+  const preparation = board.tracks.length * 8 + board.vias.length * 24 + board.footprints.reduce((n, f) => n + f.pads.length * 36, 0);
+  const work = ordered2.reduce(
+    (total, zone) => total + preparation + (zoneWork.get(zone.layer) ?? 0),
+    0
+  );
+  if (work > 15e5)
+    throw new Error("Copper fill exceeds its geometry work limit. Refill the board in KiCad.");
+  const priorityOrder = new Map(ordered2.map((zone, index) => [zone, index]));
+  const lastByLayer = parallel ? new Map(ordered2.map((zone) => [zone.layer, zone])) : void 0;
+  const boundary = boardPolygons(board);
+  const ruleLimits = preparePCBFillRules(board, rules);
+  const tracks = board.tracks.map((track) => ({ track, operand: ruleLimits.track(track) }));
+  const vias = board.vias.map((via) => ({ via, operand: ruleLimits.via(via) }));
+  const pads = board.footprints.flatMap(
+    (f) => f.pads.map((p) => ({ f, p, shape: padPolygon(f, p), operand: ruleLimits.pad(f, p) }))
+  );
+  const drills = [
+    ...board.vias.map((v) => ({
+      netId: v.netId,
+      polygon: { outer: circlePolygon(v, v.drill / 2), holes: [] }
+    })),
+    ...pads.filter(({ p }) => p.drill).map(({ f, p }) => ({
+      netId: p.type === "thru_hole" ? p.netId : null,
+      polygon: { outer: padDrillPolygon(f, p), holes: [] }
+    }))
+  ];
+  const inflated = /* @__PURE__ */ new Map();
+  const obstacle = (shape2, gap) => {
+    const saved = inflated.get(shape2);
+    if (saved?.gap === gap) return saved.polygons;
+    const polygons = clearanceOffset([shape2], gap);
+    inflated.set(shape2, { gap, polygons });
+    return polygons;
+  };
+  const stored = fingerprint ? { fingerprint, zones: /* @__PURE__ */ new Map() } : void 0;
+  for (const z of ordered2) {
+    if (fingerprint && (!targets || targets.has(z.id))) fresh.add(z.id);
+    const clearance = Math.max(z.clearance, minimumClearance);
+    const zoneOperand = ruleLimits.zone(z);
+    const region = intersectPolygons(
+      [zonePolygon(z)],
+      offset(boundary, -Math.max(clearance, ruleLimits.edge))
+    );
+    const priority = [];
+    for (const other of layers.get(z.layer) ?? []) {
+      if (other.id === z.id) continue;
+      if (other.keepout?.copperpour) priority.push(pourKeepoutPolygons(other));
+      else if (!other.keepout && other.fillEnabled !== false && other.netId !== z.netId && priorityOrder.get(other) < priorityOrder.get(z)) {
+        const polygons2 = result.get(other.id);
+        const gap = ruleLimits.gap(
+          zoneOperand,
+          ruleLimits.zone(other),
+          Math.max(clearance, other.clearance)
+        );
+        priority.push({ polygons: polygons2, gap });
+      }
+    }
+    const blocked = [];
+    for (const { track, operand } of tracks)
+      if (track.layer === z.layer && track.netId !== z.netId)
+        blocked.push(
+          ...foreignTrackObstacle(track, ruleLimits.gap(zoneOperand, operand, clearance))
+        );
+    for (const { via, operand } of vias)
+      if (via.netId !== z.netId)
+        blocked.push(
+          circularClearance(
+            via,
+            via.diameter / 2 + ruleLimits.gap(zoneOperand, operand, clearance)
+          )
+        );
+    const thermal = [];
+    for (const { f, p, shape: shape2, operand } of pads) {
+      const present = p.type !== "smd" || (p.layers ? p.layers.includes("*.Cu") || p.layers.includes(z.layer) : z.layer === (f.side === "front" ? "F.Cu" : "B.Cu"));
+      if (!present) continue;
+      const connection = pcbPadZoneConnection(f, p, z);
+      if (!p.netId || p.netId !== z.netId || connection === "none" || p.type === "np_thru_hole") {
+        const padClearance = p.netId === z.netId && p.type !== "np_thru_hole" ? Math.max(clearance, pcbPadCopperClearance(f, p) ?? 0) : ruleLimits.gap(zoneOperand, operand, clearance);
+        if (p.shape === "circle")
+          blocked.push(circularClearance(padPosition(f, p), p.size.x / 2 + padClearance));
+        else {
+          const chordLoss = padCornerRadius(p) * (1 - Math.cos(padCornerStep / 2));
+          blocked.push(...obstacle(shape2, padClearance + chordLoss));
+        }
+      } else if (connection === "thermal") {
+        const thermalGap = p.thermalGap || z.thermalGap;
+        const thermalBridge = Math.max(p.thermalBridge || z.thermalBridge, z.minThickness);
+        const gap = offset([shape2], thermalGap);
+        const at = padPosition(f, p), r = padReach(p) + thermalGap + thermalBridge;
+        const spokes = Array.from({ length: 2 }, (_, i) => {
+          const a = ((p.thermalBridgeAngle ?? 90) - padRotation(f, p) + i * 90) * Math.PI / 180;
+          return strokePolygon(
+            [
+              { x: at.x - r * Math.cos(a), y: at.y - r * Math.sin(a) },
+              { x: at.x + r * Math.cos(a), y: at.y + r * Math.sin(a) }
+            ],
+            thermalBridge
+          );
+        }).flat();
+        thermal.push(...subtractPolygons(gap, spokes));
+      }
+    }
+    const holes = drills.filter(({ netId }) => !netId || netId !== z.netId).flatMap(
+      ({ polygon }) => ruleLimits.hole > 0 ? obstacle(polygon, ruleLimits.hole) : [polygon]
+    );
+    const job = {
+      region,
+      priority,
+      obstacles: [...blocked, ...thermal, ...holes],
+      thickness: z.minThickness
+    };
+    if (lastByLayer?.get(z.layer) === z && independent.length < 2) {
+      const weight = priorityClipWeight(job);
+      if (weight) {
+        independent.push({ id: z.id, job, weight });
+        result.set(z.id, []);
+        continue;
+      }
+    }
+    const polygons = clipCopperZone(job);
+    result.set(z.id, polygons);
+    stored?.zones.set(z.id, { polygons });
+  }
+  const [local, remote] = independent.sort((a, b) => b.weight - a.weight);
+  if (local && !remote) result.set(local.id, clipCopperZone(local.job));
+  return {
+    pair: remote ? [local.job, remote.job] : void 0,
+    finish(reply) {
+      if (remote) {
+        if (!reply?.[0] || !reply[1]) throw new Error("Missing copper zone calculation.");
+        result.set(local.id, reply[0]);
+        result.set(remote.id, reply[1]);
+      }
+      applyCopperIslandPolicy(board, fills, result, reuse ? fresh : targets);
+      const polygons = reuse ? new Map([...fresh].map((id) => [id, result.get(id)])) : result;
+      if (stored) retainFill(board, stored);
+      return { polygons, reusedContours, stored: stored?.zones };
+    }
+  };
+}
+function decodeSavedCopper(contours) {
+  const subject = contours.map((p) => ({ outer: p.points, holes: [] }));
+  return operation(subject, [], import_clipper_lib3.default.ClipType.ctUnion);
+}
+function readSavedCopper(board, decode, netId) {
+  const result = /* @__PURE__ */ new Map();
+  let vertices = 0;
+  for (const z of worldZones(board)) {
+    const contours = z.filledPolygons;
+    if (netId !== void 0 && z.netId !== netId || !z.layer.endsWith(".Cu") || z.keepout || z.fillEnabled === false || contours === void 0)
+      continue;
+    vertices += contours.reduce((n, p) => n + p.points.length, 0);
+    if (vertices > MAX_SAVED_PCB_FILL_VERTICES)
+      throw new Error("Saved copper fills exceed the 400,000-vertex board limit.");
+    result.set(z.id, decode(contours));
+  }
+  return result;
+}
+function filledCopperPolygons(board, netId) {
+  return readSavedCopper(board, decodeSavedCopper, netId);
+}
+function copperFillContour(polygon) {
+  if (pcbGeometry) return pcbGeometry.contour(polygon);
+  const positive = (points2) => import_clipper_lib3.default.Clipper.Orientation(integer(points2));
+  let contour = positive(polygon.outer) ? [...polygon.outer] : [...polygon.outer].reverse();
+  const holes = polygon.holes.map((ring) => {
+    const points2 = positive(ring) ? [...ring].reverse() : [...ring];
+    let first = 0;
+    for (let i = 1; i < points2.length; i++)
+      if (points2[i].x < points2[first].x || points2[i].x === points2[first].x && points2[i].y < points2[first].y)
+        first = i;
+    return [...points2.slice(first), ...points2.slice(0, first)];
+  }).sort((a, b) => a[0].x - b[0].x || a[0].y - b[0].y);
+  let work = 0;
+  for (const hole of holes) {
+    const h = hole[0];
+    let bridge = -1, x = -Infinity;
+    for (let i = 0; i < contour.length; i++) {
+      if (++work > 3e6) throw new Error("Copper holes exceed the fill complexity limit.");
+      const a = contour[i], b = contour[(i + 1) % contour.length];
+      if (a.y > h.y === b.y > h.y) continue;
+      const hit = a.x + (h.y - a.y) * (b.x - a.x) / (b.y - a.y);
+      if (hit <= h.x && hit > x) {
+        x = hit;
+        bridge = i;
+      }
+    }
+    if (bridge < 0) throw new Error("Copper hole could not be joined to its boundary.");
+    const at = { x: Number(x.toFixed(6)), y: h.y };
+    const same = (p) => p.x === at.x && p.y === at.y;
+    if (same(contour[bridge])) {
+    } else if (same(contour[(bridge + 1) % contour.length])) bridge = (bridge + 1) % contour.length;
+    else {
+      contour.splice(bridge + 1, 0, at);
+      bridge++;
+    }
+    contour = [
+      ...contour.slice(0, bridge + 1),
+      ...hole,
+      h,
+      contour[bridge],
+      ...contour.slice(bridge + 1)
+    ];
+  }
+  return contour;
+}
+function requireFillNets(board) {
+  const zones = worldZones(board).filter(
+    (z) => z.layer.endsWith(".Cu") && !z.keepout && z.fillEnabled !== false
+  );
+  if (zones.some(isUnassignedSavedCopperZone))
+    throw new Error("Copper refill on boards with unassigned native copper fills requires KiCad.");
+  if (zones.some((z) => !z.netId))
+    throw new Error("Assign a net to each copper zone before filling.");
+}
+function fillCopperZones(board, minimumClearance = defaultCopperFillClearance, rules) {
+  return solveCopperFill(planCopperFill(board, void 0, minimumClearance, rules));
+}
+function prepareCopperFill({ board, minimumClearance, affectedLayers, targets, rules }, parallel = false) {
+  const { pair, finish } = prepareCopperPolygons(
+    board,
+    minimumClearance,
+    affectedLayers,
+    targets,
+    false,
+    rules,
+    parallel && !targets && !affectedLayers && isOwnedPCB(board)
+  );
+  return {
+    pair,
+    finish: (reply) => withCopperFills(board, finish(reply).polygons, minimumClearance, targets)
+  };
+}
+function solveCopperFill(plan) {
+  return prepareCopperFill(plan).finish();
+}
+function withCopperFills(board, calculated, minimumClearance, targets) {
+  let vertices = 0;
+  const fill = (z, local = (p) => p) => {
+    const polygons = !targets || targets.has(z.id) ? calculated.get(z.id) : void 0;
+    const result = polygons ? {
+      ...z,
+      clearance: Math.max(z.clearance, minimumClearance),
+      filledPolygons: polygons.map((p) => ({
+        points: copperFillContour(p).map(local),
+        ...p.island ? { island: true } : {}
+      }))
+    } : z;
+    vertices += (result.filledPolygons ?? []).reduce((n, p) => n + p.points.length, 0);
+    if (vertices > MAX_SAVED_PCB_FILL_VERTICES)
+      throw new Error("Copper fill exceeds the 400,000-vertex board limit.");
+    return result;
+  };
+  return {
+    ...board,
+    zones: board.zones.map((z) => fill(z)),
+    footprints: board.footprints.map((f) => {
+      if (!f.zones) return f;
+      const zones = f.zones.map(
+        (z) => fill(
+          z,
+          (p) => footprintPoint(
+            { ...f, x: 0, y: 0, rotation: -f.rotation },
+            { x: p.x - f.x, y: p.y - f.y }
+          )
+        )
+      );
+      return zones.every((zone, index) => zone === f.zones[index]) ? f : { ...f, zones };
+    })
+  };
 }
 
 // lib/model-cad-boundary.ts
@@ -45131,8 +47119,8 @@ function modelCadBoundary(edge) {
     const value = (t) => edge.center[k] + u[k] * Math.cos(t) + v[k] * Math.sin(t);
     const samples = [value(0), value(edge.sweep)];
     const phase = Math.atan2(v[k], u[k]);
-    for (const angle2 of [phase, phase + Math.PI]) {
-      const t = (angle2 + 2 * Math.PI) % (2 * Math.PI);
+    for (const angle3 of [phase, phase + Math.PI]) {
+      const t = (angle3 + 2 * Math.PI) % (2 * Math.PI);
       if (t <= edge.sweep) samples.push(value(t));
     }
     min[k] = clean(Math.min(...samples));
@@ -50904,9 +52892,11 @@ export {
   assemblyDocument,
   assemblyFeatures,
   assemblyModel,
+  copperFillContour,
   createProject,
   exportKiCad,
   exportKiCadSchematicTree,
+  fillCopperZones,
   findSchematic,
   footprintModels,
   freeCadModel,

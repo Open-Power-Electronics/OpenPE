@@ -510,7 +510,7 @@ app.whenReady().then(async () => {
     });
     authorize();
     if (destination.canceled) return null;
-    const entry = await publishAltium(destination.filePaths[0], imported.bundle, authorize);
+    const entry = await publishAltium(destination.filePaths[0], imported.bundle, authorize, imported);
     authorize();
     return openNativeFile(event, entry, progressRequestId);
   });

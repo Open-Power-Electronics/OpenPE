@@ -38,6 +38,52 @@ function vertices(r) {
   if (points.length > 2 && points[0].every((n, k) => n === points.at(-1)[k])) points.pop();
   return points;
 }
+// ASCII polygon-pour contours use internal units (MVXn/HmVXn) while
+// editable regions use mil or mm vertices. Keep their void rings separate.
+function asciiRing(record, prefix, count) {
+  if (!Number.isInteger(count) || count < 3 || count > 65536)
+    throw new Error('Invalid ASCII AD pour contour.');
+  const result = Array.from({ length: count }, (_, i) => [
+    Number(record[prefix + 'VX' + i]) * unit,
+    Number(record[prefix + 'VY' + i]) * unit,
+  ]);
+  if (result.length > 3 && result[0].every((n, k) => n === result.at(-1)[k])) result.pop();
+  return result;
+}
+function curvedVertices(r) {
+  const poly = vertices(r);
+  const output = [];
+  for (let i = 0; i < poly.length; i++) {
+    const start = poly[i];
+    output.push(start);
+    if (r['KIND' + i] !== '1') continue;
+    const cx = mm(r['CX' + i]),
+      cy = mm(r['CY' + i]),
+      radius = mm(r['R' + i]);
+    if (!(radius > 0)) throw new Error('Invalid AD contour radius.');
+    const a = (Number(r['SA' + i]) * Math.PI) / 180,
+      b = (Number(r['EA' + i]) * Math.PI) / 180;
+    const full = 2 * Math.PI,
+      span = (((b - a) % full) + full) % full || full;
+    const dist = (angle) =>
+      Math.hypot(
+        start[0] - cx - radius * Math.cos(angle),
+        start[1] - cy - radius * Math.sin(angle),
+      );
+    const forward = dist(a) <= dist(b);
+    const steps = Math.max(
+      2,
+      Math.ceil(span / Math.min(Math.PI / 12, 2 * Math.acos(1 - Math.min(1, 0.001 / radius)))),
+    );
+    if (steps + output.length > 65536)
+      throw new Error('Complex AD contour exceeds the conversion budget.');
+    for (let j = 1; j < steps; j++) {
+      const t = forward ? a + (j * span) / steps : b - (j * span) / steps;
+      output.push([cx + Math.cos(t) * radius, cy + Math.sin(t) * radius]);
+    }
+  }
+  return output;
+}
 function boardRecords(bytes, warning) {
   const stream = compound(bytes);
   const rows = stream ? [] : ascii(bytes);
@@ -51,7 +97,16 @@ function boardRecords(bytes, warning) {
     nets = read('Nets', 'net'),
     polygons = read('Polygons', 'polygon');
   const items = [];
-  const result = { board, components, nets, polygons, items };
+  const result = {
+    board,
+    components,
+    nets,
+    polygons,
+    items,
+    stream,
+    rows,
+    classes: read('Classes', 'class'),
+  };
   if (!stream) {
     for (const r of rows) {
       const kind = r.RECORD?.toLowerCase();
@@ -81,8 +136,18 @@ function boardRecords(bytes, warning) {
         from: layer(r.STARTLAYER),
         to: layer(r.ENDLAYER),
         name: r.NAME ?? '',
+        offsetX: mm(r.PADXOFFSET0),
+        offsetY: -mm(r.PADYOFFSET0),
         shape,
         plated: yes(r.PLATED),
+        tentTop: yes(r.TENTINGTOP),
+        tentBottom: yes(r.TENTINGBOTTOM),
+        paste: /^manual$/i.test(r.PASTEMASKEXPANSIONMODE)
+          ? mm(r.PASTEMASKEXPANSION_MANUAL)
+          : undefined,
+        mask: /^manual$/i.test(r.SOLDERMASKEXPANSIONMODE)
+          ? mm(r.SOLDERMASKEXPANSION_MANUAL)
+          : undefined,
         sx: mm(r.XSIZE),
         sy: mm(r.YSIZE),
         text: r.TEXT,
@@ -92,8 +157,14 @@ function boardRecords(bytes, warning) {
         designator: yes(r.DESIGNATOR),
       };
       if (kind === 'region') {
-        item.points = vertices(r);
-        item.holes = +r.HOLECOUNT;
+        item.points =
+          r.MVX0 != null ? asciiRing(r, 'M', Number(r.MAINCONTOURVERTEXCOUNT)) : curvedVertices(r);
+        item.holes = Number(r.HOLECOUNT || 0);
+        item.rings = [];
+        if (!Number.isInteger(item.holes) || item.holes < 0 || item.holes > 4096)
+          throw new Error('Invalid ASCII AD hole count.');
+        for (let i = 0; i < item.holes; i++)
+          item.rings.push(asciiRing(r, 'H' + i, Number(r['HOLE' + i + 'VERTEXCOUNT'])));
         item.keepout = yes(r.KEEPOUT);
         item.regionKind = +r.KIND;
       }
@@ -161,6 +232,10 @@ function boardRecords(bytes, warning) {
             shape: r[49 + side],
             rotation: f(52),
             plated: !!r[60],
+            tentTop: !!(r[1] & 32),
+            tentBottom: !!(r[1] & 64),
+            paste: r[101] === 2 ? d(86) : undefined,
+            mask: r[102] === 2 ? d(90) : undefined,
           });
           if (r[62]) warning('Non-uniform pad stacks use the outer land');
           if (ext.length >= 596) {
@@ -173,7 +248,8 @@ function boardRecords(bytes, warning) {
               entry.slot = ext.readInt32LE(263) * unit;
               entry.slotAngle = ext.readDoubleLE(267);
             }
-            if (ext.readInt32LE(275) || ext.readInt32LE(403)) warning('Offset drills need review');
+            entry.offsetX = ext.readInt32LE(275 + n * 4) * unit;
+            entry.offsetY = -ext.readInt32LE(403 + n * 4) * unit;
           }
           break;
         }
@@ -206,7 +282,24 @@ function boardRecords(bytes, warning) {
             f(pos + 4 + i * 16) * unit,
             f(pos + 12 + i * 16) * unit,
           ]);
-          entry.holes = u(13);
+          // One reserved byte precedes the uint16 void count. Each void
+          // has its own vertex count and pairs of double precision coordinates.
+          entry.holes = u(14);
+          entry.rings = [];
+          let cursor = pos + 4 + 16 * size;
+          for (let i = 0; i < entry.holes; i++) {
+            const length = r.readUInt32LE(cursor);
+            cursor += 4;
+            if (length < 3 || length > 65536 || cursor + 16 * length > r.length)
+              throw new Error('Invalid AD region void.');
+            entry.rings.push(
+              Array.from({ length }, (_, j) => [
+                f(cursor + 16 * j) * unit,
+                f(cursor + 16 * j + 8) * unit,
+              ]),
+            );
+            cursor += length * 16;
+          }
           entry.keepout = r[2] === 2;
           entry.regionKind = +(meta.KIND ?? 0);
           entry.cutout = yes(meta.ISBOARDCUTOUT);
@@ -218,4 +311,4 @@ function boardRecords(bytes, warning) {
   }
   return result;
 }
-module.exports = { boardRecords, mm, vertices, layer };
+module.exports = { boardRecords, mm, vertices, curvedVertices, layer };

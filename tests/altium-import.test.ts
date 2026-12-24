@@ -160,3 +160,132 @@ test('AD picker rejects escaping, linked, mixed or ambiguous inputs and rolls ba
   await link(board, path.join(dir, 'linked.PcbDoc'));
   await assert.rejects(prepareAltium([board]), /linked/);
 });
+test('imports isolated No ERC, manual apertures, plane rules and source evidence without overwriting a project', async (t) => {
+  const { dir, project, sheet, board } = await fixture(t);
+  const sheetBytes =
+    sch.replace(
+      '|RECORD=27',
+      '|RECORD=2|OWNERINDEX=1|OWNERPARTID=1|DESIGNATOR=2|LOCATION.X=110|LOCATION.Y=100|PINLENGTH=10|PINCONGLOMERATE=32\r\n|RECORD=27',
+    ) + '\r\n|RECORD=22|LOCATION.X=120|LOCATION.Y=100|ISACTIVE=T|SUPPRESSALL=T';
+  const boardBytes =
+    pcb.replace(
+      'SHAPE=RECTANGLE',
+      'SHAPE=RECTANGLE|SOLDERMASKEXPANSIONMODE=Manual|SOLDERMASKEXPANSION_MANUAL=2mil|PASTEMASKEXPANSIONMODE=Manual|PASTEMASKEXPANSION_MANUAL=-100mil',
+    ) +
+    '\r\n|RECORD=DXPRule|RULEKIND=Clearance|ENABLED=TRUE|GAP=8mil\r\n|RECORD=DXPRule|RULEKIND=PlaneClearance|CLEARANCE=15mil\r\n|RECORD=DXPRule|RULEKIND=FanoutControl|SCOPE1EXPRESSION=IsBGA';
+  await writeFile(sheet, sheetBytes);
+  await writeFile(board, boardBytes);
+  const output = await prepareAltium([project]);
+  const path1 = await publishAltium(dir, output.bundle, () => {}, output);
+  const folder = path.dirname(path1);
+  const native = projectFromNativeFiles(await readNativeProject(path1));
+  assert.equal(native.schematic.noConnects?.length, 1);
+  const pad = native.pcb!.footprints[0].pads[0];
+  assert.equal(pad.solderMaskMargin, 0.0508);
+  assert.equal(native.pcb!.zones[0].clearance, 0.381);
+  assert.equal(
+    JSON.parse(await readFile(path1, 'utf8')).board.design_settings.rules.min_clearance,
+    0.2032,
+  );
+  const report = JSON.parse(
+    await readFile(path.join(folder, 'Altium', 'import-report.json'), 'utf8'),
+  );
+  assert.equal(report.rules.length, 3);
+  assert.deepEqual(report.rules[2].mapped, []);
+  assert.equal(report.noERC[0].mode, 'no_connect');
+  assert.equal(await readFile(path.join(folder, 'Altium', 'Main.PcbDoc'), 'utf8'), boardBytes);
+  assert.equal(await readFile(path.join(folder, 'Altium', '图.schdoc'), 'utf8'), sheetBytes);
+  assert.deepEqual(
+    await readFile(path.join(folder, 'Altium', path.basename(project))),
+    await readFile(project),
+  );
+  const before = await readdir(dir);
+  let calls = 0;
+  await assert.rejects(
+    publishAltium(
+      dir,
+      output.bundle,
+      () => {
+        if (++calls === 7) throw new Error('cancelled');
+      },
+      output,
+    ),
+    /cancelled/,
+  );
+  assert.deepEqual(await readdir(dir), before);
+});
+test('binary embedded package models and mechanical artwork are validated and portable', async (t) => {
+  const { dir, board } = await fixture(t);
+  const { deflateSync } = require('node:zlib');
+  const { createHash } = require('node:crypto');
+  const { extrusion } = require('../electron/altium/extrusion.cjs');
+  const step = extrusion(
+    [
+      [0, 0],
+      [1, 0],
+      [1, 2],
+      [0, 2],
+    ],
+    0,
+    2,
+  );
+  const hash = createHash('sha256').update(step).digest('hex');
+  const prop = (s: string) => block(Buffer.from(s + '\0'));
+  function primitive(kind: number, s: string) {
+    const head = Buffer.alloc(18);
+    head[0] = 66;
+    head[1] = 4;
+    head.writeUInt16LE(65535, 3);
+    head.writeUInt16LE(65535, 5);
+    const points = Buffer.alloc(4 + 64);
+    points.writeUInt32LE(4);
+    [0, 0, 10000, 0, 10000, 10000, 0, 10000].forEach((n, i) => points.writeDoubleLE(n, 4 + i * 8));
+    return Buffer.concat([Buffer.from([kind]), block(Buffer.concat([head, prop(s), points]))]);
+  }
+  const entries = {
+    'Board6/Data': prop(pcb.split('\r\n')[0]),
+    'Components6/Data': prop('|SOURCEDESIGNATOR=C3|PATTERN=Test|X=1mil|Y=2mil|LAYER=TOP'),
+    'Regions6/Data': primitive(11, 'KIND=1'),
+    'Models/Data': prop('EMBED=TRUE|ID=solid|NAME=..\\ignored.step'),
+    'Models/0': deflateSync(step),
+    'ComponentBodies6/Data': primitive(
+      12,
+      'MODELID=solid|MODEL.MODELTYPE=1|MODEL.2D.X=1mil|MODEL.2D.Y=2mil|MODEL.3D.DZ=5mil',
+    ),
+  };
+  await writeFile(board, container(entries));
+  const out = await prepareAltium([board]);
+  const location = await publishAltium(dir, out.bundle, () => {}, out);
+  const read = projectFromNativeFiles(await readNativeProject(location));
+  const model = read.pcb!.footprints[0].models![0];
+  assert.equal(model.path, '${KIPRJMOD}/models/' + hash + '.step');
+  assert.equal(model.offset.z, 0.127);
+  assert.deepEqual(
+    await readFile(path.join(path.dirname(location), 'models', hash + '.step')),
+    step,
+  );
+  assert.equal(out.stats.mechanicalCutouts, 1);
+  assert.match(
+    await readFile(path.join(path.dirname(location), 'Main.kicad_pcb'), 'utf8'),
+    /fp_poly[\s\S]+?\(fill no\).+?\(layer "User\.10"\)/,
+  );
+  const before = await readdir(dir);
+  out.models.get(hash)[0] ^= 1;
+  await assert.rejects(
+    publishAltium(dir, out.bundle, () => {}, out),
+    /attachment/,
+  );
+  assert.deepEqual(await readdir(dir), before);
+});
+test('ASCII cached copper preserves the source hole and never treats it as a board cut', async (t) => {
+  const { board } = await fixture(t);
+  const data =
+    pcb +
+    '\r\n|RECORD=Region|LAYER=PLANE1|POLYGON=0|MAINCONTOURVERTEXCOUNT=3|MVX0=300000|MVY0=300000|MVX1=4900000|MVY1=4900000|MVX2=300000|MVY2=4900000|HOLECOUNT=1|HOLE0VERTEXCOUNT=3|H0VX0=350000|H0VY0=2000000|H0VX1=600000|H0VY1=3000000|H0VX2=350000|H0VY2=3000000';
+  await writeFile(board, data);
+  const result = await prepareAltium([board]);
+  const model = projectFromNativeFiles(result.bundle);
+  assert.equal(result.stats.savedFills, 1);
+  assert.equal(model.pcb!.zones[0].filledPolygons!.length, 1);
+  assert.ok(model.pcb!.zones[0].filledPolygons![0].points.length > 6);
+});

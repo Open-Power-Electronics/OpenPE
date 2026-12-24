@@ -1,6 +1,7 @@
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { Worker } = require('node:worker_threads');
+const { createHash } = require('node:crypto');
 const { decode } = require('./records.cjs');
 
 const kind = (file) => path.extname(file).slice(1).toLowerCase();
@@ -81,11 +82,15 @@ async function projectMembers(file) {
     }
     paths.push(path.join(parent, parts.at(-1)));
   }
-  return paths;
+  return { dir, paths, data };
 }
 async function prepareAltium(selected) {
   const project = selected.length === 1 && kind(selected[0]) === 'prjpcb';
-  const files = project ? await projectMembers(selected[0]) : selected;
+  const descriptor = project ? await projectMembers(selected[0]) : null;
+  const files = descriptor?.paths ?? selected;
+  const originals = descriptor
+    ? [{ name: path.basename(selected[0]), bytes: descriptor.data }]
+    : [];
   if (
     !files.length ||
     files.length > 32 ||
@@ -108,12 +113,18 @@ async function prepareAltium(selected) {
     const bytes = await read(file, Math.min(budget, 64000000));
     budget -= bytes.length;
     documents.push({ kind: kind(file), name: stem(file), bytes });
+    originals.push({
+      name: descriptor
+        ? path.relative(descriptor.dir, file).split(path.sep).join('/')
+        : path.basename(file),
+      bytes,
+    });
   }
   // No paths, grants or commands enter the conversion worker.
   return new Promise((resolve, reject) => {
     const worker = new Worker(path.join(__dirname, 'worker.cjs'), {
       workerData: { stem: projectName, documents },
-      transferList: documents.map((d) => d.bytes.buffer),
+      // Retain the exact selected bytes in the host for publication after confirmation.
       resourceLimits: { maxOldGenerationSizeMb: 384, stackSizeMb: 6 },
     });
     const timer = setTimeout(() => {
@@ -123,7 +134,7 @@ async function prepareAltium(selected) {
     worker.once('message', (result) => {
       clearTimeout(timer);
       if (result.error) reject(new Error(result.error));
-      else resolve(result);
+      else resolve({ ...result, originals });
     });
     worker.once('error', (err) => {
       clearTimeout(timer);
@@ -139,27 +150,87 @@ function summary({ stats: s, warnings }) {
   const detail = [];
   if (s.sheets)
     detail.push(
-      `${s.sheets} sheet(s) · ${s.symbols} symbols · ${s.pins} pins · ${s.wires} wire segments`,
+      `${s.sheets} sheet(s) · ${s.symbols} symbols · ${s.pins} pins · ${s.wires} wire segments\n${s.noConnects} isolated No ERC markers mapped to no-connects`,
     );
-  if (s.layers)
+  if (s.layers) {
     detail.push(
       `${s.layers} copper layers · ${s.nets} nets · ${s.footprints} footprints\n${s.pads} pads · ${s.tracks} tracks · ${s.vias} vias · ${s.zones} zones`,
     );
-  if (s.sheets && s.layers)
-    detail.push(`${s.linked} of ${s.footprints} footprints matched by reference.`);
-  detail.push('', 'A new KiCad project folder will be created. AD originals stay unchanged.');
-  if (warnings.length) detail.push('', ...warnings.map((s) => '• ' + s));
+    if (s.sheets) detail.push(`${s.linked} of ${s.footprints} footprints matched by reference.`);
+    if (s.zones)
+      detail.push(
+        `Copper fills: ${s.filledZones}/${s.zones} zones · ${s.savedFills} source contours · ${s.refilled || 0} recalculated`,
+      );
+    if (s.mechanicalCutouts)
+      detail.push(`${s.mechanicalCutouts} mechanical cutouts preserved as layer outlines`);
+    if (s.modelRecords || s.bodies)
+      detail.push(`${s.assigned} of ${s.bodies} 3D bodies linked · ${s.models} unique STEP files`);
+    if (s.extruded || s.bodyProfiles)
+      detail.push(`${s.extruded || 0} AD extrusions · ${s.bodyProfiles || 0} flat profiles`);
+    if (s.rules)
+      detail.push(
+        `${s.rules} AD rules retained. Settings from ${s.mappedRules} applied. Other rules are reference only. See Altium/import-report.json.`,
+      );
+  }
+  if (warnings.length) detail.push('', ...warnings.map((message) => '• ' + message));
   detail.push(
     '',
-    'Review connectivity and geometry before use. AD rules, 3D models, cached copper and some graphics are not transferred.',
+    'Creates a new editable project and keeps a copy of the selected AD files in Altium/. The originals stay unchanged. Review rule differences, copper and geometry before fabrication.',
   );
   return detail.join('\n');
 }
-// Publish only native text into an exclusively created child directory. Never
-// replace an earlier conversion or write through a reference from the design.
-async function publishAltium(parent, bundle, authorize) {
+
+const digest = (data) => createHash('sha256').update(data).digest('hex');
+function attachments(imported) {
+  const files = [];
+  let total = 0;
+  for (const [hash, bytes] of imported.models) {
+    if (
+      !/^[a-f0-9]{64}$/.test(hash) ||
+      !(bytes instanceof Uint8Array) ||
+      bytes.length > 32 * 1024 * 1024 ||
+      digest(bytes) !== hash
+    )
+      throw new Error('Invalid Altium model attachment.');
+    total += bytes.length;
+    if (total > 256 * 1024 * 1024) throw new Error('Altium model attachments exceed 256 MiB.');
+    files.push({ name: 'models/' + hash + '.step', source: bytes });
+  }
+  const sources = [];
+  const seen = new Set();
+  for (const { name, bytes } of imported.originals) {
+    if (
+      !/\.(?:prjpcb|schdoc|pcbdoc)$/i.test(name) ||
+      !name.split('/').every(safePart) ||
+      seen.has(name.toLowerCase())
+    )
+      throw new Error('Invalid or duplicate AD source name.');
+    seen.add(name.toLowerCase());
+    files.push({ name: 'Altium/' + name, source: bytes });
+    sources.push({ file: name, bytes: bytes.length, sha256: digest(bytes) });
+  }
+  files.push({
+    name: 'Altium/import-report.json',
+    source: JSON.stringify({ ...imported.report, sources }, null, 2) + '\n',
+  });
+  return files;
+}
+
+// Only an exclusively created directory can receive the validated native
+// bundle, hashed STEP sidecars and copies of the actual picker inputs.
+async function publishAltium(parent, bundle, authorize, imported) {
   const dir = await folder(parent);
   const base = stem(bundle.entry) + '-OpenPE';
+  const planned = [...bundle.files];
+  if (
+    !planned.some((f) => f.name === bundle.entry) ||
+    planned.some(
+      ({ name }) =>
+        !safePart(name) || name.includes('/') || !/\.kicad_(?:pro|sch|pcb)$/i.test(name),
+    )
+  )
+    throw new Error('Invalid Altium output name.');
+  if (imported) planned.push(...attachments(imported));
   let output;
   for (let i = 1; i <= 999; i++) {
     const candidate = path.join(dir, base + (i === 1 ? '' : ' (' + i + ')'));
@@ -173,18 +244,29 @@ async function publishAltium(parent, bundle, authorize) {
     }
   }
   if (!output) throw new Error('Choose another import destination.');
-  const written = [];
+  const written = [],
+    created = new Set([output]);
   try {
-    for (const { name, source } of bundle.files) {
-      if (!safePart(name) || name.includes('/') || !/\.kicad_(?:pro|sch|pcb)$/i.test(name))
-        throw new Error('Invalid Altium output name.');
-      if ((await folder(output)) !== output) throw new Error('Import destination changed.');
+    for (const { name, source } of planned) {
+      const parts = name.split('/'),
+        filename = parts.pop();
+      let current = output;
+      for (const part of parts) {
+        if ((await folder(current)) !== current) throw new Error('Import destination changed.');
+        current = path.join(current, part);
+        if (!created.has(current)) {
+          authorize();
+          await fs.mkdir(current);
+          created.add(current);
+        }
+      }
+      if ((await folder(current)) !== current) throw new Error('Import destination changed.');
       authorize();
-      const file = path.join(output, name);
+      const file = path.join(current, filename);
       const handle = await fs.open(file, 'wx');
       written.push(file);
       try {
-        await handle.writeFile(source, 'utf8');
+        await handle.writeFile(source);
       } finally {
         await handle.close();
       }
@@ -192,9 +274,13 @@ async function publishAltium(parent, bundle, authorize) {
     authorize();
     return path.join(output, bundle.entry);
   } catch (error) {
-    if ((await folder(output).catch(() => null)) === output) {
-      for (const file of written) await fs.unlink(file).catch(() => {});
-      await fs.rmdir(output).catch(() => {});
+    for (const file of written.reverse()) {
+      const parent = path.dirname(file);
+      if ((await folder(parent).catch(() => null)) === parent)
+        await fs.unlink(file).catch(() => {});
+    }
+    for (const own of [...created].reverse()) {
+      if ((await folder(own).catch(() => null)) === own) await fs.rmdir(own).catch(() => {});
     }
     throw error;
   }

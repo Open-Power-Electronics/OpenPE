@@ -1,5 +1,7 @@
-const { layer, mm, vertices } = require('./pcb-records.cjs');
+const { layer, mm, vertices, curvedVertices } = require('./pcb-records.cjs');
 const { number: n, xy, quote: q, uuid, yes } = require('./records.cjs');
+const { modelAssignment } = require('./models.cjs');
+const { randomUUID } = require('node:crypto');
 const rad = Math.PI / 180;
 const sides = ['F.SilkS', 'B.SilkS', 'F.Paste', 'B.Paste', 'F.Mask', 'B.Mask'];
 const aux = [
@@ -53,7 +55,34 @@ function stack(board) {
       throw new Error('Copper layer missing from Altium stack.');
     return 'Dwgs.User';
   }
-  return { layers, table, name };
+  const stackup = [];
+  for (const [index, id] of ids.entries()) {
+    const read = (key) => board['LAYER' + id + key];
+    if (!read('COPTHICK') || (id !== 32 && !read('DIELHEIGHT'))) {
+      stackup.length = 0;
+      break;
+    }
+    stackup.push(`(layer ${q(name(id))} (type "copper") (thickness ${n(mm(read('COPTHICK')))}))`);
+    if (id === 32) continue;
+    const material = read('DIELMATERIAL');
+    const kind = read('DIELTYPE') === '2' ? 'prepreg' : 'core';
+    const attr = [`(type ${q(kind)})`, `(thickness ${n(mm(read('DIELHEIGHT')))})`];
+    if (material) attr.push(`(material ${q(material)})`);
+    if (+read('DIELCONST') > 0) attr.push(`(epsilon_r ${n(read('DIELCONST'))})`);
+    const loss = board['V9_STACK_LAYER' + (index * 2 + 4) + '_DIELLOSSTANGENT'];
+    if (
+      loss !== undefined &&
+      board['V9_STACK_LAYER' + (index * 2 + 4) + '_DIELHEIGHT'] === read('DIELHEIGHT')
+    )
+      attr.push(`(loss_tangent ${n(loss)})`);
+    stackup.push(`(layer "dielectric ${index + 1}" ${attr.join(' ')})`);
+  }
+  return {
+    layers,
+    table,
+    name,
+    stackup: stackup.length ? '(stackup ' + stackup.join(' ') + ')' : '',
+  };
 }
 function rotate(x, y, angle) {
   const a = angle * rad;
@@ -76,7 +105,14 @@ function boardSource(data, ctx) {
   const { board, components, nets, items, polygons } = data;
   const outline = vertices(board);
   if (outline.length < 3) throw new Error('PcbDoc requires a closed board outline.');
-  const { layers, table, name } = stack(board);
+  const { layers, table, name, stackup } = stack(board);
+  ctx.stack = Array.from(layers, ([id, layer]) => ({
+    id,
+    layer,
+    name: board['LAYER' + id + 'NAME'],
+    copper: board['LAYER' + id + 'COPTHICK'],
+    dielectric: id === 32 ? undefined : board['LAYER' + id + 'DIELHEIGHT'],
+  }));
   const bounds = [0, 1].map((j) => {
     const z = outline.map((p) => p[j]);
     return [Math.min(...z), Math.max(...z)];
@@ -91,7 +127,9 @@ function boardSource(data, ctx) {
   const lines = [
     '(kicad_pcb (version 20260206) (generator "openpe")',
     thickness ? `(general (thickness ${n(thickness)}))` : '',
-    `(layers ${table.join(' ')}) (setup (pad_to_mask_clearance 0))`,
+    `(layers ${table.join(' ')}) (setup ${stackup} ${Object.entries(ctx.rules.setup)
+      .map(([k, v]) => `(${k} ${n(v)})`)
+      .join(' ')})`,
   ];
   const netNames = new Map();
   nets.forEach((r, i) => {
@@ -118,7 +156,22 @@ function boardSource(data, ctx) {
         +board['SA' + i],
         +board['EA' + i],
       )[1];
-      mid = '(mid ' + at(...p) + ')';
+      // AD may encode an almost straight section as an extremely short
+      // arc. If the sagitta vanishes on the native grid, retain the chord.
+      const q0 = at(...start)
+          .split(' ')
+          .map(Number),
+        q1 = at(...end)
+          .split(' ')
+          .map(Number);
+      const [mx, my] = at(...p)
+          .split(' ')
+          .map(Number),
+        dx = q1[0] - q0[0],
+        dy = q1[1] - q0[1];
+      const sagitta = Math.abs((mx - q0[0]) * dy - (my - q0[1]) * dx) / Math.hypot(dx, dy);
+      if (sagitta > 0.000001) mid = '(mid ' + at(...p) + ')';
+      else warning('Sub-micron board arcs represented by their chords');
     }
     lines.push(
       `(gr_${mid ? 'arc' : 'line'} (start ${at(...start)}) ${mid} (end ${at(...end)}) ${stroke(0.05)} (layer "Edge.Cuts") ${uuid()})`,
@@ -133,25 +186,66 @@ function boardSource(data, ctx) {
     vias: 0,
     zones: 0,
     linked: 0,
+    regions: 0,
+    mechanicalCutouts: 0,
+    savedFills: 0,
   });
   const owners = new Map(components.map((c, i) => [+(c.ID ?? i), { c, parts: [] }]));
   if (owners.size !== components.length) throw new Error('Duplicate AD component ID.');
-  function zone(points, id, k, priority = 0) {
+  const cached = new Map();
+  for (const t of items) {
+    if (
+      t.kind !== 'region' ||
+      t.polygon == null ||
+      t.regionKind ||
+      t.keepout ||
+      t.points.length < 3
+    )
+      continue;
+    if (!cached.has(t.polygon)) cached.set(t.polygon, []);
+    cached.get(t.polygon).push(t);
+  }
+  function contour(t, transform) {
+    if (!t.rings?.length) return pts(t.points, transform);
+    const ring = (points) => points.map(([x, y]) => ({ x, y }));
+    const joined = ctx.contour({ outer: ring(t.points), holes: t.rings.map(ring) });
+    return pts(
+      joined.map((p) => [p.x, p.y]),
+      transform,
+    );
+  }
+  function zone(points, id, k, priority = 0, poly, fills = [], holes = []) {
     if (!layers.has(id) || points.length < 3) throw new Error('Unsupported AD copper polygon.');
     const connection = net(k);
-    lines.push(`(zone ${connection} (layer ${q(name(id))}) ${uuid()} (hatch edge 0.5) (priority ${n(priority)})
-   (connect_pads (clearance 0.2)) (min_thickness 0.2) (fill (thermal_gap 0.3) (thermal_bridge_width 0.3))
-   (polygon ${pts(points, at)}))`);
+    const rule = ctx.rules.zoneParameters(poly, id >= 39);
+    const saved = fills.map((f) => {
+      if (f.layer !== id) throw new Error('AD pour contour is on a different layer.');
+      stats.savedFills++;
+      return `(filled_polygon (layer ${q(name(id))}) ${contour(f, at)})`;
+    });
+    const zoneId = randomUUID();
+    if (!saved.length && connection) ctx.pending.push(zoneId);
+    lines.push(`(zone ${connection} (layer ${q(name(id))}) ${uuid(zoneId)} (hatch edge 0.5) (priority ${n(priority)})
+   (connect_pads ${rule.connection} (clearance ${n(rule.clearance)})) (min_thickness ${n(Math.min(0.2, rule.bridge))})
+   (fill ${saved.length ? 'yes' : ''} (thermal_gap ${n(rule.gap)}) (thermal_bridge_width ${n(rule.bridge)}))
+   ${[points, ...holes].map((p) => `(polygon ${pts(p, at)})`).join(' ')} ${saved.join('\n')})`);
     stats.zones++;
   }
-  for (const r of polygons) {
+  for (const [i, r] of polygons.entries()) {
     if (yes(r.SHELVED)) {
       warning('Shelved polygons omitted');
       continue;
     }
     if (Object.keys(r).some((k) => /^KIND\d+$/.test(k) && +r[k] === 1))
-      warning('Curved pour edges use chords');
-    zone(vertices(r), layer(r.LAYER), r.NET == null ? null : +r.NET, +(r.POURINDEX || 0));
+      warning('Curved pour edges approximated to 0.001 mm');
+    zone(
+      curvedVertices(r),
+      layer(r.LAYER),
+      r.NET == null ? null : +r.NET,
+      +(r.POURINDEX || 0),
+      r,
+      cached.get(+(r.ID ?? i)),
+    );
   }
   function graphic(t, local, fp) {
     const prefix = fp ? 'fp' : 'gr',
@@ -181,10 +275,27 @@ function boardSource(data, ctx) {
       }
       return `(${prefix}_${arc ? 'arc' : 'line'} ${path} ${stroke(t.width)} ${meta})`;
     }
+    if (t.outline)
+      return `(${prefix}_poly ${pts(t.points, local)} ${stroke(0.05)} (fill no) ${meta})`;
     if (t.kind === 'region' || t.kind === 'fill') {
-      if (t.holes || t.keepout || t.regionKind || t.cutout) {
-        warning('Complex regions and cutouts omitted');
-        return '';
+      if (t.kind === 'region') stats.regions++;
+      if (t.kind === 'region' && t.points.length >= 3) {
+        if (t.cutout) {
+          return `(${prefix}_poly ${pts(t.points, local)} ${stroke(0.05)} (fill no) (layer "Edge.Cuts") ${uuid()})`;
+        }
+        if (t.keepout || t.regionKind === 1) {
+          if (layers.has(t.layer) || t.layer === 56) {
+            const span = t.layer === 56 ? '(layers "*.Cu")' : '(layer ' + q(l) + ')';
+            const other = t.keepout ? 'not_allowed' : 'allowed';
+            return `(zone ${span} ${uuid()} (hatch edge 0.5) (connect_pads (clearance 0)) (min_thickness 0.2)
+             (keepout (tracks ${other}) (vias ${other}) (pads ${other}) (copperpour not_allowed) (footprints allowed))
+             (fill (thermal_gap 0.3) (thermal_bridge_width 0.3)) (polygon ${pts(t.points, local)}))`;
+          }
+          // Layer-local negative artwork is not a through-board milling cut.
+          stats.mechanicalCutouts++;
+          return `(${prefix}_poly ${contour(t, local)} ${stroke(0.05)} (fill no) ${meta})`;
+        }
+        if (t.regionKind) warning('Special AD region represented by its outline');
       }
       let poly = t.points;
       if (t.kind === 'fill') {
@@ -207,13 +318,15 @@ function boardSource(data, ctx) {
         return '';
       }
       if (routing && t.net !== null) {
-        zone(poly, t.layer, t.net);
+        // An AD solid copper region is already copper, unlike a plane
+        // described only by a boundary. Keep the actual contour and holes.
+        zone(poly, t.layer, t.net, 0, undefined, [{ ...t, points: poly }], t.rings);
         return '';
       }
-      return `(${prefix}_poly ${pts(poly, local)} ${stroke(0)} (fill yes) ${meta})`;
+      return `(${prefix}_poly ${contour({ ...t, points: poly }, local)} ${stroke(t.regionKind ? 0.05 : 0)} (fill ${t.regionKind ? 'no' : 'yes'}) ${meta})`;
     }
     if (t.kind === 'text' && t.text && t.height > 0) {
-      const size = n(t.height * 0.75);
+      const size = n(t.height);
       return `(${prefix}_text ${fp ? 'user ' : ''}${q(t.text)} (at ${local(t.x, t.y)} ${n(t.rotation)}) ${meta} (effects (font (size ${size} ${size}) (thickness ${n(t.width || t.height / 8)})) (justify left bottom${t.mirror ? ' mirror' : ''})))`;
     }
     return '';
@@ -231,16 +344,50 @@ function boardSource(data, ctx) {
     if (![1, 2, 9].includes(p.shape)) warning('Nonstandard pad shapes simplified');
     if (!p.sx || !p.sy) warning('Zero-size lands imported as non-plated holes');
     if (!hole && ![1, 32].includes(p.layer)) throw new Error('Unsupported internal AD land.');
-    const span = hole ? '"*.Cu" "*.Mask"' : `"${side}.Cu" "${side}.Paste" "${side}.Mask"`;
+    // Negative manual mask expansions can remove an aperture altogether.
+    const aperture = (margin) => margin === undefined || Math.min(sx, sy) + 2 * margin > 0;
+    const mask = aperture(p.mask);
+    const paste = !hole && aperture(p.paste);
+    const land = [hole ? '*.Cu' : side + '.Cu'];
+    if (paste) land.push(side + '.Paste');
+    if (mask) {
+      if (hole && !p.tentTop && !p.tentBottom) land.push('*.Mask');
+      else {
+        if ((hole || side === 'F') && !p.tentTop) land.push('F.Mask');
+        if ((hole || side === 'B') && !p.tentBottom) land.push('B.Mask');
+      }
+    }
+    const span = land.map(q).join(' ');
+    const overrides = [];
+    if (mask && p.mask !== undefined) overrides.push(`(solder_mask_margin ${n(p.mask)})`);
+    if (paste && p.paste !== undefined) overrides.push(`(solder_paste_margin ${n(p.paste)})`);
+    if (p.paste !== undefined || p.mask !== undefined)
+      stats.manualMasks = (stats.manualMasks || 0) + 1;
+    const offset = p.offsetX || p.offsetY ? '(offset ' + xy(p.offsetX, p.offsetY) + ')' : '';
     const drill = p.slot
       ? `oval ${Math.abs(p.slotAngle % 180) === 90 ? xy(p.drill, p.slot) : xy(p.slot, p.drill)}`
       : n(p.drill);
     stats.pads++;
     return `(pad ${q(p.name)} ${type} ${shape} (at ${local(p.x, p.y)} ${n(p.rotation)}) (size ${xy(sx, sy)})
-    ${hole ? '(drill ' + drill + ')' : ''} (layers ${span}) ${shape === 'roundrect' ? '(roundrect_rratio ' + n(p.ratio ?? 0.25) + ')' : ''} ${net(p.net)} ${uuid()})`;
+    ${hole || offset ? '(drill ' + (hole ? drill : '') + offset + ')' : ''} (layers ${span}) ${overrides.join(' ')} ${shape === 'roundrect' ? '(roundrect_rratio ' + n(p.ratio ?? 0.25) + ')' : ''} ${net(p.net)} ${uuid()})`;
   }
+  const polygonIDs = new Set(polygons.map((r, i) => +(r.ID ?? i)));
   for (const t of items) {
-    if (t.polygon != null) continue; // cached AD pour fragments, never duplicate as routes
+    if (t.polygon != null) {
+      if (t.kind === 'region') stats.regions++;
+      // 0xfffe designates split-plane boundary strokes, not routed
+      // tracks or a polygon index. The corresponding plane owns its outline.
+      if (
+        t.polygon === 65534 &&
+        t.layer >= 39 &&
+        t.layer <= 54 &&
+        ['track', 'arc'].includes(t.kind)
+      ) {
+        ctx.planeEdges.push(t);
+      } else if (!polygonIDs.has(t.polygon))
+        warning('Unmatched cached polygon primitives remain in the PcbDoc');
+      continue;
+    }
     if (t.owner !== null) {
       const owner = owners.get(t.owner);
       if (!owner) throw new Error('Unknown PcbDoc component index ' + t.owner + '.');
@@ -258,7 +405,7 @@ function boardSource(data, ctx) {
       );
     } else lines.push(graphic(t, at, false));
   }
-  for (const { c, parts } of owners.values()) {
+  for (const [owner, { c, parts }] of owners) {
     const back = layer(c.LAYER) === 32,
       side = back ? 'B' : 'F',
       cx = mm(c.X),
@@ -271,19 +418,23 @@ function boardSource(data, ctx) {
     const symbol = symbols.get(ref);
     if (symbol) stats.linked++;
     const prop = (key, value, t, visible) => {
-      const size = n(t?.height ? t.height * 0.75 : 1);
+      const size = n(t?.height || 1);
       return `(property ${q(key)} ${q(value)} (at ${t ? local(t.x, t.y) : '0 0'} ${n(t?.rotation ?? r)}) (layer "${side}.SilkS") ${visible ? '' : '(hide yes)'} (effects (font (size ${size} ${size}) (thickness ${n(t?.width || 0.15)})) (justify left bottom${back ? ' mirror' : ''})) ${uuid()})`;
     };
     lines.push(`(footprint ${q('AD:' + (c.PATTERN || 'Unspecified'))} (layer "${side}.Cu") ${uuid()} (at ${at(cx, cy)} ${n(r)}) ${yes(c.LOCKED) ? '(locked yes)' : ''}
     ${symbol ? '(path ' + q(symbol) + ')' : ''} ${prop('Reference', ref, designator, yes(c.NAMEON))} ${prop('Value', comment?.text || c.COMMENT || '', comment, yes(c.COMMENTON))}`);
+    for (const model of ctx.byOwner.get(owner) ?? []) {
+      lines.push(modelAssignment(model, c, thickness));
+      stats.assigned++;
+    }
     for (const t of parts) {
       if (t.designator || t.comment) continue;
       lines.push(t.kind === 'pad' ? pad(t, local) : graphic(t, local, true));
     }
     lines.push(')');
   }
-  if (stats.zones)
-    warning('Copper zones are unfilled outlines with default clearances. Review and refill');
+  if (stats.assigned + (stats.bodyProfiles || 0) < stats.bodies && !ctx.missing.length)
+    warning('Some 3D bodies could not be assigned to a footprint');
   if (!stats.pads && !stats.tracks && !stats.vias && !components.length && !polygons.length)
     warning('No components or routing found');
   return lines.join('\n') + ')\n';

@@ -110,8 +110,10 @@ Queries/infrastructure/view controls need no Core level. Metadata grants no perm
 
 Electron owns [Altium import](FORMAT.md#altium-designer-import). The picker grants
 read access to selected documents or contained project members. A time-limited
-worker receives bytes and base names. The host validates the converted files
-before confirmation and creates an independent directory. Native locking
+worker receives bytes and base names. It reuses native polygon and fill operations
+from the project service bundle. The host validates the resulting native files
+before confirmation. Only the new import directory receives the design, verified
+model sidecars and source archive. The ordinary native grant and lock path
 governs the opened copy.
 
 `components/ComponentDrawingEditor.tsx` and `components/useComponentStepDrawing.tsx`

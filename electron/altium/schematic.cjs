@@ -111,6 +111,9 @@ function sheetSource(sheet, ctx) {
   const { stats, symbols, warning } = ctx;
   const records = schematicRecords(sheet.bytes);
   const owned = new Map();
+  const pinEnds = new Map(),
+    wired = new Set();
+  const marks = [];
   let top = 0;
   for (const [index, r] of records.entries()) {
     r._index = index;
@@ -190,8 +193,21 @@ function sheetSource(sheet, ctx) {
       if (!symbols.has(ref) || unit === 1) symbols.set(ref, sheet.path + '/' + id);
       stats.symbols++;
       stats.pins += body.pins.length;
+    } else if (r.RECORD === '2') {
+      const owner = records[+r.OWNERINDEX];
+      if (
+        owner?.RECORD !== '1' ||
+        (+r.OWNERPARTID > 0 && +r.OWNERPARTID !== +(owner.CURRENTPARTID || 1))
+      )
+        continue;
+      const [x, y] = position(r),
+        [dx, dy] = direction[(+r.PINCONGLOMERATE || 0) & 3],
+        length = measure(r, 'PINLENGTH');
+      const end = at(x + dx * length, y + dy * length);
+      pinEnds.set(end, (pinEnds.get(end) || 0) + 1);
     } else if (r.RECORD === '27') {
       const path = points(r).map((p) => at(...p));
+      for (const point of path) wired.add(point);
       for (let j = 1; j < path.length; j++)
         if (path[j - 1] !== path[j]) {
           objects.push(
@@ -204,6 +220,7 @@ function sheetSource(sheet, ctx) {
     } else if (['17', '18', '25'].includes(r.RECORD)) {
       const label = r.RECORD === '18' ? r.NAME : r.TEXT;
       if (!label) throw new Error('Missing AD net label or port name.');
+      wired.add(loc);
       const global = r.RECORD !== '25';
       objects.push(
         `(${global ? 'global_label' : 'label'} ${q(label)} ${global ? '(shape bidirectional)' : ''} (at ${loc} ${(+r.ORIENTATION & 3) * 90}) ${effects} ${uuid()})`,
@@ -212,7 +229,7 @@ function sheetSource(sheet, ctx) {
     } else if (['15', '16', '26', '37'].includes(r.RECORD)) {
       throw new Error('Hierarchy blocks and buses require manual conversion in this version.');
     } else if (r.RECORD === '22') {
-      warning('Altium No ERC directives omitted');
+      marks.push({ loc, r });
     } else if (
       r.OWNERINDEX == null ||
       +r.OWNERINDEX < 0 ||
@@ -222,6 +239,22 @@ function sheetSource(sheet, ctx) {
         objects.push(`(text ${q(r.TEXT)} (at ${loc} 0) ${effects} ${uuid()})`);
       } else objects.push(line(r, at, true));
     }
+  }
+  for (const { loc, r } of marks) {
+    const active = r.ISACTIVE === undefined || yes(r.ISACTIVE);
+    // A no-connect and a rule waiver only agree on an otherwise unused pin.
+    const isolated = active && yes(r.SUPPRESSALL) && pinEnds.get(loc) === 1 && !wired.has(loc);
+    if (isolated) objects.push(`(no_connect (at ${loc}) ${uuid()})`);
+    else if (active) {
+      objects.push(`(text "AD No ERC" (at ${loc} 0) ${effects} ${uuid()})`);
+      warning('Non-isolated No ERC markers are annotations, not electrical exemptions');
+    }
+    ctx.markers.push({
+      sheet: sheet.name,
+      at: loc,
+      mode: isolated ? 'no_connect' : active ? 'annotation' : 'inactive',
+      record: r,
+    });
   }
   if (!objects.some(Boolean)) throw new Error('No supported schematic content found.');
   const definitions = new Set();

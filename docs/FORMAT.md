@@ -138,11 +138,35 @@ global labels. Footprints match symbols by reference. Hierarchical sheet blocks,
 buses and ambiguous duplicate references reject import. Check port positions,
 temporary references, field text, pin types and connectivity against the original.
 
-Basic board import keeps editable routing and zone boundaries. It leaves zones
-unfilled. Some graphics, regions, custom pads and directives may be simplified
-or omitted. Review the conversion notes, compare connectivity with the original,
-and check mask and copper geometry before using the copy. Design rules, 3D
-packages, simulation assets and cached fills are outside this first import.
+Each import includes a local `Altium/` folder containing the selected design
+files and project descriptor, plus `import-report.json`. The report records
+source sizes and hashes, native count checks, rule fields applied, original
+rule and class records, layer order, plane boundary strokes, No ERC decisions
+and unresolved model names. Keep this folder with the original import. It is
+outside the editable native bundle, so Save as does not duplicate the archive.
+
+- Active, all-check No ERC markers on isolated pins become no-connects.
+  Other active directives are annotated for review. No global ERC check is disabled.
+- Copper layers use physical stack order. Supported manual mask and paste
+  apertures and drill offsets follow the pad. Mechanical cutouts stay on the
+  corresponding user layer as outlines. Board cutouts use Edge.Cuts.
+- Solid regions and cached polygon contours retain their vertices and hole
+  paths. The worker requests a native fill only for assigned zones without
+  contours, then reads the result back. Review generated copper, especially
+  negative planes, against the source. An unsuccessful fill leaves a warning
+  and the original boundary. Solid copper imported as a zone can change on refill.
+- The converter maps applicable board minima, placement gap, default net-class
+  dimensions, mask margins and plane or polygon thermal settings. The mapping
+  list is per field. Rules with no native equivalent stay in the report.
+  Review unmapped fields, local overrides and defaults before using the copy.
+- Embedded STEP packages use hash-named files under `models/`. Matching
+  bodies share exact bytes and have individual poses. Simple prismatic AD
+  bodies use generated STEP solids. External model paths grant no access.
+  The worker accepts up to 32 MiB per STEP file and 256 MiB of expanded
+  model data per import. Check orientation and model fit in Assembly.
+- Some graphics, custom pad stacks, unsupported 3D bodies, simulation assets
+  and rule expressions cannot be represented exactly. Compare connectivity,
+  run ERC and DRC, and review the report before manufacturing.
 
 ## Document ownership
 
