@@ -20,6 +20,22 @@ function checkCancelled(signal: AbortSignal) {
   if (signal.aborted) throw new Error('Preview cancelled.');
 }
 
+// Only the current scene owns these templates. The host verifies the content
+// hash on the first read. Ordinary relative paths can change between reads.
+export function sceneStepTemplates<T extends object>(signal: AbortSignal) {
+  const templates = new Map<string, T>();
+  return async (path: string, build: () => Promise<T>) => {
+    checkCancelled(signal);
+    const portable = /^\$\{KIPRJMOD\}\/models\/[a-f0-9]{64}\.step$/.test(path);
+    const cached = portable && templates.get(path);
+    if (cached) return cached;
+    const template = await build();
+    checkCancelled(signal);
+    if (portable) templates.set(path, template);
+    return template;
+  };
+}
+
 // Small responses are cheaper to parse in place. Larger ones can block an
 // entire input frame. This threshold only selects where to decode the body.
 const workerBytes = 2 * 1024 * 1024;

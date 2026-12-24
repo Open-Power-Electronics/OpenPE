@@ -10,7 +10,7 @@ import type {
   ComponentRuleTargetPicker,
   StartComponentRuleTargetPick,
 } from './component-rule-target';
-import { previewAssignedModel } from '@/lib/pcb-preview-cache';
+import { previewAssignedModel, sceneStepTemplates } from '@/lib/pcb-preview-cache';
 import { useModelPreviewBudget } from './useModelPreviewBudget';
 import { useModelTransparency } from './useModelTransparency';
 import PropertiesEmptyState, { propertyHints } from './PropertiesEmptyState';
@@ -2901,6 +2901,13 @@ function PCBModelPreview({
           cache.set(key, previewModel(id, index, control.signal).then(buildTemplate));
         return cache.get(key)!;
       };
+      const portableTemplate = sceneStepTemplates<THREE.Group>(control.signal);
+      const loadAssigned = (path: string, footprintId: string, index: number) =>
+        portableTemplate(path, async () =>
+          buildTemplate(
+            await previewAssignedModel(projectSource!, fileId, footprintId, index, control.signal),
+          ),
+        );
       const details = new Map<string, Promise<PreviewFootprint>>();
       // Keep the board, camera and already loaded packages on CAD edits. A
       // previously covered package only needs importing on its last unlink.
@@ -2983,15 +2990,7 @@ function PCBModelPreview({
               const template =
                 index >= 0
                   ? await loadModel(f.libraryId, index)
-                  : await buildTemplate(
-                      await previewAssignedModel(
-                        projectSource!,
-                        fileId,
-                        f.id,
-                        assigned.indexOf(model),
-                        control.signal,
-                      ),
-                    );
+                  : await loadAssigned(model.path, f.id, assigned.indexOf(model));
               instanceCount++;
               if (control.signal.aborted) return;
               const placed = new THREE.Group(),
