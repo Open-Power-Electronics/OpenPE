@@ -437,8 +437,9 @@ app.whenReady().then(async () => {
     };
     return { source, name: files.entry, native: true, openId: pendingFile.openId };
   };
-  workbenchIpc.handle('openpe:open', async (event, progressRequestId) => {
+  workbenchIpc.handle('openpe:open', async (event, progressRequestId, format) => {
     trusted(event);
+    if (format !== undefined && format !== 'altium') throw new Error('Invalid import format.');
     if (
       progressRequestId !== undefined &&
       (!Number.isSafeInteger(progressRequestId) || progressRequestId < 1)
@@ -446,22 +447,72 @@ app.whenReady().then(async () => {
       throw new Error('Invalid project opening progress request.');
     const origin = rendererOrigin;
     pendingFile = null;
+    const ad = {
+      name: 'Altium Designer project or documents',
+      extensions: ['PrjPcb', 'SchDoc', 'PcbDoc'],
+    };
+    const native = {
+      name: 'KiCad Projects and PCB Layouts',
+      extensions: ['kicad_pro', 'kicad_pcb'],
+    };
     const result = await dialog.showOpenDialog(win, {
-      title: 'Open KiCad project',
-      buttonLabel: 'Open',
-      filters: [
-        {
-          name: 'KiCad Projects and PCB Layouts',
-          extensions: ['kicad_pro', 'kicad_pcb'],
-        },
-      ],
-      properties: ['openFile'],
+      title: format
+        ? 'Import Altium Designer project or select sheets and one board'
+        : 'Open KiCad or import Altium Designer (AD)',
+      buttonLabel: format ? 'Import' : 'Open',
+      filters: format
+        ? [ad]
+        : [
+            {
+              name: 'KiCad and Altium Designer',
+              extensions: [...native.extensions, ...ad.extensions],
+            },
+            ad,
+            native,
+          ],
+      properties: ['openFile', 'multiSelections'],
     });
-    trusted(event);
-    if (progressRequestId !== undefined && origin !== rendererOrigin)
-      throw new Error(openChangedMessage);
+    const authorize = () => {
+      trusted(event);
+      if (origin !== rendererOrigin) throw new Error(openChangedMessage);
+    };
+    authorize();
     if (result.canceled) return null;
-    return openNativeFile(event, result.filePaths[0], progressRequestId);
+    const selected = result.filePaths;
+    if (!format && !selected.some((file) => /\.(?:prjpcb|schdoc|pcbdoc)$/i.test(file))) {
+      if (selected.length !== 1) throw new Error('Choose a single KiCad project or board.');
+      return openNativeFile(event, selected[0], progressRequestId);
+    }
+    const { prepareAltium, summary, publishAltium } = require('./altium/import.cjs');
+    if (progressRequestId !== undefined)
+      event.senderFrame.send('openpe:open-progress', progressRequestId, {
+        stage: 'reading',
+        name: path.basename(selected[0]).slice(0, 240),
+      });
+    const imported = await prepareAltium(selected);
+    authorize();
+    serializeNativeProject(imported.bundle);
+    const decision = await dialog.showMessageBox(win, {
+      type: 'warning',
+      title: 'Import Altium Designer',
+      message: 'Import ' + imported.bundle.entry + ' as an editable copy?',
+      detail: summary(imported),
+      buttons: ['Choose folder…', 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    authorize();
+    if (decision.response !== 0) return null;
+    const destination = await dialog.showOpenDialog(win, {
+      title: 'Choose a parent folder for the new KiCad project',
+      buttonLabel: 'Import here',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    authorize();
+    if (destination.canceled) return null;
+    const entry = await publishAltium(destination.filePaths[0], imported.bundle, authorize);
+    authorize();
+    return openNativeFile(event, entry, progressRequestId);
   });
   workbenchIpc.handle('openpe:open-recent', async (event, id) => {
     trusted(event);

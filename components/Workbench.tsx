@@ -2849,7 +2849,7 @@ export default function Workbench({
       .flatMap<{ id: string; title: string }>(({ examples }) => examples)
       .find((entry) => entry.id === id)?.title;
   }
-  async function openDocument(recentId?: string) {
+  async function openDocument(recentId?: string, format?: 'altium') {
     const bridge = window.openpe;
     if (bridge) {
       const recentName = recentId ? openingProjectName(recentId) : undefined;
@@ -2863,11 +2863,13 @@ export default function Workbench({
         async (report) => {
           const result = recentId
             ? await bridge.openRecent(recentId)
-            : await bridge.open(({ stage, name }) =>
-                report({
-                  label: stage === 'reading' ? 'Reading project files' : 'Validating project files',
-                  detail: name,
-                }),
+            : await bridge.open(
+                ({ stage, name }) =>
+                  report({
+                    label: stage === 'reading' ? 'Reading project files' : 'Validating project files',
+                    detail: name,
+                  }),
+                format,
               );
           if (!result) return;
           if ('fileId' in result) {
@@ -4144,6 +4146,14 @@ export default function Workbench({
             void open();
           },
         },
+        ...(hasNativeTitlebar
+          ? [
+              {
+                label: 'Import Altium Designer…',
+                run: () => void openDocument(undefined, 'altium'),
+              },
+            ]
+          : []),
         ...exampleList.sections
           .filter((section) => section.examples.length > 0)
           .map((section, index) => ({
@@ -5903,6 +5913,7 @@ export default function Workbench({
   const headerFileOptions = useMemo(
     () => titlebarMenuOptions(titlebarMenus[0].items),
     [
+      hasNativeTitlebar,
       hasDocument,
       savingProject,
       canExportBoard,

@@ -116,6 +116,34 @@ Model selection retains optional canonical `simulation.modelSource` (`basic` or 
 
 Voltage-source and EMC IPULSE current-source waveform selection stores optional canonical simulation.sourceType (DC, PULSE or SIN) as native OpenPE.SourceType. It applies to the active intrinsic source independently of inactive external Device/Type/Pins and uses the existing Sim.Params/Value storage; native symbol IDs, geometry and connectivity stay unchanged.
 
+## Altium Designer import
+
+Use **File → Import Altium Designer…** or **Open project** to select a `.PrjPcb`, individual `.SchDoc` or `.PcbDoc` files,
+or a selection of sheets and one board. A project reads only contained design
+documents listed under `[DocumentN]`. Choose the files directly for designs
+with external references or several boards. The importer accepts up to 31
+sheets and one board, 64 MB each and 96 MB combined, with a 2 MB project descriptor.
+The native validation and size limits still apply.
+
+Review the counts and warnings, choose **Choose folder…**, then select the parent
+directory. **Import here** creates `<name>-OpenPE` and opens a native project.
+Repeated imports append a number. Save edits the copy. Importing a revised AD
+design creates another independent project with no merge or write-back.
+
+The local worker reads supported [Altium binary records](https://dev-docs.kicad.org/en/import-formats/altium/)
+and pipe-delimited ASCII. It converts placed symbols, pins, wires, junctions,
+labels, board contours, footprints, pads, tracks, vias and copper regions.
+Multiple flat sheets share a generated parent. Power ports and sheet ports become
+global labels. Footprints match symbols by reference. Hierarchical sheet blocks,
+buses and ambiguous duplicate references reject import. Check port positions,
+temporary references, field text, pin types and connectivity against the original.
+
+Basic board import keeps editable routing and zone boundaries. It leaves zones
+unfilled. Some graphics, regions, custom pads and directives may be simplified
+or omitted. Review the conversion notes, compare connectivity with the original,
+and check mask and copper geometry before using the copy. Design rules, 3D
+packages, simulation assets and cached fills are outside this first import.
+
 ## Document ownership
 
 Schematic section membership uses Footprint assignment and the native symbol

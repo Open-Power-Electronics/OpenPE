@@ -108,6 +108,12 @@ Queries/infrastructure/view controls need no Core level. Metadata grants no perm
 
 ### Supported artifacts
 
+Electron owns [Altium import](FORMAT.md#altium-designer-import). The picker grants
+read access to selected documents or contained project members. A time-limited
+worker receives bytes and base names. The host validates the converted files
+before confirmation and creates an independent directory. Native locking
+governs the opened copy.
+
 `components/ComponentDrawingEditor.tsx` and `components/useComponentStepDrawing.tsx`
 own local symbol, footprint and 3D model drafts. They invoke the same Core commands
 as Agents and share `lib/component-model-edit.ts` for draft transformations. Pure
