@@ -191,7 +191,7 @@ test('imports isolated No ERC, manual apertures, plane rules and source evidence
     await readFile(path.join(folder, 'Altium', 'import-report.json'), 'utf8'),
   );
   assert.equal(report.rules.length, 3);
-  assert.deepEqual(report.rules[2].mapped, []);
+  assert.deepEqual(report.rules[2].mapped, [{ field: 'RULEKIND', to: 'Fanout tool' }]);
   assert.equal(report.noERC[0].mode, 'no_connect');
   assert.equal(await readFile(path.join(folder, 'Altium', 'Main.PcbDoc'), 'utf8'), boardBytes);
   assert.equal(await readFile(path.join(folder, 'Altium', '图.schdoc'), 'utf8'), sheetBytes);

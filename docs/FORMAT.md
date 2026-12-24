@@ -157,8 +157,10 @@ outside the editable native bundle, so Save as does not duplicate the archive.
   and the original boundary. Solid copper imported as a zone can change on refill.
 - The converter maps applicable board minima, placement gap, default net-class
   dimensions, mask margins and plane or polygon thermal settings. The mapping
-  list is per field. Rules with no native equivalent stay in the report.
-  Review unmapped fields, local overrides and defaults before using the copy.
+  list is per field. [Live Altium rules](DESIGN-RULES.md#live-altium-rules)
+  persist in the project variable `OPENPE_ALTIUM_RULES`. The converter binds
+  them at import even if no object currently matches. KiCad defaults can differ
+  from AD. The separate import report describes the original conversion.
 - Embedded STEP packages use hash-named files under `models/`. Matching
   bodies share exact bytes and have individual poses. Simple prismatic AD
   bodies use generated STEP solids. External model paths grant no access.

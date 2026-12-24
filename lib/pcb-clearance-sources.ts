@@ -1,4 +1,5 @@
 import type { Project } from './project';
+import { AD_KEY, adRulesFor, encodeAD } from './altium-rules';
 import { validPCBDesignRuleLimit } from './design-rule-checks';
 import { parseSExpr, val, type SExpr } from './sexpr';
 
@@ -9,6 +10,7 @@ type ClearanceSource = {
 };
 
 export type PCBRuleOperand = {
+  adTarget?: import('./altium-rules').Target;
   netClass: string;
   type: string;
   localClearance?: number;
@@ -104,8 +106,15 @@ export function readPCBDesignRuleSources(project: Pick<Project, 'pcb' | 'nativeF
 export function pcbDRCRuleContext(project: Pick<Project, 'nativeFiles'>): PCBFillRuleContext {
   const { projectSource, rulesSource } = nativeRuleTexts(project.nativeFiles);
   if (projectSource === undefined) return { rulesSource };
-  const { net_settings } = JSON.parse(projectSource);
-  return { projectSource: JSON.stringify({ net_settings }), rulesSource };
+  const { net_settings, text_variables } = JSON.parse(projectSource);
+  const ad = text_variables?.[AD_KEY];
+  return {
+    projectSource: JSON.stringify({
+      net_settings,
+      ...(ad ? { text_variables: { [AD_KEY]: ad } } : {}),
+    }),
+    rulesSource,
+  };
 }
 
 // KiCad net-class wildcards match the entire name, including sheet separators.
@@ -143,6 +152,7 @@ export function readPCBDesignRuleSourceTexts(
   projectSource?: string,
   rulesSource?: string,
 ) {
+  const ad = adRulesFor(projectSource);
   const netNames = new Map(pcb?.nets.map(({ id, name }) => [id, name]));
   const zones: ClearanceSource[] = [];
   for (const zone of [
@@ -280,6 +290,7 @@ export function readPCBDesignRuleSourceTexts(
   }
   return {
     zones,
+    ...(ad ? { ad } : {}),
     classes,
     assignments,
     netNames,
@@ -306,9 +317,16 @@ export function pcbFillRuleContext(project: Pick<Project, 'nativeFiles'>): PCBFi
   );
   // Saving a standalone PCB introduces a project settings file. Empty native
   // settings and no settings both use the same effective fill rules.
-  if (net === undefined && !Object.keys(limits).length) return { rulesSource };
+  const ad = adRulesFor(source);
+  const fillRules = ad?.doc.rules.filter((r) =>
+    /^(PolygonConnect|PlaneClearance|PlaneConnect|Clearance)$/i.test(r.RULEKIND),
+  );
+  const fillAD =
+    ad && fillRules?.length ? encodeAD({ ...ad.doc, rules: fillRules, testpoints: {} }) : undefined;
+  if (!fillAD && net === undefined && !Object.keys(limits).length) return { rulesSource };
   // CAD, solver bindings and other project metadata cannot invalidate copper.
   const projectSource = JSON.stringify({
+    ...(fillAD ? { text_variables: { [AD_KEY]: fillAD } } : {}),
     board: {
       design_settings: {
         rules: limits,

@@ -12,10 +12,20 @@ function decode(bytes) {
 
 function properties(bytes) {
   const values = Object.create(null);
-  for (const field of bytes.toString('latin1').replace(/\0+$/, '').split('|')) {
+  const fields = bytes.toString('latin1').replace(/\0+$/, '').split('|');
+  for (let i = 0; i < fields.length; i++) {
+    let field = fields[i];
     const sep = field.indexOf('=');
     if (sep <= 0) continue;
     const key = field.slice(0, sep).trim().toUpperCase();
+    if (/^(?:%UTF8%)?SCOPE[12]EXPRESSION$/.test(key)) {
+      // Within a query a double separator is the logical OR operator.
+      // Keep the whole expression so a rejected branch cannot be discarded.
+      while (fields[i + 1] === '' && fields[i + 2]) {
+        field += '||' + fields[i + 2];
+        i += 2;
+      }
+    }
     const data = Buffer.from(field.slice(sep + 1), 'latin1');
     values[key] = (key.startsWith('%UTF8%') ? data.toString('utf8') : decode(data)).trim();
   }

@@ -113,11 +113,25 @@ function boardSource(data, ctx) {
     copper: board['LAYER' + id + 'COPTHICK'],
     dielectric: id === 32 ? undefined : board['LAYER' + id + 'DIELHEIGHT'],
   }));
+  for (const [id, value] of layers)
+    ctx.ad.layerLabels[value] = board['LAYER' + id + 'NAME'] || ctx.ad.layerNames[value];
   const bounds = [0, 1].map((j) => {
     const z = outline.map((p) => p[j]);
     return [Math.min(...z), Math.max(...z)];
   });
   const at = (x, y) => xy(x - bounds[0][0] + 20, bounds[1][1] - y + 20);
+  const [ox, oy] = at(mm(board.ORIGINX), mm(board.ORIGINY)).split(' ').map(Number);
+  ctx.ad.origin = { x: ox, y: oy };
+  for (const [id, layerName] of layers)
+    ctx.ad.layerNames[layerName] =
+      id === 1 ? 'TOP' : id === 32 ? 'BOTTOM' : id >= 39 ? 'PLANE' + (id - 38) : 'MID' + (id - 1);
+  for (const key of Object.keys(board)) {
+    if (!/^LAYERPAIR\d+LOW$/.test(key)) continue;
+    const a = layers.get(layer(board[key])),
+      b = layers.get(layer(board[key.replace(/LOW$/, 'HIGH')]));
+    if (a && b) ctx.ad.pairs.push([a, b]);
+    else warning('Unresolved drill layer pair');
+  }
   const widths = [...layers.keys()].map((id) => board['LAYER' + id + 'COPTHICK']);
   const gaps = [...layers.keys()].slice(0, -1).map((id) => board['LAYER' + id + 'DIELHEIGHT']);
   const thickness = [...widths, ...gaps].every(Boolean)
@@ -224,6 +238,14 @@ function boardSource(data, ctx) {
       return `(filled_polygon (layer ${q(name(id))}) ${contour(f, at)})`;
     });
     const zoneId = randomUUID();
+    const label = poly?.NAME || '';
+    ctx.ad.polygons[zoneId] = {
+      kind: !poly ? 'solid' : id >= 39 ? 'plane' : 'polygon',
+      name:
+        /^\d+(?:,\d+)+$/.test(label) && label.length <= 4096
+          ? String.fromCharCode(...label.split(',').map(Number))
+          : label,
+    };
     if (!saved.length && connection) ctx.pending.push(zoneId);
     lines.push(`(zone ${connection} (layer ${q(name(id))}) ${uuid(zoneId)} (hatch edge 0.5) (priority ${n(priority)})
    (connect_pads ${rule.connection} (clearance ${n(rule.clearance)})) (min_thickness ${n(Math.min(0.2, rule.bridge))})
@@ -331,6 +353,18 @@ function boardSource(data, ctx) {
     }
     return '';
   }
+  function probeID(item) {
+    const id = randomUUID();
+    const targets = {};
+    for (const [method, a, b] of [
+      ['fabrication', item.fabTop, item.fabBottom],
+      ['assembly', item.assyTop, item.assyBottom],
+    ]) {
+      if (a || b) targets[method] = [...(a ? ['front'] : []), ...(b ? ['back'] : [])];
+    }
+    if (Object.keys(targets).length) ctx.ad.testpoints[id] = targets;
+    return uuid(id);
+  }
   function pad(p, local) {
     const side = p.layer === 32 ? 'B' : 'F';
     const hole = p.drill > 0;
@@ -369,7 +403,7 @@ function boardSource(data, ctx) {
       : n(p.drill);
     stats.pads++;
     return `(pad ${q(p.name)} ${type} ${shape} (at ${local(p.x, p.y)} ${n(p.rotation)}) (size ${xy(sx, sy)})
-    ${hole || offset ? '(drill ' + (hole ? drill : '') + offset + ')' : ''} (layers ${span}) ${overrides.join(' ')} ${shape === 'roundrect' ? '(roundrect_rratio ' + n(p.ratio ?? 0.25) + ')' : ''} ${net(p.net)} ${uuid()})`;
+    ${hole || offset ? '(drill ' + (hole ? drill : '') + offset + ')' : ''} (layers ${span}) ${overrides.join(' ')} ${shape === 'roundrect' ? '(roundrect_rratio ' + n(p.ratio ?? 0.25) + ')' : ''} ${net(p.net)} ${probeID(p)})`;
   }
   const polygonIDs = new Set(polygons.map((r, i) => +(r.ID ?? i)));
   for (const t of items) {
@@ -396,7 +430,7 @@ function boardSource(data, ctx) {
       if (!layers.has(t.from) || !layers.has(t.to)) throw new Error('Invalid AD via span.');
       const blind = t.from !== 1 || t.to !== 32;
       lines.push(
-        `(via ${blind ? 'blind' : ''} (at ${at(t.x, t.y)}) (size ${n(t.diameter)}) (drill ${n(t.drill)}) (layers ${q(name(t.from))} ${q(name(t.to))}) ${net(t.net)} ${lock(t)} ${uuid()})`,
+        `(via ${blind ? 'blind' : ''} (at ${at(t.x, t.y)}) (size ${n(t.diameter)}) (drill ${n(t.drill)}) (layers ${q(name(t.from))} ${q(name(t.to))}) ${net(t.net)} ${lock(t)} ${probeID(t)})`,
       );
       stats.vias++;
     } else if (t.kind === 'pad') {
@@ -417,11 +451,20 @@ function boardSource(data, ctx) {
     const ref = c.SOURCEDESIGNATOR || c.DESIGNATOR || designator?.text || '';
     const symbol = symbols.get(ref);
     if (symbol) stats.linked++;
+    const componentId = randomUUID();
+    const height = ctx.heights.get(owner) ?? (c.HEIGHT ? mm(c.HEIGHT) : undefined);
+    const params = ctx.parameters.get(ref);
+    if (params) ctx.ad.parameters[componentId] = params;
+    ctx.ad.components[componentId] = {
+      ref,
+      height,
+      pinCount: parts.filter((p) => p.kind === 'pad' && p.name).length,
+    };
     const prop = (key, value, t, visible) => {
       const size = n(t?.height || 1);
       return `(property ${q(key)} ${q(value)} (at ${t ? local(t.x, t.y) : '0 0'} ${n(t?.rotation ?? r)}) (layer "${side}.SilkS") ${visible ? '' : '(hide yes)'} (effects (font (size ${size} ${size}) (thickness ${n(t?.width || 0.15)})) (justify left bottom${back ? ' mirror' : ''})) ${uuid()})`;
     };
-    lines.push(`(footprint ${q('AD:' + (c.PATTERN || 'Unspecified'))} (layer "${side}.Cu") ${uuid()} (at ${at(cx, cy)} ${n(r)}) ${yes(c.LOCKED) ? '(locked yes)' : ''}
+    lines.push(`(footprint ${q('AD:' + (c.PATTERN || 'Unspecified'))} (layer "${side}.Cu") ${uuid(componentId)} (at ${at(cx, cy)} ${n(r)}) ${yes(c.LOCKED) ? '(locked yes)' : ''}
     ${symbol ? '(path ' + q(symbol) + ')' : ''} ${prop('Reference', ref, designator, yes(c.NAMEON))} ${prop('Value', comment?.text || c.COMMENT || '', comment, yes(c.COMMENTON))}`);
     for (const model of ctx.byOwner.get(owner) ?? []) {
       lines.push(modelAssignment(model, c, thickness));

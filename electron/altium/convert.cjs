@@ -25,6 +25,9 @@ async function convert(stem, documents) {
     symbols: new Map(),
     packages: new Map(),
     markers: [],
+    heights: new Map(),
+    parameters: new Map(),
+    ad: { components: {}, testpoints: {}, polygons: {}, classes: {}, layerNames: {}, pairs: [] },
     profiles: [],
     planeEdges: [],
     missing: [],
@@ -36,6 +39,11 @@ async function convert(stem, documents) {
   const entry = stem + '.kicad_pro',
     settings = { meta: { filename: entry, version: 1 } };
   if (board) {
+    ctx.ad.units =
+      board.board.DISPLAYUNIT === '1' || /^mm$/i.test(board.board.UNITS) ? 'mm' : 'mil';
+    ctx.ad.parameters = {};
+    ctx.ad.differentialPairs = {};
+    ctx.ad.layerLabels = {};
     ctx.rules = settingsFor(readRules(board.stream, board.rows), ctx, settings);
     ctx.byOwner = readPackageModels(board.stream, ctx);
     for (const profile of ctx.profiles) board.items.push(profile);
@@ -51,6 +59,61 @@ async function convert(stem, documents) {
   stats.noConnects = ctx.markers.filter((m) => m.mode === 'no_connect').length;
   if (board) files.push({ name: stem + '.kicad_pcb', source: boardSource(board, ctx) });
   const rules = ctx.rules?.report() ?? [];
+  if (board && rules.length) {
+    const config = settings.net_settings?.classes?.[0] ?? {};
+    ctx.ad.via = {
+      diameter: config.via_diameter ?? 0.8,
+      drill: config.via_drill ?? 0.4,
+      width: config.track_width ?? 0.4,
+      gap: config.clearance ?? 0.25,
+    };
+    for (const group of board.classes) {
+      const domain = { 0: 'net', 1: 'component', 2: 'pad', 4: 'layer', 6: 'pair' }[group.KIND];
+      if (!domain || !group.NAME) continue;
+      ctx.ad.classes[domain + ':' + group.NAME.toLowerCase()] = Object.entries(group)
+        .filter(([k]) => /^M\d+$/.test(k))
+        .map(([, name]) => name.toLowerCase());
+    }
+    for (const pair of board.differentialPairs) {
+      if (!pair.NAME) continue;
+      for (const k of ['POSITIVENETNAME', 'NEGATIVENETNAME', 'POSITIVENET', 'NEGATIVENET']) {
+        const id = pair[k];
+        if (id == null) continue;
+        const net = /^\d+$/.test(id) ? board.nets[+id]?.NAME : id;
+        if (net) ctx.ad.differentialPairs[net.toLowerCase()] = pair.NAME;
+      }
+    }
+    // Only rule-referenced parameters are needed by layout workers.
+    const parameterKeys = new Set(
+      rules.flatMap(({ rule }) =>
+        [rule.SCOPE1EXPRESSION, rule.SCOPE2EXPRESSION].flatMap((text) =>
+          Array.from(
+            (text || '').matchAll(
+              /(?:HasParameter|GetParameter|Parameter)\s*\(\s*['"]([^'"]+)['"]/gi,
+            ),
+            (match) => match[1].toLowerCase(),
+          ),
+        ),
+      ),
+    );
+    for (const [id, values] of Object.entries(ctx.ad.parameters)) {
+      for (const name of Object.keys(values)) if (!parameterKeys.has(name)) delete values[name];
+      if (!Object.keys(values).length) delete ctx.ad.parameters[id];
+    }
+    const compiled = native.compileAltiumRules(
+      rules.map(({ rule }) => rule),
+      ctx.ad,
+    );
+    if (compiled.encoded) {
+      settings.text_variables = { ...settings.text_variables, [native.AD_KEY]: compiled.encoded };
+      files[0].source = JSON.stringify(settings, null, 2) + '\n';
+    }
+    for (const { index, handler } of compiled.matches)
+      rules[index].mapped.push({ field: 'RULEKIND', to: handler });
+    for (const msg of compiled.warnings) warning(msg);
+    stats.mappedRules = rules.filter((x) => x.mapped.length).length;
+    stats.runtimeRules = compiled.matches.length;
+  }
   let bundle = { entry, files };
   if (new Set(files.map((f) => f.name.toLowerCase())).size !== files.length)
     throw new Error('Generated sheet name conflict.');

@@ -106,6 +106,7 @@ function boardRecords(bytes, warning) {
     stream,
     rows,
     classes: read('Classes', 'class'),
+    differentialPairs: read('DifferentialPairs', 'differentialpair'),
   };
   if (!stream) {
     for (const r of rows) {
@@ -120,6 +121,10 @@ function boardRecords(bytes, warning) {
         layer: layer(r.LAYER),
         net: index(r.NET),
         owner: index(r.COMPONENT),
+        fabTop: yes(r.TESTPOINTTOP ?? r.TESTFABTOP),
+        fabBottom: yes(r.TESTPOINTBOTTOM ?? r.TESTFABBOTTOM),
+        assyTop: yes(r.TESTPOINTASSYTOP ?? r.TESTASSYTOP),
+        assyBottom: yes(r.TESTPOINTASSYBOTTOM ?? r.TESTASSYBOTTOM),
         polygon: index(r.POLYGON),
         locked: yes(r.LOCKED),
         x: mm(r.X ?? r['LOCATION.X']),
@@ -213,6 +218,8 @@ function boardRecords(bytes, warning) {
         net: index(u(3)),
         owner: type === 3 ? null : index(u(7)),
         locked: !(r[1] & 4),
+        fabTop: !!(r[1] & 128),
+        fabBottom: !!(r[2] & 1),
         polygon: [1, 4, 11].includes(type) ? index(u(5)) : null,
       };
       const pascal = (b) => decode(b.subarray(1, 1 + b[0])).replace(/\0+$/, '');

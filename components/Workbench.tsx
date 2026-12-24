@@ -139,6 +139,7 @@ import type {
   StartComponentRuleTargetPick,
 } from './component-rule-target';
 import { pcbFillRuleContext } from '@/lib/pcb-clearance-sources';
+import { AD_KEY, adRulesFor, encodeAD, type AdDocument } from '@/lib/altium-rules';
 import WorkspaceLoading, { type LoadingStatus } from './WorkspaceLoading';
 import LoadingSignal from './LoadingSignal';
 import {
@@ -146,6 +147,7 @@ import {
   parseProject,
   serializeProject,
   projectNativeFiles,
+  replaceNativeProjectFile,
   projectFilename,
   projectFromNativeFiles,
   findSchematic,
@@ -1155,6 +1157,33 @@ export default function Workbench({
   });
   const nativeFiles = project?.nativeFiles;
   const fillRules = useMemo(() => pcbFillRuleContext({ nativeFiles }), [nativeFiles]);
+  const adSettings = useMemo(
+    () => nativeFiles?.files.find((f) => f.name.toLowerCase().endsWith('.kicad_pro')),
+    [nativeFiles],
+  );
+  const adRules = useMemo(() => adRulesFor(adSettings?.source), [adSettings]);
+  const writeAD = useCallback(
+    (doc: AdDocument) => {
+      const latest = core.getSnapshot().project;
+      if (
+        !latest ||
+        latest.nativeFiles !== nativeFiles ||
+        !adSettings ||
+        nativeFileBusy.current ||
+        closingDocument.current
+      )
+        throw new Error('The design changed. Reopen AD rules.');
+      const settings = JSON.parse(adSettings.source);
+      settings.text_variables = { ...settings.text_variables, [AD_KEY]: encodeAD(doc) };
+      const next = replaceNativeProjectFile(
+        latest,
+        adSettings.name,
+        JSON.stringify(settings, null, 2) + '\n',
+      );
+      return core.commitProject(next);
+    },
+    [adSettings, core, nativeFiles],
+  );
   const drcSettings = useMemo(
     () => ({ ...projectPCBDesignRules(nativeFiles), severities: drcSeverities }),
     [nativeFiles, drcSeverities],
@@ -7015,6 +7044,8 @@ export default function Workbench({
                         <RetainedLayoutEditor
                           canvasModes={canvasModes}
                           fillRules={fillRules}
+                          adRules={adRules}
+                          onUpdateAD={writeAD}
                           getComponentActions={layoutComponentActions}
                           visible={
                             active &&

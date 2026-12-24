@@ -19,6 +19,7 @@ import { createPCBInteractiveDrag } from '../lib/pcb-interactive-drag';
 import { createPCBRouter } from '../lib/pcb-routing';
 import { createPCBViaValidator } from '../lib/pcb-via-routing';
 import { preparePCBRoute } from '../lib/pcb-route-edit';
+import { adLayerAllowed, adZoneSettings, adTarget, yesAD, type AdRules } from '../lib/altium-rules';
 import { planCopperFill, solveCopperFill } from '../lib/pcb-polygons';
 import type { PCBFillRuleContext } from '../lib/pcb-clearance-sources';
 import { estimateFootprintContacts, readFootprintDrawing } from '../lib/footprint-drawing';
@@ -512,7 +513,12 @@ function preparePlacement(board: PCB, footprintIds: string[], spacing: number) {
   return { board: suggestion.board, poses };
 }
 
-export function queryLayout(board: PCB | null | undefined, id: string, args: Record<string, any>) {
+export function queryLayout(
+  board: PCB | null | undefined,
+  id: string,
+  args: Record<string, any>,
+  ad?: AdRules,
+) {
   checkBoard(board, args.boardId);
   if (id === 'layout.footprint.get' || id === 'layout.model.transform') {
     const footprint = board.footprints.find((item) => item.id === args.footprintId);
@@ -561,13 +567,25 @@ export function queryLayout(board: PCB | null | undefined, id: string, args: Rec
         nets: board.nets.length,
       },
     };
+  if (!adLayerAllowed(ad, board, args.netId, args.layer))
+    throw new Error('Routing layer disallowed by AD rules.');
   const router = createPCBRouter(board, {
+    ad,
     netId: args.netId,
     layer: args.layer,
     width: args.width,
     clearance: args.clearance,
   });
   return router.route(args.start, args.end, args.mode, args.posture);
+}
+
+function checkADDrillPair(ad: AdRules | undefined, board: PCB, netId: string) {
+  if (
+    ad &&
+    yesAD(ad.find('LayerPairs', adTarget(board, netId, 'F.Cu', 'via'))?.ENFORCE) &&
+    !ad.doc.pairs.some((pair) => pair.includes('F.Cu') && pair.includes('B.Cu'))
+  )
+    throw new Error('AD drill pairs do not allow a through via.');
 }
 
 export function planLayoutFill(
@@ -583,7 +601,11 @@ export function executeLayout(
   board: PCB | null | undefined,
   id: string,
   args: Record<string, any>,
-  options: { fillRules?: PCBFillRuleContext; reservedReferences?: readonly string[] } = {},
+  options: {
+    fillRules?: PCBFillRuleContext;
+    reservedReferences?: readonly string[];
+    ad?: AdRules;
+  } = {},
 ): { board: PCB; footprintPosition: boolean; result?: Record<string, unknown> } {
   checkBoard(board, args.boardId);
   if (args.selection) checkSelection(board, args.selection);
@@ -743,9 +765,14 @@ export function executeLayout(
       break;
     }
     case 'layout.route': {
+      for (const leg of args.legs) {
+        if (!adLayerAllowed(options.ad, board, args.netId, leg.layer))
+          throw new Error('Routing layer disallowed by AD rules.');
+        if (leg.via) checkADDrillPair(options.ad, board, args.netId);
+      }
       const { board: routed, ...identities } = preparePCBRoute(
         board,
-        { netId: args.netId, width: args.width, clearance: args.clearance },
+        { netId: args.netId, width: args.width, clearance: args.clearance, ad: options.ad },
         args.legs,
       );
       next = routed;
@@ -753,7 +780,9 @@ export function executeLayout(
       break;
     }
     case 'layout.via': {
+      checkADDrillPair(options.ad, board, args.netId);
       const issue = createPCBViaValidator(board, {
+        ad: options.ad,
         netId: args.netId,
         diameter: args.diameter,
         drill: args.drill,
@@ -778,7 +807,7 @@ export function executeLayout(
         throw new Error('This board zone no longer exists. Query the current board and try again.');
       if (!existing && (!changes.outline || !changes.layer || !Object.hasOwn(changes, 'netId')))
         throw new Error('A new zone needs an outline, layer and netId (or null for a keepout).');
-      const zone = preparePCBZoneProperties(
+      let zone = preparePCBZoneProperties(
         existing ??
           ({
             id: uid(),
@@ -790,6 +819,7 @@ export function executeLayout(
           } as BoardZone),
         propertyChanges(changes, ['netId']),
       );
+      zone = adZoneSettings(options.ad, board, zone)?.zone ?? zone;
       next = {
         ...board,
         zones: existing

@@ -169,7 +169,7 @@ function summary({ stats: s, warnings }) {
       detail.push(`${s.extruded || 0} AD extrusions · ${s.bodyProfiles || 0} flat profiles`);
     if (s.rules)
       detail.push(
-        `${s.rules} AD rules retained. Settings from ${s.mappedRules} applied. Other rules are reference only. See Altium/import-report.json.`,
+        `AD rules: ${s.mappedRules}/${s.rules} mapped, including ${s.runtimeRules || 0} live checks and tool policies.${s.mappedRules < s.rules ? ' Review unmapped rules in Altium/import-report.json.' : ''}`,
       );
   }
   if (warnings.length) detail.push('', ...warnings.map((message) => '• ' + message));

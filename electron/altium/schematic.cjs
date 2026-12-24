@@ -182,6 +182,21 @@ function sheetSource(sheet, ctx) {
         fieldNames.add(key);
         fields.push(prop(field.NAME, field.TEXT, at(...position(field)), yes(field.ISHIDDEN)));
       }
+      ctx.parameters.set(
+        ref,
+        Object.fromEntries(
+          items
+            .filter(
+              (p) =>
+                p.RECORD === '41' &&
+                p.NAME &&
+                p.TEXT != null &&
+                p.NAME.length < 120 &&
+                p.TEXT.length <= 512,
+            )
+            .map((p) => [p.NAME.toLowerCase(), p.TEXT]),
+        ),
+      );
       body.instance = (
         localName,
       ) => `(symbol (lib_id ${q('AD:' + localName)}) (at ${loc} ${body.angle * 90}) (unit ${unit}) (in_bom yes) (on_board yes) (dnp no) ${uuid(id)}

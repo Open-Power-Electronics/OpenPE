@@ -49,6 +49,10 @@ function readPackageModels(stream, ctx) {
       end = 22 + data.readUInt32LE(18);
     if (end > data.length) throw new Error('Truncated Altium body attributes.');
     const props = properties(data.subarray(22, end));
+    if (props.OVERALLHEIGHT || props['MODEL.EXTRUDED.MAXZ']) {
+      const height = mm(props.OVERALLHEIGHT ?? props['MODEL.EXTRUDED.MAXZ']);
+      if (height > 0) ctx.heights.set(owner, Math.max(height, ctx.heights.get(owner) || 0));
+    }
     let hash = models.get(props.MODELID);
     if (!hash && owner !== 65535 && (props['MODEL.MODELTYPE'] === '0' || !props.MODELID)) {
       const n = data.readUInt32LE(end);

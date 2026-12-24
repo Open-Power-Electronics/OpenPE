@@ -108,6 +108,7 @@ import {
   type SheetPinShape,
   type SchematicSymbols,
 } from './schematic-hierarchy';
+import { adRulesFor } from './altium-rules';
 import { KICAD_SCHEMATIC_VERSION } from './kicad-version';
 import { schematicConnectivity } from './schematic-connectivity';
 import { removePairedSheetPorts } from './schematic-delete';
@@ -244,6 +245,7 @@ function projectSettings(source: string): Record<string, unknown> {
       for (const item of Object.values(value)) visit(item, depth + 1);
   };
   visit(parsed, 0);
+  adRulesFor(source);
   return parsed as Record<string, unknown>;
 }
 

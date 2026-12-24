@@ -116,6 +116,11 @@ before confirmation. Only the new import directory receives the design, verified
 model sidecars and source archive. The ordinary native grant and lock path
 governs the opened copy.
 
+The importer compiles portable, project-scoped
+[Altium rules](DESIGN-RULES.md#live-altium-rules). DRC and fill workers rebuild
+predicates from bounded data. Layout applies checked copper through the existing
+board transaction and settings through the project transaction.
+
 `components/ComponentDrawingEditor.tsx` and `components/useComponentStepDrawing.tsx`
 own local symbol, footprint and 3D model drafts. They invoke the same Core commands
 as Agents and share `lib/component-model-edit.ts` for draft transformations. Pure
