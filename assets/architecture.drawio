@@ -40,7 +40,7 @@
                 <mxCell id="schematic" parent="core" style="rounded=1;html=0;whiteSpace=wrap;fontFamily=Arial;fontSize=15;fontColor=#202020;fillColor=#ffffff;strokeColor=#bdbdbd;strokeWidth=1;shadow=0;arcSize=8;fontStyle=0;align=center;verticalAlign=middle;spacing=6;" value="Shared sheets · instance paths&#xa;Sheet edits · tags · net deletion · contacts · ERC" vertex="1">
                     <mxGeometry height="54" width="160" x="20" y="140" as="geometry"/>
                 </mxCell>
-                <mxCell id="pcb" parent="core" style="rounded=1;html=0;whiteSpace=wrap;fontFamily=Arial;fontSize=15;fontColor=#202020;fillColor=#ffffff;strokeColor=#bdbdbd;strokeWidth=1;shadow=0;arcSize=8;fontStyle=0;align=center;verticalAlign=middle;spacing=6;" value="PCB Layout&#xa;Footprint / track drag&#xa;Shared Properties" vertex="1">
+                <mxCell id="pcb" parent="core" style="rounded=1;html=0;whiteSpace=wrap;fontFamily=Arial;fontSize=15;fontColor=#202020;fillColor=#ffffff;strokeColor=#bdbdbd;strokeWidth=1;shadow=0;arcSize=8;fontStyle=0;align=center;verticalAlign=middle;spacing=6;" value="PCB Layout&#xa;Routing worker · AD queries&#xa;Drag · Shared Properties" vertex="1">
                     <mxGeometry height="54" width="160" x="200" y="140" as="geometry"/>
                 </mxCell>
                 <mxCell id="cad" parent="core" style="rounded=1;html=0;whiteSpace=wrap;fontFamily=Arial;fontSize=15;fontColor=#202020;fillColor=#ffffff;strokeColor=#bdbdbd;strokeWidth=1;shadow=0;arcSize=8;fontStyle=0;align=center;verticalAlign=middle;spacing=6;" value="CAD · Profiles → solids&#xa;Cuts · Edge finishes · Links" vertex="1">

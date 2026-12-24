@@ -114,7 +114,10 @@ worker receives bytes and base names. It reuses native polygon and fill operatio
 from the project service bundle. The host validates the resulting native files
 before confirmation. Only the new import directory receives the design, verified
 model sidecars and source archive. The ordinary native grant and lock path
-governs the opened copy.
+governs the opened copy. A separate [routing worker](LAYOUT.md#whole-board-routing)
+computes additive plans from a board snapshot. It returns only candidate tracks,
+vias and the connectivity summary to the originating Layout view. Application
+goes through the same revision and fill checks as a manual edit.
 
 The importer compiles portable, project-scoped
 [Altium rules](DESIGN-RULES.md#live-altium-rules). DRC and fill workers rebuild

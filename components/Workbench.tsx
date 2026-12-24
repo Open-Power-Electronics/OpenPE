@@ -7045,6 +7045,7 @@ export default function Workbench({
                           canvasModes={canvasModes}
                           fillRules={fillRules}
                           adRules={adRules}
+                          routeLimits={drcSettings}
                           onUpdateAD={writeAD}
                           getComponentActions={layoutComponentActions}
                           visible={

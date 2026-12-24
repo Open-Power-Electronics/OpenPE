@@ -42,6 +42,7 @@ type Props = {
   onClose: () => void;
   onApply: (board: PCB) => boolean | Promise<boolean>;
   onUpdate: (doc: AdDocument) => boolean;
+  onAuto?: () => void;
 };
 const tabs = ['Route', 'Fanout', 'Testpoints', 'Polygons', 'Height', 'Queries'] as const;
 type Tab = (typeof tabs)[number];
@@ -80,6 +81,7 @@ export default function AltiumRuleDialog({
   onClose,
   onApply,
   onUpdate,
+  onAuto,
 }: Props) {
   const [basis] = useState({ board, rules });
   const [tab, setTab] = useState<Tab>(zoneId ? 'Polygons' : selection ? 'Fanout' : 'Route');
@@ -301,6 +303,11 @@ export default function AltiumRuleDialog({
             </button>
           ))}
         </div>
+        {tab === 'Route' && onAuto && (
+          <div>
+            <FooterAction label="Plan whole board" variant="secondary" onClick={onAuto} />
+          </div>
+        )}
         {(tab === 'Fanout' || tab === 'Height') && (
           <Menu
             label="Component"

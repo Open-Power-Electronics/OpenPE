@@ -53,6 +53,7 @@ import { pointerGuideStroke } from './pointer-guide-stroke';
 import { FootprintIcon, ThroughViaIcon, TrackIcon } from './EditorIcons';
 import { bindToolbarWheel } from './toolbar-scroll';
 import AltiumRuleDialog from './AltiumRuleDialog';
+import BoardAutorouteDialog from './BoardAutorouteDialog';
 import { adLayerAllowed, adZoneSettings, type AdDocument, type AdRules } from '@/lib/altium-rules';
 import { adPriority } from '@/lib/altium-routing';
 import LayoutRegionFilletDialog from './LayoutRegionFilletDialog';
@@ -425,6 +426,7 @@ type Props = {
   projectSource?: string;
   fillRules?: PCBFillRuleContext;
   adRules?: AdRules;
+  routeLimits?: import('@/lib/design-rule-checks').PCBDesignRuleThresholds;
   onUpdateAD?: (doc: AdDocument) => boolean;
   getRevision?: () => number;
   onPickRuleTarget?: StartComponentRuleTargetPick;
@@ -514,6 +516,7 @@ function LayoutEditor({
   projectSource,
   fillRules,
   adRules,
+  routeLimits,
   onUpdateAD,
   getRevision,
   onPickRuleTarget,
@@ -794,8 +797,10 @@ function LayoutEditor({
   const focusedInspectorRequest = useRef(0);
   const outlineLayer = activeLayer;
   const [adOpen, setADOpen] = useState(false);
+  const [autoOpen, setAutoOpen] = useState(false);
   useEffect(() => {
     if (!active) {
+      setAutoOpen(false);
       setADOpen(false);
     }
   }, [active]);
@@ -6409,6 +6414,16 @@ function LayoutEditor({
         <div className="editor-primary-actions">
           <div className="editor-tool-group" role="group" aria-label="Place and connect">
             {connectToolButtons}
+            <button
+              type="button"
+              className="tool-button"
+              title="Auto route board"
+              aria-label="Auto route board"
+              disabled={analysisPicking || tool !== 'select' || !!pendingPose}
+              onClick={() => setAutoOpen(true)}
+            >
+              <Route size={17} aria-hidden="true" />
+            </button>
             {adRules && onUpdateAD && (
               <button
                 type="button"
@@ -6566,10 +6581,29 @@ function LayoutEditor({
       >
         <div className="layout-drawing-region editor-drawing-region">
           {layoutToolbar}
+          {autoOpen && active && (
+            <BoardAutorouteDialog
+              board={pcb}
+              ad={adRules}
+              fill={fillRules}
+              thresholds={routeLimits}
+              layer={layer}
+              getRevision={getRevision}
+              onClose={() => setAutoOpen(false)}
+              onApply={(next) => {
+                if (latestBoard.current !== pcb || propertiesDraftPending()) return false;
+                return placeBoard(next);
+              }}
+            />
+          )}
           {adRules && adOpen && onUpdateAD && active && (
             <AltiumRuleDialog
               board={pcb}
               rules={adRules}
+              onAuto={() => {
+                setADOpen(false);
+                setAutoOpen(true);
+              }}
               selection={selectedFootprint?.id}
               zoneId={selectedZone?.id}
               layer={layer}

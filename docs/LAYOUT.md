@@ -8,6 +8,7 @@ creation offers two or four layers. Bounded manual editing covers embedded
 footprints, straight tracks, through vias, polygon zones and saved fills.
 Loaded supported artwork, holes,
 pads, keepouts, dimensions and model transforms survive round trips.
+[Whole-board routing](#whole-board-routing) operates on supported copper geometry.
 Import and manufacturing checks cover bounded subsets.
 Use the explicit [DRC report](DESIGN-RULES.md); structural acceptance, airwires,
 routing checks and export do not establish manufacturing readiness.
@@ -117,6 +118,32 @@ the selected rule and the plan before changing a board.
 - **Queries** edits a rule's scope expressions and priority. Check the two
   candidate counts before applying. [Query semantics and limits](DESIGN-RULES.md#live-altium-rules)
   apply in the editor and workers.
+
+### Whole-board routing
+
+In **Layout**, choose **Auto route board**, or open **AD → Route → Plan whole board**.
+With Select active, choose a preferred layer and whether to allow through vias.
+**Plan routes** runs in a cancellable worker. No application or file edits occur
+during planning. The preview shows new tracks by layer and proposed vias. Stop,
+close or change the board to invalidate the plan. **Apply routes** adds the
+previewed copper in a single undoable Layout change. A partial plan lists
+unresolved connections and requires explicit acceptance.
+
+The planner enumerates physical open pad groups, orders their connections
+by priority and topology, and tries each eligible common layer. It tries
+corner-constrained paths, supported Walk Around paths and a bounded multi-layer
+A* search with up to four through vias per connection. It tries a second search
+window for a blocked connection. Every proposed segment and via goes through
+the router's obstacle checks. Existing copper remains fixed. Changes to enabled
+zone fills use the ordinary refill path.
+
+The limit is 2,000 connection attempts per plan, with up to 18,000 search nodes per
+window. The planner checks the resulting connectivity and selected DRC groups.
+It rejects plans that increase open groups on a net or add a reported geometry
+error. Routing is heuristic. A failed search does not establish that no route
+exists. There is no automatic rip-up of existing traces, length tuning, coupled
+differential routing, or impedance solver. Review the complete DRC report before
+using the board.
 
 ### Imported routing
 

@@ -1,10 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import path from 'node:path';
+import { tmpdir } from 'node:os';
 import { compileADQuery } from '../lib/altium-query';
 import {
+  adRulesFor,
   adGap,
   adDimensions,
+  adLayerAllowed,
   adPadTarget,
   adTrackTarget,
   compileAltiumRules,
@@ -14,13 +19,26 @@ import {
   type AdMetadata,
   type Target,
 } from '../lib/altium-rules';
+import { routeWholeBoard } from '../lib/board-autoroute';
 import { createEmptyPCB } from '../lib/pcb-layout';
+import { analyzePCBConnectivity } from '../lib/pcb-connectivity';
 import { createPCBRouter } from '../lib/pcb-routing';
-import { readPCBDesignRuleSourceTexts } from '../lib/pcb-clearance-sources';
+import {
+  projectFromNativeFiles,
+  projectNativeFiles,
+  serializeProject,
+  parseProject,
+} from '../lib/project';
+import {
+  pcbDRCRuleContext,
+  pcbFillRuleContext,
+  readPCBDesignRuleSourceTexts,
+} from '../lib/pcb-clearance-sources';
 import { fillCopperZones } from '../lib/pcb-polygons';
 import { runPCBDesignRules } from '../lib/pcb-drc';
 import type { Footprint } from '../lib/pcb';
 const require = createRequire(import.meta.url);
+const { prepareAltium } = require('../electron/altium/import.cjs');
 const meta: AdMetadata = {
   origin: { x: 0, y: 50 },
   units: 'mil',
@@ -189,6 +207,84 @@ test('actual owner, class, parameter, pad and XY values drive the compiled polic
   assert.equal(adGap(ad, t, pad).gap, 0.6);
   assert.equal(adGap(ad, t, t).gap, 0);
 });
+test('whole-board routing orders nets, switches layers, checks dimensions and preserves the original', () => {
+  const b = board(),
+    before = structuredClone(b),
+    ad = compile(rules);
+  const results: string[] = [];
+  const r = routeWholeBoard(
+    { board: b, profile: ad.doc, preferred: 'F.Cu', allowVias: true },
+    (step) => results.push(step.net),
+  );
+  assert.deepEqual(b, before);
+  assert.equal(r.initial, 2);
+  assert.equal(r.remaining, 0);
+  assert.equal(r.connected, 2);
+  assert.equal(results[0], 'HV_12');
+  assert.equal(r.tracks[0].width, 0.55);
+  assert.equal(r.tracks[0].netId, 'n');
+  assert(r.vias.length === 2);
+  assert(r.vias.every((v) => v.diameter === 0.85 && v.drill === 0.35));
+  const routed = { ...b, tracks: r.tracks, vias: r.vias };
+  assert.equal(analyzePCBConnectivity(routed).edges.length, 0);
+  const again = routeWholeBoard({
+    board: routed,
+    profile: ad.doc,
+    preferred: 'F.Cu',
+    allowVias: true,
+  });
+  assert.equal(again.initial, 0);
+  assert(!again.tracks.length && !again.vias.length);
+});
+test('a free pad pair on opposite faces needs a permitted through via and legal drill pair', () => {
+  const b = board();
+  b.footprints = [b.footprints[0], fp('R5', 42, 25, 'n', 'back')];
+  const ad = compile(rules);
+  const input = { board: b, profile: ad.doc, preferred: 'F.Cu' as const, allowVias: true };
+  assert.equal(routeWholeBoard(input).vias.length, 1);
+  assert.equal(routeWholeBoard({ ...input, allowVias: false }).remaining, 1);
+  assert.equal(routeWholeBoard({ ...input, profile: { ...ad.doc, pairs: [] } }).remaining, 1);
+  const forbid = compile([rule('RoutingLayers', "InNet('HV_12')", { 'BOTTOM LAYER_V5': 'FALSE' })]);
+  assert(!adLayerAllowed(forbid, b, 'n', 'B.Cu'));
+  assert.equal(routeWholeBoard({ ...input, profile: forbid.doc }).remaining, 1);
+});
+test('existing locked routing and hidden keepouts survive a partial plan and block an impossible one', () => {
+  const b = board();
+  b.tracks = [
+    {
+      id: 'existing',
+      locked: true,
+      netId: 'g',
+      layer: 'F.Cu',
+      width: 0.25,
+      start: pt(25, 8),
+      end: pt(25, 12),
+    },
+  ];
+  const locked = structuredClone(b.tracks);
+  const one = routeWholeBoard({ board: b, preferred: 'F.Cu', allowVias: false });
+  assert.equal(one.connected, 1);
+  assert.equal(one.skipped.length, 1);
+  assert.deepEqual(b.tracks, locked);
+  b.footprints = b.footprints.slice(0, 2);
+  b.tracks = [];
+  for (const layer of b.layers)
+    b.zones.push({
+      outline: rect(21, 0, 4, 50),
+      layer,
+      id: 'ko_' + layer,
+      netId: null,
+      keepout: { pads: false, copperpour: false, tracks: true, vias: true, footprints: false },
+      clearance: 0,
+      minThickness: 0.2,
+      thermalBridge: 0.3,
+      thermalGap: 0.3,
+    });
+  const stuck = routeWholeBoard({ board: b, preferred: 'F.Cu', allowVias: true });
+  assert.equal(stuck.connected, 0);
+  assert.equal(stuck.tracks.length + stuck.vias.length, 0);
+  assert(stuck.skipped[0].reason);
+});
 test('scoped clearance changes obstacle checking, DRC and actual fill vertices', () => {
   const b = board();
   b.footprints = b.footprints.slice(0, 2);
@@ -231,6 +327,96 @@ test('scoped clearance changes obstacle checking, DRC and actual fill vertices',
   const common = fillCopperZones(b, 0.15),
     scoped = fillCopperZones(b, 0.15, { projectSource });
   assert.notDeepEqual(common.zones[0].filledPolygons, scoped.zones[0].filledPolygons);
+});
+test('unsupported routing predicates fail closed while disabled rules grant nothing', () => {
+  const c = compileAltiumRules(
+    [
+      rule('Width', "WithinUnimplemented('x')", { MINLIMIT: '8mil' }),
+      rule('RoutingLayers', 'Bad', { ENABLED: 'FALSE' }),
+    ],
+    meta,
+  );
+  assert.equal(c.matches.length, 0);
+  assert.equal(c.warnings.length, 1);
+  assert.throws(
+    () =>
+      routeWholeBoard({
+        board: board(),
+        preferred: 'F.Cu',
+        allowVias: true,
+        profile: decodeAD(c.encoded!).doc,
+      }),
+    /unsupported AD/,
+  );
+});
+test('new AD project with unrelated names retains class-based width through native save and reload', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'ad-auto-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const name = path.join(dir, 'Unrelated.PcbDoc');
+  await writeFile(
+    name,
+    [
+      '|RECORD=Board|UNITS=mm|VX0=0mm|VY0=0mm|VX1=50mm|VY1=0mm|VX2=50mm|VY2=50mm|VX3=0mm|VY3=50mm|LAYER1NEXT=32',
+      '|RECORD=Net|ID=0|NAME=VDD_48',
+      '|RECORD=Class|KIND=0|NAME=Supply|M0=VDD_48',
+      ...[5, 25].flatMap((x, i) => [
+        '|RECORD=Component|ID=' +
+          i +
+          '|LAYER=TOP|X=' +
+          x +
+          'mm|Y=10mm|PATTERN=QFN|SOURCEDESIGNATOR=Q' +
+          (i + 1),
+        '|RECORD=Pad|COMPONENT=' +
+          i +
+          '|NET=0|LAYER=TOP|NAME=1|X=' +
+          x +
+          'mm|Y=10mm|XSIZE=1mm|YSIZE=1mm|SHAPE=ROUND',
+      ]),
+      "|RECORD=DXPRule|RULEKIND=Width|NAME=Custom width|SCOPE1EXPRESSION=IsTrack And InNetClass('Supply') And Net Like 'VDD*'|PREFEREDWIDTH=.63mm|PRIORITY=1",
+    ].join('\n'),
+  );
+  const { bundle } = await prepareAltium([name]);
+  const pr = projectFromNativeFiles(bundle);
+  const ad = adRulesFor(pcbDRCRuleContext(pr).projectSource)!;
+  const out = routeWholeBoard({
+    board: pr.pcb!,
+    profile: ad.doc,
+    preferred: 'F.Cu',
+    allowVias: false,
+    fill: pcbFillRuleContext(pr),
+  });
+  assert.equal(out.tracks.length, 1);
+  const edited = { ...pr, pcb: { ...pr.pcb!, tracks: out.tracks } };
+  const read = projectFromNativeFiles(
+    projectNativeFiles(parseProject(serializeProject(edited)), bundle.entry),
+  );
+  assert.equal(read.pcb!.tracks[0].width, 0.63);
+  assert.equal(analyzePCBConnectivity(read.pcb!).edges.length, 0);
+  assert.equal(
+    adDimensions(
+      adRulesFor(pcbDRCRuleContext(read).projectSource)!,
+      read.pcb!,
+      read.pcb!.nets[0].id,
+      'F.Cu',
+    ).width,
+    0.63,
+  );
+});
+test('an offset pair with overlapping lands accepts a straight path without lowering setback', () => {
+  const b = board();
+  b.footprints = [fp('Q1', 8, 9, 'n'), fp('Q2', 8.35, 12, 'n')];
+  const ad = compile([
+    rule('RoutingCorners', 'All', {
+      CORNERSTYLE: '45-Degree',
+      MINSETBACK: '2.54mm',
+      MAXSETBACK: '2.54mm',
+    }),
+  ]);
+  const r = routeWholeBoard({ board: b, preferred: 'F.Cu', allowVias: false, profile: ad.doc });
+  assert.equal(r.connected, 1);
+  assert.equal(r.tracks.length, 1);
+  assert.equal(r.tracks[0].start.x, r.tracks[0].end.x);
+  assert.equal(analyzePCBConnectivity({ ...b, tracks: r.tracks }).edges.length, 0);
 });
 test('AD property decoding preserves an OR branch in both query fields and the next property', () => {
   const { properties } = require('../electron/altium/records.cjs');
