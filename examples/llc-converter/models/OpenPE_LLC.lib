@@ -1,0 +1,309 @@
+* OpenPE contributors. Behavioural models, SPDX-License-Identifier: Apache-2.0
+* Nominal values at room temperature. No vendor model or SOA data.
+* MOS channels are bilateral. The freewheel path conducts during dead time.
+.model pe_model_fast d(is=1n n=1.3 rs=0.024)
+.model pe_model_low d(is=1u n=1.15 rs=0.012)
+.model pe_model_led d(is=1e-20 n=1.9 rs=8)
+.model pe_model_signal d(is=2n n=1.7 rs=0.8)
+.model pe_model_npn npn(is=8f bf=170 br=8 vaf=80 rc=0.3 re=0.05)
+.model pe_model_relay sw(ron=0.025 roff=100meg vt=6 vh=0.8)
+.subckt PE_SIGNAL k a
+D1 a k pe_model_signal
+.ends
+.subckt PE_SCHOTTKY k a
+D1 a k pe_model_low
+.ends
+.subckt PE_FAST k a
+D1 a k pe_model_fast
+.ends
+.subckt PE_LED k a
+D1 a k pe_model_led
+.ends
+.subckt PE_TVS24 k a
+.model dt d(bv=27 ibv=1m rs=0.1)
+D1 a k dt
+.ends
+.subckt PE_Z12 k a
+.model dz d(bv=12 ibv=1m rs=0.2)
+D1 a k dz
+.ends
+.subckt PE_TVS15 a b
+.model ds d(bv=16.7 ibv=1m rs=0.2)
+D1 a z ds
+D2 b z ds
+.ends
+.subckt PE_NPN b e c
+Q1 c b e pe_model_npn
+.ends
+.subckt PE_BEAD a b
+R1 a m 0.045
+L1 m b 100n
+.ends
+.subckt PE_FUSE a b
+R1 a b 0.08
+.ends
+.subckt PE_OPEN a b
+R1 a b 1g
+.ends
+.subckt PE_JUMPER a b
+R1 a b 2m
+.ends
+.subckt PE_LV_NMOS d g s
+.model ch sw(ron=0.004 roff=100meg vt=2.8 vh=0.3)
+S1 d s g s ch
+D1 s d pe_model_low
+C1 g s 1.2n
+R1 g s 10meg
+C2 d s 230p
+.ends
+.subckt PE_AUX_NMOS d g s
+.model ch sw(ron=0.09 roff=100meg vt=1.6 vh=0.18)
+S1 d s g s ch
+D1 s d pe_model_fast
+C1 g s 180p
+R1 g s 10meg
+.ends
+* Fixed nominal regulator with current drawn at the input.
+.subckt PE_LDO vin out com params: setpoint=3.3 drop=0.85
+Breg drive com v=min(setpoint,max(0,v(vin,com)-drop))
+R1 drive vs 0.1
+Vsense vs out 0
+Fload vin com Vsense 1
+Rq vin com 8k
+.ends
+.subckt PE_REG_3V3 vin out com
+X1 vin out com PE_LDO
+.ends
+.subckt PE_REG_5V vin out com
+X1 vin out com PE_LDO setpoint=5
+.ends
+.subckt PE_REG_12V vin out com
+X1 vin out com PE_LDO setpoint=12 drop=1.6
+.ends
+.subckt PE_REG_9V vin out com
+X1 vin out com PE_LDO setpoint=9 drop=1
+.ends
+* Averaged auxiliary buck. The fitted filter, feedback and load stay external.
+.subckt PE_AP63203 fb en vi g sw bst
+Ren vi en 500k
+Bavg drv g v=min(max(0,v(vi,g)-0.25),max(0,3.3+1.5*(3.3-v(fb,g))))*min(1,max(0,v(en,g)-0.3))
+Rdrv drv sense 0.32
+Vm sense sw 0
+Bin vi g i=max(0,v(drv,g)*i(Vm))/(0.9*max(3,v(vi,g)))
+Rin vi g 20k
+Vboot bst sw 4.5
+.ends
+* Supply-limited, dominant-pole op amp.
+.subckt PE_AMP out minus plus hi lo params: initial=0
+Btarget a lo v=min(max(0.01,v(hi,lo)-1.0),max(0.01,1000*v(plus,minus)))
+R1 a b 1k
+C1 b lo 100n ic={initial}
+E1 c lo b lo 1
+R2 c out 8
+R3 plus lo 5g
+R4 minus lo 5g
+.ends
+.subckt PE_DUAL a am ap lo bp bm b hi
+Xa a am ap hi lo PE_AMP
+Xb b bm bp hi lo PE_AMP
+Rq hi lo 20k
+.ends
+
+.subckt PE_POWER_FUSE a b
+R1 a b 0.003
+.ends
+.subckt PE_HV_NMOS d g s
+.model mh sw(ron=0.4 roff=100meg vt=3.8 vh=0.3)
+S1 d s g s mh
+D1 s d pe_model_fast
+C1 g s 1.4n
+C2 d s 95p
+R1 g s 20meg
+.ends
+
+* Half-bridge LLC. ETD39_Lr = 56 uH, Lm = 110 uH, 29:2:2 turns.
+* Leakage is explicit and referred to the primary. Dots are the first
+* terminal of each coupled inductor. The two secondary halves oppose.
+.subckt PE_ETD39 a b s3 ct s5
+Rpri a x 0.11
+* Warm orbit at the low-to-high commutation. Negative tank current
+* initially charges the low-side drain capacitance during dead time.
+Lr x p 56u ic=-5.7
+Lp p b 110u ic=-5.7
+Ls1 y ct 523.19n
+Ls2 ct z 523.19n
+Kp1 Lp Ls1 0.9998
+Kp2 Lp Ls2 0.9998
+Kss Ls1 Ls2 0.9998
+R1 y s3 0.003
+R2 z s5 0.003
+.ends
+.subckt PE_SIC d g s ks
+Bch d s i=v(d,s)*(1e-8+15.625*(1+tanh((v(g,ks)-4.5)/0.32)))
+Rks ks s 0.003
+D1 s d pe_model_fast
+C1 g ks 1.8n
+C2 d s 115p ic=250
+R1 g ks 1meg
+.ends
+.subckt PE_SR_MOS d g s
+Bch d s i=v(d,s)*(1e-8+250*(1+tanh((v(g,s)-3.4)/0.3)))
+D1 s d pe_model_low
+C1 g s 2.4n
+C2 d s 900p ic=24
+R1 g s 1meg
+.ends
+.subckt PE_PRECHARGE c g e
+.model ch sw(ron=0.26 roff=100meg vt=4 vh=0.2)
+S1 c e g e ch
+C1 g e 700p
+R1 g e 10meg
+.ends
+* Gate driver. Return current uses the Kelvin source terminals.
+.subckt PE_DRIVER a b vi g dis st gb ob vb ga oa va
+Bena ok g v=min(1,max(0,0.5*(v(vi,g)-7)))*min(1,max(0,1.5-v(dis,g)))
+Bha ha ga v=v(ok,g)*max(0,v(va,ga)-0.25)*min(1,max(0,(v(a,g)-2)/3))
+Blb lb gb v=v(ok,g)*max(0,v(vb,gb)-0.25)*min(1,max(0,(v(b,g)-2)/3))
+Ra ha x 2.5
+Rb lb y 2.5
+Va x oa 0
+Vb y ob 0
+* Supply current follows charge drawn by the positive output stage.
+* Local decoupling isolates the fast gate edges from the bias loop.
+Bia 0 ia i=max(0,i(Va))
+Bib 0 ib i=max(0,i(Vb))
+Ra1 ia 0 1
+Rb1 ib 0 1
+Ca1 ia 0 80n
+Cb1 ib 0 80n
+Ga va ga ia 0 1
+Gb vb gb ib 0 1
+Rq vi g 5k
+Rst st g 1meg
+.ends
+* Idealized drain-voltage controller with filtered turn-on/off and interlock.
+.subckt PE_NCP4305 vp toff ton lld inhibit sense g gate
+.model latch sw(ron=2 roff=1g vt=0.044 vh=0.041)
+Bin inv g v=-v(sense,g)
+Sset vp y inv g latch
+Rhold y g 1k
+C1 y g 10p
+Bdrv n g v=max(0,min(v(y,g),v(vp,g)-0.5))*min(1,max(0,2-v(inhibit,g)))
+Rout n gate 1.6
+Rq vp g 4k
+R1 toff g 1meg
+R2 ton g 1meg
+R3 lld g 1meg
+.ends
+.subckt PE_TL431 k ref a
+Berr n a v=min(0.1,max(0,0.003+1.9*(v(ref,a)-2.495)))
+Rp n m 100
+Cp m a 10n ic=0.003
+Bshunt k a i=max(0,v(m,a))*min(1,max(0,2*(v(k,a)-1.9)))
+Rref ref a 5meg
+.ends
+.subckt PE_OPTO a k e c
+.model opt d(is=1e-14 n=1.8 rs=6)
+D1 a x opt
+Vs x k 0
+Bi e aux i=max(0,i(Vs))*0.85
+R1 aux e 1k
+C1 aux e 6n ic=0.05
+Bout c e i=max(0,v(aux,e))*1m*min(1,max(0,4*v(c,e)))
+R2 c e 100meg
+.ends
+* Frequency-controlled oscillator. Integrating frequency keeps the phase
+* continuous as the optocoupler changes RT current. DT and RT trims sit
+* on the drawing. SS and OC can suppress both driver outputs.
+.subckt PE_UCC25600 dt rt oc ss ls g vp hs
+Vrt r g 2.5
+Rrt r rv 4
+Vm rv rt 0
+Idt g dt 100u
+Bfreq f 0 v=min(2.8,max(0.99,1.08+430*(i(Vm)-0.45m)+max(0,3.8-v(ss,g))*0.3))
+Rfreq f rate 1k
+Cfreq rate 0 3n ic=1.14
+Bphase 0 phase i=v(rate)
+Cphase phase 0 10u ic=0
+Bwave carrier g v=sin(6.28318530718*v(phase))
+Bdt gap g v=min(0.25,max(0.04,0.15*v(dt,g)))
+Vss vsoft g 4
+Rss vsoft ss 10k
+Bok ok g v=min(1,max(0,(v(vp,g)-9)*0.5))*min(1,max(0,(v(ss,g)-0.4)*5))*min(1,max(0,(1.05-v(oc,g))*10))
+Bh hs g v=v(ok,g)*v(vp,g)*min(1,max(0,80*v(carrier,gap)))
+Bl ls g v=v(ok,g)*v(vp,g)*min(1,max(0,80*(-v(carrier,g)-v(gap,g))))
+Rq vp g 3k
+.ends
+.subckt PE_DEADTIME a w b
+Ra a w 14k
+Rb w b 6k
+.ends
+.subckt PE_FREQUENCY a w b
+Ra a w 5.6k
+Rb w b 4.4k
+.ends
+.subckt PE_REF33 k a nc
+Bshunt k a i=max(0,v(k,a)-3.3)/10
+Rnc nc a 100meg
+.ends
+.subckt PE_ISOBIAS p n m out
+Biso cmd n v=min(15,max(0,3.75*(v(p,n)-6)))
+Rcontrol cmd filt 1k
+Ccontrol filt n 2n ic=15
+Eiso drv m filt n 1
+Rout drv x 0.9
+Vs x out 0
+Bdraw 0 watts i=max(0,v(drv,m)*i(Vs))
+Rdraw watts 0 1
+Cdraw watts 0 5u ic=0.25
+Bin p n i=v(watts)/(0.8*max(8,v(p,n)))
+Rq p n 2k
+.ends
+.subckt PE_MP4541 en vcc rt fb bst sw g vi
+Bavg drv g v=min(max(0,v(vi,g)-0.8),max(0,3.7+1.5*(1-v(fb,g))))*min(1,max(0,v(en,g)-3))
+Rdrv drv sense 0.27
+Vm sense sw 0
+Bin vi g i=max(0,v(drv,g)*i(Vm))/(0.9*max(3,v(vi,g)))
+Rin vi g 20k
+Vboot bst sw 5
+Rrt rt g 1meg
+Vcc bias g 5
+Rcc bias vcc 2
+.ends
+.subckt PE_TLV61048 sw g fb en vin
+.model sg sw(ron=0.14 roff=100meg vt=0.5 vh=0.1)
+Vtri tri g pulse(0 1 0 0.99u 0.99u 10n 2u)
+Bp p g v=min(1,max(0,100*(min(0.75,max(0,0.55+12*(0.79-v(fb,g))))-v(tri,g))))*min(1,max(0,v(en,g)-1))
+S1 sw g p g sg
+Csw sw g 140p
+Rq vin g 15k
+.ends
+.subckt PE_PTC39 a b
+R1 a b 3.9k
+.ends
+.subckt PE_PTC1 a b
+R1 a b 1k
+.ends
+.subckt PE_FAN a b
+R1 a b 70.59
+.ends
+* Comparator states at the charged operating point.
+.subckt PE_OTP a am ap lo bp bm b hi
+Xa a am ap hi lo PE_AMP initial=10
+Xb b bm bp hi lo PE_AMP
+Rq hi lo 20k
+.ends
+.subckt PE_BYPASS a am ap lo bp bm b hi
+Xa a am ap hi lo PE_AMP
+Xb b bm bp hi lo PE_AMP initial=13
+Rq hi lo 20k
+.ends
+
+* Bourns T15, unidirectional. K is the gate or supply, A the local return.
+* The 100 Megohm DC leakage estimate gives 150 nA at the 15 V stand-off.
+* The minimum 1 mA breakdown point is 16.7 V. No surge energy model.
+.subckt PE_CDSOD323_T15 k a
+.model dt15 d(bv=16.7 ibv=1m rs=0.2)
+D1 a k dt15
+Rleak k a 100meg
+.ends

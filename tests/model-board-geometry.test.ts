@@ -105,6 +105,25 @@ test('Assembly transfers exact board attributes, index widths, winding and drill
   assert.deepEqual(request, original);
 });
 
+test('a track wholly inside a via drill produces no empty copper mesh or lost via ring', async () => {
+  const request = sample();
+  const [track] = request.board.tracks;
+  request.board.tracks = [];
+  const rings = await buildModelBoard(request, active);
+  assert.ok(rings.surfaces.some((s) => s.kind === 'copper' && s.layer === 'F.Cu'));
+  // Battery Balancer has short In5.Cu stubs entirely covered by the drill.
+  request.board.tracks.push({ ...track, end: { x: 10.05, y: 11 }, width: 0.25 });
+  const original = structuredClone(request);
+  const clipped = await buildModelBoard(request, active);
+  assert.deepEqual(clipped, rings);
+  assert.deepEqual(request, original);
+  request.board.tracks[0].end.x = 13;
+  const partial = await buildModelBoard(request, active);
+  assert.equal(partial.surfaces.length, rings.surfaces.length + 1);
+  for (const surface of partial.surfaces)
+    if (surface.kind === 'copper') assert.ok(surface.mesh.index!.length > 0);
+});
+
 test('Board vertex limits and missing saved pours stay visible in the preview result', async () => {
   const request = sample();
   const small = await buildModelBoard({ ...request, surfaceVertices: 5 }, active);

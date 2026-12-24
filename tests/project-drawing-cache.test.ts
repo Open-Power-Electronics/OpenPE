@@ -4,6 +4,7 @@ import { createPart, emptyCircuit, uid } from '../lib/circuit';
 import { ownProject } from '../lib/immutable-project';
 import { createHomeExample } from '../lib/create-home-example';
 import { homeExampleCatalog } from '../lib/home-examples';
+import { moveExampleComponent } from './home-schematic-fixture';
 import { createProject, projectNativeFiles, serializeProject } from '../lib/project';
 import { toProjectDocument } from '../lib/project-document';
 import { schematicDocumentItems } from '../lib/project-objects';
@@ -34,16 +35,7 @@ test('private drawing reuse equals public conversion for every Home project and 
   for (const example of homeExampleCatalog) {
     const project = ownProject(createHomeExample(example.id, (id) => id));
     assert.deepEqual(toProjectDocument(project, true), toProjectDocument(structuredClone(project)));
-    const part = project.schematic.parts.find((part) => !part.ref.startsWith('#'))!;
-    const next = ownProject({
-      ...project,
-      schematic: {
-        ...project.schematic,
-        parts: project.schematic.parts.map((item) =>
-          item === part ? { ...item, x: item.x + 1.27 } : item,
-        ),
-      },
-    });
+    const next = ownProject(moveExampleComponent(project), project);
     assert.deepEqual(
       toProjectDocument(next, true),
       toProjectDocument(structuredClone(next)),

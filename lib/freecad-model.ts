@@ -122,6 +122,7 @@ function cutPart(
     part.material = original.material;
     part.opacity = original.opacity;
     part.footprintId = original.footprintId;
+    if (original.labels) part.labels = original.labels;
     part.color = original.color;
     if (!part.footprintId) delete part.footprintId;
     if (!part.color) delete part.color;

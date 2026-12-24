@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Archive,
@@ -21,7 +21,60 @@ import { scrollMovesAnchor } from '@/lib/popup-scroll';
 import NavigationButton from './NavigationButton';
 import DockNamePopup, { type DockNameTarget } from './DockNamePopup';
 import ContextMenuGroups from './ContextMenuGroups';
-import { emptyWorkspaceProjects, useWorkspaceProjects } from './WorkspacePresentation';
+import {
+  emptyWorkspaceProjects,
+  useWorkspaceProjects,
+  WorkspacePresentationContext,
+} from './WorkspacePresentation';
+
+// Each mounted editor has its own rail. Transfer only the visible poses,
+// never a detached editor or its DOM, across switches in the same workspace.
+const visibleFolder = new WeakMap<object, { id: string; poses: Map<string, string> }>();
+
+function useFolderMotion(active: boolean, activeId?: string) {
+  const rail = useRef<HTMLDivElement>(null);
+  const workspace = useContext(WorkspacePresentationContext) ?? rail;
+  useLayoutEffect(() => {
+    if (!active) return;
+    if (!activeId) {
+      visibleFolder.delete(workspace);
+      return;
+    }
+    const previous = visibleFolder.get(workspace);
+    const poses = new Map<string, string>();
+    visibleFolder.set(workspace, { id: activeId, poses });
+    if (!rail.current || !previous || previous.id === activeId) return;
+    const motion = document.documentElement.dataset.motion;
+    if (
+      motion === 'reduced' ||
+      (motion !== 'full' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    )
+      return;
+
+    const moving = new Map<string, SVGPathElement>();
+    for (const group of rail.current.querySelectorAll<HTMLElement>('[data-project-id]')) {
+      const id = group.dataset.projectId;
+      if (!id || (id !== previous.id && id !== activeId && !previous.poses.has(id))) continue;
+      const path = group.querySelector<SVGPathElement>('.project-folder path');
+      if (!path) continue;
+      const start = id === previous.id ? 'var(--folder-open)' : 'var(--folder-closed)';
+      path.style.setProperty('--folder-from', previous.poses.get(id) ?? start);
+      path.style.animationName = 'project-folder-switch';
+      moving.set(id, path);
+    }
+    return () => {
+      // When interrupted, reverse from the current frame instead of snapping.
+      for (const [id, path] of moving) {
+        if (path.getAnimations().length) poses.set(id, getComputedStyle(path).d);
+      }
+      for (const path of moving.values()) {
+        path.style.removeProperty('--folder-from');
+        path.style.removeProperty('animation-name');
+      }
+    };
+  }, [active, activeId, workspace]);
+  return rail;
+}
 
 export type ProjectNavigationItem = {
   id: string;
@@ -30,6 +83,7 @@ export type ProjectNavigationItem = {
   pinned?: true;
   sessions?: readonly { id: string; title: string; pinned?: true; archived?: true }[];
 };
+
 export type ProjectFileAction = 'rename' | 'save' | 'save-as' | 'reveal' | 'close';
 export type ProjectAction = ProjectFileAction | 'pin' | 'unpin';
 const projectFileActions = [
@@ -70,18 +124,18 @@ export default function ProjectNavigation({
   onAction: (id: string, action: ProjectAction) => void;
 }) {
   const projects = useWorkspaceProjects(fallbackProjects, active);
+  const rail = useFolderMotion(active, activeId);
   const [menu, setMenu] = useState<{ id: string; sessionId?: string; x: number; y: number } | null>(
     null,
   );
   const popup = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const [namePopup, setNamePopup] = useState<DockNameTarget | null>(null);
-  function showName(title: string, element: HTMLElement, projectTitle?: string) {
+  function showName(title: string, element: HTMLElement) {
     if (!active || menu) return;
     const bounds = element.getBoundingClientRect();
     setNamePopup({
       title,
-      projectTitle: projects.length > 1 ? projectTitle : undefined,
       x: bounds.right + 10,
       y: Math.max(32, Math.min(window.innerHeight - 32, bounds.top + bounds.height / 2)),
     });
@@ -205,7 +259,7 @@ export default function ProjectNavigation({
   }
   return (
     <>
-      <div className="project-navigation" role="group" aria-label="Open projects">
+      <div ref={rail} className="project-navigation" role="group" aria-label="Open projects">
         {projects
           .toSorted((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
           .map((project, index) => (
@@ -286,16 +340,12 @@ export default function ProjectNavigation({
                         aria-description={session.pinned ? 'Pinned conversation.' : undefined}
                         aria-haspopup="menu"
                         aria-expanded={menu?.sessionId === session.id}
-                        onPointerEnter={(event) =>
-                          showName(session.title, event.currentTarget, project.title)
-                        }
+                        onPointerEnter={(event) => showName(session.title, event.currentTarget)}
                         onPointerLeave={(event) => {
                           if (!event.currentTarget.contains(document.activeElement))
                             setNamePopup(null);
                         }}
-                        onFocus={(event) =>
-                          showName(session.title, event.currentTarget, project.title)
-                        }
+                        onFocus={(event) => showName(session.title, event.currentTarget)}
                         onBlur={() => setNamePopup(null)}
                         aria-current={
                           project.id === activeId && session.id === activeSessionId

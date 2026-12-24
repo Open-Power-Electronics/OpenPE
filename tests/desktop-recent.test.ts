@@ -148,7 +148,7 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
   };
   assert.deepEqual(
     (await invoke('list-recent')).entries.map((item: { id: string }) => item.id),
-    ['emc-flyback-demo', 'pfc-boost-stm32'],
+    [],
   );
   assert.equal((await call('list-recent')).entries.length, 0);
   await assert.rejects(call('open', 'unbounded-id'), /Invalid project opening progress request/);
@@ -175,7 +175,13 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
     ['openpe:open-progress', 3, 'validating', bundle.entry],
   ]);
   assert.equal((await call('list-recent')).entries.length, 0, 'Staging is not acceptance.');
+  pausePicker = () => new Promise<void>((resolve) => (finishPicker = resolve));
+  const slowPicker = call('open', 5);
+  pausePicker = undefined;
   const replacement = await call('open');
+  finishPicker();
+  await assert.rejects(slowPicker, /request changed/);
+  assert.equal(openProgress.length, 2, 'The superseded picker cannot replace the staged selection.');
   await assert.rejects(call('accept-open', staged.openId), /request changed/);
   assert.equal((await call('list-recent')).entries.length, 0);
   const grant = await call('accept-open', replacement.openId);

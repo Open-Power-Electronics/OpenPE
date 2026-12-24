@@ -23,7 +23,7 @@ import { pcbPadCopperSections, pcbViaLayerSections } from './pcb-padstack';
 import type { resolvePCBPrunedCopper } from './pcb-pruned-copper';
 import {
   squaredDistance as distance,
-  makeBoundsIndex,
+  makeContourIndex,
   polygonEdges,
   type BoundsIndex,
   type GeometryBounds as Bounds,
@@ -161,7 +161,7 @@ function edgeTree(
     : [body.edges.length];
   let ring = 0;
   let ringEnd = lengths[0];
-  const tree = makeBoundsIndex(
+  const tree = makeContourIndex(
     body.edges.map((points, index) => {
       charge();
       while (index >= ringEnd && ring < lengths.length - 1) ringEnd += lengths[++ring];

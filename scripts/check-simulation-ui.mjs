@@ -1247,7 +1247,8 @@ async function checkSimulationUi() {
   await dock.getByRole('group', { name: 'Waveform controls' }).waitFor();
   assert.equal(await settings.isVisible(), true, 'Settings stay usable after running.');
   await button('Source').click();
-  assert.equal(await dock.isVisible(), false, 'Source hides completed waveforms.');
+  await page.getByRole('navigation', { name: 'Project files', exact: true }).waitFor();
+  await dock.waitFor({ state: 'hidden' });
   await button('Schematic').click();
   await openSimulation();
   await cursor.waitFor({ state: 'visible' });
@@ -1399,8 +1400,10 @@ async function checkSimulationUi() {
     dirty,
   }));
   await button('Plugins').click();
-  await page.getByRole('button', { name: /^Marketplace / }).click();
-  await page.getByRole('switch', { name: 'SPICE enabled' }).click();
+  const spiceSwitch = page
+    .getByRole('region', { name: 'OpenPE plugins' })
+    .getByRole('switch', { name: 'SPICE enabled' });
+  await spiceSwitch.click();
   await page.waitForFunction(
     () =>
       document
@@ -1417,7 +1420,7 @@ async function checkSimulationUi() {
     'Plugin changes preserve complete design data and dirty state.',
   );
   await button('Plugins').click();
-  await page.getByRole('switch', { name: 'SPICE enabled' }).click();
+  await spiceSwitch.click();
   await page.waitForFunction(
     () =>
       document

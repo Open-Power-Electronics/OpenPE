@@ -2,12 +2,28 @@ import { resolveExampleModelRelative } from '../lib/example-model-paths';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { footprintModels, resolveFootprintModels } from '../lib/pcb-models';
+import { bareAssemblyPackage, footprintModels, resolveFootprintModels } from '../lib/pcb-models';
 import { flipPCBFootprint } from '../lib/pcb-layout';
 import { parseProject, serializeProject } from '../lib/project';
 import { parseSExpr } from '../lib/sexpr';
 import manifest from '../resources/example-catalog/manifest.json';
 import assets from '../resources/example-catalog/footprints/manifest.json';
+
+test('only an explicit single bare-package declaration without a model skips body estimates', () => {
+  const property = '(property "OPENPE_ASSEMBLY" "bare")';
+  const empty = (text: string) =>
+    bareAssemblyPackage(parseSExpr('(footprint "Example" ' + text + ')'));
+  assert.ok(empty(property));
+  for (const text of [
+    '',
+    '(attr board_only exclude_from_bom)',
+    '(attr dnp)',
+    '(property "OPENPE_ASSEMBLY" "unknown")',
+    property + property,
+    property + '(model "body.step")',
+  ])
+    assert.equal(empty(text), false, text);
+});
 
 function official(id: string) {
   const [library, name] = id.split(':');

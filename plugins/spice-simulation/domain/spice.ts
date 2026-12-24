@@ -17,6 +17,8 @@ import { child, children, val } from '../../../lib/sexpr';
 import { onWire, samePoint } from '../../../lib/wiring';
 import { edgeBounds, makeBoundsIndex, queryBoundsIndex } from '../../../lib/pcb-collision';
 import { validateTransientTiming } from './spice-timing';
+import { powerGrounds } from './power-circuit';
+import { powerProfile, powerSupportError, powerTransient, buildPowerSpice } from './spice-power';
 import {
   schematicSymbols,
   type SheetPage,
@@ -112,6 +114,30 @@ export const spiceLibrary = (d: SchematicSymbols, p: Part) =>
 
 export const spiceHasNoConnects = (d: SpiceCircuit) =>
   d.pages?.some(({ circuit }) => hasSimulationNoConnects(circuit)) ?? hasSimulationNoConnects(d);
+/** Bind a curated sheet's intentional open pins independent of page order and IDs.
+ * A wired marker is never a substitute for an unconnected device terminal. */
+export function spiceNoConnectPins(d: SpiceCircuit) {
+  return (d.pages?.map(({ circuit }) => circuit) ?? [d])
+    .flatMap((sheet) => {
+      if (!sheet.noConnects?.length) return [];
+      const terminals = sheet.parts.flatMap((p) => {
+        const lib = sheet.libraries[p.libId];
+        const pins = unitGraphics(lib, p.unit || 1).flatMap((s) => children(s, 'pin'));
+        return pinPositions(p, lib).map((position, i) => ({
+          position,
+          id: p.ref + '.' + val(child(pins[i], 'number')),
+        }));
+      });
+      return sheet.noConnects.map((marker) => {
+        const names = terminals.filter((t) => samePoint(t.position, marker)).map((t) => t.id);
+        if (!names.length || sheet.wires.some((w) => onWire(marker, w)))
+          throw new Error('A no-connect marker must be on an open device terminal.');
+        return names.sort().join('|');
+      });
+    })
+    .sort();
+}
+
 const supported = new Set([
   'Device:R',
   'Device:C',
@@ -129,6 +155,8 @@ export function simulationSupportError(d: SpiceCircuit): string {
     return error instanceof Error ? error.message : 'Invalid simulation model configuration.';
   }
   if (isEmcFlyback(d)) return emcFlybackSupportError(d);
+  const power = powerProfile(d);
+  if (power) return powerSupportError(d, power);
   if (exampleSimulationProfile(d)) return exampleSimulationSupportError(d);
   for (const p of simulationParts(d)) {
     const fields = partFields(p);
@@ -149,6 +177,8 @@ export function simulationSupportError(d: SpiceCircuit): string {
 
 export function defaultTransient(d: Circuit): TransientConfig {
   if (isEmcFlyback(d)) return emcFlybackDefaults();
+  const power = powerProfile(d);
+  if (power) return powerTransient(power);
   if (exampleSimulationProfile(d)) return exampleTransient(d);
   const parts = simulationParts(d);
   const ports = parts.filter((p) => p.libId === SPICE_PORT);
@@ -371,7 +401,7 @@ export function spiceNets(d: SpiceCircuit, groundNames: readonly string[] = []) 
 }
 /** Model-owned reference selection never changes native electrical joins. */
 export const simulationSpiceNets = (d: SpiceCircuit) =>
-  spiceNets(d, isEmcFlyback(d) ? ['PGND', 'SGND'] : []);
+  spiceNets(d, isEmcFlyback(d) ? ['PGND'] : powerGrounds(powerProfile(d) ?? ''));
 
 export function buildSpiceDeck(d: SpiceCircuit, input: unknown): SpiceDeck {
   if (!input || typeof input !== 'object' || Array.isArray(input))
@@ -393,6 +423,8 @@ export function buildSpiceDeck(d: SpiceCircuit, input: unknown): SpiceDeck {
     throw new Error('Unknown or missing transient settings.');
   for (const p of simulationParts(d)) assertSimulationModelConfiguration(p);
   if (isEmcFlyback(d)) return buildEmcFlybackSpice(d, c);
+  const power = powerProfile(d);
+  if (power) return buildPowerSpice(d, c, power);
   if (exampleSimulationProfile(d)) return buildExampleSpice(d, c);
   for (const [key, lo, hi] of [
     ['voltage', 0.01, 1000],

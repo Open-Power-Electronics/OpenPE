@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import fileSystem from 'node:fs/promises';
 import {
@@ -60,6 +61,103 @@ async function fixture() {
     await writeFile(path.join(source, name), name);
   return { root, source };
 }
+
+test('compact SPICE publication keeps validated display bytes, models and unrelated files', async (t) => {
+  const { root, source } = await fixture();
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const project = path.join(root, 'buck.kicad_pro');
+  const current = { ...deck, modelIds: ['one'] };
+  const config = { ...defaultTransient(switchingStageFixture()), stop: deck.stop };
+  const identity = { identityVersion: 2, solverSha256: 'f'.repeat(64) };
+  const verified = { ...identity, solverVersion: result.version };
+  const store = createProjectSpiceStore(() => project);
+  const marker = flat(root, 'other.dat');
+  const target = flat(root, 'result.json.gz');
+  const manifestPath = flat(root, 'manifest.json');
+  await writeFile(path.join(source, 'example-model-0.lib'), 'model');
+  await store.write(key, source, result, signal(), current, config, identity);
+  const original = await readFile(flat(root, 'result.json'));
+  const manifest = await readFile(manifestPath);
+  await writeFile(marker, 'unrelated');
+  await writeFile(target, 'protected');
+  await assert.rejects(store.compact(key, current, signal(), verified), /unknown analysis file/);
+  assert.equal(await readFile(target, 'utf8'), 'protected');
+  await rm(target);
+  await assert.rejects(
+    store.compact(key, current, signal(), { ...verified, solverSha256: key }),
+    /identity/,
+  );
+  await assert.rejects(store.compact(key, current, AbortSignal.abort(), verified), /abort/i);
+  assert.deepEqual(await readFile(manifestPath), manifest);
+  assert.equal(await readFile(flat(root, 'waveforms.raw'), 'utf8'), 'waveforms.raw');
+  assert.deepEqual(await store.compact(key, current, signal(), verified), result);
+  const saved = await readFile(target);
+  assert.deepEqual(gunzipSync(saved), original);
+  assert.equal(await readFile(flat(root, 'example-model-0.lib'), 'utf8'), 'model');
+  assert.equal(await readFile(marker, 'utf8'), 'unrelated');
+  for (const suffix of ['waveforms.raw', 'waveforms.txt', 'result.json'])
+    await assert.rejects(readFile(flat(root, suffix)), { code: 'ENOENT' });
+  assert.deepEqual(await store.compact(key, current, signal(), verified), result);
+  assert.deepEqual(
+    await createProjectSpiceStore(() => project).read(key, current, signal(), verified),
+    result,
+  );
+  assert.deepEqual(await store.readSettings(signal()), { key, config });
+  await assert.rejects(
+    store.readWithWaveform(key, current, signal(), verified, () => assert.fail()),
+    {
+      code: 'OPENPE_SPICE_FULL_WAVEFORMS_REQUIRED',
+    },
+  );
+  const compact = JSON.parse(await readFile(manifestPath, 'utf8'));
+  assert.equal(compact.format, 'openpe-spice-compact-v1');
+  assert.equal(compact.resultSha256, createHash('sha256').update(saved).digest('hex'));
+  await writeFile(manifestPath, JSON.stringify({ ...compact, format: 'openpe-spice-v2' }));
+  await assert.rejects(store.readSettings(signal()), /manifest/);
+  await writeFile(manifestPath, JSON.stringify(compact));
+  await writeFile(target, 'damaged');
+  await assert.rejects(store.readSettings(signal()), /integrity/);
+  await assert.rejects(
+    store.write(key, source, result, signal(), current, config, identity),
+    /integrity/,
+  );
+  assert.equal(await readFile(target, 'utf8'), 'damaged');
+  // A matching digest does not bypass the decoded display-size bound.
+  const expanded = gzipSync(Buffer.alloc(32 * 1024 * 1024 + 1));
+  await writeFile(target, expanded);
+  await writeFile(
+    manifestPath,
+    JSON.stringify({
+      ...compact,
+      resultSha256: createHash('sha256').update(expanded).digest('hex'),
+    }),
+  );
+  await assert.rejects(store.readSettings(signal()), /larger than|too large/i);
+});
+
+test('a fresh compact SPICE run and failed re-expansion preserve the only completed record', async (t) => {
+  const { root, source } = await fixture();
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = createProjectSpiceStore(() => path.join(root, 'buck.kicad_pro'));
+  const config = { ...defaultTransient(switchingStageFixture()), stop: deck.stop };
+  const identity = { identityVersion: 2, solverSha256: key };
+  await store.write(key, source, result, signal(), deck, config, identity, false);
+  const list = async () => (await readdir(path.join(root, 'schematic-spice'))).sort();
+  const names = [
+    'buck.circuit.cir',
+    'buck.manifest.json',
+    'buck.result.json.gz',
+    'buck.solver.log',
+  ];
+  assert.deepEqual(await list(), names);
+  await rm(path.join(source, 'waveforms.txt'));
+  await assert.rejects(
+    store.write(key, source, result, signal(), deck, config, identity),
+    /regular/,
+  );
+  assert.deepEqual(await list(), names);
+  assert.deepEqual(await store.read(key, deck, signal()), result);
+});
 
 test('project SPICE records survive a fresh store, isolate projects, and preserve native files', async () => {
   const { root, source } = await fixture();
@@ -923,6 +1021,12 @@ test('Power Integrity imports only selected averages from the current granted SP
       assert.equal(lookups, before);
       await toggle(id, 'enable');
     }
+    await writeFile(savedRaw, raw);
+    await store.compact(key, currentDeck, signal(), verified);
+    const sampled = await request();
+    assert.equal(sampled.status, 422);
+    assert.match((await sampled.json()).error, /Keep full waveforms.*Run/);
+    await store.write(key, source, retained, signal(), currentDeck, config, identity, true);
     await assert.rejects(
       store.readWithWaveform(key, currentDeck, signal(), verified, () => {
         grants.release(fileId);

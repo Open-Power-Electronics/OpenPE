@@ -159,7 +159,7 @@ explicitly. Layout and export use the accepted native arcs and saved contours.
 | `lib/`                            | Domain/geometry/format and explicitly named host adapters                 | [Format](FORMAT.md), [Layout](LAYOUT.md)              |
 | `plugins/`                        | Independent feature packages, shared manifest/scopes and local JS runtime | [Plugins](PLUGINS.md)                                 |
 | `server/`, `electron/`            | Service/native/providers/plugins/solvers/persistence                      | [API](API.md) and feature contracts                   |
-| `examples/` | Nine Example projects and two default Recent pins                  | [Examples](EXAMPLES.md), [Format](FORMAT.md)          |
+| `examples/` | Six power examples and ten reference circuits                   | [Examples](EXAMPLES.md), [Format](FORMAT.md)          |
 | `resources/`                      | Shared catalog, pinned sources/assets and host resources                  | [Examples](EXAMPLES.md), [Libraries](LIBRARIES.md)    |
 | `tests/`, `scripts/`              | Regressions, generators and opt-in integrations                           | [Engineering](../AGENTS.md#verification-and-delivery) |
 | `rust/pcb-geometry/`              | Import-free WebAssembly for PCB contacts and copper calculations         | [Layout](LAYOUT.md#examples-and-verification)         |
@@ -296,9 +296,11 @@ KiCad files and `.FCStd` accessible as separate downloads.
 
 Assembly and Model share the presentation layer for drawing sketches and previewing local feature and property edits. `components/model-cad-parameters.ts` maps a selected operand to editable local contours, reuses the Sketch extrusion compiler and returns edited geometry through `modelCad.update`. `ModelCadPanel` controls the shared `PropertyTabs` selection to retain the active feature or operand and unaccepted values. The inspector and sketch share local field parsing in `components/model-cad-machining-fields.ts`. Profile edits in Properties rebuild the matching cutters with `updateMachinedSolid` and submit the validated solid through `modelCad.update`. `ModelFeatureWorkspace` keeps the active tool and ruler on the canvas. `SketchDisplayPanel` supplies the 2D Visualization and Selection drawers in Assembly and Model. Reference visibility and snapping belong to the sketch workspace. Grid visibility uses the existing footer preference. `ModelSketchHeader` shows the current tool and workplane. `ModelCadProfileList` binds a drawing contour or a recognized cutter group to one selectable row. `useModelCadTools` presents phase-specific actions and routes direct sketch cuts and batched machining changes through `modelCad.machine`. `ModelCadDraftHistory` scopes the toolbar and keyboard history to the active draft. `useSketchRuler` reads workplane targets and keeps temporary dimensions separate from geometry. The shared workplane in `components/model-cad-sketch-scene.ts` aligns the camera, pointer, grid and `ModelSketchOverlay` with the installed assembly. `ModelExtrusionHandle` adjusts the local depth along the projected axis, using `components/model-cad-extrusion.ts` for section guides and drag math. `components/model-cad-machining-sketch.ts` maps supported sections to and from explicit stock and cutter rows. `lib/model-cad.ts` owns bounded profiles, semantic base-edge catalogues, extrusion/edge-treatment/Boolean recipes, conservative envelopes and canonical geometry keys. `lib/model-cad-selection.ts` owns pure typed selection, geometry eligibility filters and stale-entity pruning; `components/model-cad-boundaries.ts` relates installed surface triangles to their shared curves. `components/model-cad-edges.ts` and `components/model-cad-faces.ts` pick primitive and result topology and dispose temporary highlights. These adapters store no document mutations. Boolean operand roles remain presentation until the existing two-body Core command commits. `core/register-project.ts` wraps human/Agent commands with asynchronous host preflight; `ProjectCore` remains pure and rejects changed advanced geometry without an exact privately retained prepared key. Unchanged geometry permits pose/material edits; Source apply and whole-project replacement use the same gate. Native admission remains structural so imported data is preserved before lazy preview.
 
-`lib/model-cad-machining.ts` compiles dimensions into bounded stock and
-cutter Booleans for preview and Core. Drawing dimensions for EMC Flyback
-stay in the offline example generator under `scripts/`. The renderer
+`lib/model-cad-cut-layout.ts` supplies pattern placements, wall corner
+edges and round-ended slot cutters for the sketch editor and offline example
+generators. Project-specific dimensions stay under `scripts/`.
+`lib/model-cad-machining.ts` compiles the explicit stock and ordered
+cutters into bounded Booleans for preview and Core. The renderer
 queues distinct uncached shape requests in `lib/model-cad-preview.ts` to
 respect the two concurrent host jobs. Consumers share only the exact shape
 key. The last cancellation drops queued work or aborts the active request.
@@ -368,6 +370,7 @@ read. Render preferences stay outside project data, undo and recovery.
 `components/model-studio-renderer.ts` owns the camera, preparation, convergence
 and release. `components/model-render-scene.ts` copies visible geometry,
 material state and texture transforms into a disposable physical scene. It
+excludes empty meshes before material partitioning and copper relief preparation,
 stages material groups across frames and releases an unfinished partition on
 invalidation. Source image bytes remain read-only. WebGPU draws the live
 preview and cached shadows during preparation and motion.
@@ -456,9 +459,20 @@ The shared GUI/Agent export command serializes current evidence and explicit
 manual decisions to a fixed-name renderer download outside project storage.
 [EMC Analysis](EMC.md) defines measurements, review contracts and incomplete coverage.
 
-EMC Flyback uses the same host-owned portable-model resolution as the other SPICE projects. Its four checked-in `examples/emc-flyback/models/*.lib` files provide model bodies; the pure compiler emits only fixed model IDs/includes. A generated hash lock joins the shared allowlist. Electron supplies the original or packaged example root to the model store; neither renderer requests nor native text select a model resource root.
+All [six featured projects](SIMULATION.md#power-hardware-transients)
+keep their testbenches in the Core-owned root or a child schematic. The SPICE plugin
+validates connectivity across the complete drawing set and pin signatures, then stamps current
+values, source waveforms and the reviewed model mappings. Virtual testbench
+components have no PCB packages and contribute no PCB heat. Generators
+derive the profile data and host model allowlist from the native projects
+and pinned library definitions. The host resolves the ten project-local
+libraries from a granted destination or the installed example root.
+Renderer requests and native text cannot select a resource root.
 
-EMC Flyback’s external electrical testbench is native Core-owned schematic content: V1/R21 feed VBUS, V2 supplies VCC, and R22/I1 load VOUT. The pure compiler stamps those accepted values and source waveforms instead of injecting supplies or loads. Footprint-free bench components have no PCB packages and contribute no PCB heat.
+The example generators apply [catalog selections](EXAMPLES.md#catalog-parts-and-project-guides)
+to linked symbols and footprints before publishing native data. Provider
+lookups are a separate development check. Opening, editing and running
+the examples require no catalog calls.
 
 ## Shared capability path
 
@@ -806,7 +820,7 @@ Electron's native picker admits only explicitly selected files. `server/raw-kica
 
 ### A transient run
 
-The SPICE handler validates source/settings, builds its supported execution model, resolves verified portable models through grants and uses the pinned solver. The host retries an explicit convergence failure once with a higher transient iteration ceiling, preserving circuit/timing/precision. The ordered plan participates in result identity and artifacts retain the successful deck. SSE delivers bounded native-sample previews and clears failed-attempt samples before retry. Explicit Stop retains validated partial results; failure/automatic cancellation discards previews. Only finite completed results persist and may add verified model references through Core.
+The SPICE handler validates source/settings, builds its supported execution model, resolves verified portable models through grants and uses the pinned solver. The host retries an explicit convergence failure once with a higher transient iteration ceiling, preserving circuit/timing/precision. The ordered plan participates in result identity and artifacts retain the successful deck. SSE delivers bounded native-sample previews and clears failed-attempt samples before retry. Explicit Stop retains validated partial results; failure/automatic cancellation discards previews. Only finite completed results persist and may add verified model references through Core. The [SPICE result store](SIMULATION.md#execution-streaming-and-completed-results) owns compact and full records, including explicit compaction of verified successes. Lookup stays read-only.
 
 The [Pulsim](PULSIM.md) host recompiles the schematic network and ordered
 control blocks from typed settings. A verified native PWL solver runs with
@@ -834,7 +848,27 @@ bundle. The native packet stays private through validation and serialization.
 Only the validated snapshot crosses to the renderer, which checks it again
 before Core admission. File grants and destination checks remain with the host.
 
-Save validates the complete project, resolves a grant/native picker, prepares verified model/footprint files, writes the native set by atomic per-file replacement with rollback, then updates grant/baseline. This path is independent of plugin UI.
+The initiating Workbench owns a cancellable opening request through
+`components/useProjectOpening.ts`. DesktopWorkspace checks it before importing
+an example and before staging and selecting the document. An immediate retry
+of the same example can reuse its pending read. Only the latest consumer
+can release the returned grant, and only if no mounted document owns it.
+Pending requests never enter recovery. The [opening controls](../DESIGN.md#home-projects-and-recovery)
+remain local to the initiating surface.
+
+After hydration, the Home Workbench owns the interactive shell during startup.
+DesktopWorkspace validates the full recovery set before requesting grants.
+Up to three reads run concurrently. Each completed project joins the current
+mounted list in saved order. A later completion preserves edits and explicit
+closes. Clean duplicate managed keys share one read, preferring the saved
+selection's session state. The saved selection is a pending navigation request.
+Selecting a ready editor or returning Home dismisses it, and dialogs defer it.
+Manual file admission waits for the recovery queue. Until it settles, automatic
+writes are paused. Close and quit include validated entries still awaiting a
+grant. Failed reads leave those entries in recovery and keep other editors
+available. While Home stays active, recovery retains a valid document ID.
+
+Save validates the complete project, resolves a grant/native picker, prepares verified model/footprint files, writes the native set by atomic per-file replacement with rollback, then updates grant/baseline. This path is independent of plugin UI. The desktop Rename dialog can request the [in-place filename change](FORMAT.md#saving-a-native-project) through the same Save port. Only the host tracks original files and transfers the Recent entry and pin to the new location.
 
 `electron/project-directory.cjs` owns grant-bound directory listings, ordinary-text reads/writes and local PDF reads. Listing returns actual relative names and opaque file IDs. Reads and writes recheck the originating frame, grant, regular parents and file identity; writes compare the complete expected text before atomic replacement. Native text stays on the validated Core Source path. `components/useProjectDirectory.ts` loads the active Source view, retains eight bounded previews and keeps ordinary-file drafts across selection, navigation and refresh. Save file writes the selected draft; project Save/close also handles pending file drafts, retaining them on failure. These files stay outside Core, document undo, recovery and automatic Agent context. Hidden/private entries and links are excluded; [Format](FORMAT.md#source-transactions) owns the bounds.
 
@@ -858,7 +892,7 @@ writes and returns opaque IDs plus display paths. Listing never reads project
 contents or creates grants. Recent opens resolve those IDs in the host and
 reuse the native reader/acceptance flow. [API](API.md) defines the protocol and
 bounds; [Design](../DESIGN.md#home-projects-and-recovery) owns presentation.
-`recent-pins.json` stores pinned native locations and the default shortcut preferences separately from the native-use index. Pin/Unpin and removal write only these private Recent stores. Recent and discovered
+`recent-pins.json` stores pinned native locations and the catalog shortcut preferences separately from the native-use index. Pin/Unpin and removal write only these private Recent stores. Recent and discovered
 Example thumbnails share one bounded IPC read queue and use the native reader
 without granting or staging a project. `HomeProjectCard` retains
 one schematic thumbnail per mounted card and reuses `CanvasContextMenu` for
@@ -868,7 +902,7 @@ keyboard/IME-safe Pin/Unpin and removal from the list.
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Native design and supporting files    | User-selected KiCad directory; grant-bound Save                                                                                                                                                       |
 | Verified portable simulation models   | Separate immutable `models/<component>.lib`; available through plugin removal                                                                                                                         |
-| Completed desktop results             | Direct `schematic-spice/<native-stem>.*` / `layout-thermal/<native-stem>.*`; project-bound v2 manifest and current success                                                                            |
+| Completed desktop results             | Direct `schematic-spice/<native-stem>.*` / `layout-thermal/<native-stem>.*`; project-bound manifest and current success                                                                            |
 | Completed Pulsim result | `power-simulation/<native-stem>.manifest.json` with a checksummed configuration, grid and solver identity |
 | Workspace recovery                    | App data `openpe-workspace-v2.json`; no host destinations/grants/plugin results                                                                                                                       |
 | Recent native locations and pins      | App data `recent-projects.json` and `recent-pins.json`; bounded host-only path indexes, separate from recovery and live grants                                                                        |
@@ -930,7 +964,7 @@ and the packaged solver hashes. Linux desktop metadata matches
 and sets directories and executables to 0755, other files to 0644. Umask 022
 keeps later `.desktop` entries readable after root-owned installation.
 
-Shared `extraResources` are native examples, the project group, the
+Shared `extraResources` are native examples with their notices and portable assets, the project group, the
 [desktop KiCad library subset](LIBRARIES.md#resources-and-preparation),
 `resources/thermal/1`, the [Pulsim](DEVELOPMENT.md#pulsim-build) notice, Eigen source and the
 ngspice manifest and source notice. Each target adds only its own Pulsim
@@ -1022,7 +1056,7 @@ include `tests/model-resource-capabilities.test.ts`,
 | --- | --- |
 | Architecture/Core/API | `npm run check:architecture`; Core, capabilities, lifecycle and Agent-capability tests |
 | Native Source/save/recovery | Native-save/materialization, workspace-state/storage/recovery-store/recovery-ipc/bridge/close tests; `check-native-source-ui.mjs` |
-| Home catalog, discovery and recovery | `tests/reference-home.test.ts`, `tests/example-projects.test.ts`, `tests/prepared-examples.test.ts`, [fixture index](../tests/fixtures/README.md) |
+| Home catalog, discovery and recovery | `tests/reference-home.test.ts`, `tests/power-examples.test.ts`, `tests/example-projects.test.ts`, `tests/prepared-examples.test.ts`, [fixture index](../tests/fixtures/README.md) |
 | Recent projects | `tests/recent-projects.test.ts`, `tests/desktop-recent.test.ts`, `check-recent-ui.mjs` |
 | Desktop update checks | `tests/desktop-update.test.ts`, `tests/desktop-update-install.test.ts`, `tests/desktop-update-macos.test.ts`, `tests/desktop-update-debian.test.ts`, `tests/desktop-update-relaunch.test.ts`, `tests/desktop-startup.test.ts`, `tests/desktop-identity.test.ts`, `tests/workspace-close.test.ts` |
 | Full editing workflows | `check-home-editing-ui.mjs`; `check-emc-editing-workflow-ui.mjs` |

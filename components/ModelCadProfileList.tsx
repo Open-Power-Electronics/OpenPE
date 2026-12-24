@@ -35,8 +35,9 @@ function profileSize(profile: MachiningProfile, view: ProfileView) {
       : profile.kind === 'hexagon'
         ? mm(profile.height) + ' mm across flats'
         : mm(size.x) + ' × ' + mm(size.y);
-  if (view === 'sketch') return profile.kind === 'hexagon' ? section : section + ' mm';
-  return section + (profile.kind === 'hexagon' ? ' · ' : ' × ') + mm(profile.depth) + ' mm';
+  const angle = profile.angle ? ' · ' + mm(profile.angle) + '°' : '';
+  if (view === 'sketch') return profile.kind === 'hexagon' ? section : section + ' mm' + angle;
+  return section + (profile.kind === 'hexagon' ? ' · ' : ' × ') + mm(profile.depth) + ' mm' + angle;
 }
 
 // Use ordinals only to distinguish repeated profiles of the same kind.

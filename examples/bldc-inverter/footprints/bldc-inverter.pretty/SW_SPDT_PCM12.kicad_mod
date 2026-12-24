@@ -1,0 +1,270 @@
+(footprint "SW_SPDT_PCM12"
+  (version 20260206)
+  (generator "openpe")
+  (layer "F.Cu")
+  (descr "Ultraminiature Surface Mount Slide Switch, right-angle, https://www.ckswitches.com/media/1424/pcm.pdf")
+  (property "Reference" "REF**"
+    (at 0 -3.2 360)
+    (layer "F.SilkS")
+    (hide yes)
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (property "Value" "SW_SPDT_PCM12"
+    (at 0 4.25 360)
+    (layer "F.Fab")
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (property "Datasheet" ""
+    (at 0 0 360)
+    (unlocked yes)
+    (layer "F.Fab")
+    (hide yes)
+    (effects
+      (font
+        (size 1.27 1.27)
+        (thickness 0.15))))
+  (property "Description" "Switch, single pole double throw"
+    (at 0 0 360)
+    (unlocked yes)
+    (layer "F.Fab")
+    (hide yes)
+    (effects
+      (font
+        (size 1.27 1.27)
+        (thickness 0.15))))
+  (property "MPN" "PCM12SMTR"
+    (at 0 0 360)
+    (layer "F.Fab")
+    (hide yes)
+    (effects
+      (font
+        (size 1.27 1.27)
+        (thickness 0.15))))
+  (property "LCSC" "C221841"
+    (at 0 0 360)
+    (layer "F.Fab")
+    (hide yes)
+    (effects
+      (font
+        (size 1.27 1.27)
+        (thickness 0.15))))
+  (attr smd)
+  (duplicate_pad_numbers_are_jumpers no)
+  (fp_line
+    (start -2.85 1.73)
+    (end 2.85 1.73)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start 3.45 0.72)
+    (end 3.45 -0.07)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start -3.45 -0.07)
+    (end -3.45 0.72)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start -1.6 -1.12)
+    (end 0.1 -1.12)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start 1.4 -1.12)
+    (end 1.6 -1.12)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start -1.65 3.4)
+    (end -1.65 2.1)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 1.65 3.4)
+    (end -1.65 3.4)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -4.4 2.1)
+    (end -4.4 -2.45)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -1.65 2.1)
+    (end -4.4 2.1)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 1.65 2.1)
+    (end 1.65 3.4)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 4.4 2.1)
+    (end 1.65 2.1)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -4.4 -2.45)
+    (end 4.4 -2.45)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 4.4 -2.45)
+    (end 4.4 2.1)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -1.2 3.15)
+    (end -0.35 3.15)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -0.35 3.15)
+    (end -0.15 2.95)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -1.4 2.95)
+    (end -1.2 3.15)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -0.15 2.95)
+    (end -0.1 2.9)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -0.1 2.9)
+    (end -0.1 1.6)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -1.4 1.65)
+    (end -1.4 2.95)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -3.35 1.6)
+    (end 3.35 1.6)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start 3.35 1.6)
+    (end 3.35 -1)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -3.35 -1)
+    (end -3.35 1.6)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start 3.35 -1)
+    (end -3.35 -1)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_text user "${REFERENCE}"
+    (at 0 -3.2 360)
+    (layer "F.Fab")
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (pad "" smd rect
+    (at -3.65 -0.78 360)
+    (size 1 0.8)
+    (layers "F.Cu" "F.Mask" "F.Paste"))
+  (pad "" smd rect
+    (at -3.65 1.43 360)
+    (size 1 0.8)
+    (layers "F.Cu" "F.Mask" "F.Paste"))
+  (pad "" np_thru_hole circle
+    (at -1.5 0.33 360)
+    (size 0.9 0.9)
+    (drill 0.9)
+    (layers "*.Cu" "*.Mask"))
+  (pad "" np_thru_hole circle
+    (at 1.5 0.33 360)
+    (size 0.9 0.9)
+    (drill 0.9)
+    (layers "*.Cu" "*.Mask"))
+  (pad "" smd rect
+    (at 3.65 -0.78 360)
+    (size 1 0.8)
+    (layers "F.Cu" "F.Mask" "F.Paste"))
+  (pad "" smd rect
+    (at 3.65 1.43 360)
+    (size 1 0.8)
+    (layers "F.Cu" "F.Mask" "F.Paste"))
+  (pad "1" smd rect
+    (at -2.25 -1.43 360)
+    (size 0.7 1.5)
+    (layers "F.Cu" "F.Mask" "F.Paste"))
+  (pad "2" smd rect
+    (at 0.75 -1.43 360)
+    (size 0.7 1.5)
+    (layers "F.Cu" "F.Mask" "F.Paste"))
+  (pad "3" smd rect
+    (at 2.25 -1.43 360)
+    (size 0.7 1.5)
+    (layers "F.Cu" "F.Mask" "F.Paste"))
+  (embedded_fonts no)
+  (model "${KIPRJMOD}/models/SW_SPDT_PCM12.step"
+    (offset
+      (xyz 0 0 0))
+    (scale
+      (xyz 1 1 1))
+    (rotate
+      (xyz 0 0 0))))

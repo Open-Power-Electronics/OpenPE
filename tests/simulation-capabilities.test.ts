@@ -80,7 +80,7 @@ test('bundled simulation capabilities publish schemas and use the same commands 
   assert.equal(catalog.find((entry) => entry.id === 'simulation.run')?.mutation, 'document');
   await host.execute(
     'simulation.configure',
-    { config: { stop: 0.01, step: 2e-7 } },
+    { config: { stop: 0.01, step: 2e-7 }, keepFullWaveforms: true },
     { actor: 'agent' },
   );
   await host.execute('simulation.configure', { drafts: { stop: '1e-' } }, { actor: 'human' });
@@ -94,6 +94,10 @@ test('bundled simulation capabilities publish schemas and use the same commands 
   });
   await assert.rejects(
     host.execute('simulation.configure', { config: { stop: 0 } }),
+    /Invalid input/,
+  );
+  await assert.rejects(
+    host.execute('simulation.configure', { keepFullWaveforms: 'false' }),
     /Invalid input/,
   );
   await assert.rejects(

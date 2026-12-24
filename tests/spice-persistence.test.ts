@@ -455,9 +455,19 @@ test(
           samples: unknown,
           files: unknown,
           config: TransientConfig,
+          keepFullWaveforms?: boolean,
         ) => {
           runningDeck = deck;
-          return runSimulation(deck, signal, models, root, samples, files, config);
+          return runSimulation(
+            deck,
+            signal,
+            models,
+            root,
+            samples,
+            files,
+            config,
+            keepFullWaveforms,
+          );
         },
         undefined,
         undefined,
@@ -504,7 +514,36 @@ test(
       const manifestFile = path.join(parent, 'buck.manifest.json');
       const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
       assert.deepEqual(manifest.config, config);
-      assert.deepEqual((await request()).value, { result: completed.value, config });
+      assert.deepEqual((await request()).value, {
+        result: completed.value,
+        config,
+        keepFullWaveforms: true,
+      });
+      const transient = '/api/simulation/transient';
+      const small = { config, keepFullWaveforms: false };
+      assert.equal((await request(small)).status, 400, 'A read can never request compaction.');
+      for (const invalid of ['false', null, 0, {}])
+        assert.equal(
+          (await request({ config, keepFullWaveforms: invalid }, transient)).status,
+          400,
+        );
+      assert.deepEqual((await request(small, transient)).value, completed.value);
+      assert.deepEqual((await request()).value, { ...small, result: completed.value });
+      assert.deepEqual((await request({ config })).value, { ...small, result: completed.value });
+      assert.deepEqual((await request(small, transient)).value, completed.value);
+      assert.equal(runs, 1, 'Storage changes and compact cache hits reuse the completed run.');
+      await assert.rejects(readFile(path.join(parent, 'buck.waveforms.raw')), { code: 'ENOENT' });
+      await assert.rejects(readFile(path.join(parent, 'buck.waveforms.txt')), { code: 'ENOENT' });
+      const restored = await request({ config, keepFullWaveforms: true }, transient);
+      assert.deepEqual(restored.value, completed.value);
+      assert.equal(runs, 2, 'Requesting native samples must regenerate a compact record.');
+      assert.deepEqual((await request()).value, {
+        result: completed.value,
+        config,
+        keepFullWaveforms: true,
+      });
+      assert.ok((await readFile(path.join(parent, 'buck.waveforms.raw'))).length);
+      assert.deepEqual(JSON.parse(await readFile(manifestFile, 'utf8')), manifest);
       const resultFile = path.join(parent, 'buck.result.json');
       const originalResult = await readFile(resultFile);
       for (const mismatch of ['digest', 'version']) {
@@ -569,7 +608,7 @@ test(
       await writeFile(resultFile, 'corrupted saved result');
       assert.equal((await request()).status, 422);
       assert.equal(await readFile(resultFile, 'utf8'), 'corrupted saved result');
-      assert.equal(runs, 1, 'Restore hits, misses and failures must not start transient analyses.');
+      assert.equal(runs, 2, 'Restore hits, misses and failures must not start transient analyses.');
     } finally {
       service?.close();
       context.mock.restoreAll();

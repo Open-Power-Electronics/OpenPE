@@ -13,6 +13,8 @@ import {
   copperFillContour,
   fillCopperZones,
   filledCopperPolygons,
+  intersectPolygons,
+  pourIntersectsKeepout,
 } from '../lib/pcb-polygons';
 import { defaultPCBDesignRules, runPCBDesignRules } from '../lib/pcb-drc';
 import { projectFromNativeFiles } from '../lib/kicad-project';
@@ -1232,6 +1234,20 @@ test('track width, via drill and offset plated annular rings use configurable mi
   );
 });
 
+test('via edge checks distinguish a cutout in the drill from a cutout within the annulus', () => {
+  const check = (x: number) => {
+    const board = fixture();
+    board.vias.push({ id: uid(), x: 8, y: 8, diameter: 6, drill: 3, netId: board.nets[0].id });
+    outline(board, rect(x - 0.1, 7.9, x + 0.1, 8.1));
+    const report = runPCBDesignRules(board);
+    assert.ok(report.complete);
+    return report.issues.filter((issue) => issue.ruleId === 'pcb.copper-edge');
+  };
+  assert.equal(check(8).length, 0);
+  assert.equal(check(10.2).length, 1);
+  assert.equal(check(5.8).length, 1);
+});
+
 test('missing, open and self-intersecting board outlines leave explicit incomplete reports', () => {
   const board = fixture();
   board.graphics = [];
@@ -1490,6 +1506,53 @@ test('indexed polygon checks retain boundary crossings even when neither polygon
   b.filledPolygons = [{ points: b.outline }];
   board.zones = [a, b];
   assert.equal(issues(board, 'pcb.short').length, 1);
+});
+
+test('bounded keepout clipping agrees with full integer intersections at holes, slivers and exterior bends', () => {
+  const outer = [
+    { x: -16, y: -8 },
+    { x: -9, y: -11 },
+    { x: -10, y: -8 },
+    { x: -3, y: -11 },
+    { x: 12, y: -9 },
+    { x: 9, y: -4 },
+    { x: 13, y: 4 },
+    { x: 8, y: 4 },
+    { x: 11, y: 12 },
+    { x: 5, y: 9 },
+    { x: -5, y: 12 },
+    { x: -13, y: 7 },
+    { x: -10, y: 4 },
+    { x: -14, y: -1 },
+  ];
+  const hole = [
+    { x: -7, y: -4 },
+    { x: -2, y: -5 },
+    { x: 5, y: -4 },
+    { x: 6, y: 5 },
+    { x: 0, y: 7 },
+    { x: -6, y: 4 },
+  ];
+  for (const x of [-16, -13, -10, -6, -2, 0, 4.9999, 5, 5.0001, 10, 12])
+    for (const y of [-12, -6, -4.0001, -4, -1, 2, 4, 7, 10]) {
+      const clip = [{ outer: rect(x, y, x + 2, y + 2), holes: [] }];
+      for (const subject of [
+        { outer, holes: [hole] },
+        { outer: outer.toReversed(), holes: [hole.toReversed()] },
+      ]) {
+        const before = structuredClone(subject);
+        const expected = intersectPolygons([subject], clip).length > 0;
+        const actual = pourIntersectsKeepout(
+          subject,
+          clip,
+          { minX: x, minY: y, maxX: x + 2, maxY: y + 2 },
+          4,
+          () => {},
+        );
+        assert.equal(actual, expected, `Keepout at ${x},${y}`);
+        assert.deepEqual(subject, before);
+      }
+    }
 });
 
 test('large saved contours retain hole semantics and finish within the unchanged geometry budget', () => {

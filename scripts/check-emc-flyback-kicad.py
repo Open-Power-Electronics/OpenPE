@@ -38,29 +38,49 @@ def net_for(ref, pin):
     matches = [index for index, net in enumerate(converted_nets) if (ref, pin) in net]
     assert len(matches) == 1, f'Missing or duplicate testbench terminal {ref}.{pin}'
     return matches[0]
-for a, b in [(('V1', '1'), ('R21', '1')), (('R21', '2'), ('T1', '1')),
-             (('V1', '2'), ('U1', '5')), (('V2', '1'), ('U1', '7')),
+for a, b in [(('V1', '1'), ('R21', '1')), (('R21', '2'), ('J1', '1')),
+             (('V1', '2'), ('J2', '1')), (('V2', '1'), ('J5', '1')),
              (('V2', '2'), ('U1', '5')), (('R22', '1'), ('D3', '1')),
              (('I1', '1'), ('D3', '1')), (('R22', '2'), ('U3', '3')),
              (('I1', '2'), ('U3', '3'))]:
     assert net_for(*a) == net_for(*b), f'Incorrect testbench connection {a} / {b}'
-assert net_for('V1', '2') != net_for('R22', '2'), 'Native PGND and SGND must remain separate.'
+assert net_for('R21', '2') != net_for('T1', '1'), 'Input protection and filter bypassed.'
+assert len({net_for('V1', '2'), net_for('V2', '1'), net_for('V2', '2'), net_for('R22', '2')}) == 4, \
+    'Native VIN_N, CHASSIS, PGND and SGND must remain separate.'
 
 erc_report = OUT / 'erc.json'
 # Use the configured KiCad symbol tables for ERC's library comparison.
 subprocess.run([args.cli, 'sch', 'erc', '--format', 'json', '--exit-code-violations',
                 '-o', str(erc_report), str(converted.with_suffix('.kicad_sch'))], check=True)
 erc = json.loads(erc_report.read_text(encoding='utf-8'))
-assert erc['sheets'] and all(not sheet['violations'] for sheet in erc['sheets']), 'Native schematic failed ERC.'
+assert len(erc['sheets']) == 1 and all(not sheet['violations'] for sheet in erc['sheets']), 'Native schematic failed ERC.'
 
 before = pcb.LoadBoard(str(original.with_suffix('.kicad_pcb')))
 after = pcb.LoadBoard(str(converted.with_suffix('.kicad_pcb')))
 point = lambda p: (p.x, p.y)
 
+# Only accept the root prefix assigned by KiCad to the same physical groups.
+scope = {}
+for net in ET.parse(OUT / 'converted.net').findall('.//nets/net'):
+    name = net.get('name')
+    if not any(n.get('ref') not in bench for n in net.findall('node')):
+        continue
+    local = name.rsplit('/', 1)[-1]
+    assert local not in scope, f'Ambiguous label {local}'
+    scope[local] = name
+
+# The two open auxiliary terminals now use KiCad's no-connect pad net names.
+scope['AUX_A'] = 'unconnected-(T1-AUX_dot-Pad5)'
+scope['AUX_B'] = 'unconnected-(T1-AUX-Pad6)'
+
+def board_net(board, item):
+    name = item.GetNetname()
+    return scope.get(name, name) if board is before else name
+
 def tracks(board):
     return {t.m_Uuid.AsString(): (point(t.GetStart()), point(t.GetEnd()),
             t.GetWidth(pcb.F_Cu) if isinstance(t, pcb.PCB_VIA) else t.GetWidth(),
-            t.GetLayer(), t.GetNetname(), t.IsLocked(),
+            t.GetLayer(), board_net(board, t), t.IsLocked(),
             t.GetDrillValue() if isinstance(t, pcb.PCB_VIA) else None)
             for t in board.GetTracks()}
 
@@ -101,7 +121,7 @@ def pads(board):
     groups = {}
     for f in board.GetFootprints():
         for p in f.Pads():
-            key = (f.GetReference(), p.GetNumber(), p.GetNetname())
+            key = (f.GetReference(), p.GetNumber(), board_net(board, p))
             shape = p.GetEffectivePolygon(p.GetLayer())
             if key in groups:
                 groups[key].BooleanAdd(shape)
@@ -117,11 +137,11 @@ for key in old_pads:
     assert delta.Area() < 1, f'Pad copper changed: {key}, {delta.Area()} nm²'
 
 drc_report = OUT / 'drc.json'
-subprocess.run([args.cli, 'pcb', 'drc', '--format', 'json', '--severity-error',
+subprocess.run([args.cli, 'pcb', 'drc', '--format', 'json', '--severity-error', '--schematic-parity',
                 '--exit-code-violations', '-o', str(drc_report),
                 str(converted.with_suffix('.kicad_pcb'))], check=True, env=env)
 report = json.loads(drc_report.read_text(encoding='utf-8'))
-assert not report['violations'] and not report['unconnected_items'], 'Native PCB failed DRC.'
+assert not report['violations'] and not report['unconnected_items'] and not report['schematic_parity'], 'Native PCB failed DRC.'
 
 summary = {'kicad': pcb.GetBuildVersion(), 'footprints': len(after.GetFootprints()),
            'tracksAndVias': len(after.GetTracks()), 'padGroups': len(new_pads),

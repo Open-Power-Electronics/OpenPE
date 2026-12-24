@@ -55,9 +55,8 @@ export type PCBSelectionFilters = Record<PCBSelection['kind'], boolean> & {
   dimension?: boolean;
   ruleArea?: boolean;
   locked?: boolean;
-  /** Reserved display categories without independently selectable objects. */
+  /** Reserved display category without independently selectable objects. */
   other?: boolean;
-  point?: boolean;
 };
 
 /** Per-editor presentation defaults; each caller receives an independent mutable wrapper. */
@@ -74,7 +73,6 @@ export function defaultPCBSelectionFilters(): Required<PCBSelectionFilters> {
     ruleArea: true,
     locked: false,
     other: false,
-    point: false,
   };
 }
 
@@ -585,6 +583,7 @@ type PointScore = {
   priority: boolean;
   layerRank?: number;
   inspection?: boolean;
+  locked?: boolean;
   /** Coverage estimate used by the overlap heuristic when drawn area is misleading. */
   overlapArea?: number;
   overlapDistance?: number;
@@ -622,6 +621,8 @@ export function choosePCBPointCandidate<T extends PCBPointCandidate>(
     trackPickup?: boolean;
     /** Stationary clicks can clarify any remaining overlapping objects. */
     onAmbiguous?: (candidates: T[]) => void;
+    /** Keep locked hits available in the object chooser without changing tool pickup. */
+    includeLockedOverlaps?: boolean;
     /** Optional visible paint order, from back/bottom to front/top, for geometric ties. */
     layerOrder?: readonly string[];
     filters?: PCBSelectionFilters;
@@ -772,8 +773,13 @@ export function choosePCBPointCandidate<T extends PCBPointCandidate>(
       ? `pad:${candidate.padId}`
       : `${candidate.selection?.kind}:${candidate.selection?.id}`;
   const scores: { candidate: T; score: PointScore }[] = [];
+  const lockedHits =
+    options.includeLockedOverlaps && filters.locked && options.onAmbiguous && !options.trackPickup
+      ? new Map<string, T>()
+      : undefined;
   const accept = (candidate: T, score: PointScore) => {
     if (score.distance > options.tolerance + epsilon) return;
+    if (score.locked && score.distance <= epsilon) lockedHits?.set(keyOf(candidate), candidate);
     scores.push({ candidate, score });
   };
   const overlapPool = () => {
@@ -819,13 +825,14 @@ export function choosePCBPointCandidate<T extends PCBPointCandidate>(
       )
         winner = item;
     }
-    const choices = options.onAmbiguous
-      ? [...new Map(pool.map(({ candidate }) => [keyOf(candidate), candidate])).values()]
-      : [];
-    return {
-      winner: winner?.candidate,
-      ambiguous: choices.length > 1 ? choices : undefined,
-    };
+    let ambiguous: T[] | undefined;
+    if (options.onAmbiguous) {
+      const choices = new Map<string, T>();
+      for (const { candidate } of pool) choices.set(keyOf(candidate), candidate);
+      lockedHits?.forEach((candidate, key) => choices.set(key, candidate));
+      if (choices.size > 1) ambiguous = [...choices.values()];
+    }
+    return { winner: winner?.candidate, ambiguous };
   };
   const finish = (result: ReturnType<typeof choose>) => {
     if (result?.ambiguous) options.onAmbiguous?.(result.ambiguous);
@@ -855,6 +862,7 @@ export function choosePCBPointCandidate<T extends PCBPointCandidate>(
       score.priority = priority(padLayers);
       score.layerRank = layerRank(padLayers);
       score.inspection = true;
+      score.locked = pad.locked || owner.locked;
       accept(candidate, score);
       continue;
     }
@@ -876,7 +884,7 @@ export function choosePCBPointCandidate<T extends PCBPointCandidate>(
       });
       score.priority = priority([track.layer]);
       score.layerRank = layerRank([track.layer]);
-      accept(candidate, { ...score, overlapArea: track.width ** 2 });
+      accept(candidate, { ...score, locked: track.locked, overlapArea: track.width ** 2 });
     } else if (object.kind === 'via') {
       const via = allObjects().vias.get(object.id);
       if (!via || !filters.via || (via.locked && filters.locked === false)) continue;
@@ -891,6 +899,7 @@ export function choosePCBPointCandidate<T extends PCBPointCandidate>(
         priority: priority(viaLayers),
         layerRank: layerRank(viaLayers),
         overlapArea: (via.drill / 2) ** 2,
+        locked: via.locked,
       });
     } else if (object.kind === 'graphic') {
       const boardGraphic = allObjects().graphics.get(object.id);
@@ -923,6 +932,7 @@ export function choosePCBPointCandidate<T extends PCBPointCandidate>(
         }
         accept(candidate, {
           ...ranked,
+          locked: graphic.locked || owned.owner.locked,
           priority: priority([graphic.layer]),
           layerRank: layerRank([graphic.layer]),
         });
@@ -931,6 +941,7 @@ export function choosePCBPointCandidate<T extends PCBPointCandidate>(
       const score = graphicScore(graphic);
       accept(candidate, {
         ...silkScore(graphic, score),
+        locked: graphic.locked,
         ...(graphic.kind !== 'text' && graphic.kind !== 'dimension' && !graphic.fill
           ? { overlapArea: graphic.width ** 2 }
           : {}),
@@ -948,6 +959,7 @@ export function choosePCBPointCandidate<T extends PCBPointCandidate>(
             zones: [],
             body: {
               ...shapeScore({ paths: [], polygons: [polygon], radius: 0 }),
+              locked: graphic.locked,
               priority: priority([graphic.layer]),
               layerRank: layerRank([graphic.layer]),
             },
@@ -960,6 +972,7 @@ export function choosePCBPointCandidate<T extends PCBPointCandidate>(
       if (layers.zoneOutlines)
         accept(candidate, {
           ...zoneScore(zone),
+          locked: zone.locked,
           overlapArea: 5 * pixel ** 2,
           priority: priority([zone.layer]),
           layerRank: layerRank([zone.layer]),
@@ -974,6 +987,7 @@ export function choosePCBPointCandidate<T extends PCBPointCandidate>(
                     polygons: [{ outer: pcbZoneSelectionVertices(zone), holes: zone.holes ?? [] }],
                     radius: 0,
                   })),
+              locked: zone.locked,
               priority: priority([zone.layer]),
               layerRank: layerRank([zone.layer]),
             }
@@ -1005,6 +1019,7 @@ export function choosePCBPointCandidate<T extends PCBPointCandidate>(
         accept(candidate, {
           ...score,
           local: Math.hypot(at.x - center.x, at.y - center.y),
+          locked: owner.locked,
           area,
           priority: priority(padLayers),
           layerRank: layerRank(padLayers),
@@ -1014,6 +1029,7 @@ export function choosePCBPointCandidate<T extends PCBPointCandidate>(
         if (layers[graphic.layer] && graphic.kind !== 'text' && graphic.kind !== 'dimension')
           accept(candidate, {
             ...graphicScore(graphic, transform),
+            locked: owner.locked,
             area,
             priority: priority([graphic.layer]),
             layerRank: layerRank([graphic.layer]),
@@ -1025,6 +1041,7 @@ export function choosePCBPointCandidate<T extends PCBPointCandidate>(
         for (const zone of ownZones)
           accept(candidate, {
             ...zoneScore(zone, transform),
+            locked: owner.locked,
             priority: priority([zone.layer]),
             layerRank: layerRank([zone.layer]),
           });
@@ -1044,6 +1061,8 @@ export function choosePCBPointCandidate<T extends PCBPointCandidate>(
               layerRank: layerRank([owner.side === 'front' ? 'F.Cu' : 'B.Cu']),
             }
           : undefined;
+      // Body bounds are normally considered only after all precise hits miss.
+      if (body && owner.locked) lockedHits?.set(keyOf(candidate), candidate);
       fallback.push({ candidate, body, zones: ownZones });
     }
   }

@@ -158,7 +158,7 @@ try {
     );
   const renderedWires = () =>
     canvas.evaluate((svg) =>
-      [...svg.querySelectorAll('[data-vector-plane="schematic"] > [data-selection-id]')].flatMap(
+      [...svg.querySelectorAll('[data-vector-plane="schematic"] [data-selection-id]')].flatMap(
         (group) => {
           const line = group.querySelector(':scope > [data-vector-ink] > line');
           if (!line) return [];
@@ -184,6 +184,11 @@ try {
     return circuit;
   }
   const baseline = await currentCircuit();
+  assert.deepEqual(
+    await renderedWires(),
+    baseline.wires.map(({ id, a, b }) => ({ id, a, b })),
+    'Read the complete wire layer before testing label drags.',
+  );
   const junction = canvas.locator(`[data-selection-id="${pinJunction.id}"]`);
   const lead = await at(a.x, (a.y + d.wires[0].b.y) / 2);
   await page.mouse.click(lead.x, lead.y);

@@ -1370,9 +1370,7 @@ try {
   for (const name of ['Properties', 'Visualization', 'Selection'])
     await sidebar.getByRole('button', { name, exact: true }).click();
   const filters = sidebar.getByRole('group', { name: 'Selection', exact: true });
-  const categories = [
-    'All items',
-    'Locked items',
+  const objectCategories = [
     'Footprints',
     'Text',
     'Tracks',
@@ -1382,48 +1380,33 @@ try {
     'Zones',
     'Rule areas',
     'Dimensions',
-    'Points',
   ];
   assert.deepEqual(
     await filters
       .getByRole('checkbox')
       .evaluateAll((inputs) => inputs.map((input) => input.getAttribute('aria-label'))),
-    categories,
+    ['All items', 'Locked items', ...objectCategories],
     'Selection categories follow the Layout row-major matrix.',
   );
   const category = (name) => filters.getByRole('checkbox', { name, exact: true });
   const master = category('All items');
   assert.equal(await master.isChecked(), true);
   assert.equal(await master.evaluate((input) => input.indeterminate), false);
-  for (const name of categories.filter(
-    (name) => !['All items', 'Locked items', 'Points'].includes(name),
-  ))
+  for (const name of objectCategories)
     assert.equal(await category(name).isChecked(), true, `${name} is eligible by default.`);
   assert.equal(await category('Locked items').isChecked(), false);
   assert.equal(await category('Other items').count(), 0);
-  assert.equal(
-    await category('Points').isDisabled(),
-    true,
-    'Points remains visibly unavailable without an independent object type.',
-  );
-  assert.equal(await category('Points').isChecked(), false);
   await category('Locked items').uncheck();
   await master.check();
   assert.equal(await master.evaluate((input) => input.indeterminate), false);
-  for (const name of categories.filter(
-    (name) => !['All items', 'Locked items', 'Points'].includes(name),
-  ))
-    assert.equal(await category(name).isChecked(), true);
+  for (const name of objectCategories) assert.equal(await category(name).isChecked(), true);
   assert.equal(
     await category('Locked items').isChecked(),
     false,
     'The master does not change the independent lock gate.',
   );
   await master.uncheck();
-  for (const name of categories.filter(
-    (name) => !['All items', 'Locked items', 'Points'].includes(name),
-  ))
-    assert.equal(await category(name).isChecked(), false);
+  for (const name of objectCategories) assert.equal(await category(name).isChecked(), false);
   await master.check();
   await category('Locked items').check();
   await category('Pads').uncheck();
@@ -1548,17 +1531,18 @@ try {
       0,
     );
     await checkDrawerSharing(sidebar, canvas);
-    await category('Points').scrollIntoViewIfNeeded();
-    const [pointBounds, sidebarBounds] = await Promise.all([
-      category('Points').boundingBox(),
+    const lastFilter = category(objectCategories.at(-1));
+    await lastFilter.scrollIntoViewIfNeeded();
+    const [filterBounds, sidebarBounds] = await Promise.all([
+      lastFilter.boundingBox(),
       sidebar.boundingBox(),
     ]);
     assert.ok(
-      pointBounds.y >= sidebarBounds.y &&
-        pointBounds.y + pointBounds.height <= sidebarBounds.y + sidebarBounds.height,
+      filterBounds.y >= sidebarBounds.y &&
+        filterBounds.y + filterBounds.height <= sidebarBounds.y + sidebarBounds.height,
       `The final filter remains reachable with board Properties open. ${JSON.stringify({
         viewport,
-        pointBounds,
+        filterBounds,
         sidebarBounds,
         drawers: await drawerGeometry(sidebar),
       })}`,

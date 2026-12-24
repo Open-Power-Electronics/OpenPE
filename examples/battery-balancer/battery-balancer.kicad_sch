@@ -1,0 +1,1858 @@
+(kicad_sch
+  (version 20260306)
+  (generator "eeschema")
+  (generator_version "10.0")
+  (uuid "9b5ff517-aaeb-49bb-8f91-cee45b7ddc54")
+  (title_block
+    (title "Battery Balancer")
+    (date "${ISSUE_DATE}")
+    (rev "${REV}")
+    (company "${ORG}")
+    (comment 1 "${LICENSE}")
+    (comment 2 "${COPYRIGHT}")
+    (comment 3 "${SOURCE}")
+    (comment 4 "${MODULE}"))
+  (lib_symbols
+    (symbol "Mechanical:MountingHole_Pad"
+      (pin_numbers
+        (hide yes))
+      (pin_names
+        (offset 1.016)
+        (hide yes))
+      (exclude_from_sim no)
+      (in_bom no)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "H"
+        (at 0 6.35 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "MountingHole_Pad"
+        (at 0 4.445 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Mounting Hole with connection"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "mounting hole"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "MountingHole*Pad*"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "MountingHole_Pad_0_1"
+        (circle
+          (center 0 1.27)
+          (radius 1.27)
+          (stroke
+            (width 1.27)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "MountingHole_Pad_1_1"
+        (pin input line
+          (at 0 -2.54 90)
+          (length 2.54)
+          (name "1"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no)))
+  (sheet_instances
+    (path "/"
+      (page "1")))
+  (embedded_fonts no)
+  (rectangle
+    (start 7.62 10.16)
+    (end 313.69 140.97)
+    (stroke
+      (width 0.15)
+      (type dash))
+    (fill
+      (type none))
+    (uuid "fa33f470-9dcf-528c-a0b5-da4494fbfe44"))
+  (text "1. CELL INPUTS + MONITORING"
+    (exclude_from_sim no)
+    (at 10.16 13.97 0)
+    (effects
+      (font
+        (size 2.3 2.3)
+        (bold yes))
+      (justify left))
+    (uuid "294ba6fc-6307-5711-a5fb-40daa73a1653"))
+  (sheet
+    (at 30.48 22.86)
+    (size 52.07 53.34)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (stroke
+      (width 0.254)
+      (type solid))
+    (fill
+      (color 0 0 0 0))
+    (uuid "749c695e-829e-4cef-8f09-73fd0dfbea42")
+    (property "Sheetname" "Cell inputs"
+      (at 56.515 19.05 0)
+      (show_name no)
+      (do_not_autoplace yes)
+      (effects
+        (font
+          (size 1.75 1.75)
+          (bold yes))))
+    (property "Sheetfile" "cells.kicad_sch"
+      (at 56.515 79.375 0)
+      (show_name no)
+      (do_not_autoplace yes)
+      (effects
+        (font
+          (size 1.1 1.1))))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54"
+          (page "2"))))
+    (pin "+BATT" passive
+      (at 30.48 34.29 180)
+      (uuid "6bf62217-f8a4-5905-a44f-f3cbe85cf4e9")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "cell15" output
+      (at 82.55 27.94 0)
+      (uuid "ee2502df-056d-55a2-aa63-21d93db62e08")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "cell14" output
+      (at 82.55 30.48 0)
+      (uuid "ed25014c-046d-540f-a963-20463cb62c75")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "cell13" output
+      (at 82.55 33.02 0)
+      (uuid "ec24ffb9-036d-527c-a863-1eb33bb62ae2")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "cell12" output
+      (at 82.55 35.56 0)
+      (uuid "eb24fe26-026d-50e9-a763-1d203ab6294f")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "cell11" output
+      (at 82.55 38.1 0)
+      (uuid "ea24fc93-016d-5f56-ae63-282539b627bc")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "cell10" output
+      (at 82.55 40.64 0)
+      (uuid "e924fb00-006d-5dc3-ad63-269238b62629")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "cell9" output
+      (at 82.55 43.18 0)
+      (uuid "f81005c8-d8f3-5cb8-a43f-13bc7e680a78")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "cell8" output
+      (at 82.55 49.53 0)
+      (uuid "f910075b-dbf3-5171-a53f-154f8568157d")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "cell7" output
+      (at 82.55 52.07 0)
+      (uuid "f61002a2-daf3-5fde-a63f-16e2846813ea")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "cell6" output
+      (at 82.55 54.61 0)
+      (uuid "f7100435-d5f3-57ff-a73f-187583681257")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "cell5" output
+      (at 82.55 57.15 0)
+      (uuid "f40fff7c-d4f3-566c-a83f-1a08826810c4")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "cell4" output
+      (at 82.55 59.69 0)
+      (uuid "f510010f-d7f3-5b25-a93f-1b9b79680299")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "cell3" output
+      (at 82.55 62.23 0)
+      (uuid "f20ffc56-d6f3-5992-aa3f-1d2e78680106")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "cell2" output
+      (at 82.55 64.77 0)
+      (uuid "f30ffde9-d1f3-51b3-ab3f-1ec17767ff73")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "cell1" output
+      (at 82.55 67.31 0)
+      (uuid "f00ff930-d0f3-5020-ac3f-20547667fde0")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right))))
+  (wire
+    (pts
+      (xy 30.48 34.29)
+      (xy 24.13 34.29))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "abfd0696-31a0-5fbb-a994-90e0ae27da09"))
+  (global_label "+BATT"
+    (shape passive)
+    (at 24.13 34.29 180)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "c604e0ad-1f8d-5482-a9cd-82971ec88560"))
+  (sheet
+    (at 100.33 22.86)
+    (size 54.61 107.95)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (stroke
+      (width 0.254)
+      (type solid))
+    (fill
+      (color 0 0 0 0))
+    (uuid "41de0930-7261-49c2-a5fd-63965d7660c6")
+    (property "Sheetname" "Balancing"
+      (at 127.635 19.05 0)
+      (show_name no)
+      (do_not_autoplace yes)
+      (effects
+        (font
+          (size 1.75 1.75)
+          (bold yes))))
+    (property "Sheetfile" "balance.kicad_sch"
+      (at 127.635 133.985 0)
+      (show_name no)
+      (do_not_autoplace yes)
+      (effects
+        (font
+          (size 1.1 1.1))))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54"
+          (page "3"))))
+    (pin "cell15" input
+      (at 100.33 27.94 180)
+      (uuid "eed6d83b-7779-57d6-a779-964da3dd8cc4")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "cell14" input
+      (at 100.33 30.48 180)
+      (uuid "edd6d6a8-7679-5643-a679-94ba9add7e99")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "cell13" input
+      (at 100.33 33.02 180)
+      (uuid "f4d6e1ad-7579-54b0-a579-932799dd7d06")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "cell12" input
+      (at 100.33 35.56 180)
+      (uuid "f3d6e01a-7c79-5fb5-a479-919498dd7b73")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "cell11" input
+      (at 100.33 38.1 180)
+      (uuid "f2d6de87-7b79-5e22-a379-900197dd79e0")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "cell10" input
+      (at 100.33 40.64 180)
+      (uuid "f1d6dcf4-7a79-5c8f-a279-8e6e9edd84e5")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "cell9" input
+      (at 100.33 43.18 180)
+      (uuid "b078a424-e6c8-5b0c-a276-6a1063f83cfc")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "cell8" input
+      (at 100.33 49.53 180)
+      (uuid "b178a5b7-e9c8-5fc5-a376-6ba362f83b69")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "cell7" input
+      (at 100.33 52.07 180)
+      (uuid "a6789466-e8c8-5e32-a476-6d3661f839d6")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "cell6" input
+      (at 100.33 54.61 180)
+      (uuid "a77895f9-ebc8-52eb-a576-6ec960f83843")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "cell5" input
+      (at 100.33 57.15 180)
+      (uuid "a4789140-eac8-5158-ae76-7cf45ff836b0")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "cell4" input
+      (at 100.33 59.69 180)
+      (uuid "a57892d3-edc8-5611-af76-7e876ef84e4d")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "cell3" input
+      (at 100.33 62.23 180)
+      (uuid "aa789ab2-ecc8-547e-a076-801a6df84cba")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "cell2" input
+      (at 100.33 64.77 180)
+      (uuid "ab789c45-efc8-5937-a176-81ad6cf84b27")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "cell1" input
+      (at 100.33 67.31 180)
+      (uuid "a878978c-eec8-57a4-aa76-76a86bf84994")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VC16" output
+      (at 154.94 27.94 0)
+      (uuid "f34a16d1-9f24-5476-af73-ab0b43e6285c")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "CB16" bidirectional
+      (at 154.94 30.48 0)
+      (uuid "2856cf5f-e91d-5610-a6cf-8a155c16fc82")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "VC15" output
+      (at 154.94 33.02 0)
+      (uuid "f04a1218-a024-5609-ac73-a65244e629ef")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "CB15" bidirectional
+      (at 154.94 35.56 0)
+      (uuid "2956d0f2-ea1d-57a3-a7cf-8ba85d16fe15")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "VC14" output
+      (at 154.94 39.37 0)
+      (uuid "f14a13ab-9d24-5150-ad73-a7e549e631ce")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "CB14" bidirectional
+      (at 154.94 41.91 0)
+      (uuid "2a56d285-eb1d-5936-a8cf-8d3b5e16ffa8")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "VC13" output
+      (at 154.94 44.45 0)
+      (uuid "f64a1b8a-9e24-52e3-aa73-a32c4ae63361")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "CB13" bidirectional
+      (at 154.94 46.99 0)
+      (uuid "2356c780-ec1d-5ac9-a9cf-8ece5f17013b")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "VC12" output
+      (at 154.94 50.8 0)
+      (uuid "f74a1d1d-a324-5ac2-ab73-a4bf47e62ea8")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "CB12" bidirectional
+      (at 154.94 53.34 0)
+      (uuid "2456c913-ed1d-5c5c-aacf-9061601702ce")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "VC11" output
+      (at 154.94 55.88 0)
+      (uuid "f44a1864-a424-5c55-a873-a00648e6303b")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "CB11" bidirectional
+      (at 154.94 58.42 0)
+      (uuid "2556caa6-ee1d-5def-abcf-91f461170461")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "VC10" output
+      (at 154.94 62.23 0)
+      (uuid "f54a19f7-a124-579c-a973-a1994de6381a")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "CB10" bidirectional
+      (at 154.94 64.77 0)
+      (uuid "2656cc39-ef1d-5f82-accf-9387621705f4")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "VC9" output
+      (at 154.94 67.31 0)
+      (uuid "20474825-11a4-56dd-ae2b-6cf9db22cff5")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "CB9" bidirectional
+      (at 154.94 69.85 0)
+      (uuid "8c88d74b-cbac-5def-a622-3927ae357627")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "VC8" output
+      (at 154.94 77.47 0)
+      (uuid "1f474692-0ea4-5224-ad2b-6b66d422c4f0")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "CB8" bidirectional
+      (at 154.94 80.01 0)
+      (uuid "8b88d5b8-ccac-5f82-a522-3794ab35716e")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "VC7" output
+      (at 154.94 82.55 0)
+      (uuid "22474b4b-0fa4-53b7-ac2b-69d3d522c683")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "CB7" bidirectional
+      (at 154.94 85.09 0)
+      (uuid "8a88d425-cdac-5115-a822-3c4dac357301")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "VC6" output
+      (at 154.94 88.9 0)
+      (uuid "214749b8-04a3-5266-ab2b-6840d622c816")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "CB6" bidirectional
+      (at 154.94 91.44 0)
+      (uuid "8988d292-ceac-52a8-a722-3abaa9356e48")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "VC5" output
+      (at 154.94 93.98 0)
+      (uuid "24474e71-05a3-53f9-aa2b-7fddd722c9a9")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "CB5" bidirectional
+      (at 154.94 96.52 0)
+      (uuid "8888d0ff-cfac-543b-aa22-2643aa356fdb")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "VC4" output
+      (at 154.94 100.33 0)
+      (uuid "23474cde-02a3-5f40-a92b-7e4ae022d7d4")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "CB4" bidirectional
+      (at 154.94 102.87 0)
+      (uuid "8788cf6c-d0ac-55ce-a922-24b0a7356b22")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "VC3" output
+      (at 154.94 105.41 0)
+      (uuid "26475197-03a3-50d3-a82b-7cb7e122d967")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "CB3" bidirectional
+      (at 154.94 107.95 0)
+      (uuid "8688cdd9-d1ac-5761-ac22-2969a8356cb5")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "VC2" output
+      (at 154.94 111.76 0)
+      (uuid "25475004-08a3-58b2-a72b-7b24e222dafa")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "CB2" bidirectional
+      (at 154.94 114.3 0)
+      (uuid "8588cc46-d2ac-58f4-ab22-27d6a53567fc")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "VC1" output
+      (at 154.94 116.84 0)
+      (uuid "284754bd-09a3-5a45-a62b-7991e322dc8d")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "CB1" bidirectional
+      (at 154.94 119.38 0)
+      (uuid "8488cab3-d3ac-5a87-ae22-2c8fa635698f")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "VC0" output
+      (at 154.94 123.19 0)
+      (uuid "2747532a-06a3-558c-a52b-77fedc22d188")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "CB0" bidirectional
+      (at 154.94 125.73 0)
+      (uuid "8388c920-d4ac-5c1a-ad22-2afca33564d6")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right))))
+  (sheet
+    (at 177.8 22.86)
+    (size 54.61 107.95)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (stroke
+      (width 0.254)
+      (type solid))
+    (fill
+      (color 0 0 0 0))
+    (uuid "231e2394-b031-42e4-9898-537e12a43c10")
+    (property "Sheetname" "Battery monitor"
+      (at 205.105 19.05 0)
+      (show_name no)
+      (do_not_autoplace yes)
+      (effects
+        (font
+          (size 1.75 1.75)
+          (bold yes))))
+    (property "Sheetfile" "bq79616.kicad_sch"
+      (at 205.105 133.985 0)
+      (show_name no)
+      (do_not_autoplace yes)
+      (effects
+        (font
+          (size 1.1 1.1))))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54"
+          (page "4"))))
+    (pin "VC16" input
+      (at 177.8 27.94 180)
+      (uuid "6fe84f3f-0a78-53a4-a734-75c135f60c3a")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "CB16" bidirectional
+      (at 177.8 30.48 180)
+      (uuid "55aa5f45-302e-5f06-a534-8f333eeb9850")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VC15" input
+      (at 177.8 33.02 180)
+      (uuid "70e850d2-0b78-5537-a034-6abc36f60dcd")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "CB15" bidirectional
+      (at 177.8 35.56 180)
+      (uuid "52aa5a8c-312f-5099-a234-a3aa3feb99e3")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VC14" input
+      (at 177.8 39.37 180)
+      (uuid "71e85265-0c78-56ca-a134-6c4f27f5f630")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "CB14" bidirectional
+      (at 177.8 41.91 180)
+      (uuid "53aa5c1f-2e2e-5be0-a334-a53d4cebae5a")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VC13" input
+      (at 177.8 44.45 180)
+      (uuid "6ae84760-0d78-585d-a234-6de228f5f7c3")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "CB13" bidirectional
+      (at 177.8 46.99 180)
+      (uuid "50aa5766-2f2e-5d73-a034-a0844debafed")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VC12" input
+      (at 177.8 50.8 180)
+      (uuid "6be848f3-0678-5d58-a334-6f7529f5f956")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "CB12" bidirectional
+      (at 177.8 53.34 180)
+      (uuid "51aa58f9-342f-5552-a134-a2174aebab34")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VC11" input
+      (at 177.8 55.88 180)
+      (uuid "6ce84a86-0778-5eeb-ac34-64702af5fae9")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "CB11" bidirectional
+      (at 177.8 58.42 180)
+      (uuid "4eaa5440-352f-56e5-ae34-9d5e4bebacc7")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VC10" input
+      (at 177.8 62.23 180)
+      (uuid "6de84c19-0878-507e-ad34-66032bf5fc7c")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "CB10" bidirectional
+      (at 177.8 64.77 180)
+      (uuid "4faa55d3-322f-522c-af34-9ef148eba80e")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VC9" input
+      (at 177.8 67.31 180)
+      (uuid "d418c3ab-e425-58e3-aaa6-9a7b7490bf8f")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "CB9" bidirectional
+      (at 177.8 69.85 180)
+      (uuid "6e81f659-55da-5e2d-a6f0-4a7115da87e1")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VC8" input
+      (at 177.8 77.47 180)
+      (uuid "d318c218-e525-5a76-a9a6-98e87190bad6")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "CB8" bidirectional
+      (at 177.8 80.01 180)
+      (uuid "6d81f4c6-52da-5974-a5f0-48de16da8974")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VC7" input
+      (at 177.8 82.55 180)
+      (uuid "d218c085-e625-5c09-aca6-9da17290bc69")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "CB7" bidirectional
+      (at 177.8 85.09 180)
+      (uuid "78820617-53da-5b07-a4f0-474b17da8b07")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VC6" input
+      (at 177.8 88.9 180)
+      (uuid "d118bef2-ef25-5a34-aba6-9c0e6f90b7b0")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "CB6" bidirectional
+      (at 177.8 91.44 180)
+      (uuid "77820484-48d9-59b6-a3f0-45b818da8c9a")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VC5" input
+      (at 177.8 93.98 180)
+      (uuid "d018bd5f-f025-5bc7-a6a6-942f7090b943")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "CB5" bidirectional
+      (at 177.8 96.52 180)
+      (uuid "7a82093d-49d9-5b49-a2f0-442519da8e2d")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VC4" input
+      (at 177.8 100.33 180)
+      (uuid "cf18bbcc-f125-5d5a-a5a6-929c7d90cdba")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "CB4" bidirectional
+      (at 177.8 102.87 180)
+      (uuid "798207aa-46d9-5690-a1f0-42920ada7690")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VC3" input
+      (at 177.8 105.41 180)
+      (uuid "ce18ba39-f225-5eed-a8a6-97557e90cf4d")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "CB3" bidirectional
+      (at 177.8 107.95 180)
+      (uuid "7481ffcb-47d9-5823-a0f0-40ff0bda7823")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VC2" input
+      (at 177.8 111.76 180)
+      (uuid "cd18b8a6-eb25-53e8-a7a6-95c27b90ca94")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "CB2" bidirectional
+      (at 177.8 114.3 180)
+      (uuid "7381fe38-4cda-5002-aff0-3f6c0cda79b6")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VC1" input
+      (at 177.8 116.84 180)
+      (uuid "cc18b713-ec25-557b-a2a6-8de37c90cc27")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "CB1" bidirectional
+      (at 177.8 119.38 180)
+      (uuid "768202f1-4dda-5195-aef0-3dd90dda7b49")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "VC0" input
+      (at 177.8 123.19 180)
+      (uuid "cb18b580-ed25-570e-a1a6-8c507990c76e")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "CB0" bidirectional
+      (at 177.8 125.73 180)
+      (uuid "7582015e-4ad9-5cdc-adf0-3c460eda7cdc")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "COMHP" bidirectional
+      (at 232.41 30.48 0)
+      (uuid "dd1a0854-320e-5274-ae59-ccb48be610c0")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "COMHN" bidirectional
+      (at 232.41 35.56 0)
+      (uuid "c319df66-180e-5986-a059-cfda8de613e6")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "COMLP" bidirectional
+      (at 232.41 45.72 0)
+      (uuid "c50f5530-1a05-5250-a669-0678a3f57ce4")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "COMLN" bidirectional
+      (at 232.41 50.8 0)
+      (uuid "c30f520a-1805-5f2a-a869-099ea5f5800a")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (pin "+8V8" passive
+      (at 232.41 106.68 0)
+      (uuid "d69566ca-093b-5ac3-a2ea-d6ec52036fa9")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right))))
+  (wire
+    (pts
+      (xy 232.41 106.68)
+      (xy 238.76 106.68))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "36e1ff01-0d8b-518e-aaaf-9273bacd615c"))
+  (global_label "+8V8"
+    (shape passive)
+    (at 238.76 106.68 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "036955b2-3a16-5f6f-a191-08bc2313c1ed"))
+  (sheet
+    (at 252.73 22.86)
+    (size 53.34 33.02)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (stroke
+      (width 0.254)
+      (type solid))
+    (fill
+      (color 0 0 0 0))
+    (uuid "a79a3925-cb21-4487-b958-9a05a84bf473")
+    (property "Sheetname" "Isolated link"
+      (at 279.4 19.05 0)
+      (show_name no)
+      (do_not_autoplace yes)
+      (effects
+        (font
+          (size 1.75 1.75)
+          (bold yes))))
+    (property "Sheetfile" "com.kicad_sch"
+      (at 279.4 59.055 0)
+      (show_name no)
+      (do_not_autoplace yes)
+      (effects
+        (font
+          (size 1.1 1.1))))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54"
+          (page "5"))))
+    (pin "COMHP" bidirectional
+      (at 252.73 30.48 180)
+      (uuid "17c80d63-a309-51e1-a1f8-a3172be7e70d")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "COMHN" bidirectional
+      (at 252.73 35.56 180)
+      (uuid "15c80a3d-8d09-5f3f-a3f8-a63d29e7e3e7")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "COMLP" bidirectional
+      (at 252.73 45.72 180)
+      (uuid "2fd12d87-6b00-5f5d-a9e7-a3f313e37fe9")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "COMLN" bidirectional
+      (at 252.73 50.8 180)
+      (uuid "15d10499-6d00-5283-abe7-a71911e37cc3")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left))))
+  (sheet
+    (at 30.48 97.79)
+    (size 52.07 33.02)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (stroke
+      (width 0.254)
+      (type solid))
+    (fill
+      (color 0 0 0 0))
+    (uuid "8e8ad9ff-5248-4f1e-b405-c0f581870fe4")
+    (property "Sheetname" "Auxiliary supply"
+      (at 56.515 93.98 0)
+      (show_name no)
+      (do_not_autoplace yes)
+      (effects
+        (font
+          (size 1.75 1.75)
+          (bold yes))))
+    (property "Sheetfile" "batterypositive_to_8V8.kicad_sch"
+      (at 56.515 133.985 0)
+      (show_name no)
+      (do_not_autoplace yes)
+      (effects
+        (font
+          (size 1.1 1.1))))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54"
+          (page "6"))))
+    (pin "+BATT" passive
+      (at 30.48 109.22 180)
+      (uuid "277e50fc-d645-50bc-a0db-4bf8e5df513c")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (pin "+8V8" passive
+      (at 82.55 109.22 0)
+      (uuid "d73a6839-1092-545e-ad7e-767b40fd5a04")
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right))))
+  (wire
+    (pts
+      (xy 30.48 109.22)
+      (xy 24.13 109.22))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "fbae81ef-e202-538c-aeb5-9c81a1648692"))
+  (global_label "+BATT"
+    (shape passive)
+    (at 24.13 109.22 180)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "f8ce481c-c65a-5c2d-ad45-c5aeda994a53"))
+  (wire
+    (pts
+      (xy 82.55 109.22)
+      (xy 88.9 109.22))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "ee747ec7-b42f-5900-abbe-25f14195ab9e"))
+  (global_label "+8V8"
+    (shape passive)
+    (at 88.9 109.22 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "aef76584-7fbf-5291-a893-42beff26b95f"))
+  (wire
+    (pts
+      (xy 82.55 27.94)
+      (xy 100.33 27.94))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "536ed6ce-f352-559b-ad67-aa009361a901"))
+  (wire
+    (pts
+      (xy 82.55 30.48)
+      (xy 100.33 30.48))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "c34e0fcb-0fd9-5250-a310-b0855a9879fe"))
+  (wire
+    (pts
+      (xy 82.55 33.02)
+      (xy 100.33 33.02))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "97518f31-d5e2-560e-a546-e0bb03bc525c"))
+  (wire
+    (pts
+      (xy 82.55 35.56)
+      (xy 100.33 35.56))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "1d094eea-ba26-524b-a1d2-61bcb535b961"))
+  (wire
+    (pts
+      (xy 82.55 38.1)
+      (xy 100.33 38.1))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "ed4e6f2c-0029-59ad-ac5c-692a36790737"))
+  (wire
+    (pts
+      (xy 82.55 40.64)
+      (xy 100.33 40.64))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "47ee18ee-e298-5113-ad5b-6ef84c3e6161"))
+  (wire
+    (pts
+      (xy 82.55 43.18)
+      (xy 100.33 43.18))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "a1692cb7-15e6-573c-a4e2-2ae1a2abab3a"))
+  (wire
+    (pts
+      (xy 82.55 49.53)
+      (xy 100.33 49.53))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "84af1c0e-2839-52b7-a1c9-e54cce4cfba1"))
+  (wire
+    (pts
+      (xy 82.55 52.07)
+      (xy 100.33 52.07))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "b359e72e-491d-518b-a01f-5cf4ee8e494d"))
+  (wire
+    (pts
+      (xy 82.55 54.61)
+      (xy 100.33 54.61))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "15b57c68-7377-5b65-aeca-805a152d96fb"))
+  (wire
+    (pts
+      (xy 82.55 57.15)
+      (xy 100.33 57.15))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "8467c4b1-bc83-5556-ac69-6c73f3cd5224"))
+  (wire
+    (pts
+      (xy 82.55 59.69)
+      (xy 100.33 59.69))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "339ddc8e-3267-5443-ab5e-c058552f7d41"))
+  (wire
+    (pts
+      (xy 82.55 62.23)
+      (xy 100.33 62.23))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "75256d9b-4a7b-53c4-ac3b-fc0d1a3858aa"))
+  (wire
+    (pts
+      (xy 82.55 64.77)
+      (xy 100.33 64.77))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "964db4e9-8185-5c32-a539-d2cbc87b5508"))
+  (wire
+    (pts
+      (xy 82.55 67.31)
+      (xy 100.33 67.31))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "dd8acd03-a1b3-5dc0-adac-d76143b455da"))
+  (wire
+    (pts
+      (xy 154.94 27.94)
+      (xy 177.8 27.94))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "9191a84b-3386-59cc-a14c-69d97f40b9b6"))
+  (wire
+    (pts
+      (xy 154.94 30.48)
+      (xy 177.8 30.48))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "c48371fb-8f3d-5b20-ad41-ab2dcf8e4a86"))
+  (wire
+    (pts
+      (xy 154.94 33.02)
+      (xy 177.8 33.02))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "8be4c20b-b7f4-5858-aeca-a9797f5793e2"))
+  (wire
+    (pts
+      (xy 154.94 35.56)
+      (xy 177.8 35.56))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "bf224202-286b-54c3-ae4a-7c684f7e1cb5"))
+  (wire
+    (pts
+      (xy 154.94 39.37)
+      (xy 177.8 39.37))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "f5da1508-2d83-5ca9-a659-6dc28118c13f"))
+  (wire
+    (pts
+      (xy 154.94 41.91)
+      (xy 177.8 41.91))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "12eee2b5-6230-58f6-acfb-345fa349bdcc"))
+  (wire
+    (pts
+      (xy 154.94 44.45)
+      (xy 177.8 44.45))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "5dcca540-e573-5499-ac57-e8c255083dc7"))
+  (wire
+    (pts
+      (xy 154.94 46.99)
+      (xy 177.8 46.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "3c5b0a8c-cf8c-54ad-a283-3a867b2069d3"))
+  (wire
+    (pts
+      (xy 154.94 50.8)
+      (xy 177.8 50.8))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "deabcac7-3e2d-519c-ac07-10319ca2885a"))
+  (wire
+    (pts
+      (xy 154.94 53.34)
+      (xy 177.8 53.34))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "5d1f96d0-d240-5a45-a260-6cfef6080c67"))
+  (wire
+    (pts
+      (xy 154.94 55.88)
+      (xy 177.8 55.88))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "5452eb02-7cd8-599f-a78e-84fceed36685"))
+  (wire
+    (pts
+      (xy 154.94 58.42)
+      (xy 177.8 58.42))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "0cebebac-5a71-58d9-aa3e-84aee115f51f"))
+  (wire
+    (pts
+      (xy 154.94 62.23)
+      (xy 177.8 62.23))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "89a3daaf-4776-5558-a722-fff5a3cbaf7a"))
+  (wire
+    (pts
+      (xy 154.94 64.77)
+      (xy 177.8 64.77))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "73c70d23-91e6-546c-a2fd-7efd1067fcfa"))
+  (wire
+    (pts
+      (xy 154.94 67.31)
+      (xy 177.8 67.31))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "6ad193de-8079-5fef-ac96-f254fdb42e61"))
+  (wire
+    (pts
+      (xy 154.94 69.85)
+      (xy 177.8 69.85))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "2775217b-0283-535c-a7f7-ba85df6087da"))
+  (wire
+    (pts
+      (xy 154.94 77.47)
+      (xy 177.8 77.47))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "17226202-6d68-5597-aa49-f49829f9f7e1"))
+  (wire
+    (pts
+      (xy 154.94 80.01)
+      (xy 177.8 80.01))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "dd602b89-3900-5092-a922-50078f76d2cc"))
+  (wire
+    (pts
+      (xy 154.94 82.55)
+      (xy 177.8 82.55))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "50ee88c0-53fa-596d-ac26-9a42bd4d1793"))
+  (wire
+    (pts
+      (xy 154.94 85.09)
+      (xy 177.8 85.09))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "7ec5d7b9-c687-598a-a54b-d6ef8370b4e4"))
+  (wire
+    (pts
+      (xy 154.94 88.9)
+      (xy 177.8 88.9))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "d2537e41-23a6-52d2-a59a-5c5b98337a40"))
+  (wire
+    (pts
+      (xy 154.94 91.44)
+      (xy 177.8 91.44))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "829b69ae-f72f-538f-af86-eb6cc7af1291"))
+  (wire
+    (pts
+      (xy 154.94 93.98)
+      (xy 177.8 93.98))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "53b93f64-9e32-5765-ab3c-ddda6622e3a7"))
+  (wire
+    (pts
+      (xy 154.94 96.52)
+      (xy 177.8 96.52))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "3431b548-834d-5e15-a6b8-c116846625bf"))
+  (wire
+    (pts
+      (xy 154.94 100.33)
+      (xy 177.8 100.33))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "35ac5280-6367-5555-aa9f-78c644588a67"))
+  (wire
+    (pts
+      (xy 154.94 102.87)
+      (xy 177.8 102.87))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "babde4a1-fa65-5ec6-af97-708b8b89218c"))
+  (wire
+    (pts
+      (xy 154.94 105.41)
+      (xy 177.8 105.41))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "5e2af050-c601-5e51-a128-db3a47951ecf"))
+  (wire
+    (pts
+      (xy 154.94 107.95)
+      (xy 177.8 107.95))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "e78f69df-c7f7-5e74-a920-aead37efe7b6"))
+  (wire
+    (pts
+      (xy 154.94 111.76)
+      (xy 177.8 111.76))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "c124bcda-d393-54fb-a73b-9a34ab849901"))
+  (wire
+    (pts
+      (xy 154.94 114.3)
+      (xy 177.8 114.3))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "d1c42e48-732e-529d-a998-88e6a712c34f"))
+  (wire
+    (pts
+      (xy 154.94 116.84)
+      (xy 177.8 116.84))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "0f63cfc2-1846-5853-abbf-ccf8d02c1b35"))
+  (wire
+    (pts
+      (xy 154.94 119.38)
+      (xy 177.8 119.38))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "05adb430-53e7-50b5-a1e6-6d1ef2d4efaf"))
+  (wire
+    (pts
+      (xy 154.94 123.19)
+      (xy 177.8 123.19))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "21d8b3c7-fcc5-5e3c-aa55-ef79c811ab12"))
+  (wire
+    (pts
+      (xy 154.94 125.73)
+      (xy 177.8 125.73))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "44f15cd4-b556-5741-a743-38b6feb4a6d7"))
+  (wire
+    (pts
+      (xy 232.41 30.48)
+      (xy 252.73 30.48))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "e02131b6-1f5d-54f7-a8c5-74c4e6094d51"))
+  (wire
+    (pts
+      (xy 232.41 35.56)
+      (xy 252.73 35.56))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "0bbe73e1-2f93-5b9a-afd4-3393aa16da30"))
+  (wire
+    (pts
+      (xy 232.41 45.72)
+      (xy 252.73 45.72))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "0735cd6d-fce3-51d6-a808-49a3ff3d3390"))
+  (wire
+    (pts
+      (xy 232.41 50.8)
+      (xy 252.73 50.8))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "91f70287-6568-5838-a1a0-0a459c48311a"))
+  (rectangle
+    (start 250.19 111.76)
+    (end 311.15 138.43)
+    (stroke
+      (width 0.15)
+      (type dash))
+    (fill
+      (type none))
+    (uuid "55ea1426-c85b-5876-a9a1-e4be27f6932a"))
+  (text "3. M3 MOUNTING"
+    (exclude_from_sim no)
+    (at 252.73 115.57 0)
+    (effects
+      (font
+        (size 2.3 2.3)
+        (bold yes))
+      (justify left))
+    (uuid "8377b1be-697e-5d7f-ad2f-73e4ecf82051"))
+  (no_connect
+    (at 287.02 124.46)
+    (uuid "28e85d18-b899-47d1-812e-ec180817d473"))
+  (no_connect
+    (at 287.02 134.62)
+    (uuid "6bde8260-1c5a-48a8-aae9-5e087c74be67"))
+  (no_connect
+    (at 259.08 134.62)
+    (uuid "6ca341fb-f879-4a7c-809c-438bd585e3df"))
+  (no_connect
+    (at 259.08 124.46)
+    (uuid "c04e338d-7023-4b3c-9bbf-c140a8c401bb"))
+  (symbol
+    (lib_id "Mechanical:MountingHole_Pad")
+    (at 259.08 121.92 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim yes)
+    (in_bom no)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (fields_autoplaced yes)
+    (uuid "35a506b4-7484-4e09-b638-ab10d73822d1")
+    (property "Reference" "H1"
+      (at 252.73 121.92 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "MountingHole_Pad"
+      (at 261.62 121.9199 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "OpenPE_Balancer:MountingHole_3.2mm_M3_Pad_Via_0.26"
+      (at 259.08 121.92 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 259.08 121.92 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" "Mounting Hole with connection"
+      (at 259.08 121.92 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "1"
+      (uuid "53a7c812-7bd4-417c-9eb3-52840149a71e"))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54"
+          (reference "H1")
+          (unit 1)))))
+  (symbol
+    (lib_id "Mechanical:MountingHole_Pad")
+    (at 287.02 121.92 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim yes)
+    (in_bom no)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (fields_autoplaced yes)
+    (uuid "43c1ee82-23b7-409a-af93-6a4e34dd99f0")
+    (property "Reference" "H2"
+      (at 280.67 121.92 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "MountingHole_Pad"
+      (at 289.56 121.9199 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "OpenPE_Balancer:MountingHole_3.2mm_M3_Pad_Via_0.26"
+      (at 287.02 121.92 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 287.02 121.92 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" "Mounting Hole with connection"
+      (at 287.02 121.92 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "1"
+      (uuid "9ebc4221-f9e4-42d7-b004-653176152d9c"))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54"
+          (reference "H2")
+          (unit 1)))))
+  (symbol
+    (lib_id "Mechanical:MountingHole_Pad")
+    (at 259.08 132.08 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim yes)
+    (in_bom no)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (fields_autoplaced yes)
+    (uuid "5636dbad-1c1c-48c0-8541-028036c48f01")
+    (property "Reference" "H3"
+      (at 252.73 132.08 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "MountingHole_Pad"
+      (at 261.62 132.0799 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "OpenPE_Balancer:MountingHole_3.2mm_M3_Pad_Via_0.26"
+      (at 259.08 132.08 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 259.08 132.08 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" "Mounting Hole with connection"
+      (at 259.08 132.08 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "1"
+      (uuid "b2ffd4cf-9aa7-4bfb-ae3e-6d80a904aaeb"))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54"
+          (reference "H3")
+          (unit 1)))))
+  (symbol
+    (lib_id "Mechanical:MountingHole_Pad")
+    (at 287.02 132.08 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim yes)
+    (in_bom no)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (fields_autoplaced yes)
+    (uuid "81eb59b5-df8a-45b5-b632-d1514ccea13d")
+    (property "Reference" "H4"
+      (at 280.67 132.08 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "MountingHole_Pad"
+      (at 289.56 132.0799 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "OpenPE_Balancer:MountingHole_3.2mm_M3_Pad_Via_0.26"
+      (at 287.02 132.08 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 287.02 132.08 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" "Mounting Hole with connection"
+      (at 287.02 132.08 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "1"
+      (uuid "e93c9ba5-edec-40a6-b8d5-e52ecc30f351"))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54"
+          (reference "H4")
+          (unit 1)))))
+  (rectangle
+    (start 250.19 63.5)
+    (end 311.15 109.22)
+    (stroke
+      (width 0.15)
+      (type dash))
+    (fill
+      (type none))
+    (uuid "695ba098-601e-5968-a66c-5e48b820ead4"))
+  (text "2. CELL STACK (virtual)"
+    (exclude_from_sim no)
+    (at 252.73 67.31 0)
+    (effects
+      (font
+        (size 2.3 2.3)
+        (bold yes))
+      (justify left))
+    (uuid "239941f4-c6c7-5915-a433-6856da2b7de3"))
+  (sheet
+    (at 252.73 76.2)
+    (size 53.34 26.67)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (stroke
+      (width 0.254)
+      (type solid))
+    (fill
+      (color 0 0 0 0))
+    (uuid "aecc2609-0792-5713-afe5-ecf1f696268b")
+    (property "Sheetname" "Testbench"
+      (at 279.4 72.39 0)
+      (show_name no)
+      (do_not_autoplace yes)
+      (effects
+        (font
+          (size 1.75 1.75)
+          (bold yes))))
+    (property "Sheetfile" "testbench.kicad_sch"
+      (at 279.4 106.045 0)
+      (show_name no)
+      (do_not_autoplace yes)
+      (effects
+        (font
+          (size 1.1 1.1))))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54"
+          (page "7"))))))

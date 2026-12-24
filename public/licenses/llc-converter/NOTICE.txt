@@ -1,0 +1,71 @@
+LLC Converter | Hardware source and modification notice
+
+Original work by Rootthecause / Liv (DCDC v9-4r0)
+https://github.com/Rootthecause/DCDC/tree/2b2fd045f3d05059474f465867d82ad3e41d8c9d
+Original design path  kicad/DCDCv9-4.kicad_pro
+SPDX-License-Identifier: CERN-OHL-W-2.0
+
+OpenPE contributors modified the design on 2026-12-22. Changes include native
+project and sheet links, schematic annotations, local libraries and model paths,
+component groups and an editable enclosure with printed terminal labels.
+On 2026-12-23 OpenPE contributors grouped the circuits by function and
+added a transient testbench, matched ordering information and native
+SPICE bindings. See SOURCING.md and SPICE.md for the operating assumptions.
+The OpenPE-authored standalone SPICE library uses Apache-2.0. See
+LICENSE-OpenPE.txt and retain the separate JLCEDA-NOTICE.txt attribution.
+On 2026-12-24 OpenPE contributors removed all print from the transparent cover.
+On 2026-12-24 OpenPE contributors added the windowed tower sleeve, lower
+pan, top collar and graded cover vents to the editable enclosure.
+DCDC v9-4r0, tag v9-4r00. Original design by Rootthecause / Liv.
+The child sheets group input, resonant switching, synchronous rectification,
+control, bias and harness functions. U11 uses the fitted 14-pin package and
+C4 uses a 15 mm disc. OpenPE changed the nearby copper, placements and case
+opening positions. The three gate clamps use unidirectional T15 symbols.
+The harness sheet omits three third-party datasheet extracts. The channel
+guide and accessory groups are OpenPE additions. The custom package field
+OPENPE_ASSEMBLY marks the bare PCB sites with no installed component.
+The board retains four layers, the original rule file and all through vias.
+The two ground bridges are native net ties. The GND pours have distinct
+priorities. One-spoke pads use solid connections. The timing and bias routes
+and positions of Q4, R6, R44, R45, R47 and R48 were adjusted for clearance.
+A section of the internal 12 V trace is now 0.8 mm. C20-C24 use separate
+2.35 mm wide lands. Two vias moved slightly at the transformer and fan control.
+KiCad refilled the copper. Courtyards, legends, drawing dimensions and five
+mounting references changed. The original DRC exclusion list was cleared.
+T1 pin 1 and J5 pin 2 use solid copper connections. This connects all eight
+vias isolated by the former thermal reliefs. Via and drill locations at these
+lands are unchanged. The dangling-via check is enabled. Pour boundaries near
+R72, NT1 and F2 were set back to retain the larger saved zone clearances.
+The project library contains the front view of each fitted package variant.
+The transformer STEP is from the release. Standard KiCad models retain the
+source poses, including scaled envelopes. The LLC_*.step studies are original
+approximations of the fitted packages. Their editable geometry is in sources/.
+The transformer/ directory contains unmodified bobbin and isolator STEP and
+STL files from the same commit under CERN-OHL-W-2.0. OpenPE contributors
+added the T1 winding sheet and inspection record on 2026-12-23. Keep the
+source notice and license with these files. See T1-WINDING.md for details.
+DNP sites, solder bridges, net ties, test pads and markings have no body.
+The rear J6 and J7 options share the J1 input. J4 is upstream of the J5 fuse.
+HIGH VOLTAGE. For unpowered inspection only. See UPSTREAM-BUILD-NOTES.md,
+including the resonant capacitor failure report. No isolation, current rating,
+clearance, cooling, fit, power or safety claims have been verified by OpenPE.
+
+The modified hardware and enclosure are distributed under CERN-OHL-W-2.0.
+See LICENSE.txt. This directory contains the editable KiCad design and the
+OpenPE Assembly document (.FCStd). Preserve the author and license notices,
+identify further changes and provide corresponding source as required.
+The original link identifies only the upstream design. Supply the complete
+modified source, including the enclosure and fit model sources, or a compliant
+Source Location for your version when conveying a Product. Available Components
+remain subject to their own terms.
+
+Standard symbols, footprints and package models by the KiCad library contributors.
+CC BY-SA 4.0 with the KiCad design exception. See KICAD-LIBRARIES.txt and
+KICAD-CREDITS.txt. Preserve all original STEP headers and exceptions.
+https://www.kicad.org/libraries/license/
+https://gitlab.com/kicad/libraries/kicad-packages3D/-/tree/bc82151111e9edddf4295228e6ceb5e0584c9c3e
+The STEP headers for CP_Radial_D12.5mm_P5.00mm, CP_Radial_D8.0mm_P3.50mm and D_SMA specify
+GPL-3.0-or-later with the included exception. See GPL-3.0-only.txt for the v3 terms.
+
+Supplied without warranty for design study. The enclosure is illustrative.
+No electrical, insulation, thermal, mechanical or production qualification is implied.

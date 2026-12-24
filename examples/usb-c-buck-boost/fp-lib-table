@@ -1,0 +1,8 @@
+(fp_lib_table
+  (version 7)
+  (lib
+    (name "OpenPE_BuckBoost")
+    (type "KiCad")
+    (uri "${KIPRJMOD}/footprints/usb-c-buck-boost.pretty")
+    (options "")
+    (descr "Project library")))

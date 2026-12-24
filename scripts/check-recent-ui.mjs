@@ -10,12 +10,11 @@ const bundle = await build({
     contents: `import React, {useState} from 'react';
       import {createRoot} from 'react-dom/client';
       import {useExampleList} from './components/useExampleList';
-      import {homeExampleCatalog,homeRecent} from './lib/home-examples';
-      import HomeProjectCard from './components/HomeProjectCard';
+      import {homeExampleCatalog,homeExamples} from './lib/home-examples';
       import HomeProjectSection from './components/HomeProjectSection';
       import {switchingStageFixture} from './tests/fixtures/switching-stage';
       const listeners = new Set();
-      const fixture = window.fixture = {entries:[...homeRecent], initialized:false, fail:false, exampleFail:false, listeners,
+      const fixture = window.fixture = {entries:homeExamples.filter(e=>e.shortcut).map(e=>({...e,pinned:true})), initialized:false, fail:false, exampleFail:false, listeners,
         refresh:()=>listeners.forEach(listener=>listener())};
       window.openpe = {
         listExamples:async()=>{
@@ -40,10 +39,12 @@ const bundle = await build({
         const [active,setActive]=useState(true);
         const list=useExampleList(active,'home');
         fixture.setActive=setActive; fixture.list=list;
-        return <main>{list.sections.map(section=><div key={section.id} id={section.id}>
-          <HomeProjectSection title={section.title}>{expanded=>section.examples.map(item=><HomeProjectCard key={item.id} entry={item}
-            active={active && expanded} recent={section.title==='Recent'} revision={list.revision}
-            onOpen={()=>{}} onError={message=>{fixture.actionError=message;}} />)}</HomeProjectSection>
+        const more = list.sections.find(section=>section.id==='reference-heading').examples;
+        return <main>{list.sections.filter(section=>section.id!=='reference-heading').map(section=><div key={section.id} id={section.id}>
+          <HomeProjectSection title={section.title} entries={section.examples}
+            additional={section.id==='example-heading'?more:undefined}
+            active={active} recent={section.title==='Recent'} revision={list.revision}
+            onOpen={()=>{}} onRename={id=>{fixture.rename=id;}} onError={message=>{fixture.actionError=message;}} />
           </div>)}<p role="alert">{list.error}</p></main>;
       }
       createRoot(document.getElementById('root')).render(<Fixture/>);`,
@@ -75,11 +76,11 @@ try {
   await waitForAsync(page, () => window.fixture?.listeners.size === 1);
   assert.deepEqual(await page.locator('#recent-heading h3').allTextContents(), [
     'EMC Flyback',
-    'PFC Boost STM32',
+    'Boost PFC',
   ]);
-  assert.equal(await page.locator('#example-heading h3').count(), 9);
+  assert.equal(await page.locator('#example-heading h3').count(), 6);
   const recentToggle = page.getByRole('button', { name: 'Recent', exact: true });
-  const exampleToggle = page.getByRole('button', { name: 'Example', exact: true });
+  const exampleToggle = page.getByRole('button', { name: 'Examples', exact: true });
   await recentToggle.click();
   assert.equal(await recentToggle.getAttribute('aria-expanded'), 'false');
   assert.equal(await page.locator('#recent-heading .home-example').first().isVisible(), false);
@@ -94,6 +95,8 @@ try {
   await exampleToggle.dispatchEvent('keyup', { key: 'Enter', isComposing: true, keyCode: 229 });
   assert.equal(await exampleToggle.getAttribute('aria-expanded'), 'false');
   await exampleToggle.click();
+  await page.getByRole('button', { name: 'Load more', exact: true }).press('Space');
+  assert.equal(await page.locator('#example-heading h3').count(), 15);
   const actions = page.getByRole('button', { name: 'Project actions', exact: true });
   assert.equal(await actions.count(), 2);
   const projectActions = actions.first();
@@ -108,6 +111,7 @@ try {
   assert.equal(await projectActions.evaluate((el) => document.activeElement === el), true);
   assert.equal(await projectActions.getAttribute('aria-expanded'), 'false');
   await page
+    .locator('#recent-heading')
     .getByRole('button', { name: 'Open EMC Flyback example', exact: true })
     .click({ button: 'right' });
   assert.equal(
@@ -117,10 +121,12 @@ try {
   await page.getByRole('menuitem', { name: 'Unpin', exact: true }).click();
   await waitForAsync(page, () => document.querySelectorAll('#recent-heading h3').length === 1);
   await page
-    .getByRole('button', { name: 'Open PFC Boost STM32 example', exact: true })
+    .locator('#recent-heading')
+    .getByRole('button', { name: 'Open Boost PFC example', exact: true })
     .click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Unpin', exact: true }).click();
   await waitForAsync(page, () => document.querySelectorAll('#recent-heading h3').length === 0);
+  assert.equal(await page.locator('#example-heading h3').count(), 15);
   await page.evaluate(() => window.fixture.refresh());
   assert.equal(await page.locator('#recent-heading h3').count(), 0);
   await page.evaluate(() => {
@@ -174,9 +180,9 @@ try {
   });
   await waitForAsync(
     page,
-    () => document.querySelector('#recent-heading h3')?.textContent === 'Latest.kicad_pcb',
+    () => document.querySelector('#recent-heading h3')?.textContent === 'Latest',
   );
-  const card = page.getByRole('button', { name: 'Open Latest.kicad_pcb', exact: true });
+  const card = page.getByRole('button', { name: 'Open Latest', exact: true });
   await card.scrollIntoViewIfNeeded();
   await waitForAsync(page, () => document.querySelectorAll('#recent-heading svg use').length > 0);
   await card.hover();
@@ -193,17 +199,20 @@ try {
   await card.focus();
   await page.keyboard.press('Shift+F10');
   await menu.waitFor();
-  await assertContextMenuGroups(menu, [['Pin'], ['Remove from Recent']]);
+  await assertContextMenuGroups(menu, [['Pin', 'Rename'], ['Remove from Recent']]);
   await menu.dispatchEvent('keydown', { key: 'Escape', isComposing: true, keyCode: 229 });
   assert.equal(await menu.isVisible(), true, 'IME cannot dismiss or activate the menu.');
   await page.keyboard.press('Escape');
   assert.equal(await menu.count(), 0);
   await card.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+  assert.equal(await page.evaluate(() => window.fixture.rename), 'recent:two');
+  await card.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Remove from Recent', exact: true }).click();
   await waitForAsync(page, () => document.querySelectorAll('#recent-heading h3').length === 0);
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: default pinned EMC Flyback and PFC Boost STM32, Pin/Unpin, protected removal, live refresh, keyboard/IME, independent discovery failures and retry.',
+    'PASS: stored pins for EMC Flyback and Boost PFC, Pin/Unpin, protected removal, live refresh, keyboard/IME, independent discovery failures and retry.',
   );
 } finally {
   await browser.close();

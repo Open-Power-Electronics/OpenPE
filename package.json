@@ -24,7 +24,9 @@
     "test": "node scripts/test.mjs",
     "test:e2e": "node scripts/e2e.mjs && node scripts/e2e-project.mjs && node scripts/e2e-sessions.mjs && node scripts/e2e-permissions.mjs && node scripts/e2e-libraries.mjs && node scripts/e2e-workspace.mjs",
     "package": "node scripts/package-desktop.mjs",
-    "examples": "node --import tsx scripts/prepare-emc-analytical-models.ts && node scripts/build-emc-flyback-assets.mjs && node --import tsx scripts/build-reference-examples.ts && node --import tsx scripts/build-emc-flyback-example.ts && npm run examples:pfc-boost-stm32",
+    "examples": "node --import tsx scripts/prepare-emc-analytical-models.ts && node scripts/build-emc-flyback-assets.mjs && node --import tsx scripts/build-reference-examples.ts && node --import tsx scripts/build-emc-flyback-example.ts && npm run examples:pfc-boost-stm32 && npm run examples:power",
+    "examples:check-sourcing": "node scripts/verify-power-sourcing.mjs",
+    "examples:power": "node --import tsx scripts/build-power-examples.ts --prepare-models && node --import tsx scripts/build-power-examples.ts",
     "examples:pfc-boost-stm32": "node --import tsx scripts/build-pfc-boost-stm32.ts",
     "examples:emc-flyback": "node --import tsx scripts/prepare-emc-analytical-models.ts && node scripts/build-emc-flyback-assets.mjs && node --import tsx scripts/build-emc-flyback-example.ts",
     "examples:prepare": "node scripts/build.mjs --examples",
@@ -42,8 +44,10 @@
     "pulsim:prepare": "node scripts/prepare-pulsim.mjs",
     "pulsim:verify": "node scripts/prepare-pulsim.mjs --verify",
     "simulation:check-examples": "node --import tsx scripts/check-example-simulations.ts",
-    "simulation:build-emc-flyback": "node --import tsx scripts/build-emc-flyback-simulation.ts && node scripts/build-format.mjs && node --import tsx scripts/prepare-emc-flyback-models.ts",
+    "simulation:build-emc-flyback": "node --import tsx scripts/build-emc-flyback-simulation.ts && node scripts/build-format.mjs && node --import tsx scripts/build-emc-flyback-example.ts && node --import tsx scripts/verify-emc-flyback-models.ts",
     "simulation:check-emc-flyback": "node --import tsx scripts/check-emc-flyback-simulation.ts",
+    "simulation:build-power": "node scripts/prepare-power-models.mjs && node --import tsx scripts/build-power-profiles.ts && npm run build:format",
+    "simulation:check-power": "node --import tsx scripts/check-power-simulations.ts",
     "simulation:download-examples": "node --import tsx scripts/download-example-models.ts",
     "thermal:prepare": "node scripts/prepare-thermal.mjs",
     "thermal:verify": "node scripts/prepare-thermal.mjs --verify",
@@ -118,7 +122,11 @@
       "resources/example-catalog/manifest.json",
       "resources/example-catalog/home-manifest.json",
       "resources/example-catalog/emc-flyback-assets.json",
+      "resources/example-catalog/emc-flyback-packages.json",
       "resources/example-catalog/pfc-boost-stm32-assets.json",
+      "resources/example-catalog/power-assets.json",
+      "resources/example-catalog/sources/battery-balancer/design/kicad-libraries/3d_models/custom_3dmodels.3dshapes/*.step",
+      "resources/example-catalog/sources/llc-converter/kicad/DC-DC 3D-Lib/ETD39 Transformer v9-3.step",
       "resources/example-catalog/sources/pfc-boost-stm32/hardware/3d/*.step",
       "resources/example-catalog/sources/emc-flyback/LICENSE",
       "resources/example-catalog/sources/emc-flyback/design/EMC_Demo.pretty/**/*",
@@ -347,7 +355,32 @@
       {
         "from": "examples/emc-flyback/models",
         "to": "examples-native/emc-flyback/models",
-        "filter": ["EMC_ES2D.lib", "EMC_flyback_control.lib", "EMC_IRF520N.lib", "EMC_SS510C.lib"]
+        "filter": ["EMC_ES2D.lib", "EMC_flyback_control.lib", "EMC_IRF520N.lib", "EMC_SS510C.lib", "EMC_board.lib"]
+      },
+      {
+        "from": "examples/pfc-boost-stm32/models",
+        "to": "examples-native/pfc-boost-stm32/models",
+        "filter": ["OpenPE_PFC.lib"]
+      },
+      {
+        "from": "examples/usb-c-buck-boost/models",
+        "to": "examples-native/usb-c-buck-boost/models",
+        "filter": ["OpenPE_USB.lib"]
+      },
+      {
+        "from": "examples/bldc-inverter/models",
+        "to": "examples-native/bldc-inverter/models",
+        "filter": ["OpenPE_BLDC.lib"]
+      },
+      {
+        "from": "examples/battery-balancer/models",
+        "to": "examples-native/battery-balancer/models",
+        "filter": ["OpenPE_BMS.lib"]
+      },
+      {
+        "from": "examples/llc-converter/models",
+        "to": "examples-native/llc-converter/models",
+        "filter": ["OpenPE_LLC.lib"]
       },
       {
         "from": "resources/pulsim/3.1.0",

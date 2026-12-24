@@ -26,7 +26,8 @@ await Promise.all(
   [nativeDirectory, dataDir, staticDir].map((folder) => mkdir(folder, { recursive: true })),
 );
 const { parseProject, projectNativeFiles, readAssemblyArchive } = await tsImport('../lib/project.ts', import.meta.url);
-const { buildSpiceDeck, defaultTransient } = await tsImport(
+const { projectSchematicPages } = await tsImport('../lib/kicad-project.ts', import.meta.url);
+const { buildSpiceDeck, defaultTransient, spiceCircuitForPages } = await tsImport(
   '../plugins/spice-simulation/domain/spice.ts',
   import.meta.url,
 );
@@ -49,8 +50,9 @@ assert.ok(project.pcb, 'EMC Flyback contains a PCB.');
 const electrical = JSON.parse(
   await readFile('test-results/emc-flyback-simulation/result.json', 'utf8'),
 );
-const deck = buildSpiceDeck(project.schematic, defaultTransient(project.schematic));
-const imported = deriveThermalSpiceSources(project.schematic, project.pcb, deck, electrical);
+const d = spiceCircuitForPages(projectSchematicPages(project));
+const deck = buildSpiceDeck(d, defaultTransient(d));
+const imported = deriveThermalSpiceSources(d, project.pcb, deck, electrical);
 const requestedConfig = { ...defaultThermalConfig(project.pcb), heatSources: imported.heatSources };
 const documentId = randomUUID(),
   sessionId = randomUUID(),

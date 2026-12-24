@@ -219,6 +219,7 @@ export default function ModelCadMachiningPanel({
       if (chosenColor === null) throw new Error('Enter a six-digit HEX color.');
       const part: MachiningPart = {
         ...(footprintId && { footprintId }),
+        ...(initial.labels && { labels: initial.labels }),
         id: initial.id,
         name,
         material,
@@ -238,7 +239,19 @@ export default function ModelCadMachiningPanel({
         error: (at ? 'Cut ' + at + ' · ' : '') + (cause as Error).message,
       };
     }
-  }, [name, material, color, colorText, opacity, origin, rows, initial.id, footprintId, existing]);
+  }, [
+    name,
+    material,
+    color,
+    colorText,
+    opacity,
+    origin,
+    rows,
+    initial.id,
+    initial.labels,
+    footprintId,
+    existing,
+  ]);
   // Revoke the previous pose immediately. Avoid starting a kernel job for
   // every keystroke in a multi-cut draft.
   useLayoutEffect(() => {

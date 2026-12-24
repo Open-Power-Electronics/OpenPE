@@ -27,7 +27,6 @@ const selectionRows = [
   ['all', 'All items'],
   ['locked', 'Locked items'],
   ...selectionCategories,
-  ['point', 'Points'],
 ] as const;
 
 export default function LayoutAppearancePanel({
@@ -126,15 +125,13 @@ export default function LayoutAppearancePanel({
     ['tags', 'Tags'],
   ] as const;
   const categoryChecked = (key: keyof PCBSelectionFilters) =>
-    key === 'pad' || key === 'point'
-      ? Boolean(filters[key])
-      : key === 'text' || key === 'dimension'
-        ? (filters[key] ?? filters.graphic)
-        : key === 'ruleArea'
-          ? (filters.ruleArea ?? filters.zone)
-          : key === 'locked'
-            ? filters.locked !== false
-            : Boolean(filters[key]);
+    key === 'text' || key === 'dimension'
+      ? (filters[key] ?? filters.graphic)
+      : key === 'ruleArea'
+        ? (filters.ruleArea ?? filters.zone)
+        : key === 'locked'
+          ? filters.locked !== false
+          : Boolean(filters[key]);
   const allItemsChecked = selectionCategories.every(([key]) => categoryChecked(key));
   const someItemsChecked = selectionCategories.some(([key]) => categoryChecked(key));
   const fillColors = board.layers
@@ -291,22 +288,19 @@ export default function LayoutAppearancePanel({
               <label
                 key={key}
                 aria-description={
-                  key === 'point'
-                    ? 'Point and endpoint selection is not available in Layout.'
-                    : key === 'pad'
-                      ? 'Footprint pads and non-plated holes; independent of board vias.'
-                      : key === 'via'
-                        ? 'Board through vias connecting copper layers; independent of footprint pads.'
-                        : key === 'locked'
-                          ? 'Select locked objects in the enabled categories without unlocking them.'
-                          : label
+                  key === 'pad'
+                    ? 'Footprint pads and non-plated holes; independent of board vias.'
+                    : key === 'via'
+                      ? 'Board through vias connecting copper layers; independent of footprint pads.'
+                      : key === 'locked'
+                        ? 'Select locked objects in the enabled categories without unlocking them.'
+                        : label
                 }
               >
                 <input
                   type="checkbox"
                   checked={key === 'all' ? allItemsChecked : categoryChecked(key)}
                   aria-label={label}
-                  disabled={key === 'point'}
                   ref={(input) => {
                     if (input)
                       input.indeterminate = key === 'all' && someItemsChecked && !allItemsChecked;

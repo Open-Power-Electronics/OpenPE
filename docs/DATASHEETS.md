@@ -1,7 +1,8 @@
 # Example IC datasheets and parameter records
 
-This collection covers the main controller (`U1`) in the ten Home projects with a simulation bench: the nine curated Example entries and EMC Flyback in Recent,
-listed in [the Home catalog](../resources/example-catalog/home-manifest.json).
+The [Home catalog](../resources/example-catalog/home-manifest.json) includes fifteen
+SPICE profiles. This separate collection covers the main controller
+(`U1`) in EMC Flyback and the nine controller examples shown by **Home → Examples → Load more**.
 Reviewed parameters are bundled in the internal
 [reference catalog](../resources/example-catalog/ic-datasheets.json). OpenPE does
 not generate a separate datasheet JSON in project directories. An original vendor
@@ -149,7 +150,7 @@ verification and requires reviewing the updated PDF and parameters together.
 The check command is offline and read-only; it requires all 13 local PDFs.
 
 PDFs are named `<ic-family-in-lowercase>.pdf` under the matching circuit's
-`datasheets/` directory: `examples/<stem>/datasheets/` for the nine Example projects
+`datasheets/` directory: `examples/<stem>/datasheets/` for the nine controller references
 and `examples/emc-flyback/datasheets/` for EMC Flyback. Original PDF bytes are ignored by Git; the internal reviewed catalog, schema
 and [rights notice](../public/licenses/example-datasheets.txt) are retained. A fresh checkout must run the
 download command for local PDFs. Normal builds and startup do not download

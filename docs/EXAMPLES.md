@@ -5,12 +5,10 @@ first, then standalone schematics if there is no project file, then standalone
 boards if there is no schematic. Each opens through the same native reader as
 File Open, using the native hierarchy and primary-board admission rules.
 The [home manifest](../resources/example-catalog/home-manifest.json) supplies
-display metadata and stable identities for nine Example entries and two
-default Recent pins. EMC Flyback appears first, followed by
-[PFC Boost STM32](PFC-BOOST-STM32.md). Browser development uses the same
-catalog. Desktop Recent manages the shortcuts independently alongside
-actual opening and save history, as defined in [Design](../DESIGN.md#home-projects-and-recovery).
-Other discovered projects appear under Example.
+display metadata, stable identities and ordering for all sixteen projects.
+Browser development uses the same catalog.
+On desktop, **Local projects** holds other discovered designs. [Recent](../DESIGN.md#home-projects-and-recovery)
+shows native history and saved pins independently. New profiles start without pins.
 
 Discovery inspects directory entries without reading project contents or
 creating grants or Git history. It skips links and private/generated
@@ -20,22 +18,35 @@ identities through discovery again on open and recovery.
 
 ## Catalog
 
-| Home section   | File stem                 | Circuit             | Controller package |
-| -------------- | ------------------------- | ------------------- | ------------------ |
-| Recent default | `emc-flyback`             | EMC Flyback         | SOIC-8             |
-| Recent default | `pfc-boost-stm32`         | PFC Boost STM32     | Two 1×20 sockets   |
-| Example        | `lm2596-to220-5-buck`     | LM2596 Buck         | TO-220-5           |
-| Example        | `tps61046-bga6-boost`     | TPS61046 Boost      | BGA-6              |
-| Example        | `lm2735-msop8-sepic`      | LM2735 SEPIC        | MSOP-8             |
-| Example        | `lm25017-wson8-flybuck`   | LM25017 Fly-Buck    | WSON-8             |
-| Example        | `lm5001-soic8-boost`      | LM5001 Boost        | SOIC-8             |
-| Example        | `lm27761-wson8-pump`      | LM27761 Charge Pump | WSON-8             |
-| Example        | `lmr12010-sot236-buck`    | LMR12010 Buck       | SOT-23-6           |
-| Example        | `lmr70503-bga8-buckboost` | LMR70503 Buck-Boost | BGA-8              |
-| Example        | `lm2598-to220-7-buck`     | LM2598 Buck         | TO-220-7           |
+**Home → Examples** starts with six projects. Select **Load more** to append
+the nine controller examples in the same grid. Select it again to reveal
+DC Electronic Load. The **File** menu keeps both submenus shown below.
 
-The manifest's `bench` field identifies the ten simulation and reviewed
-controller fixtures. PFC Boost STM32 has independent hardware verification.
+| File submenu       | File stem                 | Circuit             | Controller package |
+| -------------- | ------------------------- | ------------------- | ------------------ |
+| Examples | `emc-flyback` | [EMC Flyback](EMC-FLYBACK.md) | SOIC-8 |
+| Examples | `pfc-boost-stm32` | [Boost PFC](PFC-BOOST-STM32.md) | Two 1×20 sockets |
+| Examples | `usb-c-buck-boost` | [USB-C Buck-Boost](POWER-EXAMPLES.md#usb-c-buck-boost) | HTSSOP-28 |
+| Examples | `bldc-inverter` | [BLDC Inverter](POWER-EXAMPLES.md#bldc-inverter) | LQFP-32 |
+| Examples | `battery-balancer` | [Battery Balancer](POWER-EXAMPLES.md#battery-balancer) | HTQFP-64 |
+| Examples | `llc-converter` | [LLC Converter](POWER-EXAMPLES.md#llc-converter) | SOIC-8 |
+| Reference circuits | `lm2596-to220-5-buck`     | LM2596 Buck         | TO-220-5           |
+| Reference circuits | `tps61046-bga6-boost`     | TPS61046 Boost      | BGA-6              |
+| Reference circuits | `lm2735-msop8-sepic`      | LM2735 SEPIC        | MSOP-8             |
+| Reference circuits | `lm25017-wson8-flybuck`   | LM25017 Fly-Buck    | WSON-8             |
+| Reference circuits | `lm5001-soic8-boost`      | LM5001 Boost        | SOIC-8             |
+| Reference circuits | `lm27761-wson8-pump`      | LM27761 Charge Pump | WSON-8             |
+| Reference circuits | `lmr12010-sot236-buck`    | LMR12010 Buck       | SOT-23-6           |
+| Reference circuits | `lmr70503-bga8-buckboost` | LMR70503 Buck-Boost | BGA-8              |
+| Reference circuits | `lm2598-to220-7-buck`     | LM2598 Buck         | TO-220-7           |
+| Reference circuits | `dc-electronic-load` | [DC Electronic Load](POWER-EXAMPLES.md#dc-electronic-load) | DIP-8 |
+
+The manifest's `bench` field marks fifteen SPICE projects. All six featured examples
+include their complete [transient experiments](SIMULATION.md#power-hardware-transients).
+The nine controller references have separate model preparation requirements.
+DC Electronic Load remains a Reference circuit with a native project, tags and
+enclosure. Its folder and each of the six featured folders carry their own
+`LICENSE.txt`, `NOTICE.txt` and applicable library credits. Keep them with the hardware and its editable sources.
 
 See [Datasheets](DATASHEETS.md) for the reviewed controller records and optional
 local PDFs. [EMC Flyback](EMC-FLYBACK.md) owns that example's native conversion,
@@ -47,7 +58,7 @@ thumbnail in idle time and retains it while mounted. Folding a section or
 leaving Home cancels pending card work. Only opening creates an editable
 copy and validates the complete project, including the PCB and Assembly.
 
-For discovered Example cards the host resolves the listed ID when the card
+For Local projects cards the host resolves the listed ID when the card
 becomes visible and reads the native root sheet for the thumbnail.
 
 ## Reference circuit conversion
@@ -97,9 +108,10 @@ electrical/geometry features fail conversion. The runtime native adapter validat
 
 ## Editing and Agent access
 
-The nine curated examples ship without preassigned tags. EMC Flyback ships
-only the editable [Primary loop and Gate charge tags](EMC-FLYBACK.md).
-PFC Boost STM32 ships [three editable circuit groups](PFC-BOOST-STM32.md#design-review).
+The nine controller references ship without preassigned tags. EMC Flyback ships
+[three power loops and one gate charge tag](EMC-FLYBACK.md#loop-tags).
+[Boost PFC](PFC-BOOST-STM32.md#design-review) and each of the
+[five additional boards](POWER-EXAMPLES.md) ship three editable circuit groups.
 The converters omit **Default**. Opening an example preserves its saved
 memberships and deletions. [Core](CORE.md#component-tags) assigns new components
 and copies in the same way as in other projects.
@@ -110,14 +122,35 @@ presentation, conversations and simulation results stay outside native designs.
 
 ## Original project directories and portable assets
 
-The single source root is `examples/`. The eleven bundled projects live at
-`examples/<stem>/<stem>.kicad_pro`. Each has a matching KiCad 10 root
-schematic and board. PFC Boost STM32 contains four child schematics across two levels below the root. Both default pins include editable FreeCAD enclosure documents.
-The converters use `scripts/example-native-files.ts` for their native files.
+The sixteen bundled projects live at `examples/<stem>/<stem>.kicad_pro`.
+Each has a matching KiCad 10 root schematic and board. EMC Flyback,
+Boost PFC and BLDC Inverter use native frames on a single drawing. USB-C
+Buck-Boost and LLC Converter separate their six hardware stages into child
+sheets. Battery Balancer has five hardware children and a **Testbench** child
+for the 16-cell stack. Its mounting holes are on the overview. Open a sheet
+from the tree to edit the circuit. Frame outlines have no electrical role.
+
+During preparation, [the wiring plans](../scripts/example-wire-layouts.json)
+set shorter rows and columns for individual circuits in 1.27 mm grid steps.
+The [generator](../scripts/example-routing.ts) moves bends and junctions with
+the corresponding tracks and keeps each symbol and its fields together.
+The four-switch bridge shares a centre line through L2. Each balancer
+connector feeds its own adjacent fuse bank, with matching cell ports across
+the three banks. The six featured schematics use the EMC Flyback style
+with thin dashed outlines and short headings inside each section. The
+drawings keep pin assignments, assembly options and safety notes. Guides
+and study instructions live in the project files alongside the drawings.
+
+DC Electronic Load and each featured example have a sibling editable `.FCStd`
+enclosure. Compare the [six housing designs](POWER-EXAMPLES.md#enclosures)
+in Assembly. Their covers are clear and unprinted. DC Electronic
+Load retains its [panel labels](LAYOUT.md#panel-labels). The converters use
+`scripts/example-native-files.ts` for native publication.
 
 Discovery ignores Finder metadata named exactly `.DS_Store`. Packaging maps
-this root to `examples-native/`. The only packaged SPICE libraries from
-these directories are the four explicitly listed EMC Flyback models.
+this root to `examples-native/`. The ten explicitly
+listed SPICE libraries comprise five EMC Flyback libraries and one library
+for each other featured project.
 Their matching schematics, PCB, rules, libraries and supporting files retain
 their actual filenames. Source displays that same directory, including empty
 folders, editable ordinary text and existing PDFs. Packaging excludes private
@@ -130,7 +163,11 @@ destination and Save as creates a separate personal project. The [opening
 contract](VERSION-HISTORY.md#opening-barrier-and-concurrency) owns the
 preparation barrier and private Git behavior.
 
-The nine Example projects show simulation source/load components to the right of their connectors. EMC Flyback shows V1, R21, V2, R22 and I1 in a separate framed Simulation testbench area above the original circuit. All use named-rail connections with no Footprint assignment or PCB packages; source and load settings come from those native components.
+The nine controller references show simulation sources and loads beside their
+connectors. The six featured projects group those components in a dashed
+testbench on the first sheet or, for the balancer, on **Testbench**.
+They connect through named nets and have no PCB footprint. Their native values
+and source parameters drive the transient experiment.
 Unassigned components render as Virtual; physical/virtual classification is
 independent of model support and SPICE membership.
 
@@ -140,9 +177,9 @@ LM2596, [lib/reference-models.ts](../lib/reference-models.ts). Desktop packages
 include the reference designs with their model bindings and omit TI libraries
 and vendor PDFs. Use the [SPICE model chooser](SIMULATION.md#portable-models-and-bundled-solver)
 to obtain TI libraries and [datasheet queries](DATASHEETS.md#submission-and-on-demand-context)
-for the reviewed PDF pages. EMC Flyback's
-four project-local SPICE libraries are tracked source assets. Preparation verifies
-their bytes against [the EMC model lock](../resources/emc-flyback-models-lock.json).
+for the reviewed PDF pages. The six hardware profiles use tracked project-local libraries.
+Preparation verifies them against the [EMC lock](../resources/emc-flyback-models-lock.json)
+and [other five model records](../resources/power-models-lock.json).
 [Simulation](SIMULATION.md#portable-models-and-bundled-solver) defines model
 references and resolution.
 
@@ -161,17 +198,18 @@ checked-in pinned originals and footprint assets:
 
 ```sh
 npm run examples
-npm run build:format
+npm run simulation:build-power
 ```
 
-This regenerates the ten simulation projects, their private regression snapshots,
-`lib/reference-simulation.json`, the shared conversion audit and notices, and
-the PFC Boost STM32 hardware example and its browser data, followed by the service formats. Set `KICAD_CLI`
-to KiCad 10.0.1 for the TPS61046 refill and EMC conversion. Use KiCad 10 and
+This regenerates all sixteen native projects, the private regression
+snapshots, browser data, `lib/reference-simulation.json`, conversion audits,
+notices, power profiles and service formats. Set `KICAD_CLI` to KiCad 10.0.1 for the refills, upgrades and checks. Use KiCad 10 and
 `npm run examples:emc-flyback` to regenerate only EMC Flyback. The independent
 `npm run examples:pfc-boost-stm32` conversion uses the prepared KiCad 10
-symbol and footprint libraries for native parity checks. Change the
-generator or source definitions to change the output.
+symbol and footprint libraries for native parity checks.
+[The power converter scripts](POWER-EXAMPLES.md#regeneration) regenerate the
+other five projects with `npm run examples:power`. Change the generator or
+source definitions to change the output.
 
 Prepare solver resources and original simulation sidecars separately; these
 commands may download pinned resources:
@@ -213,7 +251,9 @@ and size. An existing different file is preserved and preparation fails.
 [MODEL-SOURCES](../resources/example-catalog/footprints/emc-flyback/MODEL-SOURCES.md)
 records the substitution and the WE-CMB terms. The Würth KiCad-library terms
 allow sharing the marked WE-CMB derivative with attribution. End users do not
-download manufacturer models.
+download manufacturer models. The EMC generator places the model manifest,
+mounting notes, model sources note and Würth terms beside the native design.
+This keeps the license and file hashes available when its folder is copied.
 The [prepared display meshes](LIBRARIES.md#assembly-lifetime-and-caches) are
 losslessly encoded OCCT tessellations for viewing only. Component STEP sources,
 placements and notices remain authoritative.
@@ -233,6 +273,31 @@ Model preparation also updates canonical model references. Vendor model bytes
 stay outside Git. Use `npm run simulation:download-examples` to prepare the Home sidecars for
 the complete sweep.
 
+## Catalog parts and project guides
+
+Each featured project includes a reference-level `SOURCING.csv`, selection
+notes in `SOURCING.md` and a runnable experiment in `SPICE.md`. These accompany
+the upstream hardware notices, `LICENSE-OpenPE.txt` and `JLCEDA-NOTICE.txt`.
+The [shared selection table](../resources/example-catalog/power-sourcing.json)
+is keyed by native project stem and order code. The generators apply the
+same identity to the schematic and the linked layout. Each table entry
+records an identity seen through the OpenPE JLCPCB catalog, or through the
+LCSC price service for the ETD39 core. Library attribution is
+**嘉立创EDA/EasyEDA官方库（JLCEDA/EasyEDA Official Library）** · [JLCEDA](https://lceda.cn/) · [EasyEDA](https://easyeda.com/).
+
+Run `npm run examples:check-sourcing` offline to check the assignment table.
+The separate `-- --online` option rechecks the 292 selected identities
+through the same providers using only public order codes or the core MPN.
+The 796 positions include valued DNP options and off-board accessories.
+The profiles identify custom magnetics, unvalued DNP sites, external fixtures
+and mechanical or copper features separately. A catalog match does not
+establish present stock, electrical suitability or manufacturing readiness.
+See [Power hardware](POWER-EXAMPLES.md) for the board-specific limits.
+The [LLC transformer files](POWER-EXAMPLES.md#llc-converter) and project guides
+are ordinary project files. Use the original folder for those documents.
+A native Save as carries design files and their linked models. It does not
+duplicate the separate fabrication or sourcing documents.
+
 ## Verification and simulation scope
 
 `npm test -- tests/native-example-portability.test.ts tests/example-native-libraries.test.ts`
@@ -245,7 +310,8 @@ Use the focused checks below with the
 
 | Command                                                            | Scope                                                                                                |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `node scripts/check-reference-ui.mjs`                              | All nine reference schematic/Layout views in an isolated headless renderer with mocked services      |
+| `node scripts/check-example-text-ui.mjs` | Inspect field and stroke intersections on all 34 sheets plus port, outline and note collisions on the 24 featured sheets |
+| `node scripts/check-reference-ui.mjs`                              | All nine controller reference schematic/Layout views in an isolated headless renderer with mocked services      |
 | `npm run examples:check-models -- --render`                        | Offline STEP parsing and rendering of the Home Assembly views                                        |
 | `npm run examples:check-models -- --render --studio`               | Verify Home views at the configured sample count, WebGPU presentation and unchanged native data     |
 | `python scripts/check-reference-kicad.py --cli /path/to/kicad-cli` | Actual KiCad 10 connectivity, native geometry and SVG checks; run under KiCad's Python with `pcbnew` |
@@ -257,8 +323,8 @@ and thermal checks against that project's native bench. The pinned
 structural and connectivity checks for the generated files under KiCad 10.0.1.
 
 Example generation requires a complete OpenPE ERC report with zero issues
-for all eleven projects. Native portability tests exercise Save as on the ten simulation projects
-and verify a renamed native copy of PFC Boost STM32. To check the
+for all sixteen projects. Native portability tests exercise
+Save as and reopen the renamed copies across the catalog. To check the
 same designs with KiCad 10, run `kicad-cli sch erc --exit-code-violations` on
 each root `.kicad_sch` in its original project directory with the standard KiCad
 symbol libraries configured.
@@ -270,9 +336,9 @@ Use the explicit [ERC/DRC reports](DESIGN-RULES.md) for supported rules.
 
 ## Provenance and fixture boundary
 
-The reference circuits retain source author `fleaxiao`, commit
+The nine controller references retain source author `fleaxiao`, commit
 `3e94f7eb08821dcaf3309ac433f530cb56418030`, original file paths and SHA-256 hashes.
-The nine reference circuit designs are available under [Apache-2.0](../LICENSE).
+The nine controller reference designs are available under [Apache-2.0](../LICENSE).
 Embedded KiCad data retains its upstream terms. See
 [the reference-circuit notice](../public/licenses/reference/NOTICE.txt),
 [footprints/LICENSE.md](../resources/example-catalog/footprints/LICENSE.md) and About OpenPE > Third-party

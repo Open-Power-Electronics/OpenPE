@@ -15,6 +15,11 @@ export function emcFlybackInitialNodeGroups(
   return [
     [
       [node('D3', '1'), 12.23],
+      [node('F1', '1'), 24],
+      [node('F1', '2'), 24],
+      [node('L1', '1'), 23.75],
+      [node('L1', '2'), 23.75],
+      [node('U2', '1'), 12],
       [node('T1', '1'), 24],
       [node('C15', '1'), 64],
       [node('U1', '8'), 5],

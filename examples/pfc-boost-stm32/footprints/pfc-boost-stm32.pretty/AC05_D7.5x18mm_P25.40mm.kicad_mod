@@ -1,0 +1,92 @@
+(footprint "AC05_D7.5x18mm_P25.40mm"
+  (version 20260206)
+  (generator "openpe")
+  (layer "F.Cu")
+  (descr "Vishay AC05 wirewound resistor")
+  (property "Reference" "REF**"
+    (at 12.7 0 0)
+    (layer "F.SilkS")
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (property "Value" "AC05_D7.5x18mm_P25.40mm"
+    (at 12.7 2 0)
+    (layer "F.Fab")
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (property "Datasheet" ""
+    (at 0 0 0)
+    (layer "F.Fab")
+    (hide yes)
+    (effects
+      (font
+        (size 1.27 1.27))))
+  (property "Description" "Resistor"
+    (at 0 0 0)
+    (layer "F.Fab")
+    (hide yes)
+    (effects
+      (font
+        (size 1.27 1.27))))
+  (property "KiLib_Generator" "resistor/THT"
+    (at 0 0 0)
+    (layer "F.SilkS")
+    (hide yes)
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (property ki_fp_filters "R_*")
+  (units
+    (unit
+      (name "A")
+      (pins "1" "2")))
+  (attr through_hole)
+  (duplicate_pad_numbers_are_jumpers no)
+  (pad "1" thru_hole circle
+    (at 0 0 0)
+    (size 2.4 2.4)
+    (drill 1.2)
+    (layers "*.Cu" "*.Mask")
+    (remove_unused_layers no))
+  (pad "2" thru_hole circle
+    (at 25.4 0 0)
+    (size 2.4 2.4)
+    (drill 1.2)
+    (layers "*.Cu" "*.Mask")
+    (remove_unused_layers no))
+  (embedded_fonts no)
+  (model "${KIPRJMOD}/models/AC05_D7.5x18mm_P25.40mm.step"
+    (offset
+      (xyz 0 0 0))
+    (scale
+      (xyz 1 1 1))
+    (rotate
+      (xyz 0 0 0)))
+  (fp_rect
+    (start 3.7 -3.75)
+    (end 21.7 3.75)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (fill no)
+    (layer "F.Fab"))
+  (fp_rect
+    (start -1.5 -4)
+    (end 26.9 4)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (fill no)
+    (layer "F.CrtYd"))
+  (fp_rect
+    (start 3.59 -3.86)
+    (end 21.81 3.86)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (fill no)
+    (layer "F.SilkS")))

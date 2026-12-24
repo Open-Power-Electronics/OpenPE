@@ -1,21 +1,13 @@
 import { createHash } from 'node:crypto';
-import {
-  createPart,
-  libraries,
-  pinPositions,
-  serializeCircuit,
-  parseCircuit,
-  snap,
-  type Circuit,
-} from '../lib/circuit';
+import { createPart, libraries, pinPositions, snap, type Circuit } from '../lib/circuit';
 import { createLibraryPart, unitGraphics } from '../lib/library';
 import { moveSelection } from '../lib/schematic-edit';
-import { child, children, parseSExpr, quote, val, num, writeSExpr, type SExpr } from '../lib/sexpr';
+import { child, children, quote, val, num, type SExpr } from '../lib/sexpr';
 
 const definitions = [
-  ['V1', 'Simulation_SPICE:VDC', 40.64, 'EMC_VIN', 'PGND', 'Input supply', 'dc=24'],
-  ['R21', 'Device:R', 116.84, 'EMC_VIN', 'VBUS', 'Input source resistance', '10m'],
-  ['V2', 'Simulation_SPICE:VDC', 193.04, 'VCC', 'PGND', 'Ideal controller supply', 'dc=12'],
+  ['V1', 'Simulation_SPICE:VDC', 40.64, 'EMC_VIN', 'VIN_N', 'Input supply', 'dc=24'],
+  ['R21', 'Device:R', 116.84, 'EMC_VIN', 'VIN_P', 'Source resistance', '10m'],
+  ['V2', 'Simulation_SPICE:VDC', 193.04, 'CHASSIS', 'PGND', 'Chassis reference', 'dc=0'],
   ['R22', 'Device:R', 269.24, 'VOUT', 'SGND', 'Output load', '100'],
   [
     'I1',
@@ -32,10 +24,6 @@ const stable = (name: string) => {
   const hash = createHash('sha256').update(`emc-flyback-testbench:${name}`).digest('hex');
   return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
 };
-const wireIds = new Set(refs.flatMap((ref) => [stable(`${ref}:wire:0`), stable(`${ref}:wire:1`)]));
-const labelIds = new Set(
-  refs.flatMap((ref) => [stable(`${ref}:label:0`), stable(`${ref}:label:1`)]),
-);
 const noteIds = new Set(['title', 'subtitle', ...refs].map((ref) => stable(`note:${ref}`)));
 const frameId = stable('frame');
 const panelBounds: Record<string, readonly [number, number, number, number]> = {
@@ -116,7 +104,7 @@ function benchNotes(circuit: Circuit) {
     note('title', 'SIMULATION TESTBENCH (virtual)', 15.24, -24.13, true),
     note(
       'subtitle',
-      'V1/R21 feed VBUS after EMI/protection; V2 supplies controller VCC',
+      'V1 and R21 supply J1 / J2. V2 sets the chassis potential relative to PGND.',
       20.32,
       -19.05,
     ),
@@ -193,60 +181,4 @@ export function prepareEmcFlybackTestbench(circuit: Circuit) {
     }
   }
   benchNotes(circuit);
-}
-
-/** Reconcile only bench records and section 7 notes, retaining all other native records. */
-export function prepareEmcFlybackNativeTestbench(source: string) {
-  const root = parseSExpr(source),
-    circuit = parseCircuit(source);
-  prepareEmcFlybackTestbench(circuit);
-  const added = parseSExpr(
-    serializeCircuit({
-      ...circuit,
-      parts: circuit.parts.filter((part) => refs.includes(part.ref)),
-      wires: circuit.wires.filter((wire) => wireIds.has(wire.id)),
-      labels: circuit.labels.filter((label) => labelIds.has(label.id)),
-      junctions: [],
-      noConnects: [],
-      original: undefined,
-    }),
-  );
-  const embedded = child(root, 'lib_symbols')!;
-  for (const symbol of children(child(added, 'lib_symbols')!, 'symbol'))
-    if (!children(embedded, 'symbol').some((existing) => val(existing) === val(symbol)))
-      embedded.push(symbol);
-  for (const symbol of children(added, 'symbol')) {
-    child(symbol, 'in_bom')![1] = 'no';
-    child(symbol, 'on_board')![1] = 'no';
-    for (const project of children(child(symbol, 'instances')!, 'project'))
-      project[1] = quote('emc-flyback');
-  }
-  const records = added.filter(
-    (node): node is SExpr =>
-      Array.isArray(node) && ['symbol', 'wire', 'label'].includes(String(node[0])),
-  );
-  records.push(
-    ...circuit.original!.filter(
-      (node): node is SExpr =>
-        Array.isArray(node) &&
-        (noteIds.has(val(child(node, 'uuid'))) ||
-          val(child(node, 'uuid')) === frameId ||
-          isEmcCircuitFrame(node)),
-    ),
-  );
-  const replacements = new Map(records.map((node) => [val(child(node, 'uuid')), node]));
-  const result = root
-    .filter((node) => !Array.isArray(node) || !isEmcDatasheetSection(node))
-    .map((node) => {
-      if (!Array.isArray(node)) return node;
-      const id = val(child(node, 'uuid')),
-        replacement = replacements.get(id);
-      if (replacement) {
-        replacements.delete(id);
-        return replacement;
-      }
-      return node;
-    });
-  result.push(...replacements.values());
-  return writeSExpr(result) + '\n';
 }

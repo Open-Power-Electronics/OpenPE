@@ -1,3 +1,4 @@
+import { nativeDesignFiles } from './power-fixture';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -265,19 +266,7 @@ test('every checked-in Home project opens its own native design without collecti
         .filter((item: { name: string }) => /\.kicad_(?:pro|sch|pcb)$/i.test(item.name))
         .map((item: { name: string }) => item.name)
         .sort(),
-      ['kicad_pro', 'kicad_sch', 'kicad_pcb']
-        .map((extension) => `${entry.file}.${extension}`)
-        .concat(
-          entry.id === 'pfc-boost-stm32'
-            ? [
-                'lf_rectifier.kicad_sch',
-                'mcu.kicad_sch',
-                'peripherals.kicad_sch',
-                'pfc.kicad_sch',
-              ]
-            : [],
-        )
-        .sort(),
+      nativeDesignFiles(entry.file),
     );
     const project = projectFromNativeFiles(loaded);
     assert.ok(project.pcb);
@@ -296,6 +285,7 @@ test('every checked-in Home project opens its own native design without collecti
         path.resolve(path.dirname(destination), item.name),
       ),
     );
+    grants.release(fileId);
   }
 });
 

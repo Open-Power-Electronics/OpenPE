@@ -141,6 +141,10 @@ export function registerPowerIntegritySpice(app, { plugins, prepareWaveform }) {
           res.status(409).json({ error: 'SPICE input lookup cancelled.' });
         else if (error instanceof StaleSpiceResultError)
           res.status(409).json({ error: error.message });
+        else if (error.code === 'OPENPE_SPICE_FULL_WAVEFORMS_REQUIRED')
+          res.status(422).json({
+            error: 'In SPICE, enable Keep full waveforms and click Run before importing inputs.',
+          });
         else if (error instanceof SpiceSteadyInputError)
           res.status(422).json({ error: error.message });
         else

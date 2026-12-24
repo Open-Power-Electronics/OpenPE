@@ -7,7 +7,7 @@ Read the [v0.3.0 upgrade notes](releases/v0.3.0.md#before-upgrading) before open
 <!-- prettier-ignore -->
 | Work | Read |
 | --- | --- |
-| Get started | [Install](DEVELOPMENT.md#install-the-app) · [Workspace controls](../DESIGN.md) · [Examples](EXAMPLES.md#catalog) · [EMC Flyback](EMC-FLYBACK.md) · [PFC Boost STM32](PFC-BOOST-STM32.md) |
+| Get started | [Install](DEVELOPMENT.md#install-the-app) · [Workspace controls](../DESIGN.md) · [Examples](EXAMPLES.md#catalog) · [Component selection](EXAMPLES.md#catalog-parts-and-project-guides) · [Six SPICE experiments](SIMULATION.md#power-hardware-transients) · [EMC Flyback](EMC-FLYBACK.md) · [Boost PFC](PFC-BOOST-STM32.md) · [Power hardware](POWER-EXAMPLES.md) |
 | Work with an Agent | [Conversation](../DESIGN.md#agent-conversation) · [Attachments](API.md#chat-attachments) · [Tools and providers](API.md#agent-tools) |
 | Edit circuits and components | [Schematic](../DESIGN.md#schematic-canvas) · [Sheet hierarchy](FORMAT.md#schematic-hierarchy) · [Libraries](LIBRARIES.md) · [Datasheets](DATASHEETS.md) |
 | Inspect and edit a board | [Layout](LAYOUT.md#layout-tools-and-navigation) · [Tags and nets](../DESIGN.md#properties-visualization-and-selection) · [Assembly](LAYOUT.md#assembly-rendering-and-lifetime) · [Model CAD](LAYOUT.md#model-cad) |

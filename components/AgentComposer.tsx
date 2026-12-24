@@ -11,7 +11,6 @@ import {
   type RefObject,
 } from 'react';
 import {
-  ArrowRight,
   ArrowUp,
   CornerUpRight,
   ListPlus,
@@ -364,7 +363,6 @@ export function AgentComposerControls({
         ? 'Steer current run'
         : 'Queue message'
       : (submitLabel ?? 'Send message');
-  const textAction = !isStop && Boolean(followUp || submitLabel);
   const loadingModels = requiresAgent && catalog.loading && submissionBlocked;
   let placeholderStatus = loadingModels ? 'Loading models…' : '';
   let availabilityText = '';
@@ -753,9 +751,9 @@ export function AgentComposerControls({
             </button>
           )}
           <button
-            className={`send-button ${isStop ? 'stop' : textAction ? 'text-action' : ''}`}
+            className={`send-button ${isStop ? 'stop' : followUp ? 'text-action' : ''}`}
             aria-label={actionLabel}
-            title={textAction ? undefined : actionLabel}
+            title={followUp ? undefined : actionLabel}
             aria-describedby={statusText && !isStop ? availabilityId : undefined}
             type="button"
             onPointerDown={(event) => {
@@ -780,11 +778,6 @@ export function AgentComposerControls({
                   Queue
                 </>
               )
-            ) : submitLabel ? (
-              <>
-                {submitLabel}
-                <ArrowRight size={16} aria-hidden="true" />
-              </>
             ) : (
               <ArrowUp size={17} aria-hidden="true" />
             )}

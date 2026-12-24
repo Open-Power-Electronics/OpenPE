@@ -149,6 +149,47 @@ test('a broad footprint body never traps a track hit and real body ink remains s
   );
 });
 
+test('Locked items keeps covered copper, pads and footprint bodies in the click chooser', () => {
+  const board = createEmptyPCB();
+  board.footprints = [{ ...owner(), locked: true }];
+  board.tracks = [
+    track('thin', { x: -6, y: 0 }, { x: 6, y: 0 }),
+    {
+      ...track('wide', { x: 0, y: -3 }, { x: 0, y: 3 }),
+      layer: 'B.Cu',
+      width: 1.5,
+      locked: true,
+    },
+  ];
+  const layers = defaultPCBDisplay();
+  const pick = (x: number, overrides = {}, display = layers) => {
+    const active = { ...filters, locked: true, ...overrides };
+    const at = { x, y: 0 };
+    const candidates: PCBPointCandidate[] = [
+      ...selectPCBPadPoint(board, display, active, at, 0.2).map((padId) => ({ padId })),
+      ...selectPCBPoint(board, display, active, at, 0.2).map((selection) => ({ selection })),
+    ];
+    let choices: string[] = [];
+    const winner = choosePCBPointCandidate(board, display, candidates, at, {
+      filters: active,
+      tolerance: 0.2,
+      priorityLayer: 'F.Cu',
+      includeLockedOverlaps: true,
+      onAmbiguous: (items) => {
+        choices = items.map((item) => item.padId ?? item.selection!.id).sort();
+      },
+    });
+    assert.equal(winner?.selection?.id, 'thin');
+    return choices;
+  };
+  assert.deepEqual(pick(0), ['pad', 'part', 'thin', 'wide']);
+  assert.deepEqual(pick(0, { locked: false }), []);
+  assert.deepEqual(pick(0, { footprint: false, pad: false }), ['thin', 'wide']);
+  assert.deepEqual(pick(0, {}, { ...layers, 'B.Cu': false }), ['pad', 'part', 'thin']);
+  assert.deepEqual(pick(0.85), ['part', 'thin'], 'Nearby copper is outside the actual hit.');
+  assert.deepEqual(pick(4), []);
+});
+
 test('narrow traces and vias beat the larger pad in copper overlap', () => {
   const part = owner(),
     board = {

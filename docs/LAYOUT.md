@@ -270,9 +270,7 @@ flag; unlocked objects omit it. Native parsing and retained-source merging keep
 unchanged lock spelling while accepting explicit lock/unlock edits.
 Locked items gates all supported categories, including point and marquee picks.
 Locking the current selection retains its Properties and selection for immediate
-unlocking; explicit filter changes still clear ineligible selections. Visible
-locked footprints show a constant-screen-size lock marker in Layout, outside
-native geometry and image exports.
+unlocking. Explicit filter changes still clear ineligible selections.
 All supported locked objects use brightness-aware purple canvas paint; footprint
 locks also colour their visible artwork, captions, pads and embedded zones.
 Selected locked geometry changes contrast within purple. Original layer paint,
@@ -388,7 +386,7 @@ overlays. A separate layout container keeps changes in the scale bar's width
 local to the readout. Pointer mapping rebases the displayed
 transform to that numerical pose, preserving wheel anchors and pan coordinates.
 Initial application, resize and drawing replays stay synchronous. Straight airwires
-and lock-marker world positions remain retained; only coincident-endpoint rings
+retain their world positions. Only coincident-endpoint rings
 and nonempty visible overlays subscribe to camera scale.
 
 Within an unchanged, untransformed viewport, bounded transient navigation uses a
@@ -624,7 +622,7 @@ graphics, dimensions, zones and rule areas. These supported categories default
 checked, so All items starts checked and reports a mixed state only when their
 eligibility differs. Locked items defaults unchecked, independently gates picking
 locked footprints, pads, tracks, vias, graphics, text, dimensions, zones and rule areas without unlocking them, and is excluded from All items.
-Points selection stays disabled and unchecked. [Native Source](FORMAT.md#document-ownership)
+[Native Source](FORMAT.md#document-ownership)
 retains fabrication reference points. Point picking works through disabled
 categories and footprint overlays. Explicit inspection reveals a collapsed dock.
 
@@ -765,7 +763,10 @@ retain the smallest coverage group up to the first adjacent 1.5× size gap.
 Track coverage uses width squared, pad coverage uses its shape area, and
 supported silk text uses the bundled stroke glyphs. An explicit layer choice
 or Dim/Solo focus breaks ties after those comparisons. Remaining competing
-objects offer choices on click. Track-tool pickup retains its nearest-segment ordering. Broad footprint,
+objects offer choices on click. With Locked items enabled, the object chooser
+also lists eligible locked geometry directly under the pointer, including
+footprint bodies beneath pads or tracks. Size and layer priority still determine
+the preferred hit. Track-tool pickup retains its nearest-segment ordering. Broad footprint,
 unfilled region and saved-fill interiors are fallback targets behind precise
 hits. Fill contours stay lazy until needed. Footprint priority follows local
 body geometry. Non-plated holes are represented on Edge.Cuts.
@@ -1442,7 +1443,14 @@ assembly span of the centre. It fades to the studio background by three spans,
 well inside the geometry boundary. Direct camera rays beyond the fade skip
 floor shading. The responsive raster preview shares the fade distance and keeps
 the private floor visible through the assembly camera's far clip.
-Render owns independent geometry, material and texture-state copies; only image
+The board worker emits no surface when clipping removes every polygon.
+For example, the two short In5.Cu tracks in Battery Balancer lie entirely
+inside a via drill. The via ring, pads and filled copper remain separate
+surfaces. Render and the editing viewport skip meshes with zero drawable
+vertices or an empty index. Nonempty malformed triangle buffers still fail
+validation. No clipping result changes the stored board.
+
+Render owns independent geometry, material and texture-state copies. Only image
 bytes are shared read-only with the ordinary preview. Authored face groups are
 partitioned into single-material render meshes before tracing, preserving STEP
 face colours and material indices. The geometry worker decodes normalized and
@@ -1451,7 +1459,15 @@ reverses triangle winding for mirrored parts and retains explicit vertex alpha.
 It expands RGB to float RGBA with unit alpha. Mixed painted and unpainted meshes
 remain independent of merge order. The tracer follows the entry and exit faces
 of closed PMMA solids using a display-only acrylic interpretation with
-transmission 0.92 and refractive index 1.49.
+transmission 0.92 and refractive index 1.49. When a support touches a cover,
+the tracer gives the support precedence within one ray-origin offset of the
+acrylic exit. It retains the actual intersection point and depth. The same
+rule applies to lighting, shadows and reconstruction guides. A ray entering
+a cut edge can undergo up to 16 total internal reflections in PMMA in
+addition to the ordinary surface and transmission budget. Each reflection
+samples the material roughness and stays inside the solid. Longer trapped
+paths stop contributing. This display approximation does not alter CAD
+clearances, the editing mesh or STEP.
 Generic translucent STEP surfaces retain alpha without inferring a medium.
 Enabling Render while component or advanced CAD models are importing retains
 the request and shows import progress. Scene copying, BVH generation, texture
@@ -1955,7 +1971,7 @@ all cutters in that feature together. Use
 **Parameters** for individual cutters, including those outside
 the supported sketch planes. Choose **Result** or a nested shape in **Feature** to edit the Boolean
 operation or operand, and select **Stock** to return to the base dimensions.
-Appearance holds material, opacity and color. Changing sections
+Appearance holds material, opacity, color and [panel labels](#panel-labels) on supported stock. Changing sections
 preserves the view. Solid Properties commits a valid field on Enter,
 focus leaving the field or Save. Choices commit on selection. A pending
 draft keeps its section active. Invalid and rejected drafts remain local.
@@ -2071,9 +2087,10 @@ coordinates and offset. All centers use this drawing frame. Cutter rotations
 are local. Rotating the stock moves the finished part about the stock center.
 
 1. Choose **Start** to draw the base. Place the center with a click, drag to size
-   the profile or enter dimensions. A rectangle can use all four XY corners
-   or the lower pair in XZ or YZ for a fillet or chamfer. The drawing shows
-   compatible cuts on the chosen plane. Dashed outlines are references.
+   the profile or enter dimensions. Fillets and chamfers on an XY rectangle
+   treat all four corners. On XZ and YZ rectangles choose the lower pair
+   or all four. The drawing shows compatible cuts on the chosen plane.
+   Dashed outlines are references.
 2. **Finish** restores the 3D view. Choose **Extrude**. Enter depth and center on the
    normal axis. Section guides show the extrusion limits while the prepared
    preview loads. An invalid depth or taper suppresses the 3D preview.
@@ -2105,7 +2122,30 @@ as stock. Resizing and
 cutting it preserve its native extrusion profile. Changing the stock type
 or adding a cylinder taper explicitly changes its representation.
 
-Up to 31 cutters are grouped into balanced unions, then subtracted in
+In the local XY plane, **Angle** turns a rectangular or round-ended cut
+about its center. Positive angles turn from +X toward +Y. Use −360° to
+360°. For a rectangle, the sketch supports sharp corners and treatments
+on its four upright edges. The slot length includes both round ends.
+The dimension labels and snap points follow the angle. Set the angle to
+zero before switching the rectangle to a side plane.
+
+Use **Pattern** in a cut sketch on XY, XZ or YZ. **Instances** includes
+the original. Step and pivot labels follow the two axes of the sketch.
+
+- **Linear** adds both signed steps for each copy.
+  At least one step must be nonzero.
+- **Circular** spaces the cuts over a full turn around the pivot. Place
+  the pivot away from the original center. Rotatable XY rectangles and
+  round-ended slots turn with the pattern. Other profiles keep their
+  orientation. Drag any instance to change the radius and starting angle
+  while the pivot stays fixed.
+- **Single** removes the draft copies. **Finish** and **Extrude** preview
+  all instances together. After **Apply** or **Update**, each copy is an
+  independent cut. Undo restores the whole previous solid in one step.
+
+The 31-cutter limit includes existing cuts. A round-ended slot uses three
+cutters per instance and a countersink uses two. Cutters are grouped into
+balanced unions, then subtracted in
 blocks of 1, 2, 4, 8 and 16. The same geometry limits apply. Overlapping
 cutters can form slots and countersinks. A cutter outside the stock may
 remove no material. Inspect the result. See the [EMC Flyback dimensions](EMC-FLYBACK.md#rebuild-in-assembly).
@@ -2132,6 +2172,32 @@ Arbitrary mesh imports, executable geometry programs, SCAD import/execution and
 whole-assembly simulation are unsupported. The Layout Thermal solver models the
 PCB geometry independently of CAD bodies.
 
+#### Panel labels
+
+Select a cover in Assembly and open **Properties → Appearance → Panel labels**.
+Choose **+** and enter a terminal name such as `J1 VIN+`. Choose **Pick label
+position** and click the selected solid's top face to place the centre to
+0.01 mm. Other surfaces and drags leave the pick active. **Esc** cancels
+the pick and retains the draft. You can also adjust **X**, **Y**, **Height**
+and **Rotation**. Use **Label** to select an existing entry or
+the adjacent remove button to delete it. Each name is independent of the
+PCB netlist. Renaming a connector requires updating its print separately.
+
+The centre of the local +Z face is (0, 0). X increases to the right and Y
+downward before placing or rotating the solid. Printing follows the body.
+Boxes, rectangular extrusions and cuts with the same centred rectangular
+stock support labels. The editor uses [bounded fields](API.md#model-cad-capabilities)
+and the bundled KiCad stroke glyphs. Unsupported characters and blank names
+are rejected. A label's padded bounds must fit the face, clear other labels
+and avoid the bounds of top cuts and treated edges. These bounds can exclude
+space near curved edges. They do not check adjacent parts or cable access.
+Remove labels before consuming a marked tool or combining its support with
+another solid in a union or intersection.
+
+Assembly draws the contrasting print on the selected face without changing
+pick targets or CAD geometry. [Native storage](FORMAT.md#model-cad-parameters)
+retains the text and pose. STEP carries the solids only.
+
 ### Model resolution and alignment
 
 Select a solid in Assembly, choose **Properties → Footprint** and select a reference. Several solids can represent one package. Assembly uses those solids
@@ -2140,6 +2206,13 @@ estimate. Choose **None** to unlink. The last unlink restores the package
 preview in the retained viewport, including an estimate where applicable.
 The [Assembly Rule Check](DESIGN-RULES.md#assembly-checks) uses the same links.
 CAD visibility, selection and editing remain independent of PCB visibility.
+
+A resolved catalog footprint with exactly one `OPENPE_ASSEMBLY` property
+set to `bare` and no package or instance model declares a bare PCB site.
+The settled preview shows the board artwork without an estimated body and
+ARC expects no model there. A board model or linked solid takes priority.
+A name, a DNP flag or a BOM exclusion alone cannot suppress a missing model.
+Unresolved packages retain the normal diagnostics.
 
 The link identifies the package. Each solid retains its own board-space
 pose. Moving a footprint does not move the solids. Editing a solid does
@@ -2516,7 +2589,8 @@ for each load to update. The editable time interval starts at the final 20%
 of the saved run. Loading values fills the editable source voltage and selected
 load currents. Confirm the source and load pads separately in the dock.
 
-The import uses a time-weighted average of the full-resolution saved samples
+For a compact SPICE result, enable **Keep full waveforms** in SPICE and click
+**Run** before importing. The import uses a time-weighted average of the full-resolution saved samples
 with linear interpolation at interval boundaries. It checks four equal
 subintervals. Each selected signal's subinterval means must span at most 1% of
 the magnitude of its overall mean, with a floor of 1 mV for voltage or 1 µA
@@ -2609,9 +2683,9 @@ Passing the bundled PCB directly compares against its saved contours.
 | `tests/layout-parasitics-peec.test.ts` | Analytical parallel and opposing conductors, signed coupling, orientation invariance, AC current division and bounds |
 | `node --import tsx scripts/check-parasitics-peec.mts --refine` | Refine the LM25017 GND2, LM2598 GND and EMC Flyback SGND reference terminal pairs at 100 kHz. Require all scheduled pitches and compare all pad partitions with PCB connectivity. |
 | `node --import tsx scripts/check-parasitics-peec.mts --phase` | On the same three pairs, compare six grid origins at the second pitch and four at the finest pitch. Recheck pad partitions and native bytes. |
-| `node --import tsx scripts/check-parasitics-peec.mts` | Offline refinement on the ten native boards with simulation benches at 100 kHz. Emits one JSON record per net. Checks connectivity for all pad pairs and measures the farthest connected pair at 1.5, 1, 0.75, 0.6, 0.5, 0.375 and 0.25 times automatic pitch. Records over-budget levels separately and requires at least three solutions per measurable net. |
+| `node --import tsx scripts/check-parasitics-peec.mts` | Offline refinement on EMC Flyback and the nine controller references at 100 kHz. Emits one JSON record per net. Checks connectivity for all pad pairs and measures the farthest connected pair at 1.5, 1, 0.75, 0.6, 0.5, 0.375 and 0.25 times automatic pitch. Records over-budget levels separately and requires at least three solutions per measurable net. |
 | `node scripts/check-layout-parasitics-panel-ui.mjs` | Isolated panel with mocked responses, automatic and manual mesh pitch, invalid drafts, stale results and request cancellation |
-| `tests/layout-parasitics-connectivity.test.ts` | Ten simulation examples, physical pad partitions, reduced edges, re-segmentation, SW star and AC sheet endpoints |
+| `tests/layout-parasitics-connectivity.test.ts` | EMC Flyback and the nine controller references, physical pad partitions, reduced edges, re-segmentation, SW star and AC sheet endpoints |
 | `tests/layout-parasitics-pad-reduction.test.ts`, `tests/emc-flyback-parasitics.test.ts` | Pad-only branch equivalents and raw graph preservation, plus DC and 100 kHz measurements, SPICE, native imports and undo on the saved EMC Flyback project |
 | `tests/layout-parasitics-schematic-import.test.ts` | Native sheet topology, frequency-specific values, retained project bytes, import limits and whole-project undo |
 | `node scripts/check-layout-tag-paths-ui.mjs` | Flyback tag switching, static copper and fills, disconnected pads, DC and AC route measurements, layer emphasis, cancellation and selected-pair copy and import |
@@ -2638,7 +2712,7 @@ Passing the bundled PCB directly compares against its saved contours.
 | `node scripts/check-model-cad-ui.mjs --sketch-input`                                                                                                                                                                             | Zero-offset drawing, stroke completion, direction and depth drag, isometric and focused views, local history, Escape/IME guards, extrusion Apply and native-file undo                                                                             |
 | `node scripts/check-emc-editing-workflow-ui.mjs`                                                                                                                                                                                 | Offline real native Save/reopen, CAD/STEP and cross-view undo                                                                                                                                                                                     |
 | `node scripts/e2e-new-project.mjs`                                                                                                                                                                                               | Opt-in desktop: blank-project wiring, package placement, copper routing, board outline and Assembly edits; native Save/Save as and reopening in a fresh process                                                                                      |
-| `npm run examples:check-models -- --render`                                                                                                                                                                                      | Verified offline STEP assets and Assembly views of all eleven examples                                                                                                                                                                                         |
+| `npm run examples:check-models -- --render`                                                                                                                                                                                      | Verified offline STEP assets and Assembly views of all six examples and ten reference circuits                                                                                                                                                                                         |
 
 `tests/pcb-contact-intervals.test.ts` compares ordered broad-phase candidates with
 exhaustive interval filtering, including inclusive epsilon boundaries. The Shove
@@ -2651,7 +2725,7 @@ project snapshots and unchanged-pointer notification suppression are covered by
 `tests/model-sketch-coordinates.test.ts`.
 `node scripts/check-model-cad-ui.mjs` and `npm run examples:check-models -- --render`
 verify the observed editing and presentation context. Add `--studio` to the
-example sweep to check all eleven Home projects at the configured sample count, including
+example sweep to check all sixteen Home projects at the configured sample count, including
 the live preview, actual device submissions, image change and preserved data.
 CAD checks retain the canvas through Boolean operand previews, edits and undo.
 The performance fixture counts visible source triangles independently of GPU
@@ -2711,8 +2785,11 @@ first-surface optical guidance, coverage behind acrylic, synthetic-noise
 reduction and GPU release. A deterministic noisy signal tests reconstruction.
 An oblique view of a flat acrylic plate with a position-encoded surface behind
 it checks every centre ray against Snell's law. Float depth checks the refracted
-position independently of half-float colour quantization. The fixture also
-measures the linear input to the denoiser for three coincident red, green
+position independently of half-float colour quantization. The same check
+uses a flush backing in both mesh orders and a separate 0.01 mm air gap.
+Another test views an emissive patch through a 2 mm plate edge after at
+least six total internal reflections. The fixture also measures the linear
+input to the denoiser for three coincident red, green
 and blue softboxes.
 It checks each channel against the expected floor illumination at eight
 and 64 samples to catch incorrect light selection weights.
@@ -2729,8 +2806,10 @@ and `tests/pcb-measurement.test.ts`. `node scripts/check-measurement-ui.mjs`
 checks endpoint rows, narrow viewports and camera changes.
 `node scripts/check-model-cad-ui.mjs --edges` exercises single-edge fillets
 on a box, cylinder and drawn extrusion, precise movement, ordered Difference
-and native undo. Set `OPENPE_TEST_MODEL_CAD=1` for the bundled CAD kernel.
-The default isolated browser check substitutes geometry.
+and native undo. The `--sketch-boolean` check also drags a circular pattern
+on rotated stock and applies an array of four-corner XZ windows. Set
+`OPENPE_TEST_MODEL_CAD=1` to use the bundled CAD kernel in either check.
+The default isolated browser checks substitute geometry.
 
 ### Interaction latency measurements
 

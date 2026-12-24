@@ -115,6 +115,7 @@ declare global {
         source: string;
         name: string;
         saveAs?: boolean;
+        renameFiles?: boolean;
       }): Promise<{ name: string; path: string; localExample?: boolean } | null>;
       exportProject(options: {
         source: string;

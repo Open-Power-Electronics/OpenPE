@@ -6456,6 +6456,7 @@ function shapeSchema(depth, drawing) {
 }
 var modelCadShapeSchema = shapeSchema(0, "assembly");
 var componentStepBooleanSchema = booleanSchema(0, "component");
+var panelLabelLimit = 64;
 var modelCadObjectSchema = object(
   {
     id: identity,
@@ -6469,12 +6470,33 @@ var modelCadObjectSchema = object(
     material: { enum: ["aluminium", "pmma", "plastic"] },
     opacity: number(0.05, 1),
     color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$", minLength: 7, maxLength: 7 },
+    labels: {
+      type: "array",
+      minItems: 1,
+      maxItems: panelLabelLimit,
+      items: object({
+        text: { type: "string", minLength: 1, maxLength: 40, pattern: "^[^\\x00-\\x1f\\x7f]+$" },
+        x: number(-500, 500),
+        y: number(-500, 500),
+        heightMm: number(0.5, 20),
+        rotation: { enum: [0, 90, 180, 270] }
+      })
+    },
     profile: modelCadProfileSchema,
     edgeTreatment: modelCadEdgeTreatmentSchema,
     finishes: finishSchema,
     boolean: booleanSchema(0, "assembly")
   },
-  ["profile", "edgeTreatment", "finishes", "boolean", "color", "topDiameterMm", "footprintId"]
+  [
+    "profile",
+    "edgeTreatment",
+    "finishes",
+    "boolean",
+    "color",
+    "topDiameterMm",
+    "footprintId",
+    "labels"
+  ]
 );
 var modelCadSchema = object({
   version: { const: 1 },
@@ -6525,12 +6547,13 @@ var machiningPartSchema = record2(
     material: fields.material,
     opacity: fields.opacity,
     color: fields.color,
+    labels: fields.labels,
     origin: fields.position,
     rotation: fields.rotation,
     stock: record2(blank),
     cuts: { type: "array", maxItems: 31, items: record2({ ...blank, rotation: fields.rotation }) }
   },
-  ["color", "footprintId"]
+  ["color", "footprintId", "labels"]
 );
 var check = compileCapabilitySchema(machiningPartSchema);
 
@@ -6670,8 +6693,44 @@ var emc_flyback_models_lock_default = {
       id: "emc-flyback-ss510c",
       file: "models/EMC_SS510C.lib",
       sha256: "f514e87c3677bd64e0b28b6ad5189f41dc790ec10812d36e1d23c69df3cc3291"
+    },
+    {
+      id: "emc-flyback-board",
+      file: "models/EMC_board.lib",
+      sha256: "ab2daa925f4af01198c160a2cc9ceef5d16c8ca83629675ceb10bb8fa8a61af3"
     }
   ]
+};
+
+// resources/power-models-lock.json
+var power_models_lock_default = {
+  projects: {
+    "pfc-boost-stm32": {
+      id: "openpe-pfc",
+      sha256: "876206ea5993d24dc9843d0e430ed46c05aa2e046e7b4d2c8406cfadcab7730c",
+      file: "models/OpenPE_PFC.lib"
+    },
+    "usb-c-buck-boost": {
+      id: "openpe-usb",
+      sha256: "4a4a211afac9ef051b72b3081477d276f2fb7beb85983a7e024afad5b5d71868",
+      file: "models/OpenPE_USB.lib"
+    },
+    "bldc-inverter": {
+      id: "openpe-bldc",
+      sha256: "d54cd05aee1d27e9c17c874be296d636a3127c390d6e9cc35174650544d78c18",
+      file: "models/OpenPE_BLDC.lib"
+    },
+    "battery-balancer": {
+      id: "openpe-bms",
+      sha256: "ca6dba9aa1c9a739da8816fc49fcaf5d942d80b3fc04b5e7b1721c12df6f897a",
+      file: "models/OpenPE_BMS.lib"
+    },
+    "llc-converter": {
+      id: "openpe-llc",
+      sha256: "85902e71e0039f904194b6d172e976a92705d1d9c8551397fecf93ea03f463b9",
+      file: "models/OpenPE_LLC.lib"
+    }
+  }
 };
 
 // lib/simulation-models.ts
@@ -6686,7 +6745,8 @@ var simulationModelDefinitions = [
     sha256: model.modelSha256,
     file: `models/${model.id.replace(/^reference-/, "").toUpperCase()}.lib`
   })),
-  ...emc_flyback_models_lock_default.models
+  ...emc_flyback_models_lock_default.models,
+  ...Object.values(power_models_lock_default.projects)
 ];
 var definitionsByFile = /* @__PURE__ */ new Map();
 var caseInsensitiveFiles = /* @__PURE__ */ new Set();

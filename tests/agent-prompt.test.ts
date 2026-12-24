@@ -1,3 +1,5 @@
+import { partFields } from '../lib/library';
+import { nativeDesignFiles, sheetFor } from './power-fixture';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
@@ -46,7 +48,10 @@ test('live schematic drafting guidance works without the optional PCB guide and 
   assert.match(guidance, /schematic\.drafting/);
   assert.match(guidance, /canonical field IDs for schematic\.text\.position/);
   assert.match(guidance, /schematic\.wires/);
-  assert.match(guidance, /schematic\.organize, submit the connected group moves as one arrangement for that sheet/);
+  assert.match(
+    guidance,
+    /schematic\.organize, submit the connected group moves as one arrangement for that sheet/,
+  );
   assert.doesNotMatch(guidance, /schematic\.(position|connections|arrange|batch)/);
   assert.match(guidance, /explicit polylines/);
   assert.match(guidance, /wire command creates the junction/);
@@ -222,9 +227,9 @@ test('Agent placement guidance includes bounded pad preferences and numeric cons
 });
 
 test('the native EMC Flyback prompt fits provider input while preserving electrical and observed state', async () => {
-  const names = ['emc-flyback.kicad_pro', 'emc-flyback.kicad_sch', 'emc-flyback.kicad_pcb'];
+  const names = nativeDesignFiles('emc-flyback');
   const project = projectFromNativeFiles({
-    entry: names[0],
+    entry: 'emc-flyback.kicad_pro',
     files: await Promise.all(
       names.map(async (name) => ({
         name,
@@ -234,7 +239,7 @@ test('the native EMC Flyback prompt fits provider input while preserving electri
   });
   const native = serializeProject(project);
   const document = JSON.parse(native);
-  const circuit = project.schematic;
+  const circuit = sheetFor(project, 'Q1');
   const context = {
     title: circuit.title,
     id: circuit.id,
@@ -263,7 +268,9 @@ test('the native EMC Flyback prompt fits provider input while preserving electri
     overview.length < text.length / 2,
     'The same large project starts with a compact overview.',
   );
-  const summary = promptContext(overview).workspace.project.schematics[0];
+  const summaries = promptContext(overview).workspace.project.schematics;
+  assert.equal(summaries.length, 1);
+  const summary = summaries.find((page: { id: string }) => page.id === circuit.id);
   assert.equal(summary.counts.components, circuit.parts.length);
   assert.equal(summary.components, undefined);
   assert.equal(summary.connections, undefined);
@@ -271,18 +278,18 @@ test('the native EMC Flyback prompt fits provider input while preserving electri
   assert.ok(text.length < 70_000, 'Send semantic context with ample headroom for a conversation.');
   const sent = promptContext(text);
   const observed = sent.workspace.project;
-  const sheet = observed.schematics[0];
+  const sheet = observed.schematics.find((page: { id: string }) => page.id === circuit.id);
   const q1 = sheet.components.items.find((part: any) => part.ref === 'Q1');
   assert.equal(q1.value, 'IRF520NPBF');
   assert.equal(q1.simulation['Sim.Pins'], '2=D 1=G 3=S');
   assert.equal(
     q1.footprint,
-    document.schematic.components.find((part: any) => part.reference === 'Q1').fields.Footprint,
+    partFields(circuit.parts.find((part) => part.ref === 'Q1')!).Footprint,
   );
   assert.deepEqual(sent.workspace.source, { pending: false, error: '', draftCharacters: 0 });
   assert.deepEqual(sent.workspace.ui, context.workspace.ui);
   assert.deepEqual(sent.workspace.simulation, context.workspace.simulation);
-  assert.deepEqual(observed.nativeFileNames, names);
+  assert.deepEqual([...observed.nativeFileNames].sort(), names);
   assert.equal(observed.nativeFiles, undefined);
   assert.equal(sheet.kicad, undefined);
   assert.equal(sent.parts, undefined, 'Do not duplicate the active sheet at the top level.');

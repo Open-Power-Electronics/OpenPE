@@ -87,10 +87,16 @@ function symbolGraphic({
   voltageSource,
 }: Props & { role: ReturnType<typeof symbolRole>; voltageSource: boolean }) {
   // Counter-transform glyphs around their anchors; geometry still follows the instance.
-  const upright = (x: number, y: number) =>
-    orientation
-      ? `translate(${x} ${y}) rotate(${orientation.rotation}) scale(${orientation.mirror === 'y' ? -1 : 1} ${orientation.mirror === 'x' ? -1 : 1}) translate(${-x} ${-y})`
-      : undefined;
+  const upright = (x: number, y: number, vertical = false) => {
+    if (!orientation && !vertical) return undefined;
+    const unmirror =
+      orientation?.mirror === 'y'
+        ? ' scale(-1 1)'
+        : orientation?.mirror === 'x'
+          ? ' scale(1 -1)'
+          : '';
+    return `translate(${x} ${y}) rotate(${orientation?.rotation ?? 0})${unmirror}${vertical ? ' rotate(-90)' : ''} translate(${-x} ${-y})`;
+  };
   const artwork = symbolArtwork(library, unit);
   const sourceCircle = voltageSource && artwork.sourceCircle;
   return (
@@ -165,7 +171,14 @@ function symbolGraphic({
           const nameSize = nameFont ? num(nameFont) : 1;
           const numberX = x + (length * Math.cos(angle)) / 2;
           const numberY = y - (length * Math.sin(angle)) / 2;
-          const vertical = (labelAngle + (orientation?.rotation ?? 0)) % 180 !== 0;
+          const direction = (((labelAngle + (orientation?.rotation ?? 0)) % 360) + 360) % 360;
+          const vertical = direction % 180 !== 0;
+          // Place names inside the symbol along the pin, with upright
+          // lettering even when the symbol has been rotated or mirrored.
+          const flipped = orientation?.mirror === (vertical ? 'x' : 'y');
+          const nameAnchor = direction < 180 !== flipped ? 'start' : 'end';
+          const nameX = x + (length + 0.7) * Math.cos(angle);
+          const nameY = y - (length + 0.7) * Math.sin(angle);
           const numberFont = role === 'marker' && labelSize('number');
           return (
             <g key={i}>
@@ -198,15 +211,10 @@ function symbolGraphic({
                 name !== '~' &&
                 nameSize > 0 && (
                   <text
-                    x={x + (length + 0.7) * Math.cos(angle)}
-                    y={y - (length + 0.7) * Math.sin(angle)}
-                    transform={upright(
-                      x + (length + 0.7) * Math.cos(angle),
-                      y - (length + 0.7) * Math.sin(angle),
-                    )}
-                    textAnchor={
-                      Math.cos(angle) > 0.5 ? 'start' : Math.cos(angle) < -0.5 ? 'end' : 'middle'
-                    }
+                    x={nameX}
+                    y={nameY}
+                    transform={upright(nameX, nameY, vertical)}
+                    textAnchor={nameAnchor}
                     dominantBaseline="central"
                     fill="var(--schematic-pin-name)"
                     stroke="none"

@@ -6,6 +6,7 @@
   "parts": [
     {
       "ref": "J1",
+      "excluded": false,
       "libId": "Connector_Generic:Conn_01x01",
       "value": "VIN+ 24V",
       "simulation": {},
@@ -13,6 +14,7 @@
     },
     {
       "ref": "J2",
+      "excluded": false,
       "libId": "Connector_Generic:Conn_01x01",
       "value": "VIN- 0V",
       "simulation": {},
@@ -20,6 +22,7 @@
     },
     {
       "ref": "F1",
+      "excluded": false,
       "libId": "Device:Polyfuse",
       "value": "2A/30V PTC",
       "simulation": {},
@@ -27,13 +30,20 @@
     },
     {
       "ref": "D1",
+      "excluded": false,
       "libId": "Device:D_Schottky",
       "value": "SS510C",
-      "simulation": {},
+      "simulation": {
+        "Sim.Library": "models/EMC_SS510C.lib",
+        "Sim.Name": "EMC_SS510C",
+        "Sim.Device": "D",
+        "Sim.Pins": "2=A 1=K"
+      },
       "pins": "[\"1\",[\"-3.81\",\"0\",\"0\"],[\"2.54\"],\"passive\"]|[\"2\",[\"3.81\",\"0\",\"180\"],[\"2.54\"],\"passive\"]"
     },
     {
       "ref": "L1",
+      "excluded": false,
       "libId": "Device:Filter_EMI_CommonMode",
       "value": "2.2mH",
       "simulation": {},
@@ -41,6 +51,7 @@
     },
     {
       "ref": "CM1",
+      "excluded": false,
       "libId": "Connector_Generic:Conn_01x02",
       "value": "CM bypass +",
       "simulation": {},
@@ -48,6 +59,7 @@
     },
     {
       "ref": "CM2",
+      "excluded": false,
       "libId": "Connector_Generic:Conn_01x02",
       "value": "CM bypass -",
       "simulation": {},
@@ -55,6 +67,7 @@
     },
     {
       "ref": "C1",
+      "excluded": false,
       "libId": "Device:C",
       "value": "1u",
       "simulation": {},
@@ -62,6 +75,7 @@
     },
     {
       "ref": "C2",
+      "excluded": false,
       "libId": "Device:C",
       "value": "10n",
       "simulation": {},
@@ -69,6 +83,7 @@
     },
     {
       "ref": "C3",
+      "excluded": false,
       "libId": "Device:C",
       "value": "10n",
       "simulation": {},
@@ -76,6 +91,7 @@
     },
     {
       "ref": "YCAP",
+      "excluded": false,
       "libId": "Connector_Generic:Conn_01x02",
       "value": "Y-caps to chassis",
       "simulation": {},
@@ -83,6 +99,7 @@
     },
     {
       "ref": "L2",
+      "excluded": false,
       "libId": "Device:L",
       "value": "10uH",
       "simulation": {},
@@ -90,6 +107,7 @@
     },
     {
       "ref": "DM",
+      "excluded": false,
       "libId": "Connector_Generic:Conn_01x02",
       "value": "DM bypass",
       "simulation": {},
@@ -97,6 +115,7 @@
     },
     {
       "ref": "C4",
+      "excluded": false,
       "libId": "Device:C_Polarized",
       "value": "100u",
       "simulation": {},
@@ -104,6 +123,7 @@
     },
     {
       "ref": "C5",
+      "excluded": false,
       "libId": "Device:C",
       "value": "4.7u",
       "simulation": {},
@@ -111,6 +131,7 @@
     },
     {
       "ref": "C6",
+      "excluded": false,
       "libId": "Device:C",
       "value": "4.7u",
       "simulation": {},
@@ -118,6 +139,7 @@
     },
     {
       "ref": "R1",
+      "excluded": false,
       "libId": "Device:R",
       "value": "10k",
       "simulation": {},
@@ -125,20 +147,33 @@
     },
     {
       "ref": "D5",
+      "excluded": false,
       "libId": "Device:LED",
       "value": "RED",
-      "simulation": {},
+      "simulation": {
+        "Sim.Library": "models/EMC_board.lib",
+        "Sim.Name": "EMC_RED",
+        "Sim.Device": "D",
+        "Sim.Pins": "2=A 1=K"
+      },
       "pins": "[\"1\",[\"-3.81\",\"0\",\"0\"],[\"2.54\"],\"passive\"]|[\"2\",[\"3.81\",\"0\",\"180\"],[\"2.54\"],\"passive\"]"
     },
     {
       "ref": "U2",
+      "excluded": false,
       "libId": "Regulator_Linear:L78L12_SOT89",
       "value": "L78L12ACUTR",
-      "simulation": {},
+      "simulation": {
+        "Sim.Library": "models/EMC_board.lib",
+        "Sim.Name": "EMC_BIAS",
+        "Sim.Device": "SUBCKT",
+        "Sim.Pins": "3=1 1=2 2=3"
+      },
       "pins": "[\"1\",[\"7.62\",\"0\",\"180\"],[\"2.54\"],\"power_out\"]|[\"2\",[\"0\",\"-7.62\",\"90\"],[\"2.54\"],\"power_in\"]|[\"3\",[\"-7.62\",\"0\",\"0\"],[\"2.54\"],\"power_in\"]"
     },
     {
       "ref": "C7",
+      "excluded": false,
       "libId": "Device:C",
       "value": "100n",
       "simulation": {},
@@ -146,6 +181,7 @@
     },
     {
       "ref": "C8",
+      "excluded": false,
       "libId": "Device:C",
       "value": "10u",
       "simulation": {},
@@ -153,6 +189,7 @@
     },
     {
       "ref": "C9",
+      "excluded": false,
       "libId": "Device:C",
       "value": "100n",
       "simulation": {},
@@ -160,6 +197,7 @@
     },
     {
       "ref": "U1",
+      "excluded": false,
       "libId": "Regulator_Controller:UC3845_SOIC8",
       "value": "UC3845B",
       "simulation": {
@@ -172,6 +210,7 @@
     },
     {
       "ref": "R2",
+      "excluded": false,
       "libId": "Device:R",
       "value": "5.6k",
       "simulation": {},
@@ -179,6 +218,7 @@
     },
     {
       "ref": "C10",
+      "excluded": false,
       "libId": "Device:C",
       "value": "1n",
       "simulation": {},
@@ -186,6 +226,7 @@
     },
     {
       "ref": "C11",
+      "excluded": false,
       "libId": "Device:C",
       "value": "100n",
       "simulation": {},
@@ -193,6 +234,7 @@
     },
     {
       "ref": "C12",
+      "excluded": false,
       "libId": "Device:C",
       "value": "1n",
       "simulation": {},
@@ -200,6 +242,7 @@
     },
     {
       "ref": "R3",
+      "excluded": false,
       "libId": "Device:R",
       "value": "1k",
       "simulation": {},
@@ -207,6 +250,7 @@
     },
     {
       "ref": "C13",
+      "excluded": false,
       "libId": "Device:C",
       "value": "220p",
       "simulation": {},
@@ -214,6 +258,7 @@
     },
     {
       "ref": "R4",
+      "excluded": false,
       "libId": "Device:R",
       "value": "0.15R",
       "simulation": {},
@@ -221,6 +266,7 @@
     },
     {
       "ref": "RG",
+      "excluded": false,
       "libId": "Connector_Generic:Conn_02x03_Odd_Even",
       "value": "Rg select",
       "simulation": {},
@@ -228,6 +274,7 @@
     },
     {
       "ref": "R5",
+      "excluded": false,
       "libId": "Device:R",
       "value": "4.7R",
       "simulation": {},
@@ -235,6 +282,7 @@
     },
     {
       "ref": "R6",
+      "excluded": false,
       "libId": "Device:R",
       "value": "22R",
       "simulation": {},
@@ -242,6 +290,7 @@
     },
     {
       "ref": "R7",
+      "excluded": false,
       "libId": "Device:R",
       "value": "100R",
       "simulation": {},
@@ -249,6 +298,7 @@
     },
     {
       "ref": "R8",
+      "excluded": false,
       "libId": "Device:R",
       "value": "10k",
       "simulation": {},
@@ -256,6 +306,7 @@
     },
     {
       "ref": "Q1",
+      "excluded": false,
       "libId": "Transistor_FET:IRF540N",
       "value": "IRF520NPBF",
       "simulation": {
@@ -269,6 +320,7 @@
     },
     {
       "ref": "MH5",
+      "excluded": false,
       "libId": "Mechanical:MountingHole_Pad",
       "value": "M3 CASE",
       "simulation": {},
@@ -276,6 +328,7 @@
     },
     {
       "ref": "CASE",
+      "excluded": false,
       "libId": "Connector_Generic:Conn_02x03_Odd_Even",
       "value": "Case select",
       "simulation": {},
@@ -283,6 +336,7 @@
     },
     {
       "ref": "C14",
+      "excluded": false,
       "libId": "Device:C",
       "value": "1n",
       "simulation": {},
@@ -290,6 +344,7 @@
     },
     {
       "ref": "T1",
+      "excluded": false,
       "libId": "EMC_Demo:Wurth_750311591",
       "value": "750311591",
       "simulation": {},
@@ -297,6 +352,7 @@
     },
     {
       "ref": "D2",
+      "excluded": false,
       "libId": "Device:D",
       "value": "ES2D",
       "simulation": {
@@ -309,6 +365,7 @@
     },
     {
       "ref": "C15",
+      "excluded": false,
       "libId": "Device:C",
       "value": "22n",
       "simulation": {},
@@ -316,6 +373,7 @@
     },
     {
       "ref": "R9",
+      "excluded": false,
       "libId": "Device:R",
       "value": "4.7k",
       "simulation": {},
@@ -323,6 +381,7 @@
     },
     {
       "ref": "R10",
+      "excluded": false,
       "libId": "Device:R",
       "value": "4.7k",
       "simulation": {},
@@ -330,6 +389,7 @@
     },
     {
       "ref": "R20",
+      "excluded": false,
       "libId": "Device:R",
       "value": "4.7k",
       "simulation": {},
@@ -337,6 +397,7 @@
     },
     {
       "ref": "SNUB",
+      "excluded": false,
       "libId": "Connector_Generic:Conn_01x02",
       "value": "RC snubber on",
       "simulation": {},
@@ -344,6 +405,7 @@
     },
     {
       "ref": "C16",
+      "excluded": false,
       "libId": "Device:C",
       "value": "100p",
       "simulation": {},
@@ -351,6 +413,7 @@
     },
     {
       "ref": "R11",
+      "excluded": false,
       "libId": "Device:R",
       "value": "47R",
       "simulation": {},
@@ -358,6 +421,7 @@
     },
     {
       "ref": "D3",
+      "excluded": false,
       "libId": "Device:D_Schottky",
       "value": "SS510C",
       "simulation": {
@@ -370,6 +434,7 @@
     },
     {
       "ref": "D7",
+      "excluded": false,
       "libId": "Device:D_Schottky",
       "value": "SS510C",
       "simulation": {
@@ -382,6 +447,7 @@
     },
     {
       "ref": "R12",
+      "excluded": true,
       "libId": "Device:R",
       "value": "10R",
       "simulation": {},
@@ -389,6 +455,7 @@
     },
     {
       "ref": "C17",
+      "excluded": true,
       "libId": "Device:C",
       "value": "100p",
       "simulation": {},
@@ -396,6 +463,7 @@
     },
     {
       "ref": "C18",
+      "excluded": false,
       "libId": "Device:C_Polarized",
       "value": "470u",
       "simulation": {},
@@ -403,6 +471,7 @@
     },
     {
       "ref": "C19",
+      "excluded": false,
       "libId": "Device:C_Polarized",
       "value": "470u",
       "simulation": {},
@@ -410,6 +479,7 @@
     },
     {
       "ref": "C20",
+      "excluded": false,
       "libId": "Device:C",
       "value": "22u",
       "simulation": {},
@@ -417,6 +487,7 @@
     },
     {
       "ref": "C21",
+      "excluded": false,
       "libId": "Device:C",
       "value": "22u",
       "simulation": {},
@@ -424,6 +495,7 @@
     },
     {
       "ref": "R13",
+      "excluded": false,
       "libId": "Device:R",
       "value": "1k",
       "simulation": {},
@@ -431,6 +503,7 @@
     },
     {
       "ref": "R14",
+      "excluded": false,
       "libId": "Device:R",
       "value": "4.7k",
       "simulation": {},
@@ -438,13 +511,20 @@
     },
     {
       "ref": "D6",
+      "excluded": false,
       "libId": "Device:LED",
       "value": "GREEN",
-      "simulation": {},
+      "simulation": {
+        "Sim.Library": "models/EMC_board.lib",
+        "Sim.Name": "EMC_GREEN",
+        "Sim.Device": "D",
+        "Sim.Pins": "2=A 1=K"
+      },
       "pins": "[\"1\",[\"-3.81\",\"0\",\"0\"],[\"2.54\"],\"passive\"]|[\"2\",[\"3.81\",\"0\",\"180\"],[\"2.54\"],\"passive\"]"
     },
     {
       "ref": "J3",
+      "excluded": false,
       "libId": "Connector_Generic:Conn_01x01",
       "value": "VOUT +12V",
       "simulation": {},
@@ -452,6 +532,7 @@
     },
     {
       "ref": "J4",
+      "excluded": false,
       "libId": "Connector_Generic:Conn_01x01",
       "value": "VOUT 0V",
       "simulation": {},
@@ -459,6 +540,7 @@
     },
     {
       "ref": "R15",
+      "excluded": false,
       "libId": "Device:R",
       "value": "39k",
       "simulation": {},
@@ -466,6 +548,7 @@
     },
     {
       "ref": "R16",
+      "excluded": false,
       "libId": "Device:R",
       "value": "10k",
       "simulation": {},
@@ -473,6 +556,7 @@
     },
     {
       "ref": "U3",
+      "excluded": false,
       "libId": "Reference_Voltage:TL431DBZ",
       "value": "TL431AIDBZR",
       "simulation": {
@@ -485,6 +569,7 @@
     },
     {
       "ref": "R17",
+      "excluded": false,
       "libId": "Device:R",
       "value": "1k",
       "simulation": {},
@@ -492,6 +577,7 @@
     },
     {
       "ref": "R18",
+      "excluded": false,
       "libId": "Device:R",
       "value": "1k",
       "simulation": {},
@@ -499,6 +585,7 @@
     },
     {
       "ref": "R19",
+      "excluded": false,
       "libId": "Device:R",
       "value": "10k",
       "simulation": {},
@@ -506,6 +593,7 @@
     },
     {
       "ref": "C22",
+      "excluded": false,
       "libId": "Device:C",
       "value": "47n",
       "simulation": {},
@@ -513,6 +601,7 @@
     },
     {
       "ref": "U4",
+      "excluded": false,
       "libId": "Isolator:LTV-817S",
       "value": "LTV-817S",
       "simulation": {
@@ -525,6 +614,7 @@
     },
     {
       "ref": "SGCH",
+      "excluded": false,
       "libId": "Connector_Generic:Conn_01x02",
       "value": "SGND to chassis",
       "simulation": {},
@@ -532,6 +622,7 @@
     },
     {
       "ref": "YPS",
+      "excluded": false,
       "libId": "Connector_Generic:Conn_02x02_Odd_Even",
       "value": "Pri-sec Y-cap",
       "simulation": {},
@@ -539,6 +630,7 @@
     },
     {
       "ref": "C23",
+      "excluded": false,
       "libId": "Device:C",
       "value": "1n",
       "simulation": {},
@@ -546,6 +638,7 @@
     },
     {
       "ref": "C24",
+      "excluded": false,
       "libId": "Device:C",
       "value": "10n",
       "simulation": {},
@@ -553,6 +646,7 @@
     },
     {
       "ref": "J5",
+      "excluded": false,
       "libId": "Connector_Generic:Conn_01x01",
       "value": "CHASSIS",
       "simulation": {},
@@ -560,6 +654,7 @@
     },
     {
       "ref": "MH1",
+      "excluded": false,
       "libId": "Mechanical:MountingHole",
       "value": "M3",
       "simulation": {},
@@ -567,6 +662,7 @@
     },
     {
       "ref": "MH2",
+      "excluded": false,
       "libId": "Mechanical:MountingHole",
       "value": "M3",
       "simulation": {},
@@ -574,6 +670,7 @@
     },
     {
       "ref": "MH3",
+      "excluded": false,
       "libId": "Mechanical:MountingHole",
       "value": "M3",
       "simulation": {},
@@ -581,6 +678,7 @@
     },
     {
       "ref": "MH4",
+      "excluded": false,
       "libId": "Mechanical:MountingHole",
       "value": "M3",
       "simulation": {},
@@ -588,6 +686,7 @@
     },
     {
       "ref": "DRAIN",
+      "excluded": false,
       "libId": "Connector:TestPoint",
       "value": "SW",
       "simulation": {},
@@ -595,6 +694,7 @@
     },
     {
       "ref": "GATE",
+      "excluded": false,
       "libId": "Connector:TestPoint",
       "value": "GATE",
       "simulation": {},
@@ -602,6 +702,7 @@
     },
     {
       "ref": "CS",
+      "excluded": false,
       "libId": "Connector:TestPoint",
       "value": "CSRAW",
       "simulation": {},
@@ -609,6 +710,7 @@
     },
     {
       "ref": "PGND1",
+      "excluded": false,
       "libId": "Connector:TestPoint",
       "value": "PGND",
       "simulation": {},
@@ -616,6 +718,7 @@
     },
     {
       "ref": "PGND2",
+      "excluded": false,
       "libId": "Connector:TestPoint",
       "value": "PGND",
       "simulation": {},
@@ -623,6 +726,7 @@
     },
     {
       "ref": "VOUT",
+      "excluded": false,
       "libId": "Connector:TestPoint",
       "value": "VOUT",
       "simulation": {},
@@ -630,6 +734,7 @@
     },
     {
       "ref": "SGND",
+      "excluded": false,
       "libId": "Connector:TestPoint",
       "value": "SGND",
       "simulation": {},
@@ -637,6 +742,7 @@
     },
     {
       "ref": "HS",
+      "excluded": false,
       "libId": "Connector:TestPoint",
       "value": "HS",
       "simulation": {},
@@ -644,6 +750,7 @@
     },
     {
       "ref": "VBUS",
+      "excluded": false,
       "libId": "Connector:TestPoint",
       "value": "VBUS",
       "simulation": {},
@@ -651,6 +758,7 @@
     },
     {
       "ref": "CHAS",
+      "excluded": false,
       "libId": "Connector:TestPoint",
       "value": "CHASSIS",
       "simulation": {},
@@ -658,6 +766,7 @@
     },
     {
       "ref": "#PWR088",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -665,6 +774,7 @@
     },
     {
       "ref": "#PWR089",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -672,6 +782,7 @@
     },
     {
       "ref": "#PWR090",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -679,6 +790,7 @@
     },
     {
       "ref": "#PWR091",
+      "excluded": false,
       "libId": "EMC_Demo:CHASSIS",
       "value": "CHASSIS",
       "simulation": {},
@@ -686,6 +798,7 @@
     },
     {
       "ref": "#PWR092",
+      "excluded": false,
       "libId": "EMC_Demo:VBUS",
       "value": "VBUS",
       "simulation": {},
@@ -693,6 +806,7 @@
     },
     {
       "ref": "#PWR093",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -700,6 +814,7 @@
     },
     {
       "ref": "#PWR094",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -707,6 +822,7 @@
     },
     {
       "ref": "#PWR095",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -714,6 +830,7 @@
     },
     {
       "ref": "#PWR096",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -721,6 +838,7 @@
     },
     {
       "ref": "#PWR097",
+      "excluded": false,
       "libId": "EMC_Demo:VBUS",
       "value": "VBUS",
       "simulation": {},
@@ -728,6 +846,7 @@
     },
     {
       "ref": "#PWR098",
+      "excluded": false,
       "libId": "EMC_Demo:VBUS",
       "value": "VBUS",
       "simulation": {},
@@ -735,6 +854,7 @@
     },
     {
       "ref": "#PWR099",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -742,6 +862,7 @@
     },
     {
       "ref": "#PWR100",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -749,6 +870,7 @@
     },
     {
       "ref": "#PWR101",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -756,6 +878,7 @@
     },
     {
       "ref": "#PWR102",
+      "excluded": false,
       "libId": "EMC_Demo:CHASSIS",
       "value": "CHASSIS",
       "simulation": {},
@@ -763,6 +886,7 @@
     },
     {
       "ref": "#PWR103",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -770,6 +894,7 @@
     },
     {
       "ref": "#PWR104",
+      "excluded": false,
       "libId": "EMC_Demo:SGND",
       "value": "SGND",
       "simulation": {},
@@ -777,6 +902,7 @@
     },
     {
       "ref": "#PWR105",
+      "excluded": false,
       "libId": "EMC_Demo:SGND",
       "value": "SGND",
       "simulation": {},
@@ -784,6 +910,7 @@
     },
     {
       "ref": "#PWR106",
+      "excluded": false,
       "libId": "EMC_Demo:SGND",
       "value": "SGND",
       "simulation": {},
@@ -791,6 +918,7 @@
     },
     {
       "ref": "#PWR107",
+      "excluded": false,
       "libId": "EMC_Demo:SGND",
       "value": "SGND",
       "simulation": {},
@@ -798,6 +926,7 @@
     },
     {
       "ref": "#PWR108",
+      "excluded": false,
       "libId": "EMC_Demo:SGND",
       "value": "SGND",
       "simulation": {},
@@ -805,6 +934,7 @@
     },
     {
       "ref": "#PWR109",
+      "excluded": false,
       "libId": "EMC_Demo:SGND",
       "value": "SGND",
       "simulation": {},
@@ -812,6 +942,7 @@
     },
     {
       "ref": "#PWR110",
+      "excluded": false,
       "libId": "EMC_Demo:SGND",
       "value": "SGND",
       "simulation": {},
@@ -819,6 +950,7 @@
     },
     {
       "ref": "#PWR111",
+      "excluded": false,
       "libId": "EMC_Demo:SGND",
       "value": "SGND",
       "simulation": {},
@@ -826,6 +958,7 @@
     },
     {
       "ref": "#PWR112",
+      "excluded": false,
       "libId": "EMC_Demo:VOUT",
       "value": "VOUT",
       "simulation": {},
@@ -833,6 +966,7 @@
     },
     {
       "ref": "#PWR113",
+      "excluded": false,
       "libId": "EMC_Demo:VBUS",
       "value": "VBUS",
       "simulation": {},
@@ -840,6 +974,7 @@
     },
     {
       "ref": "#PWR114",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -847,6 +982,7 @@
     },
     {
       "ref": "#PWR115",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -854,6 +990,7 @@
     },
     {
       "ref": "#PWR116",
+      "excluded": false,
       "libId": "EMC_Demo:VCC",
       "value": "VCC",
       "simulation": {},
@@ -861,6 +998,7 @@
     },
     {
       "ref": "#PWR117",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -868,6 +1006,7 @@
     },
     {
       "ref": "#PWR118",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -875,6 +1014,7 @@
     },
     {
       "ref": "#PWR119",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -882,6 +1022,7 @@
     },
     {
       "ref": "#PWR120",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -889,6 +1030,7 @@
     },
     {
       "ref": "#PWR121",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -896,6 +1038,7 @@
     },
     {
       "ref": "#PWR122",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -903,6 +1046,7 @@
     },
     {
       "ref": "#PWR123",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -910,6 +1054,7 @@
     },
     {
       "ref": "#PWR124",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -917,6 +1062,7 @@
     },
     {
       "ref": "#PWR125",
+      "excluded": false,
       "libId": "EMC_Demo:VOUT",
       "value": "VOUT",
       "simulation": {},
@@ -924,6 +1070,7 @@
     },
     {
       "ref": "#PWR126",
+      "excluded": false,
       "libId": "EMC_Demo:SGND",
       "value": "SGND",
       "simulation": {},
@@ -931,6 +1078,7 @@
     },
     {
       "ref": "#PWR127",
+      "excluded": false,
       "libId": "EMC_Demo:SGND",
       "value": "SGND",
       "simulation": {},
@@ -938,6 +1086,7 @@
     },
     {
       "ref": "#PWR128",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -945,6 +1094,7 @@
     },
     {
       "ref": "#PWR129",
+      "excluded": false,
       "libId": "EMC_Demo:SGND",
       "value": "SGND",
       "simulation": {},
@@ -952,6 +1102,7 @@
     },
     {
       "ref": "#PWR130",
+      "excluded": false,
       "libId": "EMC_Demo:CHASSIS",
       "value": "CHASSIS",
       "simulation": {},
@@ -959,6 +1110,7 @@
     },
     {
       "ref": "#PWR131",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -966,6 +1118,7 @@
     },
     {
       "ref": "#PWR132",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -973,6 +1126,7 @@
     },
     {
       "ref": "#PWR133",
+      "excluded": false,
       "libId": "EMC_Demo:SGND",
       "value": "SGND",
       "simulation": {},
@@ -980,6 +1134,7 @@
     },
     {
       "ref": "#PWR134",
+      "excluded": false,
       "libId": "EMC_Demo:CHASSIS",
       "value": "CHASSIS",
       "simulation": {},
@@ -987,6 +1142,7 @@
     },
     {
       "ref": "#PWR135",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -994,6 +1150,7 @@
     },
     {
       "ref": "#PWR136",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -1001,6 +1158,7 @@
     },
     {
       "ref": "#PWR137",
+      "excluded": false,
       "libId": "EMC_Demo:PGND",
       "value": "PGND",
       "simulation": {},
@@ -1008,6 +1166,7 @@
     },
     {
       "ref": "#PWR138",
+      "excluded": false,
       "libId": "EMC_Demo:SGND",
       "value": "SGND",
       "simulation": {},
@@ -1015,6 +1174,7 @@
     },
     {
       "ref": "#PWR139",
+      "excluded": false,
       "libId": "EMC_Demo:CHASSIS",
       "value": "CHASSIS",
       "simulation": {},
@@ -1022,6 +1182,7 @@
     },
     {
       "ref": "V1",
+      "excluded": false,
       "libId": "Simulation_SPICE:VDC",
       "value": "${SIM.PARAMS}",
       "simulation": {
@@ -1034,6 +1195,7 @@
     },
     {
       "ref": "R21",
+      "excluded": false,
       "libId": "Device:R",
       "value": "10m",
       "simulation": {},
@@ -1041,18 +1203,20 @@
     },
     {
       "ref": "V2",
+      "excluded": false,
       "libId": "Simulation_SPICE:VDC",
       "value": "${SIM.PARAMS}",
       "simulation": {
         "Sim.Pins": "1=+ 2=-",
         "Sim.Type": "DC",
         "Sim.Device": "V",
-        "Sim.Params": "dc=12"
+        "Sim.Params": "dc=0"
       },
       "pins": "[\"1\",[\"0\",\"5.08\",\"270\"],[\"2.54\"],\"passive\"]|[\"2\",[\"0\",\"-5.08\",\"90\"],[\"2.54\"],\"passive\"]"
     },
     {
       "ref": "R22",
+      "excluded": false,
       "libId": "Device:R",
       "value": "100",
       "simulation": {},
@@ -1060,6 +1224,7 @@
     },
     {
       "ref": "I1",
+      "excluded": false,
       "libId": "Simulation_SPICE:IPULSE",
       "value": "${SIM.PARAMS}",
       "simulation": {
@@ -1076,11 +1241,12 @@
     "T1.6"
   ],
   "groups": [
-    "#PWR088.1|#PWR089.1|#PWR090.1|#PWR093.1|#PWR094.1|#PWR095.1|#PWR096.1|#PWR099.1|#PWR100.1|#PWR101.1|#PWR103.1|#PWR104.1|#PWR105.1|#PWR106.1|#PWR107.1|#PWR108.1|#PWR109.1|#PWR110.1|#PWR111.1|#PWR114.1|#PWR115.1|#PWR117.1|#PWR118.1|#PWR119.1|#PWR120.1|#PWR121.1|#PWR122.1|#PWR123.1|#PWR124.1|#PWR126.1|#PWR127.1|#PWR128.1|#PWR129.1|#PWR131.1|#PWR132.1|#PWR133.1|#PWR135.1|#PWR136.1|#PWR137.1|#PWR138.1|C1.2|C10.2|C11.2|C12.2|C13.2|C14.2|C18.2|C19.2|C20.2|C21.2|C23.1|C24.1|C3.2|C4.2|C5.2|C6.2|C7.2|C8.2|C9.2|CASE.2|CM2.2|D5.1|D6.1|I1.2|J4.1|L1.4|PGND1.1|PGND2.1|R11.2|R13.2|R16.2|R22.2|R4.2|SGCH.1|SGND.1|T1.10|T1.11|T1.12|U1.2|U1.5|U2.2|U3.3|U4.3|V1.2|V2.2|YPS.2|YPS.4",
-    "#PWR091.1|#PWR102.1|#PWR130.1|#PWR134.1|#PWR139.1|CASE.4|CHAS.1|J5.1|SGCH.2|YCAP.2",
-    "#PWR092.1|#PWR097.1|#PWR098.1|#PWR113.1|C15.2|C4.1|C5.1|C6.1|C7.1|DM.2|L2.2|R1.1|R10.2|R20.2|R21.2|R9.2|T1.1|T1.2|U2.3|VBUS.1",
+    "#PWR088.1|#PWR089.1|#PWR090.1|#PWR093.1|#PWR094.1|#PWR095.1|#PWR096.1|#PWR099.1|#PWR100.1|#PWR101.1|#PWR103.1|#PWR114.1|#PWR115.1|#PWR117.1|#PWR118.1|#PWR119.1|#PWR120.1|#PWR121.1|#PWR122.1|#PWR123.1|#PWR124.1|#PWR128.1|#PWR131.1|#PWR132.1|#PWR135.1|#PWR136.1|#PWR137.1|C1.2|C10.2|C11.2|C12.2|C13.2|C14.2|C23.1|C24.1|C3.2|C4.2|C5.2|C6.2|C7.2|C8.2|C9.2|CASE.2|CM2.2|D5.1|L1.4|PGND1.1|PGND2.1|R11.2|R4.2|U1.2|U1.5|U2.2|U4.3|V2.2",
+    "#PWR091.1|#PWR102.1|#PWR130.1|#PWR134.1|#PWR139.1|CASE.4|CHAS.1|J5.1|SGCH.2|V2.1|YCAP.2",
+    "#PWR092.1|#PWR097.1|#PWR098.1|#PWR113.1|C15.2|C4.1|C5.1|C6.1|C7.1|DM.2|L2.2|R1.1|R10.2|R20.2|R9.2|T1.1|T1.2|U2.3|VBUS.1",
+    "#PWR104.1|#PWR105.1|#PWR106.1|#PWR107.1|#PWR108.1|#PWR109.1|#PWR110.1|#PWR111.1|#PWR126.1|#PWR127.1|#PWR129.1|#PWR133.1|#PWR138.1|C18.2|C19.2|C20.2|C21.2|D6.1|I1.2|J4.1|R13.2|R16.2|R22.2|SGCH.1|SGND.1|T1.10|T1.11|T1.12|U3.3|YPS.2|YPS.4",
     "#PWR112.1|#PWR125.1|C17.2|C18.1|C19.1|C20.1|C21.1|D3.1|D7.1|I1.1|J3.1|R13.1|R14.1|R15.1|R17.1|R22.1|VOUT.1",
-    "#PWR116.1|C8.1|C9.1|U1.7|U2.1|V2.1",
+    "#PWR116.1|C8.1|C9.1|U1.7|U2.1",
     "C1.1|C2.1|CM1.2|DM.1|L1.2|L2.1",
     "C10.1|R2.2|U1.4",
     "C11.1|R2.1|U1.8",
@@ -1098,14 +1264,14 @@
     "C24.2|YPS.3",
     "CASE.1|CASE.3|CASE.5|HS.1|MH5.1",
     "CM1.1|D1.1|L1.1",
-    "CM2.1|J2.1|L1.3",
+    "CM2.1|J2.1|L1.3|V1.2",
     "CS.1|Q1.3|R3.1|R4.1|R8.2",
     "D1.2|F1.2",
     "D2.2|DRAIN.1|Q1.2|SNUB.1|T1.3|T1.4",
     "D3.2|D7.2|R12.1|T1.7|T1.8|T1.9",
     "D5.2|R1.2",
     "D6.2|R14.2",
-    "F1.1|J1.1",
+    "F1.1|J1.1|R21.2",
     "GATE.1|Q1.1|R5.2|R6.2|R7.2|R8.1",
     "R17.2|R18.1|U4.1",
     "R18.2|R19.1|U3.1|U4.2",

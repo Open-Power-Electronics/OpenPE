@@ -9,7 +9,8 @@
   .workspace:global(.model-tool-popup):has(.content:not([hidden]) [data-cad-strip]:not([data-cad-strip='edges'],[data-cad-strip='boolean'])):not(
       :has(.fold[aria-expanded='false'])
     ) {
-    width: min(516px, calc(100% - 24px));
+    /* Leave room for the machining tools and the pinned Exit and Finish buttons. */
+    min-width: min(516px, calc(100% - 24px));
   }
 }
 .workspace:global(.model-tool-popup):has(.content:not([hidden]) :is([data-cad-strip='edges'],[data-cad-strip='boolean'])) {

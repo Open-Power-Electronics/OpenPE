@@ -1,3 +1,4 @@
+import portable from '../server/portable-example-assets.mjs';
 import { verifyGraphicsContexts } from './webgpu-test-helpers.mjs';
 import { modelReferenceKey, resolveExampleModelRelative } from '../server/library-format.mjs';
 import { observeEditingBackend } from './model-viewport-test-helpers.mjs';
@@ -169,9 +170,6 @@ try {
   }
   assert.equal(emcResults.size, 32);
   console.log('EMC Flyback: 32/32 models available and tessellated offline.');
-  const portable = JSON.parse(
-    await readFile('resources/example-catalog/pfc-boost-stm32-assets.json', 'utf8'),
-  );
   const verified = new Set();
   for (const entry of portable.footprints) {
     const detail = await service.request({ action: 'detail', kind: 'footprints', id: entry.id });
@@ -185,8 +183,8 @@ try {
       verified.add(model.path);
     }
   }
-  assert.equal(verified.size, 27);
-  console.log('PFC Boost STM32: 27/27 models available and tessellated offline.');
+  assert.equal(verified.size, Object.keys(portable.models).length);
+  console.log(`Power examples: ${verified.size} unique models available and tessellated offline.`);
   if (process.argv.includes('--render')) {
     const { build } = await import('esbuild');
     const { chromium } = await import('playwright');
@@ -215,6 +213,10 @@ try {
         contents: `import React from 'react'; import {createRoot} from 'react-dom/client';
         import Preview from './components/PCBModelPreview';
         import {modelCadFromProject} from './lib/model-cad';
+        import {panelLegend} from './lib/panel-labels';
+        import {pickModelRay} from './lib/model-picking';
+        import {Raycaster,Vector3} from 'three';
+        window.labelPicking={panelLegend,pickModelRay,Raycaster,Vector3};
         const root=createRoot(document.getElementById('root'));
         window.preview=(project,key,cad=modelCadFromProject(project))=>{window.project=project;window.modelCheckReport=null;root.render(<Preview key={key} board={project.pcb} schematic={project.schematic} modelCad={cad} onModelChecksChange={report=>window.modelCheckReport=report}/>)};`,
         resolveDir: process.cwd(),
@@ -302,12 +304,14 @@ try {
       const projects = JSON.parse(
         await readFile('resources/example-catalog/home-manifest.json', 'utf8'),
       );
-      const catalog = [...projects.recent, ...projects.examples];
-      assert.equal(catalog.length, 11);
-      assert.equal(new Set(catalog.map((entry) => entry.id)).size, 11);
+      const catalog = [...projects.examples, ...projects.references];
+      assert.equal(catalog.length, 16);
+      assert.equal(new Set(catalog.map((entry) => entry.id)).size, 16);
       await mkdir('test-results/reference-object', { recursive: true });
       const studioResults = [];
       for (const entry of catalog) {
+        const enclosedProject =
+          projects.examples.includes(entry) || entry.id === 'dc-electronic-load';
         const project = projectFromNativeFiles(
           await nativeProject.readNativeProject(
             path.resolve(
@@ -328,12 +332,23 @@ try {
           ...new Set(bodies.flatMap((body) => (body.footprintId ? [body.footprintId] : []))),
         ];
         const expectedInstances = [];
+        const bareSites = [];
         for (const footprint of project.pcb.footprints) {
           const detail = details.get(footprint.libraryId);
           assert.ok(detail, `${footprint.libraryId}: missing checked footprint detail`);
-          const assigned = footprint.models ?? detail.models;
+          const assigned = footprint.models ?? (linked.includes(footprint.id) ? [] : detail.models);
           const name = footprint.reference || footprint.libraryId;
-          assert.ok(assigned.length, `${name}: No model assigned`);
+          const bare =
+            entry.id === 'llc-converter' &&
+            (/_DNP(?:_|$)|:(?:TestPoint_|SolderJumper-|dummy_net_line_)/.test(
+              footprint.libraryId,
+            ) ||
+              /^LOGO[1-7]$/.test(footprint.reference));
+          if (bare) bareSites.push(footprint.id);
+          assert.ok(
+            assigned.length || bare || linked.includes(footprint.id),
+            `${name}: No model assigned`,
+          );
           for (const model of assigned) {
             if (model.hidden) continue;
             const index = detail.models.findIndex(
@@ -348,11 +363,27 @@ try {
         if (entry.id === 'emc-flyback-demo') {
           assert.equal(expectedInstances.length, 83);
           assert.equal(linked.length, 5);
+          assert.equal(bodies.length, 33);
+        } else if (entry.id === 'llc-converter') {
+          assert.equal(linked.length, 5);
+          assert.equal(expectedInstances.length, 176);
+          assert.equal(bareSites.length, 28);
+          assert.equal(bodies.length, 29);
+        } else if (enclosedProject && entry.id !== 'pfc-boost-stm32') {
+          assert.equal(linked.length, 4);
+          assert.equal(expectedInstances.length, project.pcb.footprints.length - linked.length);
+          const count = {
+            'usb-c-buck-boost': 26,
+            'bldc-inverter': 24,
+            'battery-balancer': 24,
+            'dc-electronic-load': 22,
+          };
+          assert.equal(bodies.length, count[entry.id], entry.title);
         } else {
           assert.deepEqual(linked, []);
           if (entry.id === 'pfc-boost-stm32') {
             assert.equal(expectedInstances.length, 90);
-            assert.equal(bodies.length, 26);
+            assert.equal(bodies.length, 32);
           }
         }
         await page.evaluate(({ project, key }) => window.preview(project, key), {
@@ -387,6 +418,17 @@ try {
           }, linked),
           [],
           'Linked hardware has neither STEP duplicates nor estimates.',
+        );
+        assert.deepEqual(
+          await page.evaluate((ids) => {
+            const visible = [];
+            window.modelScene.traverseVisible((node) => {
+              if (ids.includes(node.userData.footprintId)) visible.push(node.userData.footprintId);
+            });
+            return visible;
+          }, bareSites),
+          [],
+          'Bare sites have no visible package or estimate.',
         );
         const loadedBodies = await page.evaluate(() => {
           const ids = new Set();
@@ -423,7 +465,63 @@ try {
             'ms',
           );
         }
-        if (linked.length) {
+        const printed = await page.evaluate(() => {
+          const labels = [];
+          window.modelScene.traverseVisible((node) => {
+            if (node.name === 'Terminal labels') labels.push(node.children.length);
+          });
+          return labels;
+        });
+        assert.deepEqual(
+          printed,
+          bodies.filter((body) => body.labels).map(() => 2),
+          entry.title,
+        );
+        if (entry.id === 'dc-electronic-load') {
+          assert.equal(printed.length, 1, entry.title + ' has one printed cover');
+          const cover = bodies.find((body) => body.labels);
+          const missed = await page.evaluate((cover) => {
+            const { panelLegend, pickModelRay, Raycaster, Vector3 } = window.labelPicking;
+            const panel = window.modelScene.getObjectByName('Terminal labels').parent;
+            panel.updateWorldMatrix(true, true);
+            const top = cover.size.z / 2;
+            const direction = new Vector3(0, 0, -1).transformDirection(panel.matrixWorld);
+            // Use each mark's centre and padded corners on the tessellated stock.
+            // Printing itself must never intercept a pick or bridge a cut.
+            const samples = [
+              [0, 0],
+              [-1, -1],
+              [1, -1],
+              [-1, 1],
+              [1, 1],
+            ];
+            return cover.labels.filter((label) => {
+              const { width, height } = panelLegend(label);
+              return samples.some(([dx, dy]) => {
+                const x = label.x + (dx * width) / 2;
+                const y = label.y + (dy * height) / 2;
+                const origin = panel.localToWorld(new Vector3(x, -y, top + 1));
+                const ray = new Raycaster(origin, direction);
+                const hit = pickModelRay(panel, ray, { cad: true, components: false }).cad;
+                return (
+                  hit?.id !== cover.id ||
+                  Math.hypot(hit.local.x - x, hit.local.y - y, hit.local.z - top) >= 0.001
+                );
+              });
+            });
+          }, cover);
+          assert.deepEqual(missed, [], entry.title + ' labels must sit entirely on the top face');
+        } else {
+          assert.deepEqual(printed, [], entry.title + ' has no panel print');
+        }
+        if (enclosedProject) {
+          await page.getByRole('button', { name: 'Top view', exact: true }).click();
+          await page.locator('.pcb-model-canvas').screenshot({
+            path: `test-results/reference-object/${entry.id}-cover.png`,
+          });
+          await page.getByRole('button', { name: 'Isometric view', exact: true }).click();
+        }
+        if (entry.id === 'emc-flyback-demo') {
           const head = bodies.find((body) => body.name === 'MH5 pan head');
           assert.ok(await page.evaluate((id) => window.focusSolid(id), head.id));
           await page.locator('.pcb-model-canvas').screenshot({

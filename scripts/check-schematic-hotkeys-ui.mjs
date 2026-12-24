@@ -655,10 +655,12 @@ async function expectPartsSearchUnchanged(t, before) {
 }
 
 try {
-  await run('header logo opens Home by pointer or keyboard and retains Source', async (t) => {
+  await run('header logo and rail open Home by pointer or keyboard and retain Source', async (t) => {
     const header = t.page.locator('.app-header');
-    const logo = header.getByRole('button', { name: 'Home', exact: true });
-    const railHome = t.page.locator(':is(.nav-rail, .home-sidebar) [aria-label="Home"]');
+    const logo = header.getByRole('button', { name: 'Open Home', exact: true });
+    const railHome = t.page
+      .locator('.nav-rail:visible, .home-sidebar:visible')
+      .getByRole('button', { name: 'Home', exact: true });
     const home = t.page.getByRole('region', { name: 'Welcome to OpenPE', exact: true });
     const reopen = t.page
       .getByRole('navigation', { name: 'Home navigation', exact: true })
@@ -669,12 +671,12 @@ try {
       await header.locator('.header-project-title').innerText(),
       t.nativeBaseline.name ?? t.nativeBaseline.schematic.title,
     );
-    assert.equal(await railHome.count(), 0);
+    assert.equal(await railHome.getAttribute('aria-current'), null);
     await logo.click();
     await home.waitFor();
     assert.equal(await logo.getAttribute('aria-current'), 'page');
     assert.equal(await header.locator('.header-project-title').count(), 0);
-    assert.equal(await railHome.count(), 0);
+    assert.equal(await railHome.getAttribute('aria-current'), 'page');
     await t.page.route('http://localhost/api/plugins?*', (route) =>
       route.fulfill({
         json: {
@@ -689,7 +691,11 @@ try {
     );
     await t.button('Plugins').click();
     await t.page.getByRole('navigation', { name: 'Plugin page navigation' }).waitFor();
-    assert.equal(await railHome.count(), 0);
+    assert.equal(await railHome.getAttribute('aria-current'), null);
+    await railHome.click();
+    await home.waitFor();
+    await reopen.click();
+    await t.canvas.waitFor();
     await logo.press('Space');
     await home.waitFor();
     await reopen.click();
@@ -713,7 +719,7 @@ try {
       'A composing Enter is cancelled before button activation.',
     );
     assert.equal(await home.count(), 0);
-    await logo.press('Enter');
+    await railHome.press('Enter');
     await home.waitFor();
     await reopen.click();
     assert.equal(await readSource(t.page), draft);
@@ -785,6 +791,7 @@ try {
       const blockId = await sheetButton.getAttribute('data-schematic-sheet-block');
       const block = t.canvas.locator(`[data-schematic-sheet-block="${blockId}"]`);
       const captions = t.canvas.locator(`[data-schematic-sheet-caption-owner="${blockId}"]`);
+      assert.equal(await captions.locator('.schematic-sheet-heading svg').count(), 0);
       assert.equal(await t.page.getByRole('dialog').count(), 0);
       if (last === first) {
         const frame = block.locator(':scope > .schematic-sheet-frame');
@@ -2610,7 +2617,10 @@ try {
         1,
       );
       assert.equal(await preview.locator('text').textContent(), 'NET');
-      assert.equal(await preview.locator('path').count(), global ? 1 : 0);
+      assert.equal(await preview.locator('path, polygon').count(), 0);
+      assert.equal(await preview.locator('circle').count(), 1);
+      assert.equal(await preview.locator('.global-net-label').count(), global ? 1 : 0);
+      if (global) assert.equal(await preview.locator('rect').getAttribute('stroke'), 'none');
       assert.equal(await preview.getAttribute('pointer-events'), 'none');
       assert.equal(await preview.getAttribute('data-export-exclude'), 'true');
       await t.move(target);
@@ -2619,7 +2629,12 @@ try {
       await t.click(target);
       const placed = t.canvas.getByTestId('label-NET');
       assert.equal(await placed.getAttribute('transform'), transform(target) + ' rotate(0)');
-      assert.equal(await placed.locator('path:not([data-selection-only] *)').count(), global ? 1 : 0);
+      assert.equal(await placed.locator('path, polygon, rect:not([stroke="none"])').count(), 0);
+      assert.equal(await placed.locator('circle:not([data-selection-only] *)').count(), 1);
+      assert.equal(
+        await placed.locator('.global-net-label:not([data-selection-only] *)').count(),
+        global ? 1 : 0,
+      );
       await preview.waitFor({ state: 'detached' });
       await t.undo();
     }

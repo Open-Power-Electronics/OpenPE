@@ -5,8 +5,8 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import manifest from '../resources/example-catalog/home-manifest.json' with { type: 'json' };
 
-const catalog = [...manifest.recent, ...manifest.examples];
-assert.equal(catalog.length, 11);
+const catalog = [...manifest.examples, ...manifest.references];
+assert.equal(catalog.length, 16);
 assert.equal(new Set(catalog.map((entry) => entry.id)).size, catalog.length);
 const output = 'test-results/example-text-layout';
 const auditOnly = process.argv.includes('--audit');
@@ -15,12 +15,13 @@ const bundle = await build({
     contents: `import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
       import Canvas from './components/Canvas';
       import {createHomeExample} from './lib/create-home-example';
+      import {projectSchematicPages} from './lib/kicad-project';
       import {defaultSchematicLayers} from './lib/schematic-layers';
       import {pinPositions} from './lib/circuit';
       import {onWire,samePoint} from './lib/wiring';
       function describeRow(project){
         const d=project.schematic;
-        const roots=d.parts.filter(p=>/^J\\d+$/.test(p.ref)&&/^Connector(?:_|:)/.test(p.libId)||p.ref==='V1'||p.libId==='Device:R'&&!project.pcb.footprints.some(f=>f.symbolId===p.id));
+        const roots=d.parts.filter(p=>/^J\\d+$/.test(p.ref)&&/^Connector(?:_|:)/.test(p.libId)||p.ref==='V1'||p.ref.startsWith('#FLG')||p.libId==='Device:R'&&!project.pcb.footprints.some(f=>f.symbolId===p.id));
         const xs=[...new Set(roots.map(p=>p.x))].sort((a,b)=>a-b);
         const owners={};
         for(const [column,x] of xs.entries()){
@@ -34,10 +35,15 @@ const bundle = await build({
         return {xs,owners,refs:Object.fromEntries(d.parts.filter(p=>owners[p.id]!==undefined).map(p=>[p.ref,owners[p.id]]))};
       }
       function Fixture(){const [project,setProject]=useState(createHomeExample(window.exampleId,id=>id));
-        window.chooseExample=id=>{const next=createHomeExample(id,id=>id);window.expectedProjectId=next.id;setProject(next);};
+        const [sheet,setSheet]=useState(0);
+        const pages=React.useMemo(()=>projectSchematicPages(project),[project]);
+        window.chooseExample=id=>{const next=createHomeExample(id,id=>id);window.expectedProjectId=next.id;setSheet(0);setProject(next);};
+        window.chooseSheet=setSheet;
+        window.pageNames=pages.map(item=>item.fileName);
+        window.sheetIndex=sheet;
         window.exampleProject=project;
         window.exampleRow=project.extensions['org.openpe.reference-example']?describeRow(project):null;
-        return <Canvas key={project.id} doc={project.schematic} selection={[]} onSelection={()=>{}}
+        return <Canvas key={project.id+'/'+sheet} doc={pages[sheet].circuit} pages={pages} selection={[]} onSelection={()=>{}}
           onSelect={()=>{}} tool="select" setTool={()=>{}} kind="R"
           annotations={[]} annotationSessionId="example-text" onAnnotationsChange={()=>{}} onCommit={()=>false} fitKey={1}
           onPosition={()=>{}} grid={false} gridSpacing={1.27} layers={defaultSchematicLayers}/>}
@@ -137,6 +143,9 @@ try {
   );
   await page.goto('http://localhost/');
   await page.evaluate((id) => {
+    // Inspect the complete SVG export geometry, including wires and symbol
+    // strokes that the WebGPU compositor would mask after its first frame.
+    Object.defineProperty(navigator, 'gpu', { value: undefined });
     window.exampleId = id;
   }, catalog[0].id);
   await page.addStyleTag({ content: css });
@@ -147,6 +156,16 @@ try {
   for (const entry of catalog) {
     await page.evaluate((id) => window.chooseExample(id), entry.id);
     await page.waitForFunction(() => window.exampleProject?.id === window.expectedProjectId);
+    const files = await page.evaluate(() => window.pageNames);
+    for (const [index, file] of files.entries()) {
+      if (index) {
+        await page.evaluate((index) => window.chooseSheet(index), index);
+        await page.waitForFunction((index) => window.sheetIndex === index, index);
+      }
+      await checkSheet(index === 0 ? entry.id : entry.id + '-' + file.replace(/\.kicad_sch$/, ''));
+    }
+  }
+  async function checkSheet(id) {
     await page.getByTestId('schematic-canvas').waitFor();
     await page.evaluate(
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
@@ -208,6 +227,8 @@ try {
                   : 'note',
             ref: field ? field[2].replace(/-Sim\.Params$/, '') : part || null,
             field: Boolean(field),
+            sheetCaption: Boolean(node.closest('[data-schematic-sheet-caption]')),
+            global: node.classList.contains('global-net-label'),
             owner: node.closest('[data-selection-id]')?.getAttribute('data-selection-id'),
             polygon,
             bbox: bounds(polygon),
@@ -301,9 +322,24 @@ try {
       };
     });
     const collisions = [];
-    for (const field of data.fields) {
+    // A pin caption sits inside its parent block. Audit exposed port names,
+    // notes and net labels as well as editable fields against the full SVG.
+    const annotations = data.fields.slice();
+    if (manifest.examples.some((entry) => id === entry.id || id.startsWith(entry.id + '-')))
+      annotations.push(
+        ...data.texts.filter((t) => t.owner && t.kind !== 'pin-text' && !t.sheetCaption),
+      );
+    const checked = new Set();
+    const backings = new Map();
+    for (const shape of data.shapes) {
+      if (shape.kind !== 'net-label' || shape.tag === 'circle') continue;
+      assert.equal(shape.strokeWidth, 0, `${id}: net labels have no border.`);
+      if (shape.filled) backings.set(shape.owner, shape);
+    }
+    for (const field of annotations) {
+      checked.add(field);
       for (const text of [...data.texts, ...data.fields]) {
-        if (text.id === field.id || (text.field && text.id < field.id)) continue;
+        if (checked.has(text)) continue;
         if (boundsOverlap(field.bbox, text.bbox) && polygonsOverlap(field.polygon, text.polygon))
           collisions.push({
             field: field.id,
@@ -315,6 +351,13 @@ try {
       }
       for (const shape of data.shapes) {
         if (!boundsOverlap(field.bbox, shape.bbox, shape.strokeWidth / 2)) continue;
+        if (!field.field && shape.owner === field.owner) continue;
+        // Inline global names have an opaque backing which masks the
+        // through conductor. Require all four text corners inside that fill.
+        if (field.global && shape.kind === 'wire' && shape.tag === 'line') {
+          const backing = backings.get(field.owner);
+          if (backing && field.polygon.every((p) => pointInPolygon(p, backing.points))) continue;
+        }
         if (
           (shape.strokeWidth &&
             shape.segments.some(([a, b]) =>
@@ -333,6 +376,17 @@ try {
           });
       }
     }
+    const masks = [...backings.values()];
+    for (const [i, a] of masks.entries())
+      for (const b of masks.slice(i + 1)) {
+        const radius = (a.strokeWidth + b.strokeWidth) / 2;
+        if (!boundsOverlap(a.bbox, b.bbox, radius)) continue;
+        if (
+          a.segments.some(([v, w]) => segmentHitsPolygon(v, w, b.points, radius)) ||
+          pointInPolygon(b.points[0], a.points)
+        )
+          collisions.push({ field: a.id, text: a.owner, obstacle: b.id, kind: 'label backing' });
+      }
     const items = [...data.fields, ...data.texts, ...data.shapes].map((item) => ({
       ...item,
       column: data.row?.owners[item.owner] ?? data.row?.refs[item.ref],
@@ -342,8 +396,12 @@ try {
       bottom: item.bbox.y + item.bbox.height + (item.strokeWidth || 0) / 2,
     }));
     const rowColumns = (data.row?.xs ?? []).map((x, column) => {
-      const members = items.filter((item) => item.column === column);
-      assert.ok(members.length, `${entry.id}: row column ${column} is visible.`);
+      // The pulse specification spans the strip above the terminals. It still
+      // participates in every glyph, stroke and vertical-clearance assertion.
+      const members = items.filter(
+        (item) => item.column === column && !(item.ref === 'V1' && item.text?.startsWith('y1=')),
+      );
+      assert.ok(members.length, `${id}: row column ${column} is visible.`);
       return {
         x,
         left: Math.min(...members.map((item) => item.left)),
@@ -361,6 +419,7 @@ try {
     const rowLayout = data.row
       ? {
           columns: rowColumns,
+          sourceColumn: data.row.refs.V1,
           gaps,
           leftOffset: rowColumns[0].left - lowerBounds.left,
           rightOffset: rowColumns.at(-1).right - lowerBounds.right,
@@ -368,18 +427,19 @@ try {
         }
       : null;
     const report = {
-      id: entry.id,
+      id,
       fields: data.fields.length,
+      annotations: annotations.length,
       collisions: collisions.length,
       rowLayout,
     };
     reports.push(report);
     await writeFile(
-      `${output}/${entry.id}.json`,
-      JSON.stringify({ id: entry.id, ...data, collisions, rowLayout }, null, 2),
+      `${output}/${id}.json`,
+      JSON.stringify({ id, ...data, collisions, rowLayout }, null, 2),
     );
-    await page.getByTestId('schematic-canvas').screenshot({ path: `${output}/${entry.id}.png` });
-    console.log(`${entry.id}: ${data.fields.length} fields, ${collisions.length} overlaps`);
+    await page.getByTestId('schematic-canvas').screenshot({ path: `${output}/${id}.png` });
+    console.log(`${id}: ${annotations.length} annotations, ${collisions.length} overlaps`);
     if (rowLayout)
       console.log(
         `  Row gaps: ${gaps.map((gap) => gap.toFixed(2)).join(', ')} mm; edge offsets ${rowLayout.leftOffset.toFixed(2)}, ${rowLayout.rightOffset.toFixed(2)} mm; vertical gap ${rowLayout.verticalGap.toFixed(2)} mm`,
@@ -400,13 +460,20 @@ try {
   if (!auditOnly)
     for (const report of reports) {
       if (!report.rowLayout) continue;
-      const { gaps, leftOffset, rightOffset, verticalGap } = report.rowLayout;
+      const { columns, sourceColumn, gaps, leftOffset, rightOffset, verticalGap } =
+        report.rowLayout;
       const precision = 0.001; // SVG glyph measurements use single-precision coordinates.
       assert.ok(Math.min(...gaps) > 0, `${report.id}: row columns overlap.`);
-      assert.ok(
-        Math.max(...gaps) - Math.min(...gaps) <= 1.27 + precision,
-        `${report.id}: row gaps differ by more than grid tolerance.`,
-      );
+      // Terminals and the narrower source/rail flags/loads each use their
+      // own pitch. Caption lengths need not be equal across different parts.
+      for (const group of [columns.slice(0, sourceColumn), columns.slice(sourceColumn)]) {
+        assert.ok(group.length >= 2);
+        const pitch = group.slice(1).map((c, i) => c.x - group[i].x);
+        assert.ok(
+          Math.max(...pitch) - Math.min(...pitch) <= 1.27 + precision,
+          `${report.id}: column pitch differs by more than grid tolerance.`,
+        );
+      }
       assert.ok(
         Math.abs(leftOffset) <= 1.27 + precision && Math.abs(rightOffset) <= 1.27 + precision,
         `${report.id}: row width differs from the lower circuit.`,

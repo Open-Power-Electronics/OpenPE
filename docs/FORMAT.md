@@ -261,7 +261,7 @@ Native `.kicad_pro` text variables retain application-owned project metadata:
 
 | Variable / private extension                | Content                                                                                                                                                                                         |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OPENPE_PROJECT_NAME`                       | Project display name, a string of 1–4096 characters. Absent names use the native entry's filename stem. Rename retains filenames and unrelated settings; Save as controls the destination stem. |
+| `OPENPE_PROJECT_NAME`                       | Project display name, a string of 1–4096 characters. Absent names use the native entry's filename stem. Display-only edits retain filenames and unrelated settings. The desktop file rename option also changes the destination stem. |
 | `OPENPE_COMPONENT_TAGS`                     | Version 1 component tag names, colors and schematic member IDs. |
 | `OPENPE_COMPONENT_RULES`                    | Version 1 project component clearance and directed rules owned by primary-schematic component UUIDs. Targets are schematic components or native PCB pads. |
 | `OPENPE_PAD_PLACEMENT_RULES`                | Version 1 directed pad-to-pad and pad-to-footprint placement rules identified by native PCB UUIDs. |
@@ -380,7 +380,15 @@ The version-1 recipe holds up to 64 boxes, cylinders, spheres, cones, profile
 extrusions or Boolean results. Each body may retain a
 `color` override as a six-digit RGB hex string (`#RRGGBB`); absent color uses the
 selected material palette. Color is independent of material and opacity, survives
-native Save/Source/history and is excluded from geometry recipes and kernel keys. Extrusions use local XY
+native Save/Source/history and is excluded from geometry recipes and kernel keys.
+
+Optional [panel labels](LAYOUT.md#panel-labels) persist on the body in the
+OpenPE recipe inside the matching `.FCStd`. They follow the validated part
+on a FreeCAD resave. OpenPE draws the print in Assembly. It creates no
+FreeCAD text features, engraved edges or additional STEP geometry. See
+[the CAD fields](API.md#model-cad-capabilities) for the serialized limits.
+
+Extrusions use local XY
 rectangle/circle profiles or 3–128-point simple implicitly closed polygons;
 polygon bounds are centred and match X/Y dimensions. Z is extrusion depth.
 A base chamfer or fillet stores up to 448 distinct rim and vertical edge IDs.
@@ -642,6 +650,19 @@ operation. An external replacement stays untouched and the error identifies it.
 Update baseline/grant only after success. Cancellation/failure preserves work.
 Valid Source may already have committed before a picker is cancelled; that edit
 remains undoable. Invalid Source blocks the picker/write.
+
+Desktop **Save and rename KiCad files** uses the same destination mapping as
+Save as, inside the granted directory. Choose a new filename stem without a
+path or KiCad extension. Existing destinations, including case-only collisions,
+block the rename. OpenPE checks original design locks and fingerprints of
+unlocked sources, publishes the new files, then removes only the admitted
+files superseded by this mapping. The old project entry is removed last.
+These removals participate in the same sibling rollback. The directory itself,
+unrelated files and result folders stay in place. There is no cross-file crash
+guarantee. Projects without a saved destination use the native picker. Managed
+examples require a personal destination outside the example root.
+Undo restores the display name and project content. It does not reverse a
+completed disk operation. Use the same option to change filenames back.
 
 Portable `.lib`, footprint and STEP sidecars travel beside native files.
 Simulation model filenames must match the current pinned component registry.

@@ -1,0 +1,13 @@
+* OpenPE contributors. SPDX-License-Identifier: Apache-2.0
+* Nominal operating-point models. No surge, trip or thermal behaviour.
+.model EMC_RED D(Is=3e-18 N=1.95 Rs=15)
+.model EMC_GREEN D(Is=5e-22 N=1.95 Rs=15)
+.subckt EMC_BIAS vin out com
+Breg drive com V=min(12,max(0,V(vin,com)-1.9))
+Rout drive sense 0.3
+Vout sense out 0
+Fload vin com Vout 1
+Rq vin com 5.1k
+* Average bias draw of the behavioural PWM stage.
+Rbias out com 1.5k
+.ends EMC_BIAS

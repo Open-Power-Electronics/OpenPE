@@ -83,6 +83,8 @@ test('static schema pruning preserves complete native snapshot validation and er
       ['schematic', 'nets', 0, 'pcb', 'tracks', 0, 'order'],
       ['schematic', 'nets', 0, 'pcb', 'vias', 0, 'order'],
       ['schematic', 'nets', 0, 'pcb', 'zones', 0, 'order'],
+      ['pcb', 'footprints', 0, 'pads', 0, 'shape'],
+      ['pcb', 'footprints', 0, 'side'],
       ['pcb', 'graphics', 0, 'layer'],
       ['pcb', 'zones', 0, 'order'],
       ['nativeFiles', 'files', 0, 'encoding'],
@@ -95,7 +97,10 @@ test('static schema pruning preserves complete native snapshot validation and er
       assert.equal(reference.validate(changed), false);
       compare(reference.validate, pruned.validate, changed);
     }
-    for (const path of [[], ['schematic'], ['schematic', 'components', 0]]) {
+    const component = fixture.schematic.components?.length
+      ? ['schematic', 'components', 0]
+      : ['pcb', 'footprints', 0];
+    for (const path of [[], ['schematic'], component]) {
       const changed = structuredClone(fixture);
       let parent = changed;
       for (const key of path) parent = parent[key];

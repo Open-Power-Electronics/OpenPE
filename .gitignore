@@ -38,14 +38,18 @@ node_modules/
 /resources/example-catalog/footprints/emc-flyback/models/*
 !/resources/example-catalog/footprints/emc-flyback/models/M3_8mm_StandOff_Assembly.step
 
-# Prepared project assets; EMC's four authored SPICE libraries stay tracked
-/examples/**/models/
-!/examples/emc-flyback/models/
-/examples/emc-flyback/models/*
+# Prepared project assets. Only the reviewed, authored SPICE libraries are tracked.
+/examples/**/models/*
 !/examples/emc-flyback/models/*.lib
+!/examples/pfc-boost-stm32/models/OpenPE_PFC.lib
+!/examples/usb-c-buck-boost/models/OpenPE_USB.lib
+!/examples/bldc-inverter/models/OpenPE_BLDC.lib
+!/examples/battery-balancer/models/OpenPE_BMS.lib
+!/examples/llc-converter/models/OpenPE_LLC.lib
 /examples/**/3D/*.step
 /examples/**/footprints/*.step
 /examples/**/licenses/
+!/examples/battery-balancer/LICENSES/
 /examples/**/datasheets/*.pdf
 /tests/fixtures/**/models/
 

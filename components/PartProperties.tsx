@@ -23,6 +23,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { Circuit, Part } from '@/lib/circuit';
+import type { SheetPage } from '@/lib/schematic-hierarchy';
+import { spiceCircuitForPages } from '@/plugins/spice-simulation/domain/spice';
 import { componentPinCount, displayPartValue, footprintSearchTerm, onlineFootprintLibrary, partFields, partFootprint } from '@/lib/library';
 import {
   preparePartProperties,
@@ -153,6 +155,7 @@ function propertyRows(part: Part): PropertyRow[] {
 function PartProperties({
   part,
   circuit,
+  simulationPages,
   onSave,
   modelFields,
   geometryFields,
@@ -174,6 +177,7 @@ function PartProperties({
   geometryFields?: ReactNode;
   tabAction?: ReactNode;
   circuit?: Circuit;
+  simulationPages?: readonly SheetPage[];
   active?: boolean;
   locked?: boolean;
   /** The Pulsim plugin supplies the fields and owns its analysis draft. */
@@ -200,9 +204,12 @@ function PartProperties({
   const presentation = useMemo(
     () =>
       spiceAvailable
-        ? simulationComponentPresentation(part, circuit)
+        ? simulationComponentPresentation(
+            part,
+            simulationPages?.length ? spiceCircuitForPages(simulationPages) : circuit,
+          )
         : { model: '', basicModel: '', initial: '' },
-    [part, circuit, spiceAvailable],
+    [part, circuit, simulationPages, spiceAvailable],
   );
   const valueOwnsParams = part.value === '${SIM.PARAMS}' && !!fields['Sim.Params'];
   const visibleRow = (row: FieldRow) =>

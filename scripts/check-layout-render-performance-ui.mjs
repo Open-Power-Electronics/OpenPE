@@ -29,7 +29,6 @@ const overlayBoard = {
     symbolId: null,
     libraryId: 'Test:Overlay',
     rotation: 0,
-    ...(index === 0 ? { locked: true } : {}),
     graphics: [],
     pads: [
       {
@@ -339,13 +338,6 @@ const bundle = await build({
                 airwirePaint,
                 `${airwirePaint}\n        window.layoutWork.airwirePaints++,`,
               );
-              const lockPosition =
-                '        const at = footprintPoint(footprint, { x: bounds.maxX, y: bounds.minY });';
-              assert.equal(contents.split(lockPosition).length - 1, 1);
-              contents = contents.replace(
-                lockPosition,
-                `window.layoutWork.lockPositions++;\n${lockPosition}`,
-              );
               const cameraCommit = '    committedCameraApply.current?.();';
               assert.ok(
                 contents.includes(cameraCommit),
@@ -428,7 +420,6 @@ try {
       graphicTrees: 0,
       airwireTrees: 0,
       airwirePaints: 0,
-      lockPositions: 0,
       bodyTargets: 0,
       elements: 0,
       trackElements: 0,
@@ -1981,15 +1972,13 @@ try {
     'Revealing F.Cu leaves the visible B.Cu batch intact.',
   );
   assert.deepEqual(await replayOrder(), reordered);
-  // A straight airwire stays in world geometry. Only coincident-pad rings and
-  // visible lock glyphs need screen-scale updates; both must remain exact.
+  // Straight airwires stay in world geometry. Coincident-pad rings track screen scale.
   await page.evaluate((board) => window.replaceLayoutBoard(board), overlayBoard);
   await canvas.press('Escape');
   await canvas.press('v');
   await runCanvasAction(page, 'Fit board to canvas');
   await nextFrame();
   assert.equal(await canvas.locator('[data-airwire]').count(), 2);
-  assert.equal(await canvas.locator('[data-layout-lock]').count(), 1);
   const overlayBefore = await work();
   await canvas.evaluate((svg) => {
     window.straightAirwire = svg.querySelector('[data-airwire="line-net"]');
@@ -2004,13 +1993,10 @@ try {
       const ring = svg.querySelector('[data-airwire="ring-net"] path');
       const bounds = ring.getBBox();
       const matrix = ring.getScreenCTM();
-      const lock = svg.querySelector('[data-layout-lock] rect').getBoundingClientRect();
       const straight = svg.querySelector('[data-airwire="line-net"]');
       return {
         ringWidth: bounds.width * matrix.a,
         ringHeight: bounds.height * matrix.d,
-        lockWidth: lock.width,
-        lockHeight: lock.height,
         sameStraight:
           straight === window.straightAirwire &&
           straight.querySelector('path').getAttribute('d') === window.straightAirwirePath,
@@ -2022,8 +2008,6 @@ try {
         Math.abs(markers[key] - 8) < 0.0001,
         `${key} stays eight screen pixels. Measured ${markers[key]}.`,
       );
-    for (const key of ['lockWidth', 'lockHeight'])
-      assert.ok(Math.abs(markers[key] - 16) < 0.0001, `${key} stays sixteen screen pixels.`);
     assert.equal(markers.sameStraight, true, 'Zoom retains the same straight airwire geometry.');
     assert.equal(markers.unchangedBoard, true, 'Overlay zoom leaves PCB data unchanged.');
   }
@@ -2037,20 +2021,13 @@ try {
     4,
     'Each zoom repaints only the screen-size ring, retaining straight airwire JSX.',
   );
-  assert.equal(
-    overlayAfter.lockPositions,
-    overlayBefore.lockPositions,
-    'Zoom reuses lock marker world positions.',
-  );
   await page.evaluate(() =>
     window.replaceLayoutBoard({
       ...window.layoutBoard,
-      footprints: window.layoutBoard.footprints.map(({ locked, ...footprint }) => footprint),
       vias: [{ id: 'ring-connection', x: 25, y: 35, diameter: 0.8, drill: 0.4, netId: 'ring-net' }],
     }),
   );
   await nextFrame();
-  assert.equal(await canvas.locator('[data-layout-lock]').count(), 0);
   assert.equal(await canvas.locator('[data-airwire="ring-net"]').count(), 0);
   assert.equal(await canvas.locator('[data-airwire="line-net"]').count(), 1);
   const straightOnlyBefore = await work();
@@ -2058,7 +2035,7 @@ try {
   assert.equal(
     (await work()).cameraScaleRenders - straightOnlyBefore.cameraScaleRenders,
     1,
-    'Removing rings and locks releases their subscriptions while retaining the straight airwire.',
+    'Removing the ring releases its subscription while retaining the straight airwire.',
   );
   assert.deepEqual(errors, []);
   console.log(
@@ -2079,7 +2056,7 @@ try {
         emcFirstZoom: emcStrokeQueries[0],
         overlayZooms: overlayStrokeQueries,
       },
-      overlayZoom: 'straight airwire retention, fixed-size rings/locks and removal passed',
+      overlayZoom: 'straight airwire retention, fixed-size rings and removal passed',
       trackEditElements: trackEdit.elements - beforeTrack.elements,
       trackEditBatches: trackEdit.trackBatches - beforeTrack.trackBatches,
       trackEditBoardRenders: trackEdit.renders - beforeTrack.renders,

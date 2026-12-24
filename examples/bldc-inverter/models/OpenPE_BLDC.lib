@@ -1,0 +1,186 @@
+* OpenPE contributors. Behavioural models, SPDX-License-Identifier: Apache-2.0
+* Nominal values at room temperature. No vendor model or SOA data.
+* MOS channels are bilateral. The freewheel path conducts during dead time.
+.model pe_model_fast d(is=1n n=1.3 rs=0.024)
+.model pe_model_low d(is=1u n=1.15 rs=0.012)
+.model pe_model_led d(is=1e-20 n=1.9 rs=8)
+.model pe_model_signal d(is=2n n=1.7 rs=0.8)
+.model pe_model_npn npn(is=8f bf=170 br=8 vaf=80 rc=0.3 re=0.05)
+.model pe_model_relay sw(ron=0.025 roff=100meg vt=6 vh=0.8)
+.subckt PE_SIGNAL k a
+D1 a k pe_model_signal
+.ends
+.subckt PE_SCHOTTKY k a
+D1 a k pe_model_low
+.ends
+.subckt PE_FAST k a
+D1 a k pe_model_fast
+.ends
+.subckt PE_LED k a
+D1 a k pe_model_led
+.ends
+.subckt PE_TVS24 k a
+.model dt d(bv=27 ibv=1m rs=0.1)
+D1 a k dt
+.ends
+.subckt PE_Z12 k a
+.model dz d(bv=12 ibv=1m rs=0.2)
+D1 a k dz
+.ends
+.subckt PE_TVS15 a b
+.model ds d(bv=16.7 ibv=1m rs=0.2)
+D1 a z ds
+D2 b z ds
+.ends
+.subckt PE_NPN b e c
+Q1 c b e pe_model_npn
+.ends
+.subckt PE_BEAD a b
+R1 a m 0.045
+L1 m b 100n
+.ends
+.subckt PE_FUSE a b
+R1 a b 0.08
+.ends
+.subckt PE_OPEN a b
+R1 a b 1g
+.ends
+.subckt PE_JUMPER a b
+R1 a b 2m
+.ends
+.subckt PE_LV_NMOS d g s
+.model ch sw(ron=0.004 roff=100meg vt=2.8 vh=0.3)
+S1 d s g s ch
+D1 s d pe_model_low
+C1 g s 1.2n
+R1 g s 10meg
+C2 d s 230p
+.ends
+.subckt PE_AUX_NMOS d g s
+.model ch sw(ron=0.09 roff=100meg vt=1.6 vh=0.18)
+S1 d s g s ch
+D1 s d pe_model_fast
+C1 g s 180p
+R1 g s 10meg
+.ends
+* Fixed nominal regulator with current drawn at the input.
+.subckt PE_LDO vin out com params: setpoint=3.3 drop=0.85
+Breg drive com v=min(setpoint,max(0,v(vin,com)-drop))
+R1 drive vs 0.1
+Vsense vs out 0
+Fload vin com Vsense 1
+Rq vin com 8k
+.ends
+.subckt PE_REG_3V3 vin out com
+X1 vin out com PE_LDO
+.ends
+.subckt PE_REG_5V vin out com
+X1 vin out com PE_LDO setpoint=5
+.ends
+.subckt PE_REG_12V vin out com
+X1 vin out com PE_LDO setpoint=12 drop=1.6
+.ends
+.subckt PE_REG_9V vin out com
+X1 vin out com PE_LDO setpoint=9 drop=1
+.ends
+* Averaged auxiliary buck. The fitted filter, feedback and load stay external.
+.subckt PE_AP63203 fb en vi g sw bst
+Ren vi en 500k
+Bavg drv g v=min(max(0,v(vi,g)-0.25),max(0,3.3+1.5*(3.3-v(fb,g))))*min(1,max(0,v(en,g)-0.3))
+Rdrv drv sense 0.32
+Vm sense sw 0
+Bin vi g i=max(0,v(drv,g)*i(Vm))/(0.9*max(3,v(vi,g)))
+Rin vi g 20k
+Vboot bst sw 4.5
+.ends
+* Supply-limited, dominant-pole op amp.
+.subckt PE_AMP out minus plus hi lo params: initial=0
+Btarget a lo v=min(max(0.01,v(hi,lo)-1.0),max(0.01,1000*v(plus,minus)))
+R1 a b 1k
+C1 b lo 100n ic={initial}
+E1 c lo b lo 1
+R2 c out 8
+R3 plus lo 5g
+R4 minus lo 5g
+.ends
+.subckt PE_DUAL a am ap lo bp bm b hi
+Xa a am ap hi lo PE_AMP
+Xb b bm bp hi lo PE_AMP
+Rq hi lo 20k
+.ends
+
+.subckt PE_POWER_FUSE a b
+R1 a b 0.003
+.ends
+.subckt PE_HV_NMOS d g s
+.model mh sw(ron=0.4 roff=100meg vt=3.8 vh=0.3)
+S1 d s g s mh
+D1 s d pe_model_fast
+C1 g s 1.4n
+C2 d s 95p
+R1 g s 20meg
+.ends
+
+* Three-phase inverter. The PWM timer runs at 20 kHz with 200 Hz phase references.
+.subckt PE_SPWM hi rst vm iu temp iv iw g u v w rx tx status mode en can
+Vtri tri g pulse(0 1 0 24.99u 24.99u 10n 50u)
+Vu m1 g sin(0.5 0.35 200 0 0 0)
+Vv m2 g sin(0.5 0.35 200 0 0 240)
+Vw m3 g sin(0.5 0.35 200 0 0 120)
+Bu u g v=v(hi,g)*min(1,max(0,600*v(m1,tri)))
+Bv v g v=v(hi,g)*min(1,max(0,600*v(m2,tri)))
+Bw w g v=v(hi,g)*min(1,max(0,600*v(m3,tri)))
+Ren en hi 20
+Rrst rst hi 36k
+Rstat status hi 30
+Rmode mode g 50
+Rtx tx hi 30
+Rcan can g 30
+Rrx rx g 1meg
+Rbus vm g 10meg
+Ru iu g 10meg
+Rv iv g 10meg
+Rw iw g 10meg
+Rt temp g 10meg
+Rq hi g 120
+.ends
+* Independent bootstrap and low-side supplies. Two thresholds on the same
+* filtered command create a non-overlapping interval of about 0.5 us.
+.subckt PE_IR2104 vcc in en g lo vs ho vb
+Rin in x 1k
+Cin x g 440p
+Bena ok g v=min(1,max(0,2*(min(v(en,g),v(vcc,g)-6)-1.2)))
+Bhi up vs v=v(ok,g)*max(0,v(vb,vs)-0.25)*min(1,max(0,10*(v(x,g)-2.5)))
+Blo dn g v=v(ok,g)*max(0,v(vcc,g)-0.25)*min(1,max(0,10*(0.8-v(x,g))))
+Rhi up sh 15
+Vhi sh ho 0
+Rlo dn sl 15
+Vlo sl lo 0
+Bboot vb vs i=max(0,i(Vhi))
+Bbias vcc g i=max(0,i(Vlo))
+Rb vb vs 110k
+Rq vcc g 18k
+.ends
+.subckt PE_NTC10 a b
+R1 a b 10k
+.ends
+.subckt PE_XTAL a b
+C1 a b 3p
+R1 a b 10meg
+.ends
+.subckt PE_ANGLE hi mode g data clk cs
+Rq hi g 330
+Rmode mode g 1meg
+Rdata data g 1meg
+Rclk clk g 1meg
+Rcs cs hi 50k
+.ends
+.subckt PE_CAN tx g hi rx canl canh
+Rq hi g 660
+Rtx tx hi 100k
+Rrx rx hi 50
+Ra hi x 15k
+Rb x g 15k
+Rh canh x 15k
+Rl canl x 15k
+.ends

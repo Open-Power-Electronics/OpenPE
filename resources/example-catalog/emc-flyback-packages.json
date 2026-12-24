@@ -1,0 +1,760 @@
+{
+  "footprints": [
+    {
+      "id": "EMC_Demo:PinHeader_2x02_P2.54mm_Vertical",
+      "footprint": "(footprint \"PinHeader_2x02_P2.54mm_Vertical\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"Through hole straight pin header, 2x02, 2.54mm pitch, double rows\")\n  (tags \"Through hole pin header THT 2x02 2.54mm double row\")\n  (property \"Reference\" \"REF**\"\n    (at 1.27 -2.33 0)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 0.9 0.9)\n        (thickness 0.15))))\n  (property \"Value\" \"PinHeader_2x02_P2.54mm_Vertical\"\n    (at 1.27 4.87 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"https://www.lcsc.com/datasheet/C492419.pdf\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"LCSC\" \"C492419\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"MPN\" \"PZ254V-12-4P\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (attr through_hole)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_line\n    (start -1.33 -1.33)\n    (end 0 -1.33)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.33 0)\n    (end -1.33 -1.33)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.33 1.27)\n    (end -1.33 3.87)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.33 1.27)\n    (end 1.27 1.27)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.33 3.87)\n    (end 3.87 3.87)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 1.27 -1.33)\n    (end 3.87 -1.33)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 1.27 1.27)\n    (end 1.27 -1.33)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 3.87 -1.33)\n    (end 3.87 3.87)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.8 -1.8)\n    (end -1.8 4.35)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -1.8 4.35)\n    (end 4.35 4.35)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 4.35 -1.8)\n    (end -1.8 -1.8)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 4.35 4.35)\n    (end 4.35 -1.8)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -1.27 0)\n    (end 0 -1.27)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -1.27 3.81)\n    (end -1.27 0)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 0 -1.27)\n    (end 3.81 -1.27)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 3.81 -1.27)\n    (end 3.81 3.81)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 3.81 3.81)\n    (end -1.27 3.81)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 1.27 1.27 90)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (pad \"1\" thru_hole rect\n    (at 0 0 0)\n    (size 1.7 1.7)\n    (drill 1)\n    (layers \"*.Cu\" \"*.Mask\")\n    (remove_unused_layers no))\n  (pad \"2\" thru_hole oval\n    (at 2.54 0 0)\n    (size 1.7 1.7)\n    (drill 1)\n    (layers \"*.Cu\" \"*.Mask\")\n    (remove_unused_layers no))\n  (pad \"3\" thru_hole oval\n    (at 0 2.54 0)\n    (size 1.7 1.7)\n    (drill 1)\n    (layers \"*.Cu\" \"*.Mask\")\n    (remove_unused_layers no))\n  (pad \"4\" thru_hole oval\n    (at 2.54 2.54 0)\n    (size 1.7 1.7)\n    (drill 1)\n    (layers \"*.Cu\" \"*.Mask\")\n    (remove_unused_layers no))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/PinHeader_2x02_P2.54mm_Vertical.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/PinHeader_2x02_P2.54mm_Vertical.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EMC_Demo:C_0603_1608Metric",
+      "footprint": "(footprint \"C_0603_1608Metric\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"Capacitor SMD 0603 (1608 Metric), square (rectangular) end terminal, IPC_7351 nominal, (Body size source: IPC-SM-782 page 76, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf), generated with kicad-footprint-generator\")\n  (tags \"capacitor\")\n  (property \"Reference\" \"REF**\"\n    (at 0 -1.43 0)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 0.9 0.9)\n        (thickness 0.15))))\n  (property \"Value\" \"C_0603_1608Metric\"\n    (at 0 1.43 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"https://www.lcsc.com/datasheet/C1603.pdf\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"LCSC\" \"C1603\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"MPN\" \"CL10B221KB8NNNC\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (attr smd)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_line\n    (start -0.14058 -0.51)\n    (end 0.14058 -0.51)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -0.14058 0.51)\n    (end 0.14058 0.51)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.48 -0.73)\n    (end 1.48 -0.73)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -1.48 0.73)\n    (end -1.48 -0.73)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 1.48 -0.73)\n    (end 1.48 0.73)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 1.48 0.73)\n    (end -1.48 0.73)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -0.8 -0.4)\n    (end 0.8 -0.4)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -0.8 0.4)\n    (end -0.8 -0.4)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 0.8 -0.4)\n    (end 0.8 0.4)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 0.8 0.4)\n    (end -0.8 0.4)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 0.4 0.4)\n        (thickness 0.06))))\n  (pad \"1\" smd roundrect\n    (at -0.775 0 0)\n    (size 0.9 0.95)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (pad \"2\" smd roundrect\n    (at 0.775 0 0)\n    (size 0.9 0.95)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/C_0603_1608Metric.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/C_0603_1608Metric.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EMC_Demo:SOIC-8_3.9x4.9mm_P1.27mm",
+      "footprint": "(footprint \"SOIC-8_3.9x4.9mm_P1.27mm\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"SOIC, 8 Pin (JEDEC MS-012AA, https://www.analog.com/media/en/package-pcb-resources/package/pkg_pdf/soic_narrow-r/r_8.pdf), generated with kicad-footprint-generator ipc_gullwing_generator.py\")\n  (tags \"SOIC SO\")\n  (property \"Reference\" \"REF**\"\n    (at 0 -3.4 0)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 0.9 0.9)\n        (thickness 0.15))))\n  (property \"Value\" \"SOIC-8_3.9x4.9mm_P1.27mm\"\n    (at 0 3.4 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"https://www.st.com/resource/en/datasheet/uc3842b.pdf\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"LCSC\" \"C7118\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"MPN\" \"UC3845BD1013TR\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (attr smd)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_line\n    (start 0 -2.56)\n    (end -1.95 -2.56)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 0 -2.56)\n    (end 1.95 -2.56)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 0 2.56)\n    (end -1.95 2.56)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 0 2.56)\n    (end 1.95 2.56)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_poly\n    (pts\n      (xy -2.7 -2.465)\n      (xy -2.94 -2.795)\n      (xy -2.46 -2.795)\n      (xy -2.7 -2.465))\n    (stroke\n      (width 0.12)\n      (type solid))\n    (fill yes)\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -3.7 -2.7)\n    (end -3.7 2.7)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -3.7 2.7)\n    (end 3.7 2.7)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 3.7 -2.7)\n    (end -3.7 -2.7)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 3.7 2.7)\n    (end 3.7 -2.7)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -1.95 -1.475)\n    (end -0.975 -2.45)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -1.95 2.45)\n    (end -1.95 -1.475)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -0.975 -2.45)\n    (end 1.95 -2.45)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 1.95 -2.45)\n    (end 1.95 2.45)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 1.95 2.45)\n    (end -1.95 2.45)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 0.98 0.98)\n        (thickness 0.15))))\n  (pad \"1\" smd roundrect\n    (at -2.475 -1.905 0)\n    (size 1.95 0.6)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (pad \"2\" smd roundrect\n    (at -2.475 -0.635 0)\n    (size 1.95 0.6)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (pad \"3\" smd roundrect\n    (at -2.475 0.635 0)\n    (size 1.95 0.6)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (pad \"4\" smd roundrect\n    (at -2.475 1.905 0)\n    (size 1.95 0.6)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (pad \"5\" smd roundrect\n    (at 2.475 1.905 0)\n    (size 1.95 0.6)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (pad \"6\" smd roundrect\n    (at 2.475 0.635 0)\n    (size 1.95 0.6)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (pad \"7\" smd roundrect\n    (at 2.475 -0.635 0)\n    (size 1.95 0.6)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (pad \"8\" smd roundrect\n    (at 2.475 -1.905 0)\n    (size 1.95 0.6)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/SOIC-8_3.9x4.9mm_P1.27mm-d9b46f6d.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/SOIC-8_3.9x4.9mm_P1.27mm-d9b46f6d.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EMC_Demo:C_1206_3216Metric",
+      "footprint": "(footprint \"C_1206_3216Metric\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"Capacitor SMD 1206 (3216 Metric), square (rectangular) end terminal, IPC_7351 nominal, (Body size source: IPC-SM-782 page 76, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf), generated with kicad-footprint-generator\")\n  (tags \"capacitor\")\n  (property \"Reference\" \"REF**\"\n    (at 0 -1.85 360)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 0.9 0.9)\n        (thickness 0.15))))\n  (property \"Value\" \"C_1206_3216Metric\"\n    (at 0 1.85 360)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"https://www.lcsc.com/datasheet/C107192.pdf\"\n    (at 40.5 161.5 90)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"\"\n    (at 0 0 360)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"LCSC\" \"C107192\"\n    (at 40.5 161.5 90)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"MPN\" \"CC1206KKX7RCBB103\"\n    (at 40.5 161.5 90)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (attr smd)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_line\n    (start -0.711252 0.91)\n    (end 0.711252 0.91)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -0.711252 -0.91)\n    (end 0.711252 -0.91)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -2.3 1.15)\n    (end -2.3 -1.15)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 2.3 1.15)\n    (end -2.3 1.15)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -2.3 -1.15)\n    (end 2.3 -1.15)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 2.3 -1.15)\n    (end 2.3 1.15)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -1.6 0.8)\n    (end -1.6 -0.8)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 1.6 0.8)\n    (end -1.6 0.8)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -1.6 -0.8)\n    (end 1.6 -0.8)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 1.6 -0.8)\n    (end 1.6 0.8)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 0 0 360)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 0.8 0.8)\n        (thickness 0.12))))\n  (pad \"1\" smd roundrect\n    (at -1.475 0 360)\n    (size 1.15 1.8)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.217391))\n  (pad \"2\" smd roundrect\n    (at 1.475 0 360)\n    (size 1.15 1.8)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.217391))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/C_1206_3216Metric.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0)))\n  (property \"Specifications\" \"1kV\"\n    (at 0 0 90)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 1 1))\n      (hide yes))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/C_1206_3216Metric.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EMC_Demo:PinHeader_1x02_P2.54mm_Vertical",
+      "footprint": "(footprint \"PinHeader_1x02_P2.54mm_Vertical\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"Through hole straight pin header, 1x02, 2.54mm pitch, single row\")\n  (tags \"Through hole pin header THT 1x02 2.54mm single row\")\n  (property \"Reference\" \"REF**\"\n    (at 0 -2.33 0)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 0.9 0.9)\n        (thickness 0.15))))\n  (property \"Value\" \"PinHeader_1x02_P2.54mm_Vertical\"\n    (at 0 4.87 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"https://www.lcsc.com/datasheet/C492401.pdf\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"LCSC\" \"C492401\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"MPN\" \"PZ254V-11-02P\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (attr through_hole)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_line\n    (start -1.33 -1.33)\n    (end 0 -1.33)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.33 0)\n    (end -1.33 -1.33)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.33 1.27)\n    (end -1.33 3.87)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.33 1.27)\n    (end 1.33 1.27)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.33 3.87)\n    (end 1.33 3.87)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 1.33 1.27)\n    (end 1.33 3.87)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.8 -1.8)\n    (end -1.8 4.35)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -1.8 4.35)\n    (end 1.8 4.35)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 1.8 -1.8)\n    (end -1.8 -1.8)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 1.8 4.35)\n    (end 1.8 -1.8)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -1.27 -0.635)\n    (end -0.635 -1.27)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -1.27 3.81)\n    (end -1.27 -0.635)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -0.635 -1.27)\n    (end 1.27 -1.27)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 1.27 -1.27)\n    (end 1.27 3.81)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 1.27 3.81)\n    (end -1.27 3.81)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 0 1.27 90)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (pad \"1\" thru_hole rect\n    (at 0 0 0)\n    (size 1.7 1.7)\n    (drill 1)\n    (layers \"*.Cu\" \"*.Mask\")\n    (remove_unused_layers no))\n  (pad \"2\" thru_hole oval\n    (at 0 2.54 0)\n    (size 1.7 1.7)\n    (drill 1)\n    (layers \"*.Cu\" \"*.Mask\")\n    (remove_unused_layers no))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/PinHeader_1x02_P2.54mm_Vertical.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/PinHeader_1x02_P2.54mm_Vertical.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EMC_Demo:R_1206_3216Metric",
+      "footprint": "(footprint \"R_1206_3216Metric\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"Resistor SMD 1206 (3216 Metric), square (rectangular) end terminal, IPC_7351 nominal, (Body size source: IPC-SM-782 page 72, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf), generated with kicad-footprint-generator\")\n  (tags \"resistor\")\n  (property \"Reference\" \"REF**\"\n    (at 0 -1.82 0)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 0.9 0.9)\n        (thickness 0.15))))\n  (property \"Value\" \"R_1206_3216Metric\"\n    (at 0 1.82 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"https://www.lcsc.com/datasheet/C4410.pdf\"\n    (at 247 -5 -90)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"LCSC\" \"C4410\"\n    (at 247 -5 -90)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"MPN\" \"1206W4F1001T5E\"\n    (at 247 -5 -90)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (attr smd)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_line\n    (start -0.727064 -0.91)\n    (end 0.727064 -0.91)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -0.727064 0.91)\n    (end 0.727064 0.91)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 2.28 -1.12)\n    (end 2.28 1.12)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -2.28 -1.12)\n    (end 2.28 -1.12)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 2.28 1.12)\n    (end -2.28 1.12)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -2.28 1.12)\n    (end -2.28 -1.12)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 1.6 -0.8)\n    (end 1.6 0.8)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -1.6 -0.8)\n    (end 1.6 -0.8)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 1.6 0.8)\n    (end -1.6 0.8)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -1.6 0.8)\n    (end -1.6 -0.8)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 0.8 0.8)\n        (thickness 0.12))))\n  (pad \"1\" smd roundrect\n    (at -1.4625 0 0)\n    (size 1.125 1.75)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.222222))\n  (pad \"2\" smd roundrect\n    (at 1.4625 0 0)\n    (size 1.125 1.75)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.222222))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/R_1206_3216Metric.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0)))\n  (property \"Specifications\" \"1206\"\n    (at 0 0 -90)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 1 1))\n      (hide yes))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/R_1206_3216Metric.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EMC_Demo:TestPoint_Keystone_5000-5004_Miniature",
+      "footprint": "(footprint \"TestPoint_Keystone_5000-5004_Miniature\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"Keystone Miniature THM Test Point 5000-5004, http://www.keyelco.com/product-pdf.cfm?p=1309\")\n  (tags \"Through Hole Mount Test Points\")\n  (property \"Reference\" \"REF**\"\n    (at 0 -2.5 0)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 0.9 0.9)\n        (thickness 0.15))))\n  (property \"Value\" \"TestPoint_Keystone_5000-5004_Miniature\"\n    (at 0 2.5 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"https://www.lcsc.com/datasheet/C238122.pdf\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"LCSC\" \"C238122\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"MPN\" \"Keystone 5001 (black)\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (attr through_hole)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_circle\n    (center 0 0)\n    (end 1.4 0)\n    (stroke\n      (width 0.15)\n      (type solid))\n    (fill no)\n    (layer \"F.SilkS\"))\n  (fp_circle\n    (center 0 0)\n    (end 1.65 0)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (fill no)\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -0.75 -0.25)\n    (end 0.75 -0.25)\n    (stroke\n      (width 0.15)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -0.75 0.25)\n    (end -0.75 -0.25)\n    (stroke\n      (width 0.15)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 0.75 -0.25)\n    (end 0.75 0.25)\n    (stroke\n      (width 0.15)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 0.75 0.25)\n    (end -0.75 0.25)\n    (stroke\n      (width 0.15)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_circle\n    (center 0 0)\n    (end 1.25 0)\n    (stroke\n      (width 0.15)\n      (type solid))\n    (fill no)\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 0 -2.5 0)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (pad \"1\" thru_hole circle\n    (at 0 0 0)\n    (size 2 2)\n    (drill 1)\n    (layers \"*.Cu\" \"*.Mask\")\n    (remove_unused_layers no))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/TestPoint_Keystone_5001_black.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/TestPoint_Keystone_5001_black.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        },
+        {
+          "path": "${KIPRJMOD}/models/TestPoint_Keystone_5002_white.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EMC_Demo:SOT-23",
+      "footprint": "(footprint \"SOT-23\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"SOT, 3 Pin (https://www.jedec.org/system/files/docs/to-236h.pdf variant AB), generated with kicad-footprint-generator ipc_gullwing_generator.py\")\n  (tags \"SOT TO_SOT_SMD\")\n  (property \"Reference\" \"REF**\"\n    (at 0 -2.4 0)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 0.9 0.9)\n        (thickness 0.15))))\n  (property \"Value\" \"SOT-23\"\n    (at 0 2.4 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"https://www.ti.com/lit/ds/symlink/tl431.pdf\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"LCSC\" \"C23892\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"MPN\" \"TL431AIDBZR\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (attr smd)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_line\n    (start 0 -1.56)\n    (end -0.65 -1.56)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 0 -1.56)\n    (end 0.65 -1.56)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 0 1.56)\n    (end -0.65 1.56)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 0 1.56)\n    (end 0.65 1.56)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_poly\n    (pts\n      (xy -1.1625 -1.51)\n      (xy -1.4025 -1.84)\n      (xy -0.9225 -1.84)\n      (xy -1.1625 -1.51))\n    (stroke\n      (width 0.12)\n      (type solid))\n    (fill yes)\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.92 -1.7)\n    (end -1.92 1.7)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -1.92 1.7)\n    (end 1.92 1.7)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 1.92 -1.7)\n    (end -1.92 -1.7)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 1.92 1.7)\n    (end 1.92 -1.7)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -0.65 -1.125)\n    (end -0.325 -1.45)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -0.65 1.45)\n    (end -0.65 -1.125)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -0.325 -1.45)\n    (end 0.65 -1.45)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 0.65 -1.45)\n    (end 0.65 1.45)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 0.65 1.45)\n    (end -0.65 1.45)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 0.32 0.32)\n        (thickness 0.05))))\n  (pad \"1\" smd roundrect\n    (at -0.9375 -0.95 0)\n    (size 1.475 0.6)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (pad \"2\" smd roundrect\n    (at -0.9375 0.95 0)\n    (size 1.475 0.6)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (pad \"3\" smd roundrect\n    (at 0.9375 0 0)\n    (size 1.475 0.6)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/SOT-23.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/SOT-23.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EMC_Demo:PinHeader_2x03_P2.54mm_Vertical",
+      "footprint": "(footprint \"PinHeader_2x03_P2.54mm_Vertical\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"Through hole straight pin header, 2x03, 2.54mm pitch, double rows\")\n  (tags \"Through hole pin header THT 2x03 2.54mm double row\")\n  (property \"Reference\" \"REF**\"\n    (at 1.27 -2.33 0)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 0.9 0.9)\n        (thickness 0.15))))\n  (property \"Value\" \"PinHeader_2x03_P2.54mm_Vertical\"\n    (at 1.27 7.41 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"https://www.lcsc.com/datasheet/C492420.pdf\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"LCSC\" \"C492420\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"MPN\" \"PZ254V-12-6P\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (attr through_hole)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_line\n    (start -1.33 -1.33)\n    (end 0 -1.33)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.33 0)\n    (end -1.33 -1.33)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.33 1.27)\n    (end -1.33 6.41)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.33 1.27)\n    (end 1.27 1.27)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.33 6.41)\n    (end 3.87 6.41)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 1.27 -1.33)\n    (end 3.87 -1.33)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 1.27 1.27)\n    (end 1.27 -1.33)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 3.87 -1.33)\n    (end 3.87 6.41)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.8 -1.8)\n    (end -1.8 6.85)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -1.8 6.85)\n    (end 4.35 6.85)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 4.35 -1.8)\n    (end -1.8 -1.8)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 4.35 6.85)\n    (end 4.35 -1.8)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -1.27 0)\n    (end 0 -1.27)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -1.27 6.35)\n    (end -1.27 0)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 0 -1.27)\n    (end 3.81 -1.27)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 3.81 -1.27)\n    (end 3.81 6.35)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 3.81 6.35)\n    (end -1.27 6.35)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 1.27 2.54 90)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (pad \"1\" thru_hole rect\n    (at 0 0 0)\n    (size 1.7 1.7)\n    (drill 1)\n    (layers \"*.Cu\" \"*.Mask\")\n    (remove_unused_layers no))\n  (pad \"2\" thru_hole oval\n    (at 2.54 0 0)\n    (size 1.7 1.7)\n    (drill 1)\n    (layers \"*.Cu\" \"*.Mask\")\n    (remove_unused_layers no))\n  (pad \"3\" thru_hole oval\n    (at 0 2.54 0)\n    (size 1.7 1.7)\n    (drill 1)\n    (layers \"*.Cu\" \"*.Mask\")\n    (remove_unused_layers no))\n  (pad \"4\" thru_hole oval\n    (at 2.54 2.54 0)\n    (size 1.7 1.7)\n    (drill 1)\n    (layers \"*.Cu\" \"*.Mask\")\n    (remove_unused_layers no))\n  (pad \"5\" thru_hole oval\n    (at 0 5.08 0)\n    (size 1.7 1.7)\n    (drill 1)\n    (layers \"*.Cu\" \"*.Mask\")\n    (remove_unused_layers no))\n  (pad \"6\" thru_hole oval\n    (at 2.54 5.08 0)\n    (size 1.7 1.7)\n    (drill 1)\n    (layers \"*.Cu\" \"*.Mask\")\n    (remove_unused_layers no))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/PinHeader_2x03_P2.54mm_Vertical.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/PinHeader_2x03_P2.54mm_Vertical.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EMC_Demo:R_0805_2012Metric",
+      "footprint": "(footprint \"R_0805_2012Metric\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"Resistor SMD 0805 (2012 Metric), square (rectangular) end terminal, IPC_7351 nominal, (Body size source: IPC-SM-782 page 72, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf), generated with kicad-footprint-generator\")\n  (tags \"resistor\")\n  (property \"Reference\" \"REF**\"\n    (at 0 -1.65 0)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 0.9 0.9)\n        (thickness 0.15))))\n  (property \"Value\" \"R_0805_2012Metric\"\n    (at 0 1.65 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"https://www.lcsc.com/datasheet/C17561.pdf\"\n    (at 184.5 9.3 -90)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"LCSC\" \"C17561\"\n    (at 184.5 9.3 -90)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"MPN\" \"0805W8F220JT5E\"\n    (at 184.5 9.3 -90)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (attr smd)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_line\n    (start -0.227064 -0.735)\n    (end 0.227064 -0.735)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -0.227064 0.735)\n    (end 0.227064 0.735)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 1.68 -0.95)\n    (end 1.68 0.95)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -1.68 -0.95)\n    (end 1.68 -0.95)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 1.68 0.95)\n    (end -1.68 0.95)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -1.68 0.95)\n    (end -1.68 -0.95)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 1 -0.625)\n    (end 1 0.625)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -1 -0.625)\n    (end 1 -0.625)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 1 0.625)\n    (end -1 0.625)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -1 0.625)\n    (end -1 -0.625)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 0.5 0.5)\n        (thickness 0.08))))\n  (pad \"1\" smd roundrect\n    (at -0.9125 0 0)\n    (size 1.025 1.4)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.243902))\n  (pad \"2\" smd roundrect\n    (at 0.9125 0 0)\n    (size 1.025 1.4)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.243902))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/R_0805_2012Metric.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/R_0805_2012Metric.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EMC_Demo:C_1210_3225Metric",
+      "footprint": "(footprint \"C_1210_3225Metric\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"Capacitor SMD 1210 (3225 Metric), square (rectangular) end terminal, IPC_7351 nominal, (Body size source: IPC-SM-782 page 76, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf), generated with kicad-footprint-generator\")\n  (tags \"capacitor\")\n  (property \"Reference\" \"REF**\"\n    (at 0 -2.3 0)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 0.9 0.9)\n        (thickness 0.15))))\n  (property \"Value\" \"C_1210_3225Metric\"\n    (at 0 2.3 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"https://www.lcsc.com/datasheet/C170099.pdf\"\n    (at 180.2 158.8 -180)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"LCSC\" \"C170099\"\n    (at 180.2 158.8 -180)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"MPN\" \"CL32B475KBUYNNE\"\n    (at 180.2 158.8 -180)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (attr smd)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_line\n    (start -0.711252 1.36)\n    (end 0.711252 1.36)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -0.711252 -1.36)\n    (end 0.711252 -1.36)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 2.3 1.6)\n    (end -2.3 1.6)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 2.3 -1.6)\n    (end 2.3 1.6)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -2.3 1.6)\n    (end -2.3 -1.6)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -2.3 -1.6)\n    (end 2.3 -1.6)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 1.6 1.25)\n    (end -1.6 1.25)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 1.6 -1.25)\n    (end 1.6 1.25)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -1.6 1.25)\n    (end -1.6 -1.25)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -1.6 -1.25)\n    (end 1.6 -1.25)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 0.8 0.8)\n        (thickness 0.12))))\n  (pad \"1\" smd roundrect\n    (at -1.475 0 0)\n    (size 1.15 2.7)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.217391))\n  (pad \"2\" smd roundrect\n    (at 1.475 0 0)\n    (size 1.15 2.7)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.217391))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/C_1210_3225Metric.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0)))\n  (property \"Specifications\" \"50V\"\n    (at 0 0 -180)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 1 1))\n      (hide yes))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/C_1210_3225Metric.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EMC_Demo:R_0603_1608Metric",
+      "footprint": "(footprint \"R_0603_1608Metric\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"Resistor SMD 0603 (1608 Metric), square (rectangular) end terminal, IPC_7351 nominal, (Body size source: IPC-SM-782 page 72, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf), generated with kicad-footprint-generator\")\n  (tags \"resistor\")\n  (property \"Reference\" \"REF**\"\n    (at 0 -1.43 0)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 0.9 0.9)\n        (thickness 0.15))))\n  (property \"Value\" \"R_0603_1608Metric\"\n    (at 0 1.43 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"https://www.lcsc.com/datasheet/C25804.pdf\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"LCSC\" \"C25804\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"MPN\" \"0603WAF1002T5E\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (attr smd)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_line\n    (start -0.237258 -0.5225)\n    (end 0.237258 -0.5225)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -0.237258 0.5225)\n    (end 0.237258 0.5225)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.48 -0.73)\n    (end 1.48 -0.73)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -1.48 0.73)\n    (end -1.48 -0.73)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 1.48 -0.73)\n    (end 1.48 0.73)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 1.48 0.73)\n    (end -1.48 0.73)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -0.8 -0.4125)\n    (end 0.8 -0.4125)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -0.8 0.4125)\n    (end -0.8 -0.4125)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 0.8 -0.4125)\n    (end 0.8 0.4125)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 0.8 0.4125)\n    (end -0.8 0.4125)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 0.4 0.4)\n        (thickness 0.06))))\n  (pad \"1\" smd roundrect\n    (at -0.825 0 0)\n    (size 0.8 0.95)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (pad \"2\" smd roundrect\n    (at 0.825 0 0)\n    (size 0.8 0.95)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/R_0603_1608Metric.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/R_0603_1608Metric.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EMC_Demo:R_2512_6332Metric",
+      "footprint": "(footprint \"R_2512_6332Metric\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"Resistor SMD 2512 (6332 Metric), square (rectangular) end terminal, IPC_7351 nominal, (Body size source: IPC-SM-782 page 72, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf), generated with kicad-footprint-generator\")\n  (tags \"resistor\")\n  (property \"Reference\" \"REF**\"\n    (at 0 -2.62 0)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 0.9 0.9)\n        (thickness 0.15))))\n  (property \"Value\" \"R_2512_6332Metric\"\n    (at 0 2.62 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"https://www.lcsc.com/datasheet/C71872.pdf\"\n    (at 189.85 -50.15 -90)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"MPN\" \"25121WJ0472T4E (UNI-ROYAL)\"\n    (at 189.85 -50.15 -90)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (attr smd)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_line\n    (start -2.177064 -1.71)\n    (end 2.177064 -1.71)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -2.177064 1.71)\n    (end 2.177064 1.71)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 3.82 -1.92)\n    (end 3.82 1.92)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -3.82 -1.92)\n    (end 3.82 -1.92)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 3.82 1.92)\n    (end -3.82 1.92)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -3.82 1.92)\n    (end -3.82 -1.92)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 3.15 -1.6)\n    (end 3.15 1.6)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -3.15 -1.6)\n    (end 3.15 -1.6)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 3.15 1.6)\n    (end -3.15 1.6)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -3.15 1.6)\n    (end -3.15 -1.6)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (pad \"1\" smd roundrect\n    (at -2.9625 0 0)\n    (size 1.225 3.35)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.204082))\n  (pad \"2\" smd roundrect\n    (at 2.9625 0 0)\n    (size 1.225 3.35)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.204082))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/R_2512_6332Metric.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0)))\n  (property \"Specifications\" \"1W\"\n    (at 0 0 -90)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 1 1))\n      (hide yes))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/R_2512_6332Metric.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EMC_Demo:C_0805_2012Metric",
+      "footprint": "(footprint \"C_0805_2012Metric\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"Capacitor SMD 0805 (2012 Metric), square (rectangular) end terminal, IPC_7351 nominal, (Body size source: IPC-SM-782 page 76, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf, https://docs.google.com/spreadsheets/d/1BsfQQcO9C6DZCsRaXUlFlo91Tg2WpOkGARC1WS5S8t0/edit?usp=sharing), generated with kicad-footprint-generator\")\n  (tags \"capacitor\")\n  (property \"Reference\" \"REF**\"\n    (at 0 -1.68 0)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 0.9 0.9)\n        (thickness 0.15))))\n  (property \"Value\" \"C_0805_2012Metric\"\n    (at 0 1.68 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"https://www.lcsc.com/datasheet/C107137.pdf\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"LCSC\" \"C107137\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"MPN\" \"CC0805KRX7R0BB223\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (attr smd)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_line\n    (start -0.261252 -0.735)\n    (end 0.261252 -0.735)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -0.261252 0.735)\n    (end 0.261252 0.735)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.7 -0.98)\n    (end 1.7 -0.98)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -1.7 0.98)\n    (end -1.7 -0.98)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 1.7 -0.98)\n    (end 1.7 0.98)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 1.7 0.98)\n    (end -1.7 0.98)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -1 -0.625)\n    (end 1 -0.625)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -1 0.625)\n    (end -1 -0.625)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 1 -0.625)\n    (end 1 0.625)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 1 0.625)\n    (end -1 0.625)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 0.5 0.5)\n        (thickness 0.08))))\n  (pad \"1\" smd roundrect\n    (at -0.95 0 0)\n    (size 1 1.45)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (pad \"2\" smd roundrect\n    (at 0.95 0 0)\n    (size 1 1.45)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/C_0805_2012Metric.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0)))\n  (property \"Specifications\" \"100V\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 1 1))\n      (hide yes))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/C_0805_2012Metric.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EMC_Demo:Fuse_1812_4532Metric",
+      "footprint": "(footprint \"Fuse_1812_4532Metric\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"Fuse SMD 1812 (4532 Metric), square (rectangular) end terminal, IPC_7351 nominal, (Body size source: https://www.nikhef.nl/pub/departments/mt/projects/detectorR_D/dtddice/ERJ2G.pdf), generated with kicad-footprint-generator\")\n  (tags \"fuse\")\n  (property \"Reference\" \"REF**\"\n    (at 0 -2.65 0)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 0.9 0.9)\n        (thickness 0.15))))\n  (property \"Value\" \"Fuse_1812_4532Metric\"\n    (at 0 2.65 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"https://www.lcsc.com/datasheet/C960026.pdf\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"LCSC\" \"C960026\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"MPN\" \"BSMD1812-200-30V\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (attr smd)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_line\n    (start -1.386252 -1.71)\n    (end 1.386252 -1.71)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.386252 1.71)\n    (end 1.386252 1.71)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -2.95 -1.95)\n    (end 2.95 -1.95)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -2.95 1.95)\n    (end -2.95 -1.95)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 2.95 -1.95)\n    (end 2.95 1.95)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 2.95 1.95)\n    (end -2.95 1.95)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -2.25 -1.6)\n    (end 2.25 -1.6)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -2.25 1.6)\n    (end -2.25 -1.6)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 2.25 -1.6)\n    (end 2.25 1.6)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 2.25 1.6)\n    (end -2.25 1.6)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (pad \"1\" smd roundrect\n    (at -2.1375 0 0)\n    (size 1.125 3.4)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.222222))\n  (pad \"2\" smd roundrect\n    (at 2.1375 0 0)\n    (size 1.125 3.4)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.222222))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/R_1812_4532Metric.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/R_1812_4532Metric.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EMC_Demo:SOT-89-3",
+      "footprint": "(footprint \"SOT-89-3\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"SOT-89-3, http://ww1.microchip.com/downloads/en/DeviceDoc/3L_SOT-89_MB_C04-029C.pdf\")\n  (tags \"SOT-89-3\")\n  (property \"Reference\" \"REF**\"\n    (at 0 -3.5 0)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 0.9 0.9)\n        (thickness 0.15))))\n  (property \"Value\" \"SOT-89-3\"\n    (at 0 3.5 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"https://www.st.com/resource/en/datasheet/l78l.pdf\"\n    (at 192 234 -180)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"LCSC\" \"C69601\"\n    (at 192 234 -180)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"MPN\" \"L78L12ACUTR\"\n    (at 192 234 -180)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (attr smd)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_line\n    (start 1.36 2.36)\n    (end -1.36 2.36)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 1.36 1.38)\n    (end 1.36 2.36)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 1.36 -1.38)\n    (end 1.36 -2.36)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.22 -2.36)\n    (end 1.36 -2.36)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_poly\n    (pts\n      (xy -1.77 -2.21)\n      (xy -2.01 -2.54)\n      (xy -1.53 -2.54)\n      (xy -1.77 -2.21))\n    (stroke\n      (width 0.12)\n      (type solid))\n    (fill yes)\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 2.25 -2.5)\n    (end 2.25 2.5)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 2.25 -2.5)\n    (end -2.85 -2.5)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -2.85 2.5)\n    (end 2.25 2.5)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -2.85 2.5)\n    (end -2.85 -2.5)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 1.25 2.25)\n    (end -1.25 2.25)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 1.25 -2.25)\n    (end 1.25 2.25)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -0.25 -2.25)\n    (end 1.25 -2.25)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -1.25 2.25)\n    (end -1.25 -1.25)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -1.25 -1.25)\n    (end -0.25 -2.25)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 0.2 0 90)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (pad \"1\" smd roundrect\n    (at -1.95 -1.5 0)\n    (size 1.3 0.9)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (pad \"2\" smd rect\n    (at -1.8625 0 0)\n    (size 1.475 0.9)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (zone_connect 2)\n    (thermal_bridge_angle 45))\n  (pad \"3\" smd roundrect\n    (at -1.95 1.5 0)\n    (size 1.3 0.9)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/SOT-89-3.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0)))\n  (pad \"2\" smd rect\n    (at 0.4374999999999998 0 0)\n    (size 3.125 1.733)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (zone_connect 2)\n    (thermal_bridge_angle 45)))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/SOT-89-3.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EMC_Demo:SMDIP-4_W9.53mm",
+      "footprint": "(footprint \"SMDIP-4_W9.53mm\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"4-lead surface-mounted (SMD) DIP package, row spacing 9.53 mm (375 mils)\")\n  (tags \"SMD DIP DIL PDIP SMDIP 2.54mm 9.53mm 375mil\")\n  (property \"Reference\" \"REF**\"\n    (at 0 -3.6 0)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 0.9 0.9)\n        (thickness 0.15))))\n  (property \"Value\" \"SMDIP-4_W9.53mm\"\n    (at 0 3.6 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"https://www.lcsc.com/datasheet/C189217.pdf\"\n    (at 218 239 -180)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"LCSC\" \"C189217\"\n    (at 218 239 -180)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"MPN\" \"LTV-817S\"\n    (at 218 239 -180)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (attr smd)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_line\n    (start 3.235 2.6)\n    (end 3.235 -2.6)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 3.235 -2.6)\n    (end 1 -2.6)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1 -2.6)\n    (end -3.235 -2.6)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -3.235 2.6)\n    (end 3.235 2.6)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -3.235 -2.6)\n    (end -3.235 2.6)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_arc\n    (start 1 -2.6)\n    (mid 0 -1.6)\n    (end -1 -2.6)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 6.05 2.8)\n    (end 6.05 -2.8)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 6.05 -2.8)\n    (end -6.05 -2.8)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -6.05 2.8)\n    (end 6.05 2.8)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -6.05 -2.8)\n    (end -6.05 2.8)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 3.175 2.54)\n    (end -3.175 2.54)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 3.175 -2.54)\n    (end 3.175 2.54)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -2.175 -2.54)\n    (end 3.175 -2.54)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -3.175 2.54)\n    (end -3.175 -1.54)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -3.175 -1.54)\n    (end -2.175 -2.54)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (pad \"1\" smd rect\n    (at -4.765 -1.27 0)\n    (size 2 1.78)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\"))\n  (pad \"2\" smd rect\n    (at -4.765 1.27 0)\n    (size 2 1.78)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\"))\n  (pad \"3\" smd rect\n    (at 4.765 1.27 0)\n    (size 2 1.78)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\"))\n  (pad \"4\" smd rect\n    (at 4.765 -1.27 0)\n    (size 2 1.78)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\"))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/SMDIP-4_W9.53mm.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/SMDIP-4_W9.53mm.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EMC_Demo:LED_0805_2012Metric",
+      "footprint": "(footprint \"LED_0805_2012Metric\"\n  (version 20260206)\n  (generator \"openpe\")\n  (layer \"F.Cu\")\n  (descr \"LED SMD 0805 (2012 Metric), square (rectangular) end terminal, IPC_7351 nominal, (Body size source: https://docs.google.com/spreadsheets/d/1BsfQQcO9C6DZCsRaXUlFlo91Tg2WpOkGARC1WS5S8t0/edit?usp=sharing), generated with kicad-footprint-generator\")\n  (tags \"LED\")\n  (property \"Reference\" \"REF**\"\n    (at 0 -1.65 0)\n    (layer \"F.SilkS\")\n    (effects\n      (font\n        (size 0.9 0.9)\n        (thickness 0.15))))\n  (property \"Value\" \"LED_0805_2012Metric\"\n    (at 0 1.65 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"Datasheet\" \"https://www.lcsc.com/datasheet/C2297.pdf\"\n    (at 267.2 237 -180)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"Description\" \"\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1.27 1.27))))\n  (property \"LCSC\" \"C2297\"\n    (at 267.2 237 -180)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (property \"MPN\" \"KT-0805G\"\n    (at 267.2 237 -180)\n    (layer \"F.Fab\")\n    (hide yes)\n    (effects\n      (font\n        (size 1 1)\n        (thickness 0.15))))\n  (attr smd)\n  (duplicate_pad_numbers_are_jumpers no)\n  (fp_line\n    (start 1 -0.96)\n    (end -1.685 -0.96)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.685 0.96)\n    (end 1 0.96)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start -1.685 -0.96)\n    (end -1.685 0.96)\n    (stroke\n      (width 0.12)\n      (type solid))\n    (layer \"F.SilkS\"))\n  (fp_line\n    (start 1.68 0.95)\n    (end -1.68 0.95)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 1.68 -0.95)\n    (end 1.68 0.95)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -1.68 0.95)\n    (end -1.68 -0.95)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start -1.68 -0.95)\n    (end 1.68 -0.95)\n    (stroke\n      (width 0.05)\n      (type solid))\n    (layer \"F.CrtYd\"))\n  (fp_line\n    (start 1 0.6)\n    (end 1 -0.6)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start 1 -0.6)\n    (end -0.7 -0.6)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -0.7 -0.6)\n    (end -1 -0.3)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -1 0.6)\n    (end 1 0.6)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_line\n    (start -1 -0.3)\n    (end -1 0.6)\n    (stroke\n      (width 0.1)\n      (type solid))\n    (layer \"F.Fab\"))\n  (fp_text user \"${REFERENCE}\"\n    (at 0 0 0)\n    (layer \"F.Fab\")\n    (effects\n      (font\n        (size 0.5 0.5)\n        (thickness 0.08))))\n  (pad \"1\" smd roundrect\n    (at -0.9375 0 0)\n    (size 0.975 1.4)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (pad \"2\" smd roundrect\n    (at 0.9375 0 0)\n    (size 0.975 1.4)\n    (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n    (roundrect_rratio 0.25))\n  (embedded_fonts no)\n  (model \"${KIPRJMOD}/models/LED_0805_2012Metric.step\"\n    (offset\n      (xyz 0 0 0))\n    (scale\n      (xyz 1 1 1))\n    (rotate\n      (xyz 0 0 0))))\n",
+      "models": [
+        {
+          "path": "${KIPRJMOD}/models/LED_0805_2012Metric.step",
+          "offset": [
+            "offset",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "scale": [
+            "scale",
+            [
+              "xyz",
+              "1",
+              "1",
+              "1"
+            ]
+          ],
+          "rotate": [
+            "rotate",
+            [
+              "xyz",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "models": {
+    "PinHeader_2x02_P2.54mm_Vertical.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/PinHeader_2x02_P2.54mm_Vertical.step",
+      "sha256": "3688725e99073c4698d895fb9d823d00b7ba0782b9840636b210a99adad9efed"
+    },
+    "C_0603_1608Metric.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/C_0603_1608Metric.step",
+      "sha256": "4857b3dc717675bf1fb22edda622ac3b3ae03cf44d81eefaf3fa3ba3a86d84c1"
+    },
+    "SOIC-8_3.9x4.9mm_P1.27mm-d9b46f6d.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step",
+      "sha256": "d9b46f6dd6cf8c5e2028838eed38e2a6a7f26235856078511e5a71a594ca809e"
+    },
+    "C_1206_3216Metric.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/C_1206_3216Metric.step",
+      "sha256": "11e948c72c90e2b6322436b72745f40ff4e8ba0da64fb2a0df943dfa61e89c1a"
+    },
+    "PinHeader_1x02_P2.54mm_Vertical.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step",
+      "sha256": "ea4d0799007ebdd3945072bf255d673d2fe87eb05fda85fd8d7993ad9397da41"
+    },
+    "R_1206_3216Metric.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/R_1206_3216Metric.step",
+      "sha256": "f5d1ea5c47935091292bd1c6c698e0df88d3d4bbf92bf66b4c97e49df5be9ebc"
+    },
+    "TestPoint_Keystone_5001_black.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/TestPoint_Keystone_5001_black.step",
+      "sha256": "262a4fdddfa830f63da3840a407e9b3782c20550f727e63cd5ad03c13896921b"
+    },
+    "TestPoint_Keystone_5002_white.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/TestPoint_Keystone_5002_white.step",
+      "sha256": "947b6596e721af06b17e9287c549ff414389d964e122bfc262314fc2ec6f675c"
+    },
+    "SOT-23.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/SOT-23.step",
+      "sha256": "9fe9af3cc6cf3d3bc3bd3da71731af2037c67f690245102a20e1e39a33e9ade4"
+    },
+    "PinHeader_2x03_P2.54mm_Vertical.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/PinHeader_2x03_P2.54mm_Vertical.step",
+      "sha256": "30c87dd7aa515b02055124826d8c4054084971d49d819c644cd6b21295ac52c8"
+    },
+    "R_0805_2012Metric.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/R_0805_2012Metric.step",
+      "sha256": "ded342cdb394fb45395227beaaa75cc390613cf2581b29cd6d22c12abd6103b2"
+    },
+    "C_1210_3225Metric.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/C_1210_3225Metric.step",
+      "sha256": "f8510481c5044113cf49b0fa6dd54ddab9224508bd6808e1afab8ef0cefdefc9"
+    },
+    "R_0603_1608Metric.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/R_0603_1608Metric.step",
+      "sha256": "1875571c326d0d9e96f36b4efeb8094068ef7619f0a449c781caf0b49c2e5861"
+    },
+    "R_2512_6332Metric.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/R_2512_6332Metric.step",
+      "sha256": "76b2052a3c120193de7cdc0af99157b6f375e9a4af7721e3e3d012968c877f27"
+    },
+    "C_0805_2012Metric.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/C_0805_2012Metric.step",
+      "sha256": "9a669c1a2f1ea25b88b401acef6efeaa80a067bd7da9db6993de719a7fbe155c"
+    },
+    "R_1812_4532Metric.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/R_1812_4532Metric.step",
+      "sha256": "1efc89b1825fb585a1cc77954655b8e0db16d3de91237adf42ce79142e58826d"
+    },
+    "SOT-89-3.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/SOT-89-3.step",
+      "sha256": "844c0bb504d0c383535d9845c6376fe7a4053241a2ede8d8ef694df3fcfc37c8"
+    },
+    "SMDIP-4_W9.53mm.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/SMDIP-4_W9.53mm.step",
+      "sha256": "aacbe178b48408d7b509625775cb443b4a676cd9c0f5d27c7b12f03e8b489ec2"
+    },
+    "LED_0805_2012Metric.step": {
+      "file": "sources/emc-flyback/design/EMC_Demo.3dshapes/LED_0805_2012Metric.step",
+      "sha256": "0aa8b791804f5d72a2fc7d1bf231dd9959207d83df8ad801176fbc459f575b98"
+    }
+  }
+}

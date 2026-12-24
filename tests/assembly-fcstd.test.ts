@@ -336,6 +336,42 @@ test('Save as reuses the verified companion, protects other files and removes on
   grant.clear();
 });
 
+test('Rename round-trips the saved EMC hierarchy, libraries and exact Assembly archive', async (t) => {
+  const dir = await directory(t);
+  const native = await readNativeProject(original);
+  const grant = new FileGrants();
+  const fileId = grant.create(original);
+  grant.setProjectFiles(fileId, [original], savedAssembly(native));
+  const first = path.join(dir, 'Personal.kicad_pro');
+  const save = createNativeSave({
+    parseProject, projectNativeFiles, fileGrants: grant, atomicWrite,
+    exampleRoots: [path.dirname(original)],
+    showSaveDialog: async () => ({ canceled: false, filePath: first }),
+    prepareProjectFiles: async () => {},
+  });
+  try {
+    const bytes = await readFile(archive);
+    await save({ fileId, source: serializeProject(projectFromNativeFiles(native)), renameFiles: true });
+    assert.equal(grant.get(fileId), first);
+    for (const name of ['Bench', 'Personal']) {
+      const current = grant.get(fileId);
+      const before = await readNativeProject(current, undefined, grant.locks(fileId));
+      const core = new ProjectCore(projectFromNativeFiles(before), { nativeEntryName: before.entry });
+      core.execute('project.rename', { name });
+      await save({ fileId, source: core.getSnapshot().source, renameFiles: true });
+      await assert.rejects(stat(current), { code: 'ENOENT' });
+      await assert.rejects(stat(current.replace(/\.kicad_pro$/, '.FCStd')), { code: 'ENOENT' });
+      const after = await readNativeProject(grant.get(fileId), undefined, grant.locks(fileId));
+      assert.equal(projectFromNativeFiles(after).name, name);
+      assert.deepEqual(Buffer.from(await savedAssembly(after).archive.arrayBuffer()), bytes);
+      const expected = projectNativeFiles(core.getSnapshot().project!, name + '.kicad_pro');
+      assert.deepEqual(after.files, expected.files.toSorted((a, b) => a.name.localeCompare(b.name)));
+    }
+  } finally {
+    grant.clear();
+  }
+});
+
 test('preflight preserves an externally changed or missing companion', async (t) => {
   const dir = await directory(t);
   const entry = path.join(dir, path.basename(original));

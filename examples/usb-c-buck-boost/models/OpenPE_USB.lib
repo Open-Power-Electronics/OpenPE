@@ -1,0 +1,233 @@
+* OpenPE contributors. Behavioural models, SPDX-License-Identifier: Apache-2.0
+* Nominal values at room temperature. No vendor model or SOA data.
+* MOS channels are bilateral. The freewheel path conducts during dead time.
+.model pe_model_fast d(is=1n n=1.3 rs=0.024)
+.model pe_model_low d(is=1u n=1.15 rs=0.012)
+.model pe_model_led d(is=1e-20 n=1.9 rs=8)
+.model pe_model_signal d(is=2n n=1.7 rs=0.8)
+.model pe_model_npn npn(is=8f bf=170 br=8 vaf=80 rc=0.3 re=0.05)
+.model pe_model_relay sw(ron=0.025 roff=100meg vt=6 vh=0.8)
+.subckt PE_SIGNAL k a
+D1 a k pe_model_signal
+.ends
+.subckt PE_SCHOTTKY k a
+D1 a k pe_model_low
+.ends
+.subckt PE_FAST k a
+D1 a k pe_model_fast
+.ends
+.subckt PE_LED k a
+D1 a k pe_model_led
+.ends
+.subckt PE_TVS24 k a
+.model dt d(bv=27 ibv=1m rs=0.1)
+D1 a k dt
+.ends
+.subckt PE_Z12 k a
+.model dz d(bv=12 ibv=1m rs=0.2)
+D1 a k dz
+.ends
+.subckt PE_TVS15 a b
+.model ds d(bv=16.7 ibv=1m rs=0.2)
+D1 a z ds
+D2 b z ds
+.ends
+.subckt PE_NPN b e c
+Q1 c b e pe_model_npn
+.ends
+.subckt PE_BEAD a b
+R1 a m 0.045
+L1 m b 100n
+.ends
+.subckt PE_FUSE a b
+R1 a b 0.08
+.ends
+.subckt PE_OPEN a b
+R1 a b 1g
+.ends
+.subckt PE_JUMPER a b
+R1 a b 2m
+.ends
+.subckt PE_LV_NMOS d g s
+.model ch sw(ron=0.004 roff=100meg vt=2.8 vh=0.3)
+S1 d s g s ch
+D1 s d pe_model_low
+C1 g s 1.2n
+R1 g s 10meg
+C2 d s 230p
+.ends
+.subckt PE_AUX_NMOS d g s
+.model ch sw(ron=0.09 roff=100meg vt=1.6 vh=0.18)
+S1 d s g s ch
+D1 s d pe_model_fast
+C1 g s 180p
+R1 g s 10meg
+.ends
+* Fixed nominal regulator with current drawn at the input.
+.subckt PE_LDO vin out com params: setpoint=3.3 drop=0.85
+Breg drive com v=min(setpoint,max(0,v(vin,com)-drop))
+R1 drive vs 0.1
+Vsense vs out 0
+Fload vin com Vsense 1
+Rq vin com 8k
+.ends
+.subckt PE_REG_3V3 vin out com
+X1 vin out com PE_LDO
+.ends
+.subckt PE_REG_5V vin out com
+X1 vin out com PE_LDO setpoint=5
+.ends
+.subckt PE_REG_12V vin out com
+X1 vin out com PE_LDO setpoint=12 drop=1.6
+.ends
+.subckt PE_REG_9V vin out com
+X1 vin out com PE_LDO setpoint=9 drop=1
+.ends
+* Averaged auxiliary buck. The fitted filter, feedback and load stay external.
+.subckt PE_AP63203 fb en vi g sw bst
+Ren vi en 500k
+Bavg drv g v=min(max(0,v(vi,g)-0.25),max(0,3.3+1.5*(3.3-v(fb,g))))*min(1,max(0,v(en,g)-0.3))
+Rdrv drv sense 0.32
+Vm sense sw 0
+Bin vi g i=max(0,v(drv,g)*i(Vm))/(0.9*max(3,v(vi,g)))
+Rin vi g 20k
+Vboot bst sw 4.5
+.ends
+* Supply-limited, dominant-pole op amp.
+.subckt PE_AMP out minus plus hi lo params: initial=0
+Btarget a lo v=min(max(0.01,v(hi,lo)-1.0),max(0.01,1000*v(plus,minus)))
+R1 a b 1k
+C1 b lo 100n ic={initial}
+E1 c lo b lo 1
+R2 c out 8
+R3 plus lo 5g
+R4 minus lo 5g
+.ends
+.subckt PE_DUAL a am ap lo bp bm b hi
+Xa a am ap hi lo PE_AMP
+Xb b bm bp hi lo PE_AMP
+Rq hi lo 20k
+.ends
+
+.subckt PE_POWER_FUSE a b
+R1 a b 0.003
+.ends
+.subckt PE_HV_NMOS d g s
+.model mh sw(ron=0.4 roff=100meg vt=3.8 vh=0.3)
+S1 d s g s mh
+D1 s d pe_model_fast
+C1 g s 1.4n
+C2 d s 95p
+R1 g s 20meg
+.ends
+
+* Established USB PD contract. No digital traffic or firmware.
+.subckt PE_PMOS d g s
+.model ch sw(ron=0.012 roff=100meg vt=3 vh=0.3)
+S1 d s s g ch
+D1 d s pe_model_low
+C1 g s 1.6n ic=-12.25
+.ends
+.subckt PE_OUTPUT d g s
+.model ch sw(ron=0.006 roff=100meg vt=3 vh=0.3)
+S1 d s g s ch
+D1 s d pe_model_low
+C1 g s 1.8n ic=11.8
+.ends
+.subckt PE_ENCODER a b c x y
+Ra a c 100meg
+Rb b c 100meg
+Rs x y 100meg
+.ends
+.subckt PE_STUSB cc1 cc2 rst scl sda dis g gate sense alert v12 v27 vdd
+Rcc1 cc1 g 5.1k
+Rcc2 cc2 g 5.1k
+Rrst rst g 1meg
+Rscl scl g 5meg
+Rsda sda g 5meg
+Rdis dis g 100meg
+Ralert alert g 100meg
+Rsense sense g 500k
+Rg gate g 35
+V1 x g 1.2
+V2 y g 2.7
+R1 x v12 3
+R2 y v27 3
+Rq vdd g 5k
+.ends
+.subckt PE_ESD p g m vp
+D1 g p pe_model_signal
+D2 g m pe_model_signal
+D3 p vp pe_model_signal
+D4 m vp pe_model_signal
+.ends
+.subckt PE_ESP g vp en rst start off led1 led2
+Rq vp g 50
+Ren en g 10meg
+Rrst rst g 20
+Rstart start vp 22
+Roff off g 22
+Rled1 led1 vp 25
+Rled2 led2 vp 25
+.ends
+.subckt PE_DAC out g vp sda scl
+E1 n g vp g 0.50635
+R1 n out 3
+Rq vp g 12k
+Rd sda g 10meg
+Rc scl g 10meg
+.ends
+.subckt PE_INA vp g bus n p
+Rq vp g 5k
+Rb bus g 1meg
+Ri n p 1meg
+.ends
+* Gate bias boost with bounded peak duty and external L3, D5, C37.
+.subckt PE_GATE_BOOST sw g fb en vin
+.model sg sw(ron=0.17 roff=100meg vt=0.5 vh=0.12)
+Vtri tri g pulse(0 1 0 0.49u 0.49u 10n 1u)
+Bp p g v=min(1,max(0,100*(min(0.6,max(0,115*(0.6-v(fb,g))))-v(tri,g))))*min(1,max(0,v(en,g)-1))
+S1 sw g p g sg
+Csw sw g 60p
+Rq vin g 15k
+.ends
+* Four-switch voltage and current control with feedback through the fitted
+* divider and DAC. In buck mode the output bridge periodically refreshes its
+* bootstrap. In boost mode the input bridge remains at high duty.
+.subckt PE_LM5176 en vin vis mode dith rt slope ss comp g fb vos isn isp csn csp pg sw2 h2 b2 l2 pgnd vcc bias l1 b1 h1 sw1
+Vtri tri g pulse(0 1 0 2.49u 2.49u 10n 5u)
+Breg reg g v=max(0,min(7.5,v(vin,g)-0.6))
+Rreg reg vcc 0.9
+Rq vin g 3k
+Rmode mode g 1meg
+Rrt rt g 1meg
+Rdith dith g 10meg
+Rvis vis g 1meg
+Rvos vos g 1meg
+Rpg pg g 10meg
+Rb bias g 1meg
+Rslope slope g 50k
+Bss soft g v=min(1,max(0,v(en,g)-1))
+Rss soft ss 20k
+Bcomp g comp i=min(200u,max(-200u,0.0015*(min(0.8,v(ss,g))-v(fb,g))))
+Rc comp mid 1meg
+Vmid mid g 1.5
+Bmon im g v=100*v(isp,isn)
+Rm im avg 1k
+Cm avg g 20n ic=1
+Bvalid ok g v=min(1,max(0,3*(min(v(en,g),v(vcc,g)-2)-1.2)))
+Btarget set g v=(min(0.8,v(ss,g))-v(fb,g))*28.9+v(vos,g)
+Bcmd cmd g v=max(0.05,min(2,v(set,g)/max(5,v(vis,g))+0.085*(v(set,vos))+0.05*(v(comp,g)-1.5)-0.023*(v(avg,g)-1)+min(0,5*(0.08+v(csp,csn)))))
+Bd1 d1 g v=min(0.94,v(cmd,g)*0.94)
+Bd2 d2 g v=min(0.94,0.94/max(0.05,v(cmd,g)))
+Bh1 ah sw1 v=v(ok,g)*max(0,v(b1,sw1))*min(1,max(0,250*(v(d1,tri)-0.012)))
+Bl1 al pgnd v=v(ok,g)*v(vcc,g)*min(1,max(0,250*(v(tri,d1)-0.012)))
+Bh2 bh sw2 v=v(ok,g)*max(0,v(b2,sw2))*min(1,max(0,250*(v(d2,tri)-0.012)))
+Bl2 bl pgnd v=v(ok,g)*v(vcc,g)*min(1,max(0,250*(v(tri,d2)-0.012)))
+R1 ah h1 4
+R2 bh h2 4
+R3 al l1 4
+R4 bl l2 4
+R5 b1 sw1 25k
+R6 b2 sw2 25k
+.ends

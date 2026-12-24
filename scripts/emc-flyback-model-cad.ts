@@ -1,4 +1,4 @@
-import { box, place, round, vec } from './example-machining';
+import { box, caseFinish, place, round, vec } from './example-machining';
 import type { Circuit } from '../lib/circuit';
 import {
   machineModelCadSolid,
@@ -135,7 +135,7 @@ export function flybackMachiningSteps(
       ...(footprintId && { footprintId }),
       name,
       material,
-      opacity: material === 'pmma' ? 0.3 : 1,
+      opacity: material === 'pmma' ? caseFinish.coverOpacity : 1,
       ...(color ? { color } : {}),
       origin: vec(center.x - 53, center.y - 47, -8 - thickness / 2),
       rotation: blank.rotation,
@@ -147,10 +147,10 @@ export function flybackMachiningSteps(
     'Aluminium U-channel',
     place(box(112, 94, 33, 6), 53, 47, 13.5),
     'aluminium',
-    undefined,
+    '#326897',
     channel(flybackSocketLayouts[layout], thickness),
   );
-  add('Transparent cover', place(box(112, 94, 3), 53, 47, 31.5), 'pmma', undefined, cover());
+  add('Transparent cover', place(box(112, 94, 3), 53, 47, 31.5), 'pmma', caseFinish.cover, cover());
   // Match the source assembly's simplified heads. Q1's screw, insulating
   // washer and pad already belong to the separate Q1 package model.
   for (const [i, [x, y]] of [...mounts, ...pillars].entries()) {
@@ -163,7 +163,7 @@ export function flybackMachiningSteps(
       label + (pillar ? ' pillar' : ' stand-off'),
       place({ kind: 'hexagon', acrossFlatsMm: 5.5, heightMm: height }, x, y, height / 2),
       nylon ? 'plastic' : 'aluminium',
-      nylon ? '#D9D4BF' : '#575963',
+      nylon ? caseFinish.trim : caseFinish.silver,
       [place(round(2.5, height + 2), x, y, height / 2)],
       footprintId,
     );
@@ -171,7 +171,7 @@ export function flybackMachiningSteps(
       label + ' countersunk head',
       place(round(6.2, 1.5, 3), x, y, -2.25),
       'aluminium',
-      '#575963',
+      caseFinish.silver,
       [],
       footprintId,
     );
@@ -187,7 +187,7 @@ export function flybackMachiningSteps(
         (pillar ? 33 : 8 + thickness) + 0.9,
       ),
       nylon || pillar ? 'plastic' : 'aluminium',
-      nylon || pillar ? '#D9D4BF' : '#575963',
+      caseFinish.silver,
       [],
       footprintId,
     );
@@ -198,6 +198,6 @@ export function flybackMachiningSteps(
     [90, 25],
     [90, 69],
   ].entries())
-    add('Rubber foot ' + (i + 1), place(round(10, 3), x, y, -4.5), 'plastic', '#202124');
+    add('Rubber foot ' + (i + 1), place(round(10, 3), x, y, -4.5), 'plastic', caseFinish.rubber);
   return parts;
 }

@@ -417,6 +417,76 @@ var home_manifest_default = {
   },
   examples: [
     {
+      id: "emc-flyback-demo",
+      file: "emc-flyback",
+      title: "EMC Flyback",
+      description: "UC3845B \xB7 Isolated DC/DC",
+      topology: "Flyback",
+      package: "SOIC-8",
+      directory: "emc-flyback",
+      root: "examples",
+      bench: true,
+      shortcut: true
+    },
+    {
+      id: "pfc-boost-stm32",
+      file: "pfc-boost-stm32",
+      title: "Boost PFC",
+      description: "STM32 \xB7 AC input stage",
+      topology: "Boost PFC",
+      package: "2 \xD7 1\xD720",
+      directory: "pfc-boost-stm32",
+      root: "examples",
+      bench: true,
+      shortcut: true
+    },
+    {
+      id: "usb-c-buck-boost",
+      file: "usb-c-buck-boost",
+      title: "USB-C Buck-Boost",
+      description: "LM5176 \xB7 Four-switch supply",
+      topology: "Buck-Boost",
+      package: "HTSSOP-28",
+      directory: "usb-c-buck-boost",
+      root: "examples",
+      bench: true
+    },
+    {
+      id: "bldc-inverter",
+      file: "bldc-inverter",
+      title: "BLDC Inverter",
+      description: "STM32G431 \xB7 Three-phase drive",
+      topology: "Three-phase inverter",
+      package: "LQFP-32",
+      directory: "bldc-inverter",
+      root: "examples",
+      bench: true
+    },
+    {
+      id: "battery-balancer",
+      file: "battery-balancer",
+      title: "Battery Balancer",
+      description: "BQ79616-Q1 \xB7 16-cell monitor",
+      topology: "Cell balancing",
+      package: "HTQFP-64",
+      directory: "battery-balancer",
+      root: "examples",
+      bench: true
+    },
+    {
+      id: "llc-converter",
+      file: "llc-converter",
+      title: "LLC Converter",
+      description: "UCC25600 \xB7 Resonant DC/DC",
+      topology: "LLC resonant converter",
+      package: "SOIC-8",
+      directory: "llc-converter",
+      root: "examples",
+      bench: true
+    }
+  ],
+  references: [
+    {
       id: "reference-lm2596-to220-5-buck",
       file: "lm2596-to220-5-buck",
       title: "LM2596 Buck",
@@ -514,28 +584,15 @@ var home_manifest_default = {
       directory: "lm2598-to220-7-buck",
       root: "examples",
       bench: true
-    }
-  ],
-  recent: [
-    {
-      id: "emc-flyback-demo",
-      file: "emc-flyback",
-      title: "EMC Flyback",
-      description: "Isolated flyback \xB7 UC3845B \xB7 EMC demo.",
-      topology: "Flyback",
-      package: "SOIC-8",
-      directory: "emc-flyback",
-      root: "examples",
-      bench: true
     },
     {
-      id: "pfc-boost-stm32",
-      file: "pfc-boost-stm32",
-      title: "PFC Boost STM32",
-      description: "Boost power factor correction \xB7 STM32 sockets \xB7 Four sheets.",
-      topology: "Boost PFC",
-      package: "2 \xD7 1\xD720",
-      directory: "pfc-boost-stm32",
+      id: "dc-electronic-load",
+      file: "dc-electronic-load",
+      title: "DC Electronic Load",
+      description: "LM358 \xB7 Dual current sink",
+      topology: "Constant-current load",
+      package: "DIP-8",
+      directory: "dc-electronic-load",
       root: "examples",
       bench: false
     }
@@ -544,8 +601,8 @@ var home_manifest_default = {
 
 // lib/home-examples.ts
 var homeExamples = home_manifest_default.examples;
-var homeRecent = home_manifest_default.recent.map((entry) => ({ ...entry, pinned: true }));
-var homeExampleCatalog = [...homeRecent, ...homeExamples];
+var homeReferences = home_manifest_default.references;
+var homeExampleCatalog = [...homeExamples, ...homeReferences];
 
 // lib/workspace-example.ts
 var exampleKeys = new Set(homeExampleCatalog.map((entry) => `example:${entry.id}`));

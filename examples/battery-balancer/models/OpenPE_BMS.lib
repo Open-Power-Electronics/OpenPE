@@ -1,0 +1,236 @@
+* OpenPE contributors. Behavioural models, SPDX-License-Identifier: Apache-2.0
+* Nominal values at room temperature. No vendor model or SOA data.
+* MOS channels are bilateral. The freewheel path conducts during dead time.
+.model pe_model_fast d(is=1n n=1.3 rs=0.024)
+.model pe_model_low d(is=1u n=1.15 rs=0.012)
+.model pe_model_led d(is=1e-20 n=1.9 rs=8)
+.model pe_model_signal d(is=2n n=1.7 rs=0.8)
+.model pe_model_npn npn(is=8f bf=170 br=8 vaf=80 rc=0.3 re=0.05)
+.model pe_model_relay sw(ron=0.025 roff=100meg vt=6 vh=0.8)
+.subckt PE_SIGNAL k a
+D1 a k pe_model_signal
+.ends
+.subckt PE_SCHOTTKY k a
+D1 a k pe_model_low
+.ends
+.subckt PE_FAST k a
+D1 a k pe_model_fast
+.ends
+.subckt PE_LED k a
+D1 a k pe_model_led
+.ends
+.subckt PE_TVS24 k a
+.model dt d(bv=27 ibv=1m rs=0.1)
+D1 a k dt
+.ends
+.subckt PE_Z12 k a
+.model dz d(bv=12 ibv=1m rs=0.2)
+D1 a k dz
+.ends
+.subckt PE_TVS15 a b
+.model ds d(bv=16.7 ibv=1m rs=0.2)
+D1 a z ds
+D2 b z ds
+.ends
+.subckt PE_NPN b e c
+Q1 c b e pe_model_npn
+.ends
+.subckt PE_BEAD a b
+R1 a m 0.045
+L1 m b 100n
+.ends
+.subckt PE_FUSE a b
+R1 a b 0.08
+.ends
+.subckt PE_OPEN a b
+R1 a b 1g
+.ends
+.subckt PE_JUMPER a b
+R1 a b 2m
+.ends
+.subckt PE_LV_NMOS d g s
+.model ch sw(ron=0.004 roff=100meg vt=2.8 vh=0.3)
+S1 d s g s ch
+D1 s d pe_model_low
+C1 g s 1.2n
+R1 g s 10meg
+C2 d s 230p
+.ends
+.subckt PE_AUX_NMOS d g s
+.model ch sw(ron=0.09 roff=100meg vt=1.6 vh=0.18)
+S1 d s g s ch
+D1 s d pe_model_fast
+C1 g s 180p
+R1 g s 10meg
+.ends
+* Fixed nominal regulator with current drawn at the input.
+.subckt PE_LDO vin out com params: setpoint=3.3 drop=0.85
+Breg drive com v=min(setpoint,max(0,v(vin,com)-drop))
+R1 drive vs 0.1
+Vsense vs out 0
+Fload vin com Vsense 1
+Rq vin com 8k
+.ends
+.subckt PE_REG_3V3 vin out com
+X1 vin out com PE_LDO
+.ends
+.subckt PE_REG_5V vin out com
+X1 vin out com PE_LDO setpoint=5
+.ends
+.subckt PE_REG_12V vin out com
+X1 vin out com PE_LDO setpoint=12 drop=1.6
+.ends
+.subckt PE_REG_9V vin out com
+X1 vin out com PE_LDO setpoint=9 drop=1
+.ends
+* Averaged auxiliary buck. The fitted filter, feedback and load stay external.
+.subckt PE_AP63203 fb en vi g sw bst
+Ren vi en 500k
+Bavg drv g v=min(max(0,v(vi,g)-0.25),max(0,3.3+1.5*(3.3-v(fb,g))))*min(1,max(0,v(en,g)-0.3))
+Rdrv drv sense 0.32
+Vm sense sw 0
+Bin vi g i=max(0,v(drv,g)*i(Vm))/(0.9*max(3,v(vi,g)))
+Rin vi g 20k
+Vboot bst sw 4.5
+.ends
+* Supply-limited, dominant-pole op amp.
+.subckt PE_AMP out minus plus hi lo params: initial=0
+Btarget a lo v=min(max(0.01,v(hi,lo)-1.0),max(0.01,1000*v(plus,minus)))
+R1 a b 1k
+C1 b lo 100n ic={initial}
+E1 c lo b lo 1
+R2 c out 8
+R3 plus lo 5g
+R4 minus lo 5g
+.ends
+.subckt PE_DUAL a am ap lo bp bm b hi
+Xa a am ap hi lo PE_AMP
+Xb b bm bp hi lo PE_AMP
+Rq hi lo 20k
+.ends
+
+.subckt PE_POWER_FUSE a b
+R1 a b 0.003
+.ends
+.subckt PE_HV_NMOS d g s
+.model mh sw(ron=0.4 roff=100meg vt=3.8 vh=0.3)
+S1 d s g s mh
+D1 s d pe_model_fast
+C1 g s 1.4n
+C2 d s 95p
+R1 g s 20meg
+.ends
+
+* Battery monitor. The idle line interfaces have centre-tapped windings.
+.subckt PE_ISOLATION pa pc pb sa sc sb
+R1 pa p 0.6
+L1 p pc 90u
+L2 pc pb 90u
+R2 sa s 0.6
+L3 s sc 90u
+L4 sc sb 90u
+K1 L1 L2 0.997
+K2 L1 L3 0.997
+K3 L1 L4 0.997
+K4 L2 L3 0.997
+K5 L2 L4 0.997
+K6 L3 L4 0.997
+.ends
+* Averaged regulated buck with feedback and finite damping. L601 and the
+* auxiliary load are external. The transient starts from the operating point.
+.subckt PE_LTC3639 sw vin fbo pr2 pr1 g fb ss set ov run
+Bcmd drv g v=min(max(0,v(vin,g)-1),max(0,8.8+20*(0.8-v(fb,g))))*min(1,max(0,v(run,g)-2))
+Rsw drv sense 5
+Vm sense sw 0
+Bin vin g i=max(0,v(drv,g)*i(Vm))/(0.86*max(8,v(vin,g)))
+Rin vin g 3meg
+Rfb fbo g 1meg
+R1 pr1 g 1meg
+R2 pr2 g 1meg
+R3 ov g 1meg
+R4 set g 1meg
+Vss soft g 1.2
+Rs soft ss 15k
+.ends
+* All 16 adjacent differential channels are evaluated independently.
+* Enable a 2 ohm bleed switch above 3.78 V, release below 3.74 V.
+.subckt PE_BQ79616 bat cb16 vc16 cb15 vc15 cb14 vc14 cb13 vc13 cb12 vc12 cb11 vc11 cb10 vc10 cb9 vc9 cb8 vc8 cb7 vc7 cb6 vc6 cb5 vc5 cb4 vc4 cb3 vc3 cb2 vc2 cb1 vc1 cb0 vc0
++ refm refp av g lp ln hn hp neg cv cg ldo base dv dg ts rx tx
++ gp8 gp7 gp6 gp5 gp4 gp3 gp2 gp1 fault bbn bbp ep
+.model bleed sw(ron=2 roff=100meg vt=3.76 vh=0.02)
+Vwindow window g pulse(0 1 1m 10u 10u 2.98m 6m)
+B16 ctl16 g v=v(vc16,vc15)*min(v(window,g),max(0,v(av,g)-3))
+S16 cb16 cb15 ctl16 g bleed
+Ri16 vc16 vc15 20meg
+B15 ctl15 g v=v(vc15,vc14)*min(v(window,g),max(0,v(av,g)-3))
+S15 cb15 cb14 ctl15 g bleed
+Ri15 vc15 vc14 20meg
+B14 ctl14 g v=v(vc14,vc13)*min(v(window,g),max(0,v(av,g)-3))
+S14 cb14 cb13 ctl14 g bleed
+Ri14 vc14 vc13 20meg
+B13 ctl13 g v=v(vc13,vc12)*min(v(window,g),max(0,v(av,g)-3))
+S13 cb13 cb12 ctl13 g bleed
+Ri13 vc13 vc12 20meg
+B12 ctl12 g v=v(vc12,vc11)*min(v(window,g),max(0,v(av,g)-3))
+S12 cb12 cb11 ctl12 g bleed
+Ri12 vc12 vc11 20meg
+B11 ctl11 g v=v(vc11,vc10)*min(v(window,g),max(0,v(av,g)-3))
+S11 cb11 cb10 ctl11 g bleed
+Ri11 vc11 vc10 20meg
+B10 ctl10 g v=v(vc10,vc9)*min(v(window,g),max(0,v(av,g)-3))
+S10 cb10 cb9 ctl10 g bleed
+Ri10 vc10 vc9 20meg
+B9 ctl9 g v=v(vc9,vc8)*min(v(window,g),max(0,v(av,g)-3))
+S9 cb9 cb8 ctl9 g bleed
+Ri9 vc9 vc8 20meg
+B8 ctl8 g v=v(vc8,vc7)*min(v(window,g),max(0,v(av,g)-3))
+S8 cb8 cb7 ctl8 g bleed
+Ri8 vc8 vc7 20meg
+B7 ctl7 g v=v(vc7,vc6)*min(v(window,g),max(0,v(av,g)-3))
+S7 cb7 cb6 ctl7 g bleed
+Ri7 vc7 vc6 20meg
+B6 ctl6 g v=v(vc6,vc5)*min(v(window,g),max(0,v(av,g)-3))
+S6 cb6 cb5 ctl6 g bleed
+Ri6 vc6 vc5 20meg
+B5 ctl5 g v=v(vc5,vc4)*min(v(window,g),max(0,v(av,g)-3))
+S5 cb5 cb4 ctl5 g bleed
+Ri5 vc5 vc4 20meg
+B4 ctl4 g v=v(vc4,vc3)*min(v(window,g),max(0,v(av,g)-3))
+S4 cb4 cb3 ctl4 g bleed
+Ri4 vc4 vc3 20meg
+B3 ctl3 g v=v(vc3,vc2)*min(v(window,g),max(0,v(av,g)-3))
+S3 cb3 cb2 ctl3 g bleed
+Ri3 vc3 vc2 20meg
+B2 ctl2 g v=v(vc2,vc1)*min(v(window,g),max(0,v(av,g)-3))
+S2 cb2 cb1 ctl2 g bleed
+Ri2 vc2 vc1 20meg
+B1 ctl1 g v=v(vc1,vc0)*min(v(window,g),max(0,v(av,g)-3))
+S1 cb1 cb0 ctl1 g bleed
+Ri1 vc1 vc0 20meg
+Rbat bat g 450k
+Vb bias g 6.7
+Rb bias base 1k
+Rload ldo g 750
+Xav ldo av g PE_REG_5V
+Xdv ldo dv dg PE_REG_3V3
+Xcv ldo cv cg PE_REG_5V
+Rref av refp 10
+Rts av ts 10
+Rtx tx cv 100
+Eneg neg g g av 1
+Rp lp ln 20k
+Rh hn hp 20k
+Rrx rx g 1meg
+Rfault fault g 1meg
+Rb1 bbn bbp 1meg
+Re ep g 1meg
+Rr refm g 1meg
+Rg1 gp1 g 1meg
+Rg2 gp2 g 1meg
+Rg3 gp3 g 1meg
+Rg4 gp4 g 1meg
+Rg5 gp5 g 1meg
+Rg6 gp6 g 1meg
+Rg7 gp7 g 1meg
+Rg8 gp8 g 1meg
+.ends

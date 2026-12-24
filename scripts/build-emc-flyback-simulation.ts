@@ -36,7 +36,7 @@ const d = parseCircuit(source);
 prepareEmcFlybackValues(d);
 prepareEmcFlybackModelBindings(d);
 prepareEmcFlybackTestbench(d);
-const nets = spiceNets(d, ['PGND', 'SGND']);
+const nets = spiceNets(d, ['PGND']);
 const groups = new Map<string, string[]>();
 const parts = d.parts.map((p) => {
   const definitions = unitGraphics(d.libraries[p.libId], p.unit || 1).flatMap((s) =>
@@ -49,6 +49,7 @@ const parts = d.parts.map((p) => {
   }
   return {
     ref: p.ref,
+    excluded: !!p.excludeFromSimulation,
     libId: p.libId,
     value: p.value,
     simulation: Object.fromEntries(
@@ -121,6 +122,7 @@ for (const [id, name] of [
   ['emc-flyback-irf520n', 'EMC_IRF520N'],
   ['emc-flyback-es2d', 'EMC_ES2D'],
   ['emc-flyback-ss510c', 'EMC_SS510C'],
+  ['emc-flyback-board', 'EMC_board'],
 ]) {
   const file = `models/${name}.lib`;
   const bytes = await readFile(path.join(directory, file));

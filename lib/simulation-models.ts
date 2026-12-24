@@ -1,5 +1,6 @@
 import { lm2596SourceModel, referenceModels } from './reference-models';
 import emcFlybackModels from '../resources/emc-flyback-models-lock.json';
+import powerModels from '../resources/power-models-lock.json';
 
 /** Portable references to separate immutable pinned model files. */
 export type SimulationModelReference = { id: string; sha256: string; file: string };
@@ -15,6 +16,7 @@ export const simulationModelDefinitions = [
     file: `models/${model.id.replace(/^reference-/, '').toUpperCase()}.lib`,
   })),
   ...emcFlybackModels.models,
+  ...Object.values(powerModels.projects),
 ];
 const definitionsByFile = new Map<string, SimulationModelReference>();
 const caseInsensitiveFiles = new Set<string>();

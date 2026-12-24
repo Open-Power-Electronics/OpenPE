@@ -10,8 +10,8 @@ import { chromium } from 'playwright';
 const bundle = await build({
   stdin: {
     contents: `
-import { checkAcrylicGuides, checkPanelRadiance, checkSurfaceFilter } from './scripts/model-render-optics-check.mjs';
-Object.assign(window, {checkAcrylicGuides, checkPanelRadiance, checkSurfaceFilter});`,
+import { checkAcrylicEdge, checkAcrylicGuides, checkPanelRadiance, checkSurfaceFilter } from './scripts/model-render-optics-check.mjs';
+Object.assign(window, {checkAcrylicEdge, checkAcrylicGuides, checkPanelRadiance, checkSurfaceFilter});`,
     resolveDir: process.cwd(),
     loader: 'ts',
   },
@@ -46,7 +46,16 @@ try {
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const report = await page.evaluate(() => window.checkSurfaceFilter());
   report.acrylic = await page.evaluate(() => window.checkAcrylicGuides());
+  // The cover and frame have unrelated triangulations. Check flush contact in
+  // both submission orders, and a real air gap just beyond the ray offset.
+  report.contacts = await page.evaluate(async () => [
+    await window.checkAcrylicGuides(0),
+    await window.checkAcrylicGuides(0, true),
+    await window.checkAcrylicGuides(0.01),
+  ]);
   report.lighting = await page.evaluate(() => window.checkPanelRadiance());
+  report.edge = await page.evaluate(() => window.checkAcrylicEdge(0));
+  report.finishedEdge = await page.evaluate(() => window.checkAcrylicEdge(0.16));
   report.graphics = await verifyGraphicsContexts(page);
   await mkdir('test-results/model-render-guides-ui', { recursive: true });
   await writeFile(
@@ -54,6 +63,9 @@ try {
     JSON.stringify(report, null, 2) + '\n',
   );
   assert.equal(report.acrylic.pixels, 257 * 127);
+  console.log('WebGPU acrylic edges', JSON.stringify([report.edge, report.finishedEdge]));
+  assert.ok(report.edge.minGreen > 0.8 && report.edge.maxGreen < 1.1, 'Polished edge');
+  assert.ok(report.finishedEdge.minGreen > 0.5 && report.finishedEdge.maxGreen < 1.1, 'CAD edge');
   console.log('WebGPU softboxes', JSON.stringify(report.lighting));
   assert.deepEqual(
     report.lighting.map((s) => s.samples),
@@ -63,6 +75,11 @@ try {
     assert.ok(Number.isFinite(sample.maximumError) && sample.maximumError < 0.001);
   const acrylic = report.acrylic;
   console.log('WebGPU acrylic guide', JSON.stringify(acrylic));
+  console.log('WebGPU acrylic backing', JSON.stringify(report.contacts));
+  for (const contact of report.contacts) {
+    assert.equal(contact.wrongSurface, 0, 'The ray must not skip the backing under acrylic.');
+    assert.ok(contact.maxRayErrorMm < 0.001);
+  }
   assert.equal(acrylic.wrongSurface, 0);
   // At this scale a half-float colour step is up to 0.125 mm.
   assert.ok(

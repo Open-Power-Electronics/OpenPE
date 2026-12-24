@@ -19,7 +19,7 @@ import { bindToolbarWheel } from './toolbar-scroll';
 import WorkspaceLoading from './WorkspaceLoading';
 import PropertyDeleteButton from './PropertyDeleteButton';
 import { PropertyActionRow } from './PropertyTabs';
-import { AssemblyProperties } from './ModelCadPanel';
+import { AssemblyProperties, type PanelLabelPick } from './ModelCadPanel';
 import { NumberField } from './LayoutPropertyFields';
 import SolderMaskColorField from './SolderMaskColorField';
 import { modelReferenceKey } from '@/lib/example-model-paths';
@@ -128,7 +128,7 @@ import { pcbSilkscreen } from '@/lib/pcb-silkscreen';
 import { saveDrawingPNG } from '@/lib/drawing-export';
 import { useDrawingImageExport } from './useDrawingImageExport';
 import { previewFootprint, previewModel, type PreviewFootprint } from '@/lib/pcb-preview-cache';
-import { modelPlacement, resolveFootprintModels } from '@/lib/pcb-models';
+import { bareAssemblyPackage, modelPlacement, resolveFootprintModels } from '@/lib/pcb-models';
 import { pcbBounds, footprintPoint, createEmptyPCB } from '@/lib/pcb-layout';
 import { padHasElectricalPin } from '@/lib/pcb-pad-role';
 import { cloneModelInstance, disposeModelGroup, modelMeshGroupAsync } from '@/lib/model-mesh';
@@ -447,6 +447,7 @@ function PCBModelPreview({
     y: number;
     moved: boolean;
     ruleTargetPicker?: ComponentRuleTargetPicker;
+    labelPick: PanelLabelPick | null;
   } | null>(null);
   const ruleTargetHover = useRef<{
     clientX: number;
@@ -696,6 +697,9 @@ function PCBModelPreview({
     viewOnly: readOnly || explosionActive,
   });
   const { annotating } = cad;
+  useLayoutEffect(() => {
+    if (cad.labelPick && active && !hasOpenOverlay()) host.current?.focus({ preventScroll: true });
+  }, [cad.labelPick, active]);
   const featureWorkspace = cad.featureActive;
   useLayoutEffect(() => {
     if (!featureWorkspace) setSketchReferences(null);
@@ -2941,7 +2945,8 @@ function PCBModelPreview({
             }
             const official = detail?.models ?? [];
             const assigned = f.models ?? resolveFootprintModels(f, detail!.footprint);
-            if (assigned.length && assigned.every((model) => model.hidden)) {
+            const bare = !assigned.length && detail && bareAssemblyPackage(detail.footprint);
+            if (bare || (assigned.length && assigned.every((model) => model.hidden))) {
               detailed.add(f.id);
               measurement.clear();
               clippingBoundsDirty.current = true;
@@ -2951,6 +2956,7 @@ function PCBModelPreview({
                 paintModels([estimate]);
               }
               publishModelImport(render);
+              continue;
             }
             if (!assigned.length) {
               const [label, severity] = assemblyRuleDefinitions['model-unassigned'];
@@ -3714,7 +3720,7 @@ function PCBModelPreview({
               style={{
                 cursor: pickingRuleTarget
                   ? 'var(--model-rule-target-cursor, default)'
-                  : measuring || pointerTool
+                  : measuring || pointerTool || cad.labelPick
                     ? 'crosshair'
                     : cad.pan
                       ? 'grab'
@@ -3739,6 +3745,7 @@ function PCBModelPreview({
                   y: e.clientY,
                   moved: false,
                   ruleTargetPicker: pickingRuleTarget ? ruleTargetPicker : undefined,
+                  labelPick: cad.labelPick,
                 };
                 if (drawingSketch) {
                   (cad.ruler.mode ? cad.ruler : cad.sketchInput.current)?.down(
@@ -3829,6 +3836,24 @@ function PCBModelPreview({
                   ) {
                     const target = ruleTargetAt(point, picker);
                     if (target) picker.select(target);
+                  }
+                  return;
+                }
+                if (pointer.labelPick || cad.labelPick) {
+                  const pick = pointer.labelPick;
+                  if (
+                    pick &&
+                    pick === cad.labelPick &&
+                    !e.altKey &&
+                    !e.ctrlKey &&
+                    !e.metaKey &&
+                    !e.shiftKey
+                  ) {
+                    const hit = pickCad.current(point);
+                    if (hit?.id === pick.id && Math.abs(hit.local.z - pick.top) < 0.001) {
+                      cad.cancelLabelPick();
+                      pick.place(hit.local.x, hit.local.y);
+                    }
                   }
                   return;
                 }
@@ -3970,6 +3995,13 @@ function PCBModelPreview({
                   return;
                 }
                 if (ruleTargetPicker) return;
+                if (cad.labelPick) {
+                  if (e.key === 'Escape' && active && !hasOpenOverlay()) {
+                    e.preventDefault();
+                    cad.cancelLabelPick();
+                  }
+                  return;
+                }
                 if (measuring && e.key !== ' ' && e.code !== 'Space') {
                   if (e.key === 'Escape') {
                     e.preventDefault();
@@ -4206,10 +4238,15 @@ function PCBModelPreview({
             {(readOnly || !statusBar) && !errorMessage && statusFeedback}
           </div>
           {!readOnly && rulePanel}
-          {!readOnly && statusBar && cloneElement(statusBar, { center: errorMessage ? null : statusFeedback, modeActions })}
+          {!readOnly &&
+            statusBar &&
+            cloneElement(statusBar, { center: errorMessage ? null : statusFeedback, modeActions })}
           {!statusBar && modeActions && (
-            <EditorStatusBar mode={annotating ? 'Annotation mode' : 'Interaction mode'}
-              modeActions={modeActions} status="" />
+            <EditorStatusBar
+              mode={annotating ? 'Annotation mode' : 'Interaction mode'}
+              modeActions={modeActions}
+              status=""
+            />
           )}
         </div>
         {!readOnly && (
@@ -4326,7 +4363,7 @@ function PCBModelPreview({
                                 : 'Pick a straight edge, an arc or a circular rim.'
                               : selectionFilters.faces
                                 ? 'Pick a face on a CAD solid.'
-                                  : 'Enable a type in Selection to pick geometry.'}
+                                : 'Enable a type in Selection to pick geometry.'}
                       </PropertiesEmptyState>
                     )}
                     {componentDeleteError && <CadError message={componentDeleteError} />}

@@ -587,7 +587,10 @@ p {
   background: var(--surface);
 }
 .loading-screen {
-  height: 100dvh;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
 }
 .panel-loading {
   flex: 1;
@@ -643,6 +646,7 @@ p {
   line-height: 1.3;
 }
 .openpe-logo {
+  --logo-ink: light-dark(var(--text-strong), #292929);
   display: inline-block;
   flex: none;
   position: relative;
@@ -662,7 +666,7 @@ p {
 .openpe-logo-body::before {
   /* The outlined body clips the unoutlined mono mark to the E's interior. */
   content: '';
-  background-color: var(--text-strong);
+  background-color: var(--logo-ink);
   mask: url('/brand/openpe-mark-mono.svg') center / contain no-repeat;
 }
 .openpe-logo-signal {
@@ -705,7 +709,7 @@ p {
 @media (forced-colors: active) {
   .openpe-logo {
     forced-color-adjust: none;
-    --text-strong: CanvasText;
+    --logo-ink: CanvasText;
     --profile-accent: Highlight;
     --surface: Canvas;
   }

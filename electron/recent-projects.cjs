@@ -75,7 +75,7 @@ class RecentProjects {
     try {
       content = await fs.readFile(this.pinsFile, 'utf8');
     } catch (error) {
-      if (error.code === 'ENOENT') return { version: 1, files: [], defaultPinned: true };
+      if (error.code === 'ENOENT') return { version: 1, files: [], defaultPinned: false };
       throw error;
     }
     const data = JSON.parse(content);
@@ -171,12 +171,22 @@ class RecentProjects {
   }
 
   // A history failure must not turn a completed native open/save into a failure.
-  remember(file) {
+  remember(file, renamedFrom) {
     return this.ordered(async () => {
       try {
         if (!validFile(file)) throw new Error('Invalid recent project location.');
-        const files = (await this.read()) ?? [];
+        let files = (await this.read()) ?? [];
         const pins = await this.readPins();
+        if (renamedFrom) {
+          const previous = normalize(renamedFrom);
+          files = files.filter((item) => normalize(item) !== previous);
+          if (pins.files.some((item) => normalize(item) === previous)) {
+            pins.files = pins.files
+              .filter((item) => normalize(item) !== normalize(file))
+              .map((item) => normalize(item) === previous ? file : item);
+            await this.atomicWrite(this.pinsFile, JSON.stringify(pins), () => this.check(this.pinsFile));
+          }
+        }
         const next = this.updatedHistory(files, pins, file);
         await this.atomicWrite(this.file, JSON.stringify({ version: 1, files: next }), () =>
           this.check(),

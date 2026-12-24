@@ -1,0 +1,2906 @@
+{
+  "checked": "2026-12-23",
+  "parts": {
+    "C1588": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL10B102KB8NNNC",
+      "package": "0603"
+    },
+    "C1603": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL10B221KB8NNNC",
+      "package": "0603"
+    },
+    "C1622": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL10B473KB8NNNC",
+      "package": "0603"
+    },
+    "C1671": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL10C470JB8NNNC",
+      "package": "0603"
+    },
+    "C1779": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL21A475KAQNNNE",
+      "package": "0805"
+    },
+    "C1848": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL31B105KBHNNNE",
+      "package": "1206"
+    },
+    "C2099": {
+      "manufacturer": "Jiangsu Changjing Electronics Technology Co., Ltd.",
+      "mpn": "1N4148W",
+      "package": "SOD-123"
+    },
+    "C2286": {
+      "manufacturer": "Hubei KENTO Elec",
+      "mpn": "KT-0603R",
+      "package": "0603"
+    },
+    "C2297": {
+      "manufacturer": "Hubei KENTO Elec",
+      "mpn": "KT-0805G",
+      "package": "0805"
+    },
+    "C2480": {
+      "manufacturer": "MDD(Microdiode Semiconductor)",
+      "mpn": "SS14",
+      "package": "SMA(DO-214AC)"
+    },
+    "C2570": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "IRF740PBF",
+      "package": "TO-220AB"
+    },
+    "C2598": {
+      "manufacturer": "Infineon Technologies",
+      "mpn": "IRF520NPBF",
+      "package": "TO-220AB"
+    },
+    "C2960": {
+      "manufacturer": "Infineon Technologies",
+      "mpn": "IR2104STRPBF",
+      "package": "SOIC-8"
+    },
+    "C3351": {
+      "manufacturer": "Honor Elec",
+      "mpn": "RVT1E471M1010",
+      "package": "SMD,D10xL10.2mm"
+    },
+    "C4184": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF2002T5E",
+      "package": "0603"
+    },
+    "C4190": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF2201T5E",
+      "package": "0603"
+    },
+    "C4216": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF3302T5E",
+      "package": "0603"
+    },
+    "C4410": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "1206W4F1001T5E",
+      "package": "1206"
+    },
+    "C4491": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "1206W4F3900T5E",
+      "package": "1206"
+    },
+    "C4502": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "1206W4F4700T5E",
+      "package": "1206"
+    },
+    "C6186": {
+      "manufacturer": "Advanced Monolithic Systems",
+      "mpn": "AMS1117-3.3",
+      "package": "SOT-223"
+    },
+    "C6187": {
+      "manufacturer": "Advanced Monolithic Systems",
+      "mpn": "AMS1117-5.0",
+      "package": "SOT-223"
+    },
+    "C7118": {
+      "manufacturer": "STMicroelectronics",
+      "mpn": "UC3845BD1013TR",
+      "package": "SO-8"
+    },
+    "C7519": {
+      "manufacturer": "STMicroelectronics",
+      "mpn": "USBLC6-2SC6",
+      "package": "SOT-23-6L"
+    },
+    "C7666": {
+      "manufacturer": "Texas Instruments",
+      "mpn": "SN74LVC1G08DBVR",
+      "package": "SOT-23-5"
+    },
+    "C7943": {
+      "manufacturer": "Texas Instruments",
+      "mpn": "LM324DR",
+      "package": "SOIC-14"
+    },
+    "C8545": {
+      "manufacturer": "Jiangsu Changjing Electronics Technology Co., Ltd.",
+      "mpn": "2N7002",
+      "package": "SOT-23"
+    },
+    "C8598": {
+      "manufacturer": "Jiangsu Changjing Electronics Technology Co., Ltd.",
+      "mpn": "B5819W SL",
+      "package": "SOD-123"
+    },
+    "C10020": {
+      "manufacturer": "Texas Instruments",
+      "mpn": "LMV7219M5/NOPB",
+      "package": "SOT-23-5"
+    },
+    "C10090": {
+      "manufacturer": "Texas Instruments",
+      "mpn": "SN74HC00DR",
+      "package": "SOIC-14"
+    },
+    "C12624": {
+      "manufacturer": "Hubei KENTO Elec",
+      "mpn": "KT-0603G",
+      "package": "0603"
+    },
+    "C13564": {
+      "manufacturer": "Murata Electronics",
+      "mpn": "NCP18XH103F03RB",
+      "package": "0603"
+    },
+    "C13585": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL31A106KBHNNNE",
+      "package": "1206"
+    },
+    "C14663": {
+      "manufacturer": "YAGEO",
+      "mpn": "CC0603KRX7R9BB104",
+      "package": "0603"
+    },
+    "C14709": {
+      "manufacturer": "Murata Electronics",
+      "mpn": "BLM18PG121SN1D",
+      "package": "0603"
+    },
+    "C14858": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL10C101JB8NNNC",
+      "package": "0603"
+    },
+    "C15849": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL10A105KB8NNNC",
+      "package": "0603"
+    },
+    "C15850": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL21A106KAYNNNE",
+      "package": "0805"
+    },
+    "C17408": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0805W8F1000T5E",
+      "package": "0805"
+    },
+    "C17561": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0805W8F220JT5E",
+      "package": "0805"
+    },
+    "C17675": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0805W8F470KT5E",
+      "package": "0805"
+    },
+    "C17714": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0805W8F470JT5E",
+      "package": "0805"
+    },
+    "C17900": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "1206W4F1003T5E",
+      "package": "1206"
+    },
+    "C17901": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "1206W4F1000T5E",
+      "package": "1206"
+    },
+    "C17902": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "1206W4F1002T5E",
+      "package": "1206"
+    },
+    "C17903": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "1206W4F100JT5E",
+      "package": "1206"
+    },
+    "C17912": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "1206W4F1202T5E",
+      "package": "1206"
+    },
+    "C17916": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "1206W4F1503T5E",
+      "package": "1206"
+    },
+    "C17936": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "1206W4F4701T5E",
+      "package": "1206"
+    },
+    "C17981": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "1206W4F9102T5E",
+      "package": "1206"
+    },
+    "C17999": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "1206W4F3002T5E",
+      "package": "1206"
+    },
+    "C18003": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "1206W4F2002T5E",
+      "package": "1206"
+    },
+    "C18029": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "1206W4F5602T5E",
+      "package": "1206"
+    },
+    "C19229": {
+      "manufacturer": "MDD(Microdiode Semiconductor)",
+      "mpn": "SS510C",
+      "package": "SMC(DO-214AB)"
+    },
+    "C21117": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL10B333KB8NNNC",
+      "package": "0603"
+    },
+    "C21190": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF1001T5E",
+      "package": "0603"
+    },
+    "C22775": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF1000T5E",
+      "package": "0603"
+    },
+    "C22787": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF1200T5E",
+      "package": "0603"
+    },
+    "C22809": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF1502T5E",
+      "package": "0603"
+    },
+    "C22859": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF100JT5E",
+      "package": "0603"
+    },
+    "C22935": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF1004T5E",
+      "package": "0603"
+    },
+    "C22936": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF100KT5E",
+      "package": "0603"
+    },
+    "C22975": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF2001T5E",
+      "package": "0603"
+    },
+    "C23153": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF3902T5E",
+      "package": "0603"
+    },
+    "C23162": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF4701T5E",
+      "package": "0603"
+    },
+    "C23189": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF5601T5E",
+      "package": "0603"
+    },
+    "C23254": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF8202T5E",
+      "package": "0603"
+    },
+    "C23352": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF2402T5E",
+      "package": "0603"
+    },
+    "C23631": {
+      "manufacturer": "YAGEO",
+      "mpn": "CC1206KKX7RDBB102",
+      "package": "1206"
+    },
+    "C23892": {
+      "manufacturer": "Texas Instruments",
+      "mpn": "TL431AIDBZR",
+      "package": "SOT-23-3"
+    },
+    "C24497": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL31B104KBCNNNC",
+      "package": "1206"
+    },
+    "C25803": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF1003T5E",
+      "package": "0603"
+    },
+    "C25804": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF1002T5E",
+      "package": "0603"
+    },
+    "C25830": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "1206W4F2202T5E",
+      "package": "1206"
+    },
+    "C25834": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "1206W4F6802T5E",
+      "package": "1206"
+    },
+    "C26030": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "1206W4F1501T5E",
+      "package": "1206"
+    },
+    "C28323": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL21B105KBFNNNE",
+      "package": "0805"
+    },
+    "C29823": {
+      "manufacturer": "FH (Guangdong Fenghua Advanced Tech)",
+      "mpn": "1206B475K500NT",
+      "package": "1206"
+    },
+    "C30431": {
+      "manufacturer": "Ningbo Songle Relay",
+      "mpn": "SRD-12VDC-SL-C",
+      "package": "插件,19.2x15.6mm"
+    },
+    "C31850": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "0603WAF2202T5E",
+      "package": "0603"
+    },
+    "C33178": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "25121WJ0472T4E",
+      "package": "2512"
+    },
+    "C37429": {
+      "manufacturer": "Sunlord",
+      "mpn": "SWPA8040S100MT",
+      "package": "SMD,8x8mm"
+    },
+    "C38523": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL10C120JB8NNNC",
+      "package": "0603"
+    },
+    "C45783": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL21A226MAQNNNE",
+      "package": "0805"
+    },
+    "C52306": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL32A226KAJNNNE",
+      "package": "1210"
+    },
+    "C57112": {
+      "manufacturer": "FH (Guangdong Fenghua Advanced Tech)",
+      "mpn": "0603B103K500NT",
+      "package": "0603"
+    },
+    "C57269": {
+      "manufacturer": "Sunlord",
+      "mpn": "SWPA4030S4R7MT",
+      "package": "SMD,4x4mm"
+    },
+    "C61702": {
+      "manufacturer": "onsemi",
+      "mpn": "MUR1560G",
+      "package": "TO-220-2"
+    },
+    "C63324": {
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "mpn": "MS122WF100LT4E",
+      "package": "2512"
+    },
+    "C69601": {
+      "manufacturer": "STMicroelectronics",
+      "mpn": "L78L12ACUTR",
+      "package": "SOT-89-3"
+    },
+    "C77239": {
+      "manufacturer": "Texas Instruments",
+      "mpn": "CSD18563Q5A",
+      "package": "SON-8(5x6)"
+    },
+    "C83935": {
+      "manufacturer": "ST(Semtech)",
+      "mpn": "BAT54S",
+      "package": "SOT-23"
+    },
+    "C84104": {
+      "manufacturer": "ST(Semtech)",
+      "mpn": "MMBT3904",
+      "package": "SOT-23"
+    },
+    "C84256": {
+      "manufacturer": "Foshan NationStar Optoelectronics",
+      "mpn": "NCD0805R1",
+      "package": "0805"
+    },
+    "C84817": {
+      "manufacturer": "XI'AN Aerosemi Tech",
+      "mpn": "MT3608",
+      "package": "SOT-23-6"
+    },
+    "C98733": {
+      "manufacturer": "Changzhou Amass Elec",
+      "mpn": "XT60-M.",
+      "package": ""
+    },
+    "C98734": {
+      "manufacturer": "Changzhou Amass Elec",
+      "mpn": "XT60-F",
+      "package": ""
+    },
+    "C105362": {
+      "manufacturer": "PSA(Prosperity Dielectrics)",
+      "mpn": "FMF06FTHR010-LH",
+      "package": "1206"
+    },
+    "C105579": {
+      "manufacturer": "YAGEO",
+      "mpn": "RC0603FR-0747KL",
+      "package": "0603"
+    },
+    "C107137": {
+      "manufacturer": "YAGEO",
+      "mpn": "CC0805KRX7R0BB223",
+      "package": "0805"
+    },
+    "C107185": {
+      "manufacturer": "YAGEO",
+      "mpn": "CC1206KKX7R9BB105",
+      "package": "1206"
+    },
+    "C107192": {
+      "manufacturer": "YAGEO",
+      "mpn": "CC1206KKX7RCBB103",
+      "package": "1206"
+    },
+    "C113872": {
+      "manufacturer": "YAGEO",
+      "mpn": "CC1206JKNPOCBN102",
+      "package": "1206"
+    },
+    "C114089": {
+      "manufacturer": "MOLEX",
+      "mpn": "436450200",
+      "package": "P=3mm"
+    },
+    "C116501": {
+      "manufacturer": "C&K",
+      "mpn": "PTS810SJM250SMTRLFS",
+      "package": "SMD-4P,4.2x3.2mm"
+    },
+    "C123819": {
+      "manufacturer": "MDD(Microdiode Semiconductor)",
+      "mpn": "SMBJ24A",
+      "package": "DO-214AA(SMB)"
+    },
+    "C130223": {
+      "manufacturer": "Texas Instruments",
+      "mpn": "UCC25600DR",
+      "package": "SOIC-8"
+    },
+    "C136285": {
+      "manufacturer": "Nichicon",
+      "mpn": "UHW1V222MHD",
+      "package": "Plugin,D12.5xL35.5mm"
+    },
+    "C136294": {
+      "manufacturer": "Nichicon",
+      "mpn": "UCD1V221MNL1GS",
+      "package": "SMD,D8xL10mm"
+    },
+    "C137607": {
+      "manufacturer": "YAGEO",
+      "mpn": "RC0603JR-0782KL",
+      "package": "0603"
+    },
+    "C138282": {
+      "manufacturer": "YAGEO",
+      "mpn": "AC0603FR-0733KL",
+      "package": "0603"
+    },
+    "C144198": {
+      "manufacturer": "Microchip Tech",
+      "mpn": "MCP4725A0T-E/CH",
+      "package": "SOT-23-6"
+    },
+    "C144679": {
+      "manufacturer": "YAGEO",
+      "mpn": "AC0603FR-07240KL",
+      "package": "0603"
+    },
+    "C157991": {
+      "manufacturer": "JST",
+      "mpn": "B5B-XH-A(LF)(SN)",
+      "package": "Plugin,P=2.5mm"
+    },
+    "C158012": {
+      "manufacturer": "JST",
+      "mpn": "B2B-XH-A(LF)(SN)",
+      "package": "Plugin,P=2.5mm"
+    },
+    "C161121": {
+      "manufacturer": "Murata Electronics",
+      "mpn": "GCJ31CR71E475KA12L",
+      "package": "1206"
+    },
+    "C162670": {
+      "manufacturer": "Murata Electronics",
+      "mpn": "NCU18XH103F6SRB",
+      "package": "0603"
+    },
+    "C163508": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL10C102JB8NNNC",
+      "package": "0603"
+    },
+    "C165627": {
+      "manufacturer": "SamYoung Electronics",
+      "mpn": "MVK 50V100 M 10*10",
+      "package": "SMD,D10xL10mm"
+    },
+    "C165948": {
+      "manufacturer": "Korean Hroparts Elec",
+      "mpn": "TYPE-C-31-M-12",
+      "package": "SMD"
+    },
+    "C167872": {
+      "manufacturer": "cjiang (Changjiang Microelectronics Tech)",
+      "mpn": "FNR4030S3R9MT",
+      "package": "SMD,4x4mm"
+    },
+    "C167883": {
+      "manufacturer": "cjiang (Changjiang Microelectronics Tech)",
+      "mpn": "FNR4030S220MT",
+      "package": "SMD,4x4mm"
+    },
+    "C170099": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL32B475KBUYNNE",
+      "package": "1210"
+    },
+    "C173429": {
+      "manufacturer": "MDD(Microdiode Semiconductor)",
+      "mpn": "BZT52C12",
+      "package": "SOD-123"
+    },
+    "C178465": {
+      "manufacturer": "PANASONIC",
+      "mpn": "ECWFA2J105J",
+      "package": "Plugin,P=22.5mm"
+    },
+    "C189217": {
+      "manufacturer": "Lite-On",
+      "mpn": "LTV-817S",
+      "package": "SMD-4P"
+    },
+    "C190467": {
+      "manufacturer": "KEMET",
+      "mpn": "C0603C103K2RECTU",
+      "package": "0603"
+    },
+    "C191010": {
+      "manufacturer": "Texas Instruments",
+      "mpn": "TCAN332GDR",
+      "package": "SOIC-8"
+    },
+    "C206901": {
+      "manufacturer": "Littelfuse",
+      "mpn": "01220083Z",
+      "package": "Plugin"
+    },
+    "C209905": {
+      "manufacturer": "HI-LINK",
+      "mpn": "HLK-PM12",
+      "package": "Plugin,34.8x20.5mm"
+    },
+    "C221841": {
+      "manufacturer": "C&K",
+      "mpn": "PCM12SMTR",
+      "package": "SMD"
+    },
+    "C227678": {
+      "manufacturer": "YAGEO",
+      "mpn": "AC0603FR-071M6L",
+      "package": "0603"
+    },
+    "C228179": {
+      "manufacturer": "YAGEO",
+      "mpn": "AC0603JR-07330KL",
+      "package": "0603"
+    },
+    "C238122": {
+      "manufacturer": "Keystone",
+      "mpn": "5001",
+      "package": ""
+    },
+    "C238123": {
+      "manufacturer": "Keystone",
+      "mpn": "5002",
+      "package": ""
+    },
+    "C253329": {
+      "manufacturer": "ROHM Semicon",
+      "mpn": "ESR03EZPJ102",
+      "package": "0603"
+    },
+    "C253330": {
+      "manufacturer": "ROHM Semicon",
+      "mpn": "ESR03EZPJ103",
+      "package": "0603"
+    },
+    "C253331": {
+      "manufacturer": "ROHM Semicon",
+      "mpn": "ESR03EZPJ104",
+      "package": "0603"
+    },
+    "C259740": {
+      "manufacturer": "MOLEX",
+      "mpn": "436450300",
+      "package": "P=3mm"
+    },
+    "C265289": {
+      "manufacturer": "JST",
+      "mpn": "B4B-PH-K(LF)(SN)",
+      "package": "Plugin,P=2mm"
+    },
+    "C293546": {
+      "manufacturer": "MOLEX",
+      "mpn": "436500315",
+      "package": "Plugin,P=3mm"
+    },
+    "C293740": {
+      "manufacturer": "MOLEX",
+      "mpn": "436500215",
+      "package": "Plugin,P=3mm"
+    },
+    "C313930": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "CRCW08054R70FKEAHP",
+      "package": "0805"
+    },
+    "C328655": {
+      "manufacturer": "SUSUMU",
+      "mpn": "RG1608P-103-B-T5",
+      "package": "0603"
+    },
+    "C354370": {
+      "manufacturer": "Murata Electronics",
+      "mpn": "GCJ21BR71E105KA12L",
+      "package": "0805"
+    },
+    "C364267": {
+      "manufacturer": "MDD(Microdiode Semiconductor)",
+      "mpn": "ES2D",
+      "package": "SMA"
+    },
+    "C370970": {
+      "manufacturer": "ALPSALPINE",
+      "mpn": "EC11E15244G1",
+      "package": "Plugin"
+    },
+    "C371335": {
+      "manufacturer": "SamYoung Electronics",
+      "mpn": "NFC450V100M18*31.5 LO",
+      "package": "Plugin,D18xL31.5mm"
+    },
+    "C375691": {
+      "manufacturer": "YAGEO",
+      "mpn": "PA2512FKE7T0R01E",
+      "package": "2512"
+    },
+    "C386085": {
+      "manufacturer": "Taiyo Yuden",
+      "mpn": "TMK212BBJ106KG-T",
+      "package": "0805"
+    },
+    "C386150": {
+      "manufacturer": "Taiyo Yuden",
+      "mpn": "UMK107ABJ474KA-T",
+      "package": "0603"
+    },
+    "C400090": {
+      "manufacturer": "Yajingxin",
+      "mpn": "TAXM8M4RDBCCT2T",
+      "package": "SMD3225-4P"
+    },
+    "C400894": {
+      "manufacturer": "Alpha & Omega Semicon",
+      "mpn": "AOD4185",
+      "package": "TO-252(DPAK)"
+    },
+    "C440198": {
+      "manufacturer": "Murata Electronics",
+      "mpn": "GRM21BR61H106KE43L",
+      "package": "0805"
+    },
+    "C440697": {
+      "manufacturer": "KEMET",
+      "mpn": "C0603C223K1RACTU",
+      "package": "0603"
+    },
+    "C441962": {
+      "manufacturer": "PANASONIC",
+      "mpn": "ERJP06J334V",
+      "package": "0805"
+    },
+    "C442493": {
+      "manufacturer": "Texas Instruments",
+      "mpn": "LM5176PWPR",
+      "package": "HTSSOP-28-EP"
+    },
+    "C456088": {
+      "manufacturer": "Nexperia",
+      "mpn": "PMV20ENR",
+      "package": "SOT-23"
+    },
+    "C461150": {
+      "manufacturer": "Diodes Incorporated",
+      "mpn": "ZXRE330ASA-7",
+      "package": "SOT-23"
+    },
+    "C467547": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "GBU8J-E3/51",
+      "package": "GBU"
+    },
+    "C473260": {
+      "manufacturer": "PANASONIC",
+      "mpn": "ERA3AEB184V",
+      "package": "0603"
+    },
+    "C492401": {
+      "manufacturer": "XFCN",
+      "mpn": "PZ254V-11-02P",
+      "package": "Plugin,P=2.54mm"
+    },
+    "C492419": {
+      "manufacturer": "XFCN",
+      "mpn": "PZ254V-12-4P",
+      "package": "Plugin,P=2.54mm"
+    },
+    "C492420": {
+      "manufacturer": "XFCN",
+      "mpn": "PZ254V-12-6P",
+      "package": "Plugin,P=2.54mm"
+    },
+    "C500726": {
+      "manufacturer": "Milliohm",
+      "mpn": "HoLR2512-150mR-1%-75ppm",
+      "package": "2512"
+    },
+    "C514175": {
+      "manufacturer": "JST",
+      "mpn": "SM03B-GHS-TB(LF)(SN)",
+      "package": "SMD,P=1.25mm,Surface Mount，Right Angle"
+    },
+    "C526203": {
+      "manufacturer": "Diodes Incorporated",
+      "mpn": "1N4448WQ-7-F",
+      "package": "SOD-123"
+    },
+    "C526628": {
+      "manufacturer": "Diodes Incorporated",
+      "mpn": "FZT653QTA",
+      "package": "SOT-223"
+    },
+    "C529357": {
+      "manufacturer": "STMicroelectronics",
+      "mpn": "STM32G431KBT6",
+      "package": "LQFP-32(7x7)"
+    },
+    "C534316": {
+      "manufacturer": "Infineon Technologies",
+      "mpn": "BSC028N06LS3 G",
+      "package": "TDSON-8(5x6)"
+    },
+    "C551328": {
+      "manufacturer": "Shuntian",
+      "mpn": "M3*8",
+      "package": ""
+    },
+    "C561788": {
+      "manufacturer": "KEMET",
+      "mpn": "C0603C101J5GACAUTO",
+      "package": "0603"
+    },
+    "C599695": {
+      "manufacturer": "KEMET",
+      "mpn": "C0603C221J5GACAUTO",
+      "package": "0603"
+    },
+    "C602037": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL21A226MAYNNNE",
+      "package": "0805"
+    },
+    "C603717": {
+      "manufacturer": "onsemi",
+      "mpn": "NCP4305DMTTWG",
+      "package": "WDFN-8(2x2)"
+    },
+    "C636891": {
+      "manufacturer": "Microchip Tech",
+      "mpn": "TC4427EOA",
+      "package": "SOIC-8"
+    },
+    "C685601": {
+      "manufacturer": "Analog Devices",
+      "mpn": "LTC3639HMSE#TRPBF",
+      "package": "MSOP-12"
+    },
+    "C691927": {
+      "manufacturer": "Broadcom Limited",
+      "mpn": "ACPL-217-560E",
+      "package": "SO-4"
+    },
+    "C703129": {
+      "manufacturer": "Murata Electronics",
+      "mpn": "GRM32ER71J106MA12L",
+      "package": "1210"
+    },
+    "C720204": {
+      "manufacturer": "Littelfuse",
+      "mpn": "0154.500DR",
+      "package": "SMD,9.7x5mm"
+    },
+    "C720654": {
+      "manufacturer": "BOURNS",
+      "mpn": "CDSOD323-T15C",
+      "package": "SOD-323"
+    },
+    "C723487": {
+      "manufacturer": "YAGEO",
+      "mpn": "SR1206JR-7W20RL",
+      "package": "1206"
+    },
+    "C729761": {
+      "manufacturer": "SHENG FENG",
+      "mpn": "SF6025SM12",
+      "package": ""
+    },
+    "C780769": {
+      "manufacturer": "Diodes Incorporated",
+      "mpn": "AP63203WU-7",
+      "package": "TSOT-23-6"
+    },
+    "C782043": {
+      "manufacturer": "Murata Electronics",
+      "mpn": "GCM1885C2A121JA16D",
+      "package": "0603"
+    },
+    "C844317": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "CRCW0603100MJPEAHR",
+      "package": "0603"
+    },
+    "C844569": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "CRCW060349R9FKEAHP",
+      "package": "0603"
+    },
+    "C844719": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "CRCW06030000Z0EAHP",
+      "package": "0603"
+    },
+    "C844747": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "CRCW06031K00FKEAHP",
+      "package": "0603"
+    },
+    "C844889": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "TNPW0603100RBEEA",
+      "package": "0603"
+    },
+    "C859167": {
+      "manufacturer": "YAGEO",
+      "mpn": "RC1206JR-7W100RL",
+      "package": "1206"
+    },
+    "C913445": {
+      "manufacturer": "Murata Electronics",
+      "mpn": "GCM32DC72A475KE02L",
+      "package": "1210"
+    },
+    "C915681": {
+      "manufacturer": "STMicroelectronics",
+      "mpn": "L78L12ABUTR",
+      "package": "SOT-89-3"
+    },
+    "C915690": {
+      "manufacturer": "BOURNS",
+      "mpn": "SM91502ALE",
+      "package": "SMD,7.6x6.7mm"
+    },
+    "C960026": {
+      "manufacturer": "BHFUSE",
+      "mpn": "BSMD1812-200-30V",
+      "package": "1812"
+    },
+    "C965800": {
+      "manufacturer": "XINGLIGHT",
+      "mpn": "XL-1608UOC-06",
+      "package": "0603"
+    },
+    "C1364690": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "AC05000003300JAC00",
+      "package": "Plugin,D7.5xL18mm"
+    },
+    "C1517910": {
+      "manufacturer": "BOURNS",
+      "mpn": "CDSOD323-T15",
+      "package": "SOD-323"
+    },
+    "C1527207": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "TFPTL15L3901FL2B",
+      "package": "Plugin,P=2.5mm"
+    },
+    "C1534120": {
+      "manufacturer": "Wurth Elektronik",
+      "mpn": "744822222",
+      "package": "Plugin"
+    },
+    "C1620958": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "VY1332M59Y5UQ63V0",
+      "package": "Plugin,P=10mm"
+    },
+    "C1708757": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "RCL122520R0FKEG",
+      "package": "1225"
+    },
+    "C1975440": {
+      "manufacturer": "BOURNS",
+      "mpn": "SMBJ12A-Q",
+      "package": "SMB(DO-214AA)"
+    },
+    "C2047139": {
+      "manufacturer": "Wurth Elektronik",
+      "mpn": "7447789222",
+      "package": "SMD,7.3x7.3mm"
+    },
+    "C2050513": {
+      "manufacturer": "Abracon LLC",
+      "mpn": "ASPI-4030S-100M-T",
+      "package": "SMD,4x4mm"
+    },
+    "C2077097": {
+      "manufacturer": "BOURNS",
+      "mpn": "CR0603-FX-9100ELF",
+      "package": "0603"
+    },
+    "C2077735": {
+      "manufacturer": "PANASONIC",
+      "mpn": "ERJ-P08J470V",
+      "package": "1206"
+    },
+    "C2078633": {
+      "manufacturer": "BOURNS",
+      "mpn": "CHV1206-JW-106ELF",
+      "package": "1206"
+    },
+    "C2084861": {
+      "manufacturer": "BOURNS",
+      "mpn": "CR0603-JW-273ELF",
+      "package": "0603"
+    },
+    "C2085504": {
+      "manufacturer": "BOURNS",
+      "mpn": "CR0603-FX-8203ELF",
+      "package": "0603"
+    },
+    "C2085662": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "CRCW0603620KFKEA",
+      "package": "0603"
+    },
+    "C2085982": {
+      "manufacturer": "BOURNS",
+      "mpn": "CR0603-JW-514ELF",
+      "package": "0603"
+    },
+    "C2089706": {
+      "manufacturer": "BOURNS",
+      "mpn": "CHV2512-JW-107ELF",
+      "package": "2512"
+    },
+    "C2097088": {
+      "manufacturer": "YAGEO",
+      "mpn": "AF0603JR-073KL",
+      "package": "0603"
+    },
+    "C2168922": {
+      "manufacturer": "TDK",
+      "mpn": "CGA3E2X7R1H104K080AE",
+      "package": "0603"
+    },
+    "C2169384": {
+      "manufacturer": "Wurth Elektronik",
+      "mpn": "885342206003",
+      "package": "0603"
+    },
+    "C2170562": {
+      "manufacturer": "Taiyo Yuden",
+      "mpn": "HMJ107BB7104KAHT",
+      "package": "0603"
+    },
+    "C2176976": {
+      "manufacturer": "TDK",
+      "mpn": "CGA3E3X7R1E474K080AE",
+      "package": "0603"
+    },
+    "C2182092": {
+      "manufacturer": "TDK",
+      "mpn": "CGA6M2X7R2A105K200AE",
+      "package": "1210"
+    },
+    "C2182139": {
+      "manufacturer": "KEMET",
+      "mpn": "C1206X103JAGACAUTO",
+      "package": "1206"
+    },
+    "C2292139": {
+      "manufacturer": "Taiyo Yuden",
+      "mpn": "QMJ325B7104KNHT",
+      "package": "1210"
+    },
+    "C2649505": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "TFPT0603L1001FM",
+      "package": "0603"
+    },
+    "C2678061": {
+      "manufacturer": "STMicroelectronics",
+      "mpn": "STUSB4500QTR",
+      "package": "QFN-24-EP(4x4)"
+    },
+    "C2691448": {
+      "manufacturer": "XFCN",
+      "mpn": "PZ254V-11-04P",
+      "package": "Plugin,P=2.54mm"
+    },
+    "C2833637": {
+      "manufacturer": "CCTC",
+      "mpn": "TCC1206COG101J202DT",
+      "package": "1206"
+    },
+    "C2856764": {
+      "manufacturer": "NOVOSENSE",
+      "mpn": "MT6701CT-STD",
+      "package": "SOP-8"
+    },
+    "C2861467": {
+      "manufacturer": "Texas Instruments",
+      "mpn": "TLV61048DBVR",
+      "package": "SOT-23-6"
+    },
+    "C2869829": {
+      "manufacturer": "Texas Instruments",
+      "mpn": "TL431BCDBZRG4",
+      "package": "SOT-23-3"
+    },
+    "C2887910": {
+      "manufacturer": "Texas Instruments",
+      "mpn": "INA228AIDGSR",
+      "package": "VSSOP-10-0.5mm"
+    },
+    "C2892697": {
+      "manufacturer": "JST",
+      "mpn": "B20B-XH-A",
+      "package": "Plugin,P=2.5mm"
+    },
+    "C2913201": {
+      "manufacturer": "Espressif Systems",
+      "mpn": "ESP32-S3-WROOM-1-N8R8",
+      "package": "SMD,25.5x18mm"
+    },
+    "C2935458": {
+      "manufacturer": "XFCN",
+      "mpn": "PZ127VS-12-10-H10-A38",
+      "package": "SMD,P=1.27mm"
+    },
+    "C2962745": {
+      "manufacturer": "ROHM Semicon",
+      "mpn": "ESR03EZPJ222",
+      "package": "0603"
+    },
+    "C3151701": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "CRCW06031M80FKEA",
+      "package": "0603"
+    },
+    "C3157756": {
+      "manufacturer": "Littelfuse",
+      "mpn": "0470.500DRSNP",
+      "package": "1206"
+    },
+    "C3159085": {
+      "manufacturer": "Bel Fuse",
+      "mpn": "0679L9200-01",
+      "package": "SMD,6.1x2.5mm"
+    },
+    "C3161047": {
+      "manufacturer": "Bel Fuse",
+      "mpn": "0ADBC1600-BE",
+      "package": ""
+    },
+    "C3192953": {
+      "manufacturer": "Monolithic Power Systems",
+      "mpn": "MP4541GN-Z",
+      "package": "SOIC-8-EP"
+    },
+    "C3224051": {
+      "manufacturer": "Abracon LLC",
+      "mpn": "ASPI-4030S-4R7M-T",
+      "package": "SMD,4x4mm"
+    },
+    "C3265351": {
+      "manufacturer": "MOLEX",
+      "mpn": "0430300039",
+      "package": ""
+    },
+    "C3290472": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "SIHP24N80AE-GE3",
+      "package": "TO-220AB"
+    },
+    "C3682338": {
+      "manufacturer": "Texas Instruments",
+      "mpn": "BQ79616PAPRQ1",
+      "package": "HTQFP-64(10x10)"
+    },
+    "C3751710": {
+      "manufacturer": "Richtek Tech",
+      "mpn": "RT9058-90GVL",
+      "package": "SOT-23-3L"
+    },
+    "C3758724": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "SS1H10-M3/61T",
+      "package": "DO-214AC(SMA)"
+    },
+    "C3789275": {
+      "manufacturer": "KEMET",
+      "mpn": "R76UI22205050J",
+      "package": "Plugin,P=15mm"
+    },
+    "C3794423": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "MKP1848520704K2",
+      "package": "Plugin,P=27.5mm"
+    },
+    "C3911513": {
+      "manufacturer": "Coilcraft",
+      "mpn": "XAL7070-472MEC",
+      "package": "SMD"
+    },
+    "C4081766": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "CRCW080530R0FKEAHP",
+      "package": "0805"
+    },
+    "C4115948": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "CRCW06034K70FKEC",
+      "package": "0603"
+    },
+    "C4175739": {
+      "manufacturer": "PANASONIC",
+      "mpn": "ERJ-P08J4R7V",
+      "package": "1206"
+    },
+    "C4237970": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "RCS0603470KJNEA",
+      "package": "0603"
+    },
+    "C4366469": {
+      "manufacturer": "Texas Instruments",
+      "mpn": "LM2904BIDDFR",
+      "package": "TSOT-23-8"
+    },
+    "C5183929": {
+      "manufacturer": "Phoenix Contact",
+      "mpn": "MKDS 1,5/ 2-5,08",
+      "package": "Plugin,P=5.08mm"
+    },
+    "C5188434": {
+      "manufacturer": "MAX",
+      "mpn": "MX126-5.0-02P-GN01-Cu-S-A",
+      "package": "Plugin,P=5mm"
+    },
+    "C5188435": {
+      "manufacturer": "MAX",
+      "mpn": "MX126-5.0-03P-GN01-Cu-S-A",
+      "package": "Plugin,P=5mm"
+    },
+    "C5199872": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL10B105KB8NQNC",
+      "package": "0603"
+    },
+    "C5273013": {
+      "manufacturer": "BOURNS",
+      "mpn": "PVG5A103C03R00",
+      "package": "SMD,5.1x4.8"
+    },
+    "C5279032": {
+      "manufacturer": "Wurth Elektronik",
+      "mpn": "742792645",
+      "package": "0603"
+    },
+    "C5475637": {
+      "manufacturer": "Murata Electronics",
+      "mpn": "1422514C",
+      "package": "Plugin,D31.1xL21.8mm"
+    },
+    "C5656662": {
+      "manufacturer": "Inolux",
+      "mpn": "IN-S63AT5G",
+      "package": "0603"
+    },
+    "C5761286": {
+      "manufacturer": "Samtec",
+      "mpn": "SSM-120-L-SV",
+      "package": "SMD,P=2.54mm"
+    },
+    "C5858387": {
+      "manufacturer": "MOLEX",
+      "mpn": "0423752486",
+      "package": "Plugin,P=2.54mm"
+    },
+    "C5879215": {
+      "manufacturer": "Kingbright",
+      "mpn": "APTD1608LSECK/J4-PF",
+      "package": "SMD,1.6x0.8mm"
+    },
+    "C5889661": {
+      "manufacturer": "Recom Power",
+      "mpn": "RP-1215S",
+      "package": "SIP,19.7x7.1mm"
+    },
+    "C5958443": {
+      "manufacturer": "KEMET",
+      "mpn": "C1210C562JDGACAUTO",
+      "package": "1210"
+    },
+    "C6041085": {
+      "manufacturer": "Cliff",
+      "mpn": "FCR7350G",
+      "package": ""
+    },
+    "C6041087": {
+      "manufacturer": "Cliff",
+      "mpn": "FCR7350R",
+      "package": ""
+    },
+    "C6149942": {
+      "manufacturer": "BOURNS",
+      "mpn": "PVG3A203C01R00",
+      "package": "SMD-3P,3.6x3.4mm"
+    },
+    "C6464476": {
+      "manufacturer": "Wurth Elektronik",
+      "mpn": "7443091100",
+      "package": "SMD,14.5x13.5mm"
+    },
+    "C6534398": {
+      "manufacturer": "Samsung Electro-Mechanics",
+      "mpn": "CL21B225KBYNNWE",
+      "package": "0805"
+    },
+    "C6555263": {
+      "manufacturer": "Cliff",
+      "mpn": "FCR7350B",
+      "package": ""
+    },
+    "C6954053": {
+      "manufacturer": "Murata Electronics",
+      "mpn": "GCJ21BR71E225KA01K",
+      "package": "0805"
+    },
+    "C7233562": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "CRCW0603510RFKEBC",
+      "package": "0603"
+    },
+    "C17247224": {
+      "manufacturer": "Littelfuse/IXYS",
+      "mpn": "IXYP8N90C3",
+      "package": "TO-220-3"
+    },
+    "C17306037": {
+      "manufacturer": "Harwin",
+      "mpn": "M80-5001642",
+      "package": "Plugin"
+    },
+    "C17399425": {
+      "manufacturer": "Harwin",
+      "mpn": "M80-5002042",
+      "package": "Plugin"
+    },
+    "C17442380": {
+      "manufacturer": "Wurth Elektronik",
+      "mpn": "750311591",
+      "package": ""
+    },
+    "C17455725": {
+      "manufacturer": "Infineon Technologies",
+      "mpn": "2EDR8259XXUMA1",
+      "package": "DSO-14"
+    },
+    "C17470904": {
+      "manufacturer": "Harwin",
+      "mpn": "M80-5T10442MC",
+      "package": "Plugin"
+    },
+    "C19077541": {
+      "manufacturer": "hongjiacheng",
+      "mpn": "SMAJ24A",
+      "package": "DO-214AC(SMA)"
+    },
+    "C20788488": {
+      "manufacturer": "TDK",
+      "mpn": "B66363G0000X197",
+      "package": "",
+      "provider": "LCSC"
+    },
+    "C22131783": {
+      "manufacturer": "TDK",
+      "mpn": "B66363G1000X127",
+      "package": ""
+    },
+    "C22371559": {
+      "manufacturer": "Dongtong",
+      "mpn": "CBB21-630V/104JP15",
+      "package": "Plugin,P=15mm"
+    },
+    "C22396880": {
+      "manufacturer": "LCSC-boards",
+      "mpn": "LCKFB-DKX-STM32F103C8T6",
+      "package": ""
+    },
+    "C24491072": {
+      "manufacturer": "Infineon Technologies",
+      "mpn": "ISC015N06NM5LF2ATMA1",
+      "package": "TDSON-8"
+    },
+    "C24643891": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "VS-E7FX0212HM3/I",
+      "package": "DO-219AB"
+    },
+    "C27227247": {
+      "manufacturer": "Infineon Technologies",
+      "mpn": "IMBG120R026M2HXTMA1",
+      "package": "TO-263-7"
+    },
+    "C27291374": {
+      "manufacturer": "KEMET",
+      "mpn": "C0603C470J1HACTU",
+      "package": "0603"
+    },
+    "C41730530": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "VJ1206A471JXGTW1HV",
+      "package": "1206"
+    },
+    "C46550473": {
+      "manufacturer": "jieerrui",
+      "mpn": "MA50V220M10x10",
+      "package": "SMD,D10xL10mm"
+    },
+    "C46613027": {
+      "manufacturer": "Vishay Intertech",
+      "mpn": "VS-3C02EJ12-M3/H",
+      "package": ""
+    },
+    "C53135283": {
+      "manufacturer": "Ymin",
+      "mpn": "SLA3R8L4060820",
+      "package": ""
+    }
+  },
+  "projects": {
+    "emc-flyback": {
+      "C1588": [
+        "C12"
+      ],
+      "C1603": [
+        "C13"
+      ],
+      "C1622": [
+        "C22"
+      ],
+      "C1848": [
+        "C1"
+      ],
+      "C2297": [
+        "D6"
+      ],
+      "C2598": [
+        "Q1"
+      ],
+      "C3351": [
+        "C18",
+        "C19"
+      ],
+      "C4410": [
+        "R13"
+      ],
+      "C7118": [
+        "U1"
+      ],
+      "C14663": [
+        "C7",
+        "C9",
+        "C11"
+      ],
+      "C15850": [
+        "C8"
+      ],
+      "C17408": [
+        "R7"
+      ],
+      "C17561": [
+        "R6"
+      ],
+      "C17675": [
+        "R5"
+      ],
+      "C17714": [
+        "R11"
+      ],
+      "C17903": [
+        "R12"
+      ],
+      "C19229": [
+        "D1",
+        "D3",
+        "D7"
+      ],
+      "C21190": [
+        "R3",
+        "R17",
+        "R18"
+      ],
+      "C23153": [
+        "R15"
+      ],
+      "C23162": [
+        "R14"
+      ],
+      "C23189": [
+        "R2"
+      ],
+      "C23631": [
+        "C14",
+        "C23"
+      ],
+      "C23892": [
+        "U3"
+      ],
+      "C25804": [
+        "R1",
+        "R8",
+        "R16",
+        "R19"
+      ],
+      "C33178": [
+        "R9",
+        "R10",
+        "R20"
+      ],
+      "C37429": [
+        "L2"
+      ],
+      "C52306": [
+        "C20",
+        "C21"
+      ],
+      "C69601": [
+        "U2"
+      ],
+      "C84256": [
+        "D5"
+      ],
+      "C107137": [
+        "C15"
+      ],
+      "C107192": [
+        "C2",
+        "C3",
+        "C24"
+      ],
+      "C163508": [
+        "C10"
+      ],
+      "C165627": [
+        "C4"
+      ],
+      "C170099": [
+        "C5",
+        "C6"
+      ],
+      "C189217": [
+        "U4"
+      ],
+      "C238122": [
+        "CHAS",
+        "PGND1",
+        "PGND2",
+        "SGND"
+      ],
+      "C238123": [
+        "CS",
+        "DRAIN",
+        "GATE",
+        "HS",
+        "VBUS",
+        "VOUT"
+      ],
+      "C364267": [
+        "D2"
+      ],
+      "C492401": [
+        "CM1",
+        "CM2",
+        "DM",
+        "SGCH",
+        "SNUB",
+        "YCAP"
+      ],
+      "C492419": [
+        "YPS"
+      ],
+      "C492420": [
+        "CASE",
+        "RG"
+      ],
+      "C500726": [
+        "R4"
+      ],
+      "C551328": [
+        "MH5"
+      ],
+      "C960026": [
+        "F1"
+      ],
+      "C1534120": [
+        "L1"
+      ],
+      "C2833637": [
+        "C16",
+        "C17"
+      ],
+      "C6041085": [
+        "J5"
+      ],
+      "C6041087": [
+        "J1",
+        "J3"
+      ],
+      "C6555263": [
+        "J2",
+        "J4"
+      ],
+      "C17442380": [
+        "T1"
+      ]
+    },
+    "pfc-boost-stm32": {
+      "C2099": [
+        "D5",
+        "D6"
+      ],
+      "C2480": [
+        "D17",
+        "D18",
+        "D19"
+      ],
+      "C2570": [
+        "Q3"
+      ],
+      "C4410": [
+        "R21",
+        "R27",
+        "R28",
+        "R29"
+      ],
+      "C4491": [
+        "R38",
+        "R39",
+        "R40"
+      ],
+      "C4502": [
+        "R23"
+      ],
+      "C6186": [
+        "U7"
+      ],
+      "C6187": [
+        "U4"
+      ],
+      "C7666": [
+        "U6"
+      ],
+      "C7943": [
+        "U1"
+      ],
+      "C10020": [
+        "U2"
+      ],
+      "C10090": [
+        "U5"
+      ],
+      "C13585": [
+        "C31",
+        "C32",
+        "C33",
+        "C34"
+      ],
+      "C17900": [
+        "R6"
+      ],
+      "C17901": [
+        "R26"
+      ],
+      "C17902": [
+        "R5",
+        "R7",
+        "R8"
+      ],
+      "C17912": [
+        "R19"
+      ],
+      "C17916": [
+        "R36"
+      ],
+      "C17936": [
+        "R33",
+        "R34"
+      ],
+      "C17981": [
+        "R15",
+        "R17"
+      ],
+      "C17999": [
+        "R4"
+      ],
+      "C18003": [
+        "R3"
+      ],
+      "C18029": [
+        "R24",
+        "R30"
+      ],
+      "C24497": [
+        "C4",
+        "C5",
+        "C6",
+        "C7",
+        "C8",
+        "C28",
+        "C29"
+      ],
+      "C25830": [
+        "R35"
+      ],
+      "C25834": [
+        "R31"
+      ],
+      "C26030": [
+        "R16",
+        "R25"
+      ],
+      "C30431": [
+        "K1",
+        "K2"
+      ],
+      "C61702": [
+        "D15"
+      ],
+      "C63324": [
+        "R20"
+      ],
+      "C83935": [
+        "D1",
+        "D2",
+        "D3"
+      ],
+      "C84104": [
+        "Q4",
+        "Q5",
+        "Q6"
+      ],
+      "C107185": [
+        "C1",
+        "C2",
+        "C26"
+      ],
+      "C157991": [
+        "J2"
+      ],
+      "C158012": [
+        "J11"
+      ],
+      "C178465": [
+        "C11",
+        "C12"
+      ],
+      "C209905": [
+        "PS1"
+      ],
+      "C265289": [
+        "J14"
+      ],
+      "C371335": [
+        "C23",
+        "C24"
+      ],
+      "C467547": [
+        "D16"
+      ],
+      "C636891": [
+        "U3"
+      ],
+      "C1364690": [
+        "R1"
+      ],
+      "C5183929": [
+        "J1",
+        "J10"
+      ],
+      "C5475637": [
+        "L1"
+      ],
+      "C5761286": [
+        "J5",
+        "J7"
+      ],
+      "C22371559": [
+        "C17",
+        "C19"
+      ],
+      "C22396880": [
+        "A1"
+      ]
+    },
+    "usb-c-buck-boost": {
+      "C1603": [
+        "C20"
+      ],
+      "C1671": [
+        "C21"
+      ],
+      "C1779": [
+        "C14"
+      ],
+      "C2286": [
+        "D9"
+      ],
+      "C4184": [
+        "R14"
+      ],
+      "C4190": [
+        "R40"
+      ],
+      "C4216": [
+        "R15"
+      ],
+      "C4410": [
+        "R2"
+      ],
+      "C7519": [
+        "U2"
+      ],
+      "C8545": [
+        "Q7"
+      ],
+      "C8598": [
+        "D2",
+        "D3",
+        "D5"
+      ],
+      "C12624": [
+        "D7",
+        "D8"
+      ],
+      "C13585": [
+        "C6",
+        "C24",
+        "C25",
+        "C26",
+        "C27",
+        "C29",
+        "C30",
+        "C31",
+        "C32"
+      ],
+      "C14663": [
+        "C5",
+        "C7",
+        "C10",
+        "C13",
+        "C15",
+        "C16",
+        "C34",
+        "C35"
+      ],
+      "C14858": [
+        "C19",
+        "C23"
+      ],
+      "C15849": [
+        "C1",
+        "C2",
+        "C3",
+        "C4",
+        "C12",
+        "C22"
+      ],
+      "C21117": [
+        "C17"
+      ],
+      "C21190": [
+        "R1",
+        "R41",
+        "R42"
+      ],
+      "C22775": [
+        "R5",
+        "R20",
+        "R21",
+        "R22",
+        "R23"
+      ],
+      "C22809": [
+        "R26"
+      ],
+      "C22859": [
+        "R8",
+        "R10",
+        "R24",
+        "R28",
+        "R32"
+      ],
+      "C22935": [
+        "R29",
+        "R33"
+      ],
+      "C22936": [
+        "R12",
+        "R13"
+      ],
+      "C22975": [
+        "R11"
+      ],
+      "C23162": [
+        "R7",
+        "R18",
+        "R30",
+        "R35",
+        "R36",
+        "R37",
+        "R38",
+        "R39"
+      ],
+      "C23254": [
+        "R16"
+      ],
+      "C23352": [
+        "R34"
+      ],
+      "C25803": [
+        "R3",
+        "R6",
+        "R17",
+        "R19"
+      ],
+      "C25804": [
+        "R9"
+      ],
+      "C28323": [
+        "C37",
+        "C38"
+      ],
+      "C29823": [
+        "C36"
+      ],
+      "C31850": [
+        "R4",
+        "R31"
+      ],
+      "C45783": [
+        "C8",
+        "C9",
+        "C11"
+      ],
+      "C57112": [
+        "C18",
+        "C39",
+        "C40",
+        "C41"
+      ],
+      "C57269": [
+        "L1"
+      ],
+      "C77239": [
+        "Q2",
+        "Q3",
+        "Q4",
+        "Q5",
+        "Q6"
+      ],
+      "C84817": [
+        "U8"
+      ],
+      "C105362": [
+        "R25",
+        "R27"
+      ],
+      "C116501": [
+        "SW1",
+        "SW2"
+      ],
+      "C123819": [
+        "D1",
+        "D6"
+      ],
+      "C144198": [
+        "U6"
+      ],
+      "C165948": [
+        "J1"
+      ],
+      "C167883": [
+        "L3"
+      ],
+      "C173429": [
+        "D4"
+      ],
+      "C370970": [
+        "SW3"
+      ],
+      "C400894": [
+        "Q1"
+      ],
+      "C442493": [
+        "U5"
+      ],
+      "C780769": [
+        "U3"
+      ],
+      "C2678061": [
+        "U1"
+      ],
+      "C2691448": [
+        "J3"
+      ],
+      "C2887910": [
+        "U7"
+      ],
+      "C2913201": [
+        "U4"
+      ],
+      "C3911513": [
+        "L2"
+      ],
+      "C5183929": [
+        "J2"
+      ],
+      "C46550473": [
+        "C28",
+        "C33"
+      ]
+    },
+    "bldc-inverter": {
+      "C1588": [
+        "C21",
+        "C26",
+        "C31"
+      ],
+      "C1779": [
+        "C13"
+      ],
+      "C2286": [
+        "D6"
+      ],
+      "C2960": [
+        "U4",
+        "U5",
+        "U6"
+      ],
+      "C4190": [
+        "R16"
+      ],
+      "C4216": [
+        "R5",
+        "R8",
+        "R11"
+      ],
+      "C8598": [
+        "D2",
+        "D3",
+        "D4"
+      ],
+      "C12624": [
+        "D5"
+      ],
+      "C13564": [
+        "TH1"
+      ],
+      "C14663": [
+        "C4",
+        "C9",
+        "C10",
+        "C11",
+        "C14",
+        "C20",
+        "C25",
+        "C30",
+        "C32",
+        "C33",
+        "C34"
+      ],
+      "C14709": [
+        "FB1"
+      ],
+      "C15849": [
+        "C7",
+        "C8",
+        "C12",
+        "C17",
+        "C18",
+        "C22",
+        "C23",
+        "C27",
+        "C28"
+      ],
+      "C21190": [
+        "R4",
+        "R7",
+        "R10",
+        "R17",
+        "R18"
+      ],
+      "C22787": [
+        "R12"
+      ],
+      "C23162": [
+        "R1",
+        "R14",
+        "R15"
+      ],
+      "C25803": [
+        "R2",
+        "R13"
+      ],
+      "C38523": [
+        "C15",
+        "C16"
+      ],
+      "C45783": [
+        "C5",
+        "C6"
+      ],
+      "C136294": [
+        "C1",
+        "C2"
+      ],
+      "C167872": [
+        "L1"
+      ],
+      "C191010": [
+        "U8"
+      ],
+      "C221841": [
+        "SW1"
+      ],
+      "C375691": [
+        "R3",
+        "R6",
+        "R9"
+      ],
+      "C400090": [
+        "Y1"
+      ],
+      "C440198": [
+        "C3",
+        "C19",
+        "C24",
+        "C29"
+      ],
+      "C514175": [
+        "J4",
+        "J5"
+      ],
+      "C529357": [
+        "U3"
+      ],
+      "C534316": [
+        "Q1",
+        "Q2",
+        "Q3",
+        "Q4",
+        "Q5",
+        "Q6"
+      ],
+      "C780769": [
+        "U1"
+      ],
+      "C915681": [
+        "U2"
+      ],
+      "C965800": [
+        "D7"
+      ],
+      "C2856764": [
+        "U7"
+      ],
+      "C2935458": [
+        "J2"
+      ],
+      "C5188434": [
+        "J1"
+      ],
+      "C5188435": [
+        "J3"
+      ],
+      "C19077541": [
+        "D1"
+      ]
+    },
+    "battery-balancer": {
+      "C161121": [
+        "C201"
+      ],
+      "C162670": [
+        "R219",
+        "R220",
+        "R221",
+        "R222",
+        "R223",
+        "R224",
+        "R225",
+        "R226"
+      ],
+      "C313930": [
+        "R201",
+        "R601"
+      ],
+      "C328655": [
+        "R203",
+        "R204",
+        "R205",
+        "R206",
+        "R207",
+        "R208",
+        "R209",
+        "R210"
+      ],
+      "C354370": [
+        "C203",
+        "C204",
+        "C209",
+        "C210",
+        "C211",
+        "C212",
+        "C213",
+        "C214",
+        "C215",
+        "C216",
+        "C217"
+      ],
+      "C473260": [
+        "R603"
+      ],
+      "C526628": [
+        "Q201"
+      ],
+      "C561788": [
+        "C502",
+        "C505"
+      ],
+      "C599695": [
+        "C501",
+        "C503",
+        "C504",
+        "C506"
+      ],
+      "C685601": [
+        "U601"
+      ],
+      "C720654": [
+        "D501",
+        "D502",
+        "D503",
+        "D504"
+      ],
+      "C844569": [
+        "R501",
+        "R503",
+        "R504",
+        "R506"
+      ],
+      "C844719": [
+        "R302",
+        "R303",
+        "R305",
+        "R308",
+        "R309",
+        "R310",
+        "R311",
+        "R314",
+        "R317",
+        "R318",
+        "R321",
+        "R324",
+        "R325",
+        "R328",
+        "R331",
+        "R332",
+        "R335",
+        "R338",
+        "R339",
+        "R342",
+        "R345",
+        "R346",
+        "R349",
+        "R352",
+        "R353",
+        "R356",
+        "R359",
+        "R360"
+      ],
+      "C844747": [
+        "R211",
+        "R212",
+        "R213",
+        "R214",
+        "R215",
+        "R216",
+        "R217",
+        "R218",
+        "R502",
+        "R505"
+      ],
+      "C844889": [
+        "R301",
+        "R306",
+        "R307",
+        "R315",
+        "R316",
+        "R322",
+        "R323",
+        "R329",
+        "R330",
+        "R336",
+        "R337",
+        "R343",
+        "R344",
+        "R350",
+        "R351",
+        "R357",
+        "R358"
+      ],
+      "C913445": [
+        "C601",
+        "C602"
+      ],
+      "C915690": [
+        "T501",
+        "T502"
+      ],
+      "C1708757": [
+        "R304",
+        "R312",
+        "R313",
+        "R319",
+        "R320",
+        "R326",
+        "R327",
+        "R333",
+        "R334",
+        "R340",
+        "R341",
+        "R347",
+        "R348",
+        "R354",
+        "R355",
+        "R361",
+        "R362"
+      ],
+      "C1975440": [
+        "D601"
+      ],
+      "C2047139": [
+        "L601"
+      ],
+      "C2085662": [
+        "R604"
+      ],
+      "C2168922": [
+        "C205",
+        "C206",
+        "C606"
+      ],
+      "C2176976": [
+        "C301",
+        "C302",
+        "C303",
+        "C304",
+        "C305",
+        "C306",
+        "C307",
+        "C308",
+        "C309",
+        "C310",
+        "C311",
+        "C312",
+        "C313",
+        "C314",
+        "C315",
+        "C316",
+        "C317",
+        "C318",
+        "C319",
+        "C320",
+        "C321",
+        "C322",
+        "C323",
+        "C324",
+        "C325",
+        "C326",
+        "C327",
+        "C328",
+        "C329",
+        "C330",
+        "C331",
+        "C332",
+        "C333",
+        "C334"
+      ],
+      "C2182092": [
+        "C207"
+      ],
+      "C2182139": [
+        "C208"
+      ],
+      "C2292139": [
+        "C603",
+        "C604",
+        "C605"
+      ],
+      "C2892697": [
+        "J402",
+        "J403"
+      ],
+      "C3151701": [
+        "R602"
+      ],
+      "C3157756": [
+        "F401",
+        "F402",
+        "F403",
+        "F404",
+        "F405",
+        "F406",
+        "F407",
+        "F408",
+        "F409",
+        "F410",
+        "F411",
+        "F412",
+        "F413",
+        "F414",
+        "F415",
+        "F416",
+        "F417",
+        "F418",
+        "F419",
+        "F420",
+        "F421",
+        "F422",
+        "F423",
+        "F424",
+        "F425",
+        "F426",
+        "F427",
+        "F428",
+        "F429",
+        "F430",
+        "F431",
+        "F432",
+        "F433",
+        "F434",
+        "F435",
+        "F436",
+        "F437",
+        "F438",
+        "F439",
+        "F440",
+        "F441",
+        "F442",
+        "F443",
+        "F444",
+        "F445",
+        "F446",
+        "F447",
+        "F448",
+        "F449",
+        "F450",
+        "F451",
+        "F601"
+      ],
+      "C3682338": [
+        "U201"
+      ],
+      "C4081766": [
+        "R202"
+      ],
+      "C6954053": [
+        "C202"
+      ],
+      "C17306037": [
+        "J201"
+      ],
+      "C17399425": [
+        "J401"
+      ],
+      "C17470904": [
+        "J501",
+        "J502"
+      ]
+    },
+    "llc-converter": {
+      "C98733": [
+        "J5.1"
+      ],
+      "C98734": [
+        "J5"
+      ],
+      "C105579": [
+        "R37"
+      ],
+      "C113872": [
+        "C6",
+        "C9"
+      ],
+      "C114089": [
+        "J3.1"
+      ],
+      "C130223": [
+        "U12"
+      ],
+      "C136285": [
+        "C11",
+        "C13"
+      ],
+      "C137607": [
+        "R60"
+      ],
+      "C138282": [
+        "R28",
+        "R34",
+        "R66"
+      ],
+      "C144679": [
+        "R25"
+      ],
+      "C190467": [
+        "C30",
+        "C32",
+        "C48"
+      ],
+      "C206901": [
+        "F1.1",
+        "F1.2"
+      ],
+      "C227678": [
+        "R68"
+      ],
+      "C228179": [
+        "R35"
+      ],
+      "C253329": [
+        "R4",
+        "R39",
+        "R41",
+        "R59",
+        "R61"
+      ],
+      "C253330": [
+        "R5",
+        "R7",
+        "R9",
+        "R11",
+        "R15",
+        "R16",
+        "R21",
+        "R23",
+        "R30",
+        "R33",
+        "R40",
+        "R43",
+        "R51",
+        "R52",
+        "R55",
+        "R57",
+        "R63"
+      ],
+      "C253331": [
+        "R26",
+        "R45",
+        "R47",
+        "R53",
+        "R67",
+        "R70",
+        "R75"
+      ],
+      "C259740": [
+        "J1.1"
+      ],
+      "C293546": [
+        "J1"
+      ],
+      "C293740": [
+        "J3"
+      ],
+      "C386085": [
+        "C5",
+        "C33",
+        "C46"
+      ],
+      "C386150": [
+        "C43"
+      ],
+      "C440697": [
+        "C26",
+        "C44",
+        "C47"
+      ],
+      "C441962": [
+        "R2",
+        "R72"
+      ],
+      "C456088": [
+        "Q1",
+        "Q2",
+        "Q5",
+        "Q6",
+        "Q7"
+      ],
+      "C461150": [
+        "U13"
+      ],
+      "C526203": [
+        "D2",
+        "D10",
+        "D17",
+        "D18"
+      ],
+      "C602037": [
+        "C8",
+        "C12",
+        "C18",
+        "C27",
+        "C42",
+        "C54"
+      ],
+      "C603717": [
+        "U5",
+        "U8"
+      ],
+      "C691927": [
+        "U9"
+      ],
+      "C703129": [
+        "C20",
+        "C21",
+        "C22",
+        "C23",
+        "C24"
+      ],
+      "C720204": [
+        "F2"
+      ],
+      "C723487": [
+        "R46"
+      ],
+      "C729761": [
+        "M1"
+      ],
+      "C782043": [
+        "C38"
+      ],
+      "C844317": [
+        "R62",
+        "R69"
+      ],
+      "C859167": [
+        "R13",
+        "R19"
+      ],
+      "C1517910": [
+        "D8",
+        "D15",
+        "D16"
+      ],
+      "C1527207": [
+        "TH1"
+      ],
+      "C1620958": [
+        "C4"
+      ],
+      "C2050513": [
+        "L3"
+      ],
+      "C2077097": [
+        "R12"
+      ],
+      "C2077735": [
+        "R6",
+        "R14",
+        "R20"
+      ],
+      "C2078633": [
+        "R54"
+      ],
+      "C2084861": [
+        "R17",
+        "R24"
+      ],
+      "C2085504": [
+        "R64"
+      ],
+      "C2085982": [
+        "R65"
+      ],
+      "C2089706": [
+        "R1",
+        "R71"
+      ],
+      "C2097088": [
+        "R3"
+      ],
+      "C2169384": [
+        "C16",
+        "C49",
+        "C53",
+        "C55"
+      ],
+      "C2170562": [
+        "C14",
+        "C28"
+      ],
+      "C2649505": [
+        "TH2"
+      ],
+      "C2861467": [
+        "U4"
+      ],
+      "C2869829": [
+        "U7"
+      ],
+      "C2962745": [
+        "R8",
+        "R10",
+        "R22",
+        "R29",
+        "R38",
+        "R48",
+        "R49"
+      ],
+      "C3159085": [
+        "F3"
+      ],
+      "C3161047": [
+        "F1"
+      ],
+      "C3192953": [
+        "U3"
+      ],
+      "C3224051": [
+        "L1"
+      ],
+      "C3265351": [
+        "J1.2",
+        "J1.3",
+        "J1.4",
+        "J3.2",
+        "J3.3"
+      ],
+      "C3290472": [
+        "Q3"
+      ],
+      "C3751710": [
+        "U2"
+      ],
+      "C3758724": [
+        "D9",
+        "D13"
+      ],
+      "C3789275": [
+        "C3"
+      ],
+      "C3794423": [
+        "C1"
+      ],
+      "C4115948": [
+        "R31",
+        "R36"
+      ],
+      "C4175739": [
+        "R32",
+        "R42",
+        "R56",
+        "R58"
+      ],
+      "C4237970": [
+        "R18",
+        "R27",
+        "R50"
+      ],
+      "C4366469": [
+        "U6",
+        "U10",
+        "U14"
+      ],
+      "C5199872": [
+        "C17",
+        "C19",
+        "C25",
+        "C31",
+        "C45"
+      ],
+      "C5273013": [
+        "RV2"
+      ],
+      "C5279032": [
+        "FB1"
+      ],
+      "C5656662": [
+        "D3",
+        "D4",
+        "D5",
+        "D6",
+        "D7"
+      ],
+      "C5858387": [
+        "J2",
+        "J4",
+        "J6",
+        "J7",
+        "J8"
+      ],
+      "C5879215": [
+        "D1"
+      ],
+      "C5889661": [
+        "U1"
+      ],
+      "C5958443": [
+        "C34",
+        "C35",
+        "C36",
+        "C37"
+      ],
+      "C6149942": [
+        "RV1"
+      ],
+      "C6464476": [
+        "L2"
+      ],
+      "C6534398": [
+        "C2",
+        "C15",
+        "C40",
+        "C41"
+      ],
+      "C7233562": [
+        "R44"
+      ],
+      "C17247224": [
+        "Q4"
+      ],
+      "C17455725": [
+        "U11"
+      ],
+      "C20788488": [
+        "T1.1"
+      ],
+      "C22131783": [
+        "T1.2"
+      ],
+      "C24491072": [
+        "Q8",
+        "Q9"
+      ],
+      "C24643891": [
+        "D11",
+        "D12"
+      ],
+      "C27227247": [
+        "Q10",
+        "Q11"
+      ],
+      "C27291374": [
+        "C29"
+      ],
+      "C41730530": [
+        "C7",
+        "C10",
+        "C39"
+      ],
+      "C46613027": [
+        "D14"
+      ],
+      "C53135283": [
+        "C_start1"
+      ]
+    }
+  }
+}

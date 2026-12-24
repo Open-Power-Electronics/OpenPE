@@ -4,7 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { uid } from '../lib/circuit';
-import { createProject, serializeProject } from '../lib/project';
+import { createProject, MAX_PROJECT_BYTES, serializeProject } from '../lib/project';
+import { projectNativeFiles } from '../lib/kicad-project';
 import { startServer } from '../server/index.mjs';
 import { createEmptyPCB } from '../lib/pcb-layout';
 import {
@@ -254,6 +255,16 @@ test('thermal SPICE import is load-only, rechecks completed samples and gates bo
     const importedResponse = await post('/api/thermal/spice-sources', { source, fileId });
     assert.equal(importedResponse.status, 200, await importedResponse.clone().text());
     const imported = validateThermalSpiceImport(await importedResponse.json(), board);
+    const padding = ' '.repeat(MAX_PROJECT_BYTES);
+    const route = '/api/thermal/spice-sources';
+    const oversized = await post(route, { source: source + padding, fileId });
+    assert.equal(oversized.status, 400);
+    assert.match((await oversized.json()).error, /exceeds 8 MB/);
+    const nativeFiles = projectNativeFiles(project, 'buck.kicad_pro');
+    const native = serializeProject({ ...project, nativeFiles });
+    const largeBoard = await post(route, { source: native + padding, fileId });
+    assert.equal(largeBoard.status, 200, await largeBoard.clone().text());
+    assert.deepEqual(validateThermalSpiceImport(await largeBoard.json(), board), imported);
     assert.equal(simulations, 0);
     assert.equal(thermals, 0);
     const thermalConfig = {

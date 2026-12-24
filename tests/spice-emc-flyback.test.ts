@@ -1,3 +1,4 @@
+import { circuitFor, deckFor } from './power-fixture';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -36,10 +37,10 @@ const fixture = () => {
 test('the actual KiCad 10 Home template compiles every declared dissipative terminal vector', () => {
   const project = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
   const before = JSON.stringify(project),
-    deck = buildSpiceDeck(project.schematic, defaultTransient(project.schematic));
-  assert.equal(simulationSupportError(project.schematic), '');
+    deck = deckFor(project);
+  assert.equal(simulationSupportError(circuitFor(project)), '');
   const paths = deck.traces.filter((trace) => trace.dissipation);
-  assert.equal(paths.length, 17);
+  assert.equal(paths.length, 26);
   for (const trace of paths)
     for (const node of [trace.dissipation!.positiveNode, trace.dissipation!.negativeNode])
       assert.ok(
@@ -87,9 +88,12 @@ test('EMC Flyback model signatures and behavioural library bind the pinned sourc
     ),
   );
   assert.match(deck.netlist, /MQ1 \w+ \w+ emc_source EMC_IRF520N/);
-  assert.match(deck.netlist, /^R22 \w+ 0 100$/m);
-  assert.match(deck.netlist, /^I1 \w+ 0 PULSE\(/m);
-  const pulse = /^I1 \w+ 0 PULSE\(([^)]+)\)$/m.exec(deck.netlist)![1].split(' ').map(Number);
+  assert.match(deck.netlist, /^R22 \w+ n\d+ 100$/m);
+  assert.match(deck.netlist, /^I1 emc_load n\d+ PULSE\(/m);
+  const pulse = /^I1 emc_load n\d+ PULSE\(([^)]+)\)$/m
+    .exec(deck.netlist)![1]
+    .split(' ')
+    .map(Number);
   for (const [index, expected] of [0.5, 0, 0.002, 0.00001, 0.00001, 0.002, 1].entries())
     assert.ok(Math.abs(pulse[index] - expected) < 1e-18);
   assert.doesNotMatch(deck.netlist, /^\.(?:model|subckt)\b/im);
@@ -102,7 +106,7 @@ test('EMC Flyback model signatures and behavioural library bind the pinned sourc
     ),
     '0',
   );
-  assert.equal(
+  assert.notEqual(
     net.node(
       d.parts.find((p) => p.ref === 'U3')!,
       '3',
@@ -155,7 +159,7 @@ test('EMC Flyback libraries survive native Save as, offline resolution and chang
       },
       'isolated-project',
     );
-    const deck = buildSpiceDeck(reopened.schematic, defaultTransient(reopened.schematic));
+    const deck = deckFor(reopened);
     const libraries: string[] = [];
     for (const id of deck.modelIds!)
       libraries.push((await resolved.store(id, signal)).toString('utf8'));
@@ -206,7 +210,7 @@ test('EMC Flyback rejects changed topology, device substitution, unknown fields 
       d.parts.find((p) => p.ref === 'Q1')!.value = 'IRF540N';
     },
     (d: ReturnType<typeof fixture>) => {
-      d.parts.find((p) => p.ref === 'R6')!.value = '23R';
+      d.parts.find((p) => p.ref === 'L1')!.value = '23R';
     },
     (d: ReturnType<typeof fixture>) => {
       d.parts.find((p) => p.ref === 'R4')!.excludeFromSimulation = true;

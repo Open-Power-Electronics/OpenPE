@@ -47,7 +47,7 @@ body {
 /* Startup and raw views mount alongside the project hosts. An active host
    contains a single project portal. Allow an optional application root and
    keep caption and modal checks out of the editor's SVG descendants. */
-body:has(> .loading-screen, > div > .loading-screen) {
+body:has(> [data-workspace-startup], > div > [data-workspace-startup]) {
   --desktop-titlebar-height: env(titlebar-area-height, 0px);
 
   /* Cover the native overlay row before the desktop caption mounts. */
@@ -110,7 +110,8 @@ body:has(
 
 .desktop-titlebar {
   position: relative;
-  z-index: 1;
+  /* Keep the caption edge above the compact rail header. */
+  z-index: 2;
   height: var(--desktop-titlebar-height);
   background: var(--caption-background);
   /* Windows rounds the native overlay edge at fractional display scales.
@@ -192,7 +193,7 @@ body:has(
 .caption-menus .select-trigger[aria-expanded='true'] {
   background: rgb(255 255 255 / 10%);
 }
-.desktop-titlebar:has(+ .loading-screen, + .app-shell > .project-opening-screen) {
+.desktop-titlebar:has(+ [data-workspace-startup]) {
   --caption-disabled-opacity: 0.75;
 }
 .caption-navigation button:disabled {
@@ -213,8 +214,25 @@ body:has(
 .project-folder {
   display: flex;
 }
-.project-folder[data-pinned='true'] .navigation-button > svg {
-  color: var(--profile-accent);
+.project-folder .navigation-button.active {
+  background: transparent;
+}
+/* Match the folder contours command for command. The front lip starts
+   folded against the top edge while the tab and left seam stay fixed. */
+.project-folder path {
+  --folder-closed: path('M12 6 L12 6 Q12 6 12 6 H20 Q22 6 22 8 L22 18 Q22 20 20 20 H4 Q2 20 2 18 V5 Q2 3 4 3 H8 C10 3 10 6 12 6 H20 Q22 6 22 8 V8');
+  --folder-open: path('M6 14 L7.5 11 Q8 10 9.25 10 H20 Q22.5 10 22 12.5 L20.5 18.5 Q20 20 18.5 20 H4 Q2 20 2 18 V5 Q2 3 4 3 H8 C10 3 10 6 12 6 H18 Q20 6 20 8 V10');
+  d: var(--folder-closed);
+  animation-duration: 200ms;
+  animation-timing-function: ease-in-out;
+}
+.project-folder .active path {
+  d: var(--folder-open);
+}
+@keyframes project-folder-switch {
+  from {
+    d: var(--folder-from);
+  }
 }
 .dock-name-popup {
   position: fixed;
@@ -250,15 +268,6 @@ body:has(
   max-width: min(294px, calc(100vw - 102px));
   overflow-wrap: anywhere;
 }
-.dock-name-project {
-  display: block;
-  margin-bottom: var(--space-1);
-  color: var(--muted);
-  font-size: var(--font-small);
-}
-.dock-name-project + span {
-  font-weight: 600;
-}
 .project-session-group {
   position: relative;
   display: flex;
@@ -268,10 +277,12 @@ body:has(
   background: transparent;
   transition: background-color 180ms ease;
 }
-.project-session-group[data-active='true'],
 .project-session-group:hover,
 .project-session-group:focus-within {
   background: color-mix(in srgb, var(--tint) 55%, transparent);
+}
+.project-session-group[data-active='true'] {
+  background: color-mix(in srgb, var(--tint) 80%, transparent);
 }
 .project-session-group[data-pinned='true'] {
   background: color-mix(in srgb, var(--profile-accent) 8%, var(--panel));
@@ -283,7 +294,7 @@ body:has(
   background: color-mix(in srgb, var(--profile-accent) 8%, transparent);
 }
 .project-session[data-pinned='true'] .project-session-dot {
-  border-color: var(--profile-accent);
+  color: var(--profile-accent);
 }
 @keyframes session-ring-enter {
   from {
@@ -308,17 +319,39 @@ body:has(
   place-items: center;
   width: var(--dock-control-size);
   min-height: 24px;
-  animation: session-ring-enter 180ms ease-out;
+  padding: 0;
   border: 0;
   border-radius: var(--radius);
   background: transparent;
   color: var(--soft);
 }
+.project-session::before,
+.project-session:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 1px;
+  background: var(--border-strong);
+  pointer-events: none;
+}
+.project-session::before {
+  top: 0;
+  bottom: calc(50% + 7px);
+}
+.project-session:first-child::before {
+  top: -10px;
+}
+.project-session:not(:last-child)::after {
+  top: calc(50% + 7px);
+  bottom: 0;
+}
 .project-session-dot {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  border: 2px solid currentColor;
+  border: 1.5px solid currentColor;
+  animation: session-ring-enter 180ms ease-out;
 }
 .project-session:is(:hover, :focus-visible) {
   background: var(--surface-hover);
@@ -326,6 +359,13 @@ body:has(
 }
 .project-session[aria-current='true'] {
   color: var(--text-strong);
+}
+.project-session[aria-current='true'] .project-session-dot {
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  outline: 1px solid currentColor;
+  outline-offset: 1px;
 }
 .session-title {
   display: block;
@@ -369,7 +409,7 @@ button.sidebar-toggle:is(:hover, :focus-visible) {
   .dock-name-popup {
     transition: none;
   }
-  .project-session {
+  .project-session-dot {
     animation: none;
   }
   .dock-name-popup {
@@ -377,25 +417,36 @@ button.sidebar-toggle:is(:hover, :focus-visible) {
   }
 }
 
-/* Preserve editor geometry and the opener's DOM node for focus restoration. */
-.app-shell:has(> .project-opening-screen) > .app-header {
-  visibility: hidden;
+/* Keep the live status outside the inert view. Follow its actual bounds,
+   including a resized or collapsed conversation and the editor mode bar. */
+.home-layout > .home-surface,
+.workspace > .editor > .editor-body,
+.workspace > .editor > .component-drawing-host,
+.plugins-layout > :is(.plugins-page, .panel-loading) {
+  anchor-name: --project-opening-area;
 }
 .project-opening-screen {
   position: fixed;
-  inset: var(--desktop-titlebar-height, 0px) 0 0;
-  z-index: 70;
+  position-anchor: --project-opening-area;
+  inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+  overflow: hidden;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  /* Application menus and project popups must remain above the covered view. */
+  z-index: 40;
+}
+.workspace:not([hidden]) ~ .project-opening-screen {
+  border: 0;
+  border-radius: 0 0 var(--radius) var(--radius);
 }
 
 button:disabled {
   opacity: 0.4;
 }
 
-.app-shell,
-.loading-screen {
-  height: calc(100dvh - var(--desktop-titlebar-height, 0px));
-}
 .app-shell {
+  anchor-scope: --project-opening-area;
+  height: calc(100dvh - var(--desktop-titlebar-height, 0px));
   background: var(--panel);
 }
 
@@ -412,7 +463,39 @@ button:disabled {
   flex: 0 0 var(--dock-width);
 }
 
+/* A document-free surface starts alongside the mark. Only a named file
+   needs a full-width header. Keep the browser File menu on the rail. */
+.app-shell:has(> .app-header[data-compact]) {
+  --rail-header-height: var(--app-header-height);
+}
+.app-shell:has(> .app-header[data-compact] .header-file-menu) {
+  --rail-header-height: calc(var(--app-header-height) + var(--control-height) + 4px);
+}
+.app-header[data-compact] {
+  position: absolute;
+  z-index: 1;
+  width: var(--dock-width);
+  height: var(--rail-header-height);
+  flex-direction: column;
+  padding: 0;
+}
+.app-header[data-compact] .brand-mark {
+  flex-basis: var(--app-header-height);
+}
+.app-header[data-compact] .app-header-actions {
+  justify-content: center;
+  margin: 0;
+}
+.app-header[data-compact] .header-file-menu .select-trigger {
+  padding-inline: var(--space-1);
+}
+.app-header[data-compact] ~ :is(.home-layout, .plugins-layout) > .home-sidebar {
+  padding-top: calc(var(--rail-header-height) + 4px);
+}
+
 .header-project-title {
+  padding: 0;
+  text-align: left;
   margin-inline: var(--space-1) var(--workbench-gutter);
   min-width: 0;
   overflow: hidden;
@@ -422,6 +505,11 @@ button:disabled {
   font-size: var(--font-heading);
   line-height: 1.2;
   font-weight: 600;
+}
+
+button.header-project-title:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .app-header-actions {
@@ -3499,6 +3587,7 @@ pre.tool-preview-reader,
 }
 
 .editor-toolbar:not([data-drawing-toolbar]),
+.sheet-path,
 .editor-sidebar-sections:not(.drawing-properties) {
   --editor-dock-header-height: var(--editor-footer-height);
 }
@@ -4717,6 +4806,23 @@ pre.tool-preview-reader,
   font-size: var(--font-control);
 }
 
+.rename-files {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  font-size: var(--font-control);
+}
+.rename-files input {
+  margin: 0;
+  accent-color: var(--profile-accent);
+}
+.rename-files-note {
+  margin-top: var(--space-2);
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: 1.5;
+}
 :is(.rename-input, .agent-code-line-field) {
   display: grid;
   gap: 8px;
@@ -8275,12 +8381,20 @@ pre.tool-preview-reader,
   box-shadow: var(--shadow-panel);
 }
 
+.app-header[data-compact] ~ .home-layout > .home-surface {
+  margin-top: var(--workbench-gutter);
+}
+
 .home-scroll {
+  --home-top-space: clamp(var(--space-6), 5vh, var(--space-12));
+  --home-bottom-space: 40px;
   display: flex;
   flex-direction: column;
   flex: 1;
   min-width: 0;
-  padding: clamp(var(--space-6), 5vh, var(--space-12)) var(--home-inset) 40px;
+  padding-inline: var(--home-inset);
+  padding-block: calc(var(--home-top-space) - var(--workbench-gutter))
+    calc(var(--home-bottom-space) + var(--workbench-gutter));
   overflow: auto;
 }
 
@@ -8374,7 +8488,7 @@ pre.tool-preview-reader,
   margin-inline: auto;
 }
 
-.home-composer > .composer {
+.home-composer .composer {
   padding: 14px 16px 10px;
 }
 
@@ -8385,6 +8499,32 @@ pre.tool-preview-reader,
 
 .home-composer textarea {
   height: 64px;
+}
+
+/* Fade the native placeholder without dimming the caret or the user's text. */
+@property --home-example-opacity {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+
+.home-composer[data-cycling] textarea:placeholder-shown {
+  animation: home-example-fade 6s ease-in-out -300ms infinite;
+}
+
+.home-composer textarea::placeholder {
+  opacity: var(--home-example-opacity);
+}
+
+@keyframes home-example-fade {
+  0%,
+  100% {
+    --home-example-opacity: 0;
+  }
+  5%,
+  95% {
+    --home-example-opacity: 1;
+  }
 }
 
 .composer textarea:focus-visible {
@@ -8414,6 +8554,24 @@ pre.tool-preview-reader,
 
 .home-example-list[hidden] {
   display: none;
+}
+
+.home-load-more {
+  grid-column: 1 / -1;
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 var(--space-3);
+  min-height: var(--control-height);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: var(--font-control);
+}
+
+.home-load-more:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
 }
 
 .home-recent-empty {
@@ -8495,6 +8653,7 @@ pre.tool-preview-reader,
 
 .home-example {
   position: relative;
+  scroll-margin-block-start: var(--space-3);
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -8537,11 +8696,11 @@ pre.tool-preview-reader,
   contain: strict;
   overflow: hidden;
   flex-shrink: 0;
-  padding: 12px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--line-soft);
   background: var(--panel);
   background-image: radial-gradient(
-    color-mix(in srgb, var(--grid-dot) 65%, transparent) 0.8px,
+    color-mix(in srgb, var(--grid-dot) 45%, transparent) 0.8px,
     transparent 0.8px
   );
   background-size: 10px 10px;
@@ -8552,6 +8711,12 @@ pre.tool-preview-reader,
   min-width: 0;
   width: 100%;
   height: 100%;
+}
+
+/* Keep symbols legible while wires scale with the drawing. */
+.home-example-preview .symbol-graphic :is(line, path, rect, polyline, circle) {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 0.7px;
 }
 
 .home-example-description {
@@ -8618,8 +8783,8 @@ pre.tool-preview-reader,
 
 @media (max-height: 820px) {
   .home-scroll {
-    padding-top: 24px;
-    padding-bottom: 20px;
+    --home-top-space: var(--space-6);
+    --home-bottom-space: 20px;
   }
 
   .home-intro {
@@ -10761,6 +10926,46 @@ pre.tool-preview-reader,
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
+.editor-filter-grid.simulation-storage {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: var(--space-2);
+  padding: 0;
+  font-size: var(--font-control);
+}
+.simulation-storage > span {
+  color: var(--muted);
+  line-height: 1.4;
+}
+.simulation-project-models {
+  margin-top: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line-soft);
+  font-size: var(--font-control);
+  line-height: 1.5;
+}
+.simulation-project-models h3 {
+  margin: 0 0 var(--space-1);
+  font-size: inherit;
+  font-weight: 600;
+}
+.simulation-project-models ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.simulation-restored {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: var(--font-control);
+}
+.simulation-restored svg {
+  color: var(--profile-accent);
+}
 .analysis-saved-loading {
   display: flex;
   flex: 1 1 0;
@@ -11127,9 +11332,6 @@ pre.tool-preview-reader,
 .schematic-sheet-preview :is(line, path, rect, polyline, polygon, circle, ellipse) {
   vector-effect: non-scaling-stroke;
   stroke-width: 0.75px;
-}
-.schematic-sheet-heading {
-  color: var(--sheet-ink);
 }
 .schematic-sheet-heading text {
   fill: var(--text-strong);

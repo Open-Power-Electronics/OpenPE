@@ -2,7 +2,7 @@ import Ajv from 'ajv';
 import { loadDatasheetCatalog, loadSupplementalDatasheets } from './example-datasheets.mjs';
 import standalone from 'ajv/dist/standalone/index.js';
 import { build as compile } from 'esbuild';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { customPadVertexLimit } from '../lib/pcb-custom-pad-limits.ts';
 import {
@@ -1222,6 +1222,14 @@ for (const key of ['tracks', 'arcTracks', 'vias', 'zones'])
     snapshot.$defs.netBoard.properties[key],
   ]);
 
+// Keep full circuit signatures out of the model declaration reader. Only
+// the reviewed top-level names for each exact file hash are selectable.
+const powerModels = JSON.parse(await readFile('resources/power-models-lock.json', 'utf8'));
+const powerProfiles = JSON.parse(await readFile('plugins/spice-simulation/domain/power-spice-profiles.json', 'utf8'));
+const powerEntries = Object.entries(powerModels.projects).map(([stem, {sha256}]) => ({
+  sha256,
+  names: powerProfiles[stem].entries,
+}));
 ajv.addSchema(editor).addSchema(snapshot);
 const validators = standalone(ajv, { validateEditor: editor.$id, validateDocument: snapshot.$id });
 await Promise.all([
@@ -1235,7 +1243,7 @@ await Promise.all([
     stdin: {
       contents:
         'import {controllerModelSources} from "./lib/reference-models.ts";\n' +
-        'export const reviewedModelEntries = controllerModelSources.map(model => ({sha256:model.modelSha256, names:[model.subcircuit]}));',
+        'export const reviewedModelEntries = controllerModelSources.map(model => ({sha256:model.modelSha256, names:[model.subcircuit]})).concat(' + JSON.stringify(powerEntries) + ');',
       resolveDir: process.cwd(),
       loader: 'ts',
     },
@@ -1263,7 +1271,8 @@ await Promise.all([
   build({
     stdin: {
       contents:
-        'export { default as emcFlybackModelLock } from "./resources/emc-flyback-models-lock.json";',
+        'export { default as emcFlybackModelLock } from "./resources/emc-flyback-models-lock.json";' +
+        'export { default as powerModelLock } from "./resources/power-models-lock.json";',
       resolveDir: process.cwd(),
       loader: 'js',
     },

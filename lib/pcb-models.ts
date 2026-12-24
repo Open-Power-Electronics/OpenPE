@@ -1,6 +1,13 @@
 import { child, children, val, type SExpr } from './sexpr';
 import type { Footprint, FootprintModel } from './pcb';
 
+/** Only a resolved catalog package may explicitly declare a bare site.
+ * A model assignment on the board or in the package always takes priority. */
+export function bareAssemblyPackage(official: SExpr) {
+  const fields = children(official, 'property').filter((p) => val(p) === 'OPENPE_ASSEMBLY');
+  return fields.length === 1 && val(fields[0], 2) === 'bare' && !child(official, 'model');
+}
+
 /** Metadata only. Runtime model access resolves a fixed bundled footprint ID. */
 export function footprintModels(root: SExpr): FootprintModel[] {
   const models = children(root, 'model');

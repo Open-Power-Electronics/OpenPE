@@ -249,6 +249,9 @@ export async function buildModelBoard(
     }
     await checkpoint();
     const clipped = subtractPolygons(inside, physicalHoles);
+    // A short routed stub can lie wholly inside a via drill. There is
+    // no surface to transfer once clipping has removed its last polygon.
+    if (!clipped.length) return;
     if (polygonVertices(clipped) > surfaceVertices) {
       omitSurface(physicalLayer);
       return;
@@ -371,14 +374,15 @@ export async function buildModelBoard(
     if (mask && polygonVertices(body) + polygonVertices(mask.openings) <= surfaceVertices) {
       const maskShape = subtractPolygons(body, mask.openings);
       await checkpoint();
-      if (polygonVertices(maskShape) <= surfaceVertices) {
+      if (polygonVertices(maskShape) > surfaceVertices) omitSurface(maskLayer);
+      else if (maskShape.length) {
         surfaces.push({
           kind: 'mask',
           z: (side === 'front' ? 1 : -1) * (board.thickness / 2 + 0.02),
           layer: maskLayer,
           mesh: describeMesh(new THREE.ShapeGeometry(maskShape.map(shape))),
         });
-      } else omitSurface(maskLayer);
+      }
     } else if (mask) omitSurface(maskLayer);
     await checkpoint();
     const silk = silkGraphics.filter((g) => g.layer === (side === 'front' ? 'F.SilkS' : 'B.SilkS'));

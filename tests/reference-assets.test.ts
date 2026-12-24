@@ -1,3 +1,4 @@
+import { nativeDesignFiles } from './power-fixture';
 import { modelReferenceKey, resolveExampleModelRelative } from '../lib/example-model-paths';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -44,15 +45,17 @@ test('example roots retain the curated projects and pinned assets', async () => 
       `Native ${extension} files belong in individual circuit directories.`,
     );
   }
-  // PFC uses a four-sheet hierarchy and an independent STEP inventory.
-  for (const entry of homeExampleCatalog.filter((item) => item.bench)) {
+  // The other power boards have separate STEP inventories in their own asset checks.
+  for (const entry of homeExampleCatalog.filter(
+    (item) => item.bench && (item.file === 'emc-flyback' || item.id.startsWith('reference-')),
+  )) {
     const directory = path.dirname(homeExampleNativePath(entry.id));
     assert.ok(existsSync(directory));
     assert.deepEqual(
       readdirSync(directory)
         .filter((file) => /\.kicad_(?:pro|sch|pcb)$/.test(file))
         .sort(),
-      ['kicad_pcb', 'kicad_pro', 'kicad_sch'].map((extension) => `${entry.file}.${extension}`),
+      nativeDesignFiles(entry.file),
     );
     assert.ok(JSON.parse(readFileSync(`${directory}/${entry.file}.kicad_pro`, 'utf8')).meta);
     const board = parseSExpr(readFileSync(`${directory}/${entry.file}.kicad_pcb`, 'utf8'));
@@ -82,7 +85,7 @@ test('example roots retain the curated projects and pinned assets', async () => 
   );
   const exampleFiles = homeExampleCatalog.map((entry) => entry.file + '.kicad_pro');
   assert.ok(exampleFiles.every((file) => !file.includes('reference')));
-  assert.equal(exampleFiles.length, 11);
+  assert.equal(exampleFiles.length, 16);
   assert.equal(readdirSync('examples').filter((file) => file.endsWith('.openpe.json')).length, 0);
   assert.equal(assets.footprints.length, 46);
   assert.equal(Object.keys(assets.models).length, 46);

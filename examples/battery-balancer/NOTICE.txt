@@ -1,0 +1,46 @@
+Battery Balancer | Hardware source and modification notice
+
+Original work by Gerhard Malberg (2021-2026)
+https://github.com/gerhardmalberg/bms-cmu-bq79616-hardware/tree/9aa976c289820253000bae025cf8e88dceaa9ef1
+Original design path  design/battery_management_system_cell_monitoring_unit.kicad_pro
+SPDX-License-Identifier: CERN-OHL-P-2.0
+
+OpenPE contributors modified the design on 2026-12-22. Changes include native
+project and sheet links, schematic annotations, local libraries and model paths,
+component groups and an editable enclosure with printed terminal labels.
+On 2026-12-23 OpenPE contributors grouped the circuits by function and
+added a transient testbench, matched ordering information and native
+SPICE bindings. See SOURCING.md and SPICE.md for the operating assumptions.
+The OpenPE-authored standalone SPICE library uses Apache-2.0. See
+LICENSE-OpenPE.txt and retain the separate JLCEDA-NOTICE.txt attribution.
+On 2026-12-24 OpenPE contributors removed all print from the transparent cover.
+On 2026-12-24 OpenPE contributors added a low carrier with strap slots,
+two open bridges, harness cutouts and a hexagonal cover vent pattern.
+The main sheet contains the mounting holes. Five hardware sheets and the cell
+testbench share its hierarchy. Eight copper layers and original custom rules remain.
+OpenPE_Balancer uses the fitted low-silkscreen variants for the converter and inductor
+symbol defaults. Cover openings expose the cell, temperature and communication headers.
+The cell-harness drawing fans out to a 5.08 mm fuse pitch. The temperature-input
+drawing spreads the divider and filter banks. Pin connectivity is unchanged.
+OpenPE changed the 44 signal contact holes on J201, J401, J501 and J502 to
+0.70 mm in the project libraries and layout. The 2 mm pitch and pad centres remain.
+The plated H1-H4 mounts each use one isolated node for all nine pads numbered 1.
+Eight satellite pads per mount have 1.02 mm lands around 0.5 mm drills. Copper was
+refilled in KiCad. The fitted cell connector is J401. J402 and J403 are off-board
+alternatives, not additional pack connections. See the original assembly conditions.
+This monitoring unit requires external supervision and is not a standalone protector.
+See UPSTREAM-NOTICE.md and LIBRARY-NOTICE.md for the original component library.
+
+The modified hardware and enclosure are distributed under CERN-OHL-P-2.0.
+See LICENSE.txt. This directory contains the editable KiCad design and the
+OpenPE Assembly document (.FCStd). Preserve the author and license notices,
+identify further changes and provide corresponding source as required.
+
+Standard symbols, footprints and package models by the KiCad library contributors.
+CC BY-SA 4.0 with the KiCad design exception. See KICAD-LIBRARIES.txt and
+KICAD-CREDITS.txt. Preserve all original STEP headers and exceptions.
+https://www.kicad.org/libraries/license/
+https://gitlab.com/kicad/libraries/kicad-packages3D/-/tree/bc82151111e9edddf4295228e6ceb5e0584c9c3e
+
+Supplied without warranty for design study. The enclosure is illustrative.
+No electrical, insulation, thermal, mechanical or production qualification is implied.

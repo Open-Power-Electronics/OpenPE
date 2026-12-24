@@ -9,6 +9,7 @@ import { measureWindowInputs } from './desktop-window-input.mjs';
 import { prepareRendererArtifact, verifyRendererArtifact } from './editor-experience-artifact.mjs';
 import { acquireBenchmarkLock, closeOwnedApplication } from './editor-experience-safety.mjs';
 import { readNativeFiles } from './source-editor-test-helpers.mjs';
+import { openHomeExample } from './home-example-test-helpers.mjs';
 import { observeGraphicsContexts, verifyGraphicsContexts } from './webgpu-test-helpers.mjs';
 import {
   fillBenchmark,
@@ -27,8 +28,8 @@ assert.deepEqual(
 );
 
 const boards = [
-  ['emc-flyback', 'Open EMC Flyback example'],
-  ['lmr12010', 'Open LMR12010 Buck example'],
+  ['emc-flyback', 'EMC Flyback'],
+  ['lmr12010', 'LMR12010 Buck'],
 ];
 
 function percentile(samples, fraction) {
@@ -56,7 +57,7 @@ async function settle(page) {
 async function openBoard(page, label) {
   const home = page.getByRole('button', { name: 'Home', exact: true });
   if (await home.count()) await home.click();
-  await page.getByRole('button', { name: label, exact: true }).click({ timeout: 30000 });
+  await openHomeExample(page, label);
   await page.getByTestId('schematic-canvas').waitFor({ timeout: 30000 });
   await page.getByRole('button', { name: 'Source', exact: true }).click();
   const original = await readNativeFiles(page);

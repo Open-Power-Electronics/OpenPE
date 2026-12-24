@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Ellipsis, FolderOpen, ListMinus, Pin, PinOff } from 'lucide-react';
+import { ArrowRight, Ellipsis, FolderOpen, ListMinus, Pencil, Pin, PinOff } from 'lucide-react';
 import type { Circuit } from '@/lib/circuit';
 import type { RecentProject } from '@/lib/bridge';
 import CanvasContextMenu from './CanvasContextMenu';
@@ -15,6 +15,7 @@ export default function HomeProjectCard({
   revision,
   loadPreview,
   onOpen,
+  onRename,
   onError,
 }: {
   entry: RecentProject;
@@ -23,6 +24,7 @@ export default function HomeProjectCard({
   revision: number;
   loadPreview?: (id: string) => Circuit;
   onOpen: (id: string) => void;
+  onRename: (id: string) => void;
   onError: (message: string) => void;
 }) {
   const target = useRef<HTMLButtonElement>(null);
@@ -132,6 +134,13 @@ export default function HomeProjectCard({
               );
               onError('');
             },
+          },
+          {
+            id: 'rename-recent',
+            group: 'organize',
+            label: 'Rename',
+            icon: Pencil,
+            run: () => onRename(entry.id),
           },
           {
             id: 'remove-recent',

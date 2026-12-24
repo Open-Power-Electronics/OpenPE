@@ -191,14 +191,9 @@ test('single-component extraction creates a compact block near the original pose
   }
 });
 
-test('EMC Flyback gate resistors extract inside their original polyline outline', () => {
-  const stem = 'emc-flyback';
-  const files = ['pro', 'sch', 'pcb'].map((extension) => {
-    const name = `${stem}.kicad_${extension}`;
-    const source = readFileSync(new URL(`../examples/${stem}/${name}`, import.meta.url), 'utf8');
-    return { name, source };
-  });
-  const core = new ProjectCore(projectFromNativeFiles({ entry: files[0].name, files }));
+test('upstream EMC Flyback gate resistors extract inside their original polyline outline', () => {
+  const schematicSource=readFileSync('resources/example-catalog/sources/emc-flyback/design/emc_flyback.kicad_sch','utf8');
+  const core = new ProjectCore(createProject(parseCircuit(schematicSource)));
   const before = core.getNativeFiles();
   const project = core.getSnapshot().project!;
   const { schematic } = project;
@@ -714,7 +709,7 @@ test('LM2596 Buck sheet resize stops before its divider and ground contacts', ()
   const topLimit = top.target({ x: 0, y: 25.4 });
   assert.deepEqual(topLimit, { width: block.width, height: 13.335 });
   const [shrunken] = schematicSheetBlocks(top.preview(topLimit));
-  assert.equal(shrunken.y, 48.895);
+  assert.equal(shrunken.y, 46.355);
   assert.deepEqual(shrunken.pins, block.pins);
   assert.throws(
     () => resizeSchematicSheet(sheet, block.id, { width: block.width, height: 12.065 }, 'n'),
@@ -726,9 +721,9 @@ test('LM2596 Buck sheet resize stops before its divider and ground contacts', ()
   );
   const resize = createSchematicSheetResizePreview(sheet, block, 'se');
   const limited = resize.target({ x: 25.4, y: 25.4 });
-  assert.deepEqual(limited, { width: 22.86, height: 15.24 });
+  assert.deepEqual(limited, { width: 17.78, height: 15.24 });
   assert.deepEqual(resize.target({ x: 50.8, y: 50.8 }), limited);
-  assert.deepEqual(resize.target({ x: 3.81, y: 25.4 }), { width: 20.32, height: 15.24 });
+  assert.deepEqual(resize.target({ x: 2.54, y: 25.4 }), { width: 16.51, height: 15.24 });
   const shown = resize.preview(limited);
   const [posed] = schematicSheetBlocks(shown);
   assert.deepEqual([posed.x, posed.y, posed.width, posed.height],

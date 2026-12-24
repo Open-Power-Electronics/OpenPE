@@ -17,7 +17,17 @@ import {
   withModelCad,
 } from '../lib/model-cad';
 import { ProjectCore } from '../core/project-core';
-import { projectFromNativeFiles } from '../lib/kicad-project';
+import { createCapabilityHost } from '../api/capabilities';
+import { registerProjectCapabilities } from '../core/register-project';
+import {
+  copiesFor,
+  cornerChoices,
+  fieldNames,
+  fieldsFor,
+  profileFor,
+} from '../components/model-cad-machining-fields';
+import { wallWindow } from '../scripts/example-machining';
+import { projectFromNativeFiles, projectSchematicSymbols } from '../lib/kicad-project';
 import {
   machineModelCadSolid,
   modelCadMachining,
@@ -26,6 +36,7 @@ import {
 import { flybackMachiningSteps } from '../scripts/emc-flyback-model-cad';
 import {
   changeProfilePlane,
+  patternCopies,
   profileCornerEdges,
   profileGroups,
   profileCuts,
@@ -95,7 +106,7 @@ test('cutting a sketch extrusion keeps its native profile, orientation, finishes
 });
 
 test('horizontal drawing attracts real PCB drill centers without rounding them to the half-millimeter grid', () => {
-  const drills = sketchBoardDrills(project.pcb!, project.schematic);
+  const drills = sketchBoardDrills(project.pcb!, projectSchematicSymbols(project));
   const origin = { x: 47, y: 41, z: -8.8 };
   const xy = modelCadSketchFrame('XY', origin);
   const point = new Vector3(53.93, -53.8, 50);
@@ -221,6 +232,236 @@ test('measurement snaps only to analytical slot, notch and fillet targets, never
   assert.equal(section[0].targets.centers.length, 3);
   assert.equal(snapSketchTarget(section[0].points[4], 0.01, section).snapLabel, undefined);
   assert.equal(snapSketchTarget(section[0].points[0], 0.01, section).snapLabel, 'Vertex');
+});
+
+test('a rotated slot keeps its real end centers, tangent snaps and measured length', () => {
+  const seed = profileGroups(cover)[5];
+  const p = { ...seed.profile, u: 2, v: -3, width: 12, height: 2, angle: 90 };
+  const cuts = profileCuts(p);
+  assert.deepEqual(
+    cuts.map((c) => c.rotation.z),
+    [90, 0, 0],
+  );
+  assert.deepEqual(
+    cuts.map(({ center: c }) => [c.x, c.y]),
+    [
+      [2, -3],
+      [2, -8],
+      [2, 2],
+    ],
+  );
+  const editable = { ...cover, cuts };
+  const [, group] = profileGroups(editable);
+  assert.deepEqual(group.profile, p);
+  assert.equal(withMachiningProfile(editable, group, p), editable);
+  const [outline] = machiningOutlines([], group);
+  assert.equal(outline.dimension.angle, 90);
+  assert.deepEqual(outline.dimension.size, { x: 12, y: 2 });
+  assert.deepEqual(snapSketchTarget({ x: 2.01, y: -8.01 }, 0.1, [outline]), {
+    x: 2,
+    y: -8,
+    snapLabel: 'Center',
+  });
+  assert.deepEqual(snapSketchTarget({ x: 3.01, y: 2.01 }, 0.1, [outline]), {
+    x: 3,
+    y: 2,
+    snapLabel: 'Vertex',
+  });
+  assert.equal(pickProfile([outline], { x: 2, y: 3 }, 0.01)?.row, 1);
+  const guides = profileGuides(p, p.offset);
+  assert.equal(Math.max(...guides.map((v) => v.y)), 3);
+  assert.equal(Math.min(...guides.map((v) => v.y)), -9);
+  for (const axis of ['x', 'y', 'z'] as const) {
+    const shifted = structuredClone(editable);
+    shifted.cuts[2].center[axis] += 1e-8;
+    assert.equal(profileGroups(shifted).length, 4);
+  }
+  for (const angle of [361, -361, NaN, Infinity])
+    assert.throws(() => profileCuts({ ...p, angle }), /angle/);
+  assert.throws(() => profileCuts({ ...p, plane: 'YZ' }), /angle/);
+});
+
+test('linear and circular copies preserve the seed, finishes and unrelated cutters', () => {
+  const groups = profileGroups(cover);
+  const slot = groups[5];
+  const p = slot.profile;
+  const line = patternCopies(p, { kind: 'linear', count: 3, stepX: -4, stepY: 6 });
+  assert.deepEqual(
+    line.map((q) => [q.u - p.u, q.v - p.v]),
+    [
+      [-4, 6],
+      [-8, 12],
+    ],
+  );
+  const repeated = withMachiningProfile(cover, slot, p, line);
+  assert.deepEqual(repeated.cuts.slice(0, 7), cover.cuts.slice(0, 7));
+  assert.deepEqual(repeated.cuts.slice(13), cover.cuts.slice(7));
+  assert.equal(cover.cuts.length, 19);
+  const box = {
+    ...p,
+    kind: 'rectangle' as const,
+    angle: 270,
+    edgeTreatment: { kind: 'fillet' as const, distanceMm: 0.5, edges: profileCornerEdges('XY') },
+  };
+  const ring = patternCopies(box, { kind: 'circular', count: 4, centerX: p.u - 6, centerY: p.v });
+  assert.deepEqual(
+    ring.map((q) => q.angle),
+    [undefined, 90, 180],
+  );
+  assert.deepEqual(
+    profileGroups({ ...cover, cuts: [box, ...ring].flatMap(profileCuts) })
+      .slice(1)
+      .map((g) => g.profile),
+    [box, ...ring],
+  );
+  const linear = { kind: 'linear' as const, count: 2, stepX: 1, stepY: 0 };
+  for (const count of [1, 2.5, 32, Infinity])
+    assert.throws(() => patternCopies(p, { ...linear, count }), /instances/);
+  assert.throws(() => patternCopies(p, { ...linear, stepX: 0 }), /nonzero/);
+  assert.throws(
+    () => patternCopies(p, { kind: 'circular', count: 3, centerX: p.u, centerY: p.v }),
+    /center/,
+  );
+  assert.throws(() => profileCuts({ ...p, plane: 'XZ' }), /XY/);
+  assert.throws(() => withMachiningProfile(cover, groups[0], groups[0].profile, line), /Only cuts/);
+  assert.throws(
+    () => withMachiningProfile(cover, slot, p, patternCopies(p, { ...linear, count: 6 })),
+    /31-cut/,
+  );
+});
+
+test('side sketches cut four-corner windows and repeat them in the two displayed axes', () => {
+  for (const plane of ['XZ', 'YZ'] as const) {
+    const seed = {
+      kind: 'rectangle' as const,
+      plane,
+      u: 10,
+      v: 12,
+      offset: -3,
+      width: 6,
+      height: 15,
+      depth: 8,
+    };
+    const fields = {
+      ...fieldsFor(seed),
+      edge: 'fillet-all',
+      distance: '2',
+      pattern: 'linear' as const,
+      count: '3',
+      stepU: '9',
+      stepV: '-1',
+    };
+    const labels = fieldNames(seed, fields.edge);
+    assert.equal(labels.stepU, 'Step ' + plane[0]);
+    assert.equal(labels.stepV, 'Step Z');
+    assert.equal(labels.pivotV, 'Pivot Z');
+    assert.equal(labels.distance, 'Radius');
+    assert.equal(cornerChoices(seed).length, 5);
+    const p = profileFor(seed, fields);
+    const cuts = [p, ...copiesFor(p, fields)].flatMap(profileCuts);
+    assert.deepEqual(cuts[0].shape, wallWindow(plane, 6, 15, 8, 2));
+    assert.deepEqual(
+      cuts[2].center,
+      plane === 'XZ' ? { x: 28, y: -3, z: 10 } : { x: -3, y: 28, z: 10 },
+    );
+    const part = { ...cover, cuts };
+    const [, group] = profileGroups(part);
+    assert.deepEqual(group.profile, p);
+    assert.equal(fieldsFor(group.profile).edge, 'fillet-all');
+    const lower = profileFor(p, { ...fields, edge: 'chamfer' });
+    assert.deepEqual(lower.edgeTreatment, {
+      kind: 'chamfer',
+      distanceMm: 2,
+      edges: profileCornerEdges(plane),
+    });
+    const around = copiesFor(p, {
+      ...fields,
+      pattern: 'circular',
+      count: '4',
+      pivotU: '6',
+      pivotV: '12',
+    });
+    assert.deepEqual(
+      around.map((q) => [q.u, q.v, q.offset]),
+      [
+        [6, 16, -3],
+        [2, 12, -3],
+        [6, 8, -3],
+      ],
+    );
+    assert.ok(around.every((q) => q.angle === undefined));
+  }
+});
+
+test('one patterned cut commits the preview once and reopens as independently editable slots for either actor', async () => {
+  const template = profileGroups(cover)[5].profile;
+  const fields = {
+    ...fieldsFor(template),
+    u: '15',
+    v: '0',
+    width: '12',
+    height: '2',
+    angle: '30',
+    pattern: 'circular' as const,
+    count: '4',
+    pivotU: '0',
+    pivotV: '0',
+  };
+  const profile = profileFor(template, fields);
+  const group = { row: cover.cuts.length + 1, count: 0, profile };
+  const copies = copiesFor(profile, fields);
+  assert.throws(() => copiesFor(profile, { ...fields, pivotU: '-' }), /Pivot X/);
+  const selected = machiningOutlines([], group, true, copies);
+  assert.deepEqual(
+    selected.map((o) => o.dimension.angle),
+    [30, 120, 210, 300],
+  );
+  assert.ok(selected.every((o) => o.role === 'selected' && o.row === group.row));
+  const part = withMachiningProfile(cover, group, profile, copies);
+  assert.equal(part.cuts.length, 31);
+  const body = objects.find((o) => o.id === cover.id)!;
+  const preview = updateMachinedSolid(body, part);
+  const core = new ProjectCore(project);
+  const before = core.getNativeFiles();
+  const host = createCapabilityHost();
+  const dispose = registerProjectCapabilities(host, core, {
+    prepareModelCad: async (solids) => {
+      assert.deepEqual(solids, [preview]);
+      core.acceptPreparedModelCadGeometry(preview, modelCadGeometryKey(preview));
+    },
+  });
+  const args = { boardId: project.pcb!.id, mode: 'update', part };
+  try {
+    await assert.rejects(
+      host.execute('modelCad.machine', { ...args, pattern: fields.pattern }, { actor: 'agent' }),
+    );
+    await host.execute('modelCad.machine', args, { actor: 'human' });
+    const saved = core.getNativeFiles();
+    assert.equal(core.getSnapshot().undoDepth, 1);
+    const reopened = modelCadFromProject(projectFromNativeFiles(saved))!.objects.find(
+      (o) => o.id === cover.id,
+    )!;
+    assert.deepEqual(reopened, preview);
+    const params = modelCadMachining(reopened)!;
+    const slots = profileGroups(params).slice(-4);
+    assert.deepEqual(
+      slots.map((g) => g.profile.angle),
+      [30, 120, 210, 300],
+    );
+    const adjusted = withMachiningProfile(params, slots[1], { ...slots[1].profile, angle: -55 });
+    assert.deepEqual(adjusted.cuts.slice(0, 22), params.cuts.slice(0, 22));
+    assert.deepEqual(adjusted.cuts.slice(25), params.cuts.slice(25));
+    core.undo();
+    assert.deepEqual(core.getNativeFiles(), before);
+    await host.execute('modelCad.machine', args, { actor: 'agent' });
+    assert.equal(core.getSnapshot().undoDepth, 1);
+    assert.deepEqual(core.getNativeFiles(), saved);
+    core.undo();
+    assert.deepEqual(core.getNativeFiles(), before);
+  } finally {
+    dispose();
+    host.dispose();
+  }
 });
 
 test('a YZ hexagon preserves across-flats dimensions along Y after the native rotation', () => {

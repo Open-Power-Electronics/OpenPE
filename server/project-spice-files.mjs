@@ -2,6 +2,8 @@ import { spiceProjectDirectory } from './plugin-project-format.cjs';
 import { createHash } from 'node:crypto';
 import { copyFile, lstat, mkdir, open, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { promisify } from 'node:util';
+import { gzip, gunzip } from 'node:zlib';
 import { validatedSimulationResult } from '../plugins/spice-simulation/host/spice-format.mjs';
 import {
   analysisFilename,
@@ -14,7 +16,26 @@ import { logicalSuffixOfCanonical } from './host-path.cjs';
 
 const normalize = (file) => (process.platform === 'win32' ? file.toLowerCase() : file);
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const outputs = ['circuit.cir', 'waveforms.raw', 'waveforms.txt', 'solver.log'];
+const compress = promisify(gzip);
+const decompress = promisify(gunzip);
+const maxResultBytes = 32 * 1024 * 1024;
+const full = {
+  format: 'openpe-spice-v2',
+  outputs: ['circuit.cir', 'waveforms.raw', 'waveforms.txt', 'solver.log'],
+  payload: 'result.json',
+};
+const compact = {
+  format: 'openpe-spice-compact-v1',
+  outputs: ['circuit.cir', 'solver.log'],
+  payload: 'result.json.gz',
+};
+
+function storageOf(format) {
+  if (format === full.format) return full;
+  if (format === compact.format) return compact;
+  throw new Error('Invalid saved simulation manifest.');
+}
+
 const configIds = ['inputId', 'pwmId', 'outputId', 'switchId', 'currentId'];
 const configNumbers = ['voltage', 'frequency', 'duty', 'stop', 'step'];
 /** Validate persisted settings before using them to compile a current-source deck. */
@@ -55,7 +76,6 @@ function validateManifest(manifest, key) {
           'files',
         ].includes(name),
     ) ||
-    manifest.format !== 'openpe-spice-v2' ||
     typeof key !== 'string' ||
     !/^[a-f0-9]{64}$/.test(key) ||
     manifest.key !== key ||
@@ -70,24 +90,24 @@ function validateManifest(manifest, key) {
     !/^[a-f0-9]{64}$/.test(manifest.solverSha256)
   )
     throw new Error('Invalid saved simulation manifest.');
+  const { outputs, payload } = storageOf(manifest.format);
+  const required = [...outputs, payload];
   if (
     typeof manifest.project !== 'string' ||
     path.basename(manifest.project) !== manifest.project ||
     !/\.kicad_pro$/i.test(manifest.project) ||
     !Array.isArray(manifest.files) ||
-    manifest.files.length < outputs.length + 1 ||
-    manifest.files.length > 38 ||
+    manifest.files.length < required.length ||
+    manifest.files.length > required.length + 33 ||
     new Set(manifest.files.map((entry) => entry?.name)).size !== manifest.files.length ||
-    [...outputs, 'result.json'].some(
-      (name) => !manifest.files.some((entry) => entry.name === name),
-    ) ||
+    required.some((name) => !manifest.files.some((entry) => entry?.name === name)) ||
     manifest.files.some(
       (entry) =>
         !entry ||
         typeof entry !== 'object' ||
         Array.isArray(entry) ||
         Object.keys(entry).sort().join(',') !== 'file,name' ||
-        (![...outputs, 'result.json'].includes(entry.name) &&
+        (!required.includes(entry.name) &&
           !/^(?:ti-model|example-model-\d+)\.lib$/.test(entry.name)) ||
         entry.file !==
           analysisFilename(
@@ -220,7 +240,7 @@ export function createProjectSpiceStore(resolveFile) {
     const bytes = await boundedRead(file, 16384);
     const value = JSON.parse(bytes);
     validateManifest(value, value?.key);
-    if (value.format !== 'openpe-spice-v2' || normalize(value.project) !== normalize(projectName))
+    if (normalize(value.project) !== normalize(projectName))
       throw new Error(
         'The saved SPICE manifest belongs to another project. Preserve it and retry.',
       );
@@ -267,10 +287,18 @@ export function createProjectSpiceStore(resolveFile) {
     identities.set(manifestName, await regular(path.join(parent, manifestName)));
     try {
       const config = validateManifest(manifest, key);
-      for (const name of [...outputs, ...(deck ? modelNames(deck) : [])]) await regular(file(name));
-      const bytes = await boundedRead(file('result.json'), 32 * 1024 * 1024);
-      if (digest(bytes) !== manifest.resultSha256)
+      const storage = storageOf(manifest.format);
+      if (deck) for (const name of modelNames(deck)) file(name);
+      const encoded = await boundedRead(
+        file(storage.payload),
+        storage === compact ? maxResultBytes + 1024 * 1024 : maxResultBytes,
+      );
+      if (digest(encoded) !== manifest.resultSha256)
         throw new Error('The saved simulation result failed its integrity check.');
+      const bytes =
+        storage === compact
+          ? await decompress(encoded, { maxOutputLength: maxResultBytes })
+          : encoded;
       const value = JSON.parse(bytes);
       const result = validateStoredResult(value, deck, config);
       if (result.version !== manifest.solverVersion)
@@ -281,6 +309,8 @@ export function createProjectSpiceStore(resolveFile) {
       return {
         result,
         config,
+        storage,
+        bytes,
         manifest,
         identities,
         parent,
@@ -292,14 +322,68 @@ export function createProjectSpiceStore(resolveFile) {
       );
     }
   }
+  async function publish({ parent, saved, storage, models, source, bytes, metadata, signal }) {
+    if (bytes.length > maxResultBytes) throw new Error('The saved SPICE result is too large.');
+    const artifacts = [...storage.outputs, ...models];
+    const files = [...artifacts, storage.payload].map((name) => ({
+      name,
+      file: analysisFilename(stem, name),
+    }));
+    const encoded = storage === compact ? await compress(bytes, { level: 4 }) : bytes;
+    signal.throwIfAborted();
+    const nextNames = [...files.map((entry) => entry.file), manifestName];
+    const staging = await createAnalysisStaging(parent);
+    try {
+      for (const name of artifacts) {
+        signal.throwIfAborted();
+        const original = source(name);
+        const before = await regular(original);
+        await copyFile(original, path.join(staging, analysisFilename(stem, name)));
+        if (!sameFile(before, await regular(original)))
+          throw new Error('A completed SPICE artifact changed while copying.');
+      }
+      await writeFile(path.join(staging, analysisFilename(stem, storage.payload)), encoded, {
+        flag: 'wx',
+      });
+      const manifest = {
+        ...metadata,
+        format: storage.format,
+        project: projectName,
+        files,
+        resultSha256: digest(encoded),
+      };
+      validateManifest(manifest, metadata.key);
+      await writeFile(path.join(staging, manifestName), JSON.stringify(manifest), {
+        flag: 'wx',
+      });
+      await publishAnalysisFiles({
+        directory: parent,
+        staging,
+        previousNames: saved
+          ? [...saved.manifest.files.map((entry) => entry.file), manifestName]
+          : [],
+        previousIdentities: saved?.identities,
+        nextNames,
+        manifestName,
+        signal,
+        check: async () => {
+          if ((await root(false)) !== parent)
+            throw new Error('The simulation project directory changed.');
+        },
+      });
+    } finally {
+      await discardAnalysisStaging(staging, nextNames);
+    }
+  }
   return {
     assertDestination,
-    async read(key, deck, signal, identity) {
+    async read(key, deck, signal, identity, onStorage = undefined) {
       validateKey(key);
       return locked(signal, async () => {
         const saved = await record(key, signal, deck);
         if (!saved) return null;
         checkSolverIdentity(saved.manifest, identity);
+        onStorage?.(saved.storage === full);
         return saved.result;
       });
     },
@@ -311,6 +395,15 @@ export function createProjectSpiceStore(resolveFile) {
         if (!saved) return null;
         if (!identity) throw new Error('A verified simulation identity is required.');
         checkSolverIdentity(saved.manifest, identity);
+        if (saved.storage !== full)
+          throw Object.assign(
+            new Error(
+              'Enable Keep full waveforms in SPICE and click Run before reading native samples.',
+            ),
+            {
+              code: 'OPENPE_SPICE_FULL_WAVEFORMS_REQUIRED',
+            },
+          );
         const name = analysisFilename(stem, 'waveforms.raw');
         const expectedRaw = saved.identities.get(name);
         if (!expectedRaw) throw new Error('The completed run has no native waveforms.');
@@ -345,7 +438,31 @@ export function createProjectSpiceStore(resolveFile) {
         return { key, config: saved.config };
       });
     },
-    write(key, source, result, signal, deck, settings, identity) {
+    /** Explicit compaction always rechecks the verified current run under the publication lock. */
+    compact(key, deck, signal, identity) {
+      validateKey(key);
+      return locked(signal, async () => {
+        const saved = await record(key, signal, deck);
+        if (!saved) throw new Error('A matching saved SPICE result is required.');
+        if (!identity) throw new Error('A verified simulation identity is required.');
+        checkSolverIdentity(saved.manifest, identity);
+        if (saved.storage === compact) return saved.result;
+        await publish({
+          parent: saved.parent,
+          saved,
+          storage: compact,
+          models: saved.manifest.files
+            .map(({ name }) => name)
+            .filter((name) => name.endsWith('.lib')),
+          source: (name) => path.join(saved.parent, analysisFilename(stem, name)),
+          bytes: saved.bytes,
+          metadata: saved.manifest,
+          signal,
+        });
+        return saved.result;
+      });
+    },
+    write(key, source, result, signal, deck, settings, identity, keepFullWaveforms = true) {
       return locked(signal, async () => {
         validateKey(key);
         const config = validateSpiceConfig(settings);
@@ -363,58 +480,26 @@ export function createProjectSpiceStore(resolveFile) {
         const parent = await root(true);
         const previous = await flatManifest(parent);
         const saved = previous ? await record(previous.value.key, signal) : null;
-        if (previous?.value.key === key)
+        if (typeof keepFullWaveforms !== 'boolean')
+          throw new Error('Invalid SPICE storage setting.');
+        if (previous?.value.key === key && !(saved?.storage === compact && keepFullWaveforms))
           throw new Error('A saved SPICE record already exists. Preserve or move it and retry.');
-        const names = [...outputs, ...modelNames(deck), 'result.json'];
-        const files = names.map((name) => ({ name, file: analysisFilename(stem, name) }));
-        const nextNames = [...files.map((entry) => entry.file), manifestName];
-        const staging = await createAnalysisStaging(parent);
-        try {
-          for (const name of [...outputs, ...modelNames(deck)]) {
-            signal.throwIfAborted();
-            const original = path.join(source, name);
-            const before = await regular(original);
-            await copyFile(original, path.join(staging, analysisFilename(stem, name)));
-            if (!sameFile(before, await regular(original)))
-              throw new Error('A completed SPICE artifact changed while copying.');
-          }
-          const bytes = JSON.stringify(result);
-          await writeFile(path.join(staging, analysisFilename(stem, 'result.json')), bytes, {
-            flag: 'wx',
-          });
-          const manifest = {
-            format: 'openpe-spice-v2',
-            project: projectName,
+        await publish({
+          parent,
+          saved,
+          storage: keepFullWaveforms ? full : compact,
+          models: modelNames(deck),
+          source: (name) => path.join(source, name),
+          bytes: Buffer.from(JSON.stringify(result)),
+          metadata: {
             key,
-            files,
-            resultSha256: digest(bytes),
             solverVersion: result.version,
             compatibility: deck.compatibility || null,
             config,
             ...identity,
-          };
-          validateManifest(manifest, key);
-          await writeFile(path.join(staging, manifestName), JSON.stringify(manifest), {
-            flag: 'wx',
-          });
-          await publishAnalysisFiles({
-            directory: parent,
-            staging,
-            previousNames: previous
-              ? [...previous.value.files.map((entry) => entry.file), manifestName]
-              : [],
-            previousIdentities: saved?.identities,
-            nextNames,
-            manifestName,
-            signal,
-            check: async () => {
-              if ((await root(false)) !== parent)
-                throw new Error('The simulation project directory changed.');
-            },
-          });
-        } finally {
-          await discardAnalysisStaging(staging, nextNames);
-        }
+          },
+          signal,
+        });
       });
     },
   };

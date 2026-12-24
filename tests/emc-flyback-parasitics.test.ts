@@ -251,8 +251,9 @@ test('EMC Flyback verifies Net and Terminal parasitics for every native PCB net'
         [...baseline.keys(), 'copper-rl.kicad_sch'].sort(),
       );
       for (const [name, file] of baseline)
-        if (name.endsWith('.kicad_sch'))
+        if (name === 'emc-flyback.kicad_sch')
           assert.notEqual(currentFiles.get(name)?.source, file.source);
+        else if (name.endsWith('.kicad_sch')) assert.deepEqual(currentFiles.get(name), file, name);
 
       const restored = projectFromNativeFiles(current);
       assert.deepEqual(restored.schematic.parts, original.parts);
@@ -347,7 +348,7 @@ test('EMC Flyback verifies Net and Terminal parasitics for every native PCB net'
 
   assert.equal(pcb.nets.length, 40);
   const pads = pcb.footprints.flatMap((footprint) => footprint.pads);
-  const standalone = new Set(['AUX_A', 'AUX_B']);
+  const standalone = new Set(['unconnected-(T1-AUX_dot-Pad5)', 'unconnected-(T1-AUX-Pad6)']);
   for (const net of pcb.nets) {
     await t.test(net.name, async () => {
       const netInput = { boardId: pcb.id, netId: net.id };

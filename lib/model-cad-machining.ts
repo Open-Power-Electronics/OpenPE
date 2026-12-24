@@ -26,7 +26,7 @@ export type MachiningCut = {
 };
 export type MachiningPart = Pick<
   ModelCadObject,
-  'id' | 'name' | 'material' | 'opacity' | 'color' | 'rotation' | 'footprintId'
+  'id' | 'name' | 'material' | 'opacity' | 'color' | 'rotation' | 'footprintId' | 'labels'
 > & {
   origin: ModelCadVector;
   stock: Omit<MachiningCut, 'rotation'>;
@@ -70,12 +70,13 @@ export const machiningPartSchema = record(
     material: fields.material,
     opacity: fields.opacity,
     color: fields.color,
+    labels: fields.labels,
     origin: fields.position,
     rotation: fields.rotation,
     stock: record(blank),
     cuts: { type: 'array', maxItems: 31, items: record({ ...blank, rotation: fields.rotation }) },
   },
-  ['color', 'footprintId'],
+  ['color', 'footprintId', 'labels'],
 );
 const check = compileCapabilitySchema(machiningPartSchema);
 const zero = () => ({ x: 0, y: 0, z: 0 });
@@ -133,7 +134,7 @@ function buildMachinedSolid(
 ): ModelCadObject {
   const result = check(input);
   if (!result.valid) throw new Error('Invalid machining parameters: ' + result.error);
-  const { stock, cuts, origin, rotation, id, name, material, opacity, color, footprintId } =
+  const { stock, cuts, origin, rotation, id, name, material, opacity, color, footprintId, labels } =
     input as MachiningPart;
   const place = (body: MachiningPart['stock'], angles: ModelCadVector): ModelCadOperand => ({
     shape: validateModelCadShape(machiningShape(body.shape)),
@@ -227,6 +228,7 @@ function buildMachinedSolid(
     opacity,
     ...(color === undefined ? {} : { color }),
     ...(footprintId && { footprintId }),
+    ...(labels && { labels: structuredClone(labels) }),
   });
 }
 
@@ -309,6 +311,7 @@ function machiningDefinition(body: ModelCadObject) {
     opacity,
     ...(color === undefined ? {} : { color }),
     ...(body.footprintId && { footprintId: body.footprintId }),
+    ...(body.labels && { labels: structuredClone(body.labels) }),
     origin: position,
     rotation,
     stock: { shape, center: zero() },
@@ -341,5 +344,7 @@ export function updateMachinedSolid(existing: ModelCadObject, input: unknown): M
   else result.color = next.color;
   if (next.footprintId === undefined) delete result.footprintId;
   else result.footprintId = next.footprintId;
+  if (next.labels === undefined) delete result.labels;
+  else result.labels = next.labels;
   return result;
 }

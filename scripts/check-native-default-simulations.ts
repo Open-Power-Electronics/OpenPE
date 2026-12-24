@@ -4,9 +4,14 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { homeExamples, homeExampleNativePath, homeRecent } from '../lib/home-examples';
+import { homeExampleNativePath } from '../lib/home-examples';
 import { projectFromNativeFiles } from '../lib/project';
-import { buildSpiceDeck, defaultTransient } from '../plugins/spice-simulation/domain/spice';
+import { projectSchematicPages } from '../lib/kicad-project';
+import {
+  buildSpiceDeck,
+  defaultTransient,
+  spiceCircuitForPages,
+} from '../plugins/spice-simulation/domain/spice';
 import {
   defaultThermalConfig,
   deriveThermalSpiceSources,
@@ -17,12 +22,12 @@ import { runSimulation } from '../plugins/spice-simulation/host/spice.mjs';
 import { runThermalSimulation } from '../plugins/layout-thermal/host/thermal-runtime.mjs';
 import { projectSimulationModels } from '../server/project-models.mjs';
 import { readProjectModelFile } from '../server/project-model-files.mjs';
-import { verifyHomeOutput } from './home-simulation-verification';
+import { pairedSimulationExamples, verifyHomeOutput } from './home-simulation-verification';
 
 const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
 const filters = process.argv[2]?.split(',');
-const entries = [...homeExamples, ...homeRecent].filter(
-  (entry) => entry.bench && (!filters || filters.some((filter) => entry.file.includes(filter))),
+const entries = pairedSimulationExamples.filter(
+  (entry) => !filters || filters.some((filter) => entry.file.includes(filter)),
 );
 assert.ok(entries.length, 'No bundled native projects matched.');
 const bounds: Record<string, [number, number]> = {
@@ -84,8 +89,9 @@ for (const entry of entries) {
     const native = await readNativeProject(filename),
       project = projectFromNativeFiles(native);
     report.nativeSha256 = createHash('sha256').update(JSON.stringify(native)).digest('hex');
-    const config = defaultTransient(project.schematic),
-      deck = buildSpiceDeck(project.schematic, config);
+    const d = spiceCircuitForPages(projectSchematicPages(project));
+    const config = defaultTransient(d),
+      deck = buildSpiceDeck(d, config);
     report.spiceConfig = config;
     report.deckSha256 = createHash('sha256').update(deck.netlist).digest('hex');
     const models = projectSimulationModels(
@@ -126,7 +132,7 @@ for (const entry of entries) {
     }
     stage = 'thermal-input';
     assert.ok(project.pcb, 'A PCB is required for the coupled default check.');
-    const imported = deriveThermalSpiceSources(project.schematic, project.pcb, deck, spice.value);
+    const imported = deriveThermalSpiceSources(d, project.pcb, deck, spice.value);
     const thermalConfig = {
       ...defaultThermalConfig(project.pcb),
       heatSources: imported.heatSources,

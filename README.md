@@ -1,15 +1,28 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="public/brand/openpe-lockup-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="public/brand/openpe-lockup.png">
     <img src="public/brand/openpe-lockup.png" alt="OpenPE" width="260">
   </picture>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Open-Power-Electronics/OpenPE/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Open-Power-Electronics/OpenPE/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status"></a>
-  <a href="https://github.com/Open-Power-Electronics/OpenPE/releases"><img src="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?include_prereleases&style=flat-square&label=release" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="Apache-2.0 license"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20arm64%20%7C%20Linux%20x64-lightgrey?style=flat-square" alt="Windows x64, macOS arm64 and Linux x64 installers">
+  <a href="https://github.com/Open-Power-Electronics/OpenPE/actions/workflows/ci.yml"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/actions/workflow/status/Open-Power-Electronics/OpenPE/ci.yml?branch=main&amp;style=flat-square&amp;label=CI&amp;labelColor=30363d">
+    <img src="https://img.shields.io/github/actions/workflow/status/Open-Power-Electronics/OpenPE/ci.yml?branch=main&amp;style=flat-square&amp;label=CI" alt="CI status">
+  </picture></a>
+  <a href="https://github.com/Open-Power-Electronics/OpenPE/releases"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?include_prereleases&amp;style=flat-square&amp;label=release&amp;labelColor=30363d">
+    <img src="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?include_prereleases&amp;style=flat-square&amp;label=release" alt="Latest release">
+  </picture></a>
+  <a href="LICENSE"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square&amp;labelColor=30363d">
+    <img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="Apache-2.0 license">
+  </picture></a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20arm64%20%7C%20Linux%20x64-465363?style=flat-square&amp;labelColor=30363d">
+    <img src="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20arm64%20%7C%20Linux%20x64-lightgrey?style=flat-square" alt="Windows x64, macOS arm64 and Linux x64 installers">
+  </picture>
 </p>
 
 <p align="center">
@@ -25,7 +38,10 @@
 
 OpenPE is an open-source, AI-native desktop workbench for power electronics engineers, built on [native KiCad 10 project files](docs/FORMAT.md). Work with an Agent alongside the Schematic, Layout, Assembly and Source editors. The editors share one local project and undo history.
 
-![OpenPE with the Agent sidebar open on the left and transformer T1 selected in the EMC Flyback layout](assets/readme/workspace.webp)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/workspace-dark.webp">
+  <img src="assets/readme/workspace.webp" alt="OpenPE with the Agent sidebar open on the left and transformer T1 selected in the EMC Flyback layout">
+</picture>
 
 ## Work with an Agent
 
@@ -48,15 +64,24 @@ Manual editing and supported simulation also work without an Agent. OpenPE bundl
 <table>
   <tr>
     <td width="33%" valign="top">
-      <img src="assets/readme/primary-loop-schematic.webp" alt="OpenPE schematic with C5, C6, T1, Q1 and R4 highlighted in the primary loop">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/readme/primary-loop-schematic.webp">
+        <img src="assets/readme/primary-loop-schematic-light.webp" alt="OpenPE schematic with C5, C6, T1, Q1 and R4 highlighted in the primary loop">
+      </picture>
       <p><b>Schematic and simulation.</b> Edit circuits, draw custom symbols and run ngspice transients or sampled control loops with Pulsim.</p>
     </td>
     <td width="33%" valign="top">
-      <img src="assets/readme/primary-loop-layout.webp" alt="OpenPE PCB layout with the same five components, traces and copper pours highlighted">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/readme/primary-loop-layout.webp">
+        <img src="assets/readme/primary-loop-layout-light.webp" alt="OpenPE PCB layout with the same five components, traces and copper pours highlighted">
+      </picture>
       <p><b>PCB layout.</b> Place and route the board manually. Draw custom footprints and their 3D STEP models in the editor or with an Agent.</p>
     </td>
     <td width="33%" valign="top">
-      <img src="assets/readme/model-cad.jpg" alt="OpenPE Assembly render of the populated board and mounting hardware under a transparent vented cover">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/readme/model-cad.jpg">
+        <img src="assets/readme/model-cad-light.jpg" alt="OpenPE Assembly render of the populated board and mounting hardware under a transparent vented cover">
+      </picture>
       <p><b>Assembly.</b> Inspect the populated board in 3D, link solids to footprints and <a href="docs/EMC-FLYBACK.md#rebuild-in-assembly">design an enclosure</a> manually or with an Agent.</p>
     </td>
   </tr>
@@ -73,6 +98,14 @@ Manual editing and supported simulation also work without an Agent. OpenPE bundl
 - **Assembly inspection.** Inspect [pads and connections](docs/LAYOUT.md#assembly-tag-inspection), adjust highlight transparency or [separate the layers and components](docs/LAYOUT.md#exploded-presentation) without moving the design.
 - **[Assembly rendering](docs/LAYOUT.md#assembly-rendering-and-lifetime).** Turn on Render in Views to adjust samples, resolution scale and light rotation. Settings → Render also controls studio colours and light intensity. Export the finished view as a PNG.
 - **Local by default.** Manage independent projects and conversations, recover design drafts and compare local Git history.
+
+## Architecture
+
+The GUI and Agent share a [uniform API](docs/API.md). Core validates manual edits and accepted Agent proposals and records both in one undo history. [Architecture details](docs/ARCHITECTURE.md#architecture-layers)
+
+<p align="center">
+  <img src="assets/readme/architecture.svg" width="680" alt="The GUI supplies context to the Agent. Both access Core and Plugins through the Uniform API.">
+</p>
 
 ## Built-in plugins
 
@@ -101,7 +134,15 @@ Follow the [source setup](docs/DEVELOPMENT.md#run-from-source) to install Node.j
 
 The [documentation index](docs/README.md) covers editing workflows, [example projects](docs/EXAMPLES.md#catalog), analysis, native formats and architecture.
 
-Home pins EMC Flyback and PFC Boost STM32 at the top of Recent by default. Both projects live directly under `examples/`. The [PFC Boost STM32 example](docs/PFC-BOOST-STM32.md) includes five schematic sheets, a routed board, an inverted Blue Pill fit model and an editable enclosure. Its hardware source is distributed under CERN-OHL-S-2.0.
+**Home → Examples** features [EMC Flyback](docs/EMC-FLYBACK.md), [Boost PFC](docs/PFC-BOOST-STM32.md), [USB-C Buck-Boost, BLDC Inverter, Battery Balancer and LLC Converter](docs/POWER-EXAMPLES.md). Each of these six [project folders](examples/) includes an editable KiCad project, routed PCB, FreeCAD enclosure, hardware license and attribution. All six transparent covers start unprinted. To add markings in **Assembly**, select the cover and open **Properties → Appearance → Panel labels**. Select **Load more** to add the nine controller examples to the same grid. Select it again for [DC Electronic Load](docs/POWER-EXAMPLES.md#dc-electronic-load).
+
+EMC Flyback, Boost PFC and BLDC Inverter group the circuits in frames on one sheet. USB-C Buck-Boost, Battery Balancer and LLC Converter use an overview and six child sheets.
+
+Open **Assembly** to compare the [six enclosures](docs/POWER-EXAMPLES.md#enclosures), from the flyback's open aluminium channel to the LLC converter's tall windowed case. Select a cover and choose **Sketch** to change a slot angle or repeat a cut in a linear or circular pattern.
+
+Open **SPICE** from any sheet to see the project models. If the project has a matching saved [ngspice transient](docs/SIMULATION.md#power-hardware-transients), its settings and waveforms open automatically. Otherwise, select **Run** to generate one. New projects save compact curves by default. For Power Integrity, select **Keep full waveforms** and click **Run**. The installer includes the models and omits generated results. See `SPICE.md` for probes and model assumptions, and [the parts guide](docs/EXAMPLES.md#catalog-parts-and-project-guides) for the `SOURCING.csv` order codes and exceptions. The [LLC transformer winding sheet](examples/llc-converter/T1-WINDING.md) includes the custom part drawings, lead map and inspection record.
+
+These are design studies. Review the [verification limits](docs/POWER-EXAMPLES.md#verification) before adapting hardware. The USB-C and motor-drive sources report no fabrication or power-on tests.
 
 ## Contributing
 
@@ -111,9 +152,9 @@ See [Contributing](CONTRIBUTING.md) to report issues or learn how the OpenPE cor
 
 OpenPE is developed by contributors from leading universities around the world.
 
-**Authors:** Xiao Yang · Yukang Zhu · Wenhao Deng · Tian Xia · Chengmin Li · Dongsheng Yang · Tailin Wu
+**Contributors:** [Xiao Yang](https://fleaxiao.github.io/) · [Yukang Zhu](https://kaynezhu.github.io/) · [Wenhao Deng](https://w3nhao.github.io/) · [Tian Xia](https://github.com/Lunar13737) · [Chengmin Li](https://www.tue.nl/en/research/researchers/chengmin-li) · [Dongsheng Yang](https://www.tue.nl/en/research/researchers/dongsheng-yang) · [Tailin Wu](https://tailin.org/)
 
-**Universities:** University of California, Berkeley · University of California, Los Angeles · Massachusetts Institute of Technology · University of Glasgow · Eindhoven University of Technology · Westlake University
+**Universities:** Eindhoven University of Technology · Westlake University · University of California, Los Angeles · University of Glasgow · University of California, Berkeley · Massachusetts Institute of Technology
 
 ## Acknowledgements
 

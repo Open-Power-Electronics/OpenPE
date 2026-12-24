@@ -7,7 +7,7 @@ import { discoverExamples } from './example-discovery.mjs';
 import { assertContainedPath, canonicalDirectory } from './host-path.cjs';
 
 const { readNativeProject } = nativeProject;
-const catalog = [...homeManifest.recent, ...homeManifest.examples];
+const catalog = [...homeManifest.examples, ...homeManifest.references];
 const defaultExampleId = (key) => {
   const hash = createHash('sha256').update(`openpe-example-v1:${key}`).digest('hex');
   return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;

@@ -177,11 +177,11 @@ const browser = await chromium.launch({
     process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
 });
 const edgesOnly = process.argv.includes('--edges');
+const sketchBooleanOnly = process.argv.includes('--sketch-boolean');
 const cadKernel =
-  flyback || (edgesOnly && process.env.OPENPE_TEST_MODEL_CAD === '1')
+  flyback || ((edgesOnly || sketchBooleanOnly) && process.env.OPENPE_TEST_MODEL_CAD === '1')
     ? (await import('../server/model-cad-kernel.mjs')).createModelCadPreviewService()
     : null;
-const sketchBooleanOnly = process.argv.includes('--sketch-boolean');
 const colorOnly = process.argv.includes('--color');
 const sketchInputOnly = process.argv.includes('--sketch-input');
 const deleteActionsOnly = process.argv.includes('--delete-actions');
@@ -268,8 +268,15 @@ try {
   assert.equal(await page.evaluate(() => document.compatMode), 'CSS1Compat');
   for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
-  for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
-    await page.addStyleTag({ content: file.text });
+  for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css'))) {
+    // esbuild scopes named queries in CSS modules. Match the production
+    // bundle's shared container declared in app/layout-editor.css.
+    const content = file.text.replace(
+      /@container [\w-]+_editor-tools\b/g,
+      '@container editor-tools',
+    );
+    await page.addStyleTag({ content });
+  }
   await page.addScriptTag({
     content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
   });
@@ -458,6 +465,92 @@ try {
         previous = current;
       }
     });
+  if (process.argv.includes('--labels')) {
+    const native = () => page.evaluate(() => window.cad.core.getNativeFiles());
+    await button('Place box').click();
+    const placement = page.locator('.pcb-object-stage .model-tool-popup');
+    await placement.getByLabel('Length (mm)', { exact: true }).fill('38');
+    await placement.getByLabel('Width (mm)', { exact: true }).fill('24');
+    await clickWorld({ x: 48, y: 44 });
+    await waitObjects(1);
+    await solidSection('Appearance');
+    const before = await native();
+    const add = button('Add panel label');
+    const first = sidebar.getByLabel('Panel label 1 name', { exact: true });
+    await add.click();
+    assert.ok(await first.evaluate((el) => document.activeElement === el));
+    await first.fill('J1  VIN+');
+    for (const key of ['Enter', 'Escape', 's']) {
+      for (const ime of [{ isComposing: true }, { keyCode: 229 }])
+        await first.dispatchEvent('keydown', { key, ctrlKey: key === 's', ...ime });
+    }
+    assert.equal(await first.inputValue(), 'J1  VIN+');
+    assert.deepEqual(await native(), before);
+    const pick = button('Pick label position');
+    await pick.click();
+    assert.equal(await pick.getAttribute('aria-pressed'), 'true');
+    await canvas.dispatchEvent('keydown', { key: 'Escape', keyCode: 229 });
+    assert.equal(await pick.getAttribute('aria-pressed'), 'true');
+    await page.keyboard.press('Escape');
+    assert.equal(await pick.getAttribute('aria-pressed'), 'false');
+    assert.equal(await first.inputValue(), 'J1  VIN+');
+    assert.deepEqual(await native(), before);
+    await first.focus();
+    await pick.click();
+    await settleSketchCamera();
+    await canvas.click({ position: { x: 8, y: 8 } });
+    assert.equal(await pick.getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await native(), before);
+    await clickSolid((await solids())[0].id, { x: -4, y: -2 });
+    await page.waitForFunction(() => window.cad.state().modelCad.objects[0].labels?.length === 1);
+    assert.equal(await pick.getAttribute('aria-pressed'), 'false');
+    const label = (await solids())[0].labels[0];
+    assert.ok(Math.abs(label.x + 4) < 0.4 && Math.abs(label.y + 2) < 0.4, JSON.stringify(label));
+    await page.waitForFunction(
+      () => window.scene.getObjectByName('Terminal labels')?.children.length === 2,
+    );
+    const printed = await native();
+    assert.notDeepEqual(printed, before);
+    await button('Undo').click();
+    assert.deepEqual(await native(), before);
+    await button('Redo').click();
+    assert.deepEqual(await native(), printed);
+    await solidSection('Appearance');
+    await first.fill('Changed');
+    await first.press('Escape');
+    assert.equal(await first.inputValue(), 'J1  VIN+');
+    await add.click();
+    const second = sidebar.getByLabel('Panel label 2 name', { exact: true });
+    await second.fill('J2  OUT-');
+    await second.press('Enter');
+    assert.equal(await second.inputValue(), 'J2  OUT-');
+    assert.deepEqual(await native(), printed, 'Overlapping print remains a draft.');
+    assert.ok(await button('Place box').isDisabled());
+    const offset = sidebar.getByLabel('Panel label 2 Y (mm)', { exact: true });
+    await offset.fill('6');
+    await offset.blur();
+    await page.waitForFunction(() => window.cad.state().modelCad.objects[0].labels?.length === 2);
+    assert.deepEqual((await solids())[0].labels[1], {
+      text: 'J2  OUT-',
+      x: 0,
+      y: 6,
+      heightMm: 1.5,
+      rotation: 0,
+    });
+    await page.screenshot({ path: 'test-results/model-panel-labels.png', animations: 'disabled' });
+    await button('Remove panel label 2').click();
+    await page.waitForFunction(() => window.cad.state().modelCad.objects[0].labels?.length === 1);
+    assert.deepEqual(await native(), printed);
+    await button('Remove panel label 1').click();
+    await page.waitForFunction(() => !window.cad.state().modelCad.objects[0].labels);
+    assert.deepEqual(await native(), before);
+    await checkViewport();
+    assert.deepEqual(errors, []);
+    console.log(
+      'Panel labels passed with IME guards, draft retention, undo, redo, face picking, positioning and removal.',
+    );
+    throw sketchPlaneComplete;
+  }
   if (edgesOnly) {
     const waitForShape = (id, preview) =>
       page.waitForFunction(
@@ -1443,7 +1536,7 @@ try {
         await pick('Linked footprint', new RegExp('^' + links.get(part.footprintId) + '\\b'));
       if (i === 0) await capture('00a-new-general');
       await tab('Appearance');
-      await fill('Opacity', part.opacity * 100);
+      await fill('Opacity', Math.round(part.opacity * 100));
       if (part.material !== 'aluminium')
         await pick('Solid material', part.material === 'pmma' ? 'PMMA' : 'Plastic');
       if (part.color) await fill('Solid HEX color', part.color);
@@ -1579,8 +1672,8 @@ try {
         assert.ok(await button('Machining parameters').isVisible());
         await solidSection('Appearance');
         assert.equal(
-          Number(await sidebar.getByLabel('Opacity (%)', { exact: true }).inputValue()),
-          30,
+          Number(await sidebar.getByLabel('Opacity (%)', { exact: true }).inputValue()) / 100,
+          part.opacity,
         );
         await solidSection('General');
         assert.deepEqual(await cameraState(), beforeBrowse);
@@ -2770,12 +2863,140 @@ try {
     assert.deepEqual(machined.rotation, stock.rotation);
     assert.equal(machined.boolean.operands[0].shape.profile.kind, 'rectangle');
     assert.equal(machined.boolean.operands[1].shape.size.x, 3.4);
+    const drilled = await page.evaluate(() => window.cad.core.getNativeFiles());
+    const drillRevision = (await state()).revision;
+    await button('Sketch cut').click();
+    await button('Sketch round-ended slot').click();
+    const sheet = page.getByRole('complementary', { name: 'Feature sketch' });
+    const angle = sheet.getByLabel('Feature Angle (°)', { exact: true });
+    const pattern = sheet.getByRole('combobox', { name: 'Cut pattern' });
+    const count = sheet.getByLabel('Feature Instances', { exact: true });
+    const selected = page.locator('[data-outline="selected"]');
+    await cutInput('Width').fill('1.5');
+    await cutInput('Length').fill('4');
+    await cutInput('Center X').fill('5');
+    await cutInput('Center Y').fill('0');
+    await angle.fill('30');
+    await angle.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+    assert.ok(await angle.isVisible());
+    await pattern.click();
+    await page.getByRole('option', { name: 'Linear', exact: true }).click();
+    await pattern.and(page.locator(':focus')).waitFor();
+    await page.keyboard.press('Tab');
+    await count.and(page.locator(':focus')).waitFor();
+    await cutInput('Step X').fill('-5');
+    await cutInput('Step Y').fill('0');
+    await count.fill('3');
+    assert.equal(await selected.count(), 3);
+    await pattern.click();
+    await page.getByRole('option', { name: 'Circular', exact: true }).click();
+    await cutInput('Pivot X').fill('5');
+    assert.ok(await button('Finish sketch').isDisabled());
+    await cutInput('Pivot X').fill('0');
+    await count.fill('4');
+    assert.equal(await selected.count(), 4);
+    await count.blur();
+    await count.fill('11');
+    assert.ok(await button('Finish sketch').isDisabled());
+    assert.equal(await selected.count(), 0);
+    assert.equal(await count.inputValue(), '11');
+    await button('Undo sketch edit').click();
+    assert.equal(await count.inputValue(), '4');
+    assert.equal(await selected.count(), 4);
+    // The second instance is a quarter turn from the seed. Drag it along
+    // local X on the installed, rotated stock and keep the pivot fixed.
+    await button('Select machining profile').click();
+    const [start, end] = await selected.nth(1).evaluate((polygon) => {
+      const { x, y } = polygon.points.getItem(0);
+      return [0, 1].map((step) => {
+        const p = new DOMPoint(x + step, y).matrixTransform(polygon.getScreenCTM());
+        return { x: p.x, y: p.y };
+      });
+    });
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 4 });
+    await page.mouse.up();
+    assert.equal(Number(await cutInput('Center X').inputValue()), 5);
+    assert.equal(Number(await cutInput('Center Y').inputValue()), -1);
+    await button('Undo sketch edit').click();
+    assert.equal(await cutInput('Center Y').inputValue(), '0');
+    assert.equal(await selected.count(), 4);
+    await button('Measure sketch').click();
+    const lengthDimension = button('Edit horizontal dimension');
+    await lengthDimension.click();
+    // The overlay focuses the dimension in the next frame after closing Measure.
+    await cutInput('Length').and(page.locator(':focus')).waitFor();
+    assert.equal(await button('Done measuring').count(), 0, 'Editing returns to the sketch.');
+    const commands = page.getByRole('group', { name: 'Sketch commands' });
+    assert.ok(
+      await commands
+        .locator('.editor-tool-scroll')
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      'A wide canvas fits all machining and inspection commands beside Exit and Finish.',
+    );
+    await preview.screenshot({ path: 'test-results/model-cut-pattern.png' });
+    await button('Finish sketch').click();
+    await button('Extrude sketch').click();
+    assert.deepEqual(await page.evaluate(() => window.cad.core.getNativeFiles()), drilled);
+    await button('Apply cut').click();
+    await page.waitForFunction((revision) => window.cad.state().revision > revision, drillRevision);
+    assert.equal((await state()).revision, drillRevision + 1);
+    const { modelCadMachining } = await tsImport('../lib/model-cad-machining.ts', import.meta.url);
+    const patterned = modelCadMachining((await solids())[1]);
+    assert.equal(patterned.id, stock.id);
+    assert.deepEqual(patterned.rotation, stock.rotation);
+    assert.equal(patterned.cuts.length, 13);
+    assert.deepEqual(
+      patterned.cuts.filter((cut) => cut.shape.kind === 'box').map((cut) => cut.rotation.z),
+      [30, 120, 210, 300],
+    );
+    await button('Undo').click();
+    assert.deepEqual(await page.evaluate(() => window.cad.core.getNativeFiles()), drilled);
+    const windowRevision = (await state()).revision;
+    await button('Sketch cut').click();
+    await button('Sketch rectangle').click();
+    await sheet.getByRole('combobox', { name: 'Profile plane' }).click();
+    await page.getByRole('option', { name: 'XZ', exact: true }).click();
+    assert.equal(await angle.count(), 0);
+    await cutInput('Center X').fill('-5');
+    await cutInput('Center Z').fill('0');
+    await cutInput('Width').fill('4');
+    await cutInput('Height').fill('1.5');
+    await sheet.getByRole('combobox', { name: 'Profile corners' }).click();
+    await page.getByRole('option', { name: 'Fillet all corners', exact: true }).click();
+    await cutInput('Radius').fill('0.5');
+    await pattern.click();
+    await page.getByRole('option', { name: 'Linear', exact: true }).click();
+    await pattern.and(page.locator(':focus')).waitFor();
+    await page.keyboard.press('Tab');
+    await count.and(page.locator(':focus')).waitFor();
+    await cutInput('Step X').fill('10');
+    await cutInput('Step Z').fill('0');
+    assert.equal(await selected.count(), 2);
+    await button('Finish sketch').click();
+    await button('Extrude sketch').click();
+    await cutInput('Depth').fill('20');
+    await button('Apply cut').click();
+    await page.waitForFunction((rev) => window.cad.state().revision > rev, windowRevision);
+    assert.equal((await state()).revision, windowRevision + 1);
+    const windows = modelCadMachining((await solids())[1]).cuts.slice(1);
+    assert.deepEqual(
+      windows.map(({ center }) => center.x),
+      [-5, 5],
+    );
+    for (const { shape } of windows) {
+      assert.deepEqual(shape.size, { x: 4, y: 20, z: 1.5 });
+      assert.equal(shape.edgeTreatment.edges.length, 4);
+    }
+    await button('Undo').click();
+    assert.deepEqual(await page.evaluate(() => window.cad.core.getNativeFiles()), drilled);
     await button('Undo').click();
     assert.deepEqual(await page.evaluate(() => window.cad.core.getNativeFiles()), savedStock);
     await checkViewport();
     assert.deepEqual(errors, []);
     console.log(
-      'PASS: sketch picking, snapped drag, dimension edits, cancellation, local undo, and prepared Boolean extrusion with native undo/redo (kernel mocked).',
+      `PASS: sketch picking, snapped drag, dimensions, angled slots, side windows, cut patterns and Boolean extrusion with native undo/redo (${cadKernel ? 'bundled CAD kernel' : 'mock geometry'}).`,
     );
     throw sketchPlaneComplete;
   }

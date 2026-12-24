@@ -5,4 +5,4 @@
     (type "KiCad")
     (uri "${KIPRJMOD}/symbols/pfc-boost-stm32.kicad_sym")
     (options "")
-    (descr "PFC Boost STM32 embedded variants")))
+    (descr "Boost PFC embedded variants")))

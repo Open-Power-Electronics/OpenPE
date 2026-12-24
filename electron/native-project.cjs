@@ -10,6 +10,16 @@ const { canonicalGrantPath } = require('../server/host-path.cjs');
 // preview, failed parse or unaccepted open never holds any project handles.
 const observations = new WeakMap();
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+// Design files have exclusive handles. Retain small fingerprints for the
+// unlocked library and rule files before allowing an in-place rename.
+function nativeSources(bundle) {
+  return new Map(
+    bundle.files.map(({ name, source, encoding }) => [
+      name,
+      designFile(name) ? null : digest(Buffer.from(source, encoding ?? 'utf8')),
+    ]),
+  );
+}
 function acceptNativeProject(grants, id, bundle) {
   const observation = observations.get(bundle);
   if (!observation) throw new Error('Reopen the original project files.');
@@ -27,7 +37,7 @@ function acceptNativeProject(grants, id, bundle) {
       if (digest(locks.read(file, info)) !== hash)
         throw new Error('The project changed while opening. Reopen it.');
     }
-    grants.setProjectFiles(id, files, savedAssembly(bundle));
+    grants.setProjectFiles(id, files, savedAssembly(bundle), nativeSources(bundle));
     locks.commit(files);
   } finally {
     locks.cancel();
@@ -368,7 +378,8 @@ async function preflightNativeProject(file, bundle, options = {}) {
   );
   if (matches.length > 1 || (assembly && matches.length && matches[0] !== assembly.name))
     throw new Error('Conflicting Assembly .FCStd filenames. Choose a different destination.');
-  const items = [...bundle.files];
+  const retiring = new Set(options.rename?.retire);
+  const items = [...bundle.files, ...Array.from(retiring, (name) => ({ name }))];
   const obsolete = !assembly && matches.length ? { name: matches[0] } : null;
   if (obsolete) items.push(obsolete);
   if (options.expectedAssembly && !matches.length)
@@ -393,12 +404,21 @@ async function preflightNativeProject(file, bundle, options = {}) {
       }
     }
     const info = await nativeTargetInfo(target, item.name);
+    if (options.rename) {
+      const { sources } = options.rename;
+      if (info && !sources.has(item.name))
+        throw new Error(`The destination ${item.name} already exists. Choose a different name.`);
+      if (sources.has(item.name) && (!info || info.nlink !== 1))
+        throw new Error(`The original ${item.name} is missing or linked. Reopen the project.`);
+    }
     options.locks?.claim(target, info);
-    const record = { item, target, info, remove: item === obsolete };
+    const record = { item, target, info, remove: item === obsolete || retiring.has(item.name) };
     if (isAssembly(item.name)) {
       const { assemblyModel } = await import('../server/project-format.mjs');
       if (!record.remove) record.model = assemblyModel(item.source);
-      const expected = options.expectedAssembly;
+      const expected = retiring.has(item.name)
+        ? options.originalAssembly
+        : options.expectedAssembly;
       if (info) {
         record.previous = await readTarget(options, target, info);
         // An existing companion, including one being removed, belongs to the
@@ -431,6 +451,12 @@ async function writeNativeProject(file, bundle, atomicWrite, checkGrant = () => 
   const directory = path.dirname(file);
   let bytes = 0;
   for (const target of targets) {
+    if (options.rename && !isAssembly(target.item.name)) {
+      target.previous = target.info ? await readTarget(options, target.target, target.info) : null;
+      const hash = options.rename.sources.get(target.item.name);
+      if (hash && digest(target.previous) !== hash)
+        throw new Error(`The original ${target.item.name} changed on disk. Reopen the project.`);
+    }
     if (target.remove) continue;
     if (target.model) {
       if (!target.source && options.originalAssembly?.source === target.item.source)
@@ -444,15 +470,20 @@ async function writeNativeProject(file, bundle, atomicWrite, checkGrant = () => 
       }
     } else {
       target.source = Buffer.from(target.item.source, target.item.encoding ?? 'utf8');
-      target.previous = target.info ? await readTarget(options, target.target, target.info) : null;
+      if (!options.rename)
+        target.previous = target.info
+          ? await readTarget(options, target.target, target.info)
+          : null;
     }
     bytes += target.source.length;
     if (bytes > maxProjectBytes) throw new Error('The project exceeds 96 MB.');
   }
-  // Publish the entry last so a newly created project is not visible mid-save.
-  targets.sort(
-    (a, b) => Number(a.item.name === bundle.entry) - Number(b.item.name === bundle.entry),
-  );
+  // Publish all replacements before retiring original files, old entry last.
+  const order = ({ item, remove }) =>
+    remove && options.rename
+      ? 2 + Number(/\.kicad_pro$/i.test(item.name))
+      : Number(item.name === bundle.entry);
+  targets.sort((a, b) => order(a) - order(b));
   const written = [];
   async function publish(target, content, check, record) {
     const file = target.target;
@@ -482,11 +513,15 @@ async function writeNativeProject(file, bundle, atomicWrite, checkGrant = () => 
         await regularDirectory(parent);
         const info = await nativeTargetInfo(target.target, target.item.name);
         if (
-          isAssembly(target.item.name) &&
+          (options.rename || isAssembly(target.item.name)) &&
           (Boolean(info) !== Boolean(target.previous) ||
             (info && !(await readTarget(options, target.target, info)).equals(target.previous)))
         )
-          throw new Error('The Assembly .FCStd changed during Save.');
+          throw new Error(
+            options.rename
+              ? `${target.item.name} changed during rename.`
+              : 'The Assembly .FCStd changed during Save.',
+          );
         await checkGrant(target);
       };
       await check();
@@ -525,7 +560,7 @@ async function writeNativeProject(file, bundle, atomicWrite, checkGrant = () => 
         // A sibling may have failed after another application replaced the
         // companion. Only roll back the file (or absence) we published.
         const checkRollback = async () => {
-          if (!designFile(target.item.name)) return;
+          if (!options.rename && !designFile(target.item.name)) return;
           await regularDirectory(directory);
           const info = await nativeTargetInfo(target.target, target.item.name);
           const unchanged = target.remove
@@ -551,6 +586,7 @@ async function writeNativeProject(file, bundle, atomicWrite, checkGrant = () => 
 }
 
 module.exports = {
+  nativeSources,
   acceptNativeProject,
   readNativeProject,
   savedAssembly,

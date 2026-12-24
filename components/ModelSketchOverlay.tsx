@@ -3,6 +3,7 @@
 import { useMemo, useSyncExternalStore, type KeyboardEvent } from 'react';
 import type { Camera, Vector2, Vector3 } from 'three';
 import type { Point } from '@/lib/circuit';
+import { rotateCutPoint } from '@/lib/model-cad-cut-layout';
 import { modelCadSketchOutlines, modelCadSketchContourOutline } from '@/lib/model-cad-sketch';
 import type { ModelCadSketch } from './ModelCadSketchPanel';
 import { modelCadSketchFrame, projectExtrusion } from './model-cad-sketch-scene';
@@ -29,6 +30,7 @@ export type SketchMeasurement = {
 export type SketchDimension = {
   position: Point;
   size: Point;
+  angle?: number;
   diameter?: boolean;
   horizontalLabel?: string;
   verticalLabel?: string;
@@ -162,7 +164,10 @@ function Dimensions({
     right = x + w,
     top = y - h,
     bottom = y + h;
-  if (right < 0 || left > view.width || bottom < 0 || top > view.height) return null;
+  const angle = (dimension.angle ?? 0) * Math.sign(view.ux * view.vy);
+  const extent = Math.hypot(w, h);
+  if (x + extent < 0 || x - extent > view.width || y + extent < 0 || y - extent > view.height)
+    return null;
   if (diameter) {
     const sign = right + 110 < view.width ? 1 : -1;
     const dy = top < 95 ? 1 : -1;
@@ -186,8 +191,15 @@ function Dimensions({
   }
   // Keep the witness lines off adjacent vents and bores. Only edges compete
   // for space, since a dimension can sit inside the larger stock outline.
+  function aroundCenter(point: Point, turn: number) {
+    const p = rotateCutPoint({ x: point.x - x, y: point.y - y }, turn);
+    return { x: x + p.x, y: y + p.y };
+  }
+  const obstacles = angle
+    ? neighbours.map((path) => path.map((p) => aroundCenter(p, -angle)))
+    : neighbours;
   function occupied(x1: number, y1: number, x2: number, y2: number) {
-    return neighbours.some((path) =>
+    return obstacles.some((path) =>
       path.some((p, i) => {
         const q = path[(i + 1) % path.length];
         return (
@@ -213,7 +225,9 @@ function Dimensions({
       for (const sign of horizontal ? [-1, 1] : [1, -1]) {
         const line = sign < 0 ? min - gap : max + gap;
         const label = line + (half < 40 ? sign * 12 : 0);
-        if (label < 12 || label > limit - 12) continue;
+        const point = aroundCenter(horizontal ? { x, y: label } : { x: label, y }, angle);
+        if (point.x < 12 || point.x > view.width - 12 || point.y < 12 || point.y > view.height - 12)
+          continue;
         first ??= line;
         const a = Math.min(line, label) - 11;
         const b = Math.max(line, label) + 11;
@@ -243,14 +257,17 @@ function Dimensions({
     const anchorY = y + dy * (h + (root ?? 0) * Math.abs(view.vy) - inset * Math.abs(view.vy));
     const leaderX = anchorX + dx * 18,
       leaderY = anchorY + dy * 18;
+    const labelX = leaderX + dx * 12;
+    const reverse = flip(angle);
     return (
       <>
         <path d={`M${anchorX} ${anchorY}L${leaderX} ${leaderY}h${dx * 8}`} />
         <text
           {...(corner?.editable ? action('distance', bevel ? 'chamfer' : 'radius') : {})}
-          x={leaderX + dx * 12}
+          x={labelX}
           y={leaderY}
-          textAnchor={dx > 0 ? 'start' : 'end'}
+          transform={reverse ? `rotate(180 ${labelX} ${leaderY})` : undefined}
+          textAnchor={dx > 0 !== reverse ? 'start' : 'end'}
         >
           {bevel ? 'C' : 'R'}
           {format(r)}
@@ -258,8 +275,10 @@ function Dimensions({
       </>
     );
   }
+  const labelY = ty + (w < 40 ? (ty < top ? -12 : 12) : 0);
+  const flip = (degrees: number) => Math.cos((degrees * Math.PI) / 180) < -1e-10;
   return (
-    <g className={styles.dimension}>
+    <g className={styles.dimension} transform={angle ? `rotate(${angle} ${x} ${y})` : undefined}>
       <path
         d={`M${left} ${extY}V${ty}H${right}V${extY}${tick(left, ty)}${tick(right, ty)}M${extX} ${top}H${tx}V${bottom}H${extX}${tick(tx, top)}${tick(tx, bottom)}`}
       />
@@ -267,14 +286,15 @@ function Dimensions({
       <text
         {...action('width', 'horizontal')}
         x={x}
-        y={ty + (w < 40 ? (ty < top ? -12 : 12) : 0)}
+        y={labelY}
+        transform={flip(angle) ? `rotate(180 ${x} ${labelY})` : undefined}
         textAnchor="middle"
       >
         {format(size.x)} mm
       </text>
       <text
         {...action('height', 'vertical')}
-        transform={`translate(${tx + (h < 40 ? (tx > right ? 12 : -12) : 0)} ${y}) rotate(-90)`}
+        transform={`translate(${tx + (h < 40 ? (tx > right ? 12 : -12) : 0)} ${y}) rotate(${flip(angle - 90) ? 90 : -90})`}
         textAnchor="middle"
       >
         {format(size.y - (root ?? 0))} mm

@@ -44,12 +44,12 @@ export function registerThermal(
       Array.isArray(body) ||
       Object.keys(body).some((key) => !['source', 'config', 'fileId'].includes(key)) ||
       typeof body.source !== 'string' ||
-      Buffer.byteLength(body.source) > 8_000_000 ||
       (loadOnly && !body.fileId) ||
       (body.fileId !== undefined &&
         (typeof body.fileId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.fileId)))
     )
       throw new Error('Send a validated project source, thermal settings and project file ID.');
+    // The shared parser enforces both the ordinary and native PCB snapshot budgets.
     const project = parseProject(body.source);
     if (!project.pcb) throw new Error('Open a PCB layout before running thermal analysis.');
     const config =

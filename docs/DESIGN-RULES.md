@@ -30,7 +30,8 @@ ARC reports model assignment and preview diagnostics for the current board,
 linked schematic symbols and committed Model CAD. **No model assigned** applies
 to a footprint, including a mounting hole, when it has neither a
 [linked CAD solid](LAYOUT.md#model-resolution-and-alignment) nor an assigned
-model after footprint resolution. ARC waits for linked solid previews.
+model after footprint resolution. A [bare catalog package](LAYOUT.md#model-resolution-and-alignment)
+explicitly declares that no installed body is expected. ARC waits for linked solid previews.
 A failed CAD import retains its geometry error. Removing the last link
 restores the footprint's model checks. **Rules → Assembly** defaults this
 rule to Warning. Error raises the severity. Off hides those findings and
@@ -176,6 +177,11 @@ retaining the drill span. A contact inside the contour error allowance leaves
 coverage partial. [KiCad 10 pad flashing](https://github.com/KiCad/kicad-source-mirror/blob/10.0/pcbnew/pad.cpp#L433-L506)
 [KiCad 10 connectivity](https://github.com/KiCad/kicad-source-mirror/blob/10.0.1/pcbnew/connectivity/connectivity_data.cpp#L400-L455)
 
+Round via lands use their drill and outer radii directly. One rim point
+tests containment in the board outline. Edge segments are checked against
+the whole annulus, including cutouts that fall entirely within a land.
+This avoids allocating two polygon rings for each via.
+
 Layout can display native PCB data beyond the work bounds of copper analysis.
 Native pad machining and some native via treatments remain outside the checker.
 Native QR artwork leaves selected silkscreen checks partial.
@@ -184,6 +190,14 @@ Copper-to-edge clearance on castellated boards leaves OpenPE's report incomplete
 Explicit refill and automatic refresh apply the same accepted native net-class assignments and conditional-rule precedence as the checker, with their [bounded fill coverage](LAYOUT.md#saved-zone-fills). Refill never weakens a DRC limit or changes a check-only override to suppress a finding.
 
 Copper-to-hole checks use a spatial index to find nearby drill candidates, then calculate exact supported clearances in native record order. DRC and connectivity share contours for exact owned pad geometry and unchanged board-level saved fills. Changed contours are decoded again, footprint-local contours use their current placement, and each board rechecks the aggregate saved-fill vertex limit.
+
+Large ordered contours group neighbouring edges into a hierarchy of bounds.
+Clearance queries walk nearby edges and use a ray crossing test for containment.
+Repeated point tests on the same detailed contour share results only within
+the current check. Saved fill and keepout intersection checks preserve the
+winding of oriented integer contours while shortening runs entirely outside
+the clipping window on one side. The work budget charges for the input scan
+and the retained intersection work.
 
 DRC bounds include 15,000 copper objects, 120,000 vertices, two million geometry operations and the shared connectivity analyzer's limits. Excessive or invalid geometry returns an incomplete report with an actionable note in the query result. The issue list retains up to 1,000 findings. Checks continue within the geometry bounds after the report fills. The panel shows individual findings and identifies a truncated issue list. A no-issues conclusion requires a complete current report.
 
@@ -258,9 +272,9 @@ and courtyard overlap run independently.
 
 ## Verification
 
-With `KICAD_CLI` pointing to KiCad 10, run `node --import tsx scripts/check-home-drc-kicad.ts`. It compares minimum-size and copper-clearance findings by rule, severity and object UUID on all eleven native Home boards. The comparison applies supported board minima, saved zone and net-class clearances and supported conditional rules. KiCad runs with `--all-track-errors` for a per-pair comparison. Reports and the remaining native finding counts are saved under `test-results/home-kicad-drc/`.
+With `KICAD_CLI` pointing to KiCad 10, run `node --import tsx scripts/check-home-drc-kicad.ts`. It compares minimum-size and copper-clearance findings by rule, severity and object UUID on all sixteen native Home boards. The sweep separately verifies the nine [coverage warnings](POWER-EXAMPLES.md) for Battery Balancer, the custom-rule warning for LLC Converter and one warning per unfilled, enabled reference zone. All comparisons are limited to the selected scopes and exclude footprint keepouts. The comparison applies supported board minima, saved zone and net-class clearances and supported conditional rules. KiCad runs with `--all-track-errors` for a per-pair comparison. Reports and the remaining native finding counts are saved under `test-results/home-kicad-drc/`.
 
-`tests/reference-drc.test.ts` checks all nine curated boards with the shared defaults, requiring zero errors, warnings only for missing fills and unchanged board data. The TPS61046 check also enables the saved-zone clearance source. `tests/pcb-drc.test.ts` checks missing-fill warnings, explicit refilling, shared sloped keepout boundaries, genuine filled-area intrusion and an issue-free native EMC Flyback report with unchanged board data. The native portability test requires complete, issue-free ERC reports for the ten simulation examples after a Save as round trip. `tests/pcb-dynamic-fill.test.ts` covers automatic fill refresh as part of accepted Core edits.
+`tests/reference-drc.test.ts` checks all nine controller references with the shared defaults, requiring zero errors, warnings only for missing fills and unchanged board data. The TPS61046 check also enables the saved-zone clearance source. `tests/pcb-drc.test.ts` checks missing-fill warnings, explicit refilling, shared sloped keepout boundaries, genuine filled-area intrusion and an issue-free native EMC Flyback report with unchanged board data. The native portability test requires complete, issue-free ERC reports for the fifteen SPICE projects after a Save as round trip. `tests/pcb-dynamic-fill.test.ts` covers automatic fill refresh as part of accepted Core edits.
 
 The component placement cases in `tests/pcb-drc.test.ts` cover project clearance,
 reciprocal declarations, multiple targets, footprint positions on either side of

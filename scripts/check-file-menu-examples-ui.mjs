@@ -12,8 +12,8 @@ import { fillSource, readSource, selectSourceFile } from './source-editor-test-h
 // Real workspace/Core with in-memory native ports. No Electron, providers,
 // solvers, native project writes or user profiles are used.
 const manifest = JSON.parse(await readFile('resources/example-catalog/home-manifest.json', 'utf8'));
-const recent = manifest.recent[0];
-const example = manifest.examples[0];
+const recent = manifest.examples[0];
+const example = manifest.examples[2];
 const originals = await readOriginalExamples();
 const examples = await Promise.all(
   [recent, example].map(async (item, index) => {
@@ -36,18 +36,22 @@ const preferences = {
 };
 // Host listings: catalog discovery by resource root and the pinned EMC shortcut.
 const home = {
-  examples: [...manifest.recent, ...manifest.examples].map(({ id, title, description, root }) => ({
-    id,
-    title,
-    description,
-    section: root,
-  })),
-  recent: manifest.recent.map(({ id, title, directory, file }) => ({
-    id,
-    title,
-    description: `/fixture/examples/${directory}/${file}.kicad_pro`,
-    pinned: true,
-  })),
+  examples: [...manifest.examples, ...manifest.references].map(
+    ({ id, title, description, root }) => ({
+      id,
+      title,
+      description,
+      section: root,
+    }),
+  ),
+  recent: manifest.examples
+    .filter((entry) => entry.shortcut)
+    .map(({ id, title, directory, file }) => ({
+      id,
+      title,
+      description: `/fixture/examples/${directory}/${file}.kicad_pro`,
+      pinned: true,
+    })),
 };
 await mkdir('test-results', { recursive: true });
 const bundle = await build({
@@ -248,8 +252,12 @@ try {
   for (const titleBarOverlay of [true, false]) {
     const { page, file, errors } = await mount(titleBarOverlay);
     assert.equal(await file.count(), 1, 'Caption and fallback surfaces expose one File menu.');
-    assert.equal(await page.getByRole('heading', { name: 'Example', exact: true }).count(), 1);
-    assert.equal(await page.getByRole('heading', { name: 'Examples', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('heading', { name: 'Examples', exact: true }).count(), 1);
+    assert.equal(
+      await page.getByRole('heading', { name: 'Reference circuits', exact: true }).count(),
+      0,
+    );
+    assert.equal(await page.getByRole('button', { name: 'Load more', exact: true }).count(), 1);
 
     const recentMenu = await showBranch(page, 'Recent');
     const fileMenu = menu(page, 'File');
@@ -257,7 +265,8 @@ try {
       'New project',
       'Open project',
       'Recent',
-      'Example',
+      'Examples',
+      'Reference circuits',
     ]);
     for (const popup of [fileMenu, recentMenu]) {
       assert.ok((await popup.boundingBox()).width >= 140);
@@ -276,7 +285,7 @@ try {
     }
     assert.deepEqual(
       (await recentMenu.getByRole('option').allTextContents()).map((value) => value.trim()),
-      manifest.recent.map((item) => item.title),
+      manifest.examples.filter((entry) => entry.shortcut).map((item) => item.title),
     );
     await boundsWithinViewport(page, recentMenu);
     await page.keyboard.press('Escape');
@@ -286,11 +295,11 @@ try {
     assert.equal(await file.getAttribute('aria-expanded'), 'false');
     assert.equal(await file.evaluate((element) => document.activeElement === element), true);
 
-    const examplesMenu = await showBranch(page, 'Example');
+    const examplesMenu = await showBranch(page, 'Examples');
     assert.deepEqual(
       (await examplesMenu.getByRole('option').allTextContents()).map((value) => value.trim()),
       manifest.examples.map((item) => item.title),
-      'File retains all Home Example in their catalog order.',
+      'File retains all six examples in catalog order.',
     );
     await boundsWithinViewport(page, examplesMenu);
     await waitForBrandImages(page);
@@ -309,7 +318,12 @@ try {
       'false',
       'Resize dismisses the menu tree.',
     );
-    await boundsWithinViewport(page, await showBranch(page, 'Example'));
+    const referenceMenu = await showBranch(page, 'Reference circuits');
+    await boundsWithinViewport(page, referenceMenu);
+    assert.deepEqual(
+      (await referenceMenu.getByRole('option').allTextContents()).map((value) => value.trim()),
+      manifest.references.map((entry) => entry.title),
+    );
     await page
       .getByRole('region', { name: 'Welcome to OpenPE', exact: true })
       .getByRole('heading', { level: 1 })
@@ -321,42 +335,42 @@ try {
     );
 
     await file.click();
-    const touchedParent = menu(page, 'File').getByRole('option', { name: 'Example', exact: true });
+    const touchedParent = menu(page, 'File').getByRole('option', { name: 'Examples', exact: true });
     await touchedParent.dispatchEvent('click');
-    await menu(page, 'Example').waitFor();
+    await menu(page, 'Examples').waitFor();
     await page.keyboard.press('ArrowLeft');
-    assert.equal(await menu(page, 'Example').count(), 0);
+    assert.equal(await menu(page, 'Examples').count(), 0);
     assert.equal(
       await file.getAttribute('aria-activedescendant'),
       await touchedParent.getAttribute('id'),
       'A parent activated without pointer hover remains the current keyboard row.',
     );
     await page.keyboard.press('ArrowRight');
-    await menu(page, 'Example').waitFor();
+    await menu(page, 'Examples').waitFor();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
-    await focusBranchWithKeyboard(page, file, 'Example');
+    await focusBranchWithKeyboard(page, file, 'Examples');
     await composing(page, file, 'Enter');
     await composing(page, file, 'Enter', 229, false);
-    assert.equal(await menu(page, 'Example').count(), 0, 'IME cannot open a branch.');
+    assert.equal(await menu(page, 'Examples').count(), 0, 'IME cannot open a branch.');
     await page.keyboard.press('ArrowRight');
-    await menu(page, 'Example').waitFor();
+    await menu(page, 'Examples').waitFor();
     await composing(page, file, 'Enter');
     await composing(page, file, 'Escape');
     await composing(page, file, 'Enter', 229, false);
     await composing(page, file, 'Escape', 229, false);
     assert.equal(
-      await menu(page, 'Example').count(),
+      await menu(page, 'Examples').count(),
       1,
       'IME cannot choose or dismiss a child list.',
     );
     assert.deepEqual((await calls(page)).opens, []);
     await page.keyboard.press('ArrowLeft');
-    assert.equal(await menu(page, 'Example').count(), 0);
+    assert.equal(await menu(page, 'Examples').count(), 0);
     assert.equal(await file.getAttribute('aria-expanded'), 'true');
     await page.keyboard.press('Enter');
-    await menu(page, 'Example').waitFor();
+    await menu(page, 'Examples').waitFor();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
@@ -376,7 +390,7 @@ try {
       Boolean(document.querySelector('.project-navigation .dirty-dot')),
     );
 
-    await chooseExample(page, 'Example', example.title);
+    await chooseExample(page, 'Examples', example.title);
     await page.getByTestId('schematic-canvas').waitFor();
     assert.equal(await projects(page).count(), 2);
     assert.deepEqual((await calls(page)).opens, [examples[0].key, examples[1].key]);
@@ -408,7 +422,7 @@ try {
     await fillSource(page, accepted);
     await page.getByRole('button', { name: 'Schematic', exact: true }).click();
     await page.getByRole('button', { name: 'Home', exact: true }).click();
-    await chooseExample(page, 'Example', example.title);
+    await chooseExample(page, 'Examples', example.title);
     await page.getByTestId('schematic-canvas').waitFor();
     assert.equal(await projects(page).count(), 2);
     assert.deepEqual(
@@ -416,7 +430,7 @@ try {
       [examples[0].key, examples[1].key],
       'The Home File menu also selects the existing workspace.',
     );
-    await showBranch(page, 'Example');
+    await showBranch(page, 'Examples');
     await waitForBrandImages(page);
     assert.deepEqual(errors, []);
     await page.screenshot({
@@ -428,7 +442,7 @@ try {
     assert.equal(await projects(limit.page).count(), 12);
     assert.deepEqual((await calls(limit.page)).opens, [examples[1].key]);
     await chooseExample(limit.page, 'Recent', recent.title);
-    await limit.page.getByRole('status').filter({ hasText: 'maximum 12' }).waitFor();
+    await limit.page.getByRole('alert').filter({ hasText: 'maximum 12' }).waitFor();
     assert.equal(await projects(limit.page).count(), 12);
     assert.deepEqual(
       (await calls(limit.page)).opens,
@@ -436,7 +450,7 @@ try {
       'Project admission rejects a new example before native opening at the limit.',
     );
     await limit.page.getByRole('button', { name: 'Home', exact: true }).click();
-    await chooseExample(limit.page, 'Example', example.title);
+    await chooseExample(limit.page, 'Examples', example.title);
     await limit.page.getByTestId('schematic-canvas').waitFor();
     assert.equal(await projects(limit.page).count(), 12);
     assert.deepEqual(
@@ -448,7 +462,7 @@ try {
     await limit.page.close();
   }
   console.log(
-    'File Recent/Example passed: caption/fallback, Home/workspace, catalog order, nested keyboard/IME, viewport dismissal, native-open deduplication, retained Source/conversation drafts and project admission limit.',
+    'File Recent/Examples/Reference circuits passed: caption/fallback, Home/workspace, catalog order, nested keyboard/IME, viewport dismissal, native-open deduplication, retained Source/conversation drafts and project admission limit.',
   );
 } finally {
   await browser.close();

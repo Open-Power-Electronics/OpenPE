@@ -1,0 +1,34 @@
+DC Electronic Load | Hardware source and modification notice
+
+Original work by virtual-machinist (Double Electronic Load)
+https://github.com/virtual-machinist/double-electronic-load/tree/3d73745bd5e6a259c34c84fb12e0f8aa04ee212f
+Original design path  double-electronic-load.kicad_pro
+SPDX-License-Identifier: CC-BY-SA-4.0
+
+OpenPE contributors modified the design on 2026-12-22. Changes include native
+project and sheet links, schematic annotations, local libraries and model paths,
+component groups and an editable enclosure with printed terminal labels.
+Original PCB credit (C) 2022 VMACHINIST, AKA KASYAN. KiCad 6 hardware upgraded to
+KiCad 10 with original LM358 units, power-source declarations, channel frames and
+embedded symbol and footprint variants. Net names and datasheet fields now agree.
+The OpenPE_Load package library retains the layout-specific footprints.
+The TO-92 courtyards were closed, terminal silkscreen and courtyards separated,
+channel numbers added to the board and the zone refilled. The Lianzhe terminal
+fit model uses the original fab outline and pitch with illustrative height and screws.
+The two inputs share GND. Cooling, MOSFET safe operating area and loads need review.
+
+The modified hardware and enclosure are distributed under CC-BY-SA-4.0.
+See LICENSE.txt. This directory contains the editable KiCad design and the
+OpenPE Assembly document (.FCStd). Preserve the author and license notices,
+identify further changes and provide corresponding source as required.
+
+Standard symbols, footprints and package models by the KiCad library contributors.
+CC BY-SA 4.0 with the KiCad design exception. See KICAD-LIBRARIES.txt and
+KICAD-CREDITS.txt. Preserve all original STEP headers and exceptions.
+https://www.kicad.org/libraries/license/
+https://gitlab.com/kicad/libraries/kicad-packages3D/-/tree/bc82151111e9edddf4295228e6ceb5e0584c9c3e
+The STEP headers for C_Disc_D5.1mm_W3.2mm_P5.00mm and DIP-8_W7.62mm specify
+GPL-3.0-or-later with the included exception. See GPL-3.0-only.txt for the v3 terms.
+
+Supplied without warranty for design study. The enclosure is illustrative.
+No electrical, insulation, thermal, mechanical or production qualification is implied.

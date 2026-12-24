@@ -8,6 +8,7 @@ import type { ProbeTarget, TransientConfig } from '../domain/spice';
 export type SimulationNumericKey = 'voltage' | 'frequency' | 'duty' | 'stop' | 'step';
 export type SimulationSelectionKey = 'inputId' | 'pwmId' | 'outputId' | 'switchId' | 'currentId';
 export type SimulationConfigurationInput = {
+  keepFullWaveforms?: boolean;
   /** Numeric settings use V, Hz, percent, seconds and seconds respectively. */
   config?: Partial<Pick<TransientConfig, SimulationNumericKey | SimulationSelectionKey>>;
   /** Text drafts use the units displayed in the settings card and may be incomplete. */
@@ -65,8 +66,7 @@ export function registerSimulationCapabilities(
       ...shared,
       id: 'simulation.status',
       kind: 'query',
-      description:
-        'Read simulation settings, support errors, waveform traces and reduced curves.',
+      description: 'Read simulation settings, support errors, waveform traces and reduced curves.',
       inputSchema: emptyCapabilityInput,
       handler: () => adapter.read(),
     }),
@@ -76,13 +76,14 @@ export function registerSimulationCapabilities(
       id: 'simulation.configure',
       kind: 'command',
       description:
-        'Update transient settings. Numeric config uses V, Hz, percent and seconds; drafts use the visible card units.',
+        'Update transient settings or retain full samples for Power Integrity on the next Run. Numeric config uses V, Hz, percent and seconds. Drafts use the visible card units.',
       mutation: 'session',
       review: 'none',
       inputSchema: {
         type: 'object',
         minProperties: 1,
         properties: {
+          keepFullWaveforms: { type: 'boolean' },
           config: {
             type: 'object',
             minProperties: 1,

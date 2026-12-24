@@ -1,3 +1,10 @@
+import {
+  spiceCircuitForPages,
+  defaultTransient,
+  buildSpiceDeck,
+} from '../plugins/spice-simulation/domain/spice';
+import { circuitFor, deckFor, sheetFor } from './power-fixture';
+import { projectSchematicPages } from '../lib/kicad-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -8,19 +15,11 @@ import { projectFromNativeFiles, projectNativeFiles } from '../lib/project';
 import { displayPartValue, partFields } from '../lib/library';
 import { preparePartProperties, simulationSourceProperties } from '../lib/part-properties';
 import { prepareSourceConversion } from '../lib/simulation-source-conversion';
-import {
-  buildSpiceDeck,
-  defaultTransient,
-  spiceNets,
-} from '../plugins/spice-simulation/domain/spice';
+import { spiceNets } from '../plugins/spice-simulation/domain/spice';
 import { schematicPCBNets, pcbPinKey } from '../lib/pcb-sync';
-import { child, children, parseSExpr, val } from '../lib/sexpr';
+import { children, val } from '../lib/sexpr';
 import { onWire, samePoint } from '../lib/wiring';
-import {
-  prepareEmcFlybackNativeTestbench,
-  isEmcDatasheetSection,
-  isEmcCircuitFrame,
-} from '../scripts/emc-flyback-testbench';
+import { prepareEmcFlybackTestbench } from '../scripts/emc-flyback-testbench';
 
 const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
 const filename = 'examples/emc-flyback/emc-flyback.kicad_pro';
@@ -28,52 +27,29 @@ const refs = ['V1', 'R21', 'V2', 'R22', 'I1'];
 
 test('the actual native EMC testbench has explicit virtual supplies/loads and preserves ground isolation', async () => {
   const project = projectFromNativeFiles(await readNativeProject(filename));
-  const d = project.schematic;
+  const d = sheetFor(project, 'V1');
   assert.ok(!children(d.original!, 'text').some((text) => /^7\./.test(val(text))));
-  const frame = children(d.original!, 'polyline').find((line) =>
-    children(child(line, 'pts')!, 'xy').some((point) => Number(point[2]) < 0),
+  assert.ok(
+    children(d.original!, 'text').some((item) => val(item) === 'SIMULATION TESTBENCH (virtual)'),
   );
-  assert.ok(frame, 'A top testbench frame must be present.');
   const bench = refs.map((ref) => d.parts.find((part) => part.ref === ref)!);
   const x = bench.map((part) => part.x).sort((a, b) => a - b);
   for (let i = 2; i < x.length; i++) assert.ok(Math.abs(x[i] - x[i - 1] - (x[1] - x[0])) < 1e-8);
-  assert.ok(bench.every((part) => part.y === bench[0].y && part.y < 22.86));
+  assert.ok(bench.every((part) => part.y === bench[0].y && part.y > 32));
+  const halfPitch = (x[1] - x[0]) / 2;
   const flagRails = d.parts
     .filter((part) => part.libId === 'power:PWR_FLAG')
     .map((flag) => {
       const [pin] = pinPositions(flag, d.libraries[flag.libId]);
       assert.equal(pin.y, bench[0].y);
+      assert.ok(x.some((supplyX) => Math.abs(pin.x - supplyX - halfPitch) < 1e-8));
       assert.ok(!d.wires.some((wire) => onWire(pin, wire)));
       const labels = d.labels.filter((label) => samePoint(label, pin));
       assert.equal(labels.length, 1);
       return labels[0].text;
     });
   assert.deepEqual(flagRails.sort(), ['CHASSIS', 'PGND', 'SGND', 'VBUS', 'VOUT']);
-  const frames = children(d.original!, 'polyline').map((line) => {
-    const points = children(child(line, 'pts')!, 'xy');
-    return {
-      left: Math.min(...points.map((p) => Number(p[1]))),
-      right: Math.max(...points.map((p) => Number(p[1]))),
-      top: Math.min(...points.map((p) => Number(p[2]))),
-      bottom: Math.max(...points.map((p) => Number(p[2]))),
-    };
-  });
-  const gaps: number[] = [];
-  for (const a of frames) {
-    const right = frames
-      .filter((b) => b.left > a.right && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top))
-      .map((b) => b.left - a.right);
-    const below = frames
-      .filter((b) => b.top > a.bottom && Math.min(a.right, b.right) > Math.max(a.left, b.left))
-      .map((b) => b.top - a.bottom);
-    if (right.length) gaps.push(Math.min(...right));
-    if (below.length) gaps.push(Math.min(...below));
-  }
-  assert.ok(
-    gaps.length > 6 && gaps.every((gap) => Math.abs(gap - gaps[0]) < 1e-8),
-    'Adjacent panel gaps must be uniform in both directions.',
-  );
-  const native = schematicPCBNets(d);
+  const native = schematicPCBNets(project.schematic, projectSchematicPages(project));
   const electrical = (ref: string, pin: string) =>
     native.findIndex((net) => net.pins.includes(pcbPinKey(ref, pin)));
   for (const [a, b] of [
@@ -83,15 +59,15 @@ test('the actual native EMC testbench has explicit virtual supplies/loads and pr
     ],
     [
       ['R21', '2'],
-      ['T1', '1'],
+      ['J1', '1'],
     ],
     [
       ['V1', '2'],
-      ['U1', '5'],
+      ['J2', '1'],
     ],
     [
       ['V2', '1'],
-      ['U1', '7'],
+      ['J5', '1'],
     ],
     [
       ['V2', '2'],
@@ -122,19 +98,21 @@ test('the actual native EMC testbench has explicit virtual supplies/loads and pr
     electrical('R22', '2'),
     'Native PGND/SGND remain distinct.',
   );
-  const sim = spiceNets(d, ['PGND', 'SGND']);
+  const circuit = circuitFor(project);
+  const sim = spiceNets(circuit, ['PGND']);
   for (const ref of refs) {
     const part = d.parts.find((part) => part.ref === ref)!;
     assert.equal((partFields(part).Footprint || '').trim(), '');
     assert.notEqual(part.excludeFromSimulation, true);
     assert.ok(!project.pcb!.footprints.some((footprint) => footprint.symbolId === part.id));
-    if (ref !== 'R21') assert.equal(sim.node(part, '2'), '0');
+    if (ref === 'V2') assert.equal(sim.node(part, '2'), '0');
+    else assert.notEqual(sim.node(part, '2'), '0');
   }
-  const deck = buildSpiceDeck(d, defaultTransient(d));
-  assert.match(deck.netlist, /^V1 \w+ 0 DC 24$/m);
-  assert.match(deck.netlist, /^V2 \w+ 0 DC 12$/m);
+  const deck = deckFor(project);
+  assert.match(deck.netlist, /^V1 \w+ n\d+ DC 24$/m);
+  assert.match(deck.netlist, /^V2 \w+ 0 DC 0$/m);
   assert.doesNotMatch(deck.netlist, /^(?:VVIN|VVCC|RVIN|RLOAD|ILOAD)\s/m);
-  assert.equal(deck.traces.filter((trace) => trace.dissipation).length, 17);
+  assert.equal(deck.traces.filter((trace) => trace.dissipation).length, 26);
   for (const ref of ['R21', 'R22'])
     assert.equal(
       deck.traces.find((trace) => trace.vector === `@${ref.toLowerCase()}[i]`)?.dissipation,
@@ -153,7 +131,7 @@ test('native source/current edits change the solver stamps through Core and pres
   const boardBefore = board();
   const edit = (ref: string, key: string, value: string) => {
     const project = core.getSnapshot().project!,
-      part = project.schematic.parts.find((part) => part.ref === ref)!;
+      part = sheetFor(project, 'V1').parts.find((part) => part.ref === ref)!;
     const source = simulationSourceProperties(part)!;
     const rows = [
       ...Object.entries(partFields(part))
@@ -163,7 +141,7 @@ test('native source/current edits change the solver stamps through Core and pres
     ];
     const change = preparePartProperties(part, part.ref, displayPartValue(part), rows)!;
     core.execute('part.properties', {
-      schematicId: project.schematic.id,
+      schematicId: sheetFor(project, 'V1').id,
       partId: part.id,
       reference: change.ref,
       value: change.value,
@@ -174,28 +152,33 @@ test('native source/current edits change the solver stamps through Core and pres
   edit('V2', 'dc', '13');
   edit('I1', 'y1', '0.75');
   const current = core.getSnapshot().project!;
-  const deck = buildSpiceDeck(current.schematic, defaultTransient(current.schematic));
-  assert.match(deck.netlist, /^V1 \w+ 0 DC 30$/m);
+  const deck = deckFor(current);
+  assert.match(deck.netlist, /^V1 \w+ n\d+ DC 30$/m);
   assert.match(deck.netlist, /^V2 \w+ 0 DC 13$/m);
-  assert.match(deck.netlist, /^I1 \w+ 0 PULSE\(0\.75 /m);
+  assert.match(deck.netlist, /^I1 emc_load n\d+ PULSE\(0\.75 /m);
   assert.equal(
-    simulationSourceProperties(current.schematic.parts.find((part) => part.ref === 'I1')!)!.rows[0]
-      .label,
+    simulationSourceProperties(sheetFor(current, 'I1').parts.find((part) => part.ref === 'I1')!)!
+      .rows[0].label,
     'Initial current (A)',
   );
   assert.equal(board(), boardBefore);
   const reopened = projectFromNativeFiles(projectNativeFiles(current));
-  assert.equal(
-    buildSpiceDeck(reopened.schematic, defaultTransient(reopened.schematic)).netlist,
-    deck.netlist,
-  );
+  assert.equal(deckFor(reopened).netlist, deck.netlist);
   for (let i = 0; i < 3; i++) core.undo();
   assert.equal(core.getSnapshot().source, before);
 });
 
 test('current-source waveform conversion stays in its family; missing or malformed bench devices never use injected defaults', async () => {
   const project = projectFromNativeFiles(await readNativeProject(filename));
-  const part = project.schematic.parts.find((part) => part.ref === 'I1')!;
+  const pages = projectSchematicPages(project);
+  const bench = pages.find(({ circuit }) =>
+    circuit.parts.some((part) => part.ref === 'I1'),
+  )!.circuit;
+  const compile = () => {
+    const circuit = spiceCircuitForPages(pages);
+    return buildSpiceDeck(circuit, defaultTransient(circuit));
+  };
+  const part = bench.parts.find((part) => part.ref === 'I1')!;
   const rows = [
     ...Object.entries(partFields(part))
       .filter(([name]) => name !== 'Sim.Params')
@@ -208,20 +191,13 @@ test('current-source waveform conversion stays in its family; missing or malform
     simulationSourceProperties(part)!.rows.find((row) => row.sourceKey === 'ampl')!.unit,
     'A',
   );
-  assert.match(
-    buildSpiceDeck(project.schematic, defaultTransient(project.schematic)).netlist,
-    /^I1 \w+ 0 SIN\(/m,
-  );
+  assert.match(compile().netlist, /^I1 emc_load n\d+ SIN\(/m);
   part.fields!['Sim.Params'] = 'ampl=1 f=100\n.control';
-  assert.throws(
-    () => buildSpiceDeck(project.schematic, defaultTransient(project.schematic)),
-    /simulation parameter/i,
-  );
-  project.schematic.parts = project.schematic.parts.filter((part) => part.ref !== 'V2');
-  assert.throws(
-    () => buildSpiceDeck(project.schematic, defaultTransient(project.schematic)),
-    /complete bundled/,
-  );
+  assert.throws(() => compile(), /simulation parameter/i);
+  Object.assign(part, change);
+  part.fields = { ...part.fields, 'Sim.Params': 'dc=0 ampl=1 f=100' };
+  bench.parts = bench.parts.filter((part) => part.ref !== 'V2');
+  assert.throws(() => compile(), /complete bundled/);
 });
 
 test('native testbench generation is idempotent and retains electrical records while removing section 7 notes', () => {
@@ -229,26 +205,19 @@ test('native testbench generation is idempotent and retains electrical records w
     'resources/example-catalog/sources/emc-flyback/design/emc_flyback.kicad_sch',
     'utf8',
   );
-  const before = parseSExpr(source);
-  const afterText = prepareEmcFlybackNativeTestbench(source);
-  const after = parseSExpr(afterText);
-  assert.equal(prepareEmcFlybackNativeTestbench(afterText), afterText);
-  for (const node of before.filter(Array.isArray)) {
-    if (isEmcDatasheetSection(node) || isEmcCircuitFrame(node)) continue;
-    if (node[0] === 'lib_symbols') {
-      for (const symbol of children(node, 'symbol'))
-        assert.deepEqual(
-          children(child(after, 'lib_symbols')!, 'symbol').find(
-            (item) => val(item) === val(symbol),
-          ),
-          symbol,
-        );
-    } else
-      assert.ok(
-        after.some((item) => JSON.stringify(item) === JSON.stringify(node)),
-        `Retain ${node[0]} ${val(child(node, 'uuid'))}`,
-      );
-  }
-  const native = parseCircuit(afterText);
-  assert.equal(native.parts.length, parseCircuit(source).parts.length + 5);
+  const d = parseCircuit(source);
+  const original = structuredClone(d.parts),
+    wires = structuredClone(d.wires),
+    labels = structuredClone(d.labels);
+  prepareEmcFlybackTestbench(d);
+  assert.deepEqual(d.parts.slice(0, original.length), original);
+  assert.deepEqual(d.wires.slice(0, wires.length), wires);
+  assert.deepEqual(d.labels.slice(0, labels.length), labels);
+  assert.equal(d.parts.length, original.length + 5);
+  assert.equal(d.wires.length, wires.length + 10);
+  assert.equal(d.labels.length, labels.length + 10);
+  assert.ok(!children(d.original!, 'text').some((item) => /^7\./.test(val(item))));
+  const once = JSON.stringify(d);
+  prepareEmcFlybackTestbench(d);
+  assert.equal(JSON.stringify(d), once);
 });

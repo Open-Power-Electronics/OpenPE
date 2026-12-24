@@ -1,3 +1,5 @@
+import { projectSchematicPages } from '../lib/kicad-project';
+import { spiceCircuitForPages } from '../plugins/spice-simulation/domain/spice';
 import { passiveValue } from '../lib/passive-value';
 import assert from 'node:assert/strict';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
@@ -163,19 +165,21 @@ const nativePath = path.resolve('examples/emc-flyback/emc-flyback.kicad_pro');
 const native = await readNativeProject(nativePath);
 const project = projectFromNativeFiles(native);
 const snapshot = serializeProject(project);
-const load = project.schematic.parts.find((part) => part.ref === 'R22')!;
+const circuit = spiceCircuitForPages(projectSchematicPages(project));
+const load = circuit.parts.find((part) => part.ref === 'R22')!;
 const emcFlybackLoadOhms = passiveValue(load.value, 'R');
-const supply = project.schematic.parts.find((part) => part.ref === 'V1')!;
+const supply = circuit.parts.find((part) => part.ref === 'V1')!;
 const inputVoltage = simulationSourceValues(
   'DC',
   partFields(supply)['Sim.Params'],
   supply.value,
   supply.ref,
 ).dc;
-const source = native.files.find((file: { name: string }) =>
-  file.name.endsWith('.kicad_sch'),
-)!.source;
-const circuit = project.schematic;
+const source = native.files
+  .filter((file: { name: string }) => file.name.endsWith('.kicad_sch'))
+  .map((file: { source: string }) => file.source)
+  .join('');
+
 assert.equal(simulationSupportError(circuit), '');
 const config = defaultTransient(circuit),
   deck = buildSpiceDeck(circuit, config);

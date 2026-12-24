@@ -767,26 +767,12 @@
     [
       "7202e823-25ba-4b77-8a88-a38eb2bf69b9",
       "pfc-boost-stm32"
-    ],
-    [
-      "47c705e2-9088-4a27-a91b-eda0316a0f42",
-      "PFC"
-    ],
-    [
-      "2a0e619c-43f9-409a-a12a-cec26959e7f7",
-      "Low Frequency Rectifier"
-    ],
-    [
-      "1b29a4c7-d9b6-4960-a014-05d197c4753d",
-      "MCU"
-    ],
-    [
-      "781bb9f7-3eb5-5040-abce-af6d06b80d6a",
-      "Peripherals"
     ]
   ],
   "text_variables": {
-    "OPENPE_COMPONENT_TAGS": "{\"version\":1,\"tags\":[{\"id\":\"pfc-commutation\",\"name\":\"Boost commutation\",\"color\":\"#ffac35\",\"componentIds\":[\"cce12405-1a05-4ac1-9c93-be64b0d56d3c\",\"4d493c37-21d2-46dc-8f0b-729e356c6d17\",\"4a7391eb-9dab-4dd8-bd6e-888f5ba64e64\",\"7825a8f7-c0ad-4fb0-b897-f4de4a50a988\",\"31d66e4a-17ca-4cb1-a671-aecdc7a9b56d\"]},{\"id\":\"pfc-drive\",\"name\":\"Gate drive\",\"color\":\"#60a5fa\",\"componentIds\":[\"c802bee9-350c-4261-af80-a6f3bdc56c57\",\"75dda14b-47be-45d7-81bb-7341285b333b\",\"244ea3da-7fbc-43d3-8c01-13097a4519bb\",\"ab7cf112-4093-407e-b4a1-69254600babe\",\"2fb61cc9-3767-4983-964c-aa9f9e3c03a7\",\"f76b73cf-ef18-467f-ae26-a21dea5e8aa4\",\"cce12405-1a05-4ac1-9c93-be64b0d56d3c\",\"96f814ca-11d9-4886-abea-1a508ac4a607\"]},{\"id\":\"pfc-inrush\",\"name\":\"Rectifier and inrush\",\"color\":\"#34d399\",\"componentIds\":[\"428c6ff2-a214-48d5-89d3-82ad5d66a101\",\"3a543317-c211-4121-a9d9-911bbf0ecde0\",\"88e05e43-1f5a-4078-8b59-d18b69b85e1a\",\"e0ae81b5-7923-4f23-afe1-21770c0459b8\"]}]}"
+    "OPENPE_PROJECT_NAME": "Boost PFC",
+    "OPENPE_SIMULATION_MODELS": "[\"models/OpenPE_PFC.lib\"]",
+    "OPENPE_COMPONENT_TAGS": "{\"version\":1,\"tags\":[{\"id\":\"pfc-commutation\",\"name\":\"Boost commutation\",\"color\":\"#ffac35\",\"componentIds\":[\"cce12405-1a05-4ac1-9c93-be64b0d56d3c\",\"4d493c37-21d2-46dc-8f0b-729e356c6d17\",\"4a7391eb-9dab-4dd8-bd6e-888f5ba64e64\",\"7825a8f7-c0ad-4fb0-b897-f4de4a50a988\",\"31d66e4a-17ca-4cb1-a671-aecdc7a9b56d\"]},{\"id\":\"pfc-drive\",\"name\":\"Gate drive\",\"color\":\"#60a5fa\",\"componentIds\":[\"c802bee9-350c-4261-af80-a6f3bdc56c57\",\"75dda14b-47be-45d7-81bb-7341285b333b\",\"244ea3da-7fbc-43d3-8c01-13097a4519bb\",\"ab7cf112-4093-407e-b4a1-69254600babe\",\"2fb61cc9-3767-4983-964c-aa9f9e3c03a7\",\"f76b73cf-ef18-467f-ae26-a21dea5e8aa4\",\"cce12405-1a05-4ac1-9c93-be64b0d56d3c\",\"96f814ca-11d9-4886-abea-1a508ac4a607\"]},{\"id\":\"pfc-inrush\",\"name\":\"Rectifier and inrush\",\"color\":\"#34d399\",\"componentIds\":[\"0a2ddaa3-5449-41b1-93b5-e936d08df8ea\",\"428c6ff2-a214-48d5-89d3-82ad5d66a101\",\"3a543317-c211-4121-a9d9-911bbf0ecde0\",\"e0ae81b5-7923-4f23-afe1-21770c0459b8\",\"88e05e43-1f5a-4078-8b59-d18b69b85e1a\",\"21fb78c2-f4c8-484f-b8cb-47a88af728d1\"]}]}"
   },
   "tuning_profiles": {
     "meta": {

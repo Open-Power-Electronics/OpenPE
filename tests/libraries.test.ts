@@ -1132,8 +1132,12 @@ test('library category discovery separates local namespaces and the authenticate
         categories: [
           'EMC_Demo',
           'Inductor_SMD_Wurth',
-          'MyCapacitors',
-          'MyInductors',
+          'OpenPE_Balancer',
+          'OpenPE_BuckBoost',
+          'OpenPE_Inverter',
+          'OpenPE_LLC',
+          'OpenPE_Load',
+          'OpenPE_PFC',
           'Package_SO',
         ].map((id) => ({
           id,

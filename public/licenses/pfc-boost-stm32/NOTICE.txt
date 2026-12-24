@@ -1,4 +1,4 @@
-PFC Boost STM32 | Hardware source and modification notice
+Boost PFC | Hardware source and modification notice
 
 Copyright (c) 2026 Abílio Davi, Gabriel Diniz, Vinicius Moreira, Professor Colombo, Professor Eduardo Lenz
 https://github.com/gabrielfbdiniz/PFC-Boost-STM32/tree/3b108535f5bfb8243756effb59b99d3d25480fca
@@ -8,20 +8,39 @@ OpenPE contributors modified the hardware on 2026-12-22. Changes include
 removing the schematic-only J15 branch, reconciling controller ports and
 unused pins with the board, identifying power sources, editing annotations,
 recording DNP values, adding component groups and local libraries, clearing
-silkscreen from holes and making the model paths portable. Original routing,
-vias, saved copper fills and design rules are retained.
+silkscreen from holes and making the model paths portable.
 
-OpenPE contributors, 2026-12-22, revision 2: centred sheet titles and moved
+In revision 2 on 2026-12-22, OpenPE contributors centred sheet titles and moved
 the fan, encoder and I2C circuits into the MCU / Peripherals child sheet.
+In revision 3 on 2026-12-22, OpenPE contributors unified the project title and
+added printed terminal legends and a high-voltage warning to the cover.
+In revision 4 on 2026-12-23, OpenPE contributors added the overview, six
+functional children, the testbench and model bindings. The new L1, R1, C11,
+C12, K1 and K2 land patterns, routing, return via, copper refills and fit models
+follow the selected components. See SOURCING.md for ordering information and
+SPICE.md for the operating assumptions. The standalone OpenPE SPICE library
+uses Apache-2.0. See LICENSE-OpenPE.txt and retain JLCEDA-NOTICE.txt.
+On 2026-12-23 OpenPE contributors selected the LCKFB DKX STM32F103C8T6
+module A1, added its pin map and updated the fit model on the socket pair.
+U7 was marked DNP. The module supplies the 3.3 V rail in this variant.
+In revision 5 on 2026-12-23, OpenPE contributors arranged the power train,
+controller, peripherals, sensing and transient bench in seven frames on one
+sheet. Net names and footprint paths follow the revised schematic.
+On 2026-12-24 OpenPE contributors removed all print from the transparent cover.
+The enclosure now has a slotted mounting flange, inlet skirt, clipped upper
+housing, through bolts and a radial vent pattern aligned with L1.
+The circuit remains non-isolated and operates at high voltage.
 The editable enclosure in pfc-boost-stm32.FCStd and original OpenPE
-Blue_Pill_F103_2x20_Inverted.step fit model are supplied under CERN-OHL-S-2.0.
-The model is based on the carrier geometry and public header data at
-https://stm32-base.org/boards/STM32F103C8T6-Blue-Pill
-It is not a manufacturer drawing. It assumes component-side headers and
-inverted installation. Verify the module variant and pinout independently.
+DKX_F103_2x20_Inverted.step fit model are supplied under CERN-OHL-S-2.0.
+The model uses dimensions and pin locations from page 3 of the C22396880
+product sheet. The envelopes and component heights are approximations.
+https://item.szlcsc.com/24005615.html
+https://wiki.lckfb.com/zh-hans/dkx-stm32f103c8t6/beginner/
+The carrier requires component-side headers and inverted installation.
+Check the +5 V and +3V3 supplies, regulator interaction, pinout and clearance.
 Do not connect USB or SWD to a live non-isolated circuit. The case is
 unqualified for insulation, cooling, strain relief and touch protection.
-See sources/blue-pill-step.ts for the editable module geometry.
+See sources/pfc-module-step.ts for the editable module geometry.
 
 The complete editable hardware source accompanies this notice in the
 pfc-boost-stm32 project directory. This separate hardware design, including
@@ -32,10 +51,9 @@ and supply complete corresponding source as required by the licence. If
 conveying a Product without the source, provide a compliant Source Location
 for your complete version. The upstream link identifies only the original.
 
-L1 uses the upstream Inductor_NEE-30-15-15.step under CERN-OHL-S-2.0.
-C11 and C12 use the unmodified upstream capacitor STEP, copyright (C) 2017
-kicad StepUp, GPL-3.0-or-later with the design exception in its header.
-The same GPL terms and exception are in the headers of CP_Radial_D18.0mm_P7.50mm,
+The source geometry for the replacement STEP envelopes is in sources/.
+These models are distributed under CERN-OHL-S-2.0. GPL-3.0-or-later with the
+KiCad design exception applies to CP_Radial_D18.0mm_P7.50mm,
 C_Rect_L18.0mm_W6.0mm_P15.00mm_FKS3_FKP3 and D_SMA. Keep all model headers.
 See GPL-3.0-only.txt for the version 3 terms.
 Official STEP source (unchanged files from the KiCad 10.0.0 library)
@@ -46,6 +64,6 @@ See KICAD-LIBRARIES.txt for CC BY-SA 4.0 with the KiCad design exception.
 https://www.kicad.org/libraries/license/
 
 Provided without warranty for design study. Hazardous non-isolated voltage.
-The controller return is tied to rectified mains. The upstream 5 V relay
-description conflicts with the +12 V wiring. No firmware, electrical safety
+The controller return is tied to rectified mains. The 12 V relay selection
+matches the coil supply. DC contact interruption is unverified. No firmware, electrical safety
 qualification, operating validation or manufacturing approval is supplied.

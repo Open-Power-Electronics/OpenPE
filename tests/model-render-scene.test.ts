@@ -66,6 +66,46 @@ test('custom paint and rotated light powers agree in the live and traced studio'
   render.dispose();
 });
 
+test('Render skips empty surfaces, preserves other triangles and still rejects broken ranges', () => {
+  const source = new THREE.Group();
+  const paint = new THREE.MeshStandardMaterial();
+  const plane = new THREE.PlaneGeometry();
+  const indexed = plane.clone().setIndex([]);
+  const empty = new THREE.BufferGeometry().setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute([], 3),
+  );
+  const live = new THREE.Mesh(plane, paint);
+  source.add(new THREE.Mesh(indexed, paint), live, new THREE.Mesh(empty, paint));
+  const render = createModelRenderScene(source);
+  const group = assembly(render.scene);
+  const trace = () => packStudioGeometry(describeModelGeometry(group).instances);
+  try {
+    render.sync(bounds, false);
+    assert.deepEqual(
+      group.children.map((o) => o.userData.modelRenderSource),
+      [live.uuid],
+    );
+    assert.deepEqual([...trace().index], [...plane.index!.array]);
+    assert.equal(indexed.index!.count, 0);
+    assert.equal(indexed.getAttribute('position').count, 4);
+    live.visible = false;
+    render.sync(bounds, false);
+    assert.throws(trace, /requires a visible surface/);
+    indexed.setIndex([0, 1, 2]);
+    render.sync(bounds, false);
+    assert.deepEqual([...trace().index], [0, 1, 2]);
+    indexed.setIndex([0, 1]);
+    indexed.index!.needsUpdate = true;
+    render.sync(bounds, false);
+    assert.throws(trace, /triangle range/);
+  } finally {
+    render.dispose();
+    for (const geometry of [plane, empty, indexed]) geometry.dispose();
+    paint.dispose();
+  }
+});
+
 test('only a complete current material partition can replace the visible assembly', () => {
   const source = new THREE.Group();
   const geometry = new THREE.BoxGeometry(12, 8, 2);

@@ -1,4 +1,4 @@
-import { parseProject } from '../server/project-format.mjs';
+import { parseProject, projectSchematicSymbols } from '../server/project-format.mjs';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readSource } from './source-editor-test-helpers.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 import { readOriginalExamples } from './original-example-test-helpers.mjs';
+import { openHomeExample } from './home-example-test-helpers.mjs';
 
 const aboutOnly = process.argv.includes('--about-only');
 const updateNoticeOnly = process.argv.includes('--update-notice');
@@ -16,6 +17,17 @@ const licensePaths = new Set([
     'reference/NOTICE',
     'emc-flyback/NOTICE',
     'emc-flyback/LICENSE',
+    'pfc-boost-stm32/NOTICE',
+    'pfc-boost-stm32/CERN-OHL-S-2.0',
+    'pfc-boost-stm32/GPL-3.0-only',
+    ...[
+      'usb-c-buck-boost',
+      'bldc-inverter',
+      'battery-balancer',
+      'llc-converter',
+      'dc-electronic-load',
+    ].flatMap((id) => [id + '/NOTICE', id + '/LICENSE']),
+    'pulsim',
     'ti-models',
     'ngspice',
     'quickjs',
@@ -31,6 +43,8 @@ const licensePaths = new Set([
     'clipper',
     'newstroke',
   ].map((name) => `/licenses/${name}.txt`),
+  '/licenses/battery-balancer/UPSTREAM-NOTICE.md',
+  '/licenses/battery-balancer/LIBRARY-NOTICE.md',
   '/agents/README.txt',
   '/agents/LICENSE-deepseek',
   '/agents/LICENSE-pi',
@@ -39,7 +53,7 @@ const licenseRequests = [];
 const licenseBodies = new Map();
 
 const manifest = JSON.parse(await readFile('resources/example-catalog/home-manifest.json', 'utf8'));
-const catalog = [...manifest.recent, ...manifest.examples];
+const catalog = [...manifest.examples, ...manifest.references];
 const exampleSources =
   aboutOnly || updateNoticeOnly
     ? {}
@@ -56,15 +70,17 @@ const home = {
     description,
     section: root,
   })),
-  recent: manifest.recent.map((entry) => ({ ...entry, pinned: true })),
+  recent: [],
 };
-assert.equal(manifest.examples.length, 9);
+assert.equal(manifest.examples.length, 6);
 assert.deepEqual(
-  manifest.recent.map((entry) => entry.id),
+  manifest.examples.filter((entry) => entry.shortcut).map((entry) => entry.id),
   ['emc-flyback-demo', 'pfc-boost-stm32'],
 );
-assert.equal(manifest.examples[0].id, 'reference-lm2596-to220-5-buck');
-assert.ok(manifest.examples.some((entry) => entry.id === 'reference-lm27761-wson8-pump'));
+assert.equal(manifest.references[0].id, 'reference-lm2596-to220-5-buck');
+assert.equal(manifest.examples.at(-1).id, 'llc-converter');
+assert.equal(manifest.references.at(-1).id, 'dc-electronic-load');
+assert.ok(manifest.references.some((entry) => entry.id === 'reference-lm27761-wson8-pump'));
 
 // Isolated renderer only: no desktop, native files, providers or solver are launched.
 await mkdir('test-results', { recursive: true });
@@ -212,7 +228,7 @@ try {
     };
     await checkPlacement();
     await page.waitForFunction(
-      () => document.querySelectorAll('.home-example-preview > svg > defs').length === 11,
+      () => document.querySelectorAll('.home-example-preview > svg > defs').length === 6,
     );
     await page.screenshot({ path: 'test-results/home-update-notice.png', animations: 'disabled' });
     await page.setViewportSize({ width: 650, height: 610 });
@@ -222,6 +238,7 @@ try {
     await notice.getByRole('button', { name: 'Dismiss update notice' }).click();
     await notice.waitFor({ state: 'detached' });
     assert.equal(await page.evaluate(() => window.openpe.updateNotice()), null);
+    await checkHomeBrief(page);
     assert.deepEqual(errors, []);
     console.log('Home update notice is anchored, shows release highlights and dismisses.');
   } else {
@@ -235,21 +252,21 @@ try {
       })
       .waitFor();
     const recent = home.getByRole('region', { name: 'Recent', exact: true });
-    const examples = home.getByRole('region', { name: 'Example', exact: true });
-    assert.deepEqual(
-      await recent.locator('.home-example h3').allTextContents(),
-      manifest.recent.map((entry) => entry.title),
-    );
+    const examples = home.getByRole('region', { name: 'Examples', exact: true });
+    assert.deepEqual(await recent.locator('.home-example h3').allTextContents(), []);
     assert.deepEqual(
       await examples.locator('.home-example h3').allTextContents(),
       manifest.examples.map((entry) => entry.title),
     );
     await page.waitForFunction(
-      () => document.querySelectorAll('.home-example-preview svg').length === 11,
+      () => document.querySelectorAll('.home-example-preview > svg > defs').length === 6,
     );
     assert.equal(await page.getByTestId('schematic-canvas').count(), 0);
-    assert.equal(await home.locator('.home-example').count(), catalog.length);
+    assert.equal(await home.locator('.home-example').count(), manifest.examples.length);
+    assert.equal(await home.getByRole('heading', { name: 'Reference circuits' }).count(), 0);
+    const titles = examples.locator('.home-example h3');
     assert.equal(await home.locator('.home-brand').innerText(), 'OpenPE');
+    await checkHomeBrief(page);
     await page.waitForFunction(() =>
       [...document.images].every((img) => img.complete && img.naturalWidth > 0),
     );
@@ -361,20 +378,18 @@ try {
     );
     console.log('Reference Home brief handoff check passed.');
     const nativeSources = new Map();
+    const projects = page.locator('.project-navigation:visible > [data-project-id]');
     for (const [index, entry] of catalog.entries()) {
       console.log(`Checking ${entry.title} schematic and Layout.`);
       await button('Home').click();
-      await home
-        .getByRole('button', {
-          name: `Open ${entry.title} example`,
-          exact: true,
-        })
-        .click();
+      await examples.waitFor();
+      assert.equal(await titles.count(), manifest.examples.length);
+      await openHomeExample(page, entry.title);
       await page.getByTestId('schematic-canvas').waitFor();
       console.log(`${entry.title}: schematic opened.`);
       assert.equal(
         await page.locator('.project-navigation:visible > [data-project-id]').count(),
-        index + 2,
+        index === 0 ? 2 : 3,
       );
       assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
       await button('Source').click();
@@ -400,7 +415,7 @@ try {
         expectedSource,
         `${entry.id}: opening preserves every selected native source byte.`,
       );
-      assert.ok(example.schematic.parts.length > 0);
+      assert.ok(projectSchematicSymbols(example).parts.length > 0);
       assert.ok(example.pcb.footprints.length > 0);
       assert.ok(example.pcb.tracks.length > 0);
       await button('Layout').click();
@@ -414,6 +429,11 @@ try {
         `${entry.id}: viewing Layout preserves the selected native source.`,
       );
       assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
+      if (index > 0) {
+        await projects.last().click({ button: 'right' });
+        await page.getByRole('menuitem', { name: 'Close project', exact: true }).click();
+        await projects.nth(2).waitFor({ state: 'detached' });
+      }
     }
     assert.equal(
       footprintRequests,
@@ -421,14 +441,11 @@ try {
       'Opening and viewing embedded boards never fetches replacement packages.',
     );
     await button('Home').click();
-    assert.deepEqual(
-      await recent.locator('.home-example h3').allTextContents(),
-      manifest.recent.map((entry) => entry.title),
-    );
+    assert.deepEqual(await recent.locator('.home-example h3').allTextContents(), []);
     const openProjects = await page
       .locator('.project-navigation:visible > [data-project-id]')
       .count();
-    await recent.getByRole('button', { name: 'Open EMC Flyback example', exact: true }).click();
+    await examples.getByRole('button', { name: 'Open EMC Flyback example', exact: true }).click();
     await page.getByRole('region', { name: 'Project source', exact: true }).waitFor();
     assert.equal(await readSource(page), nativeSources.get('emc-flyback-demo'));
     assert.equal(
@@ -437,11 +454,64 @@ try {
     );
     assert.deepEqual(errors, []);
     console.log(
-      'OpenPE Home: pinned EMC Flyback and PFC Boost STM32, original nine Example entries, light/dark/compact layouts, branding, motion, direct Settings, brief handoff and all eleven schematic/Layout entries passed.',
+      'OpenPE Home passed for six examples and ten reference circuits, light/dark/compact layouts, branding, motion, Settings, brief handoff and all sixteen schematics and layouts.',
     );
   }
 } finally {
   await browser.close();
+}
+
+async function checkHomeBrief(page) {
+  const field = page.getByRole('textbox', { name: 'Describe your circuit', exact: true });
+  const rotating = () => field.evaluate((el) => getComputedStyle(el).animationName);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  assert.equal(await rotating(), 'home-example-fade');
+  const initial = await field.evaluate((el) => {
+    const fade = el.getAnimations().find((item) => item.animationName === 'home-example-fade');
+    fade.pause();
+    const { delay, duration } = fade.effect.getTiming();
+    fade.currentTime = delay + duration * 0.975;
+    return {
+      example: el.placeholder,
+      opacity: Number(getComputedStyle(el, '::placeholder').opacity),
+      fieldOpacity: getComputedStyle(el).opacity,
+    };
+  });
+  assert.ok(initial.opacity > 0 && initial.opacity < 1);
+  assert.equal(initial.fieldOpacity, '1');
+  const examples = new Set();
+  for (let i = 0; i < 6; i++) {
+    const previous = await field.evaluate((el) => {
+      const fade = el.getAnimations().find((item) => item.animationName === 'home-example-fade');
+      fade.currentTime += fade.effect.getTiming().duration;
+      return el.placeholder;
+    });
+    examples.add(previous);
+    await page.waitForFunction(
+      (old) => document.querySelector('.home-composer textarea').placeholder !== old,
+      previous,
+    );
+    assert.equal(await field.inputValue(), '');
+  }
+  assert.equal(examples.size, 6);
+  assert.equal(await field.getAttribute('placeholder'), initial.example);
+  await field.focus();
+  await field.dispatchEvent('compositionstart');
+  assert.equal(await rotating(), 'none');
+  await field.dispatchEvent('compositionend');
+  assert.equal(await rotating(), 'home-example-fade');
+  await field.fill('12 V draft');
+  assert.equal(await rotating(), 'none');
+  assert.equal(await field.inputValue(), '12 V draft');
+  await field.fill(' ');
+  assert.equal(await rotating(), 'none');
+  await field.fill('');
+  assert.equal(await rotating(), 'home-example-fade');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await rotating(), 'none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await field.blur();
+  console.log('Home brief cycles six examples and respects input, IME and reduced motion.');
 }
 
 async function checkAbout(page, errors) {
@@ -542,6 +612,8 @@ async function checkAbout(page, errors) {
   for (const entry of await dialog.locator('details[data-license]').all()) {
     const id = await entry.getAttribute('data-license');
     const special = {
+      'battery-balancer/UPSTREAM-NOTICE': '/licenses/battery-balancer/UPSTREAM-NOTICE.md',
+      'battery-balancer/LIBRARY-NOTICE': '/licenses/battery-balancer/LIBRARY-NOTICE.md',
       'Agent product marks': '/agents/README.txt',
       'DeepSeek Harness icon': '/agents/LICENSE-deepseek',
       'Pi icon': '/agents/LICENSE-pi',

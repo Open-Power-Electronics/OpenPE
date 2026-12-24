@@ -2,7 +2,7 @@
 import QuantityInput from '../../../components/QuantityInput';
 import { quantityUnitFromLabel, quantityLabel } from '../../../components/quantity-units';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { Square, X } from 'lucide-react';
+import { CircleCheck, Square, X } from 'lucide-react';
 import { RunIcon } from '@/components/EditorIcons';
 import FooterAction from '@/components/FooterAction';
 import Select from '../../../components/Select';
@@ -35,6 +35,7 @@ import {
 import { displayPartValue } from '@/lib/library';
 import { exampleSimulationProfile } from '@/plugins/spice-simulation/domain/spice-examples';
 import { isEmcFlyback } from '@/plugins/spice-simulation/domain/spice-emc-flyback';
+import { powerProfile } from '@/plugins/spice-simulation/domain/spice-power';
 import { participatesInSimulation, simulationParts } from '@/lib/simulation-participation';
 import { validateSimulationModels, type SimulationModelReference } from '@/lib/simulation-models';
 import { projectSchematicFingerprint, projectSchematicPages } from '@/lib/kicad-project';
@@ -136,11 +137,14 @@ export default function SimulationDialog({
     delete circuit.simulationModels;
     return serializeProject(circuit);
   }, [project]);
-  const curatedExample = isEmcFlyback(schematic) || !!exampleSimulationProfile(schematic);
+  const curatedExample =
+    isEmcFlyback(schematic) || !!powerProfile(schematic) || !!exampleSimulationProfile(schematic);
   const curatedCircuit = curatedExample;
   const initial = useMemo(() => defaultTransient(schematic), [schematic]);
   const supportError = useMemo(() => simulationSupportError(schematic), [schematic]);
   const [selection, setSelection] = useState(initial);
+  const [keepFullWaveforms, setKeepFullWaveforms] = useState(false);
+  const storageEdited = useRef(false);
   const [drafts, setDrafts] = useState<Record<NumericKey, string>>(
     () =>
       Object.fromEntries(
@@ -159,13 +163,19 @@ export default function SimulationDialog({
   const [convergenceFailure, setConvergenceFailure] = useState(false);
   const [running, setRunning] = useState(false);
   const [stopped, setStopped] = useState(false);
-  const [storedResult, setResult] = useState<SimulationResult | null>(null);
+  const [storedResult, setResult] = useState<{
+    data: SimulationResult;
+    restored: boolean;
+    full?: boolean;
+  } | null>(null);
   const [liveResult, setLiveResult] = useState<SimulationResult | null>(null);
   const [runConfig, setRunConfig] = useState<TransientConfig | null>(null);
   const [resultKey, setResultKey] = useState(0);
   const resultSource = useRef('');
   const result =
-    resultSource.current === source && !sourcePending ? (liveResult ?? storedResult) : null;
+    resultSource.current === source && !sourcePending
+      ? (liveResult ?? storedResult?.data ?? null)
+      : null;
   const [selected, setSelected] = useState<string[]>([]);
   const [probeMessage, setProbeMessage] = useState('');
   const [requestedProbe, setRequestedProbe] = useState<{
@@ -213,6 +223,12 @@ export default function SimulationDialog({
       return { deck: null, error: (e as Error).message };
     }
   }, [schematic, config]);
+  // List only the current deck's declared project libraries. Looking at the
+  // panel must never retrieve a model, edit the project or start a run.
+  const libraries = project.simulationModels?.filter(
+    ({ id }) =>
+      !sourcePending && (preview.deck?.modelId === id || preview.deck?.modelIds?.includes(id)),
+  );
   const settingsError = [
     sourcePending ? 'Apply Source edits before simulating.' : '',
     supportError || preview.error,
@@ -258,6 +274,8 @@ export default function SimulationDialog({
   }, [visible]);
   useEffect(() => {
     settingsEdited.current = false;
+    storageEdited.current = false;
+    setKeepFullWaveforms(false);
     setSelection(initial);
     setDrafts(
       Object.fromEntries(
@@ -333,6 +351,9 @@ export default function SimulationDialog({
         )
           throw new Error('The saved simulation settings do not match this lookup.');
         const data = validatedSimulationResult(received.result, deck);
+        if (typeof received.keepFullWaveforms !== 'boolean')
+          throw new Error('The saved waveform storage setting is missing.');
+        if (!storageEdited.current) setKeepFullWaveforms(received.keepFullWaveforms);
         resultSource.current = snapshot;
         if (discover) {
           setSelection(restoredConfig);
@@ -345,7 +366,7 @@ export default function SimulationDialog({
         setRunConfig(restoredConfig);
         setStopped(false);
         setResultKey((key) => key + 1);
-        setResult(data);
+        setResult({ data, restored: true, full: received.keepFullWaveforms });
         setRestoredWaveformSource(snapshot);
         setSelected((items) => {
           const retained = items.filter((vector) =>
@@ -411,9 +432,7 @@ export default function SimulationDialog({
     const probe = requestedProbe.target;
     const part = schematic.parts.find((p) => p.id === probe.id);
     if (part && !participatesInSimulation(part)) {
-      setProbeMessage(
-        'Assign the #SPICE tag in Properties → Setup to inspect this component.',
-      );
+      setProbeMessage('Assign the #SPICE tag in Properties → Setup to inspect this component.');
       return;
     }
     if (!result) {
@@ -478,7 +497,11 @@ export default function SimulationDialog({
     try {
       const response = await api('simulation/transient', {
         method: 'POST',
-        body: JSON.stringify({ source: requestSource, config, ...(fileId ? { fileId } : {}) }),
+        body: JSON.stringify({
+          source: requestSource,
+          config,
+          ...(fileId ? { fileId, keepFullWaveforms } : {}),
+        }),
         signal: control.signal,
         headers: { Accept: 'text/event-stream' },
       });
@@ -511,7 +534,7 @@ export default function SimulationDialog({
         )
           throw new Error('The project changed. Run the simulation again to store its models.');
         resultSource.current = snapshot;
-        setResult(data);
+        setResult({ data, restored: false, full: keepFullWaveforms });
         setLiveResult(null);
         setSelected((items) =>
           items.filter((vector) => data.traces.some((trace) => trace.vector === vector)),
@@ -530,7 +553,8 @@ export default function SimulationDialog({
       ) {
         // Explicit Stop retains only the validated samples already received by this run.
         // It never promotes them to completed results or commits portable model references.
-        if (live.result && live.result.time.length >= 2) setResult(live.result);
+        if (live.result && live.result.time.length >= 2)
+          setResult({ data: live.result, restored: false });
         setStopped(true);
       } else {
         if (!control.signal.aborted) {
@@ -581,9 +605,14 @@ export default function SimulationDialog({
                     : status?.available === false
                       ? 'unavailable'
                       : 'idle',
-      settings: numericFields
-        .filter(([key]) => (curatedCircuit ? key === 'stop' || key === 'step' : true))
-        .map(([key, label]) => ({ label, value: drafts[key] })),
+      settings: [
+        ...numericFields
+          .filter(([key]) => (curatedCircuit ? key === 'stop' || key === 'step' : true))
+          .map(([key, label]) => ({ label, value: drafts[key] })),
+        ...(fileId
+          ? [{ label: 'Keep full waveforms', value: keepFullWaveforms ? 'On' : 'Off' }]
+          : []),
+      ],
       config: preview.deck ? config : null,
       resultConfig: result ? runConfig : null,
       errors: [
@@ -620,6 +649,8 @@ export default function SimulationDialog({
   async function configure(input: SimulationConfigurationInput, signal: AbortSignal) {
     if (runControl.current)
       throw new Error('Stop the active simulation before changing its settings.');
+    if (input.keepFullWaveforms !== undefined && !fileId)
+      throw new Error('Save the project before choosing waveform storage.');
     const updates = input.config ?? {};
     const allowedNumbers = numericFields
       .filter(([key]) => (curatedCircuit ? key === 'stop' || key === 'step' : true))
@@ -650,6 +681,11 @@ export default function SimulationDialog({
             ]),
         ),
       } as TransientConfig);
+    }
+    if (input.keepFullWaveforms !== undefined) {
+      storageEdited.current = true;
+      setKeepFullWaveforms(input.keepFullWaveforms);
+      if (!input.config && !input.drafts) return afterRender(signal);
     }
     clearRunError();
     if (
@@ -760,6 +796,7 @@ export default function SimulationDialog({
     sourcePending,
     selected,
     settingsError,
+    keepFullWaveforms,
     config,
     resultKey,
   ]);
@@ -851,6 +888,48 @@ export default function SimulationDialog({
                       </label>
                     ))}
                 </div>
+              )}
+              {!supportError && fileId && (
+                <div className="editor-filter-grid simulation-storage">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={keepFullWaveforms}
+                      disabled={running || loadingSaved || sourcePending}
+                      onChange={(event) =>
+                        executeSimulation('simulation.configure', {
+                          keepFullWaveforms: event.currentTarget.checked,
+                        })
+                      }
+                    />
+                    Keep full waveforms
+                  </label>
+                  <span>
+                    {keepFullWaveforms
+                      ? 'For Power Integrity. Large runs can use several GB.'
+                      : result && storedResult?.full
+                        ? 'Run will replace the full waveforms with sampled curves.'
+                        : 'Save compact curves with peaks and endpoints.'}
+                  </span>
+                </div>
+              )}
+              {!!libraries?.length && (
+                <section className="simulation-project-models" aria-label="Project models">
+                  <h3>Project models</h3>
+                  <ul>
+                    {libraries.map(({ id, file, sha256 }) => (
+                      <li key={id} title={`SHA-256 ${sha256}`}>
+                        {file}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {result && storedResult?.restored && !running && (
+                <p className="simulation-restored" role="status">
+                  <CircleCheck aria-hidden size={14} />
+                  Saved result loaded
+                </p>
               )}
               {canRestoreTiming && (
                 <button

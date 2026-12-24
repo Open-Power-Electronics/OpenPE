@@ -13,7 +13,7 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const {
   sourceRoots,
-  recent: defaultRecent,
+  examples: featuredExamples,
 } = require('../resources/example-catalog/home-manifest.json');
 const { FileGrants } = require('./file-grants.cjs');
 const { RecentProjects } = require('./recent-projects.cjs');
@@ -160,10 +160,12 @@ app.whenReady().then(async () => {
   const recentProjects = new RecentProjects(
     app.getPath('userData'),
     atomicWrite,
-    defaultRecent.map((entry) => ({
-      ...entry,
-      file: path.join(examplesRoot, entry.directory, `${entry.file}.kicad_pro`),
-    })),
+    featuredExamples
+      .filter((entry) => entry.shortcut)
+      .map((entry) => ({
+        ...entry,
+        file: path.join(examplesRoot, entry.directory, `${entry.file}.kicad_pro`),
+      })),
   );
   let examplePreparation;
   // Example opens join one bounded preparation before granting a file.
@@ -388,19 +390,25 @@ app.whenReady().then(async () => {
   });
   // Save destinations come from native pickers or the fixed managed-example grant.
   let pendingFile = null;
-  let nextOpenId = 0;
+  let latestOpenId = 0;
   const openChangedMessage = 'The file opening request changed. Open the intended project again.';
-  const rememberRecent = async (file) => {
-    await recentProjects.remember(file);
+  const rememberRecent = async (file, renamedFrom) => {
+    await recentProjects.remember(file, renamedFrom);
     if (!win.isDestroyed()) win.webContents.send('openpe:recent-changed');
   };
-  const openNativeFile = async (event, file, progressRequestId) => {
+  // Reserve the one staging slot at request time. A slow picker, Recent
+  // lookup or read must never displace a newer selection.
+  const beginOpen = (event) => {
+    pendingFile = null;
+    const openId = ++latestOpenId;
     const origin = rendererOrigin;
     const checkOrigin = () => {
       trusted(event);
-      if (progressRequestId !== undefined && origin !== rendererOrigin)
-        throw new Error(openChangedMessage);
+      if (origin !== rendererOrigin || openId !== latestOpenId) throw new Error(openChangedMessage);
     };
+    return { openId, checkOrigin };
+  };
+  const openNativeFile = async (event, file, { openId, checkOrigin }, progressRequestId) => {
     checkOrigin();
     const existing = fileGrants.findOpen(file);
     if (existing) {
@@ -430,7 +438,7 @@ app.whenReady().then(async () => {
       if (fileGrants.findOpen(entryFile) === openProject) return { fileId: openProject };
     }
     pendingFile = {
-      openId: ++nextOpenId,
+      openId,
       path: /\.kicad_pro$/i.test(entryFile) ? entryFile : null,
       source: entryFile,
       files,
@@ -444,8 +452,7 @@ app.whenReady().then(async () => {
       (!Number.isSafeInteger(progressRequestId) || progressRequestId < 1)
     )
       throw new Error('Invalid project opening progress request.');
-    const origin = rendererOrigin;
-    pendingFile = null;
+    const request = beginOpen(event);
     const result = await dialog.showOpenDialog(win, {
       title: 'Open KiCad project',
       buttonLabel: 'Open',
@@ -457,17 +464,15 @@ app.whenReady().then(async () => {
       ],
       properties: ['openFile'],
     });
-    trusted(event);
-    if (progressRequestId !== undefined && origin !== rendererOrigin)
-      throw new Error(openChangedMessage);
+    request.checkOrigin();
     if (result.canceled) return null;
-    return openNativeFile(event, result.filePaths[0], progressRequestId);
+    return openNativeFile(event, result.filePaths[0], request, progressRequestId);
   });
   workbenchIpc.handle('openpe:open-recent', async (event, id) => {
     trusted(event);
-    pendingFile = null;
+    const request = beginOpen(event);
     const file = await recentProjects.resolve(id);
-    return openNativeFile(event, file);
+    return openNativeFile(event, file, request);
   });
   workbenchIpc.handle('openpe:list-recent', async (event) => {
     trusted(event);
@@ -682,9 +687,11 @@ app.whenReady().then(async () => {
     trusted(event);
     const saved = await nativeSave(options);
     trusted(event);
-    if (saved) await rememberRecent(saved.path);
+    if (!saved) return null;
+    const { renamedFrom, ...result } = saved;
+    await rememberRecent(saved.path, renamedFrom);
     trusted(event);
-    return saved;
+    return result;
   });
   const nativeExport = createNativeExport({
     parseProject,

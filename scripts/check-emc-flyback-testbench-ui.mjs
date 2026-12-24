@@ -21,7 +21,8 @@ const bundle = await build({
     import {parseProject} from './lib/project';
     import {partFields} from './lib/library';
     import {defaultSchematicLayers} from './lib/schematic-layers';
-    import {buildSpiceDeck,defaultTransient} from './plugins/spice-simulation/domain/spice';
+    import {projectSchematicPages} from './lib/kicad-project';
+    import {buildSpiceDeck,defaultTransient,spiceCircuitForPages} from './plugins/spice-simulation/domain/spice';
     import SchematicDrawing from './components/SchematicDrawing';
     import PartProperties from './components/PartProperties';
     const core=new ProjectCore(parseProject(window.testbenchSource));
@@ -29,13 +30,15 @@ const bundle = await build({
     function Fixture(){
       const snapshot=useSyncExternalStore(core.subscribe,core.getSnapshot);
       const [selected,setSelected]=useState('V1');
-      const drawing=snapshot.project.schematic,part=drawing.parts.find(p=>p.ref===selected);
-      window.testbenchState={fields:partFields(part),netlist:buildSpiceDeck(drawing,defaultTransient(drawing)).netlist};
-      return <><svg className="bench" viewBox="5 -36 405 244"><SchematicDrawing drawing={drawing} libraries={drawing.libraries}
+      const pages=projectSchematicPages(snapshot.project),d=spiceCircuitForPages(pages);
+      const drawing=pages.find(({circuit})=>circuit.parts.some(p=>p.ref===selected)).circuit;
+      const part=drawing.parts.find(p=>p.ref===selected);
+      window.testbenchState={fields:partFields(part),netlist:buildSpiceDeck(d,defaultTransient(d)).netlist};
+      return <><svg className="bench" viewBox="5 5 402 286"><SchematicDrawing drawing={drawing} libraries={drawing.libraries}
         junctions={drawing.junctions} selection={[]} layers={defaultSchematicLayers} hitPadding={0.5}
         offset={()=>({x:0,y:0})} onPointerDown={()=>{}} onPinPointerDown={()=>{}}/></svg>
         <nav>{refs.map(ref=><button key={ref} onClick={()=>setSelected(ref)}>Inspect {ref}</button>)}</nav>
-        <div className="panel"><PartProperties part={part} circuit={drawing} spiceAvailable={true}
+        <div className="panel"><PartProperties simulationPages={pages} part={part} circuit={drawing} spiceAvailable={true}
           onSave={(reference,value,fields)=>{core.execute('part.properties',{schematicId:drawing.id,partId:part.id,reference,value,
             fields:Object.entries(fields).map(([name,value])=>({name,value}))});return true;}}/></div></>;
     }
@@ -99,14 +102,17 @@ try {
   await mkdir('test-results', { recursive: true });
   const text = await page.locator('svg.bench').textContent();
   assert.match(text, /SIMULATION TESTBENCH \(virtual\)/);
+  assert.match(text, /Output load step/);
+  assert.match(text, /3\. FLYBACK POWER STAGE/);
+  assert.match(text, /6\. TEST POINTS/);
   assert.doesNotMatch(text, /7\. DATASHEETS/);
   await page
     .locator('svg.bench')
     .screenshot({ path: 'test-results/emc-flyback-testbench.png', animations: 'disabled' });
   for (const [ref, label, value, expected] of [
-    ['V1', 'Voltage (V)', '30', '^V1 \\w+ 0 DC 30$'],
+    ['V1', 'Voltage (V)', '30', '^V1 \\w+ n\\d+ DC 30$'],
     ['V2', 'Voltage (V)', '13', '^V2 \\w+ 0 DC 13$'],
-    ['I1', 'Initial current (A)', '750', '^I1 \\w+ 0 PULSE\\(0\\.75 '],
+    ['I1', 'Initial current (A)', '750', '^I1 emc_load n\\d+ PULSE\\(0\\.75 '],
   ]) {
     await open(ref);
     const field = page.getByLabel(label, { exact: true });

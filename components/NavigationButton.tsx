@@ -1,4 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
+import { guardButtonActivation } from './button-activation';
 
 export default function NavigationButton({
   icon: Icon,
@@ -40,6 +41,8 @@ export default function NavigationButton({
       aria-label={accessibleLabel}
       aria-current={active ? 'page' : undefined}
       onClick={onClick}
+      onKeyDown={guardButtonActivation}
+      onKeyUp={guardButtonActivation}
       aria-haspopup={hasMenu ? 'menu' : undefined}
       aria-expanded={hasMenu ? menuOpen : undefined}
     >

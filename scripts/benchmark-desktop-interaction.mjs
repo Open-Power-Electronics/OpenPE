@@ -12,7 +12,7 @@ const label = process.argv[3] ?? 'current';
 const cpuSampling = process.env.OPENPE_PROFILE_CPU !== '0';
 assert.match(label, /^[a-z0-9-]+$/);
 const home = JSON.parse(await readFile('resources/example-catalog/home-manifest.json', 'utf8'));
-const catalog = [...home.recent, ...home.examples];
+const catalog = [...home.examples, ...home.references];
 const examples = catalog.filter((entry) => filter === 'all' || entry.id.includes(filter));
 assert.ok(examples.length, 'No matching Home example.');
 await mkdir('test-results', { recursive: true });

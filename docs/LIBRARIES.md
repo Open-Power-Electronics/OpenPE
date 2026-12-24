@@ -755,8 +755,14 @@ authoritative.
 The example catalog appends pinned instance models to the existing model choices
 by footprint ID and exact portable path. A second model on an installed socket
 does not change the default geometry of newly placed sockets. The same catalog
-feeds offline preparation, preview meshes and Save as. [PFC Boost STM32](PFC-BOOST-STM32.md)
-uses this for two local package definitions, both sockets and a single plug-in board.
+feeds offline preparation, preview meshes and Save as. [Boost PFC](PFC-BOOST-STM32.md)
+uses this for the fitted power packages, both sockets and a single plug-in board.
+`server/portable-example-assets.mjs` combines the installed EMC Flyback
+variants with the verified Boost PFC and [other five project](POWER-EXAMPLES.md)
+model inventories. Shared paths
+must have identical content identities. A package used only by an off-board
+schematic connector must match the pinned definition and model link before
+preparation copies its STEP file.
 
 Browser development exposes only read-only footprint detail and model mesh previews through the [authenticated preview transport](API.md#browser-development-preview-transport). It resolves fixed bundled example assets and prepared official library IDs/model indices through the existing library service. It performs no downloads, cache writes, model imports or reads of arbitrary project-local paths. Missing official models require explicit build-time preparation with `npm run libraries:download-models`. Browser CAD and component previews share a serial parse queue and bounded STEP worker pool; model scale, pose, material, visibility, picking and scene caches retain their existing renderer behavior.
 
@@ -792,14 +798,21 @@ manifest URL, follows redirects solely to that entry's `approvedHosts`, and
 rejects every other host. The WE-CMB file stored for the project is the pinned
 derivative, not the raw download. Example previews never download. Build preparation, native
 Save and PCB export copy required model files beside the destination using
-`${KIPRJMOD}/models/<model>.step`. LM25017, EMC and PFC custom libraries and tables are
+`${KIPRJMOD}/models/<model>.step`. LM25017, DC Electronic Load and all six power examples keep custom libraries and tables as
 native Source files under `footprints/<stem>.pretty/` and `symbols/<stem>.kicad_sym`,
 retained and renamed by Core on Save as. Asset preparation preserves these files
-and avoids duplicate libraries.
-Project preparation supplies missing pinned package/table sidecars. Native STEP references retain their documented KiCad paths.
-Project preparation creates no `NOTICE.txt`, `licenses/` or empty resource
-directories. Original license texts and provenance remain in pinned shared
-sources and packaged notices. Portable SPICE files follow the
+and avoids duplicate libraries. The [installed EMC package variants](../resources/example-catalog/emc-flyback-packages.json)
+retain their own `EMC_Demo` IDs and bound model paths. Their 19 linked
+STEP identities agree with the original inventory.
+The example libraries use distinct names in the bundled footprint catalog.
+`OpenPE_PFC`, `OpenPE_BuckBoost`, `OpenPE_Inverter`, `OpenPE_Balancer`, `OpenPE_LLC`
+and `OpenPE_Load` keep their project variants separate on case-insensitive
+filesystems. The balancer's converter and inductor symbol defaults refer to
+the fitted minimal-silkscreen packages. Project preparation supplies missing
+pinned package/table sidecars. Native STEP references retain their documented KiCad paths.
+Build preparation leaves license files untouched. The power hardware generators
+include the relevant original licenses and notices alongside the designs.
+Pinned shared sources and packaged notices retain the provenance. Portable SPICE files follow the
 [Simulation](SIMULATION.md) `models/<component>.lib` naming. `footprints/` holds `.kicad_mod`
 packages, `symbols/` holds `.kicad_sym` libraries and `models/` holds STEP files.
 Flat STEP basename collisions use an eight-character content hash
@@ -950,7 +963,7 @@ results and retry the remaining identities in a new output directory.
 | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `npm run libraries:verify`                                                                                          | Prepared catalogs, symbols, fields and starter models                                                                                                                                                                    |
 | `node scripts/download-kicad-models.mjs --verify`                                                                   | Complete archive/inventory, offline                                                                                                                                                                                      |
-| `npm run examples:check-models -- --render`                                                                         | Offline parsing of 46 reference, 32 EMC and 27 PFC files with all eleven Assembly views                                                                                       |
+| `npm run examples:check-models -- --render`                                                                         | Offline parsing of 46 reference, 32 EMC and 108 portable power models with all sixteen Assembly views                                                                                       |
 | `tests/libraries.test.ts`, `tests/core-integration.test.ts`, `tests/project-core.test.ts`                           | Catalog/access boundaries, placement/assignment and atomic synchronization                                                                                                                                               |
 | `tests/library-prices.test.ts` | Mocked catalog pricing, exact distributor identity and rejection of KiCad pricing requests. |
 | `tests/datasheet-pages.test.ts`, `tests/browser-previews.test.ts`, `node scripts/check-nextpcb-library-ui.mjs` | Exact datasheet identities, bounded fetching, PDF rasterization and chooser scrolling, retry and focus with mocked catalog responses |

@@ -75,13 +75,13 @@ export function simulationComponentPresentation(part: Part, circuit?: Circuit) {
   if (circuit) {
     if (isEmcFlyback(circuit)) {
       if (emcFlybackCapacitors.includes(part.ref)) {
-        const nets = spiceNets(circuit, ['PGND', 'SGND']);
-        const node = (ref: string, pin: string) => {
-          const owner = circuit.parts.find((p) => p.ref === ref);
-          if (!owner) throw new Error('Missing EMC initial-state terminal.');
-          return nets.node(owner, pin);
-        };
         try {
+          const nets = spiceNets(circuit, ['PGND']);
+          const node = (ref: string, pin: string) => {
+            const owner = circuit.parts.find((p) => p.ref === ref);
+            if (!owner) throw new Error('Missing EMC initial-state terminal.');
+            return nets.node(owner, pin);
+          };
           const voltages = new Map(emcFlybackInitialNodeGroups(node).flat());
           const positive = emcFlybackCapacitorEsr[part.ref]
             ? `emc_${part.ref}`
@@ -95,22 +95,38 @@ export function simulationComponentPresentation(part: Part, circuit?: Circuit) {
         }
       } else if (emcFlybackResistors.includes(part.ref)) model = 'ngspice R';
       else if (['V1', 'V2', 'I1'].includes(part.ref)) initial = 'Computed';
-      else {
+      else if (['L1', 'L2'].includes(part.ref)) {
+        model = part.ref === 'L1' ? 'Coupled inductors' : 'ngspice L';
+        initial = '0';
+      } else {
         model =
           (
             {
               Q1: 'EMC_IRF520N',
+              F1: 'Fixed PTC resistance',
+              D1: 'EMC_SS510C',
+              D5: 'EMC_RED',
+              D6: 'EMC_GREEN',
               D2: 'EMC_ES2D',
               D3: 'EMC_SS510C',
               D7: 'EMC_SS510C',
               U1: 'UC3845B',
+              U2: 'EMC_BIAS',
               U3: 'TL431B',
               U4: 'LTV817',
               T1: 'Coupled inductors',
               RG: 'Zero-volt sense source',
+              CM1: 'Open link',
+              CM2: 'Open link',
+              DM: 'Open link',
+              SGCH: 'Open link',
+              YCAP: 'Closed link',
+              SNUB: 'Closed link',
+              CASE: 'Link 5–6',
+              YPS: 'Link 1–2',
             } as Record<string, string>
           )[part.ref] || 'Not modeled';
-        initial = 'Not modeled';
+        initial = model === 'Not modeled' ? 'Not modeled' : 'Computed';
       }
     } else {
       let profile: ReturnType<typeof exampleSimulationProfile>;

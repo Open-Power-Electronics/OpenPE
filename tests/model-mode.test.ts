@@ -1,3 +1,4 @@
+import { circuitFor } from './power-fixture';
 import { createReferenceExample } from '../lib/reference-examples';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,7 +27,7 @@ import { parseProject as serviceParse } from '../server/project-format.mjs';
 import { buildSpiceDeck as serviceDeck } from '../plugins/spice-simulation/host/spice-format.mjs';
 
 test('choosing another passive model changes the solver device in all bounded compilers', () => {
-  const emc = createHomeExample('emc-flyback-demo').schematic;
+  const emc = circuitFor(createHomeExample('emc-flyback-demo'));
   for (const circuit of [
     switchingStageFixture(),
     createReferenceExample('reference-lm2598-to220-7-buck').schematic,
@@ -214,7 +215,7 @@ test('mode selection, retained model configuration, native Save/reopen and undo 
 });
 
 test('explicit intrinsic selection ignores inactive external bindings in every supported primitive compiler', () => {
-  const emc = createHomeExample('emc-flyback-demo').schematic;
+  const emc = circuitFor(createHomeExample('emc-flyback-demo'));
   const circuits = [
     switchingStageFixture(),
     createReferenceExample('reference-lm2598-to220-7-buck').schematic,
@@ -292,7 +293,7 @@ test('complete external bindings never fall back to intrinsic or fixed derivativ
       ref: '',
       name: 'EXTERNAL',
     },
-    { circuit: createHomeExample('emc-flyback-demo').schematic, ref: 'Q1', name: 'EMC_IRF520N' },
+    { circuit: circuitFor(createHomeExample('emc-flyback-demo')), ref: 'Q1', name: 'EMC_IRF520N' },
   ];
   for (const item of cases) {
     const part = item.ref

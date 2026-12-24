@@ -1,3 +1,4 @@
+import { exampleChildren } from './power-fixture';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
@@ -23,6 +24,7 @@ import {
   projectFromNativeFiles,
   projectNativeFiles,
   replaceNativeProjectFile,
+  withNativeProjectName,
 } from '../lib/kicad-project';
 import { parseProject, serializeProject } from '../lib/project';
 import { assertWindowsWriteBlocked } from '../scripts/native-file-test-helpers.mjs';
@@ -80,19 +82,21 @@ test('accepted EMC designs keep their write protection until project release, in
   const files = ['kicad_pro', 'kicad_pcb', 'kicad_sch', 'FCStd'].map((ext) =>
     path.join(dir, `emc-flyback.${ext}`),
   );
+  for (const child of exampleChildren['emc-flyback'])
+    files.push(path.join(dir, child + '.kicad_sch'));
   for (const file of files) await copyFile(path.join(emc, path.basename(file)), file);
   const entry = files[0];
   const bundle = await readNativeProject(entry);
   const original = await Promise.all(files.map((file) => readFile(file)));
-  assert.equal((await readdir(dir)).length, 4);
+  assert.equal((await readdir(dir)).length, files.length);
   const id = grants.create(entry);
   acceptNativeProject(grants, id, bundle);
   for (const file of files) await checkLocked(file);
   assert.deepEqual(await readNativeProject(entry, undefined, grants.locks(id)), bundle);
-  assert.equal((await readdir(dir)).length, 7);
+  assert.equal((await readdir(dir)).length, files.length * 2 - 1);
   const reader = createProjectDirectoryReader(grants);
   const listed = await reader.list(id);
-  assert.equal(listed.entries.length, 4);
+  assert.equal(listed.entries.length, files.length);
   const preview = (name: string) =>
     reader.read(
       id,
@@ -243,6 +247,64 @@ test('Save restores missing warnings, refuses replacements and never removes a f
   grants.release(fileId);
   assert.equal(await readFile(marker(file), 'utf8'), 'another application');
   await readFile(file);
+});
+
+test('Rename saves a complete native set in place and rolls back an interrupted handoff', async (t) => {
+  const { grants, blank } = await fixture(t);
+  const file = await blank('Owner');
+  const dir = path.dirname(file);
+  const rule = path.join(dir, 'Power.kicad_dru');
+  await writeFile(rule, '(version 1)\n');
+  const note = path.join(dir, 'Power.txt');
+  await writeFile(note, 'Unrelated');
+  const fileId = grants.create(file);
+  const bundle = await readNativeProject(file);
+  acceptNativeProject(grants, fileId, bundle);
+  const project = projectFromNativeFiles(bundle);
+  const renamed = withNativeProjectName({ ...project, name: 'New stage' });
+  const source = serializeProject(renamed);
+  const target = path.join(dir, 'New stage.kicad_pro');
+  const save = createNativeSave({
+    parseProject, projectNativeFiles, fileGrants: grants, atomicWrite,
+    showSaveDialog: async () => assert.fail('Rename should use the current directory'),
+    prepareProjectFiles: async () => {},
+  });
+  const request = { fileId, source, renameFiles: true };
+  await assert.rejects(save({ ...request, saveAs: true }), /Invalid project rename/);
+  for (const name of ['../Move', 'other/name', 'CON', 'Bad.', 'a.kicad_pro']) {
+    await assert.rejects(
+      save({ ...request, source: serializeProject({ ...project, name }) }),
+      /filename|name|project/i,
+    );
+  }
+  await writeFile(target, 'Foreign');
+  await assert.rejects(save(request), /already exists/);
+  assert.equal(await readFile(target, 'utf8'), 'Foreign');
+  await unlink(target);
+  await writeFile(rule, '(version 1)\n; external\n');
+  await assert.rejects(save(request), /changed on disk/);
+  assert.equal(await readFile(rule, 'utf8'), '(version 1)\n; external\n');
+  await writeFile(rule, '(version 1)\n');
+  const locks = grants.locks(fileId);
+  const failure = t.mock.method(locks, 'commit', () => { throw new Error('injected handoff failure'); });
+  await assert.rejects(save(request), /injected handoff failure/);
+  failure.mock.restore();
+  assert.equal(grants.get(fileId), file);
+  await checkLocked(file);
+  assert.deepEqual(await readNativeProject(file, undefined, locks), bundle);
+  assert.ok(!(await readdir(dir)).some((name) => name.includes('New stage')));
+  const result = await save(request);
+  assert.equal(result.renamedFrom, file);
+  assert.equal(grants.get(fileId), target);
+  assert.equal(grants.findOpen(file), undefined);
+  await checkLocked(target);
+  await checkLocked(path.join(dir, 'New stage.kicad_sch'));
+  assert.equal(await readFile(note, 'utf8'), 'Unrelated');
+  assert.deepEqual((await readdir(dir)).filter((name) => name.includes('Power')), ['Power.txt']);
+  const written = await readNativeProject(target, undefined, locks);
+  assert.equal(projectFromNativeFiles(written).name, 'New stage');
+  assert.equal(await readFile(path.join(dir, 'New stage.kicad_dru'), 'utf8'), '(version 1)\n');
+  await save({ fileId, source: serializeProject(projectFromNativeFiles(written)) });
 });
 
 test('Save as keeps the original locked through rollback, then hands off only on success', async (t) => {

@@ -11,7 +11,8 @@ const reviewedEntries = new Map(
 const MAX_MODEL_BYTES = 2 * 1024 * 1024;
 const importedTiPath = /^models\/ti\/([0-9a-f]{64})\/([A-Za-z0-9][A-Za-z0-9_.-]{0,95}\.lib)$/;
 const MAX_MODELS = 256;
-const MAX_PORTS = 64;
+// Full BQ79616-Q1 package, including its exposed ground pad.
+const MAX_PORTS = 65;
 const token = /^[A-Za-z0-9_+.$:#-]{1,128}$/;
 const modelName = /^[A-Za-z0-9_][A-Za-z0-9_.$:#-]{0,127}$/;
 const intrinsicPorts = {
@@ -134,7 +135,7 @@ function spiceModelDeclarations(bytes, tiImport = false) {
         if (pins.some((existing) => existing.toLowerCase() === pin.toLowerCase()))
           throw new Error(`Duplicate port in SPICE subcircuit ${name}.`);
         if (pins.length >= MAX_PORTS)
-          throw new Error('A SPICE subcircuit may expose at most 64 ports.');
+          throw new Error('A SPICE subcircuit may expose at most 65 ports.');
         pins.push(pin);
       }
       if (!pins.length) throw new Error(`SPICE subcircuit ${name} has no declared ports.`);

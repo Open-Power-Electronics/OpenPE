@@ -3,12 +3,8 @@ import { fmt, type Circuit, type Label, type Part, type Point, type Wire } from 
 import type { SExpr } from '@/lib/sexpr';
 import type { SchematicDisplayLayers } from '@/lib/schematic-layers';
 import { defaultSchematicLabelText, fieldId, partTransform } from '@/lib/schematic-edit';
-import {
-  globalLabelPath,
-  schematicJunctionRadius,
-  schematicLabelPose,
-  schematicWireWidth,
-} from '@/lib/schematic-view';
+import { schematicJunctionRadius, schematicWireWidth } from '@/lib/schematic-view';
+import { schematicLabelArtwork } from './schematic-label';
 import { useSchematicHighlight } from './SchematicVisualization';
 import { inactiveNetOpacity } from './PCBSelectionPaint';
 import { useTagColors } from './TagVisualization';
@@ -136,34 +132,6 @@ const DrawingJunction = memo(function DrawingJunction({
   );
 });
 
-function labelArtwork(
-  label: Pick<Label, 'scope' | 'text' | 'shape'>,
-  pose: ReturnType<typeof schematicLabelPose>,
-) {
-  const global = label.scope === 'global';
-  return [
-    global && (
-      <path
-        key="outline"
-        d={globalLabelPath(label)}
-        fill="var(--canvas)"
-        stroke="var(--wire)"
-        strokeWidth="0.25"
-      />
-    ),
-    <text
-      key="name"
-      x={pose.x}
-      y={pose.y}
-      textAnchor={pose.anchor}
-      className={global ? 'net-label global-net-label' : 'net-label'}
-    >
-      {label.text}
-    </text>,
-    <circle key="anchor" cx={0} cy={0} r="0.5" fill="var(--wire)" />,
-  ];
-}
-
 const noConnectPath = (x: number, y: number) =>
   `M ${x - 0.65} ${y - 0.65} l 1.3 1.3 M ${x - 0.65} ${y + 0.65} l 1.3 -1.3`;
 const noConnectStroke = { stroke: 'var(--symbol)', strokeWidth: 0.3 };
@@ -190,7 +158,7 @@ export function SchematicMarkerPreview({
     >
       {kind === 'no-connect'
         ? <path d={noConnectPath(0, 0)} {...noConnectStroke} />
-        : labelArtwork(label, schematicLabelPose(label))}
+        : schematicLabelArtwork(label).elements}
     </g>
   );
 }
@@ -202,7 +170,7 @@ const DrawingLabel = memo(function DrawingLabel({
   dy,
   onPointerDown,
 }: ObjectProps<Label>) {
-  const pose = schematicLabelPose(label);
+  const { rotation, elements } = schematicLabelArtwork(label);
   const focus = useSchematicHighlight();
   const member = focus?.markers.has(label.id);
   const color = member ? focus?.color : undefined;
@@ -213,11 +181,11 @@ const DrawingLabel = memo(function DrawingLabel({
       opacity={member || selected ? 1 : contextAlpha(focus)}
       data-export-opacity={focus ? 1 : undefined}
       className={`net-annotation${selected ? ' is-selected' : ''}`}
-      transform={`translate(${label.x + dx} ${label.y + dy}) rotate(${pose.rotation})`}
+      transform={`translate(${label.x + dx} ${label.y + dy}) rotate(${rotation})`}
       onPointerDown={(event) => onPointerDown(event, label.id)}
     >
       <SchematicSelectionPaint selected={selected} tagColor={color}>
-        {labelArtwork(label, pose)}
+        {elements}
       </SchematicSelectionPaint>
     </g>
   );

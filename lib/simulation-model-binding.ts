@@ -132,8 +132,8 @@ function physicalPins(circuit: Circuit, part: Part): SymbolModelPin[] {
       throw new Error('The component pin definitions are ambiguous.');
     pins.set(number, { number, name });
   }
-  if (!pins.size || pins.size > 64)
-    throw new Error('The model requires a symbol with 1–64 physical pins.');
+  if (!pins.size || pins.size > 65)
+    throw new Error('The model requires a symbol with 1–65 physical pins.');
   return [...pins.values()];
 }
 
@@ -171,7 +171,7 @@ export function externalModelBinding(
     !modelName.test(declaration.name) ||
     !['model', 'subcircuit'].includes(declaration.kind) ||
     !Array.isArray(declaration.pins) ||
-    declaration.pins.length > 64 ||
+    declaration.pins.length > 65 ||
     declaration.pins.some((pin) => !token.test(pin))
   )
     throw new Error('Invalid external model declaration.');

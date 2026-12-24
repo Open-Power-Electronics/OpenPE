@@ -64,6 +64,53 @@ function nativeRay(object: ModelCadObject, x: number, y: number) {
   return new THREE.Raycaster(start, end.sub(start).normalize());
 }
 
+test('panel labels share the body pose, skip picking and retire only their own meshes', () => {
+  const { root, scene, mesh, selection } = fixture();
+  const solid = body();
+  const updated = {
+    ...solid,
+    rotation: { x: 12, y: 25, z: 90 },
+    labels: [
+      { text: 'J1 +', x: 3, y: -2, heightMm: 1, rotation: 90 as const },
+      { text: 'GND', x: -3, y: 2, heightMm: 1, rotation: 0 as const },
+    ],
+  };
+  scene.update([solid]);
+  const stock = mesh(solid.id);
+  const stockCounts = disposed(stock.geometry, stock.material);
+  try {
+    scene.update([updated]);
+    root.updateMatrixWorld(true);
+    assert.equal(stock, mesh(solid.id));
+    const printing = stock.children[0];
+    assert.equal(printing.children.length, 2);
+    const [backing, ink] = printing.children as THREE.Mesh<THREE.BufferGeometry, THREE.Material>[];
+    const inkCounts = disposed(ink.geometry, ink.material);
+    assert.equal(backing.geometry.getAttribute('position').count, 12);
+    const points = backing.geometry.getAttribute('position');
+    const centre = new THREE.Vector3()
+      .fromBufferAttribute(points, 0)
+      .lerp(new THREE.Vector3().fromBufferAttribute(points, 2), 0.5);
+    assert.ok(
+      backing.localToWorld(centre).distanceTo(scenePoint(updated, { x: 3, y: -2, z: 5.015 })) <
+        1e-5,
+    );
+    assert.equal(nativeRay(updated, 3, -2).intersectObject(printing, true).length, 0);
+    scene.update([{ ...updated, position: solid.position }]);
+    assert.equal(stock.children[0], printing);
+    selection.update(new Set([solid.id]), true);
+    scene.update([{ ...updated, labels: updated.labels.slice(0, 1) }]);
+    assert.notEqual(stock.children[0], printing);
+    assert.deepEqual(inkCounts, { geometry: 1, material: 1 });
+    scene.update([solid]);
+    assert.equal(stock.children.length, 0);
+    assert.deepEqual(stockCounts, { geometry: 0, material: 0 });
+  } finally {
+    scene.dispose();
+  }
+  assert.deepEqual(stockCounts, { geometry: 1, material: 1 });
+});
+
 test('CAD Move and compound Rotate retain mesh resources and apply exact native-axis poses', () => {
   const { root, scene, mesh } = fixture();
   const first = body(),

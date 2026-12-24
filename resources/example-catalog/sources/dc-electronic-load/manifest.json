@@ -1,0 +1,26 @@
+{
+  "id": "dc-electronic-load",
+  "repository": "https://github.com/virtual-machinist/double-electronic-load",
+  "commit": "3d73745bd5e6a259c34c84fb12e0f8aa04ee212f",
+  "source": "double-electronic-load",
+  "license": "LICENSE.txt",
+  "author": "virtual-machinist (Double Electronic Load)",
+  "spdx": "CC-BY-SA-4.0",
+  "files": {
+    "LICENSE.txt": "7abe19ec9bb73b36141b999b861d24ad855e808bafe0f81e84cce28556f6c297",
+    "README.md": "fbe93675d47f1b7b35425cb46c8632549875fa9f3f6a1c4f3b4d8cf58983d9ba",
+    "double-electronic-load.kicad_pcb": "d08ae735dc70f16b7e45731da3807fe7dfbc4bd57ee6d97a3174967fe63ff089",
+    "double-electronic-load.kicad_pro": "7f3195042fb71588af98e94e7bc871bb3ee1fbf45f620ac21a3b905e881236ca",
+    "double-electronic-load.kicad_sch": "9b22a99066b239063ea98849db2293594d12f93d0234f249da1c40490f563f03"
+  },
+  "kicad": "bc82151111e9edddf4295228e6ceb5e0584c9c3e",
+  "models": {
+    "Capacitor_THT.3dshapes/C_Disc_D5.1mm_W3.2mm_P5.00mm.step": "b8d391a05cbfaf2403e9ae368daef7cb43632bcdc26d89280a1d10590dcad387",
+    "Package_DIP.3dshapes/DIP-8_W7.62mm.step": "4a377a56a8d9e9c0b86c095ef9ecc1869ac19e7f5069a3247b294250bf4f235d",
+    "Package_TO_SOT_THT.3dshapes/TO-220-3_Vertical.step": "7cb065d935df5771f0ba6e48ddd180863a121af76483dad7f18e667a7b68204a",
+    "Package_TO_SOT_THT.3dshapes/TO-92L.step": "2cc250afe6cbfbbfb286a07459ba8c54f941f4c76a1362067c369f808cbc996f",
+    "Potentiometer_THT.3dshapes/Potentiometer_Bourns_3296W_Vertical.step": "6840ef2119b907fb521c96fbec3b264341231a06f36ecb9ee71e11da5bfcab4a",
+    "Resistor_THT.3dshapes/R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal.step": "46710ac36957e4073ef7e80153823ef7db1ea12932074cb71f43bc4b476a74dc",
+    "Resistor_THT.3dshapes/R_Box_L14.0mm_W5.0mm_P9.00mm.step": "f561c22cd458c43d0d6eb5ab0255672ec57006346104cd6c32006ca4d1178472"
+  }
+}

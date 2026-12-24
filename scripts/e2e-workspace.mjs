@@ -25,7 +25,6 @@ import { createHash } from 'node:crypto';
 const homeManifest = JSON.parse(
   await readFile('resources/example-catalog/home-manifest.json', 'utf8'),
 );
-const homeExampleCount = homeManifest.recent.length + homeManifest.examples.length;
 const homeCircuitPreviews = '.home-example-preview svg:has(> defs)';
 const dir = path.resolve('test-results', `workspace-${Date.now()}`);
 await mkdir(dir, { recursive: true });
@@ -167,7 +166,7 @@ try {
   );
   await page.evaluate(() => window.releaseWorkspaceRecovery());
   await page.getByRole('region', { name: 'Welcome to OpenPE', exact: true }).waitFor();
-  assert.equal(await page.locator('.home-example').count(), homeExampleCount);
+  assert.equal(await page.locator('.home-example').count(), homeManifest.examples.length);
   assert.equal(await page.locator(homeCircuitPreviews).count(), 0);
   const brief = page.locator('.home-layout textarea');
   await brief.fill('Startup remains interactive');
@@ -175,7 +174,7 @@ try {
   await page.evaluate(() => window.releaseStartupPreviews());
   await page.waitForFunction(
     ({ selector, count }) => document.querySelectorAll(selector).length === count,
-    { selector: homeCircuitPreviews, count: homeExampleCount },
+    { selector: homeCircuitPreviews, count: homeManifest.examples.length },
   );
   assert.equal(await brief.inputValue(), 'Startup remains interactive');
   await brief.fill('');

@@ -1,3 +1,5 @@
+import { buildSpiceDeck, defaultTransient } from '../plugins/spice-simulation/domain/spice';
+import { circuitFor, deckFor, sheetFor } from './power-fixture';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test, { type TestContext } from 'node:test';
@@ -10,11 +12,7 @@ import { createPart, emptyCircuit } from '../lib/circuit';
 import { createProject } from '../lib/project';
 import { partFields } from '../lib/library';
 import { externalModelBindingFields } from '../lib/simulation-model-binding';
-import {
-  buildSpiceDeck,
-  defaultTransient,
-  simulationSupportError,
-} from '../plugins/spice-simulation/domain/spice';
+import { simulationSupportError } from '../plugins/spice-simulation/domain/spice';
 import { homeExampleCatalog, homeExampleNativePath } from '../lib/home-examples';
 import {
   simulationLibraryPath,
@@ -43,19 +41,20 @@ const internalModels = [
   { name: 'LM2596_TRANS', kind: 'subcircuit', pins: ['1', '2', '3', '4', '5'] },
 ];
 
-test('every external model in the ten actual Home schematics is declared in its mapped project library', async () => {
+test('every external model in the complete Home hierarchy is declared in its mapped project library', async () => {
   const { readNativeProject } = require('../electron/native-project.cjs');
   let checked = 0;
   for (const entry of homeExampleCatalog) {
     const filename = path.resolve(homeExampleNativePath(entry.id));
     const project = projectFromNativeFiles(await readNativeProject(filename));
-    for (const part of project.schematic.parts) {
+    let inspected = 0;
+    for (const part of circuitFor(project).parts) {
       const fields = partFields(part);
       const library = fields['Sim.Library'];
       if (!library) continue;
       const file = path.resolve(path.dirname(filename), simulationLibraryPath(library));
       const catalog = await readSpiceModelFile(file);
-      if (entry.file !== 'emc-flyback')
+      if (entry.id.startsWith('reference-'))
         assert.equal(
           catalog.models.length,
           1,
@@ -67,10 +66,15 @@ test('every external model in the ten actual Home schematics is declared in its 
       );
       if (entry.file === 'emc-flyback' && catalog.models.length === 1)
         assert.equal(path.basename(file, '.lib'), catalog.models[0].name);
+      inspected++;
+    }
+    if (entry.bench) {
+      assert.ok(inspected > 0, entry.file);
       checked++;
     }
+    if (entry.file === 'emc-flyback') assert.equal(inspected, 11);
   }
-  assert.ok(checked >= 16, 'The nine Home controllers and seven EMC bindings must be checked.');
+  assert.equal(checked, 15);
 });
 
 test('EMC native component bindings open their actual project library and preserve the compiled pin mapping', async () => {
@@ -78,6 +82,10 @@ test('EMC native component bindings open their actual project library and preser
   const filename = path.resolve('examples/emc-flyback/emc-flyback.kicad_pro');
   const project = projectFromNativeFiles(await readNativeProject(filename));
   const assignments = {
+    D1: ['EMC_SS510C', 'EMC_SS510C', '2=A 1=K'],
+    D5: ['EMC_board', 'EMC_RED', '2=A 1=K'],
+    D6: ['EMC_board', 'EMC_GREEN', '2=A 1=K'],
+    U2: ['EMC_board', 'EMC_BIAS', '3=1 1=2 2=3'],
     Q1: ['EMC_IRF520N', 'EMC_IRF520N', '2=D 1=G 3=S'],
     D2: ['EMC_ES2D', 'EMC_ES2D', '2=A 1=K'],
     D3: ['EMC_SS510C', 'EMC_SS510C', '2=A 1=K'],
@@ -106,9 +114,10 @@ test('EMC native component bindings open their actual project library and preser
       },
     },
   });
-  const deck = buildSpiceDeck(project.schematic, defaultTransient(project.schematic));
+  const d = circuitFor(project);
+  const deck = deckFor(project);
   for (const [ref, [library, name, pins]] of Object.entries(assignments)) {
-    const part = project.schematic.parts.find((part) => part.ref === ref)!;
+    const part = d.parts.find((part) => part.ref === ref)!;
     const fields = partFields(part);
     assert.equal(fields['Sim.Library'], `models/${library}.lib`);
     assert.equal(fields['Sim.Name'], name);
@@ -118,7 +127,7 @@ test('EMC native component bindings open their actual project library and preser
     assert.equal(result.path, fields['Sim.Library']);
     const declaration = result.models.find((model: { name: string }) => model.name === name);
     assert.ok(declaration, `${ref}: assigned declaration must be available in Choose model`);
-    const binding = externalModelBindingFields(project.schematic, part, declaration);
+    const binding = externalModelBindingFields(sheetFor(project, ref), part, declaration);
     assert.equal(binding['Sim.Pins'], pins);
     assert.equal(binding['Sim.Device'], fields['Sim.Device']);
     part.fields = Object.fromEntries(
@@ -127,8 +136,8 @@ test('EMC native component bindings open their actual project library and preser
       ),
     );
   }
-  assert.equal(simulationSupportError(project.schematic), '');
-  assert.deepEqual(buildSpiceDeck(project.schematic, defaultTransient(project.schematic)), deck);
+  assert.equal(simulationSupportError(d), '');
+  assert.deepEqual(buildSpiceDeck(d, defaultTransient(d)), deck);
 });
 
 test('declaration discovery lists actual model names and subcircuit ports without exposing local definitions or controls', () => {
@@ -164,7 +173,7 @@ test('declaration discovery rejects ambiguous, malformed, binary and oversized l
     '.model fine D\n.control\n',
     '.model fine D\n.endc\n',
     '.model fine D\n.control\n.control\n.endc\n',
-    '.subckt too-many ' + Array.from({ length: 65 }, (_, i) => String(i)).join(' ') + '\n.ends\n',
+    '.subckt too-many ' + Array.from({ length: 66 }, (_, i) => String(i)).join(' ') + '\n.ends\n',
     Array.from({ length: 257 }, (_, i) => `.model d${i} D`).join('\n'),
   ])
     assert.throws(() => spiceModelDeclarations(Buffer.from(source)));

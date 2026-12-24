@@ -1,3 +1,4 @@
+import { defaultAgentPreferences } from '../server/workspace-format.mjs';
 import { formatTestProjectSource } from './format-test-project.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -22,7 +23,7 @@ const options = {
       const LibraryChooser = React.lazy(() => import('./components/LibraryChooser'));
       const root = createRoot(document.getElementById('root'));
       root.render(<Workspace/>);
-      window.showFootprints = () => root.render(<React.Suspense fallback={null}><LibraryChooser kind="footprints" onClose={()=>{}} onChoose={()=>{}}/></React.Suspense>);`,
+      window.showFootprints = (requireModel=false) => root.render(<React.Suspense fallback={null}><LibraryChooser key={String(requireModel)} kind="footprints" requireModel={requireModel} onClose={()=>{}} onChoose={()=>{}}/></React.Suspense>);`,
     resolveDir: process.cwd(),
     loader: 'tsx',
   },
@@ -43,7 +44,7 @@ const options = {
           { filter: /[\\/]lib[\\/]create-home-example\.ts$/ },
           async ({ path: file }) => {
             const original = await readFile(file, 'utf8');
-            const marker = '  const source = projectSources.get(id);';
+            const marker = '  const native = powerProjects.get(id);';
             assert.ok(
               original.includes(marker),
               'Instrumentation counts the real example factory.',
@@ -99,6 +100,7 @@ for (const deferred of [
   'node_modules/katex/',
   'node_modules/react-markdown/',
   'lib/reference-examples.json',
+  'lib/power-examples.json',
   'lib/emc-flyback-example.json',
   'lib/pfc-boost-stm32-example.json',
 ])
@@ -150,9 +152,9 @@ const emcSource = await readFile('lib/emc-flyback-example.json', 'utf8');
 const homeManifest = JSON.parse(
   await readFile('resources/example-catalog/home-manifest.json', 'utf8'),
 );
-const homeCatalog = [...homeManifest.recent, ...homeManifest.examples];
-assert.equal(homeCatalog.length, 11);
-assert.equal(new Set(homeCatalog.map((entry) => entry.id)).size, 11);
+const homeCatalog = [...homeManifest.examples, ...homeManifest.references];
+assert.equal(homeCatalog.length, 16);
+assert.equal(new Set(homeCatalog.map((entry) => entry.id)).size, 16);
 const projectId = '00000000-0000-4000-8000-000000000001';
 let recovery = {
   version: 2,
@@ -171,7 +173,7 @@ let recovery = {
   provider: 'codex',
   effort: 'low',
   approvalMode: 'review',
-  models: {},
+  models: { ...defaultAgentPreferences.models },
 };
 const files = new Map(
   bundle.outputFiles.map((file) => [
@@ -202,7 +204,7 @@ try {
   });
   page.on('pageerror', (error) => errors.push(error.message));
   page.setDefaultTimeout(15000);
-  await page.addInitScript(({ examples, recent }) => {
+  await page.addInitScript(({ examples, references }) => {
     window.localExampleFactories = 0;
     window.openpe = {
       titleBarOverlay: false,
@@ -216,11 +218,12 @@ try {
       connection: async () => ({ base: 'http://localhost', token: 'test' }),
       newFile: async () => crypto.randomUUID(),
       listExamples: async () => ({
-        entries: examples.map((item) => ({ ...item, section: item.root })),
+        entries: [...examples, ...references].map((item) => ({ ...item, section: item.root })),
         warnings: [],
       }),
-      listRecent: async () => ({ initialized: false, entries: recent, warnings: [] }),
+      listRecent: async () => ({ initialized: false, entries: [], warnings: [] }),
       onRecentChanged: () => () => {},
+      projectDirectory: async () => ({ entries: [], truncated: false }),
       releaseFile: async () => {},
       setDirty: async () => {},
       onCloseRequested: () => () => {},
@@ -254,6 +257,12 @@ try {
         library: 'Fixture',
         description: 'Test footprint',
       };
+      const result = { entries: [entry], libraries: ['Fixture'], total: 1 };
+      if (route.request().headers().accept === 'application/x-ndjson')
+        return route.fulfill({
+          contentType: 'application/x-ndjson',
+          body: JSON.stringify({ type: 'result', result }) + '\n',
+        });
       return route.fulfill({
         json: url.searchParams.has('id')
           ? {
@@ -266,14 +275,17 @@ try {
               pads: ['1'],
               models: [{ path: 'Fixture.step' }],
             }
-          : { entries: [entry], libraries: ['Fixture'], total: 1 },
+          : result,
       });
     }
     if (url.pathname === '/api/library-model') {
       modelRequests++;
       return route.fulfill({
         status: 422,
-        json: { error: 'The linked 3D model is unavailable. The 2D footprint can still be used.' },
+        json: {
+          error: 'The linked STEP model is unavailable.',
+          code: 'OPENPE_LIBRARY_ASSET_UNAVAILABLE',
+        },
       });
     }
     if (/^\/(brand|agents|cursors)\/[\w.-]+\.(svg|png)$/.test(url.pathname))
@@ -282,8 +294,10 @@ try {
   });
   const mount = async () => {
     await page.goto('http://localhost');
-    for (const file of ['app/globals.css', 'app/workspace.css'])
+    for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
       await page.addStyleTag({ content: await readFile(file, 'utf8') });
+    for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
+      await page.addStyleTag({ content: file.text });
     await page.addScriptTag({
       type: 'module',
       url: 'http://localhost/bundles/' + path.basename(entry),
@@ -323,7 +337,7 @@ try {
   await page.getByRole('tab', { name: 'Appearance', exact: true }).waitFor();
   await button('Done').click();
   await button('Plugins').click();
-  await page.getByRole('button', { name: /^Marketplace/ }).waitFor();
+  await page.getByRole('button', { name: /^All plugins / }).waitFor();
   assert.ok(requested.has(chunkFor('PluginsPage')));
   await page.getByRole('button', { name: 'Return to workspace', exact: true }).click();
   recovery.documents[0].sessions[0].messages = [
@@ -408,26 +422,28 @@ try {
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
 
   await page.evaluate(() => window.showFootprints());
-  await page.getByLabel('Footprint preview', { exact: true }).waitFor();
+  await page.getByRole('img', { name: 'Footprint preview', exact: true }).waitFor();
   assert.equal(
     requested.has(chunkFor('ModelPreview')),
     false,
     '2D browsing does not load Three.js.',
   );
   assert.equal(modelRequests, 0);
-  await button('3D model').click();
+  await page.evaluate(() => window.showFootprints(true));
+  await page.getByRole('region', { name: 'Model preview' }).waitFor();
   await page
-    .getByText('The linked 3D model is unavailable. The 2D footprint can still be used.', {
+    .getByText('The linked STEP model is unavailable.', {
       exact: true,
     })
     .waitFor();
   assert.ok(requested.has(chunkFor('ModelPreview')));
   assert.equal(modelRequests, 1);
-  await button('Footprint').click();
-  await page.getByLabel('Footprint preview', { exact: true }).waitFor();
+  await page.evaluate(() => window.showFootprints());
+  await page.getByRole('img', { name: 'Footprint preview', exact: true }).waitFor();
 
-  const recoveredDraft = projectNativeFiles(parseProject(recovery.documents[0].source));
-  recoveredDraft.files[0].source = '{unfinished';
+  const { source: restoredSource, filename } = recovery.documents[0];
+  const recoveredDraft = projectNativeFiles(parseProject(restoredSource), filename);
+  recoveredDraft.files.find((file) => file.name === recoveredDraft.entry).source = '{unfinished';
   recovery.documents[0].sourceDraft = JSON.stringify(recoveredDraft);
   await mount();
   await page.getByRole('textbox', { name: 'Project file source', exact: true }).waitFor();
@@ -447,8 +463,8 @@ try {
     'Home starts without example preflight warnings.',
   );
   await page.waitForFunction(
-    (count) => document.querySelectorAll('.home-example-preview svg').length === count,
-    homeCatalog.length,
+    (count) => document.querySelectorAll('.home-example-preview > svg > defs').length === count,
+    homeManifest.examples.length,
   );
   assert.ok(
     [...requested].some((url) => exampleDataChunks.has(url)),
@@ -487,6 +503,55 @@ try {
     },
     { buck, source: references[buck], emcSource, nativeId },
   );
+  const examples = page.getByRole('region', { name: 'Examples', exact: true });
+  const more = examples.getByRole('button', { name: 'Load more', exact: true });
+  assert.equal(await page.getByRole('heading', { name: 'Reference circuits' }).count(), 0);
+  await more.focus();
+  for (const type of ['keydown', 'keyup']) {
+    for (const guard of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
+      assert.equal(
+        await more.evaluate(
+          (element, { type, guard }) =>
+            element.dispatchEvent(
+              new KeyboardEvent(type, { key: 'Enter', bubbles: true, cancelable: true, ...guard }),
+            ),
+          { type, guard },
+        ),
+        false,
+      );
+    }
+  }
+  const titles = examples.locator('.home-example h3');
+  assert.equal(await titles.count(), 6);
+  await page.keyboard.press('Enter');
+  assert.deepEqual(
+    await titles.allTextContents(),
+    homeCatalog.slice(0, 15).map((entry) => entry.title),
+  );
+  await page.waitForFunction(
+    () => document.querySelectorAll('.home-example-preview > svg > defs').length === 15,
+  );
+  assert.equal(await examples.locator('.home-example:focus h3').textContent(), 'LM2596 Buck');
+  const viewport = await page.locator('.home-scroll').boundingBox();
+  const added = await examples
+    .locator('.home-example')
+    .evaluateAll((cards) => cards.slice(6).map((card) => card.getBoundingClientRect().toJSON()));
+  assert.ok(
+    added.every(({ top, bottom }) => top >= viewport.y && bottom <= viewport.y + viewport.height),
+  );
+  const toggle = examples.getByRole('button', { name: 'Examples', exact: true });
+  await toggle.click();
+  assert.equal(await more.isVisible(), false);
+  await toggle.click();
+  assert.equal(await titles.count(), 15);
+  await more.click();
+  assert.deepEqual(
+    await titles.allTextContents(),
+    homeCatalog.map((entry) => entry.title),
+  );
+  assert.equal(await more.count(), 0);
+  assert.ok(await page.locator('.home-scroll').evaluate((el) => el.scrollWidth <= el.clientWidth));
+  console.log('Home Load more passed for 6, 15 and 16 cards, focus, folding and IME.');
   await button('Open LM2596 Buck example').click();
   await page.getByTestId('schematic-canvas').waitFor();
   assert.equal(
@@ -495,6 +560,8 @@ try {
     'Opening a deferred example starts clean.',
   );
   await button('Home').click();
+  await examples.waitFor();
+  assert.equal(await titles.count(), homeManifest.examples.length);
   await button('Open EMC Flyback example').click();
   await page.locator(`[data-project-id="${nativeId}"]`).waitFor();
   await page.getByTestId('schematic-canvas').waitFor();

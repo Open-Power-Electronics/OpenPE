@@ -1,0 +1,2597 @@
+(kicad_sch
+  (version 20260306)
+  (generator "eeschema")
+  (generator_version "10.0")
+  (uuid "99406960-6471-53aa-ab1e-b07c74fd6e16")
+  (title_block
+    (title "Testbench")
+    (company "${ORG}")
+    (date "${ISSUE_DATE}")
+    (rev "${REV}"))
+  (lib_symbols
+    (symbol "Simulation_SPICE:VDC"
+      (pin_numbers
+        (hide yes))
+      (pin_names
+        (offset 0.0254))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "V"
+        (at 2.54 2.54 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Value" "1"
+        (at 2.54 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Footprint" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" "https://ngspice.sourceforge.io/docs/ngspice-html-manual/manual.xhtml#sec_Independent_Sources_for"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Voltage source, DC"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Sim.Pins" "1=+ 2=-"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Sim.Type" "DC"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Sim.Device" "V"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "ki_keywords" "simulation"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "VDC_0_0"
+        (polyline
+          (pts
+            (xy -1.27 0.254)
+            (xy 1.27 0.254))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy -0.762 -0.254)
+            (xy -1.27 -0.254))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0.254 -0.254)
+            (xy -0.254 -0.254))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 1.27 -0.254)
+            (xy 0.762 -0.254))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (text "+"
+          (at 0 1.905 0)
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (symbol "VDC_0_1"
+        (circle
+          (center 0 0)
+          (radius 2.54)
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type background))))
+      (symbol "VDC_1_1"
+        (pin passive line
+          (at 0 5.08 270)
+          (length 2.54)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 0 -5.08 90)
+          (length 2.54)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "Device:R"
+      (pin_numbers
+        (hide yes))
+      (pin_names
+        (offset 0))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "R"
+        (at 2.032 0 90)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "R"
+        (at 0 0 90)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" ""
+        (at -1.778 0 90)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Resistor"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "R res resistor"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "R_*"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "R_0_1"
+        (rectangle
+          (start -1.016 -2.54)
+          (end 1.016 2.54)
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "R_1_1"
+        (pin passive line
+          (at 0 3.81 270)
+          (length 1.27)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 0 -3.81 90)
+          (length 1.27)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no)))
+  (embedded_fonts no)
+  (rectangle
+    (start 12.7 12.7)
+    (end 190.5 194.31)
+    (stroke
+      (width 0.15)
+      (type dash))
+    (fill
+      (type none))
+    (uuid "695ba098-601e-5968-a66c-5e48b820ead4"))
+  (text "SIMULATION TESTBENCH (virtual)"
+    (exclude_from_sim no)
+    (at 15.24 16.51 0)
+    (effects
+      (font
+        (size 2.3 2.3)
+        (bold yes))
+      (justify left))
+    (uuid "239941f4-c6c7-5915-a433-6856da2b7de3"))
+  (text "16 series cells    /    35 mΩ per cell    /    8.8 V auxiliary supply"
+    (exclude_from_sim no)
+    (at 187.96 16.51 0)
+    (effects
+      (font
+        (size 1.5 1.5))
+      (justify right))
+    (uuid "5edcd9c2-f96d-5ef1-a94d-b39c4724bca7"))
+  (wire
+    (pts
+      (xy 22.86 25.4)
+      (xy 22.86 29.21))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "5f333131-834f-539e-adbb-a9e737d92210"))
+  (global_label "STACK_01"
+    (shape passive)
+    (at 22.86 25.4 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "1f68f918-1279-5361-a0f6-f09e5cb4bc33"))
+  (wire
+    (pts
+      (xy 22.86 39.37)
+      (xy 22.86 44.45))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "03547027-28d2-5e80-a84b-45e138c582fe"))
+  (wire
+    (pts
+      (xy 22.86 52.07)
+      (xy 22.86 55.88))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "a7c33be4-04ba-5635-a203-1d6e73abeca3"))
+  (global_label "STACK_00"
+    (shape passive)
+    (at 22.86 55.88 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "bd36a8f6-5a6f-52cb-ab5a-a3a0bb28c299"))
+  (wire
+    (pts
+      (xy 67.31 25.4)
+      (xy 67.31 29.21))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "49c5e46d-6fac-58a2-ad72-9103837b839c"))
+  (global_label "STACK_02"
+    (shape passive)
+    (at 67.31 25.4 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "6c2967a7-c006-5b98-abd8-ba25ae1a50fa"))
+  (wire
+    (pts
+      (xy 67.31 39.37)
+      (xy 67.31 44.45))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "121dccfd-9704-5f8e-a3b3-edeb484e6138"))
+  (wire
+    (pts
+      (xy 67.31 52.07)
+      (xy 67.31 55.88))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "b73d497b-cafe-53f0-a980-25a50dee121e"))
+  (global_label "STACK_01"
+    (shape passive)
+    (at 67.31 55.88 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "1ee6a1d6-c388-572b-a939-edc0fa8a0fe1"))
+  (wire
+    (pts
+      (xy 111.76 25.4)
+      (xy 111.76 29.21))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "55eaa9d9-a555-5f26-abe6-7b9fc2fb0218"))
+  (global_label "STACK_03"
+    (shape passive)
+    (at 111.76 25.4 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "cdd93e56-9c6f-5bc7-ab81-74dcd25cddd1"))
+  (wire
+    (pts
+      (xy 111.76 39.37)
+      (xy 111.76 44.45))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "5524eabb-c7b3-5068-a443-536195a96452"))
+  (wire
+    (pts
+      (xy 111.76 52.07)
+      (xy 111.76 55.88))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "14f9ddc5-ea86-597e-a9a7-f08b08a767c8"))
+  (global_label "STACK_02"
+    (shape passive)
+    (at 111.76 55.88 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "7ae2d603-9b2e-51e8-af9c-f545bcebdbae"))
+  (wire
+    (pts
+      (xy 156.21 25.4)
+      (xy 156.21 29.21))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "4d317289-9f1f-5556-ab83-226bc736274c"))
+  (global_label "STACK_04"
+    (shape passive)
+    (at 156.21 25.4 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "fbc60791-aa52-583e-a3b2-10eb91a6e1c4"))
+  (wire
+    (pts
+      (xy 156.21 39.37)
+      (xy 156.21 44.45))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "f5f61bf8-d745-5029-a349-984a3c29e22f"))
+  (wire
+    (pts
+      (xy 156.21 52.07)
+      (xy 156.21 55.88))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "269e2b20-f80d-5405-a189-7eb68a04383f"))
+  (global_label "STACK_03"
+    (shape passive)
+    (at 156.21 55.88 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "611c4ba0-5995-5f8d-a794-6732fb5b96db"))
+  (wire
+    (pts
+      (xy 22.86 69.85)
+      (xy 22.86 73.66))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "c13232a9-55ff-5782-a3e1-f19b3bcfd1a0"))
+  (global_label "STACK_05"
+    (shape passive)
+    (at 22.86 69.85 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "cf23d633-53d3-5eb8-a2bd-ec4dd6a2e71e"))
+  (wire
+    (pts
+      (xy 22.86 83.82)
+      (xy 22.86 87.63))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "f9e0eec1-235c-542a-a1b9-af77647b14ac"))
+  (wire
+    (pts
+      (xy 22.86 95.25)
+      (xy 22.86 99.06))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "265b3d69-4742-5356-a2d0-a357d9d9f890"))
+  (global_label "STACK_04"
+    (shape passive)
+    (at 22.86 99.06 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "9ff48195-35b0-55d2-a5fe-f89354d2a214"))
+  (wire
+    (pts
+      (xy 67.31 69.85)
+      (xy 67.31 73.66))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "291caa10-fb1c-59e1-a550-3116260dce53"))
+  (global_label "STACK_06"
+    (shape passive)
+    (at 67.31 69.85 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "2d80b631-5c12-518a-a08f-a4f3ce589b00"))
+  (wire
+    (pts
+      (xy 67.31 83.82)
+      (xy 67.31 87.63))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "b9b0f222-f23e-588f-a3f6-07cc3e5e5e65"))
+  (wire
+    (pts
+      (xy 67.31 95.25)
+      (xy 67.31 99.06))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "f5abb6e0-dbf3-5a5d-a515-38d2baef9473"))
+  (global_label "STACK_05"
+    (shape passive)
+    (at 67.31 99.06 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "7f2e67e5-eab7-5a66-af29-2cf7c2fcec64"))
+  (wire
+    (pts
+      (xy 111.76 69.85)
+      (xy 111.76 73.66))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "5e259cc7-29db-5634-a02b-14915443168a"))
+  (global_label "STACK_07"
+    (shape passive)
+    (at 111.76 69.85 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "eb027a4c-700d-52c9-a263-275abb2c0543"))
+  (wire
+    (pts
+      (xy 111.76 83.82)
+      (xy 111.76 87.63))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "65a1da6f-a932-5934-a246-628561198eae"))
+  (wire
+    (pts
+      (xy 111.76 95.25)
+      (xy 111.76 99.06))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "3607cb55-c7da-5db2-a548-cb93ace5b15c"))
+  (global_label "STACK_06"
+    (shape passive)
+    (at 111.76 99.06 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "3d383514-99c4-5995-a4e2-2296f253829b"))
+  (wire
+    (pts
+      (xy 156.21 69.85)
+      (xy 156.21 73.66))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "31707d20-4129-54b1-a179-aa92cda45417"))
+  (global_label "STACK_08"
+    (shape passive)
+    (at 156.21 69.85 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "9c274c9a-2150-5c13-a8fe-2fe03905f54d"))
+  (wire
+    (pts
+      (xy 156.21 83.82)
+      (xy 156.21 87.63))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "2aba8bb5-ed48-59d2-aa6e-3a3fccd14928"))
+  (wire
+    (pts
+      (xy 156.21 95.25)
+      (xy 156.21 99.06))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "0c6bf207-683d-5cf0-a8bf-598d518c5132"))
+  (global_label "STACK_07"
+    (shape passive)
+    (at 156.21 99.06 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "d0d9f8f2-8b68-5b9f-aea8-bef89a9334c9"))
+  (wire
+    (pts
+      (xy 22.86 113.03)
+      (xy 22.86 116.84))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "eaccbf48-24a9-55a9-affd-786aa518636f"))
+  (global_label "STACK_09"
+    (shape passive)
+    (at 22.86 113.03 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "6036add8-461e-5281-a989-08b67fbbc3d3"))
+  (wire
+    (pts
+      (xy 22.86 127)
+      (xy 22.86 129.54))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "eb4a98ba-1c9e-5cb7-a9e1-26448d10e9ad"))
+  (wire
+    (pts
+      (xy 22.86 137.16)
+      (xy 22.86 140.97))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "530d4a6e-1ac6-5193-a3da-650ceeb09595"))
+  (global_label "STACK_08"
+    (shape passive)
+    (at 22.86 140.97 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "2a59fa46-6d49-54c3-a039-1aec402c9215"))
+  (wire
+    (pts
+      (xy 67.31 113.03)
+      (xy 67.31 116.84))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "05750ec9-f3f0-534e-a84f-6e4b8cb1e2ac"))
+  (global_label "STACK_10"
+    (shape passive)
+    (at 67.31 113.03 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "ccf06460-2056-5321-ac64-e9069ce6ffbb"))
+  (wire
+    (pts
+      (xy 67.31 127)
+      (xy 67.31 129.54))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "fc2c04f9-a6b6-5126-a4fd-db6795f67b10"))
+  (wire
+    (pts
+      (xy 67.31 137.16)
+      (xy 67.31 140.97))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "942b21ab-d37d-5164-aecd-1755605cbaaa"))
+  (global_label "STACK_09"
+    (shape passive)
+    (at 67.31 140.97 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "404e3428-9f52-5935-aa97-fc06c4acb49f"))
+  (wire
+    (pts
+      (xy 111.76 113.03)
+      (xy 111.76 116.84))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "8ac81bd3-0f29-5f58-a199-81b5b1d7d1a6"))
+  (global_label "STACK_11"
+    (shape passive)
+    (at 111.76 113.03 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "fac584e8-5639-5c11-a2f6-89eee398ad63"))
+  (wire
+    (pts
+      (xy 111.76 127)
+      (xy 111.76 129.54))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "4ad5524c-1c37-50f9-a9c4-f16ae45f0d3b"))
+  (wire
+    (pts
+      (xy 111.76 137.16)
+      (xy 111.76 140.97))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "a3bfe1f2-c3a1-5ddb-a1d1-7320408be84d"))
+  (global_label "STACK_10"
+    (shape passive)
+    (at 111.76 140.97 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "3b648fa0-861d-5b09-aee2-65c2b90f158f"))
+  (wire
+    (pts
+      (xy 156.21 113.03)
+      (xy 156.21 116.84))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "f4384bff-d078-51b0-adc9-72fd69be0c2a"))
+  (global_label "STACK_12"
+    (shape passive)
+    (at 156.21 113.03 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "77402e09-c486-5ee2-a8d9-44179259270c"))
+  (wire
+    (pts
+      (xy 156.21 127)
+      (xy 156.21 129.54))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "99eb07e0-accc-59c5-ab92-5df2c1a6369b"))
+  (wire
+    (pts
+      (xy 156.21 137.16)
+      (xy 156.21 140.97))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "826353f4-27c2-57b1-a332-831ec346f5c7"))
+  (global_label "STACK_11"
+    (shape passive)
+    (at 156.21 140.97 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "8543f53a-c5f0-57f3-adff-e9f01e2032ad"))
+  (wire
+    (pts
+      (xy 22.86 156.21)
+      (xy 22.86 160.02))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "fe0983a5-ffa9-5502-a17e-5d1bdcfb422c"))
+  (global_label "STACK_13"
+    (shape passive)
+    (at 22.86 156.21 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "82b48ad3-c709-5d40-a515-1d19ca736afa"))
+  (wire
+    (pts
+      (xy 22.86 170.18)
+      (xy 22.86 173.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "ecc51d0f-11b0-5934-a338-2f25fa75900e"))
+  (wire
+    (pts
+      (xy 22.86 181.61)
+      (xy 22.86 185.42))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "c2ee8302-0e7d-59a7-af23-eb4c9991ecf5"))
+  (global_label "STACK_12"
+    (shape passive)
+    (at 22.86 185.42 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "3978e27b-5532-5588-a9d1-41151b82448e"))
+  (wire
+    (pts
+      (xy 67.31 156.21)
+      (xy 67.31 160.02))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "da99fdc7-2a6e-54e8-a79d-8b21b91d7b4e"))
+  (global_label "STACK_14"
+    (shape passive)
+    (at 67.31 156.21 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "038fc75b-d4f2-51a0-a321-5001df52c35a"))
+  (wire
+    (pts
+      (xy 67.31 170.18)
+      (xy 67.31 173.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "1d3f0e79-57b3-58fe-aaba-2227de18a9d0"))
+  (wire
+    (pts
+      (xy 67.31 181.61)
+      (xy 67.31 185.42))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "5cf0ec77-b20c-5598-a20d-bb39c4686bf6"))
+  (global_label "STACK_13"
+    (shape passive)
+    (at 67.31 185.42 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "2d10a83e-591d-52ff-a617-b5840daf7e01"))
+  (wire
+    (pts
+      (xy 111.76 156.21)
+      (xy 111.76 160.02))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "d857a008-80dd-5ae5-a960-d4be6dcc9727"))
+  (global_label "STACK_15"
+    (shape passive)
+    (at 111.76 156.21 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "65432117-9de0-5190-a4d7-ba0d9caf78b2"))
+  (wire
+    (pts
+      (xy 111.76 170.18)
+      (xy 111.76 173.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "53dcbdb4-f262-55f5-a795-0bfe2de40ebb"))
+  (wire
+    (pts
+      (xy 111.76 181.61)
+      (xy 111.76 185.42))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "7f245d57-2643-57a8-ad6f-a011a417715e"))
+  (global_label "STACK_14"
+    (shape passive)
+    (at 111.76 185.42 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "acd06397-1902-5de0-adc5-f6bdbb75aa42"))
+  (wire
+    (pts
+      (xy 156.21 156.21)
+      (xy 156.21 160.02))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "63080b46-d7b2-5b9f-a9e8-b4f09f670b55"))
+  (global_label "STACK_16"
+    (shape passive)
+    (at 156.21 156.21 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "9e411fdd-3fdd-54a6-a096-f63b088c8ca8"))
+  (wire
+    (pts
+      (xy 156.21 170.18)
+      (xy 156.21 173.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "c6d7888c-62d6-5bed-a870-aa2e7fa812a3"))
+  (wire
+    (pts
+      (xy 156.21 181.61)
+      (xy 156.21 185.42))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "dc1c9811-ba0a-51d6-ab99-613737472b10"))
+  (global_label "STACK_15"
+    (shape passive)
+    (at 156.21 185.42 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "75774c27-c756-5350-a6c1-f17d5a7fa4aa"))
+  (symbol
+    (lib_id "Simulation_SPICE:VDC")
+    (at 22.86 34.29 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "b5af1662-dcd6-5655-a5b3-7ec4fbecce7b")
+    (property "Reference" "V1"
+      (at 27.94 33.02 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "${SIM.PARAMS}"
+      (at 27.94 35.814 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "V1")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 22.86 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 1"
+      (at 22.86 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "V"
+      (at 22.86 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Type" "DC"
+      (at 22.86 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 22.86 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Params" "dc=3.63"
+      (at 22.86 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (symbol
+    (lib_id "Device:R")
+    (at 22.86 48.26 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "a4a5f5c9-acda-565e-ad88-694f71e15980")
+    (property "Reference" "R901"
+      (at 27.94 46.99 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "35m"
+      (at 27.94 49.784 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "R901")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 22.86 48.26 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 1"
+      (at 22.86 48.26 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "R"
+      (at 22.86 48.26 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 22.86 48.26 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1)))))
+  (symbol
+    (lib_id "Simulation_SPICE:VDC")
+    (at 67.31 34.29 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "b4af14cf-dbd6-54c2-a4b3-7d31faeccce8")
+    (property "Reference" "V2"
+      (at 72.39 33.02 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "${SIM.PARAMS}"
+      (at 72.39 35.814 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "V2")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 67.31 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 2"
+      (at 67.31 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "V"
+      (at 67.31 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Type" "DC"
+      (at 67.31 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 67.31 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Params" "dc=3.64"
+      (at 67.31 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (symbol
+    (lib_id "Device:R")
+    (at 67.31 48.26 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "a1a5f110-adda-57f1-aa88-649672e15b13")
+    (property "Reference" "R902"
+      (at 72.39 46.99 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "35m"
+      (at 72.39 49.784 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "R902")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 67.31 48.26 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 2"
+      (at 67.31 48.26 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "R"
+      (at 67.31 48.26 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 67.31 48.26 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1)))))
+  (symbol
+    (lib_id "Simulation_SPICE:VDC")
+    (at 111.76 34.29 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "b3af133c-d6d6-5ce3-a3b3-7b9efdecd1a1")
+    (property "Reference" "V3"
+      (at 116.84 33.02 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "${SIM.PARAMS}"
+      (at 116.84 35.814 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "V3")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 111.76 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 3"
+      (at 111.76 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "V"
+      (at 111.76 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Type" "DC"
+      (at 111.76 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 111.76 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Params" "dc=3.65"
+      (at 111.76 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (symbol
+    (lib_id "Device:R")
+    (at 111.76 48.26 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "a2a5f2a3-aeda-5984-ab88-662973e15ca6")
+    (property "Reference" "R903"
+      (at 116.84 46.99 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "35m"
+      (at 116.84 49.784 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "R903")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 111.76 48.26 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 3"
+      (at 111.76 48.26 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "R"
+      (at 111.76 48.26 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 111.76 48.26 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1)))))
+  (symbol
+    (lib_id "Simulation_SPICE:VDC")
+    (at 156.21 34.29 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "b2af11a9-d5d6-5b50-a2b3-7a0bfcecd00e")
+    (property "Reference" "V4"
+      (at 161.29 33.02 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "${SIM.PARAMS}"
+      (at 161.29 35.814 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "V4")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 156.21 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 4"
+      (at 156.21 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "V"
+      (at 156.21 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Type" "DC"
+      (at 156.21 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 156.21 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Params" "dc=3.66"
+      (at 156.21 34.29 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (symbol
+    (lib_id "Device:R")
+    (at 156.21 48.26 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "a7a5fa82-afda-5b17-a888-617074e15e39")
+    (property "Reference" "R904"
+      (at 161.29 46.99 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "35m"
+      (at 161.29 49.784 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "R904")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 156.21 48.26 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 4"
+      (at 156.21 48.26 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "R"
+      (at 156.21 48.26 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 156.21 48.26 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1)))))
+  (symbol
+    (lib_id "Simulation_SPICE:VDC")
+    (at 22.86 78.74 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "b1af1016-d8d6-5009-a1b3-7878f7ecc82f")
+    (property "Reference" "V5"
+      (at 27.94 77.47 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "${SIM.PARAMS}"
+      (at 27.94 80.264 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "V5")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 22.86 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 5"
+      (at 22.86 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "V"
+      (at 22.86 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Type" "DC"
+      (at 22.86 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 22.86 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Params" "dc=3.68"
+      (at 22.86 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (symbol
+    (lib_id "Device:R")
+    (at 22.86 91.44 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "a8a5fc15-b0da-5caa-a988-63037de16c64")
+    (property "Reference" "R905"
+      (at 27.94 90.17 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "35m"
+      (at 27.94 92.964 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "R905")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 22.86 91.44 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 5"
+      (at 22.86 91.44 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "R"
+      (at 22.86 91.44 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 22.86 91.44 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1)))))
+  (symbol
+    (lib_id "Simulation_SPICE:VDC")
+    (at 67.31 78.74 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "b0af0e83-d7d6-5e76-a0b3-76e5f6ecc69c")
+    (property "Reference" "V6"
+      (at 72.39 77.47 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "${SIM.PARAMS}"
+      (at 72.39 80.264 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "V6")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 67.31 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 6"
+      (at 67.31 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "V"
+      (at 67.31 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Type" "DC"
+      (at 67.31 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 67.31 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Params" "dc=3.65"
+      (at 67.31 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (symbol
+    (lib_id "Device:R")
+    (at 67.31 91.44 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "a5a5f75c-b1da-5e3d-a688-777a7ee16df7")
+    (property "Reference" "R906"
+      (at 72.39 90.17 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "35m"
+      (at 72.39 92.964 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "R906")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 67.31 91.44 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 6"
+      (at 67.31 91.44 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "R"
+      (at 67.31 91.44 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 67.31 91.44 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1)))))
+  (symbol
+    (lib_id "Simulation_SPICE:VDC")
+    (at 111.76 78.74 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "afaf0cf0-e2d6-5fc7-afb3-7552f9eccb55")
+    (property "Reference" "V7"
+      (at 116.84 77.47 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "${SIM.PARAMS}"
+      (at 116.84 80.264 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "V7")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 111.76 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 7"
+      (at 111.76 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "V"
+      (at 111.76 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Type" "DC"
+      (at 111.76 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 111.76 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Params" "dc=3.64"
+      (at 111.76 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (symbol
+    (lib_id "Device:R")
+    (at 111.76 91.44 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "a6a5f8ef-a2da-56a0-a788-790d7fe16f8a")
+    (property "Reference" "R907"
+      (at 116.84 90.17 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "35m"
+      (at 116.84 92.964 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "R907")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 111.76 91.44 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 7"
+      (at 111.76 91.44 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "R"
+      (at 111.76 91.44 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 111.76 91.44 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1)))))
+  (symbol
+    (lib_id "Simulation_SPICE:VDC")
+    (at 156.21 78.74 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "beaf248d-e1d6-5e34-aeb3-73bff8ecc9c2")
+    (property "Reference" "V8"
+      (at 161.29 77.47 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "${SIM.PARAMS}"
+      (at 161.29 80.264 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "V8")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 156.21 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 8"
+      (at 156.21 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "V"
+      (at 156.21 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Type" "DC"
+      (at 156.21 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 156.21 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Params" "dc=3.83"
+      (at 156.21 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (symbol
+    (lib_id "Device:R")
+    (at 156.21 91.44 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "aba600ce-a3da-5833-a488-745480e1711d")
+    (property "Reference" "R908"
+      (at 161.29 90.17 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "35m"
+      (at 161.29 92.964 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "R908")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 156.21 91.44 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 8"
+      (at 156.21 91.44 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "R"
+      (at 156.21 91.44 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 156.21 91.44 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1)))))
+  (symbol
+    (lib_id "Simulation_SPICE:VDC")
+    (at 22.86 121.92 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "bdaf22fa-e4d6-52ed-adb3-722cf3ecc1e3")
+    (property "Reference" "V9"
+      (at 27.94 120.65 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "${SIM.PARAMS}"
+      (at 27.94 123.444 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "V9")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 22.86 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 9"
+      (at 22.86 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "V"
+      (at 22.86 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Type" "DC"
+      (at 22.86 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 22.86 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Params" "dc=3.68"
+      (at 22.86 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (symbol
+    (lib_id "Device:R")
+    (at 22.86 133.35 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "aca60261-a4da-59c6-a588-75e779e16618")
+    (property "Reference" "R909"
+      (at 27.94 132.08 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "35m"
+      (at 27.94 134.874 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "R909")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 22.86 133.35 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 9"
+      (at 22.86 133.35 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "R"
+      (at 22.86 133.35 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 22.86 133.35 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1)))))
+  (symbol
+    (lib_id "Simulation_SPICE:VDC")
+    (at 67.31 121.92 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "54a02316-09b7-526c-af8d-b742ddc72858")
+    (property "Reference" "V10"
+      (at 72.39 120.65 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "${SIM.PARAMS}"
+      (at 72.39 123.444 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "V10")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 67.31 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 10"
+      (at 67.31 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "V"
+      (at 67.31 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Type" "DC"
+      (at 67.31 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 67.31 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Params" "dc=3.65"
+      (at 67.31 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (symbol
+    (lib_id "Device:R")
+    (at 67.31 133.35 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "a9a83c3f-1be5-56e0-a684-6a1170e23f56")
+    (property "Reference" "R910"
+      (at 72.39 132.08 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "35m"
+      (at 72.39 134.874 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "R910")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 67.31 133.35 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 10"
+      (at 67.31 133.35 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "R"
+      (at 67.31 133.35 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 67.31 133.35 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1)))))
+  (symbol
+    (lib_id "Simulation_SPICE:VDC")
+    (at 111.76 121.92 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "55a024a9-0cb7-5725-a08d-b8d5e4c7335d")
+    (property "Reference" "V11"
+      (at 116.84 120.65 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "${SIM.PARAMS}"
+      (at 116.84 123.444 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "V11")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 111.76 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 11"
+      (at 111.76 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "V"
+      (at 111.76 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Type" "DC"
+      (at 111.76 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 111.76 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Params" "dc=3.63"
+      (at 111.76 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (symbol
+    (lib_id "Device:R")
+    (at 111.76 133.35 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "a8a83aac-1ee5-5b99-a584-687e73e2440f")
+    (property "Reference" "R911"
+      (at 116.84 132.08 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "35m"
+      (at 116.84 134.874 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "R911")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 111.76 133.35 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 11"
+      (at 111.76 133.35 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "R"
+      (at 111.76 133.35 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 111.76 133.35 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1)))))
+  (symbol
+    (lib_id "Simulation_SPICE:VDC")
+    (at 156.21 121.92 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "52a01ff0-0bb7-5592-a98d-add0e3c731ca")
+    (property "Reference" "V12"
+      (at 161.29 120.65 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "${SIM.PARAMS}"
+      (at 161.29 123.444 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "V12")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 156.21 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 12"
+      (at 156.21 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "V"
+      (at 156.21 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Type" "DC"
+      (at 156.21 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 156.21 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Params" "dc=3.66"
+      (at 156.21 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (symbol
+    (lib_id "Device:R")
+    (at 156.21 133.35 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "aba83f65-1de5-5a06-a884-6d3772e2427c")
+    (property "Reference" "R912"
+      (at 161.29 132.08 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "35m"
+      (at 161.29 134.874 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "R912")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 156.21 133.35 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 12"
+      (at 156.21 133.35 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "R"
+      (at 156.21 133.35 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 156.21 133.35 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1)))))
+  (symbol
+    (lib_id "Simulation_SPICE:VDC")
+    (at 22.86 165.1 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "53a02183-06b7-5db3-aa8d-af63e2c73037")
+    (property "Reference" "V13"
+      (at 27.94 163.83 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "${SIM.PARAMS}"
+      (at 27.94 166.624 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "V13")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 22.86 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 13"
+      (at 22.86 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "V"
+      (at 22.86 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Type" "DC"
+      (at 22.86 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 22.86 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Params" "dc=3.64"
+      (at 22.86 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (symbol
+    (lib_id "Device:R")
+    (at 22.86 177.8 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "aaa83dd2-20e5-5ebf-a784-6ba475e24735")
+    (property "Reference" "R913"
+      (at 27.94 176.53 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "35m"
+      (at 27.94 179.324 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "R913")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 22.86 177.8 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 13"
+      (at 22.86 177.8 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "R"
+      (at 22.86 177.8 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 22.86 177.8 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1)))))
+  (symbol
+    (lib_id "Simulation_SPICE:VDC")
+    (at 67.31 165.1 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "58a02962-05b7-5c20-ab8d-b0f6e1c72ea4")
+    (property "Reference" "V14"
+      (at 72.39 163.83 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "${SIM.PARAMS}"
+      (at 72.39 166.624 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "V14")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 67.31 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 14"
+      (at 67.31 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "V"
+      (at 67.31 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Type" "DC"
+      (at 67.31 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 67.31 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Params" "dc=3.72"
+      (at 67.31 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (symbol
+    (lib_id "Device:R")
+    (at 67.31 177.8 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "a5a835f3-1fe5-5d2c-aa84-705d74e245a2")
+    (property "Reference" "R914"
+      (at 72.39 176.53 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "35m"
+      (at 72.39 179.324 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "R914")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 67.31 177.8 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 14"
+      (at 67.31 177.8 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "R"
+      (at 67.31 177.8 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 67.31 177.8 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1)))))
+  (symbol
+    (lib_id "Simulation_SPICE:VDC")
+    (at 111.76 165.1 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "59a02af5-08b7-50d9-ac8d-b289d8c72079")
+    (property "Reference" "V15"
+      (at 116.84 163.83 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "${SIM.PARAMS}"
+      (at 116.84 166.624 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "V15")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 111.76 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 15"
+      (at 111.76 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "V"
+      (at 111.76 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Type" "DC"
+      (at 111.76 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 111.76 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Params" "dc=3.65"
+      (at 111.76 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (symbol
+    (lib_id "Device:R")
+    (at 111.76 177.8 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "a4a83460-22e5-51e5-a984-6eca77e24a5b")
+    (property "Reference" "R915"
+      (at 116.84 176.53 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "35m"
+      (at 116.84 179.324 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "R915")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 111.76 177.8 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 15"
+      (at 111.76 177.8 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "R"
+      (at 111.76 177.8 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 111.76 177.8 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1)))))
+  (symbol
+    (lib_id "Simulation_SPICE:VDC")
+    (at 156.21 165.1 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "56a0263c-07b7-5f46-a58d-c0b4d7c71ee6")
+    (property "Reference" "V16"
+      (at 161.29 163.83 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "${SIM.PARAMS}"
+      (at 161.29 166.624 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "V16")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 156.21 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 16"
+      (at 156.21 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "V"
+      (at 156.21 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Type" "DC"
+      (at 156.21 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 156.21 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Params" "dc=3.62"
+      (at 156.21 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (symbol
+    (lib_id "Device:R")
+    (at 156.21 177.8 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board no)
+    (dnp no)
+    (uuid "a7a83919-21e5-5052-ac84-5a5376e248c8")
+    (property "Reference" "R916"
+      (at 161.29 176.53 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "35m"
+      (at 161.29 179.324 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (instances
+      (project "battery-balancer"
+        (path "/9b5ff517-aaeb-49bb-8f91-cee45b7ddc54/aecc2609-0792-5713-afe5-ecf1f696268b"
+          (reference "R916")
+          (unit 1))))
+    (property "Footprint" ""
+      (at 156.21 177.8 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Description" "Cell 16"
+      (at 156.21 177.8 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Sim.Device" "R"
+      (at 156.21 177.8 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 156.21 177.8 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))))

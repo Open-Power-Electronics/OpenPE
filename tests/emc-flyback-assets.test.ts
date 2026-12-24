@@ -16,6 +16,7 @@ import {
   appendExampleFootprintModels,
   exampleFootprintDetail,
   exampleModelBytes,
+  portableExampleModelBytes,
   prepareExampleFootprints,
 } from '../server/example-footprints.mjs';
 import { emcProjectAssets, verifyEmcFlybackAssets } from '../server/emc-flyback-assets.mjs';
@@ -107,8 +108,8 @@ test('every EMC board model resolves and its exact bytes travel with a whole-pro
     for (const footprint of assigned)
       for (const model of footprint.models!) {
         const relative = resolveExampleModelRelative(Object.keys(emcManifest.models), model.path)!;
-        const bytes = await exampleModelBytes(footprint.libraryId, relative);
-        assert.ok(bytes, `${footprint.reference}: assigned model must resolve`);
+        const bytes = await portableExampleModelBytes(footprint.libraryId, model.path);
+        assert.ok(bytes, `${footprint.libraryId}: assigned model must resolve`);
         expected.set(relative, bytes);
         const entry = emcManifest.models[relative as keyof typeof emcManifest.models];
         assert.ok(entry, `${relative}: model must have a pinned hash`);
@@ -117,7 +118,9 @@ test('every EMC board model resolves and its exact bytes travel with a whole-pro
       }
     assert.equal(expected.size, 30);
     const assets = await emcProjectAssets(project);
-    assert.equal(assets.length, 30);
+    // Eleven paths use the pinned original library. The other nineteen
+    // travel with the installed project-specific variants.
+    assert.equal(assets.length, 11);
     assert.ok(assets.every((asset) => /^models\/[^/]+\.step$/.test(asset.file)));
     await prepareExampleFootprints(project, path.join(directory, 'flyback.kicad_pro'));
     await assert.rejects(readFile(path.join(directory, 'NOTICE.txt')), { code: 'ENOENT' });

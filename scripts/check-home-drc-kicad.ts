@@ -5,7 +5,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { ProjectCore } from '../core/project-core';
 import { loadKiCadPCBDesignRuleLimits, type RuleCheckResult } from '../lib/design-rule-checks';
-import { homeExampleCatalog, homeExampleNativePath } from '../lib/home-examples';
+import { homeExampleCatalog, homeExampleNativePath, homeReferences } from '../lib/home-examples';
+import { worldZones } from '../lib/pcb-polygons';
 import { projectFromNativeFiles, type KiCadProjectFiles } from '../lib/kicad-project';
 
 const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs') as {
@@ -82,9 +83,39 @@ for (const entry of homeExampleCatalog) {
   );
   assert.equal(openpe.truncated, false);
   const footprints = new Set(board.footprints.map((footprint) => footprint.id));
+  const coverage = openpe.issues
+    .filter((issue) => !Object.hasOwn(rules, issue.ruleId))
+    .map(({ ruleId, severity }) => [ruleId, severity])
+    .sort();
+  const expectedCoverage =
+    entry.id === 'llc-converter'
+      ? [['pcb.unsupported-clearance-rule', 'warning']]
+      : entry.id === 'battery-balancer'
+        ? [
+            ['pcb.unsupported-clearance-rule', 'warning'],
+            ...Array.from({ length: 8 }, () => ['pcb.unsupported-copper', 'warning']),
+          ]
+        : homeReferences.some(({ id }) => id === entry.id)
+          ? worldZones(board)
+              .filter(
+                (zone) =>
+                  board.layers.some((layer) => layer === zone.layer) &&
+                  !zone.keepout &&
+                  zone.fillEnabled !== false &&
+                  zone.filledPolygons === undefined,
+              )
+              .map(() => ['pcb.unfilled-zone', 'warning'])
+          : [];
+  assert.deepEqual(coverage, expectedCoverage, `${entry.file}: changed DRC coverage`);
+  assert.equal(
+    openpe.complete,
+    false,
+    'A selected pair of scopes cannot establish a full DRC result.',
+  );
+  assert.deepEqual([...openpe.checkedRules].sort(), Object.keys(rules).sort());
   const actual = openpe.issues
+    .filter((issue) => Object.hasOwn(rules, issue.ruleId))
     .map((issue) => {
-      assert.ok(Object.hasOwn(rules, issue.ruleId), `${entry.file}: unexpected ${issue.ruleId}`);
       return finding(
         rules[issue.ruleId],
         issue.severity,
@@ -106,10 +137,15 @@ for (const entry of homeExampleCatalog) {
   summary.push({
     project: entry.file,
     scopes: settings.scopes,
+    complete: openpe.complete,
+    coverage,
     matched: actual.length,
     otherKiCadFindings: report.violations.length - expected.length,
   });
-  console.log(`${entry.file}: ${actual.length} matching findings (${settings.scopes.join(', ')})`);
+  console.log(
+    `${entry.file}: ${actual.length} matching findings (${settings.scopes.join(', ')})` +
+      (coverage.length ? `, coverage warnings: ${coverage.length}` : ''),
+  );
 }
 await writeFile(
   path.join(output, 'summary.json'),

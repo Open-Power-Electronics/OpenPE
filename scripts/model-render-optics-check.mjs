@@ -11,11 +11,20 @@ async function requireGPUViewport() {
   });
 }
 
+async function traceSamples(tracer, samples) {
+  const start = performance.now();
+  while (tracer.samples < samples) {
+    if (performance.now() - start > 30000) throw new Error('WebGPU sampling timed out.');
+    tracer.renderSample();
+    await new Promise(requestAnimationFrame);
+  }
+}
+
 // An oblique camera far from a thin, closed cover makes reconstructing the
 // entrance by subtracting two long camera-space distances lose precision.
 // Read the actual guide buffers on the test device. The rear plane encodes
 // millimetres in linear vertex colour so both entry and exit can be checked.
-export async function checkAcrylicGuides() {
+export async function checkAcrylicGuides(gap, backingFirst = false) {
   const width = 257;
   const height = 127;
   const ior = 1.49;
@@ -40,10 +49,10 @@ export async function checkAcrylicGuides() {
     new THREE.BoxGeometry(256, 256, thickness),
     new THREE.MeshPhysicalMaterial({ transmission: 0.92, opacity: 0.3, ior }),
   );
-  plate.position.z = 17;
+  plate.position.z = gap === undefined ? 17 : gap + thickness / 2;
   plate.material.userData.modelRenderAcrylic = true;
   const target = new THREE.Mesh(
-    new THREE.PlaneGeometry(256, 256),
+    new THREE.PlaneGeometry(256, 256, 7, 5),
     new THREE.MeshPhysicalMaterial({ vertexColors: true }),
   );
   const positions = target.geometry.getAttribute('position');
@@ -52,7 +61,7 @@ export async function checkAcrylicGuides() {
     paint.setXYZ(i, positions.getX(i) / 256 + 0.5, positions.getY(i) / 256 + 0.5, 0.25);
   }
   target.geometry.setAttribute('color', paint);
-  scene.add(floor, plate, target);
+  scene.add(floor, ...(backingFirst ? [target, plate] : [plate, target]));
   const camera = new THREE.OrthographicCamera(-48, 48, 30, -30, 0.5, 3000);
   camera.position.set(1600, 0, 1200);
   camera.up.set(0, 0, 1);
@@ -64,13 +73,7 @@ export async function checkAcrylicGuides() {
     tracer = createComputeRenderer(renderer, scene, [], 1, 30000);
     tracer.setScene(scene, camera);
     tracer.resize(width, height);
-    const start = performance.now();
-    while (tracer.samples < 1) {
-      if (performance.now() - start > 30000)
-        throw new Error('WebGPU did not publish its surface guides.');
-      tracer.renderSample();
-      await new Promise(requestAnimationFrame);
-    }
+    await traceSamples(tracer, 1);
     normalDepth = new Float32Array(await window.modelGPUProbe.read('Assembly guide normals'));
     albedo = new Uint16Array(await window.modelGPUProbe.read('Assembly guide colours'));
     // Snell's law across two parallel interfaces. The ray direction after
@@ -132,6 +135,73 @@ export async function checkAcrylicGuides() {
   }
 }
 
+// Look into the cut edge of a 2 mm plate. Snell's law gives about 13 mm of
+// vertical travel across 30 mm, so the green source at the far end is visible
+// only after at least six total internal reflections. The surroundings are black.
+export async function checkAcrylicEdge(roughness) {
+  const renderer = await requireGPUViewport();
+  const scene = new THREE.Scene();
+  const size = 16;
+  renderer.setSize(size, size, false);
+  scene.background = new THREE.Color(0);
+  scene.environment = studioEnvironment({
+    pixels: new Float32Array([0, 0, 0, 1]),
+    width: 1,
+    height: 1,
+  });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshPhysicalMaterial());
+  floor.name = modelRenderFloorName;
+  floor.position.z = -5;
+  const plate = new THREE.Mesh(
+    new THREE.BoxGeometry(30, 10, 2),
+    new THREE.MeshPhysicalMaterial({ transmission: 0.92, opacity: 0.28, ior: 1.49, roughness }),
+  );
+  plate.material.userData.modelRenderAcrylic = true;
+  const target = new THREE.Mesh(
+    new THREE.PlaneGeometry(10, 10),
+    new THREE.MeshPhysicalMaterial({ emissive: 0x00ff00 }),
+  );
+  target.rotation.y = -Math.PI / 2;
+  target.position.x = 16;
+  scene.add(floor, plate, target);
+  for (let i = 0; i < 3; i++) {
+    const light = new THREE.RectAreaLight(0xffffff, 0, 5, 5);
+    light.position.z = 20;
+    scene.add(light);
+  }
+  const camera = new THREE.OrthographicCamera(-1, 1, 0.25, -0.25, 0.1, 100);
+  camera.position.set(-31, 0, 12);
+  camera.up.set(0, 0, 1);
+  camera.lookAt(-15, 0, 0);
+  camera.updateMatrixWorld();
+  let tracer;
+  try {
+    tracer = createComputeRenderer(renderer, scene, [], 64, 30000);
+    tracer.setScene(scene, camera);
+    tracer.resize(size, size);
+    await traceSamples(tracer, 64);
+    tracer.present(camera, []);
+    const pixels = new Uint16Array(await window.modelGPUProbe.read('Assembly resolve'));
+    if (pixels.length !== size * size * 4) throw new Error('Missing acrylic edge image.');
+    let minGreen = Infinity,
+      maxGreen = 0;
+    for (let i = 1; i < pixels.length; i += 4) {
+      const green = THREE.DataUtils.fromHalfFloat(pixels[i]);
+      minGreen = Math.min(minGreen, green);
+      maxGreen = Math.max(maxGreen, green);
+    }
+    return { minGreen, maxGreen };
+  } finally {
+    tracer?.dispose();
+    for (const mesh of [plate, target, floor]) {
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+    scene.environment.dispose();
+    renderer.dispose();
+  }
+}
+
 // Three coincident panels with disjoint primaries should each contribute
 // the same irradiance to a white Lambertian floor. Read the actual linear
 // input to the first denoising pass, including the first display interval.
@@ -166,15 +236,9 @@ export async function checkPanelRadiance() {
     tracer = createComputeRenderer(renderer, scene, [], 64, 30000);
     tracer.setScene(scene, camera);
     tracer.resize(size, size);
-    const start = performance.now();
     const results = [];
     for (const samples of [8, 64]) {
-      while (tracer.samples < samples) {
-        if (performance.now() - start > 30000)
-          throw new Error('The softbox sampling check timed out.');
-        tracer.renderSample();
-        await new Promise(requestAnimationFrame);
-      }
+      await traceSamples(tracer, samples);
       tracer.present(camera, []);
       const pixels = new Uint16Array(await window.modelGPUProbe.read('Assembly resolve'));
       if (pixels?.length !== size * size * 4)

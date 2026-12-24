@@ -56,9 +56,9 @@ export async function inspectAssemblyMotion({ page, tab, button, drawing, dir, l
     };
   });
   console.log(file, context);
-  for (const focus of ['Primary loop', 'CLAMP', 'PGND', 'Dense routing']) {
+  for (const focus of ['Primary loop', '/CLAMP', 'PGND', 'Dense routing']) {
     if (focus !== 'Primary loop') {
-      if (focus === 'CLAMP') {
+      if (focus === '/CLAMP') {
         await tab('Tags');
         await button('Highlight tag Primary loop').click();
       }

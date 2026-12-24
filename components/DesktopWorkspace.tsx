@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import Workbench from './Workbench';
+import type { ProjectOpening } from './useProjectOpening';
 import { operationMessage } from './OperationNotice';
 import type { BrowserAssembly } from './browser-assembly';
 import type { Agent } from './Chat';
@@ -18,10 +19,14 @@ import { createWorkspacePresentation, WorkspacePresentationContext } from './Wor
 import type { ProjectAction, ProjectFileAction, ProjectNavigationItem } from './ProjectNavigation';
 import { useAppearance } from './AppearanceSettings';
 import DesktopTitlebar from './DesktopTitlebar';
+import AppHeader from './AppHeader';
+import { HomeSidebar } from './Home';
 import { watchDesktopUpdates } from './DesktopUpdateButton';
 import { useAgentSettings } from './AgentSettings';
 import { PrepareAgentNotification } from './useAgentNotifications';
 import WorkspaceLoading, { type LoadingStatus } from './WorkspaceLoading';
+import { projectDisplayName } from './project-display-name';
+import { paintLoading } from '@/lib/paint-loading';
 import RawKiCadChat from './RawKiCadChat';
 import { loadAgentModelCatalog, resetAgentModelCatalogs } from './ModelSelect';
 import { api, writeWorkspaceRecovery } from '@/lib/bridge';
@@ -30,6 +35,7 @@ import { importDocument, projectFilename, type Project } from '@/lib/project';
 import { createProjectAdmissions } from '@/lib/project-admission';
 import { createSession, sessionTitle, type SessionAction } from '@/lib/chat-sessions';
 import { validExampleKey } from '@/lib/workspace-example';
+import { homeExampleCatalog } from '@/lib/home-examples';
 import {
   isCloseSnapshotUnsaved,
   WorkspaceCloseReview,
@@ -51,11 +57,12 @@ export type DocumentUpdate = Omit<DocumentState, 'id' | 'pinned'> & {
   unsaved: boolean;
 };
 export type DocumentController = {
+  cancelOpening: () => void;
   activate: (sessionId?: string) => void;
   newConversation: () => void;
   sessionAction: (id: string, action: SessionAction) => void;
   snapshot: () => CloseSnapshot;
-  fileAction: (action: Exclude<ProjectFileAction, 'reveal'>) => Promise<boolean>;
+  fileAction: (action: Exclude<ProjectFileAction, 'reveal'>, fromRecent?: boolean) => Promise<boolean>;
   reportError: (message: string) => void;
   suspendForWorkspace: (reason: string) => () => void;
   requestClose: (
@@ -67,6 +74,7 @@ type OpenDocument = {
   state: DocumentState;
   browserAssembly?: BrowserAssembly;
   initiallyDirty: boolean;
+  initialRename?: boolean;
   fileId?: string;
   openKey?: string;
   title: string;
@@ -82,33 +90,57 @@ const updateRestartReason = 'OpenPE is restarting to apply an update.';
 // retain the current project-list getter without rendering an unchanged editor.
 const ProjectWorkbench = memo(Workbench);
 
-function WorkspaceStartup(status: LoadingStatus) {
+function recoveryEntry(state: DocumentState) {
+  const managed = state.localExample !== false && state.exampleKey;
+  const unsaved = state.dirty || (state.sourceDraft !== null && state.sourceDraft !== state.source);
+  const key = managed && !unsaved ? managed : undefined;
+  return { state, key, detached: Boolean(managed && unsaved), unsaved };
+}
+
+function recoveryPlan(workspace: WorkspaceState) {
+  const entries: ReturnType<typeof recoveryEntry>[] = [];
+  for (const state of workspace.documents) {
+    const entry = recoveryEntry(state);
+    // Two clean references to one managed original must not reopen it again
+    // after the user has already started editing (or closed) its first mount.
+    const duplicate = entry.key && entries.find((other) => other.key === entry.key);
+    if (duplicate) {
+      if (state.id === workspace.activeDocumentId) duplicate.state = state;
+    } else entries.push(entry);
+  }
+  return entries;
+}
+
+// Static shell for server rendering only. Recovery runs in the live Home
+// workbench as soon as the client can mount its project portals.
+function WorkspaceStartup() {
   return (
     <>
       <DesktopTitlebar />
-      <WorkspaceLoading {...status} />
+      <main className="app-shell" data-workspace-startup>
+        <AppHeader home={false} inert />
+        <div className="home-layout">
+          <HomeSidebar />
+          <div className="home-surface">
+            <WorkspaceLoading label="Loading workspace" />
+          </div>
+        </div>
+      </main>
     </>
   );
 }
 
-function ProjectSurface({
-  active,
-  title,
-  children,
-}: {
-  active: boolean;
-  title?: string;
-  children: ReactNode;
-}) {
+function ProjectSurface({ active, children }: { active: boolean; children: ReactNode }) {
   const host = useRef<HTMLDivElement>(null);
-  const [container, setContainer] = useState<HTMLDivElement | null>(null);
-  useEffect(() => {
+  // Surfaces only mount on the client. Create the portal with
+  // the editor so switching projects never flashes the startup navigation.
+  const [container] = useState(() => {
     const element = document.createElement('div');
     element.className = 'project-workspace';
-    setContainer(element);
-  }, []);
+    return element;
+  });
   useLayoutEffect(() => {
-    if (!container || !active) return;
+    if (!active) return;
     host.current?.appendChild(container);
     return () => container.remove();
   }, [active, container]);
@@ -117,13 +149,7 @@ function ProjectSurface({
   return (
     <>
       <div ref={host} hidden={!active} />
-      {active && !container && (
-        <WorkspaceStartup
-          label={title ? 'Preparing the schematic editor' : 'Loading workspace'}
-          detail={title}
-        />
-      )}
-      {container && createPortal(children, container)}
+      {createPortal(children, container)}
     </>
   );
 }
@@ -185,10 +211,19 @@ export default function DesktopWorkspace() {
   useEffect(() => void detectAgents(false), [detectAgents]);
   const preferencesRef = useRef(preferences);
   preferencesRef.current = preferences;
+  const [mounted, setMounted] = useState(false);
+  useLayoutEffect(() => setMounted(true), []);
   const [loaded, setLoaded] = useState(false);
-  const [startupLoading, setStartupLoading] = useState<LoadingStatus>({
+  const [startup, setStartup] = useState<(LoadingStatus & { resumeId?: string }) | null>({
     label: 'Loading workspace',
   });
+  // Dismissing automatic navigation must not drop any recovered drafts.
+  const dismissStartup = useCallback(() => setStartup(null), []);
+  const recoveredSelection = useRef<string | null>(null);
+  // An early close or quit must retain the validated drafts still awaiting
+  // their native file grants. Keep their saved positions independent of I/O.
+  const pendingRecovery = useRef(new Map<string, DocumentState>());
+  const recoveryOrder = useRef(new Map<string, number>());
   useEffect(() => {
     if (loaded && agents.some((agent) => agent.id === preferences.provider && agent.available))
       loadAgentModelCatalog(preferences.provider);
@@ -216,7 +251,10 @@ export default function DesktopWorkspace() {
   const writes = useRef<Promise<unknown>>(Promise.resolve());
   const controllers = useRef(new Map<string, DocumentController>());
   const revealing = useRef(new Set<string>());
-  const openingExamples = useRef(new Set<string>());
+  const openingExamples = useRef(new Map<string, {
+    signal: AbortSignal;
+    result: ReturnType<NonNullable<Window['openpe']>['openDefaultExample']>;
+  }>());
   // Retain the queue through development refreshes as well as effect replays.
   const restoration = useRef(workspaceRestoration);
   const quit = useRef(false);
@@ -244,6 +282,7 @@ export default function DesktopWorkspace() {
       closing.current
     )
       return;
+    controllers.current.get(activeRef.current ?? 'home')?.cancelOpening();
     const fromNavigation = document.activeElement?.closest('.project-navigation');
     activeRef.current = id;
     setActiveId(id);
@@ -291,15 +330,28 @@ export default function DesktopWorkspace() {
   );
   const persist = useCallback((items = documentsRef.current, selected = activeRef.current) => {
     if (!window.openpe) return Promise.resolve();
+    if (!documentsRef.current.length && (!ready.current || pendingRecovery.current.size))
+      return Promise.resolve();
+    const documents = items.map((item) => item.state);
+    if (pendingRecovery.current.size) {
+      documents.push(...pendingRecovery.current.values());
+      const position = (id: string) => recoveryOrder.current.get(id) ?? maxOpenProjects;
+      documents.sort((a, b) => position(a.id) - position(b.id));
+    }
+    // Home can remain in front of restored projects. The recovery format
+    // still requires a real document ID whenever it contains documents.
+    const preferred = selected ?? recoveredSelection.current;
     const state: WorkspaceState = {
       version: 2,
-      documents: items.map((item) => item.state),
-      activeDocumentId: selected,
+      documents,
+      activeDocumentId: documents.some((item) => item.id === preferred)
+        ? preferred
+        : (documents[0]?.id ?? null),
       ...preferencesRef.current,
     };
     writes.current = writes.current
       .catch(() => {})
-      .then(() => writeWorkspaceRecovery(items.length ? encodeWorkspaceRecovery(state) : null));
+      .then(() => writeWorkspaceRecovery(documents.length ? encodeWorkspaceRecovery(state) : null));
     return writes.current;
   }, []);
   const { settings } = useAgentSettings();
@@ -379,105 +431,157 @@ export default function DesktopWorkspace() {
     [persist],
   );
   useEffect(() => {
-    let alive = true;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const report = (status: LoadingStatus) => {
+      setStartup((current) => current && status);
+    };
     const queue = restoration.current;
     queue.pending = queue.pending.then(async () => {
-      if (!alive) return;
+      if (signal.aborted) return;
       try {
         const desktop = window.openpe;
-        if (desktop)
-          setStartupLoading({ label: 'Checking for saved project drafts' });
+        if (desktop) report({ label: 'Checking for saved project drafts' });
         const raw = desktop ? await (await api('state')).json() : null;
-        if (!alive) return;
-        if (raw) {
+        if (signal.aborted) return;
+        if (desktop && raw) {
           // Validate every project before accepting any of a recovered workspace.
+          await paintLoading(signal);
           const restored = restoreWorkspace(raw);
-          const items: OpenDocument[] = [];
-          const restoredIds = new Map<string, string>();
-          try {
-            for (const [index, state] of restored.documents.entries()) {
-              const exampleKey = state.exampleKey ?? undefined;
-              const unsaved =
-                state.dirty || (state.sourceDraft !== null && state.sourceDraft !== state.source);
-              const managed = exampleKey && state.localExample !== false;
-              const detached = managed && unsaved;
-              setStartupLoading({
-                label: `${managed && !detached ? 'Reopening project' : 'Restoring saved project'} ${index + 1} of ${restored.documents.length}`,
-                detail: state.filename,
-              });
-              const local =
-                managed && !detached
-                  ? await window.openpe?.openDefaultExample(exampleKey)
-                  : undefined;
-              const restoredProject = importDocument(local ? local.source : state.source);
-              const recoveredState: DocumentState = local
-                ? {
-                    ...state,
-                    // Keep the recovered workspace ID even when a personal copy
-                    // owns the catalog ID. Only merge a duplicate native grant.
-                    id: items.find((item) => item.fileId === local.fileId)?.state.id ?? state.id,
-                    source: local.source,
-                    sourceDraft: null,
-                    dirty: false,
-                    localExample: true,
-                    filename: local.filename,
-                  }
-                : detached
-                  ? {
-                      ...state,
-                      id: crypto.randomUUID(),
-                      localExample: false,
-                      exampleKey: null,
-                    }
-                  : state;
-              restoredIds.set(state.id, recoveredState.id);
-              const item: OpenDocument = {
-                state: recoveredState,
-                initiallyDirty: recoveredState.dirty,
-                fileId: local?.fileId ?? (await window.openpe?.newFile()),
-                title: restoredProject.name ?? restoredProject.schematic.title,
-                unsaved: local ? false : unsaved,
-                notice:
-                  local?.warning ??
-                  (detached
-                    ? 'Recovered your example edits as a separate project. Save to choose a location.'
-                    : undefined),
-              };
-              const existing = items.findIndex((entry) => entry.state.id === recoveredState.id);
-              if (existing < 0) items.push(item);
-              else if (state.id === restored.activeDocumentId) items[existing] = item;
-              if (!alive) throw new Error('Workspace restoration cancelled.');
-            }
-          } catch (error) {
-            for (const item of items)
-              if (item.fileId) await window.openpe?.releaseFile(item.fileId);
-            throw error;
-          }
-          if (!alive) {
-            for (const item of items)
-              if (item.fileId) await window.openpe?.releaseFile(item.fileId);
-            return;
-          }
-          updateDocuments(items);
-          const selected = restored.activeDocumentId
-            ? (restoredIds.get(restored.activeDocumentId) ?? null)
-            : null;
-          activeRef.current = selected;
-          setActiveId(selected);
+          const entries = recoveryPlan(restored);
+          const pending = new Map(entries.map(({ state }) => [state.id, state]));
+          const order = new Map(entries.map(({ state }, index) => [state.id, index]));
+          pendingRecovery.current = pending;
+          recoveryOrder.current = order;
+          recoveredSelection.current = restored.activeDocumentId;
           const { provider, effort, agentEfforts, approvalMode, models, deepseekReasoning } = restored;
-          setPreferences({ provider, effort, agentEfforts, approvalMode, models, deepseekReasoning });
-        }
+          setPreferences((current) =>
+            current === defaultAgentPreferences
+              ? { provider, effort, agentEfforts, approvalMode, models, deepseekReasoning }
+              : current,
+          );
+
+          const opening = new Map<number, LoadingStatus>();
+          const failures: string[] = [];
+          const unclaimed = new Set<string>();
+          const showProgress = () => {
+            const first = opening.values().next().value;
+            if (first && !signal.aborted) report(first);
+          };
+          const reopen = async (index: number) => {
+            const { state, key, detached, unsaved } = entries[index];
+            const position = `${index + 1} of ${entries.length}`;
+            const title = key
+              ? homeExampleCatalog.find((entry) => `example:${entry.id}` === key)?.title ??
+                projectDisplayName(state.filename)
+              : projectDisplayName(state.filename, importDocument(state.source));
+            opening.set(index, {
+              label: key ? `Reopening project ${position}` : `Restoring saved project ${position}`,
+              detail: title,
+            });
+            showProgress();
+            await paintLoading(signal);
+            const local = key ? await desktop.openDefaultExample(key) : undefined;
+            const fileId = local?.fileId ?? (await desktop.newFile());
+            unclaimed.add(fileId);
+            signal.throwIfAborted();
+
+            // Always merge into the live list. Earlier editors may already
+            // have changed sessions, been saved, or closed during this read.
+            const current = documentsRef.current;
+            const existing = current.find((item) => item.fileId === fileId);
+            if (existing) {
+              unclaimed.delete(fileId);
+              pending.delete(state.id);
+              if (recoveredSelection.current === state.id)
+                recoveredSelection.current = existing.state.id;
+              return;
+            }
+            const recoveredState: DocumentState = local
+              ? {
+                  ...state,
+                  source: local.source,
+                  sourceDraft: null,
+                  dirty: false,
+                  localExample: true,
+                  filename: local.filename,
+                }
+              : detached
+                ? { ...state, id: crypto.randomUUID(), localExample: false, exampleKey: null }
+                : state;
+            const item: OpenDocument = {
+              state: recoveredState,
+              initiallyDirty: recoveredState.dirty,
+              fileId,
+              title: local ? projectDisplayName(local.filename, importDocument(local.source)) : title,
+              unsaved,
+              notice:
+                local?.warning ??
+                (detached
+                  ? 'Recovered your example edits as a separate project. Save to choose a location.'
+                  : undefined),
+            };
+            pending.delete(state.id);
+            unclaimed.delete(fileId);
+            order.set(recoveredState.id, index);
+            if (recoveredSelection.current === state.id)
+              recoveredSelection.current = recoveredState.id;
+            const next = [...current, item];
+            next.sort((a, b) => order.get(a.state.id)! - order.get(b.state.id)!);
+            updateDocuments(next);
+          };
+
+          // Bound concurrent reads and let a fast project pass a slow one.
+          // Wait for late grants even on cancellation before replacing the workspace.
+          let next = 0;
+          await Promise.all(
+            Array.from({ length: Math.min(3, entries.length) }, async () => {
+              while (!signal.aborted && next < entries.length) {
+                const index = next++;
+                try {
+                  await reopen(index);
+                } catch (error) {
+                  if (!signal.aborted) failures.push((error as Error).message);
+                } finally {
+                  opening.delete(index);
+                  showProgress();
+                }
+              }
+            }),
+          );
+          if (signal.aborted)
+            for (const item of documentsRef.current)
+              if (item.fileId) unclaimed.add(item.fileId);
+          for (const fileId of unclaimed) await desktop.releaseFile(fileId);
+          if (signal.aborted) return;
+          if (failures.length) {
+            const message =
+              failures.join(' ') +
+              (documentsRef.current.length
+                ? ' Unopened projects were retained in recovery.'
+                : ' The original recovery file was preserved.');
+            setError(message);
+            if (activeRef.current) controllers.current.get(activeRef.current)?.reportError(message);
+            setStartup(null);
+          } else {
+            const selected = recoveredSelection.current;
+            const resumeId = documentsRef.current.some((item) => item.state.id === selected)
+              ? selected
+              : null;
+            setStartup((current) => (current && resumeId ? { ...current, resumeId } : null));
+          }
+        } else setStartup(null);
         ready.current = true;
       } catch (error) {
-        if (alive)
+        if (!signal.aborted) {
+          setStartup(null);
           setError(`${(error as Error).message} The original recovery file was preserved.`);
+        }
       } finally {
-        if (alive) setLoaded(true);
+        if (!signal.aborted) setLoaded(true);
       }
     });
-    return () => {
-      alive = false;
-    };
+    return () => controller.abort();
   }, [updateDocuments]);
   useEffect(() => {
     if (!loaded || !ready.current || !documents.length || closing.current || quit.current || rawMode) return;
@@ -546,108 +650,129 @@ export default function DesktopWorkspace() {
   );
   const addDocument = useCallback(
     async (
+      opening: ProjectOpening,
       input: Project | (() => Promise<Project>),
       filename: string,
       unsaved: boolean,
       brief = '',
       fileId?: string,
-      notice?: string,
       openKey?: string,
-      reportOpening?: (status: LoadingStatus) => void,
       browserAssembly?: BrowserAssembly,
     ) => {
-      const rejectRestarting = async (grant?: string) => {
-        if (grant && !documentsRef.current.some((item) => item.fileId === grant))
-          await window.openpe?.releaseFile(grant);
-        throw new Error(updateRestartReason);
-      };
-      if (finalizingUpdate.current) return rejectRestarting(fileId);
-      const findExisting = () =>
-        documentsRef.current.find(
-          (item) => (fileId && item.fileId === fileId) || (openKey && item.openKey === openKey),
-        ) ?? (openKey && validExampleKey(openKey) ? findExample(openKey) : undefined);
-      const existing = findExisting();
-      if (existing) {
-        selectDocument(existing.state.id);
-        return;
-      }
-      if (documentsRef.current.length >= maxOpenProjects) {
-        if (fileId) await window.openpe?.releaseFile(fileId);
-        throw new Error('Close a project before opening another (maximum 12).');
-      }
-      let id = crypto.randomUUID();
+      const { signal } = opening;
       const exampleKey = !fileId && openKey && validExampleKey(openKey) ? openKey : undefined;
-      if (exampleKey && openingExamples.current.has(exampleKey)) return;
-      if (exampleKey) openingExamples.current.add(exampleKey);
-      let local:
-        | { fileId: string; filename: string; warning?: string; id?: string; source?: string }
-        | undefined;
-      let grant: string | undefined;
-      let project = typeof input === 'function' ? undefined : input;
-      const resolveProject = async () =>
-        (project ??= typeof input === 'function' ? await input() : input);
-      try {
-        local =
-          exampleKey && window.openpe
-            ? await window.openpe.openDefaultExample(exampleKey)
-            : undefined;
-        // Save as detaches a project but deliberately preserves its document ID.
-        // Reopening the bundled source must not select that independent copy.
-        const catalogId = local?.id;
-        if (catalogId && !documentsRef.current.some((item) => item.state.id === catalogId))
-          id = catalogId;
-        if (local?.source) {
-          reportOpening?.({ label: 'Validating project' });
-          project = importDocument(local.source);
-        } else await resolveProject();
-        grant = fileId ?? local?.fileId ?? (await window.openpe?.newFile());
-      } finally {
-        if (exampleKey) openingExamples.current.delete(exampleKey);
-      }
-      if (finalizingUpdate.current) return rejectRestarting(grant);
-      // Another open can finish while native grant allocation is pending.
-      const opened =
-        documentsRef.current.find((item) => grant && item.fileId === grant) ?? findExisting();
-      if (opened) {
-        if (grant && grant !== opened.fileId) await window.openpe?.releaseFile(grant);
-        selectDocument(opened.state.id);
-        return;
-      }
-      if (documentsRef.current.length >= maxOpenProjects) {
-        if (grant) await window.openpe?.releaseFile(grant);
-        throw new Error('Close a project before opening another (maximum 12).');
-      }
-      const session = createSession(brief);
-      // Detach and validate once at admission. The first Workbench/Core reads
-      // this exact Source-bound snapshot instead of importing it a second time.
-      const source = initialProjects.stage(id, project!);
-      const state: DocumentState = {
-        id,
-        exampleKey: openKey && validExampleKey(openKey) ? openKey : null,
-        localExample: local ? true : undefined,
-        source,
-        sourceDraft: null,
-        dirty: unsaved,
-        filename: local?.filename ?? projectFilename(filename),
-        sessions: [session],
-        activeSessionId: session.id,
+      const bridge = window.openpe;
+      let grant = fileId;
+      let ownsExample = false;
+      let retry: DocumentState | undefined;
+      const canAdmit = () => {
+        signal.throwIfAborted();
+        if (finalizingUpdate.current) throw new Error(updateRestartReason);
+        if (closing.current || quit.current) return false;
+        const existing =
+          documentsRef.current.find(
+            (item) => (grant && item.fileId === grant) || (openKey && item.openKey === openKey),
+          ) ?? (exampleKey ? findExample(exampleKey) : undefined);
+        if (existing) {
+          selectDocument(existing.state.id);
+          if (opening.rename) void controllers.current.get(existing.state.id)?.fileAction('rename', true);
+          return false;
+        }
+        if (!retry && documentsRef.current.length + pendingRecovery.current.size >= maxOpenProjects)
+          throw new Error('Close a project before opening another (maximum 12).');
+        return true;
       };
-      ready.current = true;
-      setError('');
-      updateDocuments([
-        ...documentsRef.current,
-        {
-          state,
-          initiallyDirty: state.dirty,
-          browserAssembly,
-          fileId: grant,
-          openKey,
-          title: project!.name ?? project!.schematic.title,
-          unsaved,
-          notice: local?.warning ?? notice,
-        },
-      ]);
-      selectDocument(id);
+      try {
+        // A user may start another open from the recovery screen. Settle
+        // recovery before testing duplicates, capacity or acquiring a grant.
+        if (!ready.current) {
+          await restoration.current.pending;
+          await opening.ready();
+        }
+        // A failed managed read still owns its recovery slot and conversations.
+        // A successful explicit retry replaces that slot only after validation.
+        if (exampleKey)
+          retry = [...pendingRecovery.current.values()].find(
+            (state) => recoveryEntry(state).key === exampleKey,
+          );
+        if (!canAdmit()) return;
+        let local;
+        let project: Project;
+        if (bridge && exampleKey) {
+          // A retry can take over the same in-flight native read. Only its
+          // latest consumer may adopt or release the shared file grant.
+          const result = openingExamples.current.get(exampleKey)?.result ??
+            bridge.openDefaultExample(exampleKey);
+          openingExamples.current.set(exampleKey, { signal, result });
+          ownsExample = true;
+          local = await result;
+          grant = local.fileId;
+          if (!canAdmit()) return;
+          opening.report({ label: 'Validating project' });
+          await opening.ready();
+          project = importDocument(local.source);
+        } else {
+          if (typeof input === 'function') {
+            await opening.ready();
+            project = await input();
+          } else project = input;
+          signal.throwIfAborted();
+          grant ??= await bridge?.newFile();
+        }
+        await opening.ready();
+        if (!canAdmit()) return;
+        // A Save as copy may still own the bundled project's original ID.
+        const catalogId = local?.id;
+        const id = retry?.id ?? (
+          catalogId &&
+          !pendingRecovery.current.has(catalogId) &&
+          !documentsRef.current.some((item) => item.state.id === catalogId)
+            ? catalogId
+            : crypto.randomUUID()
+        );
+        const session = createSession(brief);
+        // Keep staging, publication and selection together after the last
+        // cancellation check. No pending project enters recovery.
+        const source = initialProjects.stage(id, project);
+        const state: DocumentState = {
+          id,
+          exampleKey: exampleKey ?? null,
+          localExample: local ? true : undefined,
+          source,
+          sourceDraft: null,
+          dirty: unsaved,
+          filename: local?.filename ?? projectFilename(filename),
+          sessions: retry?.sessions ?? [session],
+          activeSessionId: retry?.activeSessionId ?? session.id,
+          ...(retry?.pinned && { pinned: true }),
+        };
+        if (retry) pendingRecovery.current.delete(id);
+        ready.current = true;
+        if (!pendingRecovery.current.size) setError('');
+        updateDocuments([
+          ...documentsRef.current,
+          {
+            state,
+            initiallyDirty: state.dirty,
+            initialRename: opening.rename,
+            browserAssembly,
+            fileId: grant,
+            openKey,
+            title: project.name ?? project.schematic.title,
+            unsaved,
+            notice: local?.warning,
+          },
+        ]);
+        selectDocument(id);
+      } finally {
+        const superseded = ownsExample && exampleKey &&
+          openingExamples.current.get(exampleKey)?.signal !== signal;
+        if (!superseded) {
+          if (ownsExample && exampleKey) openingExamples.current.delete(exampleKey);
+          if (grant && !documentsRef.current.some((item) => item.fileId === grant))
+            await bridge?.releaseFile(grant);
+        }
+      }
     },
     [findExample, selectDocument, updateDocuments, initialProjects],
   );
@@ -692,10 +817,15 @@ export default function DesktopWorkspace() {
     [initialProjects],
   );
   const selectFile = useCallback(
-    (fileId: string) => {
+    async (fileId: string, opening: ProjectOpening) => {
+      if (!ready.current) {
+        await restoration.current.pending;
+        await opening.ready();
+      }
       const existing = documentsRef.current.find((item) => item.fileId === fileId);
       if (!existing) throw new Error('This project is no longer open. Open it again.');
       selectDocument(existing.state.id);
+      if (opening.rename) void controllers.current.get(existing.state.id)?.fileAction('rename', true);
     },
     [selectDocument],
   );
@@ -811,6 +941,7 @@ export default function DesktopWorkspace() {
             return;
           }
         }
+        controllers.current.get(activeRef.current ?? 'home')?.cancelOpening();
         quit.current = true;
         setQuitting(true);
         if (timer.current) clearTimeout(timer.current);
@@ -840,10 +971,7 @@ export default function DesktopWorkspace() {
                 ...controllers.current.get(item.state.id)?.snapshot().native,
               },
             }));
-          const selected = items.some((item) => item.state.id === activeRef.current)
-            ? activeRef.current
-            : (items[0]?.state.id ?? null);
-          return persist(items, selected);
+          return persist(items);
         };
         const finish = async () => {
           const update = reason === 'update';
@@ -905,14 +1033,14 @@ export default function DesktopWorkspace() {
     [persist, selectDocument, leaveRawMode],
   );
 
-  if (!loaded) return <WorkspaceStartup {...startupLoading} />;
+  if (!mounted) return <WorkspaceStartup />;
   const workspace = (
     <WorkspacePresentationContext.Provider value={presentation}>
       {[null, ...documents].map((item) => {
         const id = item?.state.id ?? 'home';
         const active = !rawMode && (item ? activeId === id : activeId === null);
         return (
-          <ProjectSurface key={id} active={active} title={item?.title || item?.state.filename}>
+          <ProjectSurface key={id} active={active}>
             <ProjectWorkbench
               documentId={id}
               active={active}
@@ -921,6 +1049,7 @@ export default function DesktopWorkspace() {
               initialBrowserAssembly={item?.browserAssembly}
               fileId={item?.fileId}
               initiallyDirty={item?.initiallyDirty ?? false}
+              initialRename={item?.initialRename}
               initialNotice={item?.notice}
               getProjects={getProjects}
               onSelectProject={selectDocument}
@@ -941,9 +1070,11 @@ export default function DesktopWorkspace() {
               detectAgents={detectAgents}
               setPreferences={setPreferences}
               appearanceSettings={appearanceSettings}
+              startup={item ? null : startup}
+              onDismissStartup={item ? undefined : dismissStartup}
               startupError={error}
               rawMode={rawMode}
-              onEnterRawMode={window.openpe ? enterRawMode : undefined}
+              onEnterRawMode={loaded && window.openpe ? enterRawMode : undefined}
             />
           </ProjectSurface>
         );

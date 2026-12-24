@@ -1,8 +1,7 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { Blocks, FolderPlus, FolderOpen, Settings } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Blocks, FolderPlus, FolderOpen, House, Settings } from 'lucide-react';
 import type { HomeExampleId as ExampleId } from '@/lib/home-examples';
-import HomeProjectCard from './HomeProjectCard';
 import HomeProjectSection from './HomeProjectSection';
 import HomeBackdrop from './HomeBackdrop';
 import Logo from './Logo';
@@ -18,6 +17,70 @@ import ProjectNavigation, {
 import type { Circuit } from '@/lib/circuit';
 import type { useExampleList } from './useExampleList';
 
+const circuitBriefs = [
+  'Power a 5 V, 2 A LED strip from a 12 V battery.',
+  'Charge a 12 V battery from a 100 W solar panel with MPPT.',
+  'Drive a 250 W brushless motor from a 36 V battery.',
+  'Build a 65 W USB-C PD charger for a 24 V supply.',
+  'Convert 48 V DC to an isolated 5 V, 1 A sensor supply.',
+  'Run a 100 W, 230 V AC fan from a 24 V battery.',
+];
+
+function HomeComposer(props: AgentComposerProps) {
+  const [index, setIndex] = useState(0);
+  const [composing, setComposing] = useState(false);
+  const cycling = props.active && !props.input && !composing;
+  return (
+    <div
+      className="home-composer"
+      data-cycling={cycling || undefined}
+      onCompositionStartCapture={() => setComposing(true)}
+      onCompositionEndCapture={() => setComposing(false)}
+      onAnimationIteration={(event) => {
+        if (cycling && event.animationName === 'home-example-fade')
+          setIndex((current) => (current + 1) % circuitBriefs.length);
+      }}
+    >
+      <AgentComposer
+        {...props}
+        placeholder={`Let’s build your circuit. Try “${circuitBriefs[index]}”`}
+      />
+    </div>
+  );
+}
+
+// Startup uses the same rail before project and Agent state are available.
+export function HomeSidebar({
+  actions,
+  children,
+}: {
+  actions?: {
+    onHome: () => void;
+    onNew: () => void;
+    onOpen: () => void;
+    onPlugins: () => void;
+    onSettings: () => void;
+  };
+  children?: ReactNode;
+}) {
+  return (
+    <nav className="home-sidebar" aria-label="Home navigation" inert={!actions}>
+      <NavigationButton
+        compact
+        icon={House}
+        label="Home"
+        active={Boolean(actions)}
+        onClick={actions?.onHome}
+      />
+      <NavigationButton compact icon={FolderPlus} label="New project" onClick={actions?.onNew} />
+      <NavigationButton compact icon={FolderOpen} label="Open project" onClick={actions?.onOpen} />
+      <NavigationButton compact icon={Blocks} label="Plugins" onClick={actions?.onPlugins} />
+      {children ?? <div className="rail-spacer" />}
+      <NavigationButton compact icon={Settings} label="Settings" onClick={actions?.onSettings} />
+    </nav>
+  );
+}
+
 export default function Home({
   active,
   inert,
@@ -26,9 +89,11 @@ export default function Home({
   setBrief,
   projects,
   error,
+  onHome,
   onNew,
   onOpen,
   onExample,
+  onRenameRecent,
   onResume,
   onNewSession,
   onProjectAction,
@@ -44,9 +109,11 @@ export default function Home({
   setBrief: (value: string) => void;
   projects: readonly ProjectNavigationItem[];
   error: string;
+  onHome: () => void;
   onNew: (brief?: string) => void;
   onOpen: () => void;
   onExample: (id: ExampleId) => void;
+  onRenameRecent: (id: ExampleId) => void;
   onResume: (id: string, sessionId?: string) => void;
   onNewSession: (id: string) => void;
   onProjectAction: (id: string, action: ProjectAction) => void;
@@ -72,8 +139,12 @@ export default function Home({
   const [previewError, setPreviewError] = useState('');
   const [actionError, setActionError] = useState('');
   const { sections, error: discoveryError, revision } = exampleList;
+  const contentActive = active && !inert;
+  const additionalExamples = sections.find(
+    (section) => section.id === 'reference-heading',
+  )?.examples;
   useEffect(() => {
-    if (!active || loadPreview || previewError) return;
+    if (!contentActive || loadPreview || previewError) return;
     // Load the bundled data after the first paint. Each active card then
     // schedules its own thumbnail without rerendering Home and the composer.
     let cancelled = false;
@@ -93,13 +164,10 @@ export default function Home({
       cancelled = true;
       window.cancelIdleCallback(idle);
     };
-  }, [active, loadPreview, previewError]);
+  }, [contentActive, loadPreview, previewError]);
   return (
-    <div className="home-layout" inert={inert}>
-      <nav className="home-sidebar" aria-label="Home navigation">
-        <NavigationButton compact icon={FolderPlus} label="New project" onClick={() => onNew()} />
-        <NavigationButton compact icon={FolderOpen} label="Open project" onClick={onOpen} />
-        <NavigationButton compact icon={Blocks} label="Plugins" onClick={onPlugins} />
+    <div className="home-layout">
+      <HomeSidebar actions={{ onHome, onNew: () => onNew(), onOpen, onPlugins, onSettings }}>
         <ProjectNavigation
           active={active}
           projects={projects}
@@ -110,9 +178,8 @@ export default function Home({
         <div className="rail-spacer" />
         {active && <DesktopUpdateButton />}
         <AgentPicker {...agentPicker} compact />
-        <NavigationButton compact icon={Settings} label="Settings" onClick={onSettings} />
-      </nav>
-      <section className="home-surface" aria-label="Welcome to OpenPE">
+      </HomeSidebar>
+      <section className="home-surface" aria-label="Welcome to OpenPE" inert={inert}>
         <HomeBackdrop />
         <div className="home-scroll">
           <div className="home-content">
@@ -141,45 +208,38 @@ export default function Home({
               )}
               {discoveryError && <p role="alert">{discoveryError}</p>}
               {actionError && <p role="alert">{actionError}</p>}
-              <AgentComposer
+              <HomeComposer
                 {...composer}
-                active={active}
+                active={contentActive}
                 requiresAgent={false}
-                className="home-composer"
                 input={brief}
                 setInput={setBrief}
                 inputLabel="Describe your circuit"
-                placeholder="Describe your circuit. Include the input, output and load."
                 submitLabel="Start project"
                 maxLength={16000}
                 onSubmit={() => onNew(brief.trim())}
               />
             </div>
-            {sections.map((section) => (
-              <HomeProjectSection key={section.id} title={section.title}>
-                {(expanded) =>
-                  section.id === 'recent-heading' && !section.examples.length ? (
-                    <p className="home-recent-empty">Projects you open or save will appear here.</p>
-                  ) : (
-                    section.examples.map((example) => (
-                      <HomeProjectCard
-                        key={example.id}
-                        entry={example}
-                        active={active && expanded}
-                        recent={section.id === 'recent-heading'}
-                        revision={revision}
-                        loadPreview={loadPreview}
-                        onOpen={onExample}
-                        onError={setActionError}
-                      />
-                    ))
-                  )
-                }
-              </HomeProjectSection>
-            ))}
+            {sections
+              .filter((section) => section.id !== 'reference-heading')
+              .map((section) => (
+                <HomeProjectSection
+                  key={section.id}
+                  title={section.title}
+                  entries={section.examples}
+                  additional={section.id === 'example-heading' ? additionalExamples : undefined}
+                  active={contentActive}
+                  recent={section.id === 'recent-heading'}
+                  revision={revision}
+                  loadPreview={loadPreview}
+                  onOpen={onExample}
+                  onRename={onRenameRecent}
+                  onError={setActionError}
+                />
+              ))}
           </div>
         </div>
-        {active && <HomeUpdateNotice />}
+        {contentActive && <HomeUpdateNotice />}
       </section>
     </div>
   );

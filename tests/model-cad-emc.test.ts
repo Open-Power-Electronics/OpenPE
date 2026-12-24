@@ -12,7 +12,7 @@ import {
   updateMachinedSolid,
   type MachiningPart,
 } from '../lib/model-cad-machining';
-import { projectFromNativeFiles } from '../lib/kicad-project';
+import { projectFromNativeFiles, projectSchematicSymbols } from '../lib/kicad-project';
 import { modelCadFromProject, modelCadGeometryKey, withModelCad } from '../lib/model-cad';
 import { parseProject } from '../lib/project';
 import { enclosureStepGeometry } from '../server/enclosure-step.mjs';
@@ -26,6 +26,7 @@ test('EMC enclosure rebuilds through general CAD commands, edits and native save
   const initialProject = core.getSnapshot().project!;
   const initial = core.getNativeFiles();
   const boardId = example.pcb!.id;
+  const symbols = projectSchematicSymbols(example);
   const steps = flybackMachiningSteps(
     { x: 100, y: 88 },
     1.6,
@@ -33,8 +34,7 @@ test('EMC enclosure rebuilds through general CAD commands, edits and native save
     () => uid(),
     (ref) =>
       example.pcb!.footprints.find(
-        (fp) =>
-          (fp.reference ?? example.schematic.parts.find((p) => p.id === fp.symbolId)?.ref) === ref,
+        (fp) => (fp.reference ?? symbols.parts.find((p) => p.id === fp.symbolId)?.ref) === ref,
       )!.id,
   );
   const rebuilt = steps.map(machineModelCadSolid);

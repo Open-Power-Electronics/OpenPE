@@ -1,0 +1,78 @@
+* Boost PFC. The line input, bridge, sense electronics, latch and bus are external.
+.subckt PE_CLAMP a k m
+D1 a m pe_model_low
+D2 m k pe_model_low
+.ends
+.subckt PE_BRIDGE p n l m
+D1 n p pe_model_fast
+D2 l p pe_model_fast
+D3 m n pe_model_fast
+D4 m l pe_model_fast
+.ends
+.subckt PE_RELAY no a com nc b
+Rcoil a b 400
+Bctl x com v=abs(v(b,a))
+Bnc y com v=12-abs(v(b,a))
+Sno no com x com pe_model_relay
+Snc nc com y com pe_model_relay
+.ends
+* Energized bias module with reservoir. Resistive line load represents bias draw.
+.subckt PE_AUX12 l n g p
+Rin l n 32k
+Vbias vreg g 12
+Rout vreg p 0.16
+.ends
+.subckt PE_QUAD a am ap hi bp bm b c cm cp lo dp dm d
+Xa a am ap hi lo PE_AMP
+Xb b bm bp hi lo PE_AMP
+Xc c cm cp hi lo PE_AMP
+Xd d dm dp hi lo PE_AMP
+Rq hi lo 8k
+.ends
+.subckt PE_OC out g a b vdd
+Bop q g v=v(vdd,g)*0.5*(1+tanh(400*v(a,b)))
+Rop q out 40
+Cop out g 100p
+.ends
+.subckt PE_TC4427 a g b ob vp oa
+Ba da g v=max(0,v(vp,g))*min(1,max(0,2*(v(a,g)-1)))
+Bb db g v=max(0,v(vp,g))*min(1,max(0,2*(v(b,g)-1)))
+Ra da oa 6
+Rb db ob 6
+Rq vp g 12k
+.ends
+.subckt PE_NAND a b out vdd g
+Bop q g v=max(0,v(vdd,g))*(0.5-0.5*tanh(4*(min(v(a,g),v(b,g))-1.55)))
+Rop q out 45
+Cop out g 100p
+.ends
+.subckt PE_HC00 a b ab c d cd g ef e f gh h i vp
+X1 a b ab vp g PE_NAND
+X2 c d cd vp g PE_NAND
+X3 e f ef vp g PE_NAND
+X4 h i gh vp g PE_NAND
+Rh h g 2meg
+Ri i g 2meg
+.ends
+.subckt PE_AND a b g out vdd
+Bop q g v=max(0,v(vdd,g))*(0.5+0.5*tanh(4*(min(v(a,g),v(b,g))-1.55)))
+Rop q out 25
+Cop out g 200p
+.ends
+* A behavioural controller in the MCU socket. Filter the measured current
+* and voltage, shape the mains current and compare duty to a 50 kHz carrier.
+.subckt PE_PFC g vdd main bypass vi vo isns pwm
+Rm vdd main 22
+Rb vdd bypass 22
+Rq vdd g 130
+Vtri tri g pulse(0 1 0 9.99u 9.99u 10n 20u)
+Ei raw g isns g 1
+Ri raw avg 1k
+Ci avg g 22n
+Eo bus g vo g 121
+Ro bus err 1k
+Co err g 8u ic=380
+Bref ref g v=max(0,v(vi,g))*min(0.45,max(0.05,0.254+0.0075*(380-v(err,g))))
+Bd duty g v=min(0.94,max(0,1-122.33*v(vi,g)/max(250,121*v(vo,g))+0.25*(v(ref,g)-v(avg,g))))
+Bp pwm g v=v(vdd,g)*min(1,max(0,10*(v(vi,g)-0.07)))*min(1,max(0,300*v(duty,tri)))
+.ends

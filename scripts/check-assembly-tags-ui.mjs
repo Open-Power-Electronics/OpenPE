@@ -198,7 +198,8 @@ async function check(browser) {
     await tab('Tags');
     await toggle('Primary loop');
     assert.equal(await button('Highlight tag Default').count(), 0);
-    assert.equal(await button('Highlight tag Gate charge').getAttribute('aria-pressed'), 'false');
+    for (const tag of tags.slice(1))
+      assert.equal(await button('Highlight tag ' + tag.name).getAttribute('aria-pressed'), 'false');
     await ready();
     assert.equal(
       await viewport.getAttribute('data-model-import'),
@@ -235,39 +236,46 @@ async function check(browser) {
     );
     for (const tag of tags.slice(1)) {
       await toggle(tag.name);
-      await top.locator('[data-tag-pour]').first().waitFor({ state: 'attached' });
+      const gate = tag.name === 'Gate charge';
+      const net = gate ? 'GATE' : tag.name === 'Secondary loop' ? '/SEC' : '/CLAMP';
+      await top
+        .locator('[data-tag-connection="' + net + '"] [data-tag-track]')
+        .first()
+        .waitFor({ state: 'attached' });
       const members = board.footprints.filter((f) => tag.componentIds.includes(f.symbolId));
       assert.equal(await drawing.locator('[data-tag-ref]').count(), members.length > 32 ? 0 : members.length);
       assert.equal(await drawing.locator('[data-tag-airwire]').count(), 0);
       assert.equal(await drawer.locator('.tag-visualization [aria-pressed=true]').count(), 1);
       assert.equal(await drawer.locator('[role=alert]').count(), 0);
-      if (tag.name === 'Gate charge') {
-        assert.equal(await top.locator('[data-tag-pour]').count(), 1);
+      assert.equal(await button('Highlight tag ' + tag.name).getAttribute('aria-pressed'), 'true');
+      await checkStatic();
+      if (gate || tag.name === 'Secondary loop') {
+        assert.equal(await top.locator('[data-tag-pour]').count(), gate ? 1 : 2);
         assert.equal(await bottom.locator('[data-tag-pour]').count(), 0);
         const paths = drawing.locator('[data-tag-overlay] [data-tag-connection] path');
         assert.equal(await drawing.locator('[data-tag-overlay] [data-tag-connection] path:not([data-tag-track])').count(), 0);
-        assert.ok(await top.locator('[data-tag-connection="PGND"] [data-tag-track]').count());
+        const ground = gate ? 'PGND' : 'SGND';
+        assert.ok(await top.locator('[data-tag-connection="' + ground + '"] [data-tag-track]').count());
         assert.equal(await drawer.locator('.layout-tag-key').count(), 0);
         assert.equal(await drawing.locator('[data-tag-route-layer] [stroke-dasharray]').count(), 0);
         const ink = await paths.first().evaluate((el) => getComputedStyle(el).stroke);
         await checkTagPadEdges(top, 'var(--pcb-front)', ink);
-        await checkTagPadEdges(bottom, 'var(--pcb-back)', ink);
+        if (gate) await checkTagPadEdges(bottom, 'var(--pcb-back)', ink);
         assert.ok(await paths.evaluateAll(
           (paths, color) => paths.every((el) => getComputedStyle(el).stroke === color), ink,
         ));
         assert.deepEqual(
           await drawing.locator('[data-tag-pour] rect').evaluateAll((fills) => fills.map((el) => getComputedStyle(el).fill)),
-          [ink],
+          gate ? [ink] : [ink, ink],
         );
         assert.equal(
           await button('Highlight tag Primary loop').getAttribute('aria-pressed'),
           'false',
         );
-        assert.equal(
-          await button('Highlight tag Gate charge').getAttribute('aria-pressed'),
-          'true',
-        );
-        await checkStatic();
+      } else {
+        assert.equal(tag.name, 'RCD clamp');
+        assert.equal(await drawing.locator('[data-tag-pour], [data-tag-via]').count(), 0);
+        assert.equal(await top.locator('[data-tag-track]').count(), 3);
       }
       await shoot(tag.id);
     }
@@ -278,7 +286,7 @@ async function check(browser) {
       await drawer.locator('[data-tag-net], .layout-tag-key, .layout-tag-summary').count(),
       0,
     );
-    assert.equal(await button('Highlight tag Gate charge').getAttribute('aria-pressed'), 'false');
+    assert.equal(await button('Highlight tag RCD clamp').getAttribute('aria-pressed'), 'false');
     await page.mouse.move(3, 3);
     await drawer.screenshot({ path: dir + '/assembly-tags-panel.png' });
     const primary = await shoot('primary');
@@ -649,20 +657,20 @@ async function check(browser) {
     await page.mouse.move(3, 3);
     await drawer.screenshot({ path: dir + '/assembly-nets-panel.png' });
     await search.fill('clamp');
-    const clampNet = button('Highlight CLAMP');
+    const clampNet = button('Highlight /CLAMP');
     const dot = () => clampNet.evaluate((el) => getComputedStyle(el, '::before').backgroundColor);
     const normalDot = await dot();
     await clampNet.click();
     assert.notEqual(await dot(), normalDot);
     await drawing
-      .locator('[data-tag-connection="CLAMP"] [data-tag-track]')
+      .locator('[data-tag-connection="/CLAMP"] [data-tag-track]')
       .first()
       .waitFor({ state: 'attached' });
     assert.equal(await clampNet.getAttribute('aria-pressed'), 'true');
     assert.ok((await drawing.locator('[data-tag-ref]').count()) > 2);
     assert.ok((await drawing.locator('[data-tag-track]').count()) > 0);
     assert.equal(
-      await drawing.locator('[data-tag-connection]:not([data-tag-connection="CLAMP"])').count(),
+      await drawing.locator('[data-tag-connection]:not([data-tag-connection="/CLAMP"])').count(),
       0,
     );
     await checkNetInk();
@@ -686,7 +694,7 @@ async function check(browser) {
     await tab('Nets');
     await clampNet.click();
     await drawing
-      .locator('[data-tag-connection="CLAMP"] [data-tag-track]')
+      .locator('[data-tag-connection="/CLAMP"] [data-tag-track]')
       .first()
       .waitFor({ state: 'attached' });
     await tab('Tags');

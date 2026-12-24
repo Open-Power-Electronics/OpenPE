@@ -4,6 +4,76 @@
   },
   "examples": [
     {
+      "id": "emc-flyback-demo",
+      "file": "emc-flyback",
+      "title": "EMC Flyback",
+      "description": "UC3845B · Isolated DC/DC",
+      "topology": "Flyback",
+      "package": "SOIC-8",
+      "directory": "emc-flyback",
+      "root": "examples",
+      "bench": true,
+      "shortcut": true
+    },
+    {
+      "id": "pfc-boost-stm32",
+      "file": "pfc-boost-stm32",
+      "title": "Boost PFC",
+      "description": "STM32 · AC input stage",
+      "topology": "Boost PFC",
+      "package": "2 × 1×20",
+      "directory": "pfc-boost-stm32",
+      "root": "examples",
+      "bench": true,
+      "shortcut": true
+    },
+    {
+      "id": "usb-c-buck-boost",
+      "file": "usb-c-buck-boost",
+      "title": "USB-C Buck-Boost",
+      "description": "LM5176 · Four-switch supply",
+      "topology": "Buck-Boost",
+      "package": "HTSSOP-28",
+      "directory": "usb-c-buck-boost",
+      "root": "examples",
+      "bench": true
+    },
+    {
+      "id": "bldc-inverter",
+      "file": "bldc-inverter",
+      "title": "BLDC Inverter",
+      "description": "STM32G431 · Three-phase drive",
+      "topology": "Three-phase inverter",
+      "package": "LQFP-32",
+      "directory": "bldc-inverter",
+      "root": "examples",
+      "bench": true
+    },
+    {
+      "id": "battery-balancer",
+      "file": "battery-balancer",
+      "title": "Battery Balancer",
+      "description": "BQ79616-Q1 · 16-cell monitor",
+      "topology": "Cell balancing",
+      "package": "HTQFP-64",
+      "directory": "battery-balancer",
+      "root": "examples",
+      "bench": true
+    },
+    {
+      "id": "llc-converter",
+      "file": "llc-converter",
+      "title": "LLC Converter",
+      "description": "UCC25600 · Resonant DC/DC",
+      "topology": "LLC resonant converter",
+      "package": "SOIC-8",
+      "directory": "llc-converter",
+      "root": "examples",
+      "bench": true
+    }
+  ],
+  "references": [
+    {
       "id": "reference-lm2596-to220-5-buck",
       "file": "lm2596-to220-5-buck",
       "title": "LM2596 Buck",
@@ -101,28 +171,15 @@
       "directory": "lm2598-to220-7-buck",
       "root": "examples",
       "bench": true
-    }
-  ],
-  "recent": [
-    {
-      "id": "emc-flyback-demo",
-      "file": "emc-flyback",
-      "title": "EMC Flyback",
-      "description": "Isolated flyback · UC3845B · EMC demo.",
-      "topology": "Flyback",
-      "package": "SOIC-8",
-      "directory": "emc-flyback",
-      "root": "examples",
-      "bench": true
     },
     {
-      "id": "pfc-boost-stm32",
-      "file": "pfc-boost-stm32",
-      "title": "PFC Boost STM32",
-      "description": "Boost power factor correction · STM32 sockets · Four sheets.",
-      "topology": "Boost PFC",
-      "package": "2 × 1×20",
-      "directory": "pfc-boost-stm32",
+      "id": "dc-electronic-load",
+      "file": "dc-electronic-load",
+      "title": "DC Electronic Load",
+      "description": "LM358 · Dual current sink",
+      "topology": "Constant-current load",
+      "package": "DIP-8",
+      "directory": "dc-electronic-load",
       "root": "examples",
       "bench": false
     }

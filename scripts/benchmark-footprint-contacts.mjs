@@ -288,7 +288,7 @@ checkBoundaries(wasm);
 const boundaries = checkRotations(wasm);
 const catalog = JSON.parse(await readFile('resources/example-catalog/home-manifest.json', 'utf8'));
 const reports = [];
-for (const { root, directory, file } of [...catalog.recent, ...catalog.examples]) {
+for (const { root, directory, file } of [...catalog.examples, ...catalog.references]) {
   const source = path.resolve(catalog.sourceRoots[root], directory, file + '.kicad_pro');
   const { pcb } = projectFromNativeFiles(await nativeProject.readNativeProject(source));
   assert.ok(pcb?.footprints.length);

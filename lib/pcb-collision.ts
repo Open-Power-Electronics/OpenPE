@@ -48,6 +48,33 @@ export function makeBoundsIndex<T extends GeometryBounds>(
   };
 }
 
+/** Polygon edges already arrive in contour order. Group adjacent edges and
+ * combine their bounds bottom-up, without sorting whole pours at each level. */
+export function makeContourIndex<T extends GeometryBounds>(
+  items: T[],
+  spend: () => void,
+): BoundsIndex<T> {
+  // Keep the spatial sort and its work accounting for the small pad trees
+  // that can also be prepared during speculative footprint placement.
+  if (items.length <= 512) return makeBoundsIndex(items, spend);
+  const build = (from: number, to: number): BoundsIndex<T> => {
+    spend();
+    if (to - from <= 8) return makeBoundsIndex(items.slice(from, to), spend);
+    const mid = (from + to) >>> 1;
+    const left = build(from, mid),
+      right = build(mid, to);
+    return {
+      minX: Math.min(left.minX, right.minX),
+      minY: Math.min(left.minY, right.minY),
+      maxX: Math.max(left.maxX, right.maxX),
+      maxY: Math.max(left.maxY, right.maxY),
+      left,
+      right,
+    };
+  };
+  return build(0, items.length);
+}
+
 export function queryBoundsIndex<T extends GeometryBounds>(
   node: BoundsIndex<T>,
   bounds: GeometryBounds,

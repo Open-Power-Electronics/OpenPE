@@ -70,7 +70,7 @@ import {
   SketchSelectIcon,
 } from './ModelSketchIcons';
 import { bindToolbarWheel } from './toolbar-scroll';
-import ModelCadPanel, { AssemblyProperties } from './ModelCadPanel';
+import ModelCadPanel, { AssemblyProperties, type PanelLabelPick } from './ModelCadPanel';
 import { PropertyRow } from './LayoutPropertyFields';
 import type { Circuit } from '@/lib/circuit';
 import ModelCadMachiningPanel from './ModelCadMachiningPanel';
@@ -287,6 +287,7 @@ export function useModelCadTools({
   } | null>(null);
   const [opened, setOpened] = useState(false);
   const [inspectorDirty, setInspectorDirty] = useState(false);
+  const [labelPick, setLabelPick] = useState<PanelLabelPick | null>(null);
   const inspectorDirtyRef = useRef(inspectorDirty);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
@@ -375,6 +376,7 @@ export function useModelCadTools({
   const baseBlocked = (!host && !component) || !active || disabled || busy || annotating;
   const blocked = baseBlocked || viewOnly || staleFeature;
   const cancel = useCallback(() => {
+    setLabelPick(null);
     sketchInput.current = null;
     setSketch(null);
     setSourceSketch(null);
@@ -717,6 +719,8 @@ export function useModelCadTools({
   const preview = useMemo(
     () =>
       draft &&
+      // While placing a label, raycast the saved stock, never a draft mesh.
+      !labelPick &&
       !(featureActive && blocked) &&
       (tool ||
         (!tool &&
@@ -726,7 +730,7 @@ export function useModelCadTools({
           JSON.stringify(draft) !== JSON.stringify(object)))
         ? { ...draft, position: cursor ? { ...draft.position, ...cursor } : draft.position }
         : null,
-    [draft, tool, opened, object, cursor, featureActive, blocked],
+    [draft, labelPick, tool, opened, object, cursor, featureActive, blocked],
   );
   async function canvasClick(point: { x: number; y: number } | null, snapToGrid = true) {
     if (
@@ -1387,6 +1391,19 @@ export function useModelCadTools({
         onInspectFeature={setFeatureGuide}
         footprints={footprints}
         mode="edit"
+        pickingLabel={!!labelPick}
+        onLabelPick={
+          !component &&
+          !tool &&
+          !pan &&
+          !measuring &&
+          !blocked &&
+          solidsVisible &&
+          singleBody &&
+          selectionFilters.bodies
+            ? setLabelPick
+            : undefined
+        }
         solidActions={
           !component &&
           !featurePhase &&
@@ -1688,7 +1705,9 @@ export function useModelCadTools({
     selectGeometry,
     selectedBodyIds,
     applySelectionFilters,
-    selectionBlocked: busy || inspectorDirty,
+    selectionBlocked: busy || inspectorDirty || !!labelPick,
+    labelPick,
+    cancelLabelPick: () => setLabelPick(null),
     pickEdgeTarget,
     annotating,
     edgeSelection:

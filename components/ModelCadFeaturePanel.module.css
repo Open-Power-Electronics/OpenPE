@@ -259,6 +259,9 @@
   .settings[data-cad-strip='operation'] .inputRow {
     grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
   }
+  .settings[data-cad-strip='dimensions'] .inputRow:has(> label:nth-child(5)) {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
   .settings[data-cad-strip] .inputRow label:last-child:nth-child(odd) {
     grid-column: auto;
   }

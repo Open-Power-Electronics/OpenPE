@@ -196,9 +196,11 @@ function PluginWorkflow({
 export default function PluginsPage({
   onBack,
   capabilityHost,
+  inert,
 }: {
   onBack: () => void;
   capabilityHost?: CapabilityHost;
+  inert?: boolean;
 }) {
   const workbenchPlugins = useWorkbenchPlugins();
   const [catalogs, setCatalogs] = useState<Record<Provider, Catalog | null>>(() => ({
@@ -391,7 +393,7 @@ export default function PluginsPage({
       catalogs.openpe?.plugins.find(({ id }) => id === confirmation.id)?.runtime === 'javascript',
     );
   return (
-    <section className="plugins-page" aria-label="Plugins">
+    <section className="plugins-page" aria-label="Plugins" inert={inert}>
       <aside className="plugins-sidebar" aria-label="Plugin navigation">
         <div className="plugins-sidebar-title">
           <h2>Plugins</h2>

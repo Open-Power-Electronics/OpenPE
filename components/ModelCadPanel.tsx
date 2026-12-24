@@ -7,13 +7,17 @@ import { PropertyGrid, PropertySelect, PropertyToggle } from './LayoutPropertyFi
 import { quantityLabel } from './quantity-units';
 
 import { useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
-import { Focus, Palette, SlidersHorizontal, X } from 'lucide-react';
+import { Crosshair, Focus, Palette, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { supportsPanelLabels, type PanelLabel } from '@/lib/panel-labels';
+import { panelLabelLimit } from '@/lib/model-cad-schema';
+import { guardButtonActivation } from './button-activation';
 import { ModelIcon } from './EditorIcons';
 import { CadError } from './OperationNotice';
 import { updateMachinedSolid, type MachiningPart } from '@/lib/model-cad-machining';
 import { machiningEntries } from './ModelCadProfileList';
 import type { ModelCadSketch } from './ModelCadSketchPanel';
 import {
+  featureUnit,
   fieldNames,
   fieldsFor,
   profileFor,
@@ -21,6 +25,7 @@ import {
   type NumericField,
 } from './model-cad-machining-fields';
 import {
+  canRotateCut,
   profileAxes,
   profileGroups,
   profileInspection,
@@ -48,6 +53,7 @@ import styles from './ModelCadPanel.module.css';
 
 type ModelCadPanelMode = 'box' | 'cylinder' | 'sphere' | 'cone' | 'move' | 'edit';
 type NumericKey = keyof GeometryDraft['values'];
+type LabelDraft = Pick<PanelLabel, 'text' | 'rotation'> & Record<'x' | 'y' | 'heightMm', string>;
 type Draft = GeometryDraft & {
   section: 'General' | 'Geometry' | 'Appearance';
   feature?: { part: MachiningPart; group: ProfileGroup; fields: Fields };
@@ -56,6 +62,7 @@ type Draft = GeometryDraft & {
   material: ModelCadObject['material'];
   color?: string;
   colorText?: string;
+  labels: LabelDraft[];
 };
 
 function editableFeatures(object: ModelCadObject | null, part?: MachiningPart | null) {
@@ -82,6 +89,13 @@ function draftFor(
     ...geometryDraft(object, path),
     material: object?.material ?? 'aluminium',
     color: object?.color,
+    labels: (object?.labels ?? []).map(({ text, rotation, x, y, heightMm }) => ({
+      text,
+      rotation,
+      x: String(x),
+      y: String(y),
+      heightMm: String(heightMm),
+    })),
   };
 }
 
@@ -108,6 +122,18 @@ function objectFor(draft: Draft, base: ModelCadObject) {
   if (color === null) throw new Error('Enter a six-digit HEX color.');
   if (color === undefined) delete next.color;
   else next.color = color;
+  if (draft.labels.length) {
+    next.labels = draft.labels.map(({ text, x, y, heightMm, rotation }) => {
+      if (!text.trim()) throw new Error('Enter a terminal name.');
+      return {
+        text,
+        x: numeric(x, 'Label X'),
+        y: numeric(y, 'Label Y'),
+        heightMm: numeric(heightMm, 'Letter height'),
+        rotation,
+      };
+    });
+  } else delete next.labels;
   return validateModelCadObject(next);
 }
 
@@ -123,6 +149,12 @@ export function AssemblyProperties({ children }: { children: ReactNode }) {
   );
 }
 
+export type PanelLabelPick = {
+  id: string;
+  top: number;
+  place: (x: number, y: number) => void;
+};
+
 export default function ModelCadPanel({
   object,
   component = false,
@@ -137,6 +169,8 @@ export default function ModelCadPanel({
   onClose,
   onDraftChange,
   onDirtyChange,
+  onLabelPick,
+  pickingLabel,
   onInspectFeature,
   onApply,
   onRequestSave,
@@ -164,6 +198,8 @@ export default function ModelCadPanel({
   onClose: () => void;
   onDraftChange: (draft: ModelCadObject | null, positionEdited?: boolean) => void;
   onDirtyChange?: (dirty: boolean) => void;
+  onLabelPick?: (pick: PanelLabelPick | null) => void;
+  pickingLabel?: boolean;
   onInspectFeature?: (guide: ModelCadSketch | null) => void;
   onApply: (object: ModelCadObject, baseRevision: string) => Promise<void>;
   onRequestSave?: (saveAs: boolean) => void;
@@ -181,6 +217,7 @@ export default function ModelCadPanel({
   const incomingKey = JSON.stringify(object);
   const [base, setBase] = useState({ object, machining, key: incomingKey, revision, mode });
   const [draft, setDraft] = useState(() => draftFor(object));
+  const [labelIndex, setLabelIndex] = useState(0);
   const currentDraft = useRef(draft);
   const composing = useRef(false);
   currentDraft.current = draft;
@@ -206,6 +243,11 @@ export default function ModelCadPanel({
   const unavailable = disabled || busy || !visible;
   const blocked = unavailable || inspecting;
   const placement = mode !== 'edit';
+  // A point belongs to the exact field and body that requested it.
+  useLayoutEffect(
+    () => () => onLabelPick?.(null),
+    [onLabelPick, draft, labelIndex, blocked, baseOutdated, changedSelection, revision],
+  );
   function updateDirty(next: boolean) {
     // Canvas commands may follow this same input before React commits the next
     // render. Publish their live guard together with the local draft change.
@@ -216,6 +258,7 @@ export default function ModelCadPanel({
 
   useLayoutEffect(() => {
     if (changedSelection || (!dirty && baseOutdated)) {
+      if (changedSelection) setLabelIndex(0);
       setBase({ object, machining, key: incomingKey, revision, mode });
       // Keep the active operand through our own accepted edits.
       const current = currentDraft.current;
@@ -370,7 +413,9 @@ export default function ModelCadPanel({
     if (
       target instanceof Element &&
       (event.currentTarget.contains(target) ||
-        target.closest('.editor-display-disclosure, .editor-view-switch, .sidebar-toggle'))
+        target.closest(
+          '.editor-display-disclosure, .editor-view-switch, .sidebar-toggle, [data-label-pick]',
+        ))
     )
       return;
     void commit();
@@ -465,13 +510,14 @@ export default function ModelCadPanel({
     const { kind, plane } = profile;
     const labels = fieldNames(profile, fields.edge);
     function field(key: NumericField, label = labels[key]) {
+      const unit = featureUnit(key);
       return (
         <label key={key} className="layout-field" onBlur={leaveField}>
           <span>{label}</span>
           <QuantityInput
-            aria-label={'Feature ' + label + ' (mm)'}
+            aria-label={`Feature ${label} (${unit})`}
             decimalPlaces={2}
-            unit="mm"
+            unit={unit}
             value={fields[key]}
             disabled={!busy && (blocked || stale)}
             readOnly={busy}
@@ -516,6 +562,7 @@ export default function ModelCadPanel({
     return (
       <>
         {dimensions()}
+        {!!row && canRotateCut(profile) && field('angle')}
         {profile.edgeTreatment && kind === 'rectangle' && field('distance')}
         {!!row && (
           <PropertyGrid columns={3}>
@@ -700,6 +747,168 @@ export default function ModelCadPanel({
       {nested && pose}
     </div>
   );
+  function panelLabels() {
+    if (!base.object || !supportsPanelLabels(base.object)) return null;
+    const disabled = blocked || stale;
+    const current = Math.min(labelIndex, draft.labels.length - 1);
+    const change = (index: number, patch: Partial<LabelDraft>, immediate = false) => {
+      (immediate ? choose : edit)((previous) => ({
+        ...previous,
+        labels: previous.labels.map((label, i) => (i === index ? { ...label, ...patch } : label)),
+      }));
+    };
+    return (
+      <section className="layout-property-section" aria-label="Panel labels">
+        <div className={styles.geometryHeader}>
+          <h3>Panel labels</h3>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Add panel label"
+            title="Add panel label"
+            disabled={disabled || dirty || draft.labels.length >= panelLabelLimit}
+            onKeyDown={guardButtonActivation}
+            onKeyUp={guardButtonActivation}
+            onClick={() => {
+              if (composing.current || committing.current) return;
+              setLabelIndex(draft.labels.length);
+              edit((previous) => ({
+                ...previous,
+                labels: [
+                  ...previous.labels,
+                  { text: '', x: '0', y: '0', heightMm: '1.5', rotation: 0 },
+                ],
+              }));
+            }}
+          >
+            <Plus size={16} aria-hidden />
+          </button>
+        </div>
+        <p className={styles.labelHint}>
+          {pickingLabel
+            ? 'Click the top face to place the label. Esc cancels.'
+            : 'Print on the top face. X and Y start at its centre.'}
+        </p>
+        {draft.labels.length > 1 && (
+          <PropertySelect
+            label="Panel label"
+            displayLabel="Label"
+            value={String(current)}
+            disabled={disabled || dirty}
+            popupMaxOptions={8}
+            options={draft.labels.map((label, index) => ({
+              value: String(index),
+              label: index + 1 + ' · ' + (label.text || 'New label'),
+            }))}
+            onChange={(value) => {
+              if (!composing.current) setLabelIndex(Number(value));
+            }}
+          />
+        )}
+        {draft.labels.map((label, index) => {
+          if (index !== current) return null;
+          const title = 'Panel label ' + (index + 1);
+          function dimension(key: 'x' | 'y' | 'heightMm', caption: string) {
+            return (
+              <label className="layout-field" onBlur={leaveField}>
+                <span>{caption}</span>
+                <QuantityInput
+                  unit="mm"
+                  decimalPlaces={2}
+                  aria-label={title + ' ' + caption + ' (mm)'}
+                  disabled={!busy && disabled}
+                  readOnly={busy}
+                  value={label[key]}
+                  onValueChange={(value) => change(index, { [key]: value })}
+                />
+              </label>
+            );
+          }
+          return (
+            <section key={index} aria-label={title} className={styles.legend}>
+              <div className={styles.geometryHeader}>
+                <label className="layout-field" onBlur={leaveField}>
+                  <span>Terminal</span>
+                  <input
+                    value={label.text}
+                    aria-label={title + ' name'}
+                    maxLength={40}
+                    placeholder="VIN+"
+                    autoFocus={!label.text}
+                    disabled={!busy && disabled}
+                    readOnly={busy}
+                    onChange={(event) => change(index, { text: event.target.value })}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Pick label position"
+                  title={pickingLabel ? 'Cancel picking' : 'Pick label position on the top face'}
+                  aria-pressed={!!pickingLabel}
+                  data-label-pick
+                  disabled={disabled || !onLabelPick || !label.text.trim()}
+                  onKeyDown={guardButtonActivation}
+                  onKeyUp={guardButtonActivation}
+                  onClick={() => {
+                    if (composing.current || committing.current || !base.object) return;
+                    if (pickingLabel) return onLabelPick?.(null);
+                    onLabelPick?.({
+                      id: base.object.id,
+                      top: base.object.size.z / 2,
+                      place: (x, y) => {
+                        if (
+                          currentDraft.current !== draft ||
+                          composing.current ||
+                          committing.current
+                        )
+                          return;
+                        change(index, { x: String(+x.toFixed(2)), y: String(+y.toFixed(2)) }, true);
+                      },
+                    });
+                  }}
+                >
+                  <Crosshair size={15} aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={'Remove panel label ' + (index + 1)}
+                  title="Remove panel label"
+                  disabled={disabled}
+                  onKeyDown={guardButtonActivation}
+                  onKeyUp={guardButtonActivation}
+                  onClick={() =>
+                    choose((previous) => ({
+                      ...previous,
+                      labels: previous.labels.filter((_, i) => i !== index),
+                    }))
+                  }
+                >
+                  <X size={15} aria-hidden />
+                </button>
+              </div>
+              <PropertyGrid>
+                {dimension('x', 'X')}
+                {dimension('y', 'Y')}
+                {dimension('heightMm', 'Height')}
+                <PropertySelect
+                  label={title + ' rotation'}
+                  displayLabel="Rotation"
+                  value={String(label.rotation)}
+                  disabled={disabled}
+                  options={[0, 90, 180, 270].map((n) => ({ value: String(n), label: n + '°' }))}
+                  onChange={(value) =>
+                    change(index, { rotation: Number(value) as PanelLabel['rotation'] }, true)
+                  }
+                />
+              </PropertyGrid>
+            </section>
+          );
+        })}
+      </section>
+    );
+  }
   const validation = (
     <>
       {validationError && (
@@ -785,6 +994,11 @@ export default function ModelCadPanel({
           }
         }
         if (event.key !== 'Escape' || event.defaultPrevented || busy) return;
+        if (pickingLabel) {
+          event.preventDefault();
+          onLabelPick?.(null);
+          return;
+        }
         if (event.target instanceof HTMLInputElement) {
           event.preventDefault();
           const snapshot = focusedInput.current;
@@ -1044,6 +1258,7 @@ export default function ModelCadPanel({
                     },
                   }}
                 />
+                {panelLabels()}
               </PropertyTab>
             )}
           </PropertyTabs>

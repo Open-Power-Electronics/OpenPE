@@ -233,6 +233,383 @@
             (font
               (size 1.27 1.27))))))
     (embedded_fonts no))
+  (symbol "DKX_F103"
+    (exclude_from_sim yes)
+    (in_bom yes)
+    (on_board no)
+    (property "Reference" "A"
+      (at 0 10.16 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "LCKFB-DKX-STM32F103C8T6"
+      (at 0 -10.16 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27)))
+      (hide yes))
+    (property "Datasheet" ""
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27)))
+      (hide yes))
+    (property "Description" "External controller on J5 and J7, module component face down"
+      (at 0 0 0)
+      (effects
+        (font
+          (size 1.27 1.27)))
+      (hide yes))
+    (symbol "DKX_F103_0_1"
+      (rectangle
+        (start -16.002 6.858)
+        (end 16.002 -6.858)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -16.510 2.540)
+        (end -12.700 -2.540)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -2.540 2.540)
+        (end 2.540 -2.540)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -14.878 -4.172)
+        (end -14.078 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -13.354 -4.172)
+        (end -12.554 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -11.830 -4.172)
+        (end -11.030 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -10.306 -4.172)
+        (end -9.506 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -8.782 -4.172)
+        (end -7.982 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -7.258 -4.172)
+        (end -6.458 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -5.734 -4.172)
+        (end -4.934 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -4.210 -4.172)
+        (end -3.410 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -2.686 -4.172)
+        (end -1.886 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -1.162 -4.172)
+        (end -0.362 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 0.362 -4.172)
+        (end 1.162 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 1.886 -4.172)
+        (end 2.686 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 3.410 -4.172)
+        (end 4.210 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 4.934 -4.172)
+        (end 5.734 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 6.458 -4.172)
+        (end 7.258 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 7.982 -4.172)
+        (end 8.782 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 9.506 -4.172)
+        (end 10.306 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 11.030 -4.172)
+        (end 11.830 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 12.554 -4.172)
+        (end 13.354 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 14.078 -4.172)
+        (end 14.878 -4.972)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -14.878 4.972)
+        (end -14.078 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -13.354 4.972)
+        (end -12.554 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -11.830 4.972)
+        (end -11.030 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -10.306 4.972)
+        (end -9.506 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -8.782 4.972)
+        (end -7.982 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -7.258 4.972)
+        (end -6.458 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -5.734 4.972)
+        (end -4.934 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -4.210 4.972)
+        (end -3.410 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -2.686 4.972)
+        (end -1.886 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start -1.162 4.972)
+        (end -0.362 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 0.362 4.972)
+        (end 1.162 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 1.886 4.972)
+        (end 2.686 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 3.410 4.972)
+        (end 4.210 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 4.934 4.972)
+        (end 5.734 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 6.458 4.972)
+        (end 7.258 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 7.982 4.972)
+        (end 8.782 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 9.506 4.972)
+        (end 10.306 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 11.030 4.972)
+        (end 11.830 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 12.554 4.972)
+        (end 13.354 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))
+      (rectangle
+        (start 14.078 4.972)
+        (end 14.878 4.172)
+        (stroke
+          (width 0.2)
+          (type default))
+        (fill
+          (type none)))))
   (symbol "MMBT3904"
     (pin_names
       (offset 0)
@@ -551,6 +928,256 @@
             (font
               (size 1.27 1.27))))
         (number "8"
+          (effects
+            (font
+              (size 1.27 1.27))))))
+    (embedded_fonts no))
+  (symbol "SRD-12VDC-SL-C"
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (duplicate_pin_numbers_are_jumpers no)
+    (property "Reference" "K"
+      (at 11.43 3.81 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "SRD-12V"
+      (at 11.43 1.27 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "OpenPE_PFC:Songle_SRD-12VDC-SL-C"
+      (at 11.43 -1.27 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Datasheet" "https://s3.amazonaws.com/snapeda/datasheet/SRD-12VDC-SL-C_Songle_Relay.pdf"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" "Songle SRD-12VDC-SL-C, SPDT"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ki_keywords" "Single Pole Relay SPDT"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ki_fp_filters" "OpenPE_PFC:Songle_SRD*"
+      (at 0 0 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (hide yes)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (symbol "SRD-12VDC-SL-C_0_0"
+      (polyline
+        (pts
+          (xy 7.62 5.08)
+          (xy 7.62 2.54)
+          (xy 6.985 3.175)
+          (xy 7.62 3.81))
+        (stroke
+          (width 0)
+          (type default))
+        (fill
+          (type none))))
+    (symbol "SRD-12VDC-SL-C_0_1"
+      (rectangle
+        (start -10.16 5.08)
+        (end 10.16 -5.08)
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type background)))
+      (rectangle
+        (start -8.255 1.905)
+        (end -1.905 -1.905)
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -7.62 -1.905)
+          (xy -2.54 1.905))
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -5.08 5.08)
+          (xy -5.08 1.905))
+        (stroke
+          (width 0)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -5.08 -5.08)
+          (xy -5.08 -1.905))
+        (stroke
+          (width 0)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -1.905 0)
+          (xy -1.27 0))
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy -0.635 0)
+          (xy 0 0))
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 0.635 0)
+          (xy 1.27 0))
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 1.905 0)
+          (xy 2.54 0))
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 3.175 0)
+          (xy 3.81 0))
+        (stroke
+          (width 0.254)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 5.08 -2.54)
+          (xy 3.175 3.81))
+        (stroke
+          (width 0.508)
+          (type default))
+        (fill
+          (type none)))
+      (polyline
+        (pts
+          (xy 5.08 -2.54)
+          (xy 5.08 -5.08))
+        (stroke
+          (width 0)
+          (type default))
+        (fill
+          (type none))))
+    (symbol "SRD-12VDC-SL-C_1_1"
+      (polyline
+        (pts
+          (xy 2.54 3.81)
+          (xy 3.175 3.175)
+          (xy 2.54 2.54)
+          (xy 2.54 5.08))
+        (stroke
+          (width 0)
+          (type default))
+        (fill
+          (type outline)))
+      (pin passive line
+        (at 5.08 -7.62 90)
+        (length 2.54)
+        (name ""
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at -5.08 -7.62 90)
+        (length 2.54)
+        (name ""
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 7.62 7.62 270)
+        (length 2.54)
+        (name ""
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "3"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at 2.54 7.62 270)
+        (length 2.54)
+        (name ""
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "4"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin passive line
+        (at -5.08 7.62 270)
+        (length 2.54)
+        (name ""
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "5"
           (effects
             (font
               (size 1.27 1.27))))))

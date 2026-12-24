@@ -81,7 +81,7 @@ test('all editable examples and bundled snapshots are paper-free and native expo
       .filter((name) => name.endsWith('.json'))
       .map((name) => path.join('tests/fixtures/reference', name)),
   );
-  assert.equal(files.length, 9, 'Private snapshots cover the nine Home projects.');
+  assert.equal(files.length, 9, 'Private reference snapshots cover the nine reference circuits.');
   for (const file of files) {
     const project = parseProject(readFileSync(file, 'utf8'));
     assert.equal(

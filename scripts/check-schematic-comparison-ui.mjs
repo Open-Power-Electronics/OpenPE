@@ -133,6 +133,11 @@ try {
   for (const drawing of await drawings.all()) {
     const previews = drawing.locator('[data-schematic-sheet-preview]');
     assert.equal(await previews.count(), 2, 'The root shows its two direct child thumbnails.');
+    assert.equal(
+      await drawing.locator('.schematic-sheet-heading svg').count(),
+      0,
+      'Parent and nested sheet titles contain only text.',
+    );
     const blocks = await drawing.locator('[data-schematic-sheet-block]').evaluateAll((nodes) =>
       nodes.map((node) => {
         const frame = node.querySelector(':scope > .schematic-sheet-frame').getBoundingClientRect();

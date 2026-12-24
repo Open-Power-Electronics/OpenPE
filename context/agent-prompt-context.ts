@@ -3,7 +3,7 @@ import type { LayoutAnnotationContext } from '../lib/agent-annotations';
 import { parseProject, projectSchematicPages, projectSchematicSymbols, type Project } from '../lib/project';
 import { pinPositions, type Circuit } from '../lib/circuit';
 import { projectNetGroups } from '../lib/project-net-groups';
-import { unitGraphics } from '../lib/library';
+import { partFields, unitGraphics } from '../lib/library';
 import { child, children, val } from '../lib/sexpr';
 import { modelCadFromProject } from '../lib/model-cad';
 import { projectDatasheetContext } from '../lib/example-datasheets';
@@ -76,14 +76,17 @@ export function agentPromptContext(
     return {
       ...summary,
       components: bounded(
-        parts.map(({ raw: _raw, fields, ...part }) => ({
-          ...part,
-          ...(fields?.Footprint ? { footprint: fields.Footprint } : {}),
-          ...(fields?.Description ? { description: fields.Description } : {}),
-          simulation: Object.fromEntries(
-            Object.entries(fields ?? {}).filter(([key]) => key.startsWith('Sim.')),
-          ),
-        })),
+        parts.map(({ raw, fields, ...part }) => {
+          const properties = partFields({ raw, fields });
+          return {
+            ...part,
+            ...(properties.Footprint ? { footprint: properties.Footprint } : {}),
+            ...(properties.Description ? { description: properties.Description } : {}),
+            simulation: Object.fromEntries(
+              Object.entries(properties).filter(([key]) => key.startsWith('Sim.')),
+            ),
+          };
+        }),
       ),
       connections: bounded(
         groups.map((group) => ({

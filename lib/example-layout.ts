@@ -1,6 +1,6 @@
 import { serializeCircuit, snap, type Circuit } from './circuit';
 import { partFields } from './library';
-import { child, children, parseSExpr, val, type SExpr } from './sexpr';
+import { child, children, num, parseSExpr, val, type SExpr } from './sexpr';
 
 type Placement = [x: number, y: number, align?: 'left' | 'right'];
 
@@ -62,7 +62,7 @@ const homeLayouts: Record<
     C18: { Value: [303.53, 78.74, 'left'] },
     C19: { Value: [318.77, 77.47, 'left'] },
     C23: { Value: [322.58, 170.94] },
-    C24: { Value: [322.58, 181.1] },
+    C24: { Reference: [325.755, 174.07], Value: [322.58, 181.1] },
     CASE: { Value: [300.99, 113.03] },
     CHAS: { Reference: [170.18, 103.63] },
     CM1: { Value: [74.93, 35.56, 'right'], Reference: [67.31, 33.02, 'left'] },
@@ -91,155 +91,156 @@ const homeLayouts: Record<
     Q1: { Reference: [243.84, 98.42, 'left'] },
     R3: { Reference: [153.67, 169.42] },
     R9: { Value: [203.2, 54.61, 'right'], Reference: [209.55, 50.8, 'right'] },
-    R10: { Value: [214.63, 57.15, 'right'], Reference: [220.98, 50.8, 'right'] },
+    R10: { Value: [213.995, 57.15, 'right'], Reference: [220.98, 50.8, 'right'] },
     R11: { Reference: [262.89, 101.6, 'left'], Value: [262.89, 104.14, 'left'] },
     R20: { Value: [233.68, 57.15, 'right'], Reference: [231.14, 50.8, 'right'] },
     RG: { Value: [196.85, 107.95] },
     SGND: { Reference: [157.48, 103.63] },
-    U3: { Value: [237.49, 187.96, 'right'] },
+    U3: { Value: [236.855, 187.96, 'right'] },
     U4: { Value: [241.3, 163.83] },
     VBUS: { Reference: [106.68, 103.63] },
     VOUT: { Reference: [119.38, 103.63] },
     YPS: { Value: [341.63, 172.72] },
   },
+  // Reference fields are offsets from the symbol so they follow the converter wiring.
   'reference-tps61046-bga6-boost': {
     TP1: {
-      Reference: [67.31, 69.85, 'right'],
-      Value: [67.31, 72.39, 'right'],
+      Reference: [-2.54, 1.27, 'right'],
+      Value: [-2.54, 3.81, 'right'],
     },
     C2: {
-      Reference: [96.52, 59.69, 'left'],
-      Value: [96.52, 62.23, 'left'],
+      Reference: [3.81, 0, 'left'],
+      Value: [3.81, 2.54, 'left'],
     },
     C3: {
-      Reference: [109.22, 59.69, 'left'],
-      Value: [109.22, 62.23, 'left'],
+      Reference: [3.81, 0, 'left'],
+      Value: [3.81, 2.54, 'left'],
     },
   },
   'reference-lm2735-msop8-sepic': {
     C3: {
-      Reference: [133.35, 53.34, 'left'],
-      Value: [133.35, 55.88, 'left'],
+      Reference: [3.81, -1.27, 'left'],
+      Value: [3.81, 1.27, 'left'],
     },
     L2: {
-      Reference: [91.44, 53.34, 'left'],
-      Value: [91.44, 55.88, 'left'],
+      Reference: [1.27, -1.27, 'left'],
+      Value: [1.27, 1.27, 'left'],
     },
   },
   'reference-lm25017-wson8-flybuck': {
     L1: {
-      Reference: [134.62, 54.61],
-      Value: [134.62, 57.15],
+      Reference: [0, -7.62],
+      Value: [0, -5.08],
     },
     R4: {
-      Reference: [128.27, 77.47],
-      Value: [128.27, 80.01],
+      Reference: [-1.27, 5.08],
+      Value: [-1.27, 7.62],
     },
     C1: {
-      Reference: [38.1, 76.2, 'left'],
-      Value: [38.1, 78.74, 'left'],
+      Reference: [3.81, -7.62, 'left'],
+      Value: [3.81, -5.08, 'left'],
     },
     R2: {
-      Reference: [62.23, 95.25, 'left'],
-      Value: [62.23, 97.79, 'left'],
+      Reference: [2.54, 0, 'left'],
+      Value: [2.54, 2.54, 'left'],
     },
     R3: {
-      Reference: [81.28, 76.2],
-      Value: [81.28, 78.74],
+      Reference: [0, -7.62],
+      Value: [0, -5.08],
     },
     R1: {
-      Reference: [62.23, 85.09, 'left'],
-      Value: [62.23, 87.63, 'left'],
+      Reference: [2.54, -1.27, 'left'],
+      Value: [2.54, 1.27, 'left'],
     },
     C6: {
-      Reference: [135.89, 67.31, 'right'],
-      Value: [135.89, 69.85, 'right'],
+      Reference: [-5.08, -5.08, 'right'],
+      Value: [-5.08, -2.54, 'right'],
     },
     D1: {
-      Reference: [123.19, 77.47],
-      Value: [123.19, 80.01],
+      Reference: [3.81, -6.35],
+      Value: [3.81, -3.81],
     },
   },
   'reference-lm5001-soic8-boost': {
     R1: {
-      Reference: [52.07, 63.5, 'left'],
-      Value: [52.07, 66.04, 'left'],
+      Reference: [2.54, -1.27, 'left'],
+      Value: [2.54, 1.27, 'left'],
     },
     R2: {
-      Reference: [52.07, 77.47, 'left'],
-      Value: [52.07, 80.01, 'left'],
+      Reference: [2.54, -1.27, 'left'],
+      Value: [2.54, 1.27, 'left'],
     },
     R5: {
-      Reference: [160.02, 68.58, 'left'],
-      Value: [160.02, 71.12, 'left'],
+      Reference: [2.54, -1.27, 'left'],
+      Value: [2.54, 1.27, 'left'],
     },
     R6: {
-      Reference: [160.02, 88.9, 'left'],
-      Value: [160.02, 91.44, 'left'],
+      Reference: [2.54, -1.27, 'left'],
+      Value: [2.54, 1.27, 'left'],
     },
     R3: {
-      Reference: [68.58, 93.98, 'left'],
-      Value: [68.58, 96.52, 'left'],
+      Reference: [2.54, -1.27, 'left'],
+      Value: [2.54, 1.27, 'left'],
     },
     C2: {
-      Reference: [101.6, 88.9, 'left'],
-      Value: [101.6, 91.44, 'left'],
+      Reference: [3.81, -1.27, 'left'],
+      Value: [3.81, 1.27, 'left'],
     },
   },
   'reference-lmr12010-sot236-buck': {
     C2: {
-      Reference: [45.72, 72.39, 'left'],
-      Value: [45.72, 74.93, 'left'],
+      Reference: [3.81, -1.27, 'left'],
+      Value: [3.81, 1.27, 'left'],
     },
     C4: {
-      Reference: [149.86, 85.09, 'left'],
-      Value: [149.86, 87.63, 'left'],
+      Reference: [3.81, 1.27, 'left'],
+      Value: [3.81, 3.81, 'left'],
     },
   },
   'reference-lmr70503-bga8-buckboost': {
     C3: {
-      Reference: [97.79, 63.5, 'left'],
-      Value: [97.79, 66.04, 'left'],
+      Reference: [3.81, 0, 'left'],
+      Value: [3.81, 2.54, 'left'],
     },
     C2: {
-      Reference: [85.09, 71.12, 'left'],
-      Value: [85.09, 73.66, 'left'],
+      Reference: [3.81, 0, 'left'],
+      Value: [3.81, 2.54, 'left'],
     },
     C4: {
-      Reference: [109.22, 63.5, 'left'],
-      Value: [109.22, 66.04, 'left'],
+      Reference: [3.81, 0, 'left'],
+      Value: [3.81, 2.54, 'left'],
     },
     '#PWR05': {
-      Value: [120.65, 59.69, 'left'],
+      Value: [3.81, 0, 'left'],
     },
   },
   'reference-lm2598-to220-7-buck': {
     R2: {
-      Reference: [130.81, 63.5, 'left'],
-      Value: [130.81, 66.04, 'left'],
+      Reference: [3.81, -1.27, 'left'],
+      Value: [3.81, 1.27, 'left'],
     },
     R3: {
-      Reference: [130.81, 83.82, 'left'],
-      Value: [130.81, 86.36, 'left'],
+      Reference: [3.81, -1.27, 'left'],
+      Value: [3.81, 1.27, 'left'],
     },
     R4: {
-      Reference: [146.05, 63.5, 'left'],
-      Value: [146.05, 66.04, 'left'],
+      Reference: [3.81, -1.27, 'left'],
+      Value: [3.81, 1.27, 'left'],
     },
     C5: {
-      Reference: [146.05, 72.39, 'left'],
-      Value: [146.05, 74.93, 'left'],
+      Reference: [3.81, -1.27, 'left'],
+      Value: [3.81, 1.27, 'left'],
     },
     C4: {
-      Reference: [93.98, 76.2, 'left'],
-      Value: [93.98, 78.74, 'left'],
+      Reference: [6.35, -1.27, 'left'],
+      Value: [6.35, 1.27, 'left'],
     },
   },
 };
 
-function place(field: SExpr, [x, y, align]: Placement) {
+export function placeExampleField(field: SExpr, [x, y, align]: Placement, angle: number) {
   const at = child(field, 'at');
-  if (at) at.splice(1, at.length - 1, String(x), String(y), '0');
+  if (at) at.splice(1, at.length - 1, String(x), String(y), String(angle % 180));
   const effects = child(field, 'effects');
   if (effects) {
     const justify = child(effects, 'justify');
@@ -267,7 +268,7 @@ export function arrangeExampleText(d: Circuit, id: string) {
         part.ref === 'V1' &&
         partFields(part)['Sim.Type'] === 'PULSE';
       const positions = referencePulseSource
-        ? { Value: [snap(part.x + 6.35), snap(part.y - 8.89), 'left'] as Placement }
+        ? { Value: [snap(part.x + 6.35), snap(part.y - 11.43), 'left'] as Placement }
         : pairedTerminal
           ? {
               Reference: [part.x + 2.54, part.y + (upperTerminal ? -7.62 : 5.08)] as Placement,
@@ -281,8 +282,15 @@ export function arrangeExampleText(d: Circuit, id: string) {
         if (!position) continue;
         const field = children(part.raw!, 'property').find((property) => val(property) === name);
         if (!field) throw new Error(`${id}: missing ${part.ref} ${name} field.`);
-        place(field, position);
-        child(field, 'at')![3] = String(part.rotation % 180);
+        if (id.startsWith('reference-') && !referencePulseSource && !pairedTerminal) {
+          const at = child(part.raw!, 'at');
+          const [dx, dy, align] = position;
+          placeExampleField(
+            field,
+            [+(num(at) + dx).toFixed(4), +(num(at, 2) + dy).toFixed(4), align],
+            part.rotation,
+          );
+        } else placeExampleField(field, position, part.rotation);
       }
     }
     if (d.original) {

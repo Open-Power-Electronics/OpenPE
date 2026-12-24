@@ -4,22 +4,22 @@ import {
   machineModelCadSolid,
   type MachiningCut,
   type MachiningPart,
-  type MachiningShape,
 } from '../lib/model-cad-machining';
 import type { Project } from '../lib/project';
 import { projectSchematicSymbols } from '../lib/kicad-project';
-import { box, place, round, vec } from './example-machining';
-
-function roundedStock(x: number, y: number, z: number, r: number): MachiningShape {
-  return {
-    ...box(x, y, z),
-    edgeTreatment: {
-      kind: 'fillet',
-      distanceMm: r,
-      edges: ['side:0', 'side:1', 'side:2', 'side:3'],
-    },
-  };
-}
+import { roundSlotCuts } from '../lib/model-cad-cut-layout';
+import {
+  bevelStock,
+  box,
+  caseFinish,
+  line,
+  place,
+  ring,
+  round,
+  roundedStock,
+  vec,
+  wallWindow,
+} from './example-machining';
 
 // Local drawing origin is the upper left of Edge.Cuts at the PCB mid-plane.
 // The carrier has no mounting drills. Split edge saddles retain it without machining copper.
@@ -47,6 +47,7 @@ export function pfcEnclosure(project: Project, identity: (name: string) => strin
   anchor('J11', 84.25, 95.975, 0);
   anchor('J5', 57.21, 58.375, 0);
   anchor('J7', 72.45, 58.375, 0);
+  anchor('L1', 25.6, 16.975, 180);
   const parts: MachiningPart[] = [];
   const add = (
     name: string,
@@ -62,7 +63,7 @@ export function pfcEnclosure(project: Project, identity: (name: string) => strin
       rotation: stock.rotation,
       origin: vec(minX, minY, 0),
       material,
-      opacity: material === 'pmma' ? 0.28 : 1,
+      opacity: material === 'pmma' ? caseFinish.coverOpacity : 1,
       color,
       cuts,
     });
@@ -74,30 +75,23 @@ export function pfcEnclosure(project: Project, identity: (name: string) => strin
     [104, 90],
   ];
   const bores = (z: number) => posts.map(([x, y]) => place(round(3.4, 6), x, y, z));
-  const dark = '#24364D',
-    trim = '#4F7286',
-    silver = '#B5C3CF';
+  const { silver } = caseFinish;
+  const trim = '#455468';
+  // The clipped upper housing, inlet skirt and mounting flange meet at
+  // Z = -2 and -18.8. The open centre clears the projecting D16 leads.
   const tray = [
-    place(roundedStock(116, 106, 50, 2), 50, 50, 6.2),
-    ...bores(-20.3),
+    place(bevelStock(116, 106, 34, 6), 50, 50, 13.6),
     // Horizontal entry at the two terminal blocks.
     place(box(6, 16, 15), -9.5, 44.295, 8),
     place(box(6, 16, 15), 109.5, 76.453676, 8),
   ];
-  // Two banks of inlet slots on the rear wall, below the board.
-  for (const x of [15, 50, 85])
-    for (const z of [-12, -6]) tray.push(place(box(24, 6, 2.5), x, -4.5, z));
-  add('Insulating tray', place(roundedStock(122, 112, 51, 5), 50, 50, 3.7), tray, dark);
+  for (const { x, y } of line(109.5, 14, 7, 0, 7))
+    tray.push(place(wallWindow('YZ', 3.6, 19, 7, 1.6), x, y, 13.6));
+  add('Insulating tray', place(bevelStock(122, 112, 31.2, 8), 50, 50, 13.6), tray, '#DEDACB');
   const lid = bores(30.7);
-  // Six round-ended slots above the magnetic and output sections.
-  for (const x of [26, 83])
-    for (const y of [10, 16, 22]) {
-      lid.push(
-        place(box(20, 3, 6), x, y, 30.7),
-        place(round(3, 6), x - 10, y, 30.7),
-        place(round(3, 6), x + 10, y, 30.7),
-      );
-    }
+  // A full turn of radial vents follows the toroidal inductor.
+  for (const { x, y, turn } of ring(25.6, 16.975, 10.5, 8))
+    lid.push(...roundSlotCuts(vec(x, y, 30.7), 11, 3, 6, turn));
   // JST connectors face up, with separate access for each loom.
   for (const [x, width] of [
     [50.175, 13],
@@ -107,11 +101,20 @@ export function pfcEnclosure(project: Project, identity: (name: string) => strin
     lid.push(place(box(width, 11, 6), x, 96.5, 30.7));
   add(
     'Clear service cover',
-    place(roundedStock(122, 112, 3, 5), 50, 50, 30.7),
+    place(bevelStock(122, 112, 3, 8), 50, 50, 30.7),
     lid,
-    '#BEE5EC',
+    '#F5DEC2',
     'pmma',
   );
+  const skirt = [place(bevelStock(116, 106, 20, 6), 50, 50, -10.4)];
+  for (const y of [-4.5, 104.5])
+    for (const { x } of line(16, y, 3, 34, 0))
+      for (const z of [-13.5, -7.5]) skirt.push(place(box(25, 7, 2.8), x, y, z));
+  add('Air inlet skirt', place(bevelStock(122, 112, 16.8, 8), 50, 50, -10.4), skirt, '#D88D23');
+  const flange = bores(-20.3);
+  for (const x of [-17, 117])
+    for (const y of [12, 88]) flange.push(...roundSlotCuts(vec(x, y, -20.3), 14, 5, 6, 90));
+  add('Slotted mounting flange', place(roundedStock(146, 112, 3, 5), 50, 50, -20.3), flange, trim);
   for (const [i, [x, y]] of posts.entries()) {
     const name = 'Station ' + (i + 1) + ' ';
     const inside = x < 0 ? 1 : -1;
@@ -130,6 +133,7 @@ export function pfcEnclosure(project: Project, identity: (name: string) => strin
       bore(16.5, 25.4),
       silver,
     );
+    add(name + 'through bolt', place(round(2.95, 54), x, y, 5.2), [], silver, 'aluminium');
     add(
       name + 'cap',
       place(round(6, 1.8), x, y, 33.1),
@@ -141,7 +145,7 @@ export function pfcEnclosure(project: Project, identity: (name: string) => strin
       name + 'foot',
       place(round(9, 3), x, y, -23.3),
       [place(round(5.8, 2.4), x, y, -24)],
-      '#202733',
+      caseFinish.rubber,
     );
   }
   return { version: 1, objects: parts.map(machineModelCadSolid) };

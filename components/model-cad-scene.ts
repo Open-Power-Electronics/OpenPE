@@ -13,6 +13,7 @@ import {
   type ModelCadSurface,
 } from './model-cad-boundaries';
 import { modelCadKernelMesh, modelCadMesh, setModelCadPose } from './model-cad-mesh';
+import { panelPrinting } from './model-panel-labels';
 
 // Snapshot only the parameters that construct the mesh. Names, feature IDs and
 // world poses do not change its local geometry or presentation material.
@@ -27,7 +28,20 @@ type Entry = {
   failed?: string;
   topology?: ReturnType<typeof modelCadTopology>;
   pendingMeshes?: readonly MeshData[];
+  printing?: THREE.Group;
+  printKey?: string;
 };
+function updatePrinting(entry: Entry) {
+  const key = JSON.stringify(entry.body.labels);
+  if (entry.printKey === key || entry.mesh.userData.modelCadPending) return;
+  if (entry.printing) {
+    entry.printing.removeFromParent();
+    disposeModelGroup(entry.printing);
+  }
+  entry.printKey = key;
+  entry.printing = entry.body.labels && panelPrinting(entry.body);
+  if (entry.printing) entry.mesh.add(entry.printing);
+}
 type Options = {
   active?: () => boolean;
   onChange?: () => void;
@@ -77,6 +91,7 @@ export function createModelCadScene(
     root.remove(entry.mesh);
     disposeModelGroup(entry.mesh);
     entry.mesh = mesh;
+    updatePrinting(entry);
     root.add(mesh);
     reorder();
     options.onChange?.();
@@ -133,7 +148,14 @@ export function createModelCadScene(
       const retired = [...entries].filter(([id, entry]) => keys.get(id) !== entry.key);
       // Selection retains its own material copies and detached mesh references.
       // Restore those before removing or disposing any source mesh.
-      if (retired.length) restoreSelection();
+      if (
+        retired.length ||
+        next.some(({ body }) => {
+          const entry = entries.get(body.id);
+          return entry?.printing && entry.printKey !== JSON.stringify(body.labels);
+        })
+      )
+        restoreSelection();
       for (const [id, entry] of retired) {
         entry.control?.abort();
         entry.pendingMeshes = undefined;
@@ -162,6 +184,7 @@ export function createModelCadScene(
         entry.body = body;
         setModelCadPose(entry.mesh, body);
         entry.mesh.name = body.name;
+        updatePrinting(entry);
         if (modelCadRequiresPreparation(body)) load(entry);
       }
       // Preserve native order for equal-depth picks without detach/attach work

@@ -2403,17 +2403,12 @@ try {
               'Zones',
               'Rule areas',
               'Dimensions',
-              'Points',
             ],
             'Layout retains its selection categories in row-major order.',
           );
           assert.equal(
             await filters.getByRole('checkbox', { name: 'Other items', exact: true }).count(),
             0,
-          );
-          assert.equal(
-            await filters.getByRole('checkbox', { name: 'Points', exact: true }).isDisabled(),
-            true,
           );
           await page.screenshot({
             path: `test-results/selection-filters-layout-${viewport.width}-${theme}.png`,

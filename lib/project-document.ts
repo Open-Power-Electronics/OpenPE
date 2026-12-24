@@ -124,6 +124,11 @@ function omitNativeDefaults(
     return counts.get(key) !== 1 || defaults.get(key) !== JSON.stringify(node);
   });
 }
+/** Shared canonical instance metadata for compact documents and schematic
+ * comparisons. Only a single, exact default record can disappear in transit. */
+export function nonDefaultComponentDetails(nodes: SExpr[] | undefined): SExpr[] {
+  return omitNativeDefaults(nodes, componentDefaults);
+}
 const defaultFieldLayout = (p: Point): SExpr[] => [
   ['at', String(p.x), String(p.y), '0'],
   ['effects', ['font', ['size', '1.27', '1.27']], 'hide'],
@@ -224,7 +229,7 @@ function documentComponent(node: SExpr): EditorComponent {
     ...(unit !== 1 ? { unit } : {}),
     ...(mirror ? { mirror: val(mirror) as 'x' | 'y' } : {}),
   };
-  component.kicad = omitNativeDefaults(component.kicad, componentDefaults);
+  component.kicad = nonDefaultComponentDetails(component.kicad);
   if (!component.kicad.length) delete component.kicad;
 
   // Keep the inverse Value link in the working model and store the electrical value once.

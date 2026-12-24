@@ -180,7 +180,7 @@ try {
   const start = await sampleSweep(0);
   const scan = await sampleSweep(840);
   assert.deepEqual(scan.body, start.body, 'The E stays still during the sweep.');
-  assert.deepEqual(scan.body, [240, 240, 240], 'The E uses the dark theme foreground.');
+  assert.deepEqual(scan.body, [41, 41, 41], 'The E stays charcoal in dark mode.');
   assert.deepEqual(scan.middle, [138, 173, 235], 'The drawn signal uses the active accent.');
   assert.deepEqual(scan.ahead, start.ahead, 'The trace ahead remains dim.');
   assert.notDeepEqual(scan.passed, start.passed);

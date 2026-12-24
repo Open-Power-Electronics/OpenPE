@@ -93,11 +93,20 @@ function operation(
   { strictlySimple = false, pour = false } = {},
 ): Polygon[] {
   if (!subject.length) return [];
+  return clipPaths(paths(subject), paths(clip), type, strictlySimple, pour);
+}
+function clipPaths(
+  subject: Clipper.Paths,
+  clip: Clipper.Paths,
+  type: Clipper.ClipType,
+  strictlySimple = false,
+  pour = false,
+) {
   const engine = new Clipper.Clipper(),
     tree = new Clipper.PolyTree();
   engine.StrictlySimple = strictlySimple;
-  engine.AddPaths(paths(subject), Clipper.PolyType.ptSubject, true);
-  engine.AddPaths(paths(clip), Clipper.PolyType.ptClip, true);
+  engine.AddPaths(subject, Clipper.PolyType.ptSubject, true);
+  engine.AddPaths(clip, Clipper.PolyType.ptClip, true);
   if (pour) sweepCopper(engine, tree, type, Clipper.PolyFillType.pftNonZero);
   else engine.Execute(type, tree, Clipper.PolyFillType.pftNonZero, Clipper.PolyFillType.pftNonZero);
   return fromTree(tree);
@@ -106,6 +115,43 @@ export const subtractPolygons = (a: Polygon[], b: Polygon[]) =>
   operation(a, b, Clipper.ClipType.ctDifference);
 export const intersectPolygons = (a: Polygon[], b: Polygon[], strictlySimple = false) =>
   operation(a, b, Clipper.ClipType.ctIntersection, { strictlySimple });
+
+/** DRC only. On the integer clipping grid, collapse a run strictly outside
+ * the same side of the keepout window to its chord. The entire detour and
+ * chord lie in that exterior half-plane, so the winding at every point of
+ * the clip is unchanged. Orient BEFORE reducing, including negative holes.
+ * No modified path escapes this intersection or reaches a saved pour. */
+export function pourIntersectsKeepout(
+  subject: Polygon,
+  clip: Polygon[],
+  bounds: GeometryBounds,
+  edgeCount: number,
+  spend: (count: number) => void,
+) {
+  const minX = Math.floor(bounds.minX * scale) - 2,
+    maxX = Math.ceil(bounds.maxX * scale) + 2;
+  const minY = Math.floor(bounds.minY * scale) - 2,
+    maxY = Math.ceil(bounds.maxY * scale) + 2;
+  const rings = paths([subject]);
+  for (const ring of rings) {
+    spend(ring.length);
+    let before = 0,
+      previous = 0,
+      next = 0;
+    for (const point of ring) {
+      const side =
+        (point.X < minX ? 1 : point.X > maxX ? 2 : 0) |
+        (point.Y < minY ? 4 : point.Y > maxY ? 8 : 0);
+      if (before & previous & side) next--;
+      else before = previous;
+      ring[next++] = point;
+      previous = side;
+    }
+    ring.length = next;
+    spend(next * edgeCount);
+  }
+  return clipPaths(rings, paths(clip), Clipper.ClipType.ctIntersection).length > 0;
+}
 /** Use positive overlap or a common edge to merge copper, keeping point contacts separate. */
 export const unionCopperPolygons = (polygons: Polygon[]) =>
   operation(polygons, [], Clipper.ClipType.ctUnion, { strictlySimple: true });

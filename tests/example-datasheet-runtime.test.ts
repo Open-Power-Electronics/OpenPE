@@ -1,3 +1,4 @@
+import { child, children, parseSExpr, quote, val, writeSExpr } from '../lib/sexpr';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -37,10 +38,14 @@ test('EMC Flyback exposes the ST controller record and rejects changed variants 
   assert.equal(result.record!.ic.manufacturer, 'STMicroelectronics');
   assert.equal(serializeProject(project), before);
   for (const property of ['value', 'footprint']) {
-    const changed = structuredClone(project);
-    const part = changed.schematic.parts.find((part) => part.ref === 'U1')!;
-    if (property === 'value') part.value = 'UC3843B';
-    else part.fields!.Footprint = 'Package_DIP:DIP-8_W7.62mm';
+    const native = projectNativeFiles(project);
+    const sheet = native.files.find((f) => f.name === 'emc-flyback.kicad_sch')!;
+    const tree = parseSExpr(sheet.source);
+    const symbol = children(tree, 'symbol').find((s) => val(child(s, 'property'), 2) === 'U1')!;
+    const item = children(symbol, 'property').find((p) => val(p).toLowerCase() === property)!;
+    item[2] = quote(property === 'value' ? 'UC3843B' : 'Package_DIP:DIP-8_W7.62mm');
+    sheet.source = writeSExpr(tree);
+    const changed = projectFromNativeFiles(native);
     assert.equal(projectDatasheetContext(changed).status, 'controller-mismatch');
     assert.equal(projectDatasheetContext(changed).record, null);
   }

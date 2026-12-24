@@ -1,0 +1,63 @@
+* Three-phase inverter. The PWM timer runs at 20 kHz with 200 Hz phase references.
+.subckt PE_SPWM hi rst vm iu temp iv iw g u v w rx tx status mode en can
+Vtri tri g pulse(0 1 0 24.99u 24.99u 10n 50u)
+Vu m1 g sin(0.5 0.35 200 0 0 0)
+Vv m2 g sin(0.5 0.35 200 0 0 240)
+Vw m3 g sin(0.5 0.35 200 0 0 120)
+Bu u g v=v(hi,g)*min(1,max(0,600*v(m1,tri)))
+Bv v g v=v(hi,g)*min(1,max(0,600*v(m2,tri)))
+Bw w g v=v(hi,g)*min(1,max(0,600*v(m3,tri)))
+Ren en hi 20
+Rrst rst hi 36k
+Rstat status hi 30
+Rmode mode g 50
+Rtx tx hi 30
+Rcan can g 30
+Rrx rx g 1meg
+Rbus vm g 10meg
+Ru iu g 10meg
+Rv iv g 10meg
+Rw iw g 10meg
+Rt temp g 10meg
+Rq hi g 120
+.ends
+* Independent bootstrap and low-side supplies. Two thresholds on the same
+* filtered command create a non-overlapping interval of about 0.5 us.
+.subckt PE_IR2104 vcc in en g lo vs ho vb
+Rin in x 1k
+Cin x g 440p
+Bena ok g v=min(1,max(0,2*(min(v(en,g),v(vcc,g)-6)-1.2)))
+Bhi up vs v=v(ok,g)*max(0,v(vb,vs)-0.25)*min(1,max(0,10*(v(x,g)-2.5)))
+Blo dn g v=v(ok,g)*max(0,v(vcc,g)-0.25)*min(1,max(0,10*(0.8-v(x,g))))
+Rhi up sh 15
+Vhi sh ho 0
+Rlo dn sl 15
+Vlo sl lo 0
+Bboot vb vs i=max(0,i(Vhi))
+Bbias vcc g i=max(0,i(Vlo))
+Rb vb vs 110k
+Rq vcc g 18k
+.ends
+.subckt PE_NTC10 a b
+R1 a b 10k
+.ends
+.subckt PE_XTAL a b
+C1 a b 3p
+R1 a b 10meg
+.ends
+.subckt PE_ANGLE hi mode g data clk cs
+Rq hi g 330
+Rmode mode g 1meg
+Rdata data g 1meg
+Rclk clk g 1meg
+Rcs cs hi 50k
+.ends
+.subckt PE_CAN tx g hi rx canl canh
+Rq hi g 660
+Rtx tx hi 100k
+Rrx rx hi 50
+Ra hi x 15k
+Rb x g 15k
+Rh canh x 15k
+Rl canl x 15k
+.ends

@@ -7,17 +7,13 @@ import {
 } from '@/lib/schematic-hierarchy';
 import { fieldId } from '@/lib/schematic-edit';
 import type { SchematicChange } from '@/lib/schematic-version-diff';
-import { SheetIcon } from './EditorIcons';
 import SchematicSelectionPaint from './SchematicSelectionPaint';
 import { schematicSymbolStrokeWidth } from './schematic-stroke';
 import { pointerGuideStroke } from './pointer-guide-stroke';
 
 const headingHeight = 3.2;
 const headingInset = 1.2;
-const titleStart = 3.95;
 const titleFontSize = 1.7;
-const headingIconSize = 2.1;
-const headingIconGap = 0.65;
 const minPreviewWidth = 24;
 const minPreviewHeight = 16;
 const previewInset = 0.15;
@@ -28,10 +24,10 @@ export function schematicSheetHeadingCorners(blocks: readonly SheetBlock[]) {
     const position = schematicSheetNamePosition(block);
     const width = Array.from(block.name).length * titleFontSize;
     const left = block.nameAlignment === 'left'
-      ? titleStart
+      ? headingInset
       : block.nameAlignment === 'right' ? -width : -width / 2;
     return [
-      { x: position.x + left - headingIconGap - headingIconSize, y: position.y - headingHeight / 2 },
+      { x: position.x + left, y: position.y - headingHeight / 2 },
       {
         x: position.x + left + width,
         y: position.y + headingHeight / 2,
@@ -57,8 +53,8 @@ function SheetHeading({
   const [labelBounds, setLabelBounds] = useState<DOMRect | null>(null);
   const anchor = block.nameAlignment === 'left' ? 'start' : block.nameAlignment === 'right' ? 'end' : 'middle';
   useLayoutEffect(() => {
-    setLabelBounds(label.current?.getBBox() ?? null);
-  }, [anchor, block.name]);
+    if (showGuide) setLabelBounds(label.current?.getBBox() ?? null);
+  }, [showGuide, anchor, block.name]);
   const bounds = showGuide && labelBounds && {
     x: x + labelBounds.x,
     y: top + labelBounds.y,
@@ -87,19 +83,11 @@ function SheetHeading({
           pointerEvents="none"
         />
       )}
-      <g data-schematic-sheet-caption>
-        <SheetIcon
-          x={(labelBounds?.x ?? 0) - headingIconGap - headingIconSize}
-          y={0.55}
-          width={headingIconSize}
-          height={headingIconSize}
-        />
-      </g>
       <g ref={label}>
         <SchematicSelectionPaint selected={selected}>
           <text
             data-selection-id={selection ? id : undefined}
-            x={anchor === 'start' ? titleStart : 0}
+            x={anchor === 'start' ? headingInset : 0}
             y={headingHeight / 2}
             dominantBaseline="central"
             textAnchor={anchor}

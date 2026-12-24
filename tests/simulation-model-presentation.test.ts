@@ -1,3 +1,4 @@
+import { circuitFor } from './power-fixture';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -62,7 +63,7 @@ test('implicit models identify their primitives and computed initial states with
 });
 
 test('EMC initial values and model names match the generated execution bench', () => {
-  const circuit = createHomeExample('emc-flyback-demo').schematic,
+  const circuit = circuitFor(createHomeExample('emc-flyback-demo')),
     before = JSON.stringify(circuit);
   const deck = buildSpiceDeck(circuit, defaultTransient(circuit));
   const initialNodes = new Map<string, number>();
@@ -94,7 +95,7 @@ test('EMC initial values and model names match the generated execution bench', (
       circuit.parts.find((p) => p.ref === 'L2')!,
       circuit,
     ).initial,
-    'Not modeled',
+    '0',
   );
   assert.equal(JSON.stringify(circuit), before);
 });

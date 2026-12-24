@@ -4,7 +4,7 @@ import { projectNativeFiles, setProjectComponentTags } from './kicad-project';
 import { createEmptyPCB } from './pcb-layout';
 import { createProject, type Project } from './project';
 
-const DEFAULT_PROJECT_NAME = 'Untitled project';
+export const DEFAULT_PROJECT_NAME = 'Untitled project';
 export const DEFAULT_PROJECT_FILENAME = 'untitled.kicad_pro';
 
 export function createBlankProject(): Project {

@@ -288,49 +288,74 @@ test('ordered native merges retain metadata across mixed cached records and reor
   }
 });
 
-test('default Source and a managed destination share PCB bytes but retain their own settings and schematic instances', () => {
-  const core = new ProjectCore(
-    createHomeExample('emc-flyback-demo', (id) => id),
-    {
-      nativeEntryName: 'project.kicad_pro',
+for (const [id, file, childName] of [
+  ['emc-flyback-demo', 'emc-flyback', null],
+  ['usb-c-buck-boost', 'usb-c-buck-boost', 'usb-input.kicad_sch'],
+] as const) {
+  test(
+    file +
+      ' Source and a managed destination share PCB bytes but retain their own settings and schematic instances',
+    () => {
+      const core = new ProjectCore(
+        createHomeExample(id, (id) => id),
+        {
+          nativeEntryName: 'project.kicad_pro',
+        },
+      );
+      const board = core.getSnapshot().project!.pcb!;
+      core.replaceBoard({
+        ...board,
+        footprints: board.footprints.map((footprint, index) =>
+          index ? footprint : { ...footprint, x: footprint.x + 1.27 },
+        ),
+      });
+      const project = core.getSnapshot().project!;
+      const source = serializeProject(project);
+      const original = projectNativeFiles(project);
+      const managed = core.getNativeFiles();
+      assert.equal(original.entry, file + '.kicad_pro');
+      assert.equal(managed.entry, 'project.kicad_pro');
+      const native = (files: typeof managed, suffix: string) =>
+        files.files.find((file) => file.name.endsWith(suffix))!;
+      assert.equal(native(original, '.kicad_pcb').name, file + '.kicad_pcb');
+      assert.equal(native(managed, '.kicad_pcb').name, 'project.kicad_pcb');
+      assert.equal(native(managed, '.kicad_pcb').source, native(original, '.kicad_pcb').source);
+      assert.equal(
+        JSON.parse(native(managed, '.kicad_pro').source).meta.filename,
+        'project.kicad_pro',
+      );
+      const originalSchematic = native(original, '.kicad_sch');
+      const managedSchematic = native(managed, '.kicad_sch');
+      assert.equal(originalSchematic.name, file + '.kicad_sch');
+      assert.equal(managedSchematic.name, 'project.kicad_sch');
+      assert.notEqual(originalSchematic.source, managedSchematic.source);
+      const blocks = children(parseSExpr(managedSchematic.source), 'sheet');
+      let drawing = managedSchematic;
+      if (childName) {
+        assert.equal(blocks.length, 6);
+        for (const block of blocks)
+          assert.ok(
+            children(child(block, 'instances')!, 'project').some((node) => val(node) === 'project'),
+          );
+        drawing = native(managed, childName);
+        assert.notEqual(drawing.source, native(original, childName).source);
+      } else {
+        assert.equal(blocks.length, 0);
+      }
+      const symbol = children(parseSExpr(drawing.source), 'symbol')[0];
+      assert.ok(
+        children(child(symbol, 'instances')!, 'project').some((node) => val(node) === 'project'),
+      );
+      native(managed, '.kicad_pcb').source += '\nPoisoned public destination';
+      managed.files.length = 0;
+      assert.deepEqual(
+        core.getNativeFiles(),
+        projectNativeFiles(structuredClone(project), managed.entry),
+      );
+      assert.equal(serializeProject(project), source);
     },
   );
-  const board = core.getSnapshot().project!.pcb!;
-  core.replaceBoard({
-    ...board,
-    footprints: board.footprints.map((footprint, index) =>
-      index ? footprint : { ...footprint, x: footprint.x + 1.27 },
-    ),
-  });
-  const project = core.getSnapshot().project!;
-  const source = serializeProject(project);
-  const original = projectNativeFiles(project);
-  const managed = core.getNativeFiles();
-  assert.equal(original.entry, 'emc-flyback.kicad_pro');
-  assert.equal(managed.entry, 'project.kicad_pro');
-  const native = (files: typeof managed, suffix: string) =>
-    files.files.find((file) => file.name.endsWith(suffix))!;
-  assert.equal(native(original, '.kicad_pcb').name, 'emc-flyback.kicad_pcb');
-  assert.equal(native(managed, '.kicad_pcb').name, 'project.kicad_pcb');
-  assert.equal(native(managed, '.kicad_pcb').source, native(original, '.kicad_pcb').source);
-  assert.equal(JSON.parse(native(managed, '.kicad_pro').source).meta.filename, 'project.kicad_pro');
-  const originalSchematic = native(original, '.kicad_sch');
-  const managedSchematic = native(managed, '.kicad_sch');
-  assert.equal(originalSchematic.name, 'emc-flyback.kicad_sch');
-  assert.equal(managedSchematic.name, 'project.kicad_sch');
-  assert.notEqual(originalSchematic.source, managedSchematic.source);
-  const symbol = children(parseSExpr(managedSchematic.source), 'symbol')[0];
-  assert.ok(
-    children(child(symbol, 'instances')!, 'project').some((node) => val(node) === 'project'),
-  );
-  native(managed, '.kicad_pcb').source += '\nPoisoned public destination';
-  managed.files.length = 0;
-  assert.deepEqual(
-    core.getNativeFiles(),
-    projectNativeFiles(structuredClone(project), managed.entry),
-  );
-  assert.equal(serializeProject(project), source);
-});
+}
 
 test('owned PCB record chunks match complete text parsing through copper, caption, model and ordering changes', () => {
   let project = ownProject(createHomeExample('emc-flyback-demo', (id) => id));

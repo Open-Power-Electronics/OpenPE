@@ -1,3 +1,5 @@
+import { circuitFor, deckFor } from './power-fixture';
+import powerModels from '../resources/power-models-lock.json';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -40,7 +42,6 @@ const byName = (bundle: KiCadProjectFiles) => ({
 
 // Read the actual files through the ordinary native reader. No example factory,
 // Home catalog opening, provenance injection, private snapshot or solver cache.
-// Hardware-only PFC has its own hierarchy, native-copy and model checks.
 for (const entry of homeExampleCatalog.filter((entry) => entry.bench)) {
   test(`${entry.file}: ordinary import and renamed native copy retain executable design inputs`, async (t) => {
     const originalPath = path.resolve(homeExampleNativePath(entry.id));
@@ -48,15 +49,17 @@ for (const entry of homeExampleCatalog.filter((entry) => entry.bench)) {
     const project = projectFromNativeFiles(native);
     const tags = projectComponentTags(native);
     assert.ok(tags.every((tag) => tag.id !== 'default' && tag.name !== 'Default'));
-    assert.equal(projectDatasheetContext(project).status, 'available');
+    const power = Object.hasOwn(powerModels.projects, entry.file);
+    assert.equal(projectDatasheetContext(project).status, power ? 'not-example' : 'available');
     assert.deepEqual(
       byName(projectNativeFiles(project)),
       byName(native),
       'Clean import preserves native bytes.',
     );
-    assert.equal(simulationSupportError(project.schematic), '');
-    const deck = buildSpiceDeck(project.schematic, defaultTransient(project.schematic));
-    assert.deepEqual(serviceDeck(project.schematic, defaultTransient(project.schematic)), deck);
+    const d = circuitFor(project);
+    assert.equal(simulationSupportError(d), '');
+    const deck = deckFor(project);
+    assert.deepEqual(serviceDeck(d, defaultTransient(d)), deck);
 
     const directory = await mkdtemp(path.join(tmpdir(), 'openpe-portability-'));
     t.after(async () => {
@@ -73,10 +76,10 @@ for (const entry of homeExampleCatalog.filter((entry) => entry.bench)) {
     const reopenedFiles = await readNativeProject(destination);
     const reopened = projectFromNativeFiles(reopenedFiles);
     assert.deepEqual(projectComponentTags(reopenedFiles), tags);
-    assert.equal(projectDatasheetContext(reopened).status, 'available');
+    assert.equal(projectDatasheetContext(reopened).status, power ? 'not-example' : 'available');
     assert.equal(reopenedFiles.entry, path.basename(destination));
     assert.deepEqual(
-      buildSpiceDeck(reopened.schematic, defaultTransient(reopened.schematic)),
+      deckFor(reopened),
       deck,
       'Simulation follows native circuit content after changing the folder and filename.',
     );
@@ -107,15 +110,14 @@ for (const entry of homeExampleCatalog.filter((entry) => entry.bench)) {
     });
     core.execute('source.apply');
     assert.equal(core.getSnapshot().undoDepth, 1);
-    assert.deepEqual(
-      buildSpiceDeck(core.getSnapshot().project!.schematic, defaultTransient(reopened.schematic)),
-      deck,
-    );
+    assert.deepEqual(deckFor(core.getSnapshot().project!), deck);
     assert.equal(core.execute('history.undo'), true);
     assert.deepEqual(core.query('source.files'), before);
 
     const board = reopened.pcb!;
-    const controllerId = reopened.schematic.parts.find((part) => part.ref === 'U1')!.id;
+    const ref =
+      entry.file === 'battery-balancer' ? 'U201' : entry.file === 'pfc-boost-stm32' ? 'Q3' : 'U1';
+    const controllerId = circuitFor(reopened).parts.find((part) => part.ref === ref)!.id;
     const heater = board.footprints.find((footprint) => footprint.symbolId === controllerId)!;
     assert.ok(heater, 'The native board retains its controller footprint.');
     const thermal = {
@@ -130,6 +132,13 @@ for (const entry of homeExampleCatalog.filter((entry) => entry.bench)) {
         assert.equal(zone.filledPolygons, undefined, 'Save as preserves the absent KiCad fill.');
         assert.throws(() => prepareThermalModel(candidate, thermal), /Fill copper zones/);
       }
+    } else if (['llc-converter', 'bldc-inverter', 'battery-balancer'].includes(entry.file)) {
+      const reason =
+        entry.file === 'battery-balancer'
+          ? /copperThicknessMm has an unsupported item count/
+          : /imported native custom pad primitives/;
+      for (const candidate of [project.pcb!, board])
+        assert.throws(() => prepareThermalModel(candidate, thermal), reason);
     } else {
       assert.deepEqual(
         prepareThermalModel(board, thermal),

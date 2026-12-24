@@ -8,6 +8,8 @@ import { wasValidatedOwned } from '../lib/immutable-project-ownership.mjs';
 import { ownedValidatorSource } from '../scripts/owned-validator-source.mjs';
 import { createHomeExample } from '../lib/create-home-example';
 import { homeExampleCatalog } from '../lib/home-examples';
+import { child, children, parseSExpr, writeSExpr } from '../lib/sexpr';
+import { firstExampleComponent, moveExampleComponent } from './home-schematic-fixture';
 import { toProjectDocument } from '../lib/project-document';
 import { parseProject, serializeProject, validateProject } from '../lib/project';
 import { validateProject as validateServiceProject } from '../server/project-format.mjs';
@@ -78,18 +80,7 @@ test('cached and uncached validation agree for every Home project and changed in
     for (const variant of [
       owned,
       ownProject({ ...owned, name: 'Changed project name' }, owned),
-      ownProject(
-        {
-          ...owned,
-          schematic: {
-            ...owned.schematic,
-            parts: owned.schematic.parts.map((part, index) =>
-              index ? part : { ...part, x: part.x + 1.27 },
-            ),
-          },
-        },
-        owned,
-      ),
+      ownProject(moveExampleComponent(owned), owned),
     ]) {
       const mutable = structuredClone(variant);
       assert.equal(validateEditor(variant), validateEditor(mutable), entry.id);
@@ -98,6 +89,14 @@ test('cached and uncached validation agree for every Home project and changed in
       const text = serializeProject(variant);
       assert.equal(serializeProject(parseProject(text)), text, entry.id);
     }
+    const { page } = firstExampleComponent(owned);
+    const corruptChild = (value: typeof original, field: 'position' | 'library') => {
+      const file = value.nativeFiles!.files.find((item) => item.name === page.fileName)!;
+      const root = parseSExpr(file.source);
+      if (field === 'position') child(children(root, 'symbol')[0], 'at')![1] = 'NaN';
+      else children(child(root, 'lib_symbols')!, 'symbol')[0][0] = 'invalid_symbol';
+      file.source = writeSExpr(root);
+    };
     for (const mutate of [
       (value: typeof original) => {
         value.id = 'invalid';
@@ -106,10 +105,12 @@ test('cached and uncached validation agree for every Home project and changed in
         value.pcb!.tracks[0].width = -1;
       },
       (value: typeof original) => {
-        value.schematic.parts[0].x = Number.NaN;
+        if (page.parentId) corruptChild(value, 'position');
+        else value.schematic.parts[0].x = Number.NaN;
       },
       (value: typeof original) => {
-        value.schematic.libraries[value.schematic.parts[0].libId][0] = 'not a symbol';
+        if (page.parentId) corruptChild(value, 'library');
+        else value.schematic.libraries[value.schematic.parts[0].libId][0] = 'not a symbol';
       },
     ]) {
       const mutable = structuredClone(original);

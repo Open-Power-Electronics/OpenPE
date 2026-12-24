@@ -1,0 +1,8 @@
+(fp_lib_table
+  (version 7)
+  (lib
+    (name "OpenPE_Inverter")
+    (type "KiCad")
+    (uri "${KIPRJMOD}/footprints/bldc-inverter.pretty")
+    (options "")
+    (descr "Project library")))

@@ -9,6 +9,7 @@ class FileGrants {
   #imports = new Map();
   #localExamples = new Map();
   #projectFiles = new Map();
+  #nativeSources = new Map();
   #assemblies = new Map();
   #locks = new Map();
   create(file = null) {
@@ -54,7 +55,11 @@ class FileGrants {
     this.get(id);
     return this.#locks.get(id);
   }
-  setProjectFiles(id, files, assembly) {
+  nativeSources(id) {
+    this.get(id);
+    return this.#nativeSources.get(id);
+  }
+  setProjectFiles(id, files, assembly, sources) {
     this.get(id);
     if (
       !Array.isArray(files) ||
@@ -69,6 +74,8 @@ class FileGrants {
         );
     }
     this.#projectFiles.set(id, new Set(files.map(normalize)));
+    if (sources) this.#nativeSources.set(id, sources);
+    else this.#nativeSources.delete(id);
     if (assembly) this.#assemblies.set(id, assembly);
     else this.#assemblies.delete(id);
   }
@@ -105,6 +112,7 @@ class FileGrants {
       throw new Error('This file is open in another project. Choose a different filename.');
     this.#files.set(id, file);
     this.#projectFiles.delete(id);
+    this.#nativeSources.delete(id);
     this.#assemblies.delete(id);
   }
   release(id, revoking = false) {
@@ -117,6 +125,7 @@ class FileGrants {
     this.#imports.delete(id);
     this.#localExamples.delete(id);
     this.#projectFiles.delete(id);
+    this.#nativeSources.delete(id);
     this.#assemblies.delete(id);
   }
   clear() {

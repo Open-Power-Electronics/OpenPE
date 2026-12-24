@@ -533,9 +533,11 @@ try {
   // Exercise electrical geometry on the actual dense sheet. Include the short
   // LEDP lead collapsing into its moving endpoint, where pin-only checks miss
   // a stranded net label. Read the rendered wire identities before committing.
+  const startR1 = baseline.schematic.parts.find((part) => part.ref === 'R1');
+  assert.ok(startR1);
   for (const move of [
-    { key: 'ArrowRight', x: 167.64, y: 74.93 },
-    { key: 'ArrowDown', x: 165.1, y: 77.47 },
+    { key: 'ArrowRight', x: +(startR1.x + 2.54).toFixed(4), y: startR1.y },
+    { key: 'ArrowDown', x: startR1.x, y: +(startR1.y + 2.54).toFixed(4) },
   ]) {
     await openEditor('Schematic');
     await button('List').click();

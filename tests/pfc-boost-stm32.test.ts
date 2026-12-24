@@ -23,12 +23,16 @@ import { discoverExamples } from '../server/example-discovery.mjs';
 import { createStepParserPool } from '../server/libraries.mjs';
 import { prepareExampleFootprints } from '../server/example-footprints.mjs';
 import { moduleHash } from '../scripts/pfc-boost-stm32-models';
-import { moduleName } from '../scripts/blue-pill-step';
+import { fitPfcParts, pfcModels } from '../scripts/pfc-boost-stm32-layout';
+import { scopeNets } from '../scripts/power-overviews';
+import pfcAssets from '../resources/example-catalog/pfc-boost-stm32-assets.json';
+import { moduleName } from '../scripts/pfc-module-step';
 import { createHomeExample } from '../lib/create-home-example';
 import { schematicSheetBlocks } from '../lib/schematic-hierarchy';
 import { modelCadFromProject } from '../lib/model-cad';
 import { createEnclosureStep } from '../server/enclosure-step.mjs';
 import { pfcEnclosure } from '../scripts/pfc-boost-stm32-model-cad';
+import { ref } from '../scripts/example-kicad';
 import { nativeIdentity } from '../lib/kicad-project-identity';
 
 const { readNativeProject, nativeName } = createRequire(import.meta.url)(
@@ -59,17 +63,25 @@ test('PFC native project discovery, links, Core checks and lossless import', asy
   const parts = projectSchematicSymbols(p).parts;
   const board = p.pcb!;
   const pages = projectSchematicPages(p);
-  assert.equal(pages.length, 5);
-  assert.equal(
-    pages.find((page) => page.name === 'Peripherals')?.parentId,
-    pages.find((page) => page.name === 'MCU')!.circuit.id,
-  );
-  const blocks = pages.flatMap((page) => schematicSheetBlocks(page.circuit));
-  assert.equal(blocks.length, 4);
-  for (const block of blocks) {
-    assert.ok(Math.abs(block.namePosition!.x - block.x - block.width / 2) < 1e-8);
-    assert.ok(block.namePosition!.y < block.y);
-  }
+  assert.equal(pages.length, 1);
+  assert.deepEqual(schematicSheetBlocks(p.schematic), []);
+  const drawing = p.schematic.original!;
+  const labels = children(drawing, 'text').map((t) => val(t));
+  for (const name of [
+    '1. AC INPUT AND BIAS',
+    '2. INPUT RECTIFIER',
+    '3. BOOST POWER',
+    '4. SENSING AND DRIVE',
+    '5. CONTROLLER',
+    '6. PERIPHERALS',
+    'SIMULATION TESTBENCH (virtual)',
+  ])
+    assert.ok(labels.includes(name), name);
+  const frames = children(drawing, 'rectangle');
+  assert.equal(frames.length, 7);
+  for (const frame of frames) assert.equal(val(child(child(frame, 'stroke')!, 'type')), 'dash');
+  assert.equal(children(drawing, 'polyline').length, 0);
+  assert.equal(children(drawing, 'hierarchical_label').length, 0);
   assert.equal(board.footprints.length, 89);
   assert.equal(new Set(board.footprints.map((fp) => fp.symbolId)).size, 89);
   for (const fp of board.footprints)
@@ -113,18 +125,19 @@ test('PFC native project discovery, links, Core checks and lossless import', asy
   const copy = projectNativeFiles(p, 'Renamed.kicad_pro');
   const reopened = projectFromNativeFiles(copy);
   assert.deepEqual(projectComponentTags(copy), projectComponentTags(native));
-  assert.equal(projectSchematicPages(reopened).length, 5);
+  assert.equal(projectSchematicPages(reopened).length, 1);
   assert.ok(texts(copy)['Renamed.FCStd']);
   assert.deepEqual(modelCadFromProject(reopened), modelCadFromProject(p));
   assert.ok(texts(copy)['symbols/Renamed.kicad_sym']);
-  assert.ok(texts(copy)['footprints/Renamed.pretty/NEE-30-15-15.kicad_mod']);
+  for (const name of pfcModels)
+    assert.ok(texts(copy)['footprints/Renamed.pretty/' + name + '.kicad_mod'], name);
   assert.deepEqual(
     reopened.pcb!.footprints.map((f) => f.models),
     board.footprints.map((f) => f.models),
   );
 });
 
-test('PFC hardware retains pinned routing, vias, fills, geometry, rules, DNP and notices', async () => {
+test('PFC retains the specified lead reroutes, stitching via, zone outlines, geometry, rules, DNP and notices', async () => {
   for (const [name, hash] of Object.entries(manifest.files))
     assert.equal(digest(await readFile(path.join(source, name))), hash, name);
   const original = async (ext: string) =>
@@ -136,7 +149,19 @@ test('PFC hardware retains pinned routing, vias, fills, geometry, rules, DNP and
   for (const key of ['board', 'net_settings', 'erc']) assert.deepEqual(after[key], before[key]);
   const raw = parseSExpr(await original('pcb')),
     pcb = parseSExpr(await converted('pcb'));
-  for (const key of ['setup', 'segment', 'via', 'arc', 'zone', 'gr_arc', 'gr_line', 'layers'])
+  const viaCount = children(raw, 'via').length;
+  fitPfcParts(raw, new Map());
+  scopeNets(stem, raw, {});
+  assert.equal(children(pcb, 'via').length, viaCount + 1);
+  assert.equal(children(pcb, 'segment').length, 577);
+  const outlines = (tree: typeof raw) =>
+    children(tree, 'zone').map((zone) =>
+      zone.filter((item) => !Array.isArray(item) || item[0] !== 'filled_polygon'),
+    );
+  assert.deepEqual(outlines(pcb), outlines(raw));
+  assert.ok(children(pcb, 'zone').some((zone) => children(zone, 'filled_polygon').length));
+  const root = parseSExpr(await converted('sch'));
+  for (const key of ['setup', 'segment', 'via', 'arc', 'gr_arc', 'gr_line', 'layers'])
     assert.deepEqual(children(pcb, key), children(raw, key), key);
   const packages = children(raw, 'footprint');
   assert.equal(packages.length, 89);
@@ -145,13 +170,16 @@ test('PFC hardware retains pinned routing, vias, fills, geometry, rules, DNP and
     const src = packages[i];
     const pathBefore = val(child(src, 'path')).split('/');
     const pathAfter = val(child(fp, 'path')).split('/');
-    if (val(child(fp, 'sheetfile')) === 'peripherals.kicad_sch') {
-      assert.equal(pathAfter.length, pathBefore.length + 1);
-      pathAfter.splice(-2, 1);
-    }
-    assert.deepEqual(pathAfter, pathBefore);
-    for (const key of ['uuid', 'at', 'layer', 'attr'])
-      assert.deepEqual(child(fp, key), child(src, key));
+    assert.equal(pathAfter.length, 2);
+    assert.equal(val(child(fp, 'sheetname')), '/');
+    assert.equal(val(child(fp, 'sheetfile')), stem + '.kicad_sch');
+    assert.equal(pathAfter.at(-1), pathBefore.at(-1));
+    assert.ok(
+      children(root, 'symbol').some((symbol) => val(child(symbol, 'uuid')) === pathAfter[1]),
+    );
+    const attr = child(src, 'attr');
+    assert.deepEqual(child(fp, 'attr'), ref(src) === 'U7' ? [...attr!, 'dnp'] : attr);
+    for (const key of ['uuid', 'at', 'layer']) assert.deepEqual(child(fp, key), child(src, key));
     assert.deepEqual(child(fp, 'model')!.slice(2), child(src, 'model')!.slice(2));
     assert.equal(path.basename(val(child(fp, 'model'))), portableName(val(child(src, 'model'))));
     const pads = children(src, 'pad');
@@ -193,6 +221,10 @@ test('PFC resolves and tessellates every referenced STEP offline', async (t) => 
   await prepareExampleFootprints(project, destination);
   await store.prepare(project, destination, projectFile);
   pins.set(moduleName, moduleHash);
+  for (const name of pfcModels) {
+    const key = (name + '.step') as keyof typeof pfcAssets.models;
+    pins.set(key, pfcAssets.models[key].sha256);
+  }
   const paths = new Set<string>();
   for (const fp of board.footprints) {
     const ref = projectSchematicSymbols(project).parts.find((p) => p.id === fp.symbolId)!.ref;
@@ -219,7 +251,7 @@ test('PFC resolves and tessellates every referenced STEP offline', async (t) => 
 test('native enclosure and browser copies retain independent nested identities and editable geometry', async () => {
   const p = projectFromNativeFiles(await open());
   const model = modelCadFromProject(p)!;
-  assert.equal(model.objects.length, 26);
+  assert.equal(model.objects.length, 32);
   assert.deepEqual(
     model,
     pfcEnclosure(p, (name) => nativeIdentity(stem + ':' + name)),
@@ -229,7 +261,7 @@ test('native enclosure and browser copies retain independent nested identities a
   const parts = projectSchematicSymbols(copy).parts;
   assert.ok(parts.every((item) => !before.has(item.id)));
   assert.ok(copy.pcb!.footprints.every((fp) => parts.some((item) => fp.symbolId === item.id)));
-  assert.equal(modelCadFromProject(copy)?.objects.length, 26);
+  assert.equal(modelCadFromProject(copy)?.objects.length, 32);
   const step = await createEnclosureStep(p);
-  assert.equal(step.toString('ascii').match(/MANIFOLD_SOLID_BREP\(/g)?.length, 26);
+  assert.equal(step.toString('ascii').match(/MANIFOLD_SOLID_BREP\(/g)?.length, 32);
 });

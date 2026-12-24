@@ -2,8 +2,8 @@ import manifest from '../resources/example-catalog/home-manifest.json';
 
 // Metadata only: complete projects remain lazy-loaded on preview/open.
 export const homeExamples = manifest.examples;
-export const homeRecent = manifest.recent.map((entry) => ({ ...entry, pinned: true }));
-export const homeExampleCatalog = [...homeRecent, ...homeExamples];
+export const homeReferences = manifest.references;
+export const homeExampleCatalog = [...homeExamples, ...homeReferences];
 export type HomeExampleId = (typeof homeExampleCatalog)[number]['id'];
 
 // Catalog directories are independent of the retained native project stems.

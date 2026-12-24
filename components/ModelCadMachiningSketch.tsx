@@ -8,6 +8,7 @@ import { profileIcons, SketchIcon, SketchCutIcon, SketchSelectIcon } from './Mod
 import ModelSketchHeader from './ModelSketchHeader';
 import type { Point } from '@/lib/circuit';
 import type { ModelCadObject } from '@/lib/model-cad';
+import { rotateCutPoint } from '@/lib/model-cad-cut-layout';
 import {
   machineModelCadSolid,
   machiningShape,
@@ -15,6 +16,7 @@ import {
   type MachiningPart,
 } from '@/lib/model-cad-machining';
 import {
+  canRotateCut,
   profileAxes,
   profileGroups,
   withMachiningProfile,
@@ -39,6 +41,9 @@ import { sketchPoint as snap, type SketchPointer } from './model-cad-sketch-snap
 import { CadError } from './OperationNotice';
 import Select from './Select';
 import {
+  copiesFor,
+  cornerChoices,
+  featureUnit,
   fieldNames,
   fieldsFor,
   profileFor,
@@ -143,7 +148,7 @@ export default function ModelCadMachiningSketch({
   });
   const sheet = useRef<HTMLElement>(null);
   const focus = useRef(fields);
-  const drag = useRef<{ start: Point; fields: Fields; move: boolean } | null>(null);
+  const drag = useRef<{ start: Point; fields: Fields; move: boolean; turn: number } | null>(null);
   const groups = useMemo(() => profileGroups(part), [part]);
   const original = groups.find((g) => g.row === active.row);
   // Only a direct edit still has the installed solid's cutter order. A local
@@ -169,28 +174,31 @@ export default function ModelCadMachiningSketch({
   }, [active, fields, original]);
   const preview = useMemo(() => {
     function validate(profile: MachiningProfile) {
-      const next = withMachiningProfile(part, original ?? active, profile);
+      const copies = copiesFor(profile, fields);
+      const next = withMachiningProfile(part, original ?? active, profile, copies);
       const body = existing ? updateMachinedSolid(existing, next) : machineModelCadSolid(next);
-      return { next, body };
+      return { next, body, copies };
     }
     try {
       const p = changed ? profileFor(active.profile, fields) : active.profile;
-      const { next, body } = validate(p);
-      const outlines = machiningOutlines(groups, { ...active, profile: p });
-      return { p, next, body, outlines, error: '', section: p };
+      const { next, body, copies } = validate(p);
+      const outlines = machiningOutlines(groups, { ...active, profile: p }, true, copies);
+      return { p, next, body, copies, outlines, error: '', section: p };
     } catch (e) {
       // A broken depth/taper is still an editable 2D section. Keep those raw
       // values for the extrusion sheet and never preview a substitute solid.
       let section: MachiningProfile | null = null;
+      let copies: MachiningProfile[] = [];
       try {
         const base = active.profile;
-        const { u, v, width, height, edge, distance } = fields;
+        const { u, v, width, height, angle, edge, distance } = fields;
         const draft = profileFor(base, {
           ...fieldsFor(base),
           u,
           v,
           width,
           height,
+          angle,
           edge,
           distance,
           taper: '',
@@ -198,7 +206,7 @@ export default function ModelCadMachiningSketch({
         const planar = draft.kind === 'countersink' ? { ...draft, kind: 'circle' as const } : draft;
         // Check the section against the same stock and coordinate limits.
         // Only its 2D outline may survive an invalid extrusion.
-        validate(planar);
+        copies = validate(planar).copies;
         section = planar;
       } catch {
         // Keep the invalid field and the other outlines visible for correction.
@@ -207,8 +215,9 @@ export default function ModelCadMachiningSketch({
         p: null,
         next: null,
         body: null,
+        copies,
         outlines: section
-          ? machiningOutlines(groups, { ...active, profile: section })
+          ? machiningOutlines(groups, { ...active, profile: section }, true, copies)
           : machiningOutlines(groups, active, false),
         error: (e as Error).message,
         section,
@@ -302,7 +311,9 @@ export default function ModelCadMachiningSketch({
             savedFeatureRow,
             canFinish: !!preview.section,
             guides: p
-              ? profileGuides(p, active.profile.offset)
+              ? [p, ...preview.copies].flatMap((profile) =>
+                  profileGuides({ ...profile, depth: p.depth }, active.profile.offset),
+                )
               : phase === 'profile'
                 ? finishedSectionGuides(preview.outlines)
                 : undefined,
@@ -446,17 +457,20 @@ export default function ModelCadMachiningSketch({
       dy = point.y - start.y;
     const next = { ...before };
     if (gesture.move) {
-      next.u = dx ? String(Number(before.u) + dx) : before.u;
-      next.v = dy ? String(Number(before.v) + dy) : before.v;
+      // Map a grabbed copy's displacement back to the seed about the fixed pivot.
+      const delta = rotateCutPoint({ x: dx, y: dy }, -gesture.turn);
+      next.u = delta.x ? String(Number(before.u) + delta.x) : before.u;
+      next.v = delta.y ? String(Number(before.v) + delta.y) : before.v;
     } else {
       next.u = String(start.x);
       next.v = String(start.y);
       if (kind === 'rectangle' || kind === 'slot') {
-        if (dx && dy) {
+        const local = rotateCutPoint({ x: dx, y: dy }, -Number(before.angle));
+        if (Math.abs(local.x) > 1e-9 && Math.abs(local.y) > 1e-9) {
           next.u = String((point.x + start.x) / 2);
           next.v = String((point.y + start.y) / 2);
-          next.width = String(Math.abs(dx));
-          next.height = String(Math.abs(dy));
+          next.width = String(Math.abs(local.x));
+          next.height = String(Math.abs(local.y));
         }
       } else if (kind === 'notch') {
         if (dx) next.width = String(2 * Math.abs(dx));
@@ -474,16 +488,19 @@ export default function ModelCadMachiningSketch({
     onInput({
       down: (raw, tolerance = 0.75) => {
         if (!sketching || !raw || disabled || composing.current || !preview.section) return;
+        let turn = 0;
         if (!drawing) {
-          const hit = pickProfile(preview.outlines, raw, tolerance)?.row;
-          if (hit !== undefined && hit !== active.row) {
-            const target = groups.find((g) => g.row === hit);
+          const hit = pickProfile(preview.outlines, raw, tolerance);
+          if (!hit) return;
+          if (hit.row !== active.row) {
+            const target = groups.find((g) => g.row === hit.row);
             if (target) select(target);
             return;
           }
-          if (hit === undefined) return;
+          if (hit.copyIndex && fields.pattern === 'circular')
+            turn = (360 * hit.copyIndex) / (preview.copies.length + 1);
         }
-        drag.current = { start: snap(raw), fields, move: !drawing };
+        drag.current = { start: snap(raw), fields, move: !drawing, turn };
         move(raw);
       },
       move,
@@ -527,15 +544,21 @@ export default function ModelCadMachiningSketch({
   const labels = fieldNames(active.profile, fields.edge);
   function field(key: NumericField) {
     const label = labels[key];
+    const unit = featureUnit(key);
     return (
-      <label key={key} data-axis={key === 'u' || key === 'v' || undefined}>
+      <label
+        key={key}
+        className={key === 'count' ? 'layout-field' : undefined}
+        data-axis={key === 'u' || key === 'v' || undefined}
+      >
         <span title={label}>
           {key === 'u' || key === 'v' ? label.replace(/^Center /, '') : label}
         </span>
         <QuantityInput
-          aria-label={'Feature ' + label + ' (mm)'}
+          aria-label={'Feature ' + label + (unit ? ' (' + unit + ')' : '')}
           data-sketch-dimension={key}
-          unit="mm"
+          unit={unit}
+          inputMode={key === 'count' ? 'numeric' : 'decimal'}
           precision={10}
           value={key === 'depth' && dragDepth !== null ? String(dragDepth) : fields[key]}
           disabled={disabled}
@@ -561,8 +584,35 @@ export default function ModelCadMachiningSketch({
   const allowed: Kind[] = stock
     ? ['rectangle', 'circle', 'hexagon']
     : ['rectangle', 'circle', 'hexagon', 'slot', 'notch', 'countersink'];
+  const repeating = fields.pattern !== 'none';
+  const angled = !stock && canRotateCut(active.profile);
+  const patternMenu = sketching && !stock && (
+    <label key="pattern">
+      <span>Pattern</span>
+      <Select
+        label="Cut pattern"
+        value={fields.pattern}
+        disabled={disabled}
+        popupMatchWidth="content"
+        options={[
+          { value: 'none', label: 'Single' },
+          { value: 'linear', label: 'Linear' },
+          { value: 'circular', label: 'Circular' },
+        ]}
+        onChange={(pattern) => {
+          if (composing.current || drag.current || pattern === fields.pattern) return;
+          if (pattern !== 'none' && pattern !== 'linear' && pattern !== 'circular') return;
+          history.remember();
+          setError('');
+          setFields((previous) => ({ ...previous, pattern }));
+        }}
+      />
+    </label>
+  );
   const canChangePlane =
-    kind === 'rectangle' || (!stock && (kind === 'circle' || kind === 'hexagon'));
+    !repeating &&
+    ((kind === 'rectangle' && !preview.p?.angle) ||
+      (!stock && (kind === 'circle' || kind === 'hexagon')));
   const canChooseShape = creating || (!part.cuts.length && stock && !existing);
   const entries = machiningEntries(
     [...groups, ...(creating ? [active] : [])].map((group) =>
@@ -726,6 +776,7 @@ export default function ModelCadMachiningSketch({
                         disabled={
                           disabled ||
                           !preview.p ||
+                          repeating ||
                           (!stock && part.cuts.length + profileCutCount(value) > 31)
                         }
                         onClick={() => {
@@ -830,25 +881,7 @@ export default function ModelCadMachiningSketch({
                     label="Profile corners"
                     value={fields.edge}
                     disabled={disabled}
-                    options={[
-                      { value: 'none', label: 'Sharp corners' },
-                      {
-                        value: 'fillet',
-                        label: active.profile.edgeTreatment
-                          ? 'Fillet'
-                          : plane === 'XY'
-                            ? 'Fillet all corners'
-                            : 'Fillet lower pair',
-                      },
-                      {
-                        value: 'chamfer',
-                        label: active.profile.edgeTreatment
-                          ? 'Chamfer'
-                          : plane === 'XY'
-                            ? 'Chamfer all corners'
-                            : 'Chamfer lower pair',
-                      },
-                    ]}
+                    options={cornerChoices(active.profile)}
                     onChange={(edge) => {
                       if (!composing.current && edge !== fields.edge) {
                         history.remember();
@@ -891,6 +924,19 @@ export default function ModelCadMachiningSketch({
               {field('v')}
               {kind !== 'hexagon' && field('width')}
               {kind !== 'circle' && kind !== 'countersink' && field('height')}
+              {angled && repeating && field('angle')}
+              {!angled && patternMenu}
+            </div>
+          )}
+          {sketching && !stock && (angled || repeating) && (
+            <div className={styles.inputRow}>
+              {angled && !repeating && field('angle')}
+              {angled && patternMenu}
+              {repeating && field('count')}
+              {fields.pattern === 'linear' && field('stepU')}
+              {fields.pattern === 'linear' && field('stepV')}
+              {fields.pattern === 'circular' && field('pivotU')}
+              {fields.pattern === 'circular' && field('pivotV')}
             </div>
           )}
           {extrude && kind === 'countersink' && (

@@ -1,0 +1,6731 @@
+(kicad_sch
+  (version 20260306)
+  (generator "eeschema")
+  (generator_version "10.0")
+  (uuid "af09b2db-bf28-5624-ae36-49a5957abefa")
+  (title_block
+    (title "Input and precharge")
+    (company "Author: Rootthecause")
+    (date "2026-06-09"))
+  (lib_symbols
+    (symbol "OpenPE_LLC:LM2904"
+      (pin_names
+        (offset 0.127))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "U"
+        (at 0 5.08 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Value" "LM2904"
+        (at 0 -5.08 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Footprint" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" "http://www.ti.com/lit/ds/symlink/lm358.pdf"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Dual Operational Amplifiers, DIP-8/SOIC-8/TSSOP-8/VSSOP-8"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_locked" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "dual opamp"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "SOIC*3.9x4.9mm*P1.27mm* DIP*W7.62mm* TO*99* OnSemi*Micro8* TSSOP*3x3mm*P0.65mm* TSSOP*4.4x3mm*P0.65mm* MSOP*3x3mm*P0.65mm* SSOP*3.9x4.9mm*P0.635mm* LFCSP*2x2mm*P0.5mm* *SIP* SOIC*5.3x6.2mm*P1.27mm*"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "LM2904_1_1"
+        (polyline
+          (pts
+            (xy -5.08 5.08)
+            (xy 5.08 0)
+            (xy -5.08 -5.08)
+            (xy -5.08 5.08))
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type background)))
+        (pin output line
+          (at 7.62 0 180)
+          (length 2.54)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin input line
+          (at -7.62 -2.54 0)
+          (length 2.54)
+          (name "-"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin input line
+          (at -7.62 2.54 0)
+          (length 2.54)
+          (name "+"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "3"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (symbol "LM2904_2_1"
+        (polyline
+          (pts
+            (xy -5.08 5.08)
+            (xy 5.08 0)
+            (xy -5.08 -5.08)
+            (xy -5.08 5.08))
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type background)))
+        (pin input line
+          (at -7.62 2.54 0)
+          (length 2.54)
+          (name "+"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "5"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin input line
+          (at -7.62 -2.54 0)
+          (length 2.54)
+          (name "-"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "6"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin output line
+          (at 7.62 0 180)
+          (length 2.54)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "7"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (symbol "LM2904_3_1"
+        (pin power_in line
+          (at -2.54 -7.62 90)
+          (length 3.81)
+          (name "V-"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "4"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin power_in line
+          (at -2.54 7.62 270)
+          (length 3.81)
+          (name "V+"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "8"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "OpenPE_LLC:-HV_pc"
+      (power global)
+      (pin_names
+        (offset 0))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "#PWR"
+        (at 0 -6.35 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "-HV_pc"
+        (at 0 -3.81 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Power symbol creates a global label with name \"GND1\" , ground"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "global power"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "-HV_pc_0_1"
+        (polyline
+          (pts
+            (xy 0 0)
+            (xy 0 -1.27)
+            (xy 1.27 -1.27)
+            (xy 0 -2.54)
+            (xy -1.27 -1.27)
+            (xy 0 -1.27))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "-HV_pc_1_1"
+        (pin power_in line
+          (at 0 0 270)
+          (length 0)
+          (hide yes)
+          (name "-HV_pc"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "OpenPE_LLC:+12V_HS"
+      (power global)
+      (pin_names
+        (offset 0))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "#PWR"
+        (at 0 -3.81 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "+12V_HS"
+        (at 0 3.556 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Power symbol creates a global label with name \"+12V\""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "global power"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "+12V_HS_0_1"
+        (polyline
+          (pts
+            (xy -0.762 1.27)
+            (xy 0 2.54))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 2.54)
+            (xy 0.762 1.27))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 0)
+            (xy 0 2.54))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "+12V_HS_1_1"
+        (pin power_in line
+          (at 0 0 90)
+          (length 0)
+          (hide yes)
+          (name "+12V_HS"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "OpenPE_LLC:+12V_IN"
+      (power global)
+      (pin_names
+        (offset 0))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "#PWR"
+        (at 0 -3.81 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "+12V_IN"
+        (at 0 3.556 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Power symbol creates a global label with name \"+12V\""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "global power"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "+12V_IN_0_1"
+        (polyline
+          (pts
+            (xy -0.762 1.27)
+            (xy 0 2.54))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 2.54)
+            (xy 0.762 1.27))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 0)
+            (xy 0 2.54))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "+12V_IN_1_1"
+        (pin power_in line
+          (at 0 0 90)
+          (length 0)
+          (hide yes)
+          (name "+12V_IN"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "OpenPE_LLC:+12V_sw"
+      (power global)
+      (pin_names
+        (offset 0))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "#PWR"
+        (at 0 -3.81 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "+12V_sw"
+        (at 0 3.556 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Power symbol creates a global label with name \"+12V\""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "global power"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "+12V_sw_0_1"
+        (polyline
+          (pts
+            (xy -0.762 1.27)
+            (xy 0 2.54))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 2.54)
+            (xy 0.762 1.27))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 0)
+            (xy 0 2.54))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "+12V_sw_1_1"
+        (pin power_in line
+          (at 0 0 90)
+          (length 0)
+          (hide yes)
+          (name "+12V_sw"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "OpenPE_LLC:+HV"
+      (power global)
+      (pin_names
+        (offset 0))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "#PWR"
+        (at 0 -3.81 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "+HV"
+        (at 0 3.556 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Power symbol creates a global label with name \"+HV\""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "global power"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "+HV_0_1"
+        (polyline
+          (pts
+            (xy -0.762 1.27)
+            (xy 0 2.54))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 2.54)
+            (xy 0.762 1.27))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 0)
+            (xy 0 2.54))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "+HV_1_1"
+        (pin power_in line
+          (at 0 0 90)
+          (length 0)
+          (hide yes)
+          (name "+HV"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "OpenPE_LLC:C_Small"
+      (pin_numbers
+        (hide yes))
+      (pin_names
+        (offset 0.254)
+        (hide yes))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "C"
+        (at 0.254 1.778 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Value" "C_Small"
+        (at 0.254 -2.032 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Footprint" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Unpolarized capacitor, small symbol"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "capacitor cap"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "C_*"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "C_Small_0_1"
+        (polyline
+          (pts
+            (xy -1.524 0.508)
+            (xy 1.524 0.508))
+          (stroke
+            (width 0.3048)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy -1.524 -0.508)
+            (xy 1.524 -0.508))
+          (stroke
+            (width 0.3302)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "C_Small_1_1"
+        (pin passive line
+          (at 0 2.54 270)
+          (length 2.032)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 0 -2.54 90)
+          (length 2.032)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "OpenPE_LLC:D"
+      (pin_numbers
+        (hide yes))
+      (pin_names
+        (offset 1.016)
+        (hide yes))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "D"
+        (at 0 2.54 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "D"
+        (at 0 -2.54 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Diode"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "diode"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "TO-???* *_Diode_* *SingleDiode* D_*"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "D_0_1"
+        (polyline
+          (pts
+            (xy -1.27 1.27)
+            (xy -1.27 -1.27))
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 1.27 1.27)
+            (xy 1.27 -1.27)
+            (xy -1.27 0)
+            (xy 1.27 1.27))
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 1.27 0)
+            (xy -1.27 0))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "D_1_1"
+        (pin passive line
+          (at -3.81 0 0)
+          (length 2.54)
+          (name "K"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 3.81 0 180)
+          (length 2.54)
+          (name "A"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "OpenPE_LLC:Fuse"
+      (pin_numbers
+        (hide yes))
+      (pin_names
+        (offset 0))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "F"
+        (at 2.032 0 90)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "Fuse"
+        (at -1.905 0 90)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" ""
+        (at -1.778 0 90)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Fuse"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "fuse"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "*Fuse*"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "Fuse_0_1"
+        (rectangle
+          (start -0.762 -2.54)
+          (end 0.762 2.54)
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 2.54)
+            (xy 0 -2.54))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "Fuse_1_1"
+        (pin passive line
+          (at 0 3.81 270)
+          (length 1.27)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 0 -3.81 90)
+          (length 1.27)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "OpenPE_LLC:LED"
+      (pin_numbers
+        (hide yes))
+      (pin_names
+        (offset 1.016)
+        (hide yes))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "D"
+        (at 0 2.54 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "LED"
+        (at 0 -2.54 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" "OpenPE_LLC:LED_0603_1608Metric_Pad1.05x0.95mm_HandSolder"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Light emitting diode"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "LED diode"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "LED* LED_SMD:* LED_THT:*"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "LED_0_1"
+        (polyline
+          (pts
+            (xy -3.048 -0.762)
+            (xy -4.572 -2.286)
+            (xy -3.81 -2.286)
+            (xy -4.572 -2.286)
+            (xy -4.572 -1.524))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy -1.778 -0.762)
+            (xy -3.302 -2.286)
+            (xy -2.54 -2.286)
+            (xy -3.302 -2.286)
+            (xy -3.302 -1.524))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy -1.27 0)
+            (xy 1.27 0))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy -1.27 -1.27)
+            (xy -1.27 1.27))
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 1.27 -1.27)
+            (xy 1.27 1.27)
+            (xy -1.27 0)
+            (xy 1.27 -1.27))
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "LED_1_1"
+        (pin passive line
+          (at -3.81 0 0)
+          (length 2.54)
+          (name "K"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 3.81 0 180)
+          (length 2.54)
+          (name "A"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "OpenPE_LLC:Q_NIGBT_GCE"
+      (pin_names
+        (offset 0)
+        (hide yes))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "Q"
+        (at 5.08 1.27 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Value" "Q_NIGBT_GCE"
+        (at 5.08 -1.27 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Footprint" "OpenPE_LLC:TO-220-3_Vertical_HV1.2mm_Q4"
+        (at 5.08 2.54 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "N-IGBT transistor, gate/collector/emitter"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "transistor IGBT N-IGBT"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "Q_NIGBT_GCE_0_1"
+        (polyline
+          (pts
+            (xy 0.254 1.905)
+            (xy 0.254 -1.905)
+            (xy 0.254 -1.905))
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0.762 2.032)
+            (xy 0.762 1.016))
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0.762 0.508)
+            (xy 0.762 -0.508))
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0.762 -1.016)
+            (xy 0.762 -2.032))
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none)))
+        (circle
+          (center 1.27 0)
+          (radius 2.8194)
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 1.397 -2.159)
+            (xy 1.651 -1.651)
+            (xy 2.54 -2.413)
+            (xy 1.397 -2.159))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type outline)))
+        (polyline
+          (pts
+            (xy 2.159 1.905)
+            (xy 1.905 2.413)
+            (xy 1.016 1.651)
+            (xy 2.159 1.905))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type outline)))
+        (polyline
+          (pts
+            (xy 2.54 2.413)
+            (xy 0.762 1.524))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 2.54 -0.889)
+            (xy 0.762 0))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 2.54 -2.413)
+            (xy 0.762 -1.524))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "Q_NIGBT_GCE_1_1"
+        (pin input line
+          (at -5.08 0 0)
+          (length 5.334)
+          (name "G"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 2.54 5.08 270)
+          (length 2.54)
+          (name "C"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 2.54 -5.08 90)
+          (length 2.54)
+          (name "E"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "3"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "OpenPE_LLC:R_Small"
+      (pin_numbers
+        (hide yes))
+      (pin_names
+        (offset 0.254)
+        (hide yes))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "R"
+        (at 0.762 0.508 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Value" "R_Small"
+        (at 0.762 -1.016 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Footprint" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Resistor, small symbol"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "R resistor"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "R_*"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "R_Small_0_1"
+        (rectangle
+          (start -0.762 1.778)
+          (end 0.762 -1.778)
+          (stroke
+            (width 0.2032)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "R_Small_1_1"
+        (pin passive line
+          (at 0 2.54 270)
+          (length 0.762)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 0 -2.54 90)
+          (length 0.762)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "OpenPE_LLC:43650-0315"
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "J1"
+        (at 17.145 -1.2699 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Value" "43650-0315"
+        (at 17.145 -3.8099 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Footprint" "OpenPE_LLC:43650-03YY_151617"
+        (at 16.51 -94.92 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left top)))
+      (property "Datasheet" "https://www.molex.com/pdm_docs/sd/436500215_sd.pdf"
+        (at 16.51 -194.92 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left top)))
+      (property "Description" "Micro-Fit 3.0 Vertical Header, 3.00mm Pitch, Single Row, 3 Circuits, with PCB Polarizing Peg, Glow-Wire Capable, Black"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Height" "9.9"
+        (at 16.51 -394.92 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left top)))
+      (property "Mouser Part Number" "538-43650-0315"
+        (at 16.51 -494.92 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left top)))
+      (property "Mouser Price/Stock" "https://www.mouser.co.uk/ProductDetail/Molex/43650-0315?qs=Nb99Pa9xYq%2FPpvf19i2uYA%3D%3D"
+        (at 16.51 -594.92 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left top)))
+      (property "Manufacturer_Name" "Molex"
+        (at 16.51 -694.92 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left top)))
+      (property "Manufacturer_Part_Number" "43650-0315"
+        (at 16.51 -794.92 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left top)))
+      (symbol "43650-0315_1_1"
+        (rectangle
+          (start 5.08 2.54)
+          (end 7.62 -7.62)
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type background)))
+        (pin passive line
+          (at 2.54 -5.08 0)
+          (length 2.54)
+          (name "1"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 2.54 -2.54 0)
+          (length 2.54)
+          (name "2"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 2.54 0 0)
+          (length 2.54)
+          (name "3"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "3"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "OpenPE_LLC:VS-3C02EJ12-M3_H"
+      (pin_names
+        (hide yes))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "D14"
+        (at 10.16 -3.81 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "VS-3C02EJ12-M3_H"
+        (at 9.525 3.81 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 0.8 0.8))))
+      (property "Footprint" "OpenPE_LLC:SODFL5226X100N"
+        (at 12.7 -93.65 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left top)))
+      (property "Datasheet" "https://www.mouser.de/ProductDetail/Vishay/VS-3C02EJ12-M3-H?qs=jcD%2FCkGBYeOViXXC8DeJbQ%3D%3D"
+        (at 12.7 -193.65 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left top)))
+      (property "Description" "Minimum creepage distance 3.2 mm guaranteed by design  Comparative Tracking Index: CTI  600  High CTI molding compound provides excellent electrical insulation at relevant working voltages  Positive VF temperature coefficient for easy paralleling"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Height" "1"
+        (at 12.7 -393.65 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left top)))
+      (property "Mouser Part Number" ""
+        (at 12.7 -493.65 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left top)))
+      (property "Mouser Price/Stock" ""
+        (at 12.7 -593.65 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left top)))
+      (property "Manufacturer_Name" "Vishay"
+        (at 12.7 -693.65 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left top)))
+      (property "Manufacturer_Part_Number" "VS-3C02EJ12-M3/H"
+        (at 12.7 -793.65 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left top)))
+      (property "JLCPCB Part #" "C46613027"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "VS-3C02EJ12-M3_H_0_1"
+        (polyline
+          (pts
+            (xy 8.255 0.635)
+            (xy 8.255 1.27)
+            (xy 8.89 1.27)
+            (xy 8.89 -1.27)
+            (xy 9.525 -1.27)
+            (xy 9.525 -0.635))
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 11.43 1.27)
+            (xy 11.43 -1.27)
+            (xy 8.89 0)
+            (xy 11.43 1.27))
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 11.43 0)
+            (xy 8.89 0))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "VS-3C02EJ12-M3_H_1_1"
+        (pin passive line
+          (at 6.35 0 0)
+          (length 2.54)
+          (name "K"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 13.97 0 180)
+          (length 2.54)
+          (name "A"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "OpenPE_LLC:TBA_1-1212HI"
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "U1"
+        (at 0 12.7 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "TBA 1-1212HI"
+        (at 0 10.16 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" "OpenPE_LLC:Converter_DCDC_TRACO_TBA_1-1212HI-3kV-iso"
+        (at 0 -8.89 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" "http://assets.tracopower.com/TMR1/documents/tmr1-datasheet.pdf"
+        (at 0 -12.7 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "83mA Regulated 1W DC/DC converter with 1.5kV isolation, 9V-18V input, 12V fixed Output Voltage, SIP-6"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "Murata isolated isolation dc-dc converter transformer"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "Converter*DCDC*TRACO*TMR?1*Single*"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "TBA_1-1212HI_0_1"
+        (rectangle
+          (start -10.16 7.62)
+          (end 10.16 -7.62)
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type background)))
+        (polyline
+          (pts
+            (xy -1.27 5.08)
+            (xy -1.27 6.35))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy -1.27 2.54)
+            (xy -1.27 3.81))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy -1.27 0)
+            (xy -1.27 1.27))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy -1.27 -2.54)
+            (xy -1.27 -1.27))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy -1.27 -5.08)
+            (xy -1.27 -3.81))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy -1.27 -7.62)
+            (xy -1.27 -6.35))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 7.62)
+            (xy 0 6.35))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 5.08)
+            (xy 0 3.81))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 2.54)
+            (xy 0 1.27))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 0)
+            (xy 0 -1.27))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 -2.54)
+            (xy 0 -3.81))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0 -5.08)
+            (xy 0 -6.35))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "TBA_1-1212HI_1_1"
+        (pin power_in line
+          (at -12.7 5.08 0)
+          (length 2.54)
+          (name "+VIN"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin power_in line
+          (at -12.7 -5.08 0)
+          (length 2.54)
+          (name "-VIN"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin power_out line
+          (at 12.7 -5.08 180)
+          (length 2.54)
+          (name "-VOUT"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "5"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin power_out line
+          (at 12.7 5.08 180)
+          (length 2.54)
+          (name "+VOUT"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "7"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "OpenPE_LLC:IRF540N"
+      (pin_names
+        (hide yes))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "Q"
+        (at 6.35 1.905 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Value" "IRF540N"
+        (at 6.35 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Footprint" "OpenPE_LLC:TO-220-3_Vertical_HV1.2mm"
+        (at 6.35 -1.905 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27)
+            (italic yes))
+          (justify left)))
+      (property "Datasheet" "http://www.irf.com/product-info/datasheets/data/irf540n.pdf"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Description" "33A Id, 100V Vds, HEXFET N-Channel MOSFET, TO-220"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "HEXFET N-Channel MOSFET"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "TO?220*"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "IRF540N_0_1"
+        (polyline
+          (pts
+            (xy 0.254 1.905)
+            (xy 0.254 -1.905))
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0.254 0)
+            (xy -2.54 0))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0.762 2.286)
+            (xy 0.762 1.27))
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0.762 0.508)
+            (xy 0.762 -0.508))
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0.762 -1.27)
+            (xy 0.762 -2.286))
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 0.762 -1.778)
+            (xy 3.302 -1.778)
+            (xy 3.302 1.778)
+            (xy 0.762 1.778))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 1.016 0)
+            (xy 2.032 0.381)
+            (xy 2.032 -0.381)
+            (xy 1.016 0))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type outline)))
+        (circle
+          (center 1.651 0)
+          (radius 2.794)
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 2.54 2.54)
+            (xy 2.54 1.778))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (circle
+          (center 2.54 1.778)
+          (radius 0.254)
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type outline)))
+        (circle
+          (center 2.54 -1.778)
+          (radius 0.254)
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type outline)))
+        (polyline
+          (pts
+            (xy 2.54 -2.54)
+            (xy 2.54 0)
+            (xy 0.762 0))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 2.794 0.508)
+            (xy 2.921 0.381)
+            (xy 3.683 0.381)
+            (xy 3.81 0.254))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 3.302 0.381)
+            (xy 2.921 -0.254)
+            (xy 3.683 -0.254)
+            (xy 3.302 0.381))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "IRF540N_1_1"
+        (pin input line
+          (at -5.08 0 0)
+          (length 2.54)
+          (name "G"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 2.54 5.08 270)
+          (length 2.54)
+          (name "D"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 2.54 -5.08 90)
+          (length 2.54)
+          (name "S"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "3"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "power:PWR_FLAG"
+      (power global)
+      (pin_numbers
+        (hide yes))
+      (pin_names
+        (offset 0)
+        (hide yes))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "#FLG"
+        (at 0 1.905 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "PWR_FLAG"
+        (at 0 3.81 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Special symbol for telling ERC where power comes from"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "flag power"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "PWR_FLAG_0_0"
+        (pin power_out line
+          (at 0 0 90)
+          (length 0)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (symbol "PWR_FLAG_0_1"
+        (polyline
+          (pts
+            (xy 0 0)
+            (xy 0 1.27)
+            (xy -1.016 1.905)
+            (xy 0 2.54)
+            (xy 1.016 1.905)
+            (xy 0 1.27))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none))))
+      (embedded_fonts no)))
+  (embedded_fonts no)
+  (junction
+    (at 82.55 102.84)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "03508d0d-0653-44d7-91c4-deb3f2db18cc"))
+  (junction
+    (at 161.29 131.415)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "09bf1f31-939c-4e79-adc7-5fd36c274350"))
+  (junction
+    (at 82.55 77.44)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "21f55d93-fec9-422a-98e4-a6f60045f466"))
+  (junction
+    (at 199.39 62.2)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "2bcfc4ca-a7bc-41a0-8f5a-4d747e0248e1"))
+  (junction
+    (at 158.75 83.79)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "32cb0432-358a-40e1-963f-774a9ecc0113"))
+  (junction
+    (at 181.61 102.205)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "39074e43-02be-453d-9a84-eadac7fa0928"))
+  (junction
+    (at 111.76 131.415)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "423dcba5-c126-424e-86e6-b85e3aff985e"))
+  (junction
+    (at 93.98 99.665)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "4d9b65e5-21ba-466f-8bf9-c49e7c5d69eb"))
+  (junction
+    (at 161.29 104.745)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "596a205b-b419-40e8-a8fa-d4bb3ae10977"))
+  (junction
+    (at 151.13 83.79)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "5c30f977-e942-4060-8e1e-ad40879b8939"))
+  (junction
+    (at 139.7 116.175)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "5f113ce7-dd33-4c7d-ba27-d9cd34f06aa0"))
+  (junction
+    (at 139.7 127.605)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "6ce91016-b76d-4191-b983-308061b9a7a9"))
+  (junction
+    (at 123.19 131.415)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "747efe61-b527-48b2-9db0-4dda648eeb31"))
+  (junction
+    (at 151.13 131.415)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "79df08e3-663f-430f-a329-cb3507848146"))
+  (junction
+    (at 151.13 99.665)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "7c8f5ced-7f1a-4e12-b0f7-3311527ab87b"))
+  (junction
+    (at 181.61 131.415)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "91add919-2cdc-4ff4-a715-f30fe28cf528"))
+  (junction
+    (at 82.55 83.79)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "9a845115-1467-49c7-ad7c-532a0c72dca9"))
+  (junction
+    (at 111.76 83.79)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "9c067d66-338d-45f0-aec2-24880b42a7d9"))
+  (junction
+    (at 93.98 131.415)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "a2ed08d3-aafc-4394-9569-3919586e6851"))
+  (junction
+    (at 161.29 62.2)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "a5d4b5bb-9f74-431a-a88a-a0eb070ff21a"))
+  (junction
+    (at 82.55 131.415)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "cd2b6f0e-aafa-4c19-9987-162555def8d5"))
+  (junction
+    (at 93.98 83.79)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "d1343ec7-ee02-4abb-93c8-23cc2185c4e2"))
+  (junction
+    (at 82.55 92.68)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "d59a1866-7fd3-4f71-9123-1316951c9160"))
+  (junction
+    (at 123.19 102.205)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "e2157922-cb9f-452b-9aff-dc10b6eb1a73"))
+  (junction
+    (at 139.7 111.095)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "e86e1fed-dd4f-4b8a-9494-2931cc6b0c6d"))
+  (junction
+    (at 139.7 131.415)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "edb6d00b-0742-4c2c-a6d2-275822b632eb"))
+  (no_connect
+    (at 40.64 83.79)
+    (uuid "fbac6cb3-00b9-466a-bd68-01b73eb358b6"))
+  (wire
+    (pts
+      (xy 40.64 86.33)
+      (xy 43.18 86.33))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "04f1e18e-1b7d-4455-b22e-37fd34d06f42"))
+  (wire
+    (pts
+      (xy 82.55 71.09)
+      (xy 82.55 77.44))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "05f72b14-bd01-44c5-bdcf-0b95958b8481"))
+  (wire
+    (pts
+      (xy 181.61 93.95)
+      (xy 181.61 102.205))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "08e9a55b-fd65-417a-9795-73011c76acab"))
+  (wire
+    (pts
+      (xy 161.29 104.745)
+      (xy 161.29 119.35))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "0922fe2c-1115-433d-93e8-789b75c191fe"))
+  (wire
+    (pts
+      (xy 199.39 62.2)
+      (xy 205.74 62.2))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "09435f06-42c6-429a-b72e-058fd3b49565"))
+  (wire
+    (pts
+      (xy 139.7 124.43)
+      (xy 139.7 127.605))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "0aa62b27-803d-4e9b-ba10-11fa2d914a93"))
+  (wire
+    (pts
+      (xy 161.29 131.415)
+      (xy 181.61 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "0da7417f-3b7d-47f3-9078-f1359d163324"))
+  (wire
+    (pts
+      (xy 161.29 62.2)
+      (xy 161.29 64.74))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "18070a2c-16fb-488d-ba91-2dc8ff82c617"))
+  (wire
+    (pts
+      (xy 173.99 83.79)
+      (xy 181.61 83.79))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "191e3970-a339-40c9-b382-ae183bcd2300"))
+  (wire
+    (pts
+      (xy 151.13 124.43)
+      (xy 151.13 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "1933a1bc-7ca6-4fbd-b6aa-61cb65e8f2c6"))
+  (wire
+    (pts
+      (xy 181.61 83.79)
+      (xy 181.61 86.33))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "20785009-845c-4210-90dc-8bc0e4ba11b1"))
+  (wire
+    (pts
+      (xy 40.64 81.25)
+      (xy 43.18 81.25))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "2323a914-b74a-4327-b171-90efd7632e9a"))
+  (wire
+    (pts
+      (xy 151.13 131.415)
+      (xy 161.29 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "257f0084-fc36-4bcd-9453-093ce7b90616"))
+  (wire
+    (pts
+      (xy 151.13 83.79)
+      (xy 151.13 86.33))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "29182a96-95b5-4410-a05e-84cc952a55e5"))
+  (wire
+    (pts
+      (xy 134.62 127.605)
+      (xy 139.7 127.605))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "2cfcdaaf-7530-4b82-91bc-42320d5b3fdd"))
+  (wire
+    (pts
+      (xy 123.19 102.205)
+      (xy 124.46 102.205))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "2d579b7d-ccc9-48d9-a1b8-4669633fb505"))
+  (wire
+    (pts
+      (xy 151.13 99.665)
+      (xy 151.13 119.35))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "2e02ceac-f7c0-40fd-8e40-af2a056d71a9"))
+  (wire
+    (pts
+      (xy 93.98 99.665)
+      (xy 106.68 99.665))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "2ec95872-bfe0-4bb0-98fb-3d96cf307b74"))
+  (wire
+    (pts
+      (xy 105.41 104.745)
+      (xy 105.41 111.095))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "2f133a1f-f846-49da-a3de-23b33d45874b"))
+  (wire
+    (pts
+      (xy 106.68 104.745)
+      (xy 105.41 104.745))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "2f360589-2e7a-4ea9-9448-bded0efd7a0b"))
+  (wire
+    (pts
+      (xy 161.29 79.98)
+      (xy 161.29 104.745))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "30d3b3cb-11dc-4448-9d2c-9028a3f13881"))
+  (wire
+    (pts
+      (xy 181.61 102.205)
+      (xy 181.61 119.35))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "33b1083e-a7c2-40d2-96a7-0489a634843d"))
+  (wire
+    (pts
+      (xy 93.98 83.79)
+      (xy 111.76 83.79))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "34137121-bb3b-42c0-beca-b57f04fd7c58"))
+  (wire
+    (pts
+      (xy 111.76 109.825)
+      (xy 111.76 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "3498e0b8-ea7c-43eb-bd07-b6de8158999e"))
+  (wire
+    (pts
+      (xy 111.76 83.79)
+      (xy 151.13 83.79))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "39671172-2506-479a-aa01-04ec33365190"))
+  (wire
+    (pts
+      (xy 111.76 131.415)
+      (xy 123.19 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "3d8c3e65-d713-4bc2-9082-7d50128c1943"))
+  (wire
+    (pts
+      (xy 91.44 71.09)
+      (xy 82.55 71.09))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "444f2272-d94e-40c9-9966-dd481c7477aa"))
+  (wire
+    (pts
+      (xy 199.39 62.2)
+      (xy 199.39 97.125))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "45d909ba-d98b-4d0a-9403-a9305575155f"))
+  (wire
+    (pts
+      (xy 82.55 83.79)
+      (xy 82.55 92.68))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "45dd5ac0-baa5-4b16-a8c9-7738d258b4c7"))
+  (wire
+    (pts
+      (xy 139.7 111.095)
+      (xy 139.7 116.175))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "4b650326-9fa9-427e-a80f-c27b8bd6ae02"))
+  (wire
+    (pts
+      (xy 97.79 77.44)
+      (xy 106.68 77.44))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "4c13fc53-244e-43a2-aa17-5db68109e1d0"))
+  (wire
+    (pts
+      (xy 161.29 104.745)
+      (xy 163.83 104.745))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "4c5b9fba-d577-48c0-bcc3-ac1798098e41"))
+  (wire
+    (pts
+      (xy 181.61 131.415)
+      (xy 199.39 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "4e355601-7182-477e-8563-644451fde3da"))
+  (wire
+    (pts
+      (xy 82.55 102.84)
+      (xy 82.55 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "53447f23-5d90-4787-90af-15b4e3872986"))
+  (wire
+    (pts
+      (xy 161.29 62.2)
+      (xy 199.39 62.2))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "54bc3e84-1618-445d-8f28-4cd6536ec52f"))
+  (wire
+    (pts
+      (xy 139.7 62.2)
+      (xy 161.29 62.2))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "564374c9-06da-461f-95f1-70e905bf6322"))
+  (wire
+    (pts
+      (xy 158.75 91.41)
+      (xy 158.75 104.745))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "5776cb6f-e91c-4fa6-b1f7-43373741ef38"))
+  (wire
+    (pts
+      (xy 53.975 92.68)
+      (xy 55.88 92.68))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "57e22206-4f0e-4313-81d1-6e999e4a8372"))
+  (wire
+    (pts
+      (xy 158.75 83.79)
+      (xy 158.75 86.33))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "585d2ed3-ef9c-46c9-b159-edc30e849f36"))
+  (wire
+    (pts
+      (xy 93.98 99.665)
+      (xy 93.98 119.35))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "5e1d671f-bcad-4546-8035-8bd0a4a6e586"))
+  (wire
+    (pts
+      (xy 43.18 81.25)
+      (xy 43.18 78.71))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "6281d23b-a853-4dbc-953e-43a9fd1b5cdc"))
+  (wire
+    (pts
+      (xy 139.7 127.605)
+      (xy 139.7 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "6872aba7-56ae-4b9d-9f8b-c3ec41b3bde8"))
+  (wire
+    (pts
+      (xy 134.62 125.7)
+      (xy 134.62 127.605))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "6c605a77-8ecb-4dec-8a04-1d90f11ae620"))
+  (wire
+    (pts
+      (xy 99.06 71.09)
+      (xy 100.33 71.09))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "6c7590c7-c8b6-476e-9fec-191eb54f5240"))
+  (wire
+    (pts
+      (xy 181.61 102.205)
+      (xy 184.15 102.205))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "6e1dc6e5-6a34-46b5-ae06-3523783868fa"))
+  (wire
+    (pts
+      (xy 151.13 83.79)
+      (xy 158.75 83.79))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "6f724677-6fef-42af-b61e-c88b4dba60ee"))
+  (wire
+    (pts
+      (xy 179.07 102.205)
+      (xy 181.61 102.205))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "7307278b-ff04-40f5-81db-80c98d07abaf"))
+  (wire
+    (pts
+      (xy 139.7 131.415)
+      (xy 151.13 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "75cd0167-3b43-487b-a3a8-335c27c9a207"))
+  (wire
+    (pts
+      (xy 93.98 83.79)
+      (xy 93.98 86.33))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "788cf3b5-a2c6-4528-899a-4918adb8d527"))
+  (wire
+    (pts
+      (xy 43.18 131.415)
+      (xy 82.55 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "78f094db-cfe4-476e-b527-5976ad315022"))
+  (wire
+    (pts
+      (xy 181.61 124.43)
+      (xy 181.61 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "7da82f6b-c8d8-420b-a63e-fc07950e2ebd"))
+  (wire
+    (pts
+      (xy 82.55 77.44)
+      (xy 92.71 77.44))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "7eaebf4f-75c6-430b-a5eb-94f17a452ddd"))
+  (wire
+    (pts
+      (xy 161.29 72.36)
+      (xy 161.29 74.9))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "813f78a5-1c02-4eb2-9650-edc5ac563d20"))
+  (wire
+    (pts
+      (xy 82.55 83.79)
+      (xy 93.98 83.79))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "81595aac-e4b4-4fbc-90b5-435f811abfc0"))
+  (wire
+    (pts
+      (xy 122.555 68.55)
+      (xy 122.555 77.44))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "81ffcdde-ca7a-45fc-b121-ffd61abffb69"))
+  (wire
+    (pts
+      (xy 123.19 131.415)
+      (xy 139.7 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "864ab229-5d73-4e7e-af21-369b5547f950"))
+  (wire
+    (pts
+      (xy 93.98 91.41)
+      (xy 93.98 99.665))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "88f407fb-a7c9-4e8b-89d7-a7c403cf2836"))
+  (wire
+    (pts
+      (xy 151.13 99.665)
+      (xy 163.83 99.665))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "8942b277-684a-4284-a5be-85d131c0a89c"))
+  (wire
+    (pts
+      (xy 105.41 111.095)
+      (xy 139.7 111.095))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "895ea335-3e5f-4f55-ac16-07852179b53b"))
+  (wire
+    (pts
+      (xy 161.29 124.43)
+      (xy 161.29 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "91078023-6cdb-41aa-829d-b4aa9e64e7ea"))
+  (wire
+    (pts
+      (xy 123.19 124.43)
+      (xy 123.19 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "97acc1a7-f067-4355-b243-3ebccff527b6"))
+  (wire
+    (pts
+      (xy 82.55 100.3)
+      (xy 82.55 102.84))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "9fc11a6c-191a-4c48-97b7-368329d663a5"))
+  (wire
+    (pts
+      (xy 93.98 131.415)
+      (xy 111.76 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "a2608d06-73dc-49e4-8bbb-f6a7426d75c7"))
+  (wire
+    (pts
+      (xy 189.23 102.205)
+      (xy 191.77 102.205))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "a3f70c96-b06b-425d-95c0-c73470c08a13"))
+  (wire
+    (pts
+      (xy 139.7 97.125)
+      (xy 139.7 62.2))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "a518c21e-4795-48e7-9c5d-e6c63b1ceef0"))
+  (wire
+    (pts
+      (xy 199.39 107.285)
+      (xy 199.39 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "a58de6d5-6098-4fa1-8bff-4441b9d56f60"))
+  (wire
+    (pts
+      (xy 158.75 104.745)
+      (xy 161.29 104.745))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "a9f0eb71-8bab-4ece-a9c1-c46844d65f93"))
+  (wire
+    (pts
+      (xy 121.92 102.205)
+      (xy 123.19 102.205))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "b371df11-85fc-40b8-87ff-d6e3ccf5c06a"))
+  (wire
+    (pts
+      (xy 134.62 116.175)
+      (xy 139.7 116.175))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "b9f22fc2-c8fd-4a9c-9d48-7d408a53b4a7"))
+  (wire
+    (pts
+      (xy 139.7 107.285)
+      (xy 139.7 111.095))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "c6e5c157-01bb-438d-bed5-54f640e45fcb"))
+  (wire
+    (pts
+      (xy 82.55 92.68)
+      (xy 82.55 95.22))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "c6fb699b-92e4-4a0f-b93b-0aacd8d097af"))
+  (wire
+    (pts
+      (xy 111.76 83.79)
+      (xy 111.76 94.585))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "c956173b-30f5-41e1-85f0-87ad2a85ca7b"))
+  (wire
+    (pts
+      (xy 82.55 77.44)
+      (xy 82.55 83.79))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "c983a8f7-258f-45a8-8484-bbfbb0a74dc5"))
+  (wire
+    (pts
+      (xy 82.55 131.415)
+      (xy 93.98 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "cac01ff5-a988-413c-bc93-e8e58cc126df"))
+  (wire
+    (pts
+      (xy 100.33 68.55)
+      (xy 100.33 71.09))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "cc890ee1-52b7-4eed-950d-e0b1c97f0dea"))
+  (wire
+    (pts
+      (xy 81.28 102.84)
+      (xy 82.55 102.84))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "d03204ac-5016-4531-9740-654bea681aac"))
+  (wire
+    (pts
+      (xy 43.18 68.55)
+      (xy 43.18 71.09))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "d555c256-4de0-431d-b9ea-b30c5afbf3cf"))
+  (wire
+    (pts
+      (xy 158.75 83.79)
+      (xy 168.91 83.79))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "d821c815-5158-45ff-95be-bcb4f0a30f5d"))
+  (wire
+    (pts
+      (xy 114.3 77.44)
+      (xy 122.555 77.44))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "d82fb615-ac0c-4dec-a277-5cceeae34241"))
+  (wire
+    (pts
+      (xy 52.07 102.84)
+      (xy 53.975 102.84))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "e92845cf-16d6-432c-ab9b-1f1438aaf055"))
+  (wire
+    (pts
+      (xy 43.18 86.33)
+      (xy 43.18 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "e9cf56bf-6671-4029-9b7c-bbd1b8262f8f"))
+  (wire
+    (pts
+      (xy 53.975 90.14)
+      (xy 53.975 92.68))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "eac84206-41ba-406f-85cb-2aa2c7c6059f"))
+  (wire
+    (pts
+      (xy 81.28 92.68)
+      (xy 82.55 92.68))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "ef279446-1cc3-4f95-9f02-c416f4d004c3"))
+  (wire
+    (pts
+      (xy 129.54 102.205)
+      (xy 132.08 102.205))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "f1250017-8ff7-4c41-9bc7-b6dbffaabe21"))
+  (wire
+    (pts
+      (xy 123.19 119.35)
+      (xy 123.19 102.205))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "f22d1166-4942-4487-a234-3c2dc56621f9"))
+  (wire
+    (pts
+      (xy 151.13 91.41)
+      (xy 151.13 99.665))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "f4598a08-0193-4742-9cc3-c96f1d8a2068"))
+  (wire
+    (pts
+      (xy 139.7 116.175)
+      (xy 139.7 119.35))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "f6bc6617-3100-4b4d-87a4-d79a8db5fd30"))
+  (wire
+    (pts
+      (xy 93.98 124.43)
+      (xy 93.98 131.415))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "f79629d6-5a35-4cdc-bf43-4ab365ce0b96"))
+  (wire
+    (pts
+      (xy 134.62 118.08)
+      (xy 134.62 116.175))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "fd4d6e55-bd21-46ed-bdf2-faa87abb8375"))
+  (hierarchical_label "OTP_FET"
+    (shape passive)
+    (at 52.07 102.84 180)
+    (effects
+      (font
+        (size 0.8 0.8))
+      (justify right))
+    (uuid "233b1379-d06a-447c-a3ca-14f435ddef37"))
+  (hierarchical_label "+HV_in"
+    (shape passive)
+    (at 40.64 81.25 90)
+    (effects
+      (font
+        (size 0.5 0.5))
+      (justify left))
+    (uuid "84b10c43-4667-4c39-9e5c-697d5cd45d1f"))
+  (hierarchical_label "-HV_in"
+    (shape passive)
+    (at 40.64 86.33 270)
+    (effects
+      (font
+        (size 0.5 0.5))
+      (justify right))
+    (uuid "c16ca9bd-00c5-4e26-8675-796f5ac61df5"))
+  (symbol
+    (lib_id "OpenPE_LLC:LM2904")
+    (at 114.3 102.205 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "0104e6e1-a564-4b4f-b8c6-ab50dc63a4d6")
+    (property "Reference" "U10"
+      (at 118.745 92.049 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "LM2904BIDDFR"
+      (at 118.745 94.769 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 0.9 0.9))))
+    (property "Footprint" "OpenPE_LLC:SOT-23-8_DC-DC_v9"
+      (at 114.3 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 114.3 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 114.3 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 114.3 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 114.3 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "Texas Instruments"
+      (at 114.3 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "LM2904BIDDFR"
+      (at 114.3 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C4366469"
+      (at 114.3 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "SUBCKT"
+      (at 114.3 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Library" "models/OpenPE_LLC.lib"
+      (at 114.3 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Name" "PE_BYPASS"
+      (at 114.3 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"
+      (at 114.3 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "75f54f41-e81a-459f-9a0e-eafaa6fb14ab"))
+    (pin "2"
+      (uuid "d2707795-201b-4209-88bd-e852fa8dec6d"))
+    (pin "3"
+      (uuid "d25655a3-94fb-46d3-b618-b20218483ac8"))
+    (pin "5"
+      (uuid "8d048c98-27e4-4b0d-aa09-b13712c52d08"))
+    (pin "6"
+      (uuid "909fc8fb-007e-40ed-9f46-7cb7760b0a31"))
+    (pin "7"
+      (uuid "1310d9fe-1d51-43a4-8e5e-2242ebe9b486"))
+    (pin "4"
+      (uuid "35824a73-7b97-40af-9b04-37ee3db47dc0"))
+    (pin "8"
+      (uuid "bb4e64ca-973e-44b2-ba57-6344ba6f687d"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "U10")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:TBA_1-1212HI")
+    (at 68.58 97.76 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "02f60d65-219d-48b1-83a8-a9767f256dc5")
+    (property "Reference" "U1"
+      (at 62.865 88.235 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "RP-1215S"
+      (at 63.5 107.924 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_LLC:Converter_DCDC_TRACO_TBA_1-1212HI-3kV-iso"
+      (at 68.58 106.65 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 68.58 110.46 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 68.58 97.76 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 68.58 97.76 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for PCBA" "1"
+      (at 68.58 97.76 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "Recom Power"
+      (at 68.58 97.76 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "RP-1215S"
+      (at 68.58 97.76 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C5889661"
+      (at 68.58 97.76 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "SUBCKT"
+      (at 68.58 97.76 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Library" "models/OpenPE_LLC.lib"
+      (at 68.58 97.76 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Name" "PE_ISOBIAS"
+      (at 68.58 97.76 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=1 2=2 5=3 7=4"
+      (at 68.58 97.76 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "120c5d96-7ece-441a-b8e0-f370f7dab970"))
+    (pin "2"
+      (uuid "7bd01d54-add8-4203-a649-ca6a7042aa65"))
+    (pin "5"
+      (uuid "33250936-938f-42f5-8216-fb345a44daed"))
+    (pin "7"
+      (uuid "40000697-289a-423a-8826-ba0cd714978e"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "U1")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:LM2904")
+    (at 114.3 102.205 0)
+    (unit 3)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "17ca130b-6af7-4705-b48f-f3eb49292850")
+    (property "Reference" "U10"
+      (at 116.84 107.289 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "LM2904BIDDFR"
+      (at 123.19 97.129 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_LLC:SOT-23-8_DC-DC_v9"
+      (at 114.3 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 114.3 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 114.3 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 114.3 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 114.3 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "Texas Instruments"
+      (at 114.3 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "LM2904BIDDFR"
+      (at 114.3 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C4366469"
+      (at 114.3 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "SUBCKT"
+      (at 114.3 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Library" "models/OpenPE_LLC.lib"
+      (at 114.3 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Name" "PE_BYPASS"
+      (at 114.3 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"
+      (at 114.3 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "9f906e43-1528-433f-8a67-803f4a4b93bc"))
+    (pin "2"
+      (uuid "4ffe2b29-d93f-4e69-924a-4e66753065e8"))
+    (pin "3"
+      (uuid "68a26ca1-fd8f-4db0-bc97-cc2f01b7c4bb"))
+    (pin "5"
+      (uuid "9cecac6a-d916-4e74-a0a4-d316eaa2b286"))
+    (pin "6"
+      (uuid "551e9626-6a35-4635-8e6a-809abbee889c"))
+    (pin "7"
+      (uuid "64dac1c4-ae6d-4a3b-80cd-5589ce7dd16c"))
+    (pin "4"
+      (uuid "734b8fb0-c87e-4905-b3cd-c8d3c5508133"))
+    (pin "8"
+      (uuid "5a0012d4-29c2-4cca-a890-bcd1c3bdff5a"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "U10")
+          (unit 3)))))
+  (symbol
+    (lib_id "OpenPE_LLC:R_Small")
+    (at 186.69 102.205 270)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "21011556-4568-407b-b662-2cf329cefb4f")
+    (property "Reference" "R8"
+      (at 186.69 97.129 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "2.2k"
+      (at 186.69 99.849 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_LLC:R_0603_1608Metric"
+      (at 186.69 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 186.69 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 186.69 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 186.69 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 186.69 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "ROHM Semicon"
+      (at 186.69 102.205 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "ESR03EZPJ222"
+      (at 186.69 102.205 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C2962745"
+      (at 186.69 102.205 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 186.69 102.205 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 186.69 102.205 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "ecc23f11-4fae-44c6-a9ff-76be2122b060"))
+    (pin "2"
+      (uuid "139b9b27-dc9a-4bb1-b8a1-6403bf4ce481"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "R8")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:LM2904")
+    (at 171.45 102.205 0)
+    (unit 2)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "2282fe08-0f1e-410a-b338-afff49029dbb")
+    (property "Reference" "U10"
+      (at 171.45 93.319 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "LM2904BIDDFR"
+      (at 171.45 96.039 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 0.9 0.9))))
+    (property "Footprint" "OpenPE_LLC:SOT-23-8_DC-DC_v9"
+      (at 171.45 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 171.45 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 171.45 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 171.45 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 171.45 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "Texas Instruments"
+      (at 171.45 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "LM2904BIDDFR"
+      (at 171.45 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C4366469"
+      (at 171.45 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "SUBCKT"
+      (at 171.45 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Library" "models/OpenPE_LLC.lib"
+      (at 171.45 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Name" "PE_BYPASS"
+      (at 171.45 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"
+      (at 171.45 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "36e2b17f-18f1-4399-b8b2-2d2ae37a29d3"))
+    (pin "2"
+      (uuid "c6175507-1694-4981-acf9-6042339c341a"))
+    (pin "3"
+      (uuid "bc3d0bba-8a6d-4331-bdec-50d25e064095"))
+    (pin "5"
+      (uuid "7c6400f1-31c7-4630-bb5c-a66c92cdf347"))
+    (pin "6"
+      (uuid "a3ea2c78-b1dd-4dc6-87af-5d635ee950fa"))
+    (pin "7"
+      (uuid "53663dba-12eb-4185-8511-ec0b9bfce10b"))
+    (pin "4"
+      (uuid "7bd15e9d-4472-4ded-b600-46a49688bbfc"))
+    (pin "8"
+      (uuid "4e1db1a9-4d05-48fb-aa82-37a2a12a0f2f"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "U10")
+          (unit 2)))))
+  (symbol
+    (lib_id "OpenPE_LLC:R_Small")
+    (at 139.7 121.89 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "27960f40-5523-4d9a-9b35-a2a588774088")
+    (property "Reference" "R6"
+      (at 142.24 120.624 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "47"
+      (at 142.494 123.16 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_LLC:R_1206_3216Metric"
+      (at 139.7 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 139.7 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 139.7 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 139.7 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 139.7 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "PANASONIC"
+      (at 139.7 121.89 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "ERJ-P08J470V"
+      (at 139.7 121.89 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C2077735"
+      (at 139.7 121.89 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 139.7 121.89 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 139.7 121.89 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "99b914aa-552b-42f8-8059-02f21a28f7b4"))
+    (pin "2"
+      (uuid "3dee01be-994b-467b-b896-48f55bc28f55"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "R6")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:43650-0315")
+    (at 43.18 81.25 0)
+    (mirror y)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim yes)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "2aad4416-f2c5-49fd-a646-b2795be924f7")
+    (property "Reference" "J1"
+      (at 36.195 91.414 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "43650-0315"
+      (at 25.4 85.064 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_LLC:43650-03YY_151617"
+      (at 26.67 176.17 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left top)))
+    (property "Datasheet" ""
+      (at 26.67 276.17 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left top)))
+    (property "Description" "Micro-Fit 3.0 Vertical Header, 3.00mm Pitch, Single Row, 3 Circuits, with PCB Polarizing Peg, Glow-Wire Capable, Black"
+      (at 43.18 81.25 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Height" "9.9"
+      (at 26.67 476.17 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left top)))
+    (property "Manufacturer" "MOLEX"
+      (at 43.18 81.25 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "436500315"
+      (at 43.18 81.25 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C293546"
+      (at 43.18 81.25 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "3"
+      (uuid "8369c067-7f37-4f37-aed1-66c343ecb8a6"))
+    (pin "1"
+      (uuid "375b37fc-6d74-40ad-9284-820f568d5b69"))
+    (pin "2"
+      (uuid "7dc05164-f8f7-42df-9961-d69be2de460e"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "J1")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:R_Small")
+    (at 158.75 88.87 180)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "2af0cd0d-39f1-4f67-b1ef-e2690812431c")
+    (property "Reference" "R53"
+      (at 155.575 90.779 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "100k"
+      (at 155.575 93.499 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_LLC:R_0603_1608Metric_R22"
+      (at 158.75 88.87 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 158.75 88.87 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 158.75 88.87 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" "Voltage divider with R52, but also pull-up when Precharge is not done"
+      (at 158.75 88.87 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 158.75 88.87 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "ROHM Semicon"
+      (at 158.75 88.87 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "ESR03EZPJ104"
+      (at 158.75 88.87 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C253331"
+      (at 158.75 88.87 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 158.75 88.87 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 158.75 88.87 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "e95c27b7-ebb1-4f26-8397-c8fed0190c56"))
+    (pin "2"
+      (uuid "b4d55d9e-e5cc-42e5-ae44-753e501eb5a9"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "R53")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:Fuse")
+    (at 43.18 74.9 180)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "306ef5ba-6744-4ef2-b515-ee1c1c3e3312")
+    (property "Reference" "F1"
+      (at 45.6438 73.884 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "1.6A"
+      (at 47.1424 76.17 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_LLC:Fuseholder0_25Zoll_32mm_littlefuse_102_122"
+      (at 44.958 74.9 90)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 43.18 74.9 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 43.18 74.9 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" "Install F1.1 and F1.2, Fuse weight: 3.04 g"
+      (at 43.18 74.9 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for PCBA" "1"
+      (at 43.18 74.9 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "Bel Fuse"
+      (at 43.18 74.9 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "0ADBC1600-BE"
+      (at 43.18 74.9 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C3161047"
+      (at 43.18 74.9 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "SUBCKT"
+      (at 43.18 74.9 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Name" "PE_FUSE"
+      (at 43.18 74.9 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Library" "models/OpenPE_LLC.lib"
+      (at 43.18 74.9 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=1 2=2"
+      (at 43.18 74.9 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "7f5a7fed-f8bb-4c62-8882-fc990a2db9bc"))
+    (pin "2"
+      (uuid "8e8a2cf7-efa1-4cdc-b68a-23d5dc52260e"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "F1")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:LED")
+    (at 181.61 90.14 90)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "371ea1ab-c08a-4fbc-8a57-b77e17259f86")
+    (property "Reference" "D5"
+      (at 183.515 87.604 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "Green"
+      (at 177.165 82.524 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 0.8 0.8))))
+    (property "Footprint" "OpenPE_LLC:LED_0603_1608Metric_Pad1.05x0.95mm_HandSolder"
+      (at 181.61 90.14 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 181.61 90.14 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 181.61 90.14 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 181.61 90.14 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 181.61 90.14 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "Inolux"
+      (at 181.61 90.14 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "IN-S63AT5G"
+      (at 181.61 90.14 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C5656662"
+      (at 181.61 90.14 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "SUBCKT"
+      (at 181.61 90.14 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Library" "models/OpenPE_LLC.lib"
+      (at 181.61 90.14 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Name" "PE_LED"
+      (at 181.61 90.14 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=1 2=2"
+      (at 181.61 90.14 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "265e0db1-bc40-49a2-9afc-beb2cc47521e"))
+    (pin "2"
+      (uuid "d41f056a-79e0-47bf-86aa-2f85ae1f1aca"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "D5")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:D")
+    (at 161.29 68.55 270)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "3b65f1ae-9e0d-437f-abb2-b41df41e0a94")
+    (property "Reference" "D12"
+      (at 165.1 67.284 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "VS-E7FX0212HM3/I"
+      (at 170.18 64.744 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 0.8 0.8))))
+    (property "Footprint" "OpenPE_LLC:D_SMF"
+      (at 161.29 68.55 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 161.29 68.55 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 161.29 68.55 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 161.29 68.55 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for PCBA" "1"
+      (at 161.29 68.55 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "Vishay Intertech"
+      (at 161.29 68.55 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "VS-E7FX0212HM3/I"
+      (at 161.29 68.55 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C24643891"
+      (at 161.29 68.55 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "SUBCKT"
+      (at 161.29 68.55 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Library" "models/OpenPE_LLC.lib"
+      (at 161.29 68.55 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Name" "PE_FAST"
+      (at 161.29 68.55 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=1 2=2"
+      (at 161.29 68.55 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "8337d657-02a6-4ac5-8669-0c5fc5ff251b"))
+    (pin "2"
+      (uuid "b433b458-8a44-4667-a2d0-64cf4e5bb0ab"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "D12")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:+12V_sw")
+    (at 53.975 90.14 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "4e0ed03e-0569-47a2-be6f-cebdc0f38277")
+    (property "Reference" "#PWR0109"
+      (at 53.975 93.95 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "+12V_sw"
+      (at 53.975 86.33 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at 53.975 90.14 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 53.975 90.14 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 53.975 90.14 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "1"
+      (uuid "76b8d7c9-603b-4001-9f1b-18440dbfa23f"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "#PWR0109")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:D")
+    (at 134.62 121.89 90)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "5110e9c0-a000-44cd-a43c-6730e5907780")
+    (property "Reference" "D13"
+      (at 136.525 114.909 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "SS1H10"
+      (at 143.51 125.704 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 0.8 0.8))))
+    (property "Footprint" "OpenPE_LLC:D_SMA_D13"
+      (at 134.62 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 134.62 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 134.62 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 134.62 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 134.62 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "Vishay Intertech"
+      (at 134.62 121.89 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "SS1H10-M3/61T"
+      (at 134.62 121.89 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C3758724"
+      (at 134.62 121.89 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "SUBCKT"
+      (at 134.62 121.89 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Library" "models/OpenPE_LLC.lib"
+      (at 134.62 121.89 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Name" "PE_SCHOTTKY"
+      (at 134.62 121.89 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=1 2=2"
+      (at 134.62 121.89 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "359fb4df-280d-4666-8f7d-b12672c25028"))
+    (pin "2"
+      (uuid "74a405b6-ac85-4976-8c1c-4dd6f7a3a0d4"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "D13")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:VS-3C02EJ12-M3_H")
+    (at 120.65 77.44 180)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "5f5bfe50-4870-4609-8f1d-ebf13d7b65e0")
+    (property "Reference" "D14"
+      (at 111.125 71.094 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "VS-3C02EJ12-M3_H"
+      (at 111.125 80.615 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 0.8 0.8))))
+    (property "Footprint" "OpenPE_LLC:SODFL5226X100N"
+      (at 107.95 -16.21 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left top)))
+    (property "Datasheet" ""
+      (at 107.95 -116.21 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left top)))
+    (property "Description" "Minimum creepage distance 3.2 mm guaranteed by design  Comparative Tracking Index: CTI  600  High CTI molding compound provides excellent electrical insulation at relevant working voltages  Positive VF temperature coefficient for easy paralleling"
+      (at 120.65 77.44 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Height" "1"
+      (at 107.95 -316.21 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left top)))
+    (property "Manufacturer" "Vishay Intertech"
+      (at 120.65 77.44 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "VS-3C02EJ12-M3/H"
+      (at 120.65 77.44 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C46613027"
+      (at 120.65 77.44 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "SUBCKT"
+      (at 120.65 77.44 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Library" "models/OpenPE_LLC.lib"
+      (at 120.65 77.44 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Name" "PE_FAST"
+      (at 120.65 77.44 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=1 2=2"
+      (at 120.65 77.44 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "2"
+      (uuid "f3ea731a-79c2-49ff-84fb-a95bd964c8ed"))
+    (pin "1"
+      (uuid "8c2029fd-a0f7-4016-a24d-49283d1a89bc"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "D14")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:+12V_HS")
+    (at 122.555 68.55 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "63ab568d-1f3f-4eda-bd15-a247cb46ccdc")
+    (property "Reference" "#PWR0112"
+      (at 122.555 72.36 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "+12V_HS"
+      (at 122.555 64.74 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at 122.555 68.55 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 122.555 68.55 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 122.555 68.55 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "1"
+      (uuid "8beb185b-252a-45ca-aa0b-3319b366d991"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "#PWR0112")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:-HV_pc")
+    (at 205.74 62.2 90)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "7560c193-9c7f-480a-b0b0-e79b6a29b934")
+    (property "Reference" "#PWR0110"
+      (at 212.09 62.2 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "-HV_pc"
+      (at 203.2 60.774 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at 205.74 62.2 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 205.74 62.2 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 205.74 62.2 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "1"
+      (uuid "a7f32f4d-95cf-478f-b063-a69e6abb261f"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "#PWR0110")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:R_Small")
+    (at 161.29 77.44 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "793f63a5-4a46-474b-8819-4494a81a540f")
+    (property "Reference" "R52"
+      (at 159.512 75.8085 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (property "Value" "10k"
+      (at 163.83 74.904 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_LLC:R_0603_1608Metric_R22"
+      (at 161.29 77.44 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 161.29 77.44 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 161.29 77.44 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 161.29 77.44 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 161.29 77.44 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "ROHM Semicon"
+      (at 161.29 77.44 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "ESR03EZPJ103"
+      (at 161.29 77.44 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C253330"
+      (at 161.29 77.44 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 161.29 77.44 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 161.29 77.44 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "54b9cf69-c340-4f12-a82d-602695479e87"))
+    (pin "2"
+      (uuid "3e4dd44b-4061-4076-b9d1-3947e1df6125"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "R52")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:R_Small")
+    (at 93.98 121.89 180)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "85bc90b3-52ae-4ea3-92e7-52db989079bc")
+    (property "Reference" "R48"
+      (at 87.63 120.624 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "2.2k"
+      (at 88.138 123.1216 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (property "Footprint" "OpenPE_LLC:R_0603_1608Metric_R48"
+      (at 93.98 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 93.98 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 93.98 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 93.98 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 93.98 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "ROHM Semicon"
+      (at 93.98 121.89 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "ESR03EZPJ222"
+      (at 93.98 121.89 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C2962745"
+      (at 93.98 121.89 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 93.98 121.89 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 93.98 121.89 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "096a7377-9759-41e3-91ec-acf998eec862"))
+    (pin "2"
+      (uuid "c49f87a1-4f38-49d1-bbb9-f030b00039fd"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "R48")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:R_Small")
+    (at 171.45 83.79 270)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "8cfa8ed9-af7c-49c9-809f-d63e67aaea31")
+    (property "Reference" "R9"
+      (at 171.45 78.714 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "10k"
+      (at 171.45 81.434 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_LLC:R_0603_1608Metric"
+      (at 171.45 83.79 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 171.45 83.79 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 171.45 83.79 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 171.45 83.79 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 171.45 83.79 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "ROHM Semicon"
+      (at 171.45 83.79 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "ESR03EZPJ103"
+      (at 171.45 83.79 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C253330"
+      (at 171.45 83.79 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 171.45 83.79 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 171.45 83.79 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "bc34832a-7744-46fb-b412-4212778bdbe5"))
+    (pin "2"
+      (uuid "e94b36d5-d63c-4e2b-beda-2ab0ad4aa365"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "R9")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:R_Small")
+    (at 181.61 121.89 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "8e571b58-1aab-445e-8f79-cfb2d7b0a700")
+    (property "Reference" "R7"
+      (at 179.832 120.2585 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (property "Value" "10k"
+      (at 184.15 119.354 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_LLC:R_0603_1608Metric"
+      (at 181.61 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 181.61 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 181.61 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 181.61 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 181.61 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "ROHM Semicon"
+      (at 181.61 121.89 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "ESR03EZPJ103"
+      (at 181.61 121.89 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C253330"
+      (at 181.61 121.89 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 181.61 121.89 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 181.61 121.89 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "c0efd851-9830-43f8-bed0-28950d40b0eb"))
+    (pin "2"
+      (uuid "bd5451dd-07e8-4f32-97f0-307b6238f3c4"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "R7")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:+12V_IN")
+    (at 100.33 68.55 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "979e460c-c80c-4f02-9e00-df422a41f1d4")
+    (property "Reference" "#PWR0111"
+      (at 100.33 72.36 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "+12V_IN"
+      (at 100.33 64.74 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at 100.33 68.55 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 100.33 68.55 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 100.33 68.55 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "1"
+      (uuid "e67a7a36-46ec-4374-8171-4af99a4f12a4"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "#PWR0111")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:D")
+    (at 95.25 71.09 180)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "9c7d4e4f-56d1-414e-a12e-f1bb67d89197")
+    (property "Reference" "D11"
+      (at 97.155 68.554 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "VS-E7FX0212HM3/I"
+      (at 100.965 73.63 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 0.8 0.8))
+        (justify left)))
+    (property "Footprint" "OpenPE_LLC:D_SMF"
+      (at 95.25 71.09 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 95.25 71.09 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 95.25 71.09 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 95.25 71.09 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for PCBA" "1"
+      (at 95.25 71.09 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "Vishay Intertech"
+      (at 95.25 71.09 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "VS-E7FX0212HM3/I"
+      (at 95.25 71.09 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C24643891"
+      (at 95.25 71.09 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "SUBCKT"
+      (at 95.25 71.09 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Library" "models/OpenPE_LLC.lib"
+      (at 95.25 71.09 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Name" "PE_FAST"
+      (at 95.25 71.09 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=1 2=2"
+      (at 95.25 71.09 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "584eb73f-b606-4998-a629-672272003913"))
+    (pin "2"
+      (uuid "d809957e-f6d4-4837-a27b-3141795abcda"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "D11")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:R_Small")
+    (at 151.13 121.89 180)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "ac853b82-8e52-4002-a7d1-e112e0adacc4")
+    (property "Reference" "R50"
+      (at 147.32 120.624 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "470k"
+      (at 147.32 123.344 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_LLC:R_0603_1608Metric_R48"
+      (at 151.13 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 151.13 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 151.13 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 151.13 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 151.13 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "Vishay Intertech"
+      (at 151.13 121.89 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "RCS0603470KJNEA"
+      (at 151.13 121.89 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C4237970"
+      (at 151.13 121.89 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 151.13 121.89 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 151.13 121.89 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "50b234f8-8b25-495d-91e4-6ba87896ef79"))
+    (pin "2"
+      (uuid "81b71df2-41c3-41a3-8d50-4778c197e531"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "R50")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:R_Small")
+    (at 151.13 88.87 180)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "bdd8f32e-1b8b-44bb-b657-685d4079fec8")
+    (property "Reference" "R47"
+      (at 147.32 87.604 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "100k"
+      (at 147.32 90.324 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_LLC:R_0603_1608Metric_R45"
+      (at 151.13 88.87 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 151.13 88.87 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 151.13 88.87 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 151.13 88.87 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 151.13 88.87 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "ROHM Semicon"
+      (at 151.13 88.87 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "ESR03EZPJ104"
+      (at 151.13 88.87 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C253331"
+      (at 151.13 88.87 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 151.13 88.87 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 151.13 88.87 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "ca08f8b2-9879-4241-acab-53ff2095fdca"))
+    (pin "2"
+      (uuid "c632891f-e865-4b58-8bda-911cf66daca0"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "R47")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:R_Small")
+    (at 95.25 77.44 270)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "c404a29a-a3ad-4218-a781-4cc6633013b5")
+    (property "Reference" "R46"
+      (at 90.805 73.634 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "20"
+      (at 90.805 76.354 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_LLC:R_1206_3216Metric_R32"
+      (at 95.25 77.44 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 95.25 77.44 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 95.25 77.44 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" "current limiting for D14. Current is roughtly 12V/R46"
+      (at 95.25 77.44 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 95.25 77.44 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "YAGEO"
+      (at 95.25 77.44 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "SR1206JR-7W20RL"
+      (at 95.25 77.44 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C723487"
+      (at 95.25 77.44 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 95.25 77.44 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 95.25 77.44 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "caf70373-b052-4f25-845c-eea94d97461b"))
+    (pin "2"
+      (uuid "be65fd53-163f-4f70-8026-12ccecaa2e56"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "R46")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:Q_NIGBT_GCE")
+    (at 137.16 102.205 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "cdda1f5d-43d6-42e0-9e3c-8fdc9dea77b9")
+    (property "Reference" "Q4"
+      (at 135.255 97.7599 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "IXYP8N90C3"
+      (at 145.415 106.654 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 0.8 0.8))))
+    (property "Footprint" "OpenPE_LLC:TO-220-3_Vertical_HV1.2mm_Q4"
+      (at 142.24 99.665 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 137.16 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 137.16 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 137.16 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for PCBA" "1"
+      (at 137.16 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "Littelfuse/IXYS"
+      (at 137.16 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "IXYP8N90C3"
+      (at 137.16 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C17247224"
+      (at 137.16 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "SUBCKT"
+      (at 137.16 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Library" "models/OpenPE_LLC.lib"
+      (at 137.16 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Name" "PE_PRECHARGE"
+      (at 137.16 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "2=1 1=2 3=3"
+      (at 137.16 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "db54175d-bdf8-4b53-b301-ad9de267dad8"))
+    (pin "2"
+      (uuid "4ff2f866-0783-4adc-bdba-1848d6392703"))
+    (pin "3"
+      (uuid "22e331ab-e769-437f-b60e-f4efdedf7af7"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "Q4")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:R_Small")
+    (at 123.19 121.89 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "d205b173-4458-46e5-afbd-19dfc314692b")
+    (property "Reference" "R51"
+      (at 121.412 120.2585 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify right)))
+    (property "Value" "10k"
+      (at 125.73 119.354 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_LLC:R_0603_1608Metric_R22"
+      (at 123.19 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 123.19 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 123.19 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 123.19 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 123.19 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "ROHM Semicon"
+      (at 123.19 121.89 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "ESR03EZPJ103"
+      (at 123.19 121.89 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C253330"
+      (at 123.19 121.89 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 123.19 121.89 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 123.19 121.89 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "4591d783-0ee0-497d-b26d-08a01f76ba15"))
+    (pin "2"
+      (uuid "0974efef-6086-4fb7-909b-80be5d5f3333"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "R51")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:C_Small")
+    (at 82.55 97.76 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "d8a41c3d-733b-4885-bcdd-4a3878d38834")
+    (property "Reference" "C33"
+      (at 83.185 95.22 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "10uF"
+      (at 85.09 100.304 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_LLC:C_0805_2012Metric_C15"
+      (at 82.55 97.76 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 82.55 97.76 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 82.55 97.76 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 82.55 97.76 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 82.55 97.76 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "Taiyo Yuden"
+      (at 82.55 97.76 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "TMK212BBJ106KG-T"
+      (at 82.55 97.76 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C386085"
+      (at 82.55 97.76 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "OpenPE.InitialVoltage" "15"
+      (at 82.55 97.76 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "C"
+      (at 82.55 97.76 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 82.55 97.76 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "5e745146-4497-4bb5-9fe5-e78dca17dd4c"))
+    (pin "2"
+      (uuid "04216a03-5ad9-417f-a6b1-3103085da41f"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "C33")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:+HV")
+    (at 43.18 68.55 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "da81e9cc-c2cf-483b-abdf-c3407265dd82")
+    (property "Reference" "#PWR0103"
+      (at 43.18 72.36 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "+HV"
+      (at 43.18 64.74 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at 43.18 68.55 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 43.18 68.55 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 43.18 68.55 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (pin "1"
+      (uuid "22cc6f93-5fc5-4dc6-b921-e5ca3910e37f"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "#PWR0103")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:R_Small")
+    (at 127 102.205 270)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "dbe94e51-3436-4be4-9a70-b2e9d7a5595e")
+    (property "Reference" "R49"
+      (at 132.08 98.399 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "2.2k"
+      (at 132.08 101.119 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_LLC:R_0603_1608Metric_R22"
+      (at 127 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 127 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 127 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 127 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 127 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "ROHM Semicon"
+      (at 127 102.205 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "ESR03EZPJ222"
+      (at 127 102.205 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C2962745"
+      (at 127 102.205 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 127 102.205 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 127 102.205 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "918f56b2-0c47-40b6-875f-bdbbb4a95a68"))
+    (pin "2"
+      (uuid "ad9ecc46-3e19-4eb4-8144-311ed3fac982"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "R49")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:IRF540N")
+    (at 196.85 102.205 0)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "dd0f951e-ba63-4b00-bf12-04c434badfc9")
+    (property "Reference" "Q3"
+      (at 193.675 97.76 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "SIHP24N80AE-GE3"
+      (at 202.565 107.92 90)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 0.635 0.635))
+        (justify left)))
+    (property "Footprint" "OpenPE_LLC:TO-220-3_Vertical_HV1.2mm"
+      (at 203.2 104.11 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27)
+          (italic yes))
+        (justify left)))
+    (property "Datasheet" ""
+      (at 196.85 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Description" ""
+      (at 196.85 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 196.85 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for PCBA" "1"
+      (at 196.85 102.205 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "Vishay Intertech"
+      (at 196.85 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "SIHP24N80AE-GE3"
+      (at 196.85 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C3290472"
+      (at 196.85 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "SUBCKT"
+      (at 196.85 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Library" "models/OpenPE_LLC.lib"
+      (at 196.85 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Name" "PE_HV_NMOS"
+      (at 196.85 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "2=1 1=2 3=3"
+      (at 196.85 102.205 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "899f18a6-3e44-43cd-922e-59b733d9f787"))
+    (pin "2"
+      (uuid "21f35308-d490-49d7-a687-a384e1db5bc4"))
+    (pin "3"
+      (uuid "ae98ec21-e703-4369-a0af-b45c72247750"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "Q3")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:R_Small")
+    (at 93.98 88.87 180)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp no)
+    (uuid "e0a99247-1339-4286-8b69-9b0c61a6a80e")
+    (property "Reference" "R45"
+      (at 90.17 87.604 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "100k"
+      (at 90.17 90.324 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "OpenPE_LLC:R_0603_1608Metric_R45"
+      (at 93.98 88.87 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 93.98 88.87 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 93.98 88.87 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 93.98 88.87 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 93.98 88.87 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "ROHM Semicon"
+      (at 93.98 88.87 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "ESR03EZPJ104"
+      (at 93.98 88.87 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C253331"
+      (at 93.98 88.87 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 93.98 88.87 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 93.98 88.87 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "d569f1f5-b1c0-4281-bde3-19f43cdae20d"))
+    (pin "2"
+      (uuid "25772b72-c698-40de-b3c4-5d58d3480df6"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "R45")
+          (unit 1)))))
+  (symbol
+    (lib_id "OpenPE_LLC:C_Small")
+    (at 161.29 121.89 180)
+    (unit 1)
+    (body_style 1)
+    (exclude_from_sim yes)
+    (in_bom no)
+    (on_board yes)
+    (in_pos_files yes)
+    (dnp yes)
+    (uuid "feaa1da0-5e69-4229-aa5c-c784921a2e73")
+    (property "Reference" "C38"
+      (at 165.735 119.35 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "120pF"
+      (at 167.259 124.176 0)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "OpenPE_LLC:C_0603_1608Metric_DNP"
+      (at 161.29 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Datasheet" ""
+      (at 161.29 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Description" ""
+      (at 161.29 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "comment" ""
+      (at 161.29 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "ignore for iBOM PCBA" "1"
+      (at 161.29 121.89 0)
+      (hide yes)
+      (show_name no)
+      (do_not_autoplace no)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Manufacturer" "Murata Electronics"
+      (at 161.29 121.89 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "GCM1885C2A121JA16D"
+      (at 161.29 121.89 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C782043"
+      (at 161.29 121.89 180)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "0223d226-54a1-4b7b-b2ac-cf9452b6d5df"))
+    (pin "2"
+      (uuid "5fbc5310-4c71-4fd7-9636-95708777c86b"))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "C38")
+          (unit 1)))))
+  (symbol
+    (lib_id "power:PWR_FLAG")
+    (at 53.975 92.68 180)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board yes)
+    (dnp no)
+    (uuid "128110f1-0ab2-52cd-a6b8-3f75b177173d")
+    (property "Reference" "#FLG0104"
+      (at 53.975 92.68 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Value" "PWR_FLAG"
+      (at 48.26 96.494 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "#FLG0104")
+          (unit 1))))
+    (property "Description" "Special symbol for telling ERC where power comes from"
+      (at 53.975 92.68 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (wire
+    (pts
+      (xy 53.975 102.84)
+      (xy 55.88 102.84))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "819d153c-52df-5519-ae93-f726b5b9caef"))
+  (junction
+    (at 53.975 102.84)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "1894a91e-a745-5728-af72-efdee4105958"))
+  (symbol
+    (lib_id "power:PWR_FLAG")
+    (at 53.975 102.84 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom no)
+    (on_board yes)
+    (dnp no)
+    (uuid "9891078a-7d57-570b-a1a9-d4e47e2dc3a9")
+    (property "Reference" "#FLG0108"
+      (at 53.975 102.84 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide))
+    (property "Value" "PWR_FLAG"
+      (at 52.07 99.034 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (instances
+      (project "llc-converter"
+        (path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/7ce3f0ea-cd43-58fd-a226-a6b074d4044f"
+          (reference "#FLG0108")
+          (unit 1))))
+    (property "Description" "Special symbol for telling ERC where power comes from"
+      (at 53.975 102.84 0)
+      (effects
+        (font
+          (size 1.27 1.27)) hide)))
+  (hierarchical_label "+12V_sw"
+    (shape passive)
+    (at 36.195 144.115 180)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "492f2ad2-2a9b-5e41-a289-4160abd70553"))
+  (wire
+    (pts
+      (xy 36.195 144.115)
+      (xy 50.165 144.115))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "557dd313-ae35-5c98-acb4-d67143b42e4a"))
+  (global_label "+12V_sw"
+    (shape passive)
+    (at 50.165 144.115 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "4d79bf80-199f-5599-aaec-c73e1e21077b"))
+  (hierarchical_label "+HV"
+    (shape passive)
+    (at 84.455 144.115 180)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "d14fcc8a-7b0d-5be1-adb8-b5cc1142cd37"))
+  (wire
+    (pts
+      (xy 84.455 144.115)
+      (xy 98.425 144.115))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "e62ba01b-1a02-5d38-ad46-f61d6094fe36"))
+  (global_label "+HV"
+    (shape passive)
+    (at 98.425 144.115 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "43871878-6fab-5839-ae59-7b6223b57aa7"))
+  (hierarchical_label "-HV_pc"
+    (shape passive)
+    (at 132.715 144.115 180)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "50c23de4-1476-59c4-ab99-8f947fe2df70"))
+  (wire
+    (pts
+      (xy 132.715 144.115)
+      (xy 146.685 144.115))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "dac35b3d-0f11-55f1-af46-a4952643177d"))
+  (global_label "-HV_pc"
+    (shape passive)
+    (at 146.685 144.115 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "a740fb0e-6be0-5e70-aec4-c82a47182e94"))
+  (hierarchical_label "+12V_HS"
+    (shape passive)
+    (at 36.195 149.195 180)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "ab5917ff-6a40-518a-a1bf-8e5d8616aff4"))
+  (wire
+    (pts
+      (xy 36.195 149.195)
+      (xy 50.165 149.195))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "8864b086-19e4-57d3-aa4c-3fb8383279b9"))
+  (global_label "+12V_HS"
+    (shape passive)
+    (at 50.165 149.195 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "fd161b7d-308a-50aa-aa0f-a5ffd0815670"))
+  (hierarchical_label "+12V_IN"
+    (shape passive)
+    (at 84.455 149.195 180)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "71f35add-4fdb-5170-a35a-21933b4c3a9a"))
+  (wire
+    (pts
+      (xy 84.455 149.195)
+      (xy 98.425 149.195))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "bea9c87c-d8fe-5c4d-a098-560e8c5c92ab"))
+  (global_label "+12V_IN"
+    (shape passive)
+    (at 98.425 149.195 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "ff02442f-c68d-54dc-a898-dd61daa9f9aa"))
+  (rectangle
+    (start 17.145 50.614)
+    (end 218.44 155.545)
+    (stroke
+      (width 0.15)
+      (type dash))
+    (fill
+      (type none))
+    (uuid "9bfc5965-c266-5a1b-ac02-9d35532beb83"))
+  (text "1. INPUT AND PRECHARGE"
+    (exclude_from_sim no)
+    (at 19.685 54.424 0)
+    (effects
+      (font
+        (size 2.3 2.3)
+        (bold yes))
+      (justify left))
+    (uuid "96cf0a3f-302e-5508-a866-2ddd66155102")))

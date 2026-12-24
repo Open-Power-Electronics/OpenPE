@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import SymbolGraphic from '../components/SymbolGraphic';
+import { schematicLabelArtwork } from '../components/schematic-label';
 import { parseSExpr } from '../lib/sexpr';
 import { exampleProject } from '../lib/project-example';
 import { fieldId, objectPosition, moveSelection } from '../lib/schematic-edit';
@@ -15,6 +16,7 @@ import {
 } from '../lib/schematic-layers';
 import {
   fieldDragLinks,
+  schematicLabelPose,
   visibleSchematicIds,
   visibleSchematicWireTargetIds,
   visibleJunctions,
@@ -22,6 +24,39 @@ import {
 import { defaultAppearance, validateAppearance, appearanceVariables } from '../lib/appearance';
 import { serializeProject, exportKiCad } from '../lib/project';
 import { ownProject, ownProjectData } from '../lib/immutable-project';
+
+test('global labels keep upright text and a connection dot without a stroked enclosure', () => {
+  for (const rotation of [0, 180, -180, 90, 270]) {
+    const label = { scope: 'global' as const, rotation, text: 'SW' };
+    const artwork = schematicLabelArtwork(label);
+    const markup = renderToStaticMarkup(createElement('g', null, artwork.elements));
+    const left = Math.abs(rotation) === 180;
+    assert.equal(artwork.rotation, left ? 0 : -(rotation || 0));
+    assert.equal(schematicLabelPose(label).anchor, left ? 'end' : 'start');
+    assert.match(markup, /<text [^>]*>SW<\/text>/);
+    assert.match(markup, /<circle [^>]*r="0.5"/);
+    assert.match(markup, /<rect [^>]*stroke="none"/);
+    assert.doesNotMatch(markup, /<path|<polygon|stroke="(?!none")/);
+  }
+});
+
+test('vertical pin names read up the pin, including after symbol reflection', () => {
+  const library = parseSExpr(`(symbol "OpenPE:Control"
+    (symbol "Control_1_1"
+      (pin power_in line (at 0 -12.7 90) (length 2.54) (name "PGND") (number "1"))
+      (pin power_in line (at 0 12.7 270) (length 2.54) (name "VCC") (number "2"))))`);
+  const render = (rotation: number, mirror?: 'x' | 'y') =>
+    renderToStaticMarkup(
+      createElement(SymbolGraphic, { library, orientation: { rotation, mirror } }),
+    );
+  assert.match(render(0), /rotate\(-90\)[^>]*text-anchor="start"[^>]*>PGND<\/text>/);
+  assert.match(render(0), /rotate\(-90\)[^>]*text-anchor="end"[^>]*>VCC<\/text>/);
+  assert.match(render(180), /rotate\(-90\)[^>]*text-anchor="end"[^>]*>PGND<\/text>/);
+  assert.match(render(0, 'x'), /rotate\(-90\)[^>]*text-anchor="end"[^>]*>PGND<\/text>/);
+  assert.doesNotMatch(render(90), /rotate\(-90\)[^>]*text-anchor=[^>]*>PGND<\/text>/);
+  assert.match(render(90, 'y'), /text-anchor="start"[^>]*>PGND<\/text>/);
+  assert.doesNotMatch(render(0), /text-anchor="middle"[^>]*>PGND<\/text>/);
+});
 
 test('Pin numbers overrides library suppression on visible component pins', () => {
   const library = parseSExpr(`(symbol "Device:R" (pin_numbers (hide yes))

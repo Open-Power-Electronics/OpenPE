@@ -12,7 +12,7 @@ export async function readOriginalExamples() {
     ensureExampleInitial: async () => {},
   });
   const entries = [];
-  for (const item of [...homeManifest.recent, ...homeManifest.examples]) {
+  for (const item of [...homeManifest.examples, ...homeManifest.references]) {
     const key = `example:${item.id}`;
     const opened = await projects.openDefault(key);
     grants.release(opened.fileId);

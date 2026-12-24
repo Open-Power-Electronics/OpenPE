@@ -76,6 +76,7 @@ fn intersect(ray:Ray,maximum:f32)->Hit{
   let d=ray.direction;
   let inv=vec3f(1.0)/select(d,vec3f(1e-20),abs(d)<vec3f(1e-20));
   var best=Hit(maximum,miss,vec2f(0.0));
+  var nearest=distant;
   var i=0u;
   let total=arrayLength(&nodes);
   while (i<total) {
@@ -85,7 +86,7 @@ fn intersect(ray:Ray,maximum:f32)->Hit{
     let hi=max(a,b);
     let lo=min(a,b);
     let enter=max(0.0,max(lo.x,max(lo.y,lo.z)));
-    let leave=min(best.distance,min(hi.x,min(hi.y,hi.z)));
+    let leave=min(min(maximum,nearest),min(hi.x,min(hi.y,hi.z)));
     let within=leave>=enter;
     i=select(i+1u,node.skip,!within && node.count==0u);
     if(!within){continue;}
@@ -101,7 +102,18 @@ fn intersect(ray:Ray,maximum:f32)->Hit{
       let v=dot(d,q)/det;
       if(v< -1e-6 || u+v>1.000001){continue;}
       let t=dot(tri.v,q)/det;
-      if(t>0.000001 && t<best.distance){best=Hit(t,j,vec2f(u,v));}
+      if(t<=0.000001 || t>=maximum || t>=nearest){continue;}
+      // The next origin offset would step through a frame or screw sitting
+      // flush against a PMMA exit. Give the backing precedence within that
+      // offset, including in other BVH leaves. Never move the actual hit.
+      var rank=t;
+      if(det<0.0 && materials[vertices[tri.a].material].flags.w==2.0){
+        rank+=epsilon(surfacePoint(tri,vec2f(u,v)));
+      }
+      if(rank<nearest){
+        best=Hit(t,j,vec2f(u,v));
+        nearest=rank;
+      }
     }
   }
   return best;
@@ -272,25 +284,24 @@ fn evaluate(s:Surface,v:vec3f,l:vec3f)->vec4f{
   }
   return vec4f(color*nl,pdf);
 }
-fn sampleDirection(s:Surface,v:vec3f,choice:f32,randoms:vec2f)->vec3f{
-  let n=s.n;
+fn sampleDirection(n:vec3f,v:vec3f,alpha:f32,specular:bool,randoms:vec2f)->vec3f{
   let reference=select(vec3f(0.0,0.0,1.0),vec3f(1.0,0.0,0.0),abs(n.z)>0.995);
   let t=unit(cross(reference,n));
   let b=cross(n,t);
   let angle=randoms.x*(2.0*PI);
   let disk=sqrt(randoms.y)*vec2f(cos(angle),sin(angle));
-  if(choice>=s.specChance){
+  if(!specular){
     return t*disk.x+b*disk.y+n*sqrt(max(0.0,1.0-randoms.y));
   }
   // Sample visible GGX normals in stretched view space (Heitz). The
   // reflection PDF above includes view masking, particularly at grazing angles.
-  let localView=unit(vec3f(s.alpha*dot(t,v),s.alpha*dot(b,v),dot(n,v)));
+  let localView=unit(vec3f(alpha*dot(t,v),alpha*dot(b,v),dot(n,v)));
   let tangent=select(vec3f(1.0,0.0,0.0),unit(vec3f(-localView.y,localView.x,0.0)),dot(localView.xy,localView.xy)>1e-12);
   let vertical=cross(localView,tangent);
   let y=mix(sqrt(max(0.0,1.0-disk.x*disk.x)),disk.y,0.5+0.5*localView.z);
   let z=sqrt(max(0.0,1.0-disk.x*disk.x-y*y));
   let h=tangent*disk.x+vertical*y+localView*z;
-  let halfVector=unit(t*(s.alpha*h.x)+b*(s.alpha*h.y)+n*max(0.0,h.z));
+  let halfVector=unit(t*(alpha*h.x)+b*(alpha*h.y)+n*max(0.0,h.z));
   return reflect(-v,halfVector);
 }
 // One shifted Hammersley set per emitter. Odd strides permute the 32 key
@@ -337,12 +348,14 @@ fn path(start:Ray,pixelSeed:u32,sequence:u32)->vec3f{
   var through=vec3f(1.0);
   var bounces=0u;
   var passes=0u;
+  var redirects=0u;
   var medium=miss;
   var bsdfPdf=0.0;
   var spread=0.0;
   let up=vec3f(0.0,0.0,1.0);
-  // Three surface bounces with up to three additional optical traversals.
-  for(var stepId=0u;stepId<6u;stepId++){
+  // Three surface bounces plus three passes. Total internal reflection in
+  // a closed plate redirects the same ray without spending a surface bounce.
+  for(var stepId=0u;stepId<6u+redirects;stepId++){
     if(bounces>=3u){break;}
     let seed=pixelSeed+stepId*41u;
     let limit=floorDistance(ray);
@@ -414,6 +427,19 @@ fn path(start:Ray,pixelSeed:u32,sequence:u32)->vec3f{
       // surface lobe. Its transmitted rays see the immediate copper below.
       let internal=dot(refraction,refraction)<0.001;
       if(internal||(flags.w!=1.0 && reflection<reflectance)){
+        ray=Ray(point+face*eps,reflect(ray.direction,n));
+        if(internal && exiting){
+          // A ray entering a cut edge can cross the thickness many times.
+          // Bound trapped paths independently of ordinary scattering.
+          if(redirects>=16u){break;}
+          // Use the surface finish at each reflection. Discard a microfacet
+          // direction that would put this internal ray outside the solid.
+          let rough=sampleDirection(n,v,finish.x*finish.x,true,pair(seed+11u,sequence));
+          if(dot(rough,face)>0.0001){ray.direction=rough;}
+          redirects++;
+          bsdfPdf=0.0;
+          continue;
+        }
         if(acrylic){
           if(!internal){
             let surfaceF0=f0*density;
@@ -421,7 +447,6 @@ fn path(start:Ray,pixelSeed:u32,sequence:u32)->vec3f{
           }
           spread=2.0*finish.x*finish.x;
         }
-        ray=Ray(point+face*eps,reflect(ray.direction,n));
         bounces++;
         bsdfPdf=1e8;
       }else{
@@ -452,7 +477,7 @@ fn path(start:Ray,pixelSeed:u32,sequence:u32)->vec3f{
     bounces++;
     if(bounces>=3u){break;}
     let choice=fract(random(seed+8u)+f32(sequence)*0.31662479036);
-    let next=sampleDirection(s,v,choice,pair(seed+11u,sequence));
+    let next=sampleDirection(n,v,s.alpha,choice<s.specChance,pair(seed+11u,sequence));
     if(dot(next,face)<=0.0){break;}
     let outgoing=evaluate(s,v,next);
     if(outgoing.w<=1e-8){break;}

@@ -1,0 +1,24 @@
+EMC Flyback demonstration
+Source: https://github.com/ChengminLi/AI-PCB-layout/tree/e1b9a64ac9ac306647fa30094932fb792d17e373/examples/emc-flyback-demo
+Authors: Chengmin Li and AI-PCB-layout contributors. Original design credits TU/e EPE and Claude.
+License: Creative Commons Attribution 4.0 International (LICENSE.txt).
+
+OpenPE converts the native project to KiCad 10, decomposes one rectangular custom pad into an exact same-number rectangle union, splits multi-layer keepouts by layer and stabilizes newly generated UUIDs. Original nets, pad copper shapes, vias and retained track identities are preserved. SPICE uses the upstream approximate behavioural controller and fitted device models; thermal analysis uses supported full-resolution average terminal power into PCB pads.
+
+OpenPE contributors adjusted placement and routing, refilled copper, added power flags, a simulation bench, local models and a machined enclosure with printed terminal legends. The design is an unqualified study.
+
+On 2026-12-23 OpenPE contributors grouped the circuits and testbench in seven
+editable frames on one sheet, matched catalog identities and extended the SPICE model
+to the input filter, bias regulator, indicators and fitted ancillary circuits.
+The authored standalone EMC_board.lib uses Apache-2.0 (LICENSE-OpenPE.txt).
+Preserve the upstream model notices and JLCEDA-NOTICE.txt. See SOURCING.md
+and SPICE.md for assembly choices and simulation limits.
+On 2026-12-24 OpenPE contributors removed all print from the transparent cover.
+The aluminium channel now has a blue finish. Its bend and jack dimensions are unchanged.
+
+Copied KiCad symbols, packages and STEP models retain CC BY-SA 4.0 with the KiCad library exception. See the accompanying KiCad library credits and MODEL-SOURCES.md for the model-specific terms.
+
+Würth Elektronik eiSos GmbH & Co. KG provided the original WE-CMB-S model.
+OpenPE aligned the assembly frame for L1. The modified model retains the
+separate terms in WURTH-KICAD-LICENSE.txt. See manifest.json for file
+hashes and MOUNTING-HARDWARE.md for the standoff geometry.

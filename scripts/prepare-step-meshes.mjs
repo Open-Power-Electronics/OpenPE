@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { brotliCompressSync, constants } from 'node:zlib';
 import library from '../resources/example-catalog/footprints/manifest.json' with { type: 'json' };
-import portable from '../resources/example-catalog/pfc-boost-stm32-assets.json' with { type: 'json' };
+import portable from '../server/portable-example-assets.mjs';
 import emc from '../resources/example-catalog/emc-flyback-assets.json' with { type: 'json' };
 import { exampleModelBytes } from '../server/example-footprints.mjs';
 import { createStepParserPool } from '../server/libraries.mjs';

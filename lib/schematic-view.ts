@@ -15,23 +15,19 @@ import {
 export const schematicWireWidth = 0.28;
 export const schematicJunctionRadius = 0.6;
 
+// A 180° label extends left while keeping its lettering upright.
 export function schematicLabelPose(label: Pick<Label, 'scope' | 'rotation'>) {
   const global = label.scope === 'global';
-  const facesLeft = localLabelFacesLeft(label);
+  const inset = 1.4;
+  const facesLeft = global
+    ? Math.abs((label.rotation ?? 0) % 360) === 180
+    : localLabelFacesLeft(label);
   return {
     rotation: facesLeft ? 0 : -(label.rotation || 0),
-    x: global ? 2.5 : 0,
-    y: global ? 0.8 : -1.5,
+    x: global ? (facesLeft ? -inset : inset) : 0,
+    y: global ? 0.5 : -1.5,
     anchor: facesLeft ? 'end' : 'start',
   } as const;
-}
-
-export function globalLabelPath(label: Pick<Label, 'text' | 'shape'>) {
-  const end = Math.max(9, label.text.length * 1.4 + 5),
-    shape = label.shape || 'input';
-  const left = ['input', 'bidirectional'].includes(shape),
-    right = ['output', 'bidirectional', 'tri_state'].includes(shape);
-  return `M 0 0 L ${left ? 2 : 0} -2.3 H ${end - (right ? 2 : 0)} ${right ? `L ${end} 0 L ${end - 2} 2.3` : `V 2.3`} H ${left ? 2 : 0} Z`;
 }
 
 const ownedVisibleJunctions = new WeakMap<Circuit, Circuit['junctions']>();
@@ -100,10 +96,7 @@ export function schematicOutlineIds(original?: SExpr): Set<string> {
 }
 
 /** Layer-visible interaction IDs. */
-export function visibleSchematicIds(
-  doc: Circuit,
-  layers: SchematicDisplayLayers,
-): Set<string> {
+export function visibleSchematicIds(doc: Circuit, layers: SchematicDisplayLayers): Set<string> {
   const owned = !layers.hiddenConnections?.size && isOwnedCircuit(doc);
   const key = visibilityLayerKeys.reduce(
     (value, name, index) => value | (layers[name] ? 1 << index : 0),

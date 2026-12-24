@@ -2406,7 +2406,7 @@ var ic_datasheets_default = [
       reference: "U1",
       schematic_value: "UC3845B",
       symbol_library_id: "Regulator_Controller:UC3845_SOIC8",
-      footprint: "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
+      footprint: "EMC_Demo:SOIC-8_3.9x4.9mm_P1.27mm",
       package: "SOIC-8",
       datasheet_variant: "UC3845B, SO8 (UC3845BD1013TR fitted)"
     },

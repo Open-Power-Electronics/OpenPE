@@ -17,7 +17,7 @@ import homeManifest from '../resources/example-catalog/home-manifest.json' with 
 
 const nativeExampleDirectory = ({ root, directory }) =>
   `${homeManifest.sourceRoots[root]}/${directory}`;
-const nativeExampleDirectories = [...homeManifest.recent, ...homeManifest.examples].map(
+const nativeExampleDirectories = [...homeManifest.examples, ...homeManifest.references].map(
   nativeExampleDirectory,
 );
 // Host build tooling only. Hash a conservative dependency closure, including
@@ -45,7 +45,7 @@ const defaultPaths = [
   'tsconfig.json',
   'node_modules/.package-lock.json',
 ];
-const pinnedModelDirectories = homeManifest.recent.map(
+const pinnedModelDirectories = homeManifest.examples.map(
   (entry) => `${nativeExampleDirectory(entry)}/models/`,
 );
 const defaultOutputs = [

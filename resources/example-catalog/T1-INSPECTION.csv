@@ -1,0 +1,28 @@
+Stage,Check,Condition,Reference,Unit,Actual,Date,Inspector,Notes
+Traceability,Assembly ID,LLC Converter T1,,,,,,
+Traceability,Core T1.1,N97 ungapped,B66363G0000X197,,,,,
+Traceability,Core T1.2,N27 gap 1.00 mm,B66363G1000X127,,,,,
+Traceability,Resin and cure,Record batch and cure profile,,,,,,
+Printed parts,Two formers and insulating base,No visible defects or interference,,,,,,
+Printed parts,Primary bore,After cure,12.90,mm,,,,
+Printed parts,Secondary bore,After cure,12.90,mm,,,,
+Printed parts,Combined former length,After cure,28.70,mm,,,,
+Winding,W1 pads 1-2,Primary T1.3,29,turns,,,,
+Winding,W3 pads 3-4,Inner T1.4,2,turns,,,,
+Winding,W2 pads 4-5,Outer T1.5,2,turns,,,,
+Winding,Polarity,3-4 versus 5-4,Opposite phase,,,,,
+Winding,Terminations,Sleeves and strands inspected,,,,,,
+Measurement,Fixture and compensation,Record instrument and calibration,,,,,,
+Measurement,Ambient temperature,Off board,,°C,,,,
+Measurement,Frequency,Guide reference,100,kHz,,,,
+Measurement,Drive,Guide reference,4,Vpp,,,,
+Measurement,W1 inductance,Both secondary sections open,166.3,µH,,,,Guide ±5%
+Measurement,W1 leakage,Only W2 shorted,56.32,µH,,,,Guide ±5%
+Measurement,W1 leakage,Only W3 shorted,56.11,µH,,,,Guide ±5%
+Measurement,W2 inductance,Other windings open,1.057,µH,,,,Reference only
+Measurement,W3 inductance,Other windings open,1.014,µH,,,,Reference only
+Measurement,W1 DC resistance,Shorts removed,,mΩ,,,,
+Measurement,W2 DC resistance,Shorts removed,,mΩ,,,,
+Measurement,W3 DC resistance,Shorts removed,,mΩ,,,,
+Review,Insulation and clearances,Separate qualified review required,,,,,,No powered release
+Review,Resonant bank C34-C37,Read UPSTREAM-BUILD-NOTES.md,,,,,,No powered release

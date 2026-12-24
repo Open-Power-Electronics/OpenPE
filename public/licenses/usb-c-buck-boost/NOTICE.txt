@@ -1,0 +1,45 @@
+USB-C Buck-Boost | Hardware source and modification notice
+
+Original work by enkhbold470 (PD Brick)
+https://github.com/enkhbold470/kicad-projects/tree/ed46643a839d66541489124677bd557a8f830163
+Original design path  pd-brick/kicad/pd_brick.kicad_pro
+SPDX-License-Identifier: CERN-OHL-S-2.0
+
+OpenPE contributors modified the design on 2026-12-22. Changes include native
+project and sheet links, schematic annotations, local libraries and model paths,
+component groups and an editable enclosure with printed terminal labels.
+On 2026-12-23 OpenPE contributors grouped the circuits by function and
+added a transient testbench, matched ordering information and native
+SPICE bindings. See SOURCING.md and SPICE.md for the operating assumptions.
+The OpenPE-authored standalone SPICE library uses Apache-2.0. See
+LICENSE-OpenPE.txt and retain the separate JLCEDA-NOTICE.txt attribution.
+On 2026-12-24 OpenPE contributors removed all print from the transparent cover.
+On 2026-12-24 OpenPE contributors split the housing at a recessed waist,
+angled the vents, added a fluted dial and sleeve for SW3, and opened
+the rear wall around the projecting U4 antenna.
+The PD Brick circuit and routed four-layer board were designed with the HeyPCB method.
+The original USB receptacle and encoder VRML envelopes are supplied alongside editable
+prism geometry and STEP conversions. Project packages retain the actual USB, terminal
+and ESP32 geometry, including the antenna keepout. The case provides access to USB-C,
+the output screws, OLED, boot and reset switches and encoder. No firmware is supplied.
+Upstream reports no fabrication, assembly or power-on tests.
+
+The modified hardware and enclosure are distributed under CERN-OHL-S-2.0.
+See LICENSE.txt. This directory contains the editable KiCad design and the
+OpenPE Assembly document (.FCStd). Preserve the author and license notices,
+identify further changes and provide corresponding source as required.
+The original link identifies only the upstream design. Supply the complete
+modified source, including the enclosure and fit model sources, or a compliant
+Source Location for your version when conveying a Product. Available Components
+remain subject to their own terms.
+
+Standard symbols, footprints and package models by the KiCad library contributors.
+CC BY-SA 4.0 with the KiCad design exception. See KICAD-LIBRARIES.txt and
+KICAD-CREDITS.txt. Preserve all original STEP headers and exceptions.
+https://www.kicad.org/libraries/license/
+https://gitlab.com/kicad/libraries/kicad-packages3D/-/tree/bc82151111e9edddf4295228e6ceb5e0584c9c3e
+The STEP headers for D_SMB and TDSON-8-1 specify
+GPL-3.0-or-later with the included exception. See GPL-3.0-only.txt for the v3 terms.
+
+Supplied without warranty for design study. The enclosure is illustrative.
+No electrical, insulation, thermal, mechanical or production qualification is implied.

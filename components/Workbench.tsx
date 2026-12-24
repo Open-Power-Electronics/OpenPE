@@ -34,7 +34,11 @@ import {
 import type { CanvasMenuAction } from './CanvasContextMenu';
 import { desktopChrome } from '@/lib/desktop-chrome';
 import { createNativeProjectDirtyChecker } from '@/lib/native-project-dirty';
-import { createBlankProject, DEFAULT_PROJECT_FILENAME } from '@/lib/create-blank-project';
+import {
+  createBlankProject,
+  DEFAULT_PROJECT_FILENAME,
+  DEFAULT_PROJECT_NAME,
+} from '@/lib/create-blank-project';
 import { modelCadFromProject, MODEL_CAD_EXTENSION } from '@/lib/model-cad';
 import { readAssemblyArchive } from '@/lib/assembly-fcstd';
 import { readBrowserAssembly, type BrowserAssembly } from './browser-assembly';
@@ -84,6 +88,7 @@ import {
   ClipboardCheck,
   FolderPlus,
   FolderOpen,
+  House,
   List,
   PencilRuler,
   Redo2,
@@ -128,6 +133,7 @@ import {
   projectSchematicPages,
   projectSchematicFingerprint,
   projectSchematicSymbols,
+  withNativeProjectName,
 } from '@/lib/kicad-project';
 import {
   componentClearance,
@@ -140,6 +146,7 @@ import type {
 } from './component-rule-target';
 import { pcbFillRuleContext } from '@/lib/pcb-clearance-sources';
 import WorkspaceLoading, { type LoadingStatus } from './WorkspaceLoading';
+import { useProjectOpening, type ProjectOpening } from './useProjectOpening';
 import LoadingSignal from './LoadingSignal';
 import {
   importDocument,
@@ -240,6 +247,7 @@ import GridDensityControl, { editorGridSettings, type GridView } from './GridDen
 import AgentPicker from './AgentPicker';
 import Home from './Home';
 import { useExampleList } from './useExampleList';
+import { projectDisplayName } from './project-display-name';
 import { homeExampleCatalog, type HomeExampleId as ExampleId } from '@/lib/home-examples';
 import { hasOpenOverlay } from './Dialog';
 import DeferredDialog from './DeferredDialog';
@@ -498,6 +506,7 @@ export default function Workbench({
   initialBrowserAssembly,
   fileId,
   initiallyDirty,
+  initialRename,
   initialNotice,
   projects = emptyWorkspaceProjects,
   getProjects,
@@ -519,6 +528,8 @@ export default function Workbench({
   detectAgents,
   setPreferences,
   appearanceSettings,
+  startup,
+  onDismissStartup,
   startupError,
   draftStatus,
   rawMode = false,
@@ -532,6 +543,7 @@ export default function Workbench({
   initialBrowserAssembly?: BrowserAssembly;
   fileId?: string;
   initiallyDirty: boolean;
+  initialRename?: boolean;
   initialNotice?: string;
   projects?: readonly ProjectNavigationItem[];
   getProjects?: () => ProjectNavigationItem[];
@@ -539,17 +551,16 @@ export default function Workbench({
   onNewProjectSession: (id: string) => boolean;
   projectClosing: boolean;
   onProjectSessionAction: (projectId: string, sessionId: string, action: SessionAction) => void;
-  onSelectFile: (fileId: string) => void;
+  onSelectFile: (fileId: string, opening: ProjectOpening) => Promise<void>;
   onSelectExample: (key: string) => boolean;
   onAddProject: (
+    opening: ProjectOpening,
     project: Project | (() => Promise<Project>),
     name: string,
     dirty: boolean,
     brief?: string,
     fileId?: string,
-    notice?: string,
     openKey?: string,
-    reportOpening?: (status: LoadingStatus) => void,
     browserAssembly?: BrowserAssembly,
   ) => Promise<void>;
   onCloseProject: (id: string) => Promise<boolean>;
@@ -563,6 +574,8 @@ export default function Workbench({
   detectAgents: () => Promise<void>;
   setPreferences: React.Dispatch<React.SetStateAction<AgentPreferences>>;
   appearanceSettings: ReturnType<typeof useAppearance>;
+  startup?: (LoadingStatus & { resumeId?: string }) | null;
+  onDismissStartup?: () => void;
   startupError: string;
   draftStatus?: string;
   rawMode?: boolean;
@@ -610,8 +623,12 @@ export default function Workbench({
   );
   const { project, sourceDraft, sourceError } = coreSnapshot;
   const [renameTarget, setRenameTarget] = useState<
-    { kind: 'project'; name: string } | { kind: 'conversation'; id: string; name: string } | null
-  >(null);
+    | { kind: 'project'; name: string; fromRecent: boolean }
+    | { kind: 'conversation'; id: string; name: string }
+    | null
+  >(() => initialRename && project
+    ? { kind: 'project', name: project.name ?? project.schematic.title, fromRecent: true }
+    : null);
   const modelCad = useMemo(
     () => (project ? modelCadFromProject(project) : null),
     [project?.extensions[MODEL_CAD_EXTENSION]],
@@ -662,15 +679,11 @@ export default function Workbench({
   const [screen, setScreen] = useState<'home' | 'workspace' | 'plugins'>(
     initialState ? 'workspace' : 'home',
   );
-  const openingProject = useRef(false);
-  const [projectOpeningStatus, setProjectOpeningStatus] = useState<
-    LoadingStatus | 'choosing' | null
-  >(null);
-  const projectOpening = projectOpeningStatus !== null;
   const exampleList = useExampleList(active, screen);
   const beforePlugins = useRef<'home' | 'workspace'>(initialState ? 'workspace' : 'home');
   const [homeBrief, setHomeBrief] = useState('');
   function openPlugins() {
+    cancelProjectOpen();
     cancelPendingNavigation();
     if (screen !== 'plugins') beforePlugins.current = screen;
     setModal(null);
@@ -1600,6 +1613,7 @@ export default function Workbench({
     });
   }, [screen, view, documentKey]);
   async function navigateHistory(delta: number) {
+    cancelProjectOpen();
     const index = navigation.index + delta;
     const target = navigation.entries[index];
     if (!target || (target.screen === 'workspace' && (!doc || !(await changeView(target.view)))))
@@ -1707,6 +1721,25 @@ export default function Workbench({
   const unsaved = dirty || sourcePending || directoryObservation.pending || drawingPending;
   const [editorReset, setEditorReset] = useState(0);
   const [actionError, reportError] = useState(initialNotice ?? '');
+  const {
+    status: manualOpeningStatus,
+    run: runProjectOpen,
+    cancel: cancelProjectOpen,
+  } = useProjectOpening(
+    active,
+    Boolean((modal && !drawingOpen) || confirmation),
+    reportError,
+    onDismissStartup,
+  );
+  const projectOpeningStatus = manualOpeningStatus ?? startup ?? null;
+  const projectOpening = projectOpeningStatus !== null;
+  // The user can keep Settings open while the workspace finishes restoring.
+  // Only an uninterrupted startup may transfer focus to the restored editor.
+  useLayoutEffect(() => {
+    if (!active || modal || confirmation || !startup?.resumeId) return;
+    onDismissStartup?.();
+    onSelectProject(startup.resumeId);
+  }, [active, modal, confirmation, startup?.resumeId, onDismissStartup, onSelectProject]);
   const netVisibility = useSchematicNetVisibility(pages);
   const displayLayers = useMemo(
     () => ({
@@ -2076,6 +2109,7 @@ export default function Workbench({
   }, [core, nativeProjectDirty]);
   useEffect(() => {
     registerController(documentId, {
+      cancelOpening: cancelProjectOpen,
       activate: (sessionId) => {
         setScreen('workspace');
         if (sessionId) {
@@ -2101,7 +2135,7 @@ export default function Workbench({
         };
       },
       reportError,
-      fileAction: (action) => fileActionRef.current(action),
+      fileAction: (action, fromRecent) => fileActionRef.current(action, fromRecent),
       requestClose: (done, cancel) => {
         if (confirmBusyRef.current && confirmationRef.current?.kind !== 'close') {
           cancel();
@@ -2119,7 +2153,7 @@ export default function Workbench({
       },
     });
     return () => registerController(documentId, null);
-  }, [documentId, registerController, readCloseSnapshot, core, capabilityHost]);
+  }, [documentId, registerController, readCloseSnapshot, core, capabilityHost, cancelProjectOpen]);
   function commitProject(next: Project) {
     try {
       return core.commitProject(next);
@@ -2178,7 +2212,7 @@ export default function Workbench({
   );
   const sourcePreparation = useRef<AbortController | null>(null);
   const editorPreparation = useRef<AbortController | null>(null);
-  const editorProjectTitle = project?.name?.trim() || doc?.title?.trim() || filename;
+  const editorProjectTitle = projectDisplayName(filename, project);
   const navigationIntent = useRef(0);
   function cancelPendingNavigation() {
     navigationIntent.current++;
@@ -2456,6 +2490,7 @@ export default function Workbench({
     saveAs = false,
     signal?: AbortSignal,
     actor: CapabilityActor = 'human',
+    renameTo?: string,
   ): Promise<'saved' | 'cancelled' | Error> {
     if (!doc) return 'cancelled';
     pendingMotion.current?.finish();
@@ -2486,12 +2521,15 @@ export default function Workbench({
         applied = core.getSnapshot().project;
         if (!applied) throw new Error('The project closed while preparing the drawings.');
       }
-      const snapshot = await completeLayout(applied);
+      let snapshot = await completeLayout(applied);
       signal?.throwIfAborted();
+      // Prepare the same explicit native name as Core, but leave the live
+      // document and undo stack untouched until the host accepts the rename.
+      const candidate = renameTo ? withNativeProjectName({ ...snapshot, name: renameTo }) : snapshot;
       // Carry the complete native Save packet through the private host adapter.
       const saveProject = {
-        ...snapshot,
-        nativeFiles: projectNativeFiles(snapshot, projectFilename(filename)),
+        ...candidate,
+        nativeFiles: projectNativeFiles(candidate, projectFilename(filename)),
       };
       let savedName = saveProject.nativeFiles.entry;
       const checkSaveBasis = () => {
@@ -2511,13 +2549,14 @@ export default function Workbench({
           source: serializeProject(saveProject),
           name: filename,
           saveAs,
+          ...(renameTo ? { renameFiles: true } : {}),
         });
         if (!result) return 'cancelled';
         wroteProject = true;
-        if (saveAs) setGitDestination((current) => current + 1);
+        if (saveAs || renameTo) setGitDestination((current) => current + 1);
         savedName = result.name;
         setFilename(result.name);
-        setLocalExample(result.localExample ?? (saveAs ? false : localExample));
+        setLocalExample(result.localExample ?? (saveAs || renameTo ? false : localExample));
       } else {
         const { assembly, primary, support } = prepareProjectDownloads(saveProject.nativeFiles);
         if (assembly) {
@@ -2549,6 +2588,13 @@ export default function Workbench({
       }
       // Source follows the files actually written, including a Save as stem.
       const nativeFiles = projectNativeFiles(saveProject, savedName);
+      if (renameTo) {
+        checkSaveBasis();
+        if (renameTo !== (snapshot.name ?? snapshot.schematic.title)) {
+          core.execute('project.rename', { name: renameTo });
+          snapshot = core.getSnapshot().project!;
+        }
+      }
       if (!core.materialize(snapshot, { ...snapshot, nativeFiles }))
         throw new Error(
           'The project changed while saving. Save again to include the latest edits.',
@@ -2620,7 +2666,10 @@ export default function Workbench({
       nativeFileBusy.current = false;
     }
   }
-  async function handleFileAction(action: Exclude<ProjectFileAction, 'reveal'>): Promise<boolean> {
+  async function handleFileAction(
+    action: Exclude<ProjectFileAction, 'reveal'>,
+    fromRecent = false,
+  ): Promise<boolean> {
     if (nativeFileBusy.current || closingDocument.current || confirmationRef.current) return false;
     if (action === 'close') {
       requestProjectClose();
@@ -2629,7 +2678,7 @@ export default function Workbench({
     if (action === 'rename') {
       const current = core.getSnapshot().project;
       if (current)
-        setRenameTarget({ kind: 'project', name: current.name ?? current.schematic.title });
+        setRenameTarget({ kind: 'project', name: current.name ?? current.schematic.title, fromRecent });
       return false;
     }
     return (await save(action === 'save-as')) === 'saved';
@@ -2786,70 +2835,15 @@ export default function Workbench({
       setPendingConfirmationAction(null);
     }
   }
-  async function enterDocument(
-    loaded: Project | (() => Promise<Project>),
-    name: string,
-    unsaved: boolean,
-    brief = '',
-    grant?: string,
-    notice?: string,
-    openKey?: string,
-    reportOpening?: (status: LoadingStatus) => void,
-    browserFile?: BrowserAssembly,
-  ) {
-    await onAddProject(
-      loaded,
-      name,
-      unsaved,
-      brief,
-      grant,
-      notice,
-      openKey,
-      reportOpening,
-      browserFile,
-    );
-  }
   function open() {
     void openDocument();
-  }
-  async function runProjectOpen(
-    initial: LoadingStatus | 'choosing',
-    action: (report: (status: LoadingStatus) => void) => Promise<void>,
-  ) {
-    if (openingProject.current) return;
-    const opener = document.activeElement;
-    openingProject.current = true;
-    setProjectOpeningStatus(initial);
-    try {
-      await action((status) =>
-        setProjectOpeningStatus((current) => {
-          if (!current) return null;
-          return current === 'choosing' ? status : { ...current, ...status };
-        }),
-      );
-    } catch (error) {
-      reportError((error as Error).message);
-    } finally {
-      openingProject.current = false;
-      setProjectOpeningStatus(null);
-      if (opener instanceof HTMLElement || opener instanceof SVGElement)
-        requestAnimationFrame(() => {
-          if (
-            contextActive.current &&
-            opener.isConnected &&
-            !openingProject.current &&
-            document.activeElement === document.body
-          )
-            opener.focus({ preventScroll: true });
-        });
-    }
   }
   function openingProjectName(id: string) {
     return exampleList.sections
       .flatMap<{ id: string; title: string }>(({ examples }) => examples)
       .find((entry) => entry.id === id)?.title;
   }
-  async function openDocument(recentId?: string) {
+  async function openDocument(recentId?: string, rename = false) {
     const bridge = window.openpe;
     if (bridge) {
       const recentName = recentId ? openingProjectName(recentId) : undefined;
@@ -2859,37 +2853,46 @@ export default function Workbench({
               label: 'Reading project files',
               detail: recentName,
             }
-          : 'choosing',
-        async (report) => {
+          : null,
+        async (opening) => {
+          const { report } = opening;
           const result = recentId
             ? await bridge.openRecent(recentId)
             : await bridge.open(({ stage, name }) =>
                 report({
                   label: stage === 'reading' ? 'Reading project files' : 'Validating project files',
-                  detail: name,
+                  detail: projectDisplayName(name),
                 }),
               );
-          if (!result) return;
+          if (!result || opening.signal.aborted) return;
           if ('fileId' in result) {
-            onSelectFile(result.fileId);
+            await opening.ready();
+            await onSelectFile(result.fileId, { ...opening, rename });
             return;
           }
-          report({ label: 'Validating project', detail: result.name });
+          report({
+            label: 'Validating project',
+            detail: recentName ?? projectDisplayName(result.name),
+          });
+          await opening.ready();
           const loaded = importDocument(result.source);
           report({
             label: 'Opening project',
-            detail: loaded.name?.trim() || loaded.schematic.title.trim() || result.name,
+            detail: projectDisplayName(result.name, loaded),
           });
+          await opening.ready();
           const grant = await bridge.acceptOpen(result.openId);
-          await enterDocument(loaded, result.name, false, '', grant);
-          setScreen('workspace');
+          await onAddProject({ ...opening, rename }, loaded, result.name, false, '', grant);
         },
       );
-    } else if (!openingProject.current) fileInput.current?.click();
+    } else {
+      cancelProjectOpen();
+      fileInput.current?.click();
+    }
   }
-  function newFile(example?: ExampleId, brief = '') {
+  function newFile(example?: ExampleId, brief = '', rename = false) {
     if (example?.startsWith('recent:')) {
-      void openDocument(example);
+      void openDocument(example, rename);
       return;
     }
     const exampleTitle = example && homeExampleCatalog.find((entry) => entry.id === example)?.title;
@@ -2897,23 +2900,22 @@ export default function Workbench({
     void runProjectOpen(
       {
         label: example ? 'Opening project' : 'Creating an empty project',
-        detail: example ? (openingProjectName(example) ?? exampleTitle) : name,
+        detail: example ? (openingProjectName(example) ?? exampleTitle) : DEFAULT_PROJECT_NAME,
       },
-      async (report) => {
-        if (example && onSelectExample(`example:${example}`)) return;
+      async (opening) => {
+        if (example && !rename && onSelectExample(`example:${example}`)) return;
         const createNext = async () =>
           example
             ? (await import('@/lib/create-home-example')).createHomeExample(example)
             : createBlankProject();
-        await enterDocument(
+        await onAddProject(
+          { ...opening, rename },
           createNext,
           name,
           false,
           brief,
           undefined,
-          undefined,
           example ? `example:${example}` : undefined,
-          report,
         );
       },
     );
@@ -3160,6 +3162,16 @@ export default function Workbench({
         hasOpenOverlay()
       )
         return;
+      if (projectOpening) {
+        const key = e.key.toLowerCase();
+        if (e.key === 'Escape' || (isCommandModifier(e) && ['w', 'o', 's'].includes(key))) {
+          e.preventDefault();
+          if (e.repeat || key === 's') return;
+          if (key === 'o') open();
+          else cancelProjectOpen();
+        }
+        return;
+      }
       if (isCommandModifier(e) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         if (screen === 'workspace') void save(e.shiftKey);
@@ -3990,6 +4002,8 @@ export default function Workbench({
       editComposing.current
     )
       return [];
+    if (projectOpening)
+      return [{ label: 'Settings', keyShortcuts: mac ? 'Meta+,' : 'Control+,', run: showSettings }];
     const target = visibleEditTarget(origin) ? origin : null;
     const text = textEditTarget(target);
     const writable = Boolean(text && writableText(text));
@@ -4154,7 +4168,7 @@ export default function Workbench({
               run: () => newFile(example.id),
             })),
           })),
-        ...(doc
+        ...(doc && !projectOpening
           ? [
               {
                 label: 'Save',
@@ -4207,13 +4221,15 @@ export default function Workbench({
                     },
                   ]
                 : []),
-              {
-                label: 'Close project',
-                separatorBefore: true,
-                disabled: savingProject,
-                run: requestProjectClose,
-              },
             ]
+          : []),
+        ...(doc || projectOpening
+          ? [{
+              label: 'Close project',
+              separatorBefore: true,
+              disabled: !projectOpening && savingProject,
+              run: projectOpening ? cancelProjectOpen : requestProjectClose,
+            }]
           : []),
       ],
     },
@@ -4222,13 +4238,10 @@ export default function Workbench({
       items: [
         {
           label: 'Home',
-          run: () => {
-            cancelPendingNavigation();
-            setScreen('home');
-          },
+          run: () => openWorkspaceHome(),
         },
         { label: 'Plugins', run: openPlugins },
-        ...(doc
+        ...(doc && !projectOpening
           ? [
               {
                 label: editorViewLabels.canvas,
@@ -4257,7 +4270,7 @@ export default function Workbench({
               },
             ]
           : []),
-        ...(screen === 'workspace' && doc
+        ...(screen === 'workspace' && doc && !projectOpening
           ? [
               ...(view === 'canvas'
                 ? [
@@ -5044,7 +5057,13 @@ export default function Workbench({
     [fileId, requestPowerIntegritySpice, spiceAvailable],
   );
   const leftSidebarAction = useMemo(
-    () => <SidebarToggle side="left" visible={sidebarVisible} onToggle={toggleSidebar} />,
+    () => (
+      <SidebarToggle
+        side="left"
+        visible={sidebarVisible}
+        onToggle={toggleSidebar}
+      />
+    ),
     [sidebarVisible, toggleSidebar],
   );
   const rightSidebarAction = useMemo(
@@ -5836,7 +5855,10 @@ export default function Workbench({
       activateSchematicTool,
     ],
   );
-  const selectEditorView = useEditorAction((next: EditorView) => changeView(next, undefined, true));
+  const selectEditorView = useEditorAction((next: EditorView) => {
+    cancelProjectOpen();
+    return changeView(next, undefined, true);
+  });
   const closeHistory = useCallback(() => setModal(null), []);
   const saveCurrentProject = useEditorAction((saveAs?: boolean) => save(saveAs));
   const runHeaderFileAction = useEditorAction((value: string) =>
@@ -5898,12 +5920,17 @@ export default function Workbench({
     };
   }, [drawingOpen, drawingTransition, active, screen, finishClosingDrawing]);
   const hasDocument = Boolean(doc);
-  const headerProjectTitle = project?.name ?? project?.schematic.title;
+  const headerProjectTitle = projectOpeningStatus
+    ? projectOpeningStatus.detail || (startup ? undefined : projectOpeningStatus.label)
+    : screen === 'workspace' && hasDocument
+      ? editorProjectTitle
+      : undefined;
   // Keep fallback labels aligned with the latest menu indices used by the guarded actions.
   const headerFileOptions = useMemo(
     () => titlebarMenuOptions(titlebarMenus[0].items),
     [
       hasDocument,
+      projectOpening,
       savingProject,
       canExportBoard,
       canExportModel,
@@ -5919,17 +5946,22 @@ export default function Workbench({
   );
   const openWorkspaceHome = useCallback(() => {
     if (editComposing.current) return;
+    cancelProjectOpen();
     cancelPendingNavigation();
     setModal(null);
     setScreen('home');
-  }, []);
+  }, [cancelProjectOpen]);
+  const renameHeaderProject = useEditorAction(() => {
+    if (!editComposing.current && !projectOpening && screen === 'workspace')
+      void handleFileAction('rename');
+  });
   const appHeader = useMemo(
     () => (
       <AppHeader
-        title={screen === 'workspace' && hasDocument ? headerProjectTitle : undefined}
-        home={screen === 'home'}
-        inert={projectOpening}
+        title={headerProjectTitle}
+        home={screen === 'home' && !projectOpening}
         onHome={openWorkspaceHome}
+        onRename={!projectOpening && hasDocument ? renameHeaderProject : undefined}
       >
         {!hasNativeTitlebar && (
           <nav className="header-file-menu" aria-label="Application menus">
@@ -5946,33 +5978,35 @@ export default function Workbench({
             />
           </nav>
         )}
-        {screen === 'workspace' && hasDocument && (
-          <>
-            <RevealButton
-              className="header-project-draw"
-              icon={drawingOpen ? EditProjectIcon : PencilRuler}
-              label={drawingOpen ? 'Edit project' : 'Draw component'}
-              ref={drawingTrigger}
-              controls={drawingOpen ? drawingPanelId : undefined}
-              expanded={drawingOpen}
-              disabled={!drawingOpen && drawingDisabled}
-              onClick={toggleComponentDrawing}
-            />
-            <RevealButton
-              className="header-project-close"
-              icon={X}
-              label="Close project"
-              disabled={savingProject}
-              onClick={closeHeaderProject}
-            />
-          </>
+        {screen === 'workspace' && hasDocument && !projectOpening && (
+          <RevealButton
+            className="header-project-draw"
+            icon={drawingOpen ? EditProjectIcon : PencilRuler}
+            label={drawingOpen ? 'Edit project' : 'Draw component'}
+            ref={drawingTrigger}
+            controls={drawingOpen ? drawingPanelId : undefined}
+            expanded={drawingOpen}
+            disabled={!drawingOpen && drawingDisabled}
+            onClick={toggleComponentDrawing}
+          />
+        )}
+        {((projectOpening && headerProjectTitle) || (screen === 'workspace' && hasDocument)) && (
+          <RevealButton
+            className="header-project-close"
+            icon={X}
+            label="Close project"
+            disabled={!projectOpening && savingProject}
+            onClick={projectOpening ? cancelProjectOpen : closeHeaderProject}
+          />
         )}
       </AppHeader>
     ),
     [
       screen,
       projectOpening,
+      cancelProjectOpen,
       openWorkspaceHome,
+      renameHeaderProject,
       hasDocument,
       savingProject,
       headerProjectTitle,
@@ -5995,6 +6029,7 @@ export default function Workbench({
   const workspaceNavigationActions = useMemo(
     () => (
       <>
+        <NavigationButton compact icon={House} label="Home" onClick={openWorkspaceHome} />
         <NavigationButton
           compact
           icon={FolderPlus}
@@ -6010,7 +6045,7 @@ export default function Workbench({
         <NavigationButton compact icon={Blocks} label="Plugins" onClick={openWorkspacePlugins} />
       </>
     ),
-    [createWorkspaceProject, openWorkspaceProject, openWorkspacePlugins],
+    [openWorkspaceHome, createWorkspaceProject, openWorkspaceProject, openWorkspacePlugins],
   );
   const openWorkspaceSettings = useCallback(() => setModal('settings'), []);
   const providerBusy = Boolean(runningSessions[activeSessionId]);
@@ -6294,15 +6329,13 @@ export default function Workbench({
         scopeKey={`${activeSessionId}:${view}:${sidebarVisible}`}
       />
       <DesktopTitlebar
-        sidebarToggle={
-          screen === 'workspace' && hasDocument && !projectOpening && leftSidebarAction
-        }
-        menus={projectOpening ? undefined : titlebarMenus}
-        editMenu={projectOpening ? undefined : editMenu}
+        sidebarToggle={screen === 'workspace' && hasDocument && leftSidebarAction}
+        menus={titlebarMenus}
+        editMenu={editMenu}
         composing={editComposing}
-        onBack={!projectOpening && navigation.index > 0 ? () => navigateHistory(-1) : undefined}
+        onBack={projectOpening ? cancelProjectOpen : navigation.index > 0 ? () => navigateHistory(-1) : undefined}
         onForward={
-          !projectOpening && navigation.index < navigation.entries.length - 1
+          navigation.index < navigation.entries.length - 1
             ? () => navigateHistory(1)
             : undefined
         }
@@ -6313,16 +6346,18 @@ export default function Workbench({
         {screen === 'home' && (
           <Home
             exampleList={exampleList}
-            active={active && !projectOpening}
+            active={active}
             inert={projectOpening}
             brief={homeBrief}
             setBrief={setHomeBrief}
             projects={projects}
             onProjectAction={onProjectAction}
             error={startupError}
+            onHome={openWorkspaceHome}
             onNew={(brief) => newFile(undefined, brief)}
             onOpen={() => void open()}
             onExample={(id) => newFile(id)}
+            onRenameRecent={(id) => newFile(id, '', true)}
             onResume={onSelectProject}
             onNewSession={onNewProjectSession}
             onSettings={() => setModal('settings')}
@@ -6354,17 +6389,11 @@ export default function Workbench({
             }}
           />
         )}
-        {projectOpeningStatus && projectOpeningStatus !== 'choosing' && (
-          <div className="project-opening-screen" data-project-opening>
-            <WorkspaceLoading {...projectOpeningStatus} />
-          </div>
-        )}
         {doc && (
           <div
             ref={workspaceElement}
             className="workspace"
             hidden={screen !== 'workspace'}
-            inert={projectOpening}
             onCompositionStartCapture={() => {
               schematicComposing.current = true;
             }}
@@ -6447,7 +6476,7 @@ export default function Workbench({
                 className="editor-body"
                 data-view={view}
                 hidden={!projectEditorVisible}
-                inert={drawingOpen}
+                inert={drawingOpen || projectOpening}
               >
                 <ComponentTagProvider
                   tags={componentTags}
@@ -6757,6 +6786,7 @@ export default function Workbench({
                                   <>
                                     <PartProperties
                                       circuit={doc}
+                                      simulationPages={pages}
                                       active={propertiesActive}
                                       onPickRuleTarget={
                                         canPickRuleTarget ? startRuleTargetPick : undefined
@@ -7392,7 +7422,7 @@ export default function Workbench({
                   id={drawingPanelId}
                   ref={drawingHost}
                   hidden={!drawingOpen}
-                  inert={!drawingOpen || drawingTransition === 'closing'}
+                  inert={projectOpening || !drawingOpen || drawingTransition === 'closing'}
                 >
                   <Suspense fallback={<WorkspaceLoading panel label="Loading the drawing editor" />}>
                     <ComponentDrawingEditor
@@ -7438,13 +7468,24 @@ export default function Workbench({
           <RenameDialog
             kind={renameTarget.kind}
             initialName={renameTarget.name}
+            defaultRenameFiles={renameTarget.kind === 'project' && renameTarget.fromRecent && !unsaved}
+            fileAction={renameTarget.kind === 'project' && fileId && window.openpe
+              ? localExample ? 'copy' : 'rename'
+              : undefined}
             onClose={() => setRenameTarget(null)}
-            onRename={(name) => {
+            onRename={async (name, renameFiles) => {
               if (closingDocument.current) throw new Error('This project is closing.');
               if (renameTarget.kind === 'project') {
-                const current = core.getSnapshot().project;
-                if (!current) throw new Error('The project is no longer open.');
-                core.execute('project.rename', { name });
+                const current = core.getSnapshot();
+                if (!current.project) throw new Error('The project is no longer open.');
+                if (current.editingBlocked) throw new Error(current.editingBlocked);
+                if (current.sourceDraft !== null) throw new Error('Apply the Source edits before renaming.');
+                if (nativeFileBusy.current) throw new Error('Wait for the project file operation to finish.');
+                if (renameFiles) {
+                  const result = await save(false, undefined, 'human', name);
+                  if (result === 'cancelled') return;
+                  if (result instanceof Error) throw result;
+                } else core.execute('project.rename', { name });
               } else {
                 const id = renameTarget.id;
                 if (!sessions.some((session) => session.id === id))
@@ -7468,8 +7509,8 @@ export default function Workbench({
             event.currentTarget.value = '';
             if (!f) return;
             void runProjectOpen(
-              { label: 'Reading selected files', detail: f.name },
-              async (report) => {
+              { label: 'Reading selected files', detail: projectDisplayName(f.name) },
+              async (opening) => {
                 const companions = selected.filter((file) => /\.fcstd$/i.test(file.name));
                 if (companions.length > 1) throw new Error('Choose just one matching .FCStd file.');
                 const browserFile = companions.length
@@ -7486,17 +7527,18 @@ export default function Workbench({
                     return { name: file.name, source: await file.text() };
                   }),
                 );
-                report({ label: 'Validating selected files', detail: f.name });
+                opening.report({ label: 'Validating selected files' });
+                await opening.ready();
                 const d = projectFromNativeFiles({ entry: f.name, files });
-                await enterDocument(
+                opening.report({ label: 'Opening project', detail: projectDisplayName(f.name, d) });
+                await onAddProject(
+                  opening,
                   d,
                   f.name,
                   false,
                   '',
                   undefined,
-                  undefined,
                   `browser:${f.name}:${d.id}`,
-                  report,
                   browserFile,
                 );
               },
@@ -7504,8 +7546,9 @@ export default function Workbench({
           }}
         />
         {screen === 'plugins' && (
-          <div className="plugins-layout" inert={projectOpening}>
+          <div className="plugins-layout">
             <nav className="home-sidebar" aria-label="Plugin page navigation">
+              <NavigationButton compact icon={House} label="Home" onClick={openWorkspaceHome} />
               <NavigationButton
                 compact
                 icon={FolderPlus}
@@ -7553,10 +7596,16 @@ export default function Workbench({
             </nav>
             <Suspense fallback={<WorkspaceLoading panel label="Loading plugins" />}>
               <PluginsPage
+                inert={projectOpening}
                 capabilityHost={capabilityHost}
                 onBack={() => setScreen(beforePlugins.current)}
               />
             </Suspense>
+          </div>
+        )}
+        {projectOpeningStatus && (
+          <div className="project-opening-screen" data-project-opening>
+            <WorkspaceLoading {...projectOpeningStatus} />
           </div>
         )}
         {(modal === 'library' || modal === 'power') && doc && (

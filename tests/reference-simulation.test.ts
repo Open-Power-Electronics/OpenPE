@@ -76,10 +76,13 @@ for (const entry of referenceExamples)
       const retained = d.parts.find(
         (p) => p.ref === part.ref && (p.unit ?? 1) === (part.unit ?? 1),
       )!;
-      assert.deepEqual(
-        [retained.x, retained.y, retained.rotation],
-        [part.x, part.y, part.rotation],
-      );
+      assert.deepEqual([retained.rotation, retained.mirror], [part.rotation, part.mirror]);
+      for (const delta of [retained.x - part.x, retained.y - part.y]) {
+        assert.ok(
+          Math.abs(delta / 1.27 - Math.round(delta / 1.27)) < 1e-6,
+          part.ref + ' moved by whole grid steps.',
+        );
+      }
     }
     const connectors = d.parts.filter(
       (part) => /^J\d+$/.test(part.ref) && /^Connector(?:_|:)/.test(part.libId),
@@ -168,26 +171,26 @@ for (const entry of referenceExamples)
       project.schematic.parts.length,
       'Added power references are unique.',
     );
-    const labelGeometry = (circuit: Circuit) =>
+    const railLabels = (circuit: Circuit) =>
       circuit.labels
         .filter((label) => lowerLabels.has(label.id))
-        .map(({ raw: _raw, ...label }) => label)
+        .map(({ x: _x, y: _y, raw: _raw, ...label }) => label)
         .sort((a, b) => a.id.localeCompare(b.id));
     assert.deepEqual(
-      labelGeometry(project.schematic),
-      labelGeometry(original),
-      'Lower circuit rail labels retain their IDs and geometry.',
+      railLabels(project.schematic),
+      railLabels(original),
+      'Lower circuit rails retain their IDs, names and orientations.',
     );
-    const wireGeometry = (circuit: Circuit) =>
-      circuit.wires
-        .filter((wire) => lowerWires.has(wire.id))
-        .map(({ id, a, b }) => ({ id, a, b }))
-        .sort((a, b) => a.id.localeCompare(b.id));
-    assert.deepEqual(
-      wireGeometry(project.schematic),
-      wireGeometry(original),
-      'The connector row arrangement does not change lower circuit wiring.',
-    );
+    const paths = (circuit: Circuit) =>
+      circuit.wires.filter((w) => lowerWires.has(w.id)).sort((a, b) => a.id.localeCompare(b.id));
+    const before = paths(original);
+    const after = paths(project.schematic);
+    const directions = (wires: Circuit['wires']) =>
+      wires.map(({ id, a, b }) => [id, Math.sign(b.x - a.x), Math.sign(b.y - a.y)]);
+    assert.deepEqual(directions(after), directions(before), 'Retain each run and its direction.');
+    const length = (wires: Circuit['wires']) =>
+      wires.reduce((sum, { a, b }) => sum + Math.hypot(b.x - a.x, b.y - a.y), 0);
+    assert.ok(length(after) < length(before), 'Shorten wiring within the converter itself.');
 
     const same = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) < 1e-8;
     const verifyConnections = (circuit: Circuit) => {

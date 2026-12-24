@@ -1,3 +1,4 @@
+import { projectSchematicSymbols } from '../lib/kicad-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -421,7 +422,7 @@ test('the complete EMC saved fills analyze within the bounded budget and expose 
   assert.deepEqual(board, before, 'Saved fills and native metadata remain unchanged.');
 
   const changed = structuredClone(board);
-  const resistor = project.schematic.parts.find((part) => part.ref === 'R1')!;
+  const resistor = projectSchematicSymbols(project).parts.find((part) => part.ref === 'R1')!;
   const footprint = changed.footprints.find((item) => item.symbolId === resistor.id)!;
   const netId = changed.nets.find((net) => net.name === 'VBUS')!.id;
   const pad = footprint.pads.find((item) => item.netId === netId)!;

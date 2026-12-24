@@ -6039,6 +6039,9 @@ var simulationFieldNames = {
   sourceType: "OpenPE.SourceType"
 };
 var nativeSimulationFields = new Set(Object.values(simulationFieldNames));
+function isSimulationField(name) {
+  return /^Sim\./i.test(name) || nativeSimulationFields.has(name);
+}
 
 // lib/project-objects.ts
 var nativeNames = new Map(
@@ -6067,6 +6070,21 @@ var junctionDefaults = nativeDefaults([
   ["diameter", "0"],
   ["color", "0", "0", "0", "0"]
 ]);
+function omitNativeDefaults(nodes, defaults) {
+  if (!nodes?.length) return [];
+  const counts = /* @__PURE__ */ new Map();
+  for (const node of nodes) {
+    const key2 = String(node[0]);
+    if (defaults.has(key2)) counts.set(key2, (counts.get(key2) ?? 0) + 1);
+  }
+  return nodes.filter((node) => {
+    const key2 = String(node[0]);
+    return counts.get(key2) !== 1 || defaults.get(key2) !== JSON.stringify(node);
+  });
+}
+function nonDefaultComponentDetails(nodes) {
+  return omitNativeDefaults(nodes, componentDefaults);
+}
 
 // plugins/spice-simulation/manifest.json
 var manifest_default = {
@@ -6783,6 +6801,7 @@ function shapeSchema(depth, drawing) {
 }
 var modelCadShapeSchema = shapeSchema(0, "assembly");
 var componentStepBooleanSchema = booleanSchema(0, "component");
+var panelLabelLimit = 64;
 var modelCadObjectSchema = object(
   {
     id: identity,
@@ -6796,12 +6815,33 @@ var modelCadObjectSchema = object(
     material: { enum: ["aluminium", "pmma", "plastic"] },
     opacity: number(0.05, 1),
     color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$", minLength: 7, maxLength: 7 },
+    labels: {
+      type: "array",
+      minItems: 1,
+      maxItems: panelLabelLimit,
+      items: object({
+        text: { type: "string", minLength: 1, maxLength: 40, pattern: "^[^\\x00-\\x1f\\x7f]+$" },
+        x: number(-500, 500),
+        y: number(-500, 500),
+        heightMm: number(0.5, 20),
+        rotation: { enum: [0, 90, 180, 270] }
+      })
+    },
     profile: modelCadProfileSchema,
     edgeTreatment: modelCadEdgeTreatmentSchema,
     finishes: finishSchema,
     boolean: booleanSchema(0, "assembly")
   },
-  ["profile", "edgeTreatment", "finishes", "boolean", "color", "topDiameterMm", "footprintId"]
+  [
+    "profile",
+    "edgeTreatment",
+    "finishes",
+    "boolean",
+    "color",
+    "topDiameterMm",
+    "footprintId",
+    "labels"
+  ]
 );
 var modelCadSchema = object({
   version: { const: 1 },
@@ -6852,12 +6892,13 @@ var machiningPartSchema = record2(
     material: fields.material,
     opacity: fields.opacity,
     color: fields.color,
+    labels: fields.labels,
     origin: fields.position,
     rotation: fields.rotation,
     stock: record2(blank),
     cuts: { type: "array", maxItems: 31, items: record2({ ...blank, rotation: fields.rotation }) }
   },
-  ["color", "footprintId"]
+  ["color", "footprintId", "labels"]
 );
 var check = compileCapabilitySchema(machiningPartSchema);
 
@@ -6997,8 +7038,44 @@ var emc_flyback_models_lock_default = {
       id: "emc-flyback-ss510c",
       file: "models/EMC_SS510C.lib",
       sha256: "f514e87c3677bd64e0b28b6ad5189f41dc790ec10812d36e1d23c69df3cc3291"
+    },
+    {
+      id: "emc-flyback-board",
+      file: "models/EMC_board.lib",
+      sha256: "ab2daa925f4af01198c160a2cc9ceef5d16c8ca83629675ceb10bb8fa8a61af3"
     }
   ]
+};
+
+// resources/power-models-lock.json
+var power_models_lock_default = {
+  projects: {
+    "pfc-boost-stm32": {
+      id: "openpe-pfc",
+      sha256: "876206ea5993d24dc9843d0e430ed46c05aa2e046e7b4d2c8406cfadcab7730c",
+      file: "models/OpenPE_PFC.lib"
+    },
+    "usb-c-buck-boost": {
+      id: "openpe-usb",
+      sha256: "4a4a211afac9ef051b72b3081477d276f2fb7beb85983a7e024afad5b5d71868",
+      file: "models/OpenPE_USB.lib"
+    },
+    "bldc-inverter": {
+      id: "openpe-bldc",
+      sha256: "d54cd05aee1d27e9c17c874be296d636a3127c390d6e9cc35174650544d78c18",
+      file: "models/OpenPE_BLDC.lib"
+    },
+    "battery-balancer": {
+      id: "openpe-bms",
+      sha256: "ca6dba9aa1c9a739da8816fc49fcaf5d942d80b3fc04b5e7b1721c12df6f897a",
+      file: "models/OpenPE_BMS.lib"
+    },
+    "llc-converter": {
+      id: "openpe-llc",
+      sha256: "85902e71e0039f904194b6d172e976a92705d1d9c8551397fecf93ea03f463b9",
+      file: "models/OpenPE_LLC.lib"
+    }
+  }
 };
 
 // lib/simulation-models.ts
@@ -7013,7 +7090,8 @@ var simulationModelDefinitions = [
     sha256: model.modelSha256,
     file: `models/${model.id.replace(/^reference-/, "").toUpperCase()}.lib`
   })),
-  ...emc_flyback_models_lock_default.models
+  ...emc_flyback_models_lock_default.models,
+  ...Object.values(power_models_lock_default.projects)
 ];
 var definitionsByFile = /* @__PURE__ */ new Map();
 var caseInsensitiveFiles = /* @__PURE__ */ new Set();
@@ -12036,8 +12114,8 @@ function canSelectPassiveSimulationModel(part, circuit) {
 function assertSimulationModelConfiguration(part, fields3 = partFields(part)) {
   const explicit = fields3["OpenPE.ModelSource"];
   simulationModelSource(fields3);
-  const passive2 = fields3["OpenPE.PassiveModel"];
-  if (passive2 !== void 0 && (!isPassiveSimulationModel(passive2) || !canSelectPassiveSimulationModel(part)))
+  const passive3 = fields3["OpenPE.PassiveModel"];
+  if (passive3 !== void 0 && (!isPassiveSimulationModel(passive3) || !canSelectPassiveSimulationModel(part)))
     throw new Error(`${part.ref}: choose R, C or L for a supported two-terminal passive symbol.`);
   if (fields3["OpenPE.SourceType"] !== void 0 && (!["V", "I"].includes(basicSimulationKind(part) || "") || !["DC", "PULSE", "SIN"].includes(fields3["OpenPE.SourceType"])))
     throw new Error(`${part.ref}: unsupported source waveform.`);
@@ -12055,23 +12133,23 @@ function effectiveSimulationModelFields(part, fields3, reviewedDefaults) {
   const result = { ...fields3 };
   if (simulationModelSource(fields3) === "basic" && ["V", "I"].includes(basicSimulationKind(part) || "") && fields3["OpenPE.SourceType"])
     result["Sim.Type"] = fields3["OpenPE.SourceType"];
-  const passive2 = activePassiveModel(fields3);
-  if (fields3["OpenPE.ModelSource"] !== "basic" && !passive2) return result;
-  if (!basicSimulationAvailable(part) && !passive2) return result;
+  const passive3 = activePassiveModel(fields3);
+  if (fields3["OpenPE.ModelSource"] !== "basic" && !passive3) return result;
+  if (!basicSimulationAvailable(part) && !passive3) return result;
   for (const name of ["Sim.Library", "Sim.Name", "Sim.Device", "Sim.Type", "Sim.Pins"])
     delete result[name];
-  const kind = basicSimulationKind(part) ?? passive2;
+  const kind = basicSimulationKind(part) ?? passive3;
   const definition = definitions.find(
     (candidate) => candidate.libId === part.libId && candidate.kind === kind
   );
   const defaults = reviewedDefaults ?? definition?.sim ?? (kind === "I" ? { "Sim.Device": "I", "Sim.Type": "PULSE", "Sim.Pins": "1=+ 2=-" } : ["R", "C", "L"].includes(kind) ? { "Sim.Device": kind, "Sim.Type": "=", "Sim.Pins": "1=+ 2=-" } : {});
   for (const name of ["Sim.Device", "Sim.Type", "Sim.Pins"])
     if (defaults[name] !== void 0) result[name] = defaults[name];
-  if (passive2 && canSelectPassiveSimulationModel(part)) {
-    if (result["Sim.Device"] !== void 0) result["Sim.Device"] = passive2;
+  if (passive3 && canSelectPassiveSimulationModel(part)) {
+    if (result["Sim.Device"] !== void 0) result["Sim.Device"] = passive3;
     delete result["Sim.Params"];
-    if (passive2 !== "C") delete result["OpenPE.InitialVoltage"];
-    if (passive2 !== "L") delete result["OpenPE.InitialCurrent"];
+    if (passive3 !== "C") delete result["OpenPE.InitialVoltage"];
+    if (passive3 !== "L") delete result["OpenPE.InitialCurrent"];
   }
   if (["V", "I"].includes(kind) && fields3["OpenPE.SourceType"])
     result["Sim.Type"] = fields3["OpenPE.SourceType"];
@@ -18495,6 +18573,2195 @@ function transientOutputStep({ stop, step }) {
   return Math.min(step, stop / Math.max(1, Math.ceil(ratio)));
 }
 
+// plugins/spice-simulation/domain/power-circuit.ts
+function powerGrounds(stem) {
+  return stem === "pfc-boost-stm32" ? ["GND_311V"] : [];
+}
+function powerCircuit(d, stem) {
+  const nets = spiceNets(d, powerGrounds(stem));
+  const groups = /* @__PURE__ */ new Map([["0", ["0"]]]);
+  const devices = /* @__PURE__ */ new Map();
+  const parts = /* @__PURE__ */ new Map();
+  const definitions2 = /* @__PURE__ */ new Map();
+  const entries = /* @__PURE__ */ new Set();
+  for (const part of d.parts) {
+    const { ref, libId } = part;
+    const lib = spiceLibrary(d, part);
+    const marker = ref.startsWith("#") && !!child(lib, "power");
+    if (!marker && !/^[A-Z][A-Za-z_]*[0-9]+(?:\.[0-9]+)?$/.test(ref))
+      throw new Error("Unsupported power-stage reference " + ref + ".");
+    const unit = part.unit || 1;
+    const key2 = ref + "/" + unit;
+    if (parts.has(key2)) throw new Error(ref + ": duplicate unit " + unit + ".");
+    const fields3 = partFields(part);
+    const active = participatesInSimulation(part);
+    const kind = marker ? "power" : active ? fields3["Sim.Device"] : "off";
+    const primitive2 = ["R", "L", "C"].includes(kind);
+    const source2 = ["V", "I"].includes(kind);
+    const mode = simulationModelSource(fields3);
+    const fixed = Object.entries(fields3).filter(([k]) => {
+      if (!isSimulationField(k)) return false;
+      if (k === "OpenPE.ModelSource" && mode === (kind === "SUBCKT" ? "external" : "basic"))
+        return false;
+      if (k === "OpenPE.PassiveModel" && primitive2 && activePassiveModel(fields3) === kind)
+        return false;
+      if (primitive2 && ["OpenPE.SeriesResistance", "OpenPE.InitialVoltage", "OpenPE.InitialCurrent"].includes(k))
+        return false;
+      if (source2 && ["Sim.Params", "Sim.Type", "OpenPE.SourceType"].includes(k)) return false;
+      return true;
+    }).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+    if (!kind || active && !marker && kind !== "SUBCKT" && !source2 && !primitive2)
+      throw new Error(ref + ": restore the reviewed SPICE model.");
+    const pins = unitGraphics(lib, unit).flatMap((graphic) => children(graphic, "pin"));
+    const symbolKey = libId + "/" + unit;
+    const symbol = JSON.stringify([
+      child(lib, "power")?.slice(1),
+      children(lib, "property").filter((p) => isSimulationField(val(p))).map((p) => [val(p), val(p, 2)]).sort(),
+      pins.map(
+        (pin) => JSON.stringify([
+          val(child(pin, "number")),
+          val(child(pin, "name")),
+          pin[1],
+          pin[2],
+          child(pin, "at")?.slice(1),
+          child(pin, "length")?.slice(1)
+        ])
+      ).sort()
+    ]);
+    if (definitions2.has(symbolKey) && definitions2.get(symbolKey) !== symbol)
+      throw new Error(ref + ": inconsistent power-stage pin definitions.");
+    definitions2.set(symbolKey, symbol);
+    if (kind === "SUBCKT") entries.add(fields3["Sim.Name"]);
+    const device = devices.get(ref) ?? { part, fields: fields3, kind, terminals: /* @__PURE__ */ new Map() };
+    if (device.kind !== kind || device.part.libId !== libId)
+      throw new Error(ref + ": inconsistent device units.");
+    if (unit === 1) device.part = part;
+    if (!marker) devices.set(ref, device);
+    for (const pin of pins) {
+      const number2 = val(child(pin, "number"));
+      if (!/^[a-zA-Z0-9]+$/.test(number2)) throw new Error(ref + ": unexpected pin " + number2 + ".");
+      const node = nets.node(part, number2);
+      if (device.terminals.has(number2) && device.terminals.get(number2) !== node)
+        throw new Error(ref + ": conflicting pin " + number2 + ".");
+      device.terminals.set(number2, node);
+      const peers = groups.get(node) ?? [];
+      peers.push(key2 + "." + number2);
+      groups.set(node, peers);
+    }
+    const signature2 = [
+      symbolKey,
+      kind,
+      active,
+      primitive2 || source2 ? "" : part.value,
+      // Root metadata in a serialized project omits explicit KiCad defaults.
+      // Compare non-default flags in the same canonical form on every sheet.
+      nonDefaultComponentDetails(
+        ["on_board", "in_bom", "dnp"].flatMap((tag) => children(part.raw ?? [], tag))
+      ),
+      ...fixed.map(([name, value2]) => [name, value2])
+    ];
+    parts.set(key2, JSON.stringify(signature2));
+  }
+  const profile = {
+    symbols: Object.fromEntries([...definitions2].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)),
+    noConnectPins: spiceNoConnectPins(d),
+    entries: [...entries].sort(),
+    parts: Object.fromEntries([...parts].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)),
+    nets: [...groups.values()].map((group) => group.sort().join(" ")).sort()
+  };
+  return { nets, devices, profile };
+}
+function checkPowerProfile(actual, expected) {
+  for (const key2 of /* @__PURE__ */ new Set([...Object.keys(expected.parts), ...Object.keys(actual.parts)])) {
+    if (actual.parts[key2] !== expected.parts[key2])
+      throw new Error(
+        key2.split("/")[0] + ": restore the reviewed power-stage device, pin mapping and simulation settings."
+      );
+  }
+  for (const key2 of /* @__PURE__ */ new Set([...Object.keys(expected.symbols), ...Object.keys(actual.symbols)])) {
+    if (actual.symbols[key2] !== expected.symbols[key2])
+      throw new Error(key2 + ": restore the reviewed symbol pins and model fields.");
+  }
+  if (JSON.stringify(actual.noConnectPins) !== JSON.stringify(expected.noConnectPins))
+    throw new Error("Restore the reviewed open power-stage terminals.");
+  if (actual.nets.length !== expected.nets.length || actual.nets.some((net, i) => net !== expected.nets[i])) {
+    const known = new Set(expected.nets);
+    const pin = actual.nets.find((net) => !known.has(net))?.split(" ").find((p) => p !== "0");
+    throw new Error(
+      "The power-stage wiring changed" + (pin ? " near " + pin.split("/")[0] : "") + ". Restore the reviewed connections before running this model."
+    );
+  }
+}
+
+// plugins/spice-simulation/domain/power-spice-profiles.json
+var power_spice_profiles_default = {
+  "pfc-boost-stm32": {
+    symbols: {
+      "74xGxx:74LVC1G08/1": '[null,[],["[\\"1\\",\\"\\",\\"input\\",\\"line\\",[\\"-15.24\\",\\"2.54\\",\\"0\\"],[\\"7.62\\"]]","[\\"2\\",\\"\\",\\"input\\",\\"line\\",[\\"-15.24\\",\\"-2.54\\",\\"0\\"],[\\"7.62\\"]]","[\\"3\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-10.16\\",\\"90\\"],[\\"5.08\\"]]","[\\"4\\",\\"\\",\\"output\\",\\"line\\",[\\"12.7\\",\\"0\\",\\"180\\"],[\\"7.62\\"]]","[\\"5\\",\\"VCC\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"10.16\\",\\"270\\"],[\\"5.08\\"]]"]]',
+      "74xx:74HC00/1": '[null,[],["[\\"1\\",\\"\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"2\\",\\"\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"3\\",\\"\\",\\"output\\",\\"inverted\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"3.81\\"]]"]]',
+      "74xx:74HC00/2": '[null,[],["[\\"4\\",\\"\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"5\\",\\"\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"6\\",\\"\\",\\"output\\",\\"inverted\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"3.81\\"]]"]]',
+      "74xx:74HC00/3": '[null,[],["[\\"10\\",\\"\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"8\\",\\"\\",\\"output\\",\\"inverted\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"3.81\\"]]","[\\"9\\",\\"\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"2.54\\",\\"0\\"],[\\"3.81\\"]]"]]',
+      "74xx:74HC00/4": '[null,[],["[\\"11\\",\\"\\",\\"output\\",\\"inverted\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"3.81\\"]]","[\\"12\\",\\"\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"13\\",\\"\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]"]]',
+      "74xx:74HC00/5": '[null,[],["[\\"14\\",\\"VCC\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"12.7\\",\\"270\\"],[\\"5.08\\"]]","[\\"7\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-12.7\\",\\"90\\"],[\\"5.08\\"]]"]]',
+      "Amplifier_Operational:LM324/1": '[null,[],["[\\"1\\",\\"\\",\\"output\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"2\\",\\"-\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"3\\",\\"+\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]"]]',
+      "Amplifier_Operational:LM324/2": '[null,[],["[\\"5\\",\\"+\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"6\\",\\"-\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"7\\",\\"\\",\\"output\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Amplifier_Operational:LM324/3": '[null,[],["[\\"10\\",\\"+\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"8\\",\\"\\",\\"output\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"9\\",\\"-\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]"]]',
+      "Amplifier_Operational:LM324/4": '[null,[],["[\\"12\\",\\"+\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"13\\",\\"-\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"14\\",\\"\\",\\"output\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Amplifier_Operational:LM324/5": '[null,[],["[\\"11\\",\\"V-\\",\\"power_in\\",\\"line\\",[\\"-2.54\\",\\"-7.62\\",\\"90\\"],[\\"3.81\\"]]","[\\"4\\",\\"V+\\",\\"power_in\\",\\"line\\",[\\"-2.54\\",\\"7.62\\",\\"270\\"],[\\"3.81\\"]]"]]',
+      "Comparator:LMV7219M5/1": '[null,[],["[\\"1\\",\\"\\",\\"output\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"2\\",\\"V-\\",\\"power_in\\",\\"line\\",[\\"-2.54\\",\\"-7.62\\",\\"90\\"],[\\"3.81\\"]]","[\\"3\\",\\"+\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"4\\",\\"-\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"5\\",\\"V+\\",\\"power_in\\",\\"line\\",[\\"-2.54\\",\\"7.62\\",\\"270\\"],[\\"3.81\\"]]"]]',
+      "Connector:Screw_Terminal_01x02/1": '[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]","[\\"2\\",\\"Pin_2\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]"]]',
+      "Connector_Generic:Conn_01x02/1": '[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]","[\\"2\\",\\"Pin_2\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]"]]',
+      "Connector_Generic:Conn_01x04/1": '[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"2\\",\\"Pin_2\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]","[\\"3\\",\\"Pin_3\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"4\\",\\"Pin_4\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-5.08\\",\\"0\\"],[\\"3.81\\"]]"]]',
+      "Connector_Generic:Conn_01x05/1": '[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"5.08\\",\\"0\\"],[\\"3.81\\"]]","[\\"2\\",\\"Pin_2\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"3\\",\\"Pin_3\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]","[\\"4\\",\\"Pin_4\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"5\\",\\"Pin_5\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-5.08\\",\\"0\\"],[\\"3.81\\"]]"]]',
+      "Connector_Generic:Conn_01x20/1": '[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"22.86\\",\\"0\\"],[\\"3.81\\"]]","[\\"10\\",\\"Pin_10\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]","[\\"11\\",\\"Pin_11\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"12\\",\\"Pin_12\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-5.08\\",\\"0\\"],[\\"3.81\\"]]","[\\"13\\",\\"Pin_13\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-7.62\\",\\"0\\"],[\\"3.81\\"]]","[\\"14\\",\\"Pin_14\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-10.16\\",\\"0\\"],[\\"3.81\\"]]","[\\"15\\",\\"Pin_15\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-12.7\\",\\"0\\"],[\\"3.81\\"]]","[\\"16\\",\\"Pin_16\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-15.24\\",\\"0\\"],[\\"3.81\\"]]","[\\"17\\",\\"Pin_17\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-17.78\\",\\"0\\"],[\\"3.81\\"]]","[\\"18\\",\\"Pin_18\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-20.32\\",\\"0\\"],[\\"3.81\\"]]","[\\"19\\",\\"Pin_19\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-22.86\\",\\"0\\"],[\\"3.81\\"]]","[\\"2\\",\\"Pin_2\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"20.32\\",\\"0\\"],[\\"3.81\\"]]","[\\"20\\",\\"Pin_20\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-25.4\\",\\"0\\"],[\\"3.81\\"]]","[\\"3\\",\\"Pin_3\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"17.78\\",\\"0\\"],[\\"3.81\\"]]","[\\"4\\",\\"Pin_4\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"15.24\\",\\"0\\"],[\\"3.81\\"]]","[\\"5\\",\\"Pin_5\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"12.7\\",\\"0\\"],[\\"3.81\\"]]","[\\"6\\",\\"Pin_6\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"10.16\\",\\"0\\"],[\\"3.81\\"]]","[\\"7\\",\\"Pin_7\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"7.62\\",\\"0\\"],[\\"3.81\\"]]","[\\"8\\",\\"Pin_8\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"5.08\\",\\"0\\"],[\\"3.81\\"]]","[\\"9\\",\\"Pin_9\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"2.54\\",\\"0\\"],[\\"3.81\\"]]"]]',
+      "Device:C/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"2.794\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"2.794\\"]]"]]',
+      "Device:C_Polarized/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"2.794\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"2.794\\"]]"]]',
+      "Device:D_Schottky/1": '[null,[],["[\\"1\\",\\"K\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"A\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Device:L/1": '[null,[],["[\\"1\\",\\"1\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"2\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\\"]]"]]',
+      "Device:R/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\\"]]"]]',
+      "Diode:1N4148W/1": '[null,[["Sim.Device","D"],["Sim.Pins","1=K 2=A"]],["[\\"1\\",\\"K\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"A\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Diode:BAT54S/1": '[null,[],["[\\"1\\",\\"A\\",\\"passive\\",\\"line\\",[\\"-7.62\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]","[\\"2\\",\\"K\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"3.81\\"]]","[\\"3\\",\\"COM\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-5.08\\",\\"90\\"],[\\"5.08\\"]]"]]',
+      "Diode:SS14/1": '[null,[],["[\\"1\\",\\"K\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"A\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Diode_Bridge:GBU8J/1": '[null,[],["[\\"1\\",\\"+\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-7.62\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"7.62\\",\\"270\\"],[\\"2.54\\"]]","[\\"4\\",\\"-\\",\\"passive\\",\\"line\\",[\\"-7.62\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]"]]',
+      "PFC_Boost:DKX_F103/1": "[null,[],[]]",
+      "PFC_Boost:HLK-PM12/1": '[null,[],["[\\"1\\",\\"AC/L\\",\\"power_in\\",\\"line\\",[\\"-10.16\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"AC/N\\",\\"power_in\\",\\"line\\",[\\"-10.16\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"3\\",\\"-Vout\\",\\"power_out\\",\\"line\\",[\\"10.16\\",\\"-2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"4\\",\\"+Vout\\",\\"power_out\\",\\"line\\",[\\"10.16\\",\\"2.54\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "PFC_Boost:MIC4427/1": '[null,[],["[\\"1\\",\\"NC\\",\\"no_connect\\",\\"line\\",[\\"-7.62\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"IN_A\\",\\"input\\",\\"line\\",[\\"-10.16\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"3\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-10.16\\",\\"90\\"],[\\"2.54\\"]]","[\\"4\\",\\"IN_B\\",\\"input\\",\\"line\\",[\\"-10.16\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"5\\",\\"OUT_B\\",\\"output\\",\\"line\\",[\\"10.16\\",\\"-2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"6\\",\\"V+\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"10.16\\",\\"270\\"],[\\"2.54\\"]]","[\\"7\\",\\"OUT_A\\",\\"output\\",\\"line\\",[\\"10.16\\",\\"2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"8\\",\\"NC\\",\\"no_connect\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "PFC_Boost:MMBT3904/1": '[null,[],["[\\"1\\",\\"B\\",\\"input\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"E\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"C\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]"]]',
+      "PFC_Boost:SRD-12VDC-SL-C/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"-7.62\\",\\"90\\"],[\\"2.54\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-7.62\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"7.62\\",\\"270\\"],[\\"2.54\\"]]","[\\"4\\",\\"\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"7.62\\",\\"270\\"],[\\"2.54\\"]]","[\\"5\\",\\"\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"7.62\\",\\"270\\"],[\\"2.54\\"]]"]]',
+      "Regulator_Linear:AMS1117-3.3/1": '[null,[],["[\\"1\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-7.62\\",\\"90\\"],[\\"2.54\\"]]","[\\"2\\",\\"VO\\",\\"power_out\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"3\\",\\"VI\\",\\"power_in\\",\\"line\\",[\\"-7.62\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]"]]',
+      "Regulator_Linear:AMS1117-5.0/1": '[null,[],["[\\"1\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-7.62\\",\\"90\\"],[\\"2.54\\"]]","[\\"2\\",\\"VO\\",\\"power_out\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"3\\",\\"VI\\",\\"power_in\\",\\"line\\",[\\"-7.62\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]"]]',
+      "Simulation_SPICE:IPULSE/1": '[null,[["Sim.Device","I"],["Sim.Params","y1=0 y2=1 td=2n tr=2n tf=2n tw=50n per=100n"],["Sim.Pins","1=+ 2=-"],["Sim.Type","PULSE"]],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "Simulation_SPICE:VDC/1": '[null,[["Sim.Device","V"],["Sim.Pins","1=+ 2=-"],["Sim.Type","DC"]],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "Transistor_FET:IRF740/1": '[null,[],["[\\"1\\",\\"G\\",\\"input\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"D\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]","[\\"3\\",\\"S\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "power:+12V/1": '[["global"],[],["[\\"1\\",\\"\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]',
+      "power:+3V3/1": '[["global"],[],["[\\"1\\",\\"\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]',
+      "power:+5V/1": '[["global"],[],["[\\"1\\",\\"\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]',
+      "power:GND/1": '[["global"],[],["[\\"1\\",\\"\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"270\\"],[\\"0\\"]]"]]',
+      "power:PWR_FLAG/1": '[["global"],[],["[\\"1\\",\\"\\",\\"power_out\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]'
+    },
+    noConnectPins: [
+      "J5.10",
+      "J5.11",
+      "J5.12",
+      "J5.13",
+      "J5.15",
+      "J5.16",
+      "J5.17",
+      "J5.18",
+      "J5.19",
+      "J5.20",
+      "J5.4",
+      "J7.14",
+      "J7.15",
+      "J7.2",
+      "J7.3",
+      "J7.4",
+      "J7.5",
+      "J7.6",
+      "J7.7",
+      "J7.8",
+      "J7.9",
+      "K1.4",
+      "K2.4",
+      "U3.5",
+      "U5.11",
+      "U5.12",
+      "U5.13"
+    ],
+    entries: [
+      "PE_AND",
+      "PE_AUX12",
+      "PE_BRIDGE",
+      "PE_CLAMP",
+      "PE_FAST",
+      "PE_HC00",
+      "PE_HV_NMOS",
+      "PE_NPN",
+      "PE_OC",
+      "PE_PFC",
+      "PE_QUAD",
+      "PE_REG_3V3",
+      "PE_REG_5V",
+      "PE_RELAY",
+      "PE_SCHOTTKY",
+      "PE_SIGNAL",
+      "PE_TC4427"
+    ],
+    parts: {
+      "#FLG0101/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[["in_bom","no"]]]',
+      "#FLG0102/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[["in_bom","no"]]]',
+      "#FLG0103/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[["in_bom","no"]]]',
+      "#PWR01/1": '["power:+12V/1","power",true,"+12V",[]]',
+      "#PWR011/1": '["power:GND/1","power",true,"GND_311V",[]]',
+      "#PWR012/1": '["power:+12V/1","power",true,"+12V",[]]',
+      "#PWR013/1": '["power:+12V/1","power",true,"+12V",[]]',
+      "#PWR015/1": '["power:GND/1","power",true,"GND_311V",[]]',
+      "#PWR016/1": '["power:GND/1","power",true,"GND_311V",[]]',
+      "#PWR017/1": '["power:GND/1","power",true,"GND_311V",[]]',
+      "#PWR018/1": '["power:+5V/1","power",true,"+5V",[]]',
+      "#PWR020/1": '["power:+5V/1","power",true,"+5V",[]]',
+      "#PWR021/1": '["power:+5V/1","power",true,"+5V",[]]',
+      "#PWR022/1": '["power:GND/1","power",true,"GND_311V",[]]',
+      "#PWR023/1": '["power:GND/1","power",true,"GND_311V",[]]',
+      "#PWR024/1": '["power:GND/1","power",true,"GND_311V",[]]',
+      "#PWR025/1": '["power:GND/1","power",true,"GND_311V",[]]',
+      "#PWR026/1": '["power:GND/1","power",true,"GND_311V",[]]',
+      "#PWR027/1": '["power:+12V/1","power",true,"+3V3",[]]',
+      "#PWR028/1": '["power:+3V3/1","power",true,"+3V3",[]]',
+      "#PWR029/1": '["power:+3V3/1","power",true,"+3V3",[]]',
+      "#PWR03/1": '["power:GND/1","power",true,"GND_311V",[]]',
+      "#PWR030/1": '["power:+3V3/1","power",true,"+3V3",[]]',
+      "#PWR031/1": '["power:+12V/1","power",true,"+12V",[]]',
+      "#PWR032/1": '["power:GND/1","power",true,"GND_311V",[]]',
+      "#PWR033/1": '["power:GND/1","power",true,"GND_311V",[]]',
+      "#PWR034/1": '["power:+12V/1","power",true,"+12V",[]]',
+      "#PWR035/1": '["power:+12V/1","power",true,"+12V",[]]',
+      "#PWR036/1": '["power:GND/1","power",true,"GND_311V",[]]',
+      "#PWR037/1": '["power:+3V3/1","power",true,"+3V3",[]]',
+      "#PWR038/1": '["power:+12V/1","power",true,"+12V",[]]',
+      "#PWR04/1": '["power:+3V3/1","power",true,"+3V3",[]]',
+      "#PWR042/1": '["power:+12V/1","power",true,"+12V",[]]',
+      "#PWR05/1": '["power:+3V3/1","power",true,"+3V3",[]]',
+      "#PWR056/1": '["power:+12V/1","power",true,"+12V",[]]',
+      "#PWR057/1": '["power:+12V/1","power",true,"+12V",[]]',
+      "#PWR06/1": '["power:+3V3/1","power",true,"+3V3",[]]',
+      "#PWR063/1": '["power:+5V/1","power",true,"+5V",[]]',
+      "#PWR067/1": '["power:+5V/1","power",true,"+5V",[]]',
+      "#PWR07/1": '["power:+3V3/1","power",true,"+3V3",[]]',
+      "#PWR08/1": '["power:+3V3/1","power",true,"+3V3",[]]',
+      "#PWR09/1": '["power:+3V3/1","power",true,"+3V3",[]]',
+      "A1/1": '["PFC_Boost:DKX_F103/1","off",false,"LCKFB-DKX-STM32F103C8T6",[["on_board","no"]]]',
+      "C1/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C11/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C12/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C17/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C19/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C2/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C20/1": '["Device:C/1","off",false,"DNP",[["dnp","yes"]]]',
+      "C21/1": '["Device:C/1","off",false,"DNP",[["dnp","yes"]]]',
+      "C22/1": '["Device:C/1","off",false,"DNP",[["dnp","yes"]]]',
+      "C23/1": '["Device:C_Polarized/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C24/1": '["Device:C_Polarized/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C26/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C27/1": '["Device:C/1","off",false,"DNP",[["dnp","yes"]]]',
+      "C28/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C29/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C3/1": '["Device:C/1","off",false,"DNP",[["dnp","yes"]]]',
+      "C31/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C32/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C33/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C34/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C4/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C5/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C6/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C7/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C8/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "D1/1": '["Diode:BAT54S/1","SUBCKT",true,"BAT54S",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_CLAMP"],["Sim.Pins","1=1 2=2 3=3"]]',
+      "D15/1": '["Device:D_Schottky/1","SUBCKT",true,"MUR1560",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_FAST"],["Sim.Pins","1=1 2=2"]]',
+      "D16/1": '["Diode_Bridge:GBU8J/1","SUBCKT",true,"GBU8J",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_BRIDGE"],["Sim.Pins","1=1 2=2 3=3 4=4"]]',
+      "D17/1": '["Diode:SS14/1","SUBCKT",true,"SS14",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_SCHOTTKY"],["Sim.Pins","1=1 2=2"]]',
+      "D18/1": '["Diode:SS14/1","SUBCKT",true,"SS14",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_SCHOTTKY"],["Sim.Pins","1=1 2=2"]]',
+      "D19/1": '["Diode:SS14/1","SUBCKT",true,"SS14",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_SCHOTTKY"],["Sim.Pins","1=1 2=2"]]',
+      "D2/1": '["Diode:BAT54S/1","SUBCKT",true,"BAT54S",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_CLAMP"],["Sim.Pins","1=1 2=2 3=3"]]',
+      "D3/1": '["Diode:BAT54S/1","SUBCKT",true,"BAT54S",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_CLAMP"],["Sim.Pins","1=1 2=2 3=3"]]',
+      "D5/1": '["Diode:1N4148W/1","SUBCKT",true,"1N4148W",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_SIGNAL"],["Sim.Pins","1=1 2=2"]]',
+      "D6/1": '["Diode:1N4148W/1","SUBCKT",true,"1N4148W",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_SIGNAL"],["Sim.Pins","1=1 2=2"]]',
+      "I1/1": '["Simulation_SPICE:IPULSE/1","I",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","I"],["Sim.Pins","1=+ 2=-"]]',
+      "J1/1": '["Connector:Screw_Terminal_01x02/1","off",false,"KRE",[]]',
+      "J10/1": '["Connector:Screw_Terminal_01x02/1","off",false,"KRE",[]]',
+      "J11/1": '["Connector_Generic:Conn_01x02/1","off",false,"Fan",[]]',
+      "J14/1": '["Connector_Generic:Conn_01x04/1","off",false,"I2C",[]]',
+      "J2/1": '["Connector_Generic:Conn_01x05/1","off",false,"Conn_01x05",[]]',
+      "J5/1": '["Connector_Generic:Conn_01x20/1","SUBCKT",true,"Conn_01x20",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_PFC"],["Sim.Pins","1=1 3=2 5=3 6=4 7=5 8=6 9=7 14=8"]]',
+      "J7/1": '["Connector_Generic:Conn_01x20/1","SUBCKT",true,"Conn_01x20",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_REG_3V3"],["Sim.Pins","18=1 20=2 19=3"]]',
+      "K1/1": '["PFC_Boost:SRD-12VDC-SL-C/1","SUBCKT",true,"SRD-12V",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_RELAY"],["Sim.Pins","3=1 2=2 1=3 4=4 5=5"]]',
+      "K2/1": '["PFC_Boost:SRD-12VDC-SL-C/1","SUBCKT",true,"SRD-12V",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_RELAY"],["Sim.Pins","3=1 2=2 1=3 4=4 5=5"]]',
+      "L1/1": '["Device:L/1","L",true,"",[],["Sim.Device","L"],["Sim.Pins","1=+ 2=-"]]',
+      "PS1/1": '["PFC_Boost:HLK-PM12/1","SUBCKT",true,"HLK-PM12",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_AUX12"],["Sim.Pins","1=1 2=2 3=3 4=4"]]',
+      "Q3/1": '["Transistor_FET:IRF740/1","SUBCKT",true,"IRF740",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_HV_NMOS"],["Sim.Pins","2=1 1=2 3=3"]]',
+      "Q4/1": '["PFC_Boost:MMBT3904/1","SUBCKT",true,"MMBT3904",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_NPN"],["Sim.Pins","1=1 2=2 3=3"]]',
+      "Q5/1": '["PFC_Boost:MMBT3904/1","SUBCKT",true,"MMBT3904",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_NPN"],["Sim.Pins","1=1 2=2 3=3"]]',
+      "Q6/1": '["PFC_Boost:MMBT3904/1","SUBCKT",true,"MMBT3904",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_NPN"],["Sim.Pins","1=1 2=2 3=3"]]',
+      "R1/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R15/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R16/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R17/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R19/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R2/1": '["Device:R/1","off",false,"DNP",[["dnp","yes"]]]',
+      "R20/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R21/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R22/1": '["Device:R/1","off",false,"DNP",[["dnp","yes"]]]',
+      "R23/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R24/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R25/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R26/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R27/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R28/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R29/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R3/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R30/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R31/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R33/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R34/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R35/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R36/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R37/1": '["Device:R/1","off",false,"DNP",[["dnp","yes"]]]',
+      "R38/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R39/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R4/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R40/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R5/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R6/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R7/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R8/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R901/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R902/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "U1/1": '["Amplifier_Operational:LM324/1","SUBCKT",true,"LM324",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_QUAD"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8 9=9 10=10 11=11 12=12 13=13 14=14"]]',
+      "U1/2": '["Amplifier_Operational:LM324/2","SUBCKT",true,"LM324",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_QUAD"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8 9=9 10=10 11=11 12=12 13=13 14=14"]]',
+      "U1/3": '["Amplifier_Operational:LM324/3","SUBCKT",true,"LM324",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_QUAD"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8 9=9 10=10 11=11 12=12 13=13 14=14"]]',
+      "U1/4": '["Amplifier_Operational:LM324/4","SUBCKT",true,"LM324",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_QUAD"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8 9=9 10=10 11=11 12=12 13=13 14=14"]]',
+      "U1/5": '["Amplifier_Operational:LM324/5","SUBCKT",true,"LM324",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_QUAD"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8 9=9 10=10 11=11 12=12 13=13 14=14"]]',
+      "U2/1": '["Comparator:LMV7219M5/1","SUBCKT",true,"LMV7219M5",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_OC"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5"]]',
+      "U3/1": '["PFC_Boost:MIC4427/1","SUBCKT",true,"TC4427",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_TC4427"],["Sim.Pins","2=1 3=2 4=3 5=4 6=5 7=6"]]',
+      "U4/1": '["Regulator_Linear:AMS1117-5.0/1","SUBCKT",true,"AMS1117-5.0",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_REG_5V"],["Sim.Pins","3=1 2=2 1=3"]]',
+      "U5/1": '["74xx:74HC00/1","SUBCKT",true,"74HC00",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_HC00"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8 9=9 10=10 11=11 12=12 13=13 14=14"]]',
+      "U5/2": '["74xx:74HC00/2","SUBCKT",true,"74HC00",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_HC00"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8 9=9 10=10 11=11 12=12 13=13 14=14"]]',
+      "U5/3": '["74xx:74HC00/3","SUBCKT",true,"74HC00",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_HC00"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8 9=9 10=10 11=11 12=12 13=13 14=14"]]',
+      "U5/4": '["74xx:74HC00/4","SUBCKT",true,"74HC00",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_HC00"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8 9=9 10=10 11=11 12=12 13=13 14=14"]]',
+      "U5/5": '["74xx:74HC00/5","SUBCKT",true,"74HC00",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_HC00"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8 9=9 10=10 11=11 12=12 13=13 14=14"]]',
+      "U6/1": '["74xGxx:74LVC1G08/1","SUBCKT",true,"74LVC1G08",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_PFC.lib"],["Sim.Name","PE_AND"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5"]]',
+      "U7/1": '["Regulator_Linear:AMS1117-3.3/1","off",false,"AMS1117-3.3",[["dnp","yes"]]]',
+      "V1/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]'
+    },
+    nets: [
+      "#FLG0101/1.1 D16/1.3 J1/1.1 PS1/1.1 V1/1.1",
+      "#FLG0102/1.1 D16/1.2 J1/1.2 PS1/1.2 R901/1.2",
+      "#FLG0103/1.1 C26/1.1 C29/1.1 R23/1.1 U3/1.6",
+      "#PWR01/1.1 #PWR012/1.1 #PWR013/1.1 #PWR031/1.1 #PWR034/1.1 #PWR035/1.1 #PWR038/1.1 #PWR042/1.1 #PWR056/1.1 #PWR057/1.1 C1/1.1 C2/1.1 C31/1.1 C33/1.1 C6/1.1 C7/1.1 C8/1.1 D17/1.1 D18/1.1 D19/1.1 J11/1.1 K1/1.5 K2/1.2 PS1/1.4 R23/1.2 R37/1.1 U1/5.4 U4/1.3 U7/1.3",
+      "#PWR011/1.1 #PWR015/1.1 #PWR016/1.1 #PWR017/1.1 #PWR022/1.1 #PWR023/1.1 #PWR024/1.1 #PWR025/1.1 #PWR026/1.1 #PWR03/1.1 #PWR032/1.1 #PWR033/1.1 #PWR036/1.1 0 C1/1.2 C19/1.1 C2/1.2 C20/1.2 C21/1.2 C26/1.2 C29/1.2 C31/1.2 C32/1.2 C33/1.2 C34/1.2 C4/1.2 C5/1.2 C6/1.2 C7/1.2 C8/1.2 D1/1.1 D16/1.4 D2/1.1 D3/1.1 J14/1.1 J2/1.4 J5/1.1 J5/1.2 J7/1.19 PS1/1.3 Q4/1.2 Q5/1.2 Q6/1.2 R16/1.2 R20/1.2 R3/1.2 R35/1.2 R8/1.2 U1/2.5 U1/5.11 U2/1.2 U3/1.3 U3/1.4 U4/1.1 U5/5.7 U6/1.3 U7/1.1",
+      "#PWR018/1.1 #PWR020/1.1 #PWR021/1.1 #PWR063/1.1 #PWR067/1.1 C32/1.1 J14/1.2 J7/1.18 R33/1.1 R34/1.1 U4/1.2",
+      "#PWR027/1.1 #PWR028/1.1 #PWR029/1.1 #PWR030/1.1 #PWR037/1.1 #PWR04/1.1 #PWR05/1.1 #PWR06/1.1 #PWR07/1.1 #PWR08/1.1 #PWR09/1.1 C34/1.1 D1/1.2 D2/1.2 D3/1.2 J5/1.3 J7/1.20 R4/1.1 R5/1.1 U2/1.5 U5/5.14 U6/1.5 U7/1.2",
+      "C11/1.1 C12/1.1 C17/1.1 C22/1.2 C23/1.2 C24/1.2 C27/1.2 I1/1.2 J10/1.2 Q3/1.3 R19/1.2 R20/1.1 R21/1.1 R25/1.2 R902/1.2",
+      "C11/1.2 C12/1.2 C17/1.2 C23/1.1 C24/1.1 C3/1.2 D15/1.1 I1/1.1 J10/1.1 R24/1.1 R902/1.1",
+      "C19/1.2 K2/1.1 L1/1.2 R1/1.2 R17/1.1",
+      "C20/1.1 R15/1.2 R16/1.1 U1/4.12",
+      "C21/1.1 R21/1.2 R37/1.2 U1/3.10",
+      "C22/1.1 R22/1.1",
+      "C27/1.1 R25/1.1 R31/1.2 U1/1.3",
+      "C28/1.1 R26/1.1 U3/1.7",
+      "C28/1.2 Q3/1.1 R19/1.1 R26/1.2",
+      "C3/1.1 R2/1.2",
+      "C4/1.1 D6/1.2 R6/1.2 U5/2.4",
+      "C5/1.1 R5/1.2 U5/1.1",
+      "D1/1.3 J5/1.9 R38/1.2 R7/1.1",
+      "D15/1.2 L1/1.1 Q3/1.2 R2/1.1 R22/1.2",
+      "D16/1.1 K1/1.3",
+      "D17/1.2 K1/1.2 Q4/1.3",
+      "D18/1.2 K2/1.5 Q5/1.3",
+      "D19/1.2 J11/1.2 Q6/1.3",
+      "D2/1.3 J5/1.8 R39/1.2",
+      "D3/1.3 J5/1.7 R40/1.2",
+      "D5/1.1 R6/1.1",
+      "D5/1.2 D6/1.1 U5/3.8",
+      "J14/1.3 J7/1.17 R34/1.2",
+      "J14/1.4 J7/1.16 R33/1.2",
+      "J2/1.1 J7/1.13",
+      "J2/1.2 J7/1.12",
+      "J2/1.3 J7/1.11",
+      "J2/1.5 J7/1.10",
+      "J5/1.10",
+      "J5/1.11",
+      "J5/1.12",
+      "J5/1.13",
+      "J5/1.14 U6/1.1",
+      "J5/1.15",
+      "J5/1.16",
+      "J5/1.17",
+      "J5/1.18",
+      "J5/1.19",
+      "J5/1.20",
+      "J5/1.4",
+      "J5/1.5 R27/1.2",
+      "J5/1.6 R28/1.2",
+      "J7/1.1 R29/1.1",
+      "J7/1.14",
+      "J7/1.15",
+      "J7/1.2",
+      "J7/1.3",
+      "J7/1.4",
+      "J7/1.5",
+      "J7/1.6",
+      "J7/1.7",
+      "J7/1.8",
+      "J7/1.9",
+      "K1/1.1 K2/1.3 R1/1.1",
+      "K1/1.4",
+      "K2/1.4",
+      "Q4/1.1 R27/1.1",
+      "Q5/1.1 R28/1.1",
+      "Q6/1.1 R29/1.2",
+      "R15/1.1 R17/1.2",
+      "R24/1.2 R30/1.1",
+      "R3/1.1 R4/1.2 U2/1.4",
+      "R30/1.2 R31/1.1",
+      "R35/1.1 R36/1.1 U1/3.9",
+      "R36/1.2 R38/1.1 U1/3.8",
+      "R39/1.1 U1/1.1 U1/1.2",
+      "R40/1.1 U1/4.13 U1/4.14",
+      "R7/1.2 R8/1.1 U2/1.3",
+      "R901/1.1 V1/1.2",
+      "U1/2.6 U1/2.7",
+      "U2/1.1 U5/3.10 U5/3.9",
+      "U3/1.1",
+      "U3/1.2 U6/1.4",
+      "U3/1.5",
+      "U3/1.8",
+      "U5/1.2 U5/2.6",
+      "U5/1.3 U5/2.5 U6/1.2",
+      "U5/4.11",
+      "U5/4.12",
+      "U5/4.13"
+    ]
+  },
+  "usb-c-buck-boost": {
+    symbols: {
+      "Analog_DAC:MCP4725xxx-xCH/1": '[null,[],["[\\"1\\",\\"VOUT\\",\\"output\\",\\"line\\",[\\"10.16\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"2\\",\\"VSS\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-7.62\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"VDD\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"7.62\\",\\"270\\"],[\\"2.54\\"]]","[\\"4\\",\\"SDA\\",\\"bidirectional\\",\\"line\\",[\\"-10.16\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"5\\",\\"SCL\\",\\"input\\",\\"line\\",[\\"-10.16\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"6\\",\\"A0\\",\\"input\\",\\"line\\",[\\"-10.16\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]"]]',
+      "Connector:Screw_Terminal_01x02/1": '[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]","[\\"2\\",\\"Pin_2\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]"]]',
+      "Connector:USB_C_Receptacle_USB2.0_16P/1": '[null,[],["[\\"A1\\",\\"GND\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-22.86\\",\\"90\\"],[\\"5.08\\"]]","[\\"A12\\",\\"GND\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-22.86\\",\\"90\\"],[\\"5.08\\"]]","[\\"A4\\",\\"VBUS\\",\\"passive\\",\\"line\\",[\\"15.24\\",\\"15.24\\",\\"180\\"],[\\"5.08\\"]]","[\\"A5\\",\\"CC1\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"10.16\\",\\"180\\"],[\\"5.08\\"]]","[\\"A6\\",\\"D+\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"-2.54\\",\\"180\\"],[\\"5.08\\"]]","[\\"A7\\",\\"D-\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"2.54\\",\\"180\\"],[\\"5.08\\"]]","[\\"A8\\",\\"SBU1\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"-12.7\\",\\"180\\"],[\\"5.08\\"]]","[\\"A9\\",\\"VBUS\\",\\"passive\\",\\"line\\",[\\"15.24\\",\\"15.24\\",\\"180\\"],[\\"5.08\\"]]","[\\"B1\\",\\"GND\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-22.86\\",\\"90\\"],[\\"5.08\\"]]","[\\"B12\\",\\"GND\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-22.86\\",\\"90\\"],[\\"5.08\\"]]","[\\"B4\\",\\"VBUS\\",\\"passive\\",\\"line\\",[\\"15.24\\",\\"15.24\\",\\"180\\"],[\\"5.08\\"]]","[\\"B5\\",\\"CC2\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"7.62\\",\\"180\\"],[\\"5.08\\"]]","[\\"B6\\",\\"D+\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"-5.08\\",\\"180\\"],[\\"5.08\\"]]","[\\"B7\\",\\"D-\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"0\\",\\"180\\"],[\\"5.08\\"]]","[\\"B8\\",\\"SBU2\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"-15.24\\",\\"180\\"],[\\"5.08\\"]]","[\\"B9\\",\\"VBUS\\",\\"passive\\",\\"line\\",[\\"15.24\\",\\"15.24\\",\\"180\\"],[\\"5.08\\"]]","[\\"SH\\",\\"SHIELD\\",\\"passive\\",\\"line\\",[\\"-7.62\\",\\"-22.86\\",\\"90\\"],[\\"5.08\\"]]"]]',
+      "Connector_Generic:Conn_01x04/1": '[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"2\\",\\"Pin_2\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]","[\\"3\\",\\"Pin_3\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"4\\",\\"Pin_4\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-5.08\\",\\"0\\"],[\\"3.81\\"]]"]]',
+      "Device:C/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"2.794\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"2.794\\"]]"]]',
+      "Device:C_Polarized/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"2.794\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"2.794\\"]]"]]',
+      "Device:D_Schottky/1": '[null,[],["[\\"1\\",\\"K\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"A\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Device:D_Zener/1": '[null,[],["[\\"1\\",\\"K\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"A\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Device:L/1": '[null,[],["[\\"1\\",\\"1\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"2\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\\"]]"]]',
+      "Device:LED/1": '[null,[["Sim.Pins","1=K 2=A"]],["[\\"1\\",\\"K\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"A\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Device:R/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\\"]]"]]',
+      "Device:RotaryEncoder_Switch_MP/1": '[null,[],["[\\"A\\",\\"A\\",\\"passive\\",\\"line\\",[\\"-7.62\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"B\\",\\"B\\",\\"passive\\",\\"line\\",[\\"-7.62\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"C\\",\\"C\\",\\"passive\\",\\"line\\",[\\"-7.62\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"MP\\",\\"MP\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-7.62\\",\\"90\\"],[\\"2.54\\"]]","[\\"S1\\",\\"S1\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"S2\\",\\"S2\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"-2.54\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Interface_USB:STUSB4500QTR/1": '[null,[],["[\\"1\\",\\"CC1DB\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"10.16\\",\\"0\\"],[\\"2.54\\"]]","[\\"10\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-22.86\\",\\"90\\"],[\\"2.54\\"]]","[\\"11\\",\\"ATTACH\\",\\"open_collector\\",\\"line\\",[\\"15.24\\",\\"-12.7\\",\\"180\\"],[\\"2.54\\"]]","[\\"12\\",\\"ADDR0\\",\\"input\\",\\"line\\",[\\"-15.24\\",\\"-15.24\\",\\"0\\"],[\\"2.54\\"]]","[\\"13\\",\\"ADDR1\\",\\"input\\",\\"line\\",[\\"-15.24\\",\\"-17.78\\",\\"0\\"],[\\"2.54\\"]]","[\\"14\\",\\"POWER_OK3\\",\\"open_collector\\",\\"line\\",[\\"15.24\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"15\\",\\"GPIO\\",\\"open_collector\\",\\"line\\",[\\"15.24\\",\\"-15.24\\",\\"180\\"],[\\"2.54\\"]]","[\\"16\\",\\"VBUS_EN_SNK\\",\\"open_collector\\",\\"line\\",[\\"15.24\\",\\"7.62\\",\\"180\\"],[\\"2.54\\"]]","[\\"17\\",\\"A_B_SIDE\\",\\"open_collector\\",\\"line\\",[\\"15.24\\",\\"-10.16\\",\\"180\\"],[\\"2.54\\"]]","[\\"18\\",\\"VBUS_VS_DISCH\\",\\"input\\",\\"line\\",[\\"-15.24\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"19\\",\\"ALERT\\",\\"open_collector\\",\\"line\\",[\\"-15.24\\",\\"-12.7\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"CC1\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"12.7\\",\\"0\\"],[\\"2.54\\"]]","[\\"20\\",\\"POWER_OK2\\",\\"open_collector\\",\\"line\\",[\\"15.24\\",\\"2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"21\\",\\"VREG_1V2\\",\\"power_out\\",\\"line\\",[\\"5.08\\",\\"22.86\\",\\"270\\"],[\\"2.54\\"]]","[\\"22\\",\\"VSYS\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"22.86\\",\\"270\\"],[\\"2.54\\"]]","[\\"23\\",\\"VREG_2V7\\",\\"power_out\\",\\"line\\",[\\"7.62\\",\\"22.86\\",\\"270\\"],[\\"2.54\\"]]","[\\"24\\",\\"VDD\\",\\"power_in\\",\\"line\\",[\\"-2.54\\",\\"22.86\\",\\"270\\"],[\\"2.54\\"]]","[\\"25\\",\\"GND\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-22.86\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"NC\\",\\"no_connect\\",\\"line\\",[\\"-12.7\\",\\"15.24\\",\\"0\\"],[\\"2.54\\"]]","[\\"4\\",\\"CC2\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"5.08\\",\\"0\\"],[\\"2.54\\"]]","[\\"5\\",\\"CC2DB\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"6\\",\\"RESET\\",\\"input\\",\\"line\\",[\\"-15.24\\",\\"17.78\\",\\"0\\"],[\\"2.54\\"]]","[\\"7\\",\\"SCL\\",\\"input\\",\\"line\\",[\\"-15.24\\",\\"-7.62\\",\\"0\\"],[\\"2.54\\"]]","[\\"8\\",\\"SDA\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"-10.16\\",\\"0\\"],[\\"2.54\\"]]","[\\"9\\",\\"DISCH\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"-2.54\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Mechanical:MountingHole/1": "[null,[],[]]",
+      "Power_Protection:USBLC6-2SC6/1": '[null,[],["[\\"1\\",\\"I/O1\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"GND\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-7.62\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"I/O2\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"4\\",\\"I/O2\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"-2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"5\\",\\"VBUS\\",\\"passive\\",\\"line\\",[\\"0\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]","[\\"6\\",\\"I/O1\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "RF_Module:ESP32-S3-WROOM-1/1": '[null,[],["[\\"1\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-27.94\\",\\"90\\"],[\\"2.54\\"]]","[\\"10\\",\\"IO17\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"17.78\\",\\"180\\"],[\\"2.54\\"]]","[\\"11\\",\\"IO18\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"15.24\\",\\"180\\"],[\\"2.54\\"]]","[\\"12\\",\\"IO8\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"13\\",\\"USB_D-\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"12.7\\",\\"180\\"],[\\"2.54\\"]]","[\\"14\\",\\"USB_D+\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"10.16\\",\\"180\\"],[\\"2.54\\"]]","[\\"15\\",\\"IO3\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"10.16\\",\\"0\\"],[\\"2.54\\"]]","[\\"16\\",\\"IO46\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"-17.78\\",\\"180\\"],[\\"2.54\\"]]","[\\"17\\",\\"IO9\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"-5.08\\",\\"0\\"],[\\"2.54\\"]]","[\\"18\\",\\"IO10\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"-7.62\\",\\"0\\"],[\\"2.54\\"]]","[\\"19\\",\\"IO11\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"-10.16\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"3V3\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"27.94\\",\\"270\\"],[\\"2.54\\"]]","[\\"20\\",\\"IO12\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"-12.7\\",\\"0\\"],[\\"2.54\\"]]","[\\"21\\",\\"IO13\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"-15.24\\",\\"0\\"],[\\"2.54\\"]]","[\\"22\\",\\"IO14\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"-17.78\\",\\"0\\"],[\\"2.54\\"]]","[\\"23\\",\\"IO21\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"7.62\\",\\"180\\"],[\\"2.54\\"]]","[\\"24\\",\\"IO47\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"-20.32\\",\\"180\\"],[\\"2.54\\"]]","[\\"25\\",\\"IO48\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"-22.86\\",\\"180\\"],[\\"2.54\\"]]","[\\"26\\",\\"IO45\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"-15.24\\",\\"180\\"],[\\"2.54\\"]]","[\\"27\\",\\"IO0\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"17.78\\",\\"0\\"],[\\"2.54\\"]]","[\\"28\\",\\"IO35\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"5.08\\",\\"180\\"],[\\"2.54\\"]]","[\\"29\\",\\"IO36\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"3\\",\\"EN\\",\\"input\\",\\"line\\",[\\"-15.24\\",\\"22.86\\",\\"0\\"],[\\"2.54\\"]]","[\\"30\\",\\"IO37\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"31\\",\\"IO38\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"-2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"32\\",\\"IO39\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"-5.08\\",\\"180\\"],[\\"2.54\\"]]","[\\"33\\",\\"IO40\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"-7.62\\",\\"180\\"],[\\"2.54\\"]]","[\\"34\\",\\"IO41\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"-10.16\\",\\"180\\"],[\\"2.54\\"]]","[\\"35\\",\\"IO42\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"-12.7\\",\\"180\\"],[\\"2.54\\"]]","[\\"36\\",\\"RXD0\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"20.32\\",\\"180\\"],[\\"2.54\\"]]","[\\"37\\",\\"TXD0\\",\\"bidirectional\\",\\"line\\",[\\"15.24\\",\\"22.86\\",\\"180\\"],[\\"2.54\\"]]","[\\"38\\",\\"IO2\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"12.7\\",\\"0\\"],[\\"2.54\\"]]","[\\"39\\",\\"IO1\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"15.24\\",\\"0\\"],[\\"2.54\\"]]","[\\"4\\",\\"IO4\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"7.62\\",\\"0\\"],[\\"2.54\\"]]","[\\"40\\",\\"GND\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-27.94\\",\\"90\\"],[\\"2.54\\"]]","[\\"41\\",\\"GND\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-27.94\\",\\"90\\"],[\\"2.54\\"]]","[\\"5\\",\\"IO5\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"5.08\\",\\"0\\"],[\\"2.54\\"]]","[\\"6\\",\\"IO6\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"7\\",\\"IO7\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"8\\",\\"IO15\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"-20.32\\",\\"0\\"],[\\"2.54\\"]]","[\\"9\\",\\"IO16\\",\\"bidirectional\\",\\"line\\",[\\"-15.24\\",\\"-22.86\\",\\"0\\"],[\\"2.54\\"]]"]]',
+      "Regulator_Switching:AP63203WU/1": '[null,[],["[\\"1\\",\\"FB\\",\\"input\\",\\"line\\",[\\"10.16\\",\\"-2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"2\\",\\"EN\\",\\"input\\",\\"line\\",[\\"-10.16\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"3\\",\\"IN\\",\\"power_in\\",\\"line\\",[\\"-10.16\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"4\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-7.62\\",\\"90\\"],[\\"2.54\\"]]","[\\"5\\",\\"SW\\",\\"output\\",\\"line\\",[\\"10.16\\",\\"2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"6\\",\\"BST\\",\\"passive\\",\\"line\\",[\\"10.16\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Regulator_Switching:LM5176PWP/1": '[null,[],["[\\"1\\",\\"EN/UVLO\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"12.7\\",\\"0\\"],[\\"5.08\\"]]","[\\"10\\",\\"AGND\\",\\"power_in\\",\\"line\\",[\\"-7.62\\",\\"-25.4\\",\\"90\\"],[\\"5.08\\"]]","[\\"11\\",\\"FB\\",\\"input\\",\\"line\\",[\\"17.78\\",\\"0\\",\\"180\\"],[\\"5.08\\"]]","[\\"12\\",\\"VOSNS\\",\\"output\\",\\"line\\",[\\"17.78\\",\\"12.7\\",\\"180\\"],[\\"5.08\\"]]","[\\"13\\",\\"ISNS(-)\\",\\"input\\",\\"line\\",[\\"17.78\\",\\"-15.24\\",\\"180\\"],[\\"5.08\\"]]","[\\"14\\",\\"ISNS(+)\\",\\"input\\",\\"line\\",[\\"17.78\\",\\"-17.78\\",\\"180\\"],[\\"5.08\\"]]","[\\"15\\",\\"CSG\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"-7.62\\",\\"0\\"],[\\"5.08\\"]]","[\\"16\\",\\"CS\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"-5.08\\",\\"0\\"],[\\"5.08\\"]]","[\\"17\\",\\"PGOOD\\",\\"output\\",\\"line\\",[\\"17.78\\",\\"-2.54\\",\\"180\\"],[\\"5.08\\"]]","[\\"18\\",\\"SW2\\",\\"output\\",\\"line\\",[\\"17.78\\",\\"-10.16\\",\\"180\\"],[\\"5.08\\"]]","[\\"19\\",\\"HDRV2\\",\\"output\\",\\"line\\",[\\"17.78\\",\\"-5.08\\",\\"180\\"],[\\"5.08\\"]]","[\\"2\\",\\"VIN\\",\\"power_in\\",\\"line\\",[\\"5.08\\",\\"25.4\\",\\"270\\"],[\\"5.08\\"]]","[\\"20\\",\\"BOOT2\\",\\"passive\\",\\"line\\",[\\"17.78\\",\\"-7.62\\",\\"180\\"],[\\"5.08\\"]]","[\\"21\\",\\"LDRV2\\",\\"output\\",\\"line\\",[\\"17.78\\",\\"-12.7\\",\\"180\\"],[\\"5.08\\"]]","[\\"22\\",\\"PGND\\",\\"power_in\\",\\"line\\",[\\"-5.08\\",\\"-25.4\\",\\"90\\"],[\\"5.08\\"]]","[\\"23\\",\\"VCC\\",\\"power_in\\",\\"line\\",[\\"17.78\\",\\"17.78\\",\\"180\\"],[\\"5.08\\"]]","[\\"24\\",\\"BIAS\\",\\"input\\",\\"line\\",[\\"17.78\\",\\"15.24\\",\\"180\\"],[\\"5.08\\"]]","[\\"25\\",\\"LDRV1\\",\\"output\\",\\"line\\",[\\"17.78\\",\\"2.54\\",\\"180\\"],[\\"5.08\\"]]","[\\"26\\",\\"BOOT1\\",\\"passive\\",\\"line\\",[\\"17.78\\",\\"7.62\\",\\"180\\"],[\\"5.08\\"]]","[\\"27\\",\\"HDRV1\\",\\"output\\",\\"line\\",[\\"17.78\\",\\"10.16\\",\\"180\\"],[\\"5.08\\"]]","[\\"28\\",\\"SW1\\",\\"output\\",\\"line\\",[\\"17.78\\",\\"5.08\\",\\"180\\"],[\\"5.08\\"]]","[\\"29\\",\\"PowerPAD\\",\\"input\\",\\"line\\",[\\"-2.54\\",\\"-25.4\\",\\"90\\"],[\\"5.08\\"]]","[\\"3\\",\\"VISNS\\",\\"input\\",\\"line\\",[\\"2.54\\",\\"25.4\\",\\"270\\"],[\\"5.08\\"]]","[\\"4\\",\\"MODE\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"5.08\\",\\"0\\"],[\\"5.08\\"]]","[\\"5\\",\\"DITH\\",\\"passive\\",\\"line\\",[\\"-17.78\\",\\"0\\",\\"0\\"],[\\"5.08\\"]]","[\\"6\\",\\"RT/SYNC\\",\\"input\\",\\"line\\",[\\"-17.78\\",\\"2.54\\",\\"0\\"],[\\"5.08\\"]]","[\\"7\\",\\"SLOPE\\",\\"passive\\",\\"line\\",[\\"-17.78\\",\\"-2.54\\",\\"0\\"],[\\"5.08\\"]]","[\\"8\\",\\"SS\\",\\"passive\\",\\"line\\",[\\"-17.78\\",\\"10.16\\",\\"0\\"],[\\"5.08\\"]]","[\\"9\\",\\"COMP\\",\\"passive\\",\\"line\\",[\\"-17.78\\",\\"7.62\\",\\"0\\"],[\\"5.08\\"]]"]]',
+      "Regulator_Switching:MT3608/1": '[null,[],["[\\"1\\",\\"SW\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"2\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-7.62\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"FB\\",\\"input\\",\\"line\\",[\\"7.62\\",\\"-2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"4\\",\\"EN\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"5\\",\\"IN\\",\\"power_in\\",\\"line\\",[\\"-7.62\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"6\\",\\"NC\\",\\"no_connect\\",\\"line\\",[\\"5.08\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Sensor_Energy:INA228/1": '[null,[],["[\\"1\\",\\"A1\\",\\"input\\",\\"line\\",[\\"10.16\\",\\"7.62\\",\\"180\\"],[\\"2.54\\"]]","[\\"10\\",\\"Vin+\\",\\"input\\",\\"line\\",[\\"-10.16\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"A0\\",\\"input\\",\\"line\\",[\\"10.16\\",\\"5.08\\",\\"180\\"],[\\"2.54\\"]]","[\\"3\\",\\"~{Alert}\\",\\"open_collector\\",\\"line\\",[\\"10.16\\",\\"-7.62\\",\\"180\\"],[\\"2.54\\"]]","[\\"4\\",\\"SDA\\",\\"bidirectional\\",\\"line\\",[\\"10.16\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"5\\",\\"SCL\\",\\"input\\",\\"line\\",[\\"10.16\\",\\"-2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"6\\",\\"VS\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"12.7\\",\\"270\\"],[\\"2.54\\"]]","[\\"7\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-12.7\\",\\"90\\"],[\\"2.54\\"]]","[\\"8\\",\\"Vbus\\",\\"input\\",\\"line\\",[\\"-10.16\\",\\"7.62\\",\\"0\\"],[\\"2.54\\"]]","[\\"9\\",\\"Vin-\\",\\"input\\",\\"line\\",[\\"-10.16\\",\\"-5.08\\",\\"0\\"],[\\"2.54\\"]]"]]',
+      "Simulation_SPICE:IPULSE/1": '[null,[["Sim.Device","I"],["Sim.Params","y1=0 y2=1 td=2n tr=2n tf=2n tw=50n per=100n"],["Sim.Pins","1=+ 2=-"],["Sim.Type","PULSE"]],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "Simulation_SPICE:VDC/1": '[null,[["Sim.Device","V"],["Sim.Pins","1=+ 2=-"],["Sim.Type","DC"]],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "Switch:SW_Push/1": '[null,[],["[\\"1\\",\\"1\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"2\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Transistor_FET:2N7002/1": '[null,[],["[\\"1\\",\\"G\\",\\"input\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"S\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"D\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]"]]',
+      "Transistor_FET:CSD18563Q5A/1": '[null,[],["[\\"1\\",\\"S\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]","[\\"2\\",\\"S\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"S\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]","[\\"4\\",\\"G\\",\\"input\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"5.08\\"]]","[\\"5\\",\\"D\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]"]]',
+      "Transistor_FET:Q_PMOS_GDS/1": '[null,[],["[\\"1\\",\\"G\\",\\"input\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"D\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]","[\\"3\\",\\"S\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "power:+3V3/1": '[["global"],[],["[\\"1\\",\\"\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]',
+      "power:GND/1": '[["global"],[],["[\\"1\\",\\"\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"270\\"],[\\"0\\"]]"]]',
+      "power:PWR_FLAG/1": '[["global"],[],["[\\"1\\",\\"\\",\\"power_out\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]',
+      "power:VBUS/1": '[["global"],[],["[\\"1\\",\\"\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]'
+    },
+    noConnectPins: [
+      "J1.A8",
+      "J1.B8",
+      "U1.11",
+      "U1.14",
+      "U1.15",
+      "U1.17",
+      "U1.20",
+      "U1.3",
+      "U4.10",
+      "U4.11",
+      "U4.12",
+      "U4.15",
+      "U4.16",
+      "U4.17",
+      "U4.21",
+      "U4.23",
+      "U4.24",
+      "U4.25",
+      "U4.26",
+      "U4.28",
+      "U4.29",
+      "U4.30",
+      "U4.36",
+      "U4.37",
+      "U4.4",
+      "U4.5",
+      "U4.6",
+      "U4.7",
+      "U4.8",
+      "U4.9",
+      "U5.17",
+      "U7.3",
+      "U8.6"
+    ],
+    entries: [
+      "PE_AP63203",
+      "PE_AUX_NMOS",
+      "PE_DAC",
+      "PE_ENCODER",
+      "PE_ESD",
+      "PE_ESP",
+      "PE_GATE_BOOST",
+      "PE_INA",
+      "PE_LED",
+      "PE_LM5176",
+      "PE_LV_NMOS",
+      "PE_OPEN",
+      "PE_OUTPUT",
+      "PE_PMOS",
+      "PE_SCHOTTKY",
+      "PE_STUSB",
+      "PE_TVS24",
+      "PE_Z12"
+    ],
+    parts: {
+      "#FLG085/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[]]',
+      "#FLG087/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[]]',
+      "#FLG088/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[]]',
+      "#FLG089/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[]]',
+      "#FLG090/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[]]',
+      "#FLG091/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[]]',
+      "#FLG092/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[]]',
+      "#FLG093/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[]]',
+      "#PWR001/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR002/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR003/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR004/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR005/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR006/1": '["power:VBUS/1","power",true,"VBUS",[]]',
+      "#PWR007/1": '["power:+3V3/1","power",true,"3V3",[]]',
+      "#PWR008/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR011/1": '["power:VBUS/1","power",true,"VBUS",[]]',
+      "#PWR016/1": '["power:+3V3/1","power",true,"3V3",[]]',
+      "#PWR018/1": '["power:+3V3/1","power",true,"3V3",[]]',
+      "#PWR025/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR026/1": '["power:+3V3/1","power",true,"3V3",[]]',
+      "#PWR033/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR034/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR035/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR036/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR037/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR038/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR048/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR059/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR060/1": '["power:+3V3/1","power",true,"3V3",[]]',
+      "#PWR061/1": '["power:+3V3/1","power",true,"3V3",[]]',
+      "#PWR062/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR063/1": '["power:+3V3/1","power",true,"3V3",[]]',
+      "#PWR064/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR066/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR075/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR076/1": '["power:+3V3/1","power",true,"3V3",[]]',
+      "#PWR078/1": '["power:+3V3/1","power",true,"3V3",[]]',
+      "#PWR086/1": '["power:GND/1","power",true,"GND",[]]',
+      "C1/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C10/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C11/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C12/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C13/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C14/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C15/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C16/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C17/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C18/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C19/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C2/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C20/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C21/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C22/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C23/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C24/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C25/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C26/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C27/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C28/1": '["Device:C_Polarized/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C29/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C3/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C30/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C31/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C32/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C33/1": '["Device:C_Polarized/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C34/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C35/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C36/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C37/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C38/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C39/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C4/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C40/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C41/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C5/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C6/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C7/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C8/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C9/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "D1/1": '["Device:D_Zener/1","SUBCKT",true,"SMBJ24A",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_TVS24"],["Sim.Pins","1=1 2=2"]]',
+      "D2/1": '["Device:D_Schottky/1","SUBCKT",true,"B5819W",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_SCHOTTKY"],["Sim.Pins","1=1 2=2"]]',
+      "D3/1": '["Device:D_Schottky/1","SUBCKT",true,"B5819W",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_SCHOTTKY"],["Sim.Pins","1=1 2=2"]]',
+      "D4/1": '["Device:D_Zener/1","SUBCKT",true,"BZT52C12",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_Z12"],["Sim.Pins","1=1 2=2"]]',
+      "D5/1": '["Device:D_Schottky/1","SUBCKT",true,"B5819W",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_SCHOTTKY"],["Sim.Pins","1=1 2=2"]]',
+      "D6/1": '["Device:D_Zener/1","SUBCKT",true,"SMBJ24A",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_TVS24"],["Sim.Pins","1=1 2=2"]]',
+      "D7/1": '["Device:LED/1","SUBCKT",true,"Green (PWR)",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_LED"],["Sim.Pins","1=1 2=2"]]',
+      "D8/1": '["Device:LED/1","SUBCKT",true,"Green (PD)",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_LED"],["Sim.Pins","1=1 2=2"]]',
+      "D9/1": '["Device:LED/1","SUBCKT",true,"Red (OUT)",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_LED"],["Sim.Pins","1=1 2=2"]]',
+      "H1/1": '["Mechanical:MountingHole/1","off",false,"M3",[["in_bom","no"]]]',
+      "H2/1": '["Mechanical:MountingHole/1","off",false,"M3",[["in_bom","no"]]]',
+      "H3/1": '["Mechanical:MountingHole/1","off",false,"M3",[["in_bom","no"]]]',
+      "H4/1": '["Mechanical:MountingHole/1","off",false,"M3",[["in_bom","no"]]]',
+      "I1/1": '["Simulation_SPICE:IPULSE/1","I",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","I"],["Sim.Pins","1=+ 2=-"]]',
+      "J1/1": '["Connector:USB_C_Receptacle_USB2.0_16P/1","off",false,"USB-C PD",[]]',
+      "J2/1": '["Connector:Screw_Terminal_01x02/1","off",false,"OUT",[]]',
+      "J3/1": '["Connector_Generic:Conn_01x04/1","off",false,"OLED",[]]',
+      "L1/1": '["Device:L/1","L",true,"",[],["Sim.Device","L"],["Sim.Pins","1=+ 2=-"]]',
+      "L2/1": '["Device:L/1","L",true,"",[],["Sim.Device","L"],["Sim.Pins","1=+ 2=-"]]',
+      "L3/1": '["Device:L/1","L",true,"",[],["Sim.Device","L"],["Sim.Pins","1=+ 2=-"]]',
+      "Q1/1": '["Transistor_FET:Q_PMOS_GDS/1","SUBCKT",true,"AOD4185",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_PMOS"],["Sim.Pins","2=1 1=2 3=3"]]',
+      "Q2/1": '["Transistor_FET:CSD18563Q5A/1","SUBCKT",true,"CSD18563Q5A",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_LV_NMOS"],["Sim.Pins","5=1 4=2 1=3"]]',
+      "Q3/1": '["Transistor_FET:CSD18563Q5A/1","SUBCKT",true,"CSD18563Q5A",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_LV_NMOS"],["Sim.Pins","5=1 4=2 1=3"]]',
+      "Q4/1": '["Transistor_FET:CSD18563Q5A/1","SUBCKT",true,"CSD18563Q5A",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_LV_NMOS"],["Sim.Pins","5=1 4=2 1=3"]]',
+      "Q5/1": '["Transistor_FET:CSD18563Q5A/1","SUBCKT",true,"CSD18563Q5A",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_LV_NMOS"],["Sim.Pins","5=1 4=2 1=3"]]',
+      "Q6/1": '["Transistor_FET:CSD18563Q5A/1","SUBCKT",true,"CSD18563Q5A",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_OUTPUT"],["Sim.Pins","5=1 4=2 1=3"]]',
+      "Q7/1": '["Transistor_FET:2N7002/1","SUBCKT",true,"2N7002",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_AUX_NMOS"],["Sim.Pins","3=1 1=2 2=3"]]',
+      "R1/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R10/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R11/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R12/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R13/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R14/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R15/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R16/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R17/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R18/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R19/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R2/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R20/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R21/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R22/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R23/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R24/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R25/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R26/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R27/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R28/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R29/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R3/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R30/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R31/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R32/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R33/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R34/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R35/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R36/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R37/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R38/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R39/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R4/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R40/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R41/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R42/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R5/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R6/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R7/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R8/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R9/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R901/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R902/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "SW1/1": '["Switch:SW_Push/1","SUBCKT",true,"BOOT",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_OPEN"],["Sim.Pins","1=1 2=2"]]',
+      "SW2/1": '["Switch:SW_Push/1","SUBCKT",true,"RESET",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_OPEN"],["Sim.Pins","1=1 2=2"]]',
+      "SW3/1": '["Device:RotaryEncoder_Switch_MP/1","SUBCKT",true,"EC11E15244G1",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_ENCODER"],["Sim.Pins","A=1 B=2 C=3 S1=4 S2=5"]]',
+      "U1/1": '["Interface_USB:STUSB4500QTR/1","SUBCKT",true,"STUSB4500QTR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_STUSB"],["Sim.Pins","2=1 4=2 6=3 7=4 8=5 9=6 10=7 16=8 18=9 19=10 21=11 23=12 24=13"]]',
+      "U2/1": '["Power_Protection:USBLC6-2SC6/1","SUBCKT",true,"USBLC6-2SC6",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_ESD"],["Sim.Pins","1=1 2=2 3=3 5=4"]]',
+      "U3/1": '["Regulator_Switching:AP63203WU/1","SUBCKT",true,"AP63203WU-7",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_AP63203"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6"]]',
+      "U4/1": '["RF_Module:ESP32-S3-WROOM-1/1","SUBCKT",true,"ESP32-S3-WROOM-1-N8R8",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_ESP"],["Sim.Pins","1=1 2=2 3=3 18=4 20=5 22=6 38=7 39=8"]]',
+      "U5/1": '["Regulator_Switching:LM5176PWP/1","SUBCKT",true,"LM5176PWPR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_LM5176"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8 9=9 10=10 11=11 12=12 13=13 14=14 15=15 16=16 17=17 18=18 19=19 20=20 21=21 22=22 23=23 24=24 25=25 26=26 27=27 28=28"]]',
+      "U6/1": '["Analog_DAC:MCP4725xxx-xCH/1","SUBCKT",true,"MCP4725A0T-E/CH",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_DAC"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5"]]',
+      "U7/1": '["Sensor_Energy:INA228/1","SUBCKT",true,"INA228AIDGSR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_INA"],["Sim.Pins","6=1 7=2 8=3 9=4 10=5"]]',
+      "U8/1": '["Regulator_Switching:MT3608/1","SUBCKT",true,"MT3608",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_USB.lib"],["Sim.Name","PE_GATE_BOOST"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5"]]',
+      "V1/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]'
+    },
+    nets: [
+      "#FLG085/1.1 #PWR001/1.1 #PWR002/1.1 #PWR003/1.1 #PWR004/1.1 #PWR005/1.1 #PWR008/1.1 #PWR025/1.1 #PWR033/1.1 #PWR034/1.1 #PWR035/1.1 #PWR036/1.1 #PWR037/1.1 #PWR038/1.1 #PWR048/1.1 #PWR059/1.1 #PWR062/1.1 #PWR064/1.1 #PWR066/1.1 #PWR075/1.1 #PWR086/1.1 0 C1/1.2 C10/1.2 C11/1.2 C12/1.2 C13/1.2 C14/1.2 C17/1.2 C18/1.2 C19/1.2 C2/1.2 C20/1.2 C23/1.2 C24/1.2 C25/1.2 C26/1.2 C27/1.2 C28/1.2 C29/1.2 C3/1.2 C30/1.2 C31/1.2 C32/1.2 C33/1.2 C34/1.2 C35/1.2 C36/1.2 C37/1.2 C38/1.2 C39/1.2 C4/1.2 C40/1.2 C41/1.2 C6/1.2 C8/1.2 C9/1.2 D1/1.2 D6/1.2 D7/1.1 D8/1.1 D9/1.1 I1/1.2 J1/1.A1 J1/1.A12 J1/1.B1 J1/1.B12 J1/1.SH J2/1.2 J3/1.1 Q7/1.2 R14/1.2 R16/1.2 R18/1.2 R19/1.2 R21/1.1 R25/1.2 R34/1.2 R6/1.2 R901/1.2 R902/1.2 SW1/1.2 SW2/1.2 SW3/1.C SW3/1.MP SW3/1.S1 U1/1.10 U1/1.12 U1/1.13 U1/1.22 U1/1.25 U2/1.2 U3/1.4 U4/1.1 U4/1.40 U4/1.41 U5/1.10 U5/1.22 U5/1.24 U5/1.29 U5/1.5 U6/1.2 U6/1.6 U7/1.1 U7/1.2 U7/1.7 U8/1.2",
+      "#FLG087/1.1 #PWR006/1.1 #PWR011/1.1 C6/1.1 D1/1.1 J1/1.A4 J1/1.A9 J1/1.B4 J1/1.B9 Q1/1.3 R1/1.1 R3/1.1 R8/1.1 U3/1.2 U3/1.3 V1/1.1",
+      "#FLG088/1.1 C24/1.1 C25/1.1 C26/1.1 C27/1.1 C28/1.1 C5/1.2 Q1/1.2 Q2/1.5 R10/1.1 R2/1.2 R32/1.1",
+      "#FLG089/1.1 #PWR007/1.1 #PWR016/1.1 #PWR018/1.1 #PWR026/1.1 #PWR060/1.1 #PWR061/1.1 #PWR063/1.1 #PWR076/1.1 #PWR078/1.1 C10/1.1 C11/1.1 C34/1.1 C35/1.1 C8/1.1 C9/1.1 J3/1.2 L1/1.2 R31/1.1 R35/1.1 R36/1.1 R37/1.1 R38/1.1 R39/1.1 R40/1.1 R7/1.1 R9/1.1 U2/1.5 U3/1.1 U4/1.2 U6/1.3 U7/1.6",
+      "#FLG090/1.1 C14/1.1 D2/1.2 D3/1.2 U5/1.23",
+      "#FLG091/1.1 C13/1.1 R10/1.2 R11/1.1 U5/1.2",
+      "#FLG092/1.1 C36/1.1 L3/1.1 R32/1.2 U8/1.4 U8/1.5",
+      "#FLG093/1.1 C1/1.1 R8/1.2 U1/1.24",
+      "C12/1.1 R9/1.2 SW2/1.1 U4/1.3",
+      "C15/1.1 D2/1.1 U5/1.26",
+      "C15/1.2 R12/1.2 U5/1.28",
+      "C16/1.1 D3/1.1 U5/1.20",
+      "C16/1.2 R13/1.2 U5/1.18",
+      "C17/1.1 U5/1.8",
+      "C18/1.1 R15/1.2",
+      "C19/1.1 R15/1.1 U5/1.9",
+      "C2/1.1 U1/1.21",
+      "C20/1.1 U5/1.7",
+      "C21/1.1 R20/1.2 U5/1.16",
+      "C21/1.2 R21/1.2 U5/1.15",
+      "C22/1.1 R22/1.2 U5/1.14 U7/1.10",
+      "C22/1.2 R23/1.2 U5/1.13 U7/1.9",
+      "C23/1.1 R24/1.2 U5/1.12",
+      "C29/1.1 C30/1.1 C31/1.1 C32/1.1 C33/1.1 Q5/1.5 R17/1.1 R22/1.1 R24/1.1 R27/1.1",
+      "C3/1.1 U1/1.23",
+      "C37/1.1 D5/1.1 R29/1.1 R33/1.1",
+      "C38/1.1 D4/1.2 D6/1.1 I1/1.1 J2/1.1 Q6/1.1 Q6/1.2 Q6/1.3 R902/1.1",
+      "C39/1.1 R35/1.2 SW3/1.A U4/1.35",
+      "C4/1.1 R1/1.2 U1/1.18",
+      "C40/1.1 R36/1.2 SW3/1.B U4/1.34",
+      "C41/1.1 R37/1.2 SW3/1.S2 U4/1.33",
+      "C5/1.1 R5/1.2",
+      "C7/1.1 U3/1.6",
+      "C7/1.2 L1/1.1 U3/1.5",
+      "D4/1.1 Q6/1.4 R29/1.2 R30/1.1",
+      "D5/1.2 L3/1.2 U8/1.1",
+      "D7/1.2 R40/1.2",
+      "D8/1.2 R41/1.2",
+      "D9/1.2 R42/1.2",
+      "J1/1.A5 U1/1.1 U1/1.2",
+      "J1/1.A6 J1/1.B6 U2/1.1 U2/1.6 U4/1.14",
+      "J1/1.A7 J1/1.B7 U2/1.3 U2/1.4 U4/1.13",
+      "J1/1.A8",
+      "J1/1.B5 U1/1.4 U1/1.5",
+      "J1/1.B8",
+      "J3/1.3 R38/1.2 U1/1.7 U4/1.32 U6/1.5 U7/1.5",
+      "J3/1.4 R39/1.2 U1/1.8 U4/1.31 U6/1.4 U7/1.4",
+      "L2/1.1 Q2/1.1 Q2/1.2 Q2/1.3 Q3/1.5 R12/1.1",
+      "L2/1.2 Q4/1.5 Q5/1.1 Q5/1.2 Q5/1.3 R13/1.1",
+      "Q1/1.1 R3/1.2 R4/1.1 R5/1.1",
+      "Q2/1.4 U5/1.27",
+      "Q3/1.1 Q3/1.2 Q3/1.3 Q4/1.1 Q4/1.2 Q4/1.3 R20/1.1 R25/1.1",
+      "Q3/1.4 U5/1.25",
+      "Q4/1.4 U5/1.21",
+      "Q5/1.4 U5/1.19",
+      "Q6/1.5 R23/1.1 R27/1.2 R28/1.1",
+      "Q7/1.1 R31/1.2 U4/1.22",
+      "Q7/1.3 R30/1.2",
+      "R11/1.2 U5/1.3",
+      "R14/1.1 U5/1.6",
+      "R16/1.1 U5/1.4",
+      "R17/1.2 R18/1.1 R26/1.2 U5/1.11",
+      "R19/1.1 U4/1.20 U5/1.1",
+      "R2/1.1 U1/1.9",
+      "R26/1.1 U6/1.1",
+      "R28/1.2 U7/1.8",
+      "R33/1.2 R34/1.1 U8/1.3",
+      "R4/1.2 U1/1.16",
+      "R41/1.1 U4/1.39",
+      "R42/1.1 U4/1.38",
+      "R6/1.1 U1/1.6 U4/1.18",
+      "R7/1.2 U1/1.19 U4/1.19",
+      "R901/1.1 V1/1.2",
+      "SW1/1.1 U4/1.27",
+      "U1/1.11",
+      "U1/1.14",
+      "U1/1.15",
+      "U1/1.17",
+      "U1/1.20",
+      "U1/1.3",
+      "U4/1.10",
+      "U4/1.11",
+      "U4/1.12",
+      "U4/1.15",
+      "U4/1.16",
+      "U4/1.17",
+      "U4/1.21",
+      "U4/1.23",
+      "U4/1.24",
+      "U4/1.25",
+      "U4/1.26",
+      "U4/1.28",
+      "U4/1.29",
+      "U4/1.30",
+      "U4/1.36",
+      "U4/1.37",
+      "U4/1.4",
+      "U4/1.5",
+      "U4/1.6",
+      "U4/1.7",
+      "U4/1.8",
+      "U4/1.9",
+      "U5/1.17",
+      "U7/1.3",
+      "U8/1.6"
+    ]
+  },
+  "bldc-inverter": {
+    symbols: {
+      "Connector:Conn_ARM_JTAG_SWD_10/1": '[null,[],["[\\"1\\",\\"VTref\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"15.24\\",\\"270\\"],[\\"2.54\\"]]","[\\"10\\",\\"~{RESET}\\",\\"open_collector\\",\\"line\\",[\\"12.7\\",\\"7.62\\",\\"180\\"],[\\"2.54\\"]]","[\\"2\\",\\"SWDIO/TMS\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"3\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-15.24\\",\\"90\\"],[\\"2.54\\"]]","[\\"4\\",\\"SWCLK/TCK\\",\\"output\\",\\"line\\",[\\"12.7\\",\\"2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"5\\",\\"GND\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-15.24\\",\\"90\\"],[\\"2.54\\"]]","[\\"6\\",\\"SWO/TDO\\",\\"input\\",\\"line\\",[\\"12.7\\",\\"-2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"7\\",\\"KEY\\",\\"no_connect\\",\\"line\\",[\\"-10.16\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"8\\",\\"NC/TDI\\",\\"output\\",\\"line\\",[\\"12.7\\",\\"-5.08\\",\\"180\\"],[\\"2.54\\"]]","[\\"9\\",\\"GNDDetect\\",\\"passive\\",\\"line\\",[\\"-2.54\\",\\"-15.24\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "Connector:Screw_Terminal_01x02/1": '[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]","[\\"2\\",\\"Pin_2\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]"]]',
+      "Connector:Screw_Terminal_01x03/1": '[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"2\\",\\"Pin_2\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]","[\\"3\\",\\"Pin_3\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]"]]',
+      "Connector_Generic_MountingPin:Conn_01x03_MountingPin/1": '[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"2\\",\\"Pin_2\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]","[\\"3\\",\\"Pin_3\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"MP\\",\\"MountPin\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-7.62\\",\\"90\\"],[\\"3.048\\"]]"]]',
+      "Device:C/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"2.794\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"2.794\\"]]"]]',
+      "Device:C_Polarized/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"2.794\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"2.794\\"]]"]]',
+      "Device:Crystal_GND24/1": '[null,[],["[\\"1\\",\\"1\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"1.27\\"]]","[\\"2\\",\\"G\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-5.08\\",\\"90\\"],[\\"1.27\\"]]","[\\"3\\",\\"3\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"1.27\\"]]","[\\"4\\",\\"G\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-5.08\\",\\"90\\"],[\\"1.27\\"]]"]]',
+      "Device:D_Schottky/1": '[null,[],["[\\"1\\",\\"K\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"A\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Device:FerriteBead/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"2.54\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "Device:L/1": '[null,[],["[\\"1\\",\\"1\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"2\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\\"]]"]]',
+      "Device:LED/1": '[null,[["Sim.Pins","1=K 2=A"]],["[\\"1\\",\\"K\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"A\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Device:R/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\\"]]"]]',
+      "Device:Thermistor_NTC/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\\"]]"]]',
+      "Diode:SMAJ24A/1": '[null,[],["[\\"1\\",\\"A1\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"A2\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Driver_FET:IR2104/1": '[null,[],["[\\"1\\",\\"VCC\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"12.7\\",\\"270\\"],[\\"2.54\\"]]","[\\"2\\",\\"IN\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"3\\",\\"~{SD}\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"4\\",\\"COM\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-12.7\\",\\"90\\"],[\\"2.54\\"]]","[\\"5\\",\\"LO\\",\\"output\\",\\"line\\",[\\"7.62\\",\\"-7.62\\",\\"180\\"],[\\"2.54\\"]]","[\\"6\\",\\"VS\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"-5.08\\",\\"180\\"],[\\"2.54\\"]]","[\\"7\\",\\"HO\\",\\"output\\",\\"line\\",[\\"7.62\\",\\"5.08\\",\\"180\\"],[\\"2.54\\"]]","[\\"8\\",\\"VB\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"7.62\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Interface_CAN_LIN:TCAN332G/1": '[null,[],["[\\"1\\",\\"TXD\\",\\"input\\",\\"line\\",[\\"-12.7\\",\\"5.08\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-10.16\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"VCC\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"10.16\\",\\"270\\"],[\\"2.54\\"]]","[\\"4\\",\\"RXD\\",\\"tri_state\\",\\"line\\",[\\"-12.7\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"5\\",\\"NC\\",\\"no_connect\\",\\"line\\",[\\"-10.16\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"6\\",\\"CANL\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"-2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"7\\",\\"CANH\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"8\\",\\"NC\\",\\"no_connect\\",\\"line\\",[\\"-10.16\\",\\"-5.08\\",\\"0\\"],[\\"2.54\\"]]"]]',
+      "MCU_ST_STM32G4:STM32G431KBTx/1": '[null,[],["[\\"1\\",\\"VDD\\",\\"power_in\\",\\"line\\",[\\"-2.54\\",\\"27.94\\",\\"270\\"],[\\"2.54\\"]]","[\\"10\\",\\"PA5\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"7.62\\",\\"180\\"],[\\"2.54\\"]]","[\\"11\\",\\"PA6\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"5.08\\",\\"180\\"],[\\"2.54\\"]]","[\\"12\\",\\"PA7\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"13\\",\\"PB0\\",\\"bidirectional\\",\\"line\\",[\\"-12.7\\",\\"7.62\\",\\"0\\"],[\\"2.54\\"]]","[\\"14\\",\\"VSSA\\",\\"power_in\\",\\"line\\",[\\"2.54\\",\\"-25.4\\",\\"90\\"],[\\"2.54\\"]]","[\\"15\\",\\"VDDA\\",\\"power_in\\",\\"line\\",[\\"2.54\\",\\"27.94\\",\\"270\\"],[\\"2.54\\"]]","[\\"16\\",\\"VSS\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-25.4\\",\\"90\\"],[\\"2.54\\"]]","[\\"17\\",\\"VDD\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"27.94\\",\\"270\\"],[\\"2.54\\"]]","[\\"18\\",\\"PA8\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"19\\",\\"PA9\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"-2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"2\\",\\"PF0\\",\\"bidirectional\\",\\"line\\",[\\"-12.7\\",\\"15.24\\",\\"0\\"],[\\"2.54\\"]]","[\\"20\\",\\"PA10\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"-5.08\\",\\"180\\"],[\\"2.54\\"]]","[\\"21\\",\\"PA11\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"-7.62\\",\\"180\\"],[\\"2.54\\"]]","[\\"22\\",\\"PA12\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"-10.16\\",\\"180\\"],[\\"2.54\\"]]","[\\"23\\",\\"PA13\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"-12.7\\",\\"180\\"],[\\"2.54\\"]]","[\\"24\\",\\"PA14\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"-15.24\\",\\"180\\"],[\\"2.54\\"]]","[\\"25\\",\\"PA15\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"-17.78\\",\\"180\\"],[\\"2.54\\"]]","[\\"26\\",\\"PB3\\",\\"bidirectional\\",\\"line\\",[\\"-12.7\\",\\"5.08\\",\\"0\\"],[\\"2.54\\"]]","[\\"27\\",\\"PB4\\",\\"bidirectional\\",\\"line\\",[\\"-12.7\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"28\\",\\"PB5\\",\\"bidirectional\\",\\"line\\",[\\"-12.7\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"29\\",\\"PB6\\",\\"bidirectional\\",\\"line\\",[\\"-12.7\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"3\\",\\"PF1\\",\\"bidirectional\\",\\"line\\",[\\"-12.7\\",\\"12.7\\",\\"0\\"],[\\"2.54\\"]]","[\\"30\\",\\"PB7\\",\\"bidirectional\\",\\"line\\",[\\"-12.7\\",\\"-5.08\\",\\"0\\"],[\\"2.54\\"]]","[\\"31\\",\\"PB8\\",\\"bidirectional\\",\\"line\\",[\\"-12.7\\",\\"-7.62\\",\\"0\\"],[\\"2.54\\"]]","[\\"32\\",\\"VSS\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-25.4\\",\\"90\\"],[\\"2.54\\"]]","[\\"4\\",\\"PG10\\",\\"bidirectional\\",\\"line\\",[\\"-12.7\\",\\"20.32\\",\\"0\\"],[\\"2.54\\"]]","[\\"5\\",\\"PA0\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"20.32\\",\\"180\\"],[\\"2.54\\"]]","[\\"6\\",\\"PA1\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"17.78\\",\\"180\\"],[\\"2.54\\"]]","[\\"7\\",\\"PA2\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"15.24\\",\\"180\\"],[\\"2.54\\"]]","[\\"8\\",\\"PA3\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"12.7\\",\\"180\\"],[\\"2.54\\"]]","[\\"9\\",\\"PA4\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"10.16\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Mechanical:MountingHole/1": "[null,[],[]]",
+      "Regulator_Linear:L78L12_SOT89/1": '[null,[],["[\\"1\\",\\"OUT\\",\\"power_out\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"2\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-7.62\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"IN\\",\\"power_in\\",\\"line\\",[\\"-7.62\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]"]]',
+      "Regulator_Switching:AP63203WU/1": '[null,[],["[\\"1\\",\\"FB\\",\\"input\\",\\"line\\",[\\"10.16\\",\\"-2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"2\\",\\"EN\\",\\"input\\",\\"line\\",[\\"-10.16\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"3\\",\\"IN\\",\\"power_in\\",\\"line\\",[\\"-10.16\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"4\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-7.62\\",\\"90\\"],[\\"2.54\\"]]","[\\"5\\",\\"SW\\",\\"output\\",\\"line\\",[\\"10.16\\",\\"2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"6\\",\\"BST\\",\\"passive\\",\\"line\\",[\\"10.16\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Sensor_Magnetic:MT6701CT/1": '[null,[],["[\\"1\\",\\"VDD\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"17.78\\",\\"270\\"],[\\"2.54\\"]]","[\\"2\\",\\"MODE\\",\\"input\\",\\"line\\",[\\"-12.7\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"3\\",\\"OUT\\",\\"output\\",\\"line\\",[\\"12.7\\",\\"-7.62\\",\\"180\\"],[\\"2.54\\"]]","[\\"4\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-17.78\\",\\"90\\"],[\\"2.54\\"]]","[\\"5\\",\\"PUSH\\",\\"output\\",\\"line\\",[\\"12.7\\",\\"-12.7\\",\\"180\\"],[\\"2.54\\"]]","[\\"6\\",\\"A\\",\\"output\\",\\"line\\",[\\"12.7\\",\\"12.7\\",\\"180\\"],[\\"2.54\\"]]","[\\"7\\",\\"B\\",\\"output\\",\\"line\\",[\\"12.7\\",\\"10.16\\",\\"180\\"],[\\"2.54\\"]]","[\\"8\\",\\"Z\\",\\"output\\",\\"line\\",[\\"12.7\\",\\"7.62\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Simulation_SPICE:VDC/1": '[null,[["Sim.Device","V"],["Sim.Pins","1=+ 2=-"],["Sim.Type","DC"]],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "Switch:SW_SPDT/1": '[null,[],["[\\"1\\",\\"A\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"2\\",\\"B\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"3\\",\\"C\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"-2.54\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Transistor_FET:BSC028N06LS3/1": '[null,[],["[\\"1\\",\\"S\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]","[\\"2\\",\\"S\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"S\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]","[\\"4\\",\\"G\\",\\"input\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"5.08\\"]]","[\\"5\\",\\"D\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]"]]',
+      "power:+3V3/1": '[["global"],[],["[\\"1\\",\\"\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]',
+      "power:GND/1": '[["global"],[],["[\\"1\\",\\"\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"270\\"],[\\"0\\"]]"]]',
+      "power:PWR_FLAG/1": '[["global"],[],["[\\"1\\",\\"\\",\\"power_out\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]'
+    },
+    noConnectPins: [
+      "J2.7",
+      "J2.8",
+      "SW1.3",
+      "U1.2",
+      "U3.30",
+      "U3.7",
+      "U7.3",
+      "U7.5",
+      "U8.5",
+      "U8.8"
+    ],
+    entries: [
+      "PE_ANGLE",
+      "PE_AP63203",
+      "PE_BEAD",
+      "PE_CAN",
+      "PE_IR2104",
+      "PE_JUMPER",
+      "PE_LED",
+      "PE_LV_NMOS",
+      "PE_NTC10",
+      "PE_REG_12V",
+      "PE_SCHOTTKY",
+      "PE_SPWM",
+      "PE_TVS24",
+      "PE_XTAL"
+    ],
+    parts: {
+      "#FLG074/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[]]',
+      "#FLG076/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[]]',
+      "#FLG077/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[]]',
+      "#FLG078/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[]]',
+      "#PWR001/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR002/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR006/1": '["power:+3V3/1","power",true,"3V3",[]]',
+      "#PWR014/1": '["power:+3V3/1","power",true,"3V3",[]]',
+      "#PWR015/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR016/1": '["power:+3V3/1","power",true,"3V3",[]]',
+      "#PWR017/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR019/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR020/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR021/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR035/1": '["power:+3V3/1","power",true,"3V3",[]]',
+      "#PWR038/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR039/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR044/1": '["power:+3V3/1","power",true,"3V3",[]]',
+      "#PWR045/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR046/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR051/1": '["power:+3V3/1","power",true,"3V3",[]]',
+      "#PWR052/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR053/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR058/1": '["power:+3V3/1","power",true,"3V3",[]]',
+      "#PWR059/1": '["power:+3V3/1","power",true,"3V3",[]]',
+      "#PWR060/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR061/1": '["power:+3V3/1","power",true,"3V3",[]]',
+      "#PWR062/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR069/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR075/1": '["power:GND/1","power",true,"GND",[]]',
+      "C1/1": '["Device:C_Polarized/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C10/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C11/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C12/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C13/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C14/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C15/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C16/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C17/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C18/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C19/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C2/1": '["Device:C_Polarized/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C20/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C21/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C22/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C23/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C24/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C25/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C26/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C27/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C28/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C29/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C3/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C30/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C31/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C32/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C33/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C34/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C4/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C5/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C6/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C7/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C8/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C9/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "D1/1": '["Diode:SMAJ24A/1","SUBCKT",true,"SMAJ24A",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_TVS24"],["Sim.Pins","1=1 2=2"]]',
+      "D2/1": '["Device:D_Schottky/1","SUBCKT",true,"B5819W",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_SCHOTTKY"],["Sim.Pins","1=1 2=2"]]',
+      "D3/1": '["Device:D_Schottky/1","SUBCKT",true,"B5819W",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_SCHOTTKY"],["Sim.Pins","1=1 2=2"]]',
+      "D4/1": '["Device:D_Schottky/1","SUBCKT",true,"B5819W",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_SCHOTTKY"],["Sim.Pins","1=1 2=2"]]',
+      "D5/1": '["Device:LED/1","SUBCKT",true,"Green (PWR)",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_LED"],["Sim.Pins","1=1 2=2"]]',
+      "D6/1": '["Device:LED/1","SUBCKT",true,"Red (STAT)",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_LED"],["Sim.Pins","1=1 2=2"]]',
+      "D7/1": '["Device:LED/1","SUBCKT",true,"Orange (CAN)",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_LED"],["Sim.Pins","1=1 2=2"]]',
+      "FB1/1": '["Device:FerriteBead/1","SUBCKT",true,"120R@100MHz",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_BEAD"],["Sim.Pins","1=1 2=2"]]',
+      "H1/1": '["Mechanical:MountingHole/1","off",false,"M3",[["in_bom","no"]]]',
+      "H2/1": '["Mechanical:MountingHole/1","off",false,"M3",[["in_bom","no"]]]',
+      "H3/1": '["Mechanical:MountingHole/1","off",false,"M3",[["in_bom","no"]]]',
+      "H4/1": '["Mechanical:MountingHole/1","off",false,"M3",[["in_bom","no"]]]',
+      "J1/1": '["Connector:Screw_Terminal_01x02/1","off",false,"VIN 12-24V",[]]',
+      "J2/1": '["Connector:Conn_ARM_JTAG_SWD_10/1","off",false,"SWD",[]]',
+      "J3/1": '["Connector:Screw_Terminal_01x03/1","off",false,"MOTOR",[]]',
+      "J4/1": '["Connector_Generic_MountingPin:Conn_01x03_MountingPin/1","off",false,"CAN",[]]',
+      "J5/1": '["Connector_Generic_MountingPin:Conn_01x03_MountingPin/1","off",false,"CAN",[]]',
+      "L1/1": '["Device:L/1","L",true,"",[],["Sim.Device","L"],["Sim.Pins","1=+ 2=-"]]',
+      "L901/1": '["Device:L/1","L",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","L"],["Sim.Pins","1=+ 2=-"]]',
+      "L902/1": '["Device:L/1","L",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","L"],["Sim.Pins","1=+ 2=-"]]',
+      "L903/1": '["Device:L/1","L",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","L"],["Sim.Pins","1=+ 2=-"]]',
+      "Q1/1": '["Transistor_FET:BSC028N06LS3/1","SUBCKT",true,"BSC028N06LS3",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_LV_NMOS"],["Sim.Pins","5=1 4=2 1=3"]]',
+      "Q2/1": '["Transistor_FET:BSC028N06LS3/1","SUBCKT",true,"BSC028N06LS3",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_LV_NMOS"],["Sim.Pins","5=1 4=2 1=3"]]',
+      "Q3/1": '["Transistor_FET:BSC028N06LS3/1","SUBCKT",true,"BSC028N06LS3",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_LV_NMOS"],["Sim.Pins","5=1 4=2 1=3"]]',
+      "Q4/1": '["Transistor_FET:BSC028N06LS3/1","SUBCKT",true,"BSC028N06LS3",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_LV_NMOS"],["Sim.Pins","5=1 4=2 1=3"]]',
+      "Q5/1": '["Transistor_FET:BSC028N06LS3/1","SUBCKT",true,"BSC028N06LS3",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_LV_NMOS"],["Sim.Pins","5=1 4=2 1=3"]]',
+      "Q6/1": '["Transistor_FET:BSC028N06LS3/1","SUBCKT",true,"BSC028N06LS3",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_LV_NMOS"],["Sim.Pins","5=1 4=2 1=3"]]',
+      "R1/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R10/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R11/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R12/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R13/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R14/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R15/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R16/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R17/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R18/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R2/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R3/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R4/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R5/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R6/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R7/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R8/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R9/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R901/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R902/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R903/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R904/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "SW1/1": '["Switch:SW_SPDT/1","SUBCKT",true,"TERM",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_JUMPER"],["Sim.Pins","1=1 2=2"]]',
+      "TH1/1": '["Device:Thermistor_NTC/1","SUBCKT",true,"10k B3380",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_NTC10"],["Sim.Pins","1=1 2=2"]]',
+      "U1/1": '["Regulator_Switching:AP63203WU/1","SUBCKT",true,"AP63203WU",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_AP63203"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6"]]',
+      "U2/1": '["Regulator_Linear:L78L12_SOT89/1","SUBCKT",true,"L78L12",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_REG_12V"],["Sim.Pins","3=1 1=2 2=3"]]',
+      "U3/1": '["MCU_ST_STM32G4:STM32G431KBTx/1","SUBCKT",true,"STM32G431KBT6",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_SPWM"],["Sim.Pins","1=1 4=2 5=3 6=4 8=5 12=6 13=7 16=8 18=9 19=10 20=11 21=12 22=13 25=14 27=15 28=16 29=17"]]',
+      "U4/1": '["Driver_FET:IR2104/1","SUBCKT",true,"IR2104S",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_IR2104"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"]]',
+      "U5/1": '["Driver_FET:IR2104/1","SUBCKT",true,"IR2104S",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_IR2104"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"]]',
+      "U6/1": '["Driver_FET:IR2104/1","SUBCKT",true,"IR2104S",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_IR2104"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"]]',
+      "U7/1": '["Sensor_Magnetic:MT6701CT/1","SUBCKT",true,"MT6701CT",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_ANGLE"],["Sim.Pins","1=1 2=2 4=3 6=4 7=5 8=6"]]',
+      "U8/1": '["Interface_CAN_LIN:TCAN332G/1","SUBCKT",true,"TCAN332G",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_CAN"],["Sim.Pins","1=1 2=2 3=3 4=4 6=5 7=6"]]',
+      "V1/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "V2/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "V3/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "V4/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "Y1/1": '["Device:Crystal_GND24/1","SUBCKT",true,"8MHz",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BLDC.lib"],["Sim.Name","PE_XTAL"],["Sim.Pins","1=1 3=2"]]'
+    },
+    nets: [
+      "#FLG074/1.1 #PWR001/1.1 #PWR002/1.1 #PWR015/1.1 #PWR017/1.1 #PWR019/1.1 #PWR020/1.1 #PWR021/1.1 #PWR038/1.1 #PWR039/1.1 #PWR045/1.1 #PWR046/1.1 #PWR052/1.1 #PWR053/1.1 #PWR060/1.1 #PWR062/1.1 #PWR069/1.1 #PWR075/1.1 0 C1/1.2 C10/1.2 C11/1.2 C12/1.2 C13/1.2 C14/1.2 C15/1.2 C16/1.2 C18/1.2 C19/1.2 C2/1.2 C20/1.2 C21/1.2 C23/1.2 C24/1.2 C25/1.2 C26/1.2 C28/1.2 C29/1.2 C3/1.2 C30/1.2 C31/1.2 C32/1.2 C33/1.2 C34/1.2 C5/1.2 C6/1.2 C7/1.2 C8/1.2 C9/1.2 D1/1.2 D5/1.1 D6/1.1 D7/1.1 J1/1.2 J2/1.3 J2/1.5 J2/1.9 J4/1.3 J4/1.MP J5/1.3 J5/1.MP R1/1.2 R14/1.2 R2/1.2 R3/1.2 R6/1.2 R9/1.2 R901/1.2 TH1/1.2 U1/1.4 U2/1.2 U3/1.14 U3/1.16 U3/1.32 U4/1.4 U5/1.4 U6/1.4 U7/1.4 U8/1.2 Y1/1.2 Y1/1.4",
+      "#FLG076/1.1 C1/1.1 C19/1.1 C2/1.1 C20/1.1 C24/1.1 C25/1.1 C29/1.1 C30/1.1 D1/1.1 FB1/1.1 J1/1.1 Q1/1.5 Q3/1.5 Q5/1.5 V1/1.1",
+      "#FLG077/1.1 C3/1.1 C7/1.1 FB1/1.2 R13/1.1 U1/1.3 U2/1.3",
+      "#FLG078/1.1 #PWR006/1.1 #PWR014/1.1 #PWR016/1.1 #PWR035/1.1 #PWR044/1.1 #PWR051/1.1 #PWR058/1.1 #PWR059/1.1 #PWR061/1.1 C10/1.1 C11/1.1 C12/1.1 C13/1.1 C32/1.1 C33/1.1 C5/1.1 C6/1.1 C9/1.1 J2/1.1 L1/1.2 R11/1.1 R15/1.1 R16/1.1 R5/1.1 R8/1.1 U1/1.1 U3/1.1 U3/1.15 U3/1.17 U7/1.1 U8/1.3",
+      "C14/1.1 J2/1.10 U3/1.4",
+      "C15/1.1 U3/1.2 Y1/1.1",
+      "C16/1.1 U3/1.3 Y1/1.3",
+      "C17/1.1 D2/1.1 U4/1.8",
+      "C17/1.2 J3/1.1 Q1/1.1 Q1/1.2 Q1/1.3 Q2/1.5 R902/1.1 U4/1.6",
+      "C18/1.1 C23/1.1 C28/1.1 C8/1.1 D2/1.2 D3/1.2 D4/1.2 U2/1.1 U4/1.1 U5/1.1 U6/1.1",
+      "C21/1.1 R4/1.2 R5/1.2 U3/1.6",
+      "C22/1.1 D3/1.1 U5/1.8",
+      "C22/1.2 J3/1.2 Q3/1.1 Q3/1.2 Q3/1.3 Q4/1.5 R903/1.1 U5/1.6",
+      "C26/1.1 R7/1.2 R8/1.2 U3/1.12",
+      "C27/1.1 D4/1.1 U6/1.8",
+      "C27/1.2 J3/1.3 Q5/1.1 Q5/1.2 Q5/1.3 Q6/1.5 R904/1.1 U6/1.6",
+      "C31/1.1 R10/1.2 R11/1.2 U3/1.13",
+      "C34/1.1 R13/1.2 R14/1.1 U3/1.5",
+      "C4/1.1 U1/1.6",
+      "C4/1.2 L1/1.1 U1/1.5",
+      "D5/1.2 R16/1.2",
+      "D6/1.2 R17/1.2",
+      "D7/1.2 R18/1.2",
+      "J2/1.2 U3/1.23",
+      "J2/1.4 U3/1.24",
+      "J2/1.6 U3/1.26",
+      "J2/1.7",
+      "J2/1.8",
+      "J4/1.1 J5/1.1 R12/1.1 U8/1.7",
+      "J4/1.2 J5/1.2 SW1/1.1 U8/1.6",
+      "L901/1.1 R902/1.2",
+      "L901/1.2 V2/1.1",
+      "L902/1.1 R903/1.2",
+      "L902/1.2 V3/1.1",
+      "L903/1.1 R904/1.2",
+      "L903/1.2 V4/1.1",
+      "Q1/1.4 U4/1.7",
+      "Q2/1.1 Q2/1.2 Q2/1.3 R3/1.1 R4/1.1",
+      "Q2/1.4 U4/1.5",
+      "Q3/1.4 U5/1.7",
+      "Q4/1.1 Q4/1.2 Q4/1.3 R6/1.1 R7/1.1",
+      "Q4/1.4 U5/1.5",
+      "Q5/1.4 U6/1.7",
+      "Q6/1.1 Q6/1.2 Q6/1.3 R10/1.1 R9/1.1",
+      "Q6/1.4 U6/1.5",
+      "R1/1.1 U3/1.31",
+      "R12/1.2 SW1/1.2",
+      "R15/1.2 TH1/1.1 U3/1.8",
+      "R17/1.1 U3/1.25",
+      "R18/1.1 U3/1.29",
+      "R2/1.1 U3/1.28 U4/1.3 U5/1.3 U6/1.3",
+      "R901/1.1 V1/1.2",
+      "SW1/1.3",
+      "U1/1.2",
+      "U3/1.10 U7/1.7",
+      "U3/1.11 U7/1.6",
+      "U3/1.18 U4/1.2",
+      "U3/1.19 U5/1.2",
+      "U3/1.20 U6/1.2",
+      "U3/1.21 U8/1.4",
+      "U3/1.22 U8/1.1",
+      "U3/1.27 U7/1.2",
+      "U3/1.30",
+      "U3/1.7",
+      "U3/1.9 U7/1.8",
+      "U7/1.3",
+      "U7/1.5",
+      "U8/1.5",
+      "U8/1.8",
+      "V2/1.2 V3/1.2 V4/1.2"
+    ]
+  },
+  "battery-balancer": {
+    symbols: {
+      "Connector:Conn_01x20_Pin/1": '[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"22.86\\",\\"180\\"],[\\"3.81\\"]]","[\\"10\\",\\"Pin_10\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"0\\",\\"180\\"],[\\"3.81\\"]]","[\\"11\\",\\"Pin_11\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"-2.54\\",\\"180\\"],[\\"3.81\\"]]","[\\"12\\",\\"Pin_12\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"-5.08\\",\\"180\\"],[\\"3.81\\"]]","[\\"13\\",\\"Pin_13\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"-7.62\\",\\"180\\"],[\\"3.81\\"]]","[\\"14\\",\\"Pin_14\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"-10.16\\",\\"180\\"],[\\"3.81\\"]]","[\\"15\\",\\"Pin_15\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"-12.7\\",\\"180\\"],[\\"3.81\\"]]","[\\"16\\",\\"Pin_16\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"-15.24\\",\\"180\\"],[\\"3.81\\"]]","[\\"17\\",\\"Pin_17\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"-17.78\\",\\"180\\"],[\\"3.81\\"]]","[\\"18\\",\\"Pin_18\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"-20.32\\",\\"180\\"],[\\"3.81\\"]]","[\\"19\\",\\"Pin_19\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"-22.86\\",\\"180\\"],[\\"3.81\\"]]","[\\"2\\",\\"Pin_2\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"20.32\\",\\"180\\"],[\\"3.81\\"]]","[\\"20\\",\\"Pin_20\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"-25.4\\",\\"180\\"],[\\"3.81\\"]]","[\\"3\\",\\"Pin_3\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"17.78\\",\\"180\\"],[\\"3.81\\"]]","[\\"4\\",\\"Pin_4\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"15.24\\",\\"180\\"],[\\"3.81\\"]]","[\\"5\\",\\"Pin_5\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"12.7\\",\\"180\\"],[\\"3.81\\"]]","[\\"6\\",\\"Pin_6\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"10.16\\",\\"180\\"],[\\"3.81\\"]]","[\\"7\\",\\"Pin_7\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"7.62\\",\\"180\\"],[\\"3.81\\"]]","[\\"8\\",\\"Pin_8\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"5.08\\",\\"180\\"],[\\"3.81\\"]]","[\\"9\\",\\"Pin_9\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"2.54\\",\\"180\\"],[\\"3.81\\"]]"]]',
+      "Connector_Generic:Conn_02x02_Top_Bottom/1": '[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]","[\\"2\\",\\"Pin_2\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"3\\",\\"Pin_3\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"3.81\\"]]","[\\"4\\",\\"Pin_4\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"-2.54\\",\\"180\\"],[\\"3.81\\"]]"]]',
+      "Connector_Generic:Conn_02x08_Top_Bottom/1": '[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"7.62\\",\\"0\\"],[\\"3.81\\"]]","[\\"10\\",\\"Pin_10\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"5.08\\",\\"180\\"],[\\"3.81\\"]]","[\\"11\\",\\"Pin_11\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"2.54\\",\\"180\\"],[\\"3.81\\"]]","[\\"12\\",\\"Pin_12\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"3.81\\"]]","[\\"13\\",\\"Pin_13\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"-2.54\\",\\"180\\"],[\\"3.81\\"]]","[\\"14\\",\\"Pin_14\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"-5.08\\",\\"180\\"],[\\"3.81\\"]]","[\\"15\\",\\"Pin_15\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"-7.62\\",\\"180\\"],[\\"3.81\\"]]","[\\"16\\",\\"Pin_16\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"-10.16\\",\\"180\\"],[\\"3.81\\"]]","[\\"2\\",\\"Pin_2\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"5.08\\",\\"0\\"],[\\"3.81\\"]]","[\\"3\\",\\"Pin_3\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"4\\",\\"Pin_4\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]","[\\"5\\",\\"Pin_5\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"6\\",\\"Pin_6\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-5.08\\",\\"0\\"],[\\"3.81\\"]]","[\\"7\\",\\"Pin_7\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-7.62\\",\\"0\\"],[\\"3.81\\"]]","[\\"8\\",\\"Pin_8\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-10.16\\",\\"0\\"],[\\"3.81\\"]]","[\\"9\\",\\"Pin_9\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"7.62\\",\\"180\\"],[\\"3.81\\"]]"]]',
+      "Connector_Generic:Conn_02x10_Top_Bottom/1": '[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"10.16\\",\\"0\\"],[\\"3.81\\"]]","[\\"10\\",\\"Pin_10\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-12.7\\",\\"0\\"],[\\"3.81\\"]]","[\\"11\\",\\"Pin_11\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"10.16\\",\\"180\\"],[\\"3.81\\"]]","[\\"12\\",\\"Pin_12\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"7.62\\",\\"180\\"],[\\"3.81\\"]]","[\\"13\\",\\"Pin_13\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"5.08\\",\\"180\\"],[\\"3.81\\"]]","[\\"14\\",\\"Pin_14\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"2.54\\",\\"180\\"],[\\"3.81\\"]]","[\\"15\\",\\"Pin_15\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"3.81\\"]]","[\\"16\\",\\"Pin_16\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"-2.54\\",\\"180\\"],[\\"3.81\\"]]","[\\"17\\",\\"Pin_17\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"-5.08\\",\\"180\\"],[\\"3.81\\"]]","[\\"18\\",\\"Pin_18\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"-7.62\\",\\"180\\"],[\\"3.81\\"]]","[\\"19\\",\\"Pin_19\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"-10.16\\",\\"180\\"],[\\"3.81\\"]]","[\\"2\\",\\"Pin_2\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"7.62\\",\\"0\\"],[\\"3.81\\"]]","[\\"20\\",\\"Pin_20\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"-12.7\\",\\"180\\"],[\\"3.81\\"]]","[\\"3\\",\\"Pin_3\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"5.08\\",\\"0\\"],[\\"3.81\\"]]","[\\"4\\",\\"Pin_4\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"5\\",\\"Pin_5\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]","[\\"6\\",\\"Pin_6\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]","[\\"7\\",\\"Pin_7\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-5.08\\",\\"0\\"],[\\"3.81\\"]]","[\\"8\\",\\"Pin_8\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-7.62\\",\\"0\\"],[\\"3.81\\"]]","[\\"9\\",\\"Pin_9\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-10.16\\",\\"0\\"],[\\"3.81\\"]]"]]',
+      "Device:C/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"2.794\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"2.794\\"]]"]]',
+      "Device:D_TVS/1": '[null,[],["[\\"1\\",\\"A1\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"A2\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Device:D_Zener/1": '[null,[],["[\\"1\\",\\"K\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"A\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "Device:Fuse/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\\"]]"]]',
+      "Device:R/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\\"]]"]]',
+      "Mechanical:MountingHole_Pad/1": '[null,[],["[\\"1\\",\\"1\\",\\"input\\",\\"line\\",[\\"0\\",\\"-2.54\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "Simulation_SPICE:VDC/1": '[null,[["Sim.Device","V"],["Sim.Pins","1=+ 2=-"],["Sim.Type","DC"]],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "Transistor_BJT:Q_NPN_BCE/1": '[null,[["Sim.Device","NPN"],["Sim.Pins","1=B 2=C 3=E"]],["[\\"1\\",\\"B\\",\\"input\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"C\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]","[\\"3\\",\\"E\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "custom_symbols:+8V8/1": '[["global"],[],["[\\"1\\",\\"\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]',
+      "custom_symbols:BQ79616-Q1/1": '[null,[],["[\\"1\\",\\"BAT\\",\\"power_in\\",\\"line\\",[\\"-25.4\\",\\"60.96\\",\\"0\\"],[\\"5.08\\"]]","[\\"10\\",\\"CB12\\",\\"bidirectional\\",\\"line\\",[\\"-25.4\\",\\"17.78\\",\\"0\\"],[\\"5.08\\"]]","[\\"11\\",\\"VC12\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"20.32\\",\\"0\\"],[\\"5.08\\"]]","[\\"12\\",\\"CB11\\",\\"bidirectional\\",\\"line\\",[\\"-25.4\\",\\"12.7\\",\\"0\\"],[\\"5.08\\"]]","[\\"13\\",\\"VC11\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"15.24\\",\\"0\\"],[\\"5.08\\"]]","[\\"14\\",\\"CB10\\",\\"bidirectional\\",\\"line\\",[\\"-25.4\\",\\"7.62\\",\\"0\\"],[\\"5.08\\"]]","[\\"15\\",\\"VC10\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"10.16\\",\\"0\\"],[\\"5.08\\"]]","[\\"16\\",\\"CB9\\",\\"bidirectional\\",\\"line\\",[\\"-25.4\\",\\"2.54\\",\\"0\\"],[\\"5.08\\"]]","[\\"17\\",\\"VC9\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"5.08\\",\\"0\\"],[\\"5.08\\"]]","[\\"18\\",\\"CB8\\",\\"bidirectional\\",\\"line\\",[\\"-25.4\\",\\"-2.54\\",\\"0\\"],[\\"5.08\\"]]","[\\"19\\",\\"VC8\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"0\\",\\"0\\"],[\\"5.08\\"]]","[\\"2\\",\\"CB16\\",\\"bidirectional\\",\\"line\\",[\\"-25.4\\",\\"38.1\\",\\"0\\"],[\\"5.08\\"]]","[\\"20\\",\\"CB7\\",\\"bidirectional\\",\\"line\\",[\\"-25.4\\",\\"-7.62\\",\\"0\\"],[\\"5.08\\"]]","[\\"21\\",\\"VC7\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"-5.08\\",\\"0\\"],[\\"5.08\\"]]","[\\"22\\",\\"CB6\\",\\"bidirectional\\",\\"line\\",[\\"-25.4\\",\\"-12.7\\",\\"0\\"],[\\"5.08\\"]]","[\\"23\\",\\"VC6\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"-10.16\\",\\"0\\"],[\\"5.08\\"]]","[\\"24\\",\\"CB5\\",\\"bidirectional\\",\\"line\\",[\\"-25.4\\",\\"-17.78\\",\\"0\\"],[\\"5.08\\"]]","[\\"25\\",\\"VC5\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"-15.24\\",\\"0\\"],[\\"5.08\\"]]","[\\"26\\",\\"CB4\\",\\"bidirectional\\",\\"line\\",[\\"-25.4\\",\\"-22.86\\",\\"0\\"],[\\"5.08\\"]]","[\\"27\\",\\"VC4\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"-20.32\\",\\"0\\"],[\\"5.08\\"]]","[\\"28\\",\\"CB3\\",\\"bidirectional\\",\\"line\\",[\\"-25.4\\",\\"-27.94\\",\\"0\\"],[\\"5.08\\"]]","[\\"29\\",\\"VC3\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"-25.4\\",\\"0\\"],[\\"5.08\\"]]","[\\"3\\",\\"VC16\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"40.64\\",\\"0\\"],[\\"5.08\\"]]","[\\"30\\",\\"CB2\\",\\"bidirectional\\",\\"line\\",[\\"-25.4\\",\\"-33.02\\",\\"0\\"],[\\"5.08\\"]]","[\\"31\\",\\"VC2\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"-30.48\\",\\"0\\"],[\\"5.08\\"]]","[\\"32\\",\\"CB1\\",\\"bidirectional\\",\\"line\\",[\\"-25.4\\",\\"-38.1\\",\\"0\\"],[\\"5.08\\"]]","[\\"33\\",\\"VC1\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"-35.56\\",\\"0\\"],[\\"5.08\\"]]","[\\"34\\",\\"CB0\\",\\"bidirectional\\",\\"line\\",[\\"-25.4\\",\\"-43.18\\",\\"0\\"],[\\"5.08\\"]]","[\\"35\\",\\"VC0\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"-40.64\\",\\"0\\"],[\\"5.08\\"]]","[\\"36\\",\\"REFHM\\",\\"power_in\\",\\"line\\",[\\"-25.4\\",\\"-63.5\\",\\"0\\"],[\\"5.08\\"]]","[\\"37\\",\\"REFHP\\",\\"power_out\\",\\"line\\",[\\"-25.4\\",\\"119.38\\",\\"0\\"],[\\"5.08\\"]]","[\\"38\\",\\"AVDD\\",\\"power_out\\",\\"line\\",[\\"-25.4\\",\\"109.22\\",\\"0\\"],[\\"5.08\\"]]","[\\"39\\",\\"AVSS\\",\\"power_in\\",\\"line\\",[\\"-25.4\\",\\"-66.04\\",\\"0\\"],[\\"5.08\\"]]","[\\"4\\",\\"CB15\\",\\"bidirectional\\",\\"line\\",[\\"-25.4\\",\\"33.02\\",\\"0\\"],[\\"5.08\\"]]","[\\"40\\",\\"COMLP\\",\\"bidirectional\\",\\"line\\",[\\"25.4\\",\\"119.38\\",\\"180\\"],[\\"5.08\\"]]","[\\"41\\",\\"COMLN\\",\\"bidirectional\\",\\"line\\",[\\"25.4\\",\\"116.84\\",\\"180\\"],[\\"5.08\\"]]","[\\"42\\",\\"COMHN\\",\\"bidirectional\\",\\"line\\",[\\"25.4\\",\\"124.46\\",\\"180\\"],[\\"5.08\\"]]","[\\"43\\",\\"COMHP\\",\\"bidirectional\\",\\"line\\",[\\"25.4\\",\\"127\\",\\"180\\"],[\\"5.08\\"]]","[\\"44\\",\\"NEG5V\\",\\"power_out\\",\\"line\\",[\\"-25.4\\",\\"99.06\\",\\"0\\"],[\\"5.08\\"]]","[\\"45\\",\\"CVDD\\",\\"power_out\\",\\"line\\",[\\"-25.4\\",\\"139.7\\",\\"0\\"],[\\"5.08\\"]]","[\\"46\\",\\"CVSS\\",\\"power_in\\",\\"line\\",[\\"-25.4\\",\\"-68.58\\",\\"0\\"],[\\"5.08\\"]]","[\\"47\\",\\"LDOIN\\",\\"power_in\\",\\"line\\",[\\"-25.4\\",\\"88.9\\",\\"0\\"],[\\"5.08\\"]]","[\\"48\\",\\"NPNB\\",\\"output\\",\\"line\\",[\\"-25.4\\",\\"76.2\\",\\"0\\"],[\\"5.08\\"]]","[\\"49\\",\\"DVDD\\",\\"power_out\\",\\"line\\",[\\"-25.4\\",\\"129.54\\",\\"0\\"],[\\"5.08\\"]]","[\\"5\\",\\"VC15\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"35.56\\",\\"0\\"],[\\"5.08\\"]]","[\\"50\\",\\"DVSS\\",\\"power_in\\",\\"line\\",[\\"-25.4\\",\\"-71.12\\",\\"0\\"],[\\"5.08\\"]]","[\\"51\\",\\"TSREF\\",\\"power_out\\",\\"line\\",[\\"25.4\\",\\"-3.81\\",\\"180\\"],[\\"5.08\\"]]","[\\"52\\",\\"RX\\",\\"input\\",\\"line\\",[\\"25.4\\",\\"137.16\\",\\"180\\"],[\\"5.08\\"]]","[\\"53\\",\\"TX\\",\\"output\\",\\"line\\",[\\"25.4\\",\\"134.62\\",\\"180\\"],[\\"5.08\\"]]","[\\"54\\",\\"GPIO8\\",\\"bidirectional\\",\\"line\\",[\\"25.4\\",\\"-43.18\\",\\"180\\"],[\\"5.08\\"]]","[\\"55\\",\\"GPIO7\\",\\"bidirectional\\",\\"line\\",[\\"25.4\\",\\"-39.37\\",\\"180\\"],[\\"5.08\\"]]","[\\"56\\",\\"GPIO6\\",\\"bidirectional\\",\\"line\\",[\\"25.4\\",\\"-35.56\\",\\"180\\"],[\\"5.08\\"]]","[\\"57\\",\\"GPIO5\\",\\"bidirectional\\",\\"line\\",[\\"25.4\\",\\"-31.75\\",\\"180\\"],[\\"5.08\\"]]","[\\"58\\",\\"GPIO4\\",\\"bidirectional\\",\\"line\\",[\\"25.4\\",\\"-27.94\\",\\"180\\"],[\\"5.08\\"]]","[\\"59\\",\\"GPIO3\\",\\"bidirectional\\",\\"line\\",[\\"25.4\\",\\"-24.13\\",\\"180\\"],[\\"5.08\\"]]","[\\"6\\",\\"CB14\\",\\"bidirectional\\",\\"line\\",[\\"-25.4\\",\\"27.94\\",\\"0\\"],[\\"5.08\\"]]","[\\"60\\",\\"GPIO2\\",\\"bidirectional\\",\\"line\\",[\\"25.4\\",\\"-20.32\\",\\"180\\"],[\\"5.08\\"]]","[\\"61\\",\\"GPIO1\\",\\"bidirectional\\",\\"line\\",[\\"25.4\\",\\"-16.51\\",\\"180\\"],[\\"5.08\\"]]","[\\"62\\",\\"NFAULT\\",\\"open_collector\\",\\"line\\",[\\"25.4\\",\\"139.7\\",\\"180\\"],[\\"5.08\\"]]","[\\"63\\",\\"BBN\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"-53.34\\",\\"0\\"],[\\"5.08\\"]]","[\\"64\\",\\"BBP\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"-50.8\\",\\"0\\"],[\\"5.08\\"]]","[\\"65\\",\\"EP\\",\\"power_in\\",\\"line\\",[\\"-25.4\\",\\"-73.66\\",\\"0\\"],[\\"5.08\\"]]","[\\"7\\",\\"VC14\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"30.48\\",\\"0\\"],[\\"5.08\\"]]","[\\"8\\",\\"CB13\\",\\"bidirectional\\",\\"line\\",[\\"-25.4\\",\\"22.86\\",\\"0\\"],[\\"5.08\\"]]","[\\"9\\",\\"VC13\\",\\"input\\",\\"line\\",[\\"-25.4\\",\\"25.4\\",\\"0\\"],[\\"5.08\\"]]"]]',
+      "custom_symbols:LTC3639/1": '[null,[],["[\\"1\\",\\"SW\\",\\"output\\",\\"line\\",[\\"12.7\\",\\"8.89\\",\\"180\\"],[\\"2.54\\"]]","[\\"10\\",\\"SS\\",\\"input\\",\\"line\\",[\\"-12.7\\",\\"1.27\\",\\"0\\"],[\\"2.54\\"]]","[\\"11\\",\\"ISET\\",\\"input\\",\\"line\\",[\\"12.7\\",\\"-6.35\\",\\"180\\"],[\\"2.54\\"]]","[\\"12\\",\\"OVLO\\",\\"input\\",\\"line\\",[\\"-12.7\\",\\"3.81\\",\\"0\\"],[\\"2.54\\"]]","[\\"14\\",\\"RUN\\",\\"input\\",\\"line\\",[\\"-12.7\\",\\"6.35\\",\\"0\\"],[\\"2.54\\"]]","[\\"16\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-13.97\\",\\"90\\"],[\\"2.54\\"]]","[\\"17\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"2.54\\",\\"-13.97\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"VIN\\",\\"power_in\\",\\"line\\",[\\"-12.7\\",\\"8.89\\",\\"0\\"],[\\"2.54\\"]]","[\\"5\\",\\"FBO\\",\\"output\\",\\"line\\",[\\"12.7\\",\\"-8.89\\",\\"180\\"],[\\"2.54\\"]]","[\\"6\\",\\"VPRG2\\",\\"input\\",\\"line\\",[\\"-12.7\\",\\"-3.81\\",\\"0\\"],[\\"2.54\\"]]","[\\"7\\",\\"VPRG1\\",\\"input\\",\\"line\\",[\\"-12.7\\",\\"-1.27\\",\\"0\\"],[\\"2.54\\"]]","[\\"8\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"-2.54\\",\\"-13.97\\",\\"90\\"],[\\"2.54\\"]]","[\\"9\\",\\"VFB\\",\\"input\\",\\"line\\",[\\"12.7\\",\\"-3.81\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "custom_symbols:L_Wuerth_WE-PD-Robust-7332/1": '[null,[],["[\\"1\\",\\"1\\",\\"passive\\",\\"line\\",[\\"-7.62\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"2\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "custom_symbols:SM91502AL/1": '[null,[],["[\\"1\\",\\"PRI+\\",\\"passive\\",\\"line\\",[\\"-20.32\\",\\"5.08\\",\\"0\\"],[\\"6.35\\"]]","[\\"2\\",\\"PR_CT\\",\\"passive\\",\\"line\\",[\\"-20.32\\",\\"0\\",\\"0\\"],[\\"6.35\\"]]","[\\"3\\",\\"PRI-\\",\\"passive\\",\\"line\\",[\\"-20.32\\",\\"-5.08\\",\\"0\\"],[\\"6.35\\"]]","[\\"4\\",\\"LINE-\\",\\"passive\\",\\"line\\",[\\"20.32\\",\\"-5.08\\",\\"180\\"],[\\"6.35\\"]]","[\\"5\\",\\"SC_CT\\",\\"passive\\",\\"line\\",[\\"20.32\\",\\"0\\",\\"180\\"],[\\"6.35\\"]]","[\\"6\\",\\"LINE+\\",\\"passive\\",\\"line\\",[\\"20.32\\",\\"5.08\\",\\"180\\"],[\\"6.35\\"]]"]]',
+      "power:+BATT/1": '[["global"],[],["[\\"1\\",\\"\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]',
+      "power:GND/1": '[["global"],[],["[\\"1\\",\\"\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"270\\"],[\\"0\\"]]"]]',
+      "power:PWR_FLAG/1": '[["global"],[],["[\\"1\\",\\"\\",\\"power_out\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]'
+    },
+    noConnectPins: [
+      "H1.1",
+      "H2.1",
+      "H3.1",
+      "H4.1",
+      "J401.10",
+      "J401.19",
+      "J401.20",
+      "J402.18",
+      "J402.19",
+      "J402.20",
+      "J403.18",
+      "J403.19",
+      "J403.20",
+      "J501.3",
+      "J501.4",
+      "J502.3",
+      "J502.4",
+      "T501.5",
+      "T502.5",
+      "U201.53",
+      "U201.62",
+      "U201.63",
+      "U201.64",
+      "U601.11",
+      "U601.5"
+    ],
+    entries: [
+      "PE_BQ79616",
+      "PE_FUSE",
+      "PE_ISOLATION",
+      "PE_LTC3639",
+      "PE_NPN",
+      "PE_TVS15",
+      "PE_Z12"
+    ],
+    parts: {
+      "#FLG01/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[]]',
+      "#FLG02/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[]]',
+      "#FLG03/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[]]',
+      "#FLG04/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[]]',
+      "#FLG05/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[]]',
+      "#FLG06/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[]]',
+      "#PWR01/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR02/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR03/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR04/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR05/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR06/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR07/1": '["custom_symbols:+8V8/1","power",true,"+8V8",[["on_board","no"],["in_bom","no"]]]',
+      "#PWR08/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR09/1": '["power:+BATT/1","power",true,"+BATT",[]]',
+      "#PWR10/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR11/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR12/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR13/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR14/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR15/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR16/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR17/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR18/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR19/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR20/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR21/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR22/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR23/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR24/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR25/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR26/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR27/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR28/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR29/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR30/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR31/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR32/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR33/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR34/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR35/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR36/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR37/1": '["power:+BATT/1","power",true,"+BATT",[]]',
+      "#PWR38/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR39/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR40/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR41/1": '["power:+BATT/1","power",true,"+BATT",[]]',
+      "#PWR42/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR43/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR44/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR45/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR46/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR47/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR48/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR49/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR50/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR51/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR52/1": '["power:GND/1","power",true,"GND",[]]',
+      "#PWR53/1": '["power:+BATT/1","power",true,"+BATT",[]]',
+      "#PWR54/1": '["custom_symbols:+8V8/1","power",true,"+8V8",[["on_board","no"],["in_bom","no"]]]',
+      "#PWR55/1": '["power:GND/1","power",true,"GND",[]]',
+      "C201/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C202/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C203/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C204/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C205/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C206/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C207/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C208/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C209/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C210/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C211/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C212/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C213/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C214/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C215/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C216/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C217/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C301/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C302/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C303/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C304/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C305/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C306/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C307/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C308/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C309/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C310/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C311/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C312/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C313/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C314/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C315/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C316/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C317/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C318/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C319/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C320/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C321/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C322/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C323/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C324/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C325/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C326/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C327/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C328/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C329/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C330/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C331/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C332/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C333/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C334/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C501/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C502/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C503/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C504/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C505/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C506/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C601/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C602/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C603/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C604/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C605/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C606/1": '["Device:C/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "D501/1": '["Device:D_TVS/1","SUBCKT",true,"CDSOD323-T15C",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_TVS15"],["Sim.Pins","1=1 2=2"]]',
+      "D502/1": '["Device:D_TVS/1","SUBCKT",true,"CDSOD323-T15C",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_TVS15"],["Sim.Pins","1=1 2=2"]]',
+      "D503/1": '["Device:D_TVS/1","SUBCKT",true,"CDSOD323-T15C",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_TVS15"],["Sim.Pins","1=1 2=2"]]',
+      "D504/1": '["Device:D_TVS/1","SUBCKT",true,"CDSOD323-T15C",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_TVS15"],["Sim.Pins","1=1 2=2"]]',
+      "D601/1": '["Device:D_Zener/1","SUBCKT",true,"12V 600W TVS",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_Z12"],["Sim.Pins","1=1 2=2"]]',
+      "F401/1": '["Device:Fuse/1","SUBCKT",true,"500mA 125V FF",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F402/1": '["Device:Fuse/1","SUBCKT",true,"500mA 125V FF",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F403/1": '["Device:Fuse/1","SUBCKT",true,"500mA 125V FF",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F404/1": '["Device:Fuse/1","SUBCKT",true,"500mA 125V FF",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F405/1": '["Device:Fuse/1","SUBCKT",true,"500mA 125V FF",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F406/1": '["Device:Fuse/1","SUBCKT",true,"500mA 125V FF",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F407/1": '["Device:Fuse/1","SUBCKT",true,"500mA 125V FF",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F408/1": '["Device:Fuse/1","SUBCKT",true,"500mA 125V FF",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F409/1": '["Device:Fuse/1","SUBCKT",true,"500mA 125V FF",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F410/1": '["Device:Fuse/1","SUBCKT",true,"500mA 125V FF",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F411/1": '["Device:Fuse/1","SUBCKT",true,"500mA 125V FF",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F412/1": '["Device:Fuse/1","SUBCKT",true,"500mA 125V FF",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F413/1": '["Device:Fuse/1","SUBCKT",true,"500mA 125V FF",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F414/1": '["Device:Fuse/1","SUBCKT",true,"500mA 125V FF",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F415/1": '["Device:Fuse/1","SUBCKT",true,"500mA 125V FF",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F416/1": '["Device:Fuse/1","SUBCKT",true,"500mA 125V FF",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F417/1": '["Device:Fuse/1","SUBCKT",true,"500mA 125V FF",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F418/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F419/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F420/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F421/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F422/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F423/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F424/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F425/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F426/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F427/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F428/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F429/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F430/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F431/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F432/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F433/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F434/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F435/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F436/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F437/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F438/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F439/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F440/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F441/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F442/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F443/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F444/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F445/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F446/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F447/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F448/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F449/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F450/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F451/1": '["Device:Fuse/1","off",false,"500mA 125V FF",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "F601/1": '["Device:Fuse/1","SUBCKT",true,"500mA 125V FF",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "H1/1": '["Mechanical:MountingHole_Pad/1","off",false,"MountingHole_Pad",[["in_bom","no"]]]',
+      "H2/1": '["Mechanical:MountingHole_Pad/1","off",false,"MountingHole_Pad",[["in_bom","no"]]]',
+      "H3/1": '["Mechanical:MountingHole_Pad/1","off",false,"MountingHole_Pad",[["in_bom","no"]]]',
+      "H4/1": '["Mechanical:MountingHole_Pad/1","off",false,"MountingHole_Pad",[["in_bom","no"]]]',
+      "J201/1": '["Connector_Generic:Conn_02x08_Top_Bottom/1","off",false,"Conn_02x08_Top_Bottom",[]]',
+      "J401/1": '["Connector_Generic:Conn_02x10_Top_Bottom/1","off",false,"Conn_02x10_Top_Bottom",[]]',
+      "J402/1": '["Connector:Conn_01x20_Pin/1","off",false,"Conn_01x20_Pin",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "J403/1": '["Connector:Conn_01x20_Pin/1","off",false,"Conn_01x20_Pin",[["on_board","no"],["in_bom","no"],["dnp","yes"]]]',
+      "J501/1": '["Connector_Generic:Conn_02x02_Top_Bottom/1","off",false,"Conn_02x02_Top_Bottom",[]]',
+      "J502/1": '["Connector_Generic:Conn_02x02_Top_Bottom/1","off",false,"Conn_02x02_Top_Bottom",[]]',
+      "L601/1": '["custom_symbols:L_Wuerth_WE-PD-Robust-7332/1","L",true,"",[],["Sim.Device","L"],["Sim.Pins","1=+ 2=-"]]',
+      "Q201/1": '["Transistor_BJT:Q_NPN_BCE/1","SUBCKT",true,"NPN 100V 2A SOT-223",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_NPN"],["Sim.Pins","1=1 3=2 2=3"]]',
+      "R201/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R202/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R203/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R204/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R205/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R206/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R207/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R208/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R209/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R210/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R211/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R212/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R213/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R214/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R215/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R216/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R217/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R218/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R219/1": '["Device:R/1","off",false,"10k NTC",[["dnp","yes"]]]',
+      "R220/1": '["Device:R/1","off",false,"10k NTC",[["dnp","yes"]]]',
+      "R221/1": '["Device:R/1","off",false,"10k NTC",[["dnp","yes"]]]',
+      "R222/1": '["Device:R/1","off",false,"10k NTC",[["dnp","yes"]]]',
+      "R223/1": '["Device:R/1","off",false,"10k NTC",[["dnp","yes"]]]',
+      "R224/1": '["Device:R/1","off",false,"10k NTC",[["dnp","yes"]]]',
+      "R225/1": '["Device:R/1","off",false,"10k NTC",[["dnp","yes"]]]',
+      "R226/1": '["Device:R/1","off",false,"10k NTC",[["dnp","yes"]]]',
+      "R301/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R302/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R303/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R304/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R305/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R306/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R307/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R308/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R309/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R310/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R311/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R312/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R313/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R314/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R315/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R316/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R317/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R318/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R319/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R320/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R321/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R322/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R323/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R324/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R325/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R326/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R327/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R328/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R329/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R330/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R331/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R332/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R333/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R334/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R335/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R336/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R337/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R338/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R339/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R340/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R341/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R342/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R343/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R344/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R345/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R346/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R347/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R348/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R349/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R350/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R351/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R352/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R353/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R354/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R355/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R356/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R357/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R358/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R359/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R360/1": '["Device:R/1","off",false,"0R",[["dnp","yes"]]]',
+      "R361/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R362/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R501/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R502/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R503/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R504/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R505/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R506/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R601/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R602/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R603/1": '["Device:R/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R604/1": '["Device:R/1","off",false,"620k 1%",[["dnp","yes"]]]',
+      "R901/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R902/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R903/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R904/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R905/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R906/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R907/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R908/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R909/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R910/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R911/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R912/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R913/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R914/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R915/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R916/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "T501/1": '["custom_symbols:SM91502AL/1","SUBCKT",true,"SM91502AL",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_ISOLATION"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6"]]',
+      "T502/1": '["custom_symbols:SM91502AL/1","SUBCKT",true,"SM91502AL",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_ISOLATION"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6"]]',
+      "U201/1": '["custom_symbols:BQ79616-Q1/1","SUBCKT",true,"BQ79616-Q1",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_BQ79616"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8 9=9 10=10 11=11 12=12 13=13 14=14 15=15 16=16 17=17 18=18 19=19 20=20 21=21 22=22 23=23 24=24 25=25 26=26 27=27 28=28 29=29 30=30 31=31 32=32 33=33 34=34 35=35 36=36 37=37 38=38 39=39 40=40 41=41 42=42 43=43 44=44 45=45 46=46 47=47 48=48 49=49 50=50 51=51 52=52 53=53 54=54 55=55 56=56 57=57 58=58 59=59 60=60 61=61 62=62 63=63 64=64 65=65"]]',
+      "U601/1": '["custom_symbols:LTC3639/1","SUBCKT",true,"LTC3639",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_BMS.lib"],["Sim.Name","PE_LTC3639"],["Sim.Pins","1=1 3=2 5=3 6=4 7=5 8=6 9=7 10=8 11=9 12=10 14=11"]]',
+      "V1/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "V10/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "V11/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "V12/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "V13/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "V14/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "V15/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "V16/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "V2/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "V3/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "V4/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "V5/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "V6/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "V7/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "V8/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]',
+      "V9/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]'
+    },
+    nets: [
+      "#FLG01/1.1 C206/1.2 Q201/1.3 U201/1.47",
+      "#FLG02/1.1 C208/1.1 R202/1.2 U201/1.1",
+      "#FLG03/1.1 #PWR09/1.1 #PWR37/1.1 #PWR41/1.1 #PWR53/1.1 F401/1.2 F418/1.2 F435/1.2 R202/1.1 R307/1.1 R310/1.2 R313/1.1 R601/1.1",
+      "#FLG04/1.1 #PWR01/1.1 #PWR02/1.1 #PWR03/1.1 #PWR04/1.1 #PWR05/1.1 #PWR06/1.1 #PWR08/1.1 #PWR10/1.1 #PWR11/1.1 #PWR12/1.1 #PWR13/1.1 #PWR14/1.1 #PWR15/1.1 #PWR16/1.1 #PWR17/1.1 #PWR18/1.1 #PWR19/1.1 #PWR20/1.1 #PWR21/1.1 #PWR22/1.1 #PWR23/1.1 #PWR24/1.1 #PWR25/1.1 #PWR26/1.1 #PWR27/1.1 #PWR28/1.1 #PWR29/1.1 #PWR30/1.1 #PWR31/1.1 #PWR32/1.1 #PWR33/1.1 #PWR34/1.1 #PWR35/1.1 #PWR36/1.1 #PWR38/1.1 #PWR39/1.1 #PWR40/1.1 #PWR42/1.1 #PWR43/1.1 #PWR44/1.1 #PWR45/1.1 #PWR46/1.1 #PWR47/1.1 #PWR48/1.1 #PWR49/1.1 #PWR50/1.1 #PWR51/1.1 #PWR52/1.1 #PWR55/1.1 0 C201/1.1 C202/1.1 C203/1.1 C204/1.1 C205/1.1 C206/1.1 C207/1.1 C208/1.2 C209/1.1 C210/1.1 C211/1.1 C212/1.1 C213/1.1 C214/1.1 C215/1.1 C216/1.1 C217/1.1 C331/1.2 C332/1.2 C501/1.1 C502/1.2 C503/1.2 C504/1.1 C505/1.2 C506/1.2 C601/1.2 C602/1.2 C603/1.2 C604/1.2 C605/1.2 C606/1.2 D501/1.2 D502/1.1 D503/1.2 D504/1.1 D601/1.2 F417/1.2 F434/1.2 F451/1.2 J201/1.10 J201/1.11 J201/1.12 J201/1.13 J201/1.14 J201/1.15 J201/1.16 J201/1.9 R219/1.2 R220/1.2 R221/1.2 R222/1.2 R223/1.2 R224/1.2 R225/1.2 R226/1.2 R357/1.1 R361/1.1 R603/1.2 R604/1.2 U201/1.36 U201/1.39 U201/1.46 U201/1.50 U201/1.65 U601/1.12 U601/1.16 U601/1.17 U601/1.6 U601/1.7 U601/1.8",
+      "#FLG05/1.1 C603/1.1 C604/1.1 C605/1.1 R601/1.2 U601/1.14 U601/1.3",
+      "#FLG06/1.1 #PWR07/1.1 #PWR54/1.1 D601/1.1 F601/1.2 R201/1.1",
+      "C201/1.2 U201/1.45 U201/1.52",
+      "C202/1.2 U201/1.49",
+      "C203/1.2 U201/1.37",
+      "C204/1.2 U201/1.38",
+      "C205/1.2 U201/1.44",
+      "C207/1.2 Q201/1.2 R201/1.2",
+      "C209/1.2 R203/1.1 R204/1.1 R205/1.1 R206/1.1 R207/1.1 R208/1.1 R209/1.1 R210/1.1 U201/1.51",
+      "C210/1.2 R210/1.2 R218/1.1 R226/1.1 U201/1.54",
+      "C211/1.2 R209/1.2 R217/1.1 R225/1.1 U201/1.55",
+      "C212/1.2 R208/1.2 R216/1.1 R224/1.1 U201/1.56",
+      "C213/1.2 R207/1.2 R215/1.1 R223/1.1 U201/1.57",
+      "C214/1.2 R206/1.2 R214/1.1 R222/1.1 U201/1.58",
+      "C215/1.2 R205/1.2 R213/1.1 R221/1.1 U201/1.59",
+      "C216/1.2 R204/1.2 R212/1.1 R220/1.1 U201/1.60",
+      "C217/1.2 R203/1.2 R211/1.1 R219/1.1 U201/1.61",
+      "C301/1.1 C333/1.2 R303/1.1 R304/1.2 R305/1.2 U201/1.18",
+      "C301/1.2 C303/1.1 R309/1.1 R312/1.2 U201/1.20",
+      "C302/1.1 C334/1.2 R301/1.2 R303/1.2 U201/1.19",
+      "C302/1.2 C304/1.1 R305/1.1 R306/1.2 R309/1.2 U201/1.21",
+      "C303/1.2 C307/1.1 R319/1.2 U201/1.22",
+      "C304/1.2 C308/1.1 R315/1.2 U201/1.23",
+      "C305/1.1 R311/1.1 R313/1.2 R314/1.2 U201/1.2",
+      "C305/1.2 C309/1.1 R318/1.1 R320/1.2 R321/1.2 U201/1.4",
+      "C306/1.1 R307/1.2 R311/1.2 U201/1.3",
+      "C306/1.2 C310/1.1 R314/1.1 R316/1.2 R318/1.2 U201/1.5",
+      "C307/1.2 C311/1.1 R326/1.2 U201/1.24",
+      "C308/1.2 C312/1.1 R322/1.2 U201/1.25",
+      "C309/1.2 C313/1.1 R325/1.1 R327/1.2 R328/1.2 U201/1.6",
+      "C310/1.2 C314/1.1 R321/1.1 R323/1.2 R325/1.2 U201/1.7",
+      "C311/1.2 C315/1.1 R333/1.2 U201/1.26",
+      "C312/1.2 C316/1.1 R329/1.2 U201/1.27",
+      "C313/1.2 C317/1.1 R332/1.1 R334/1.2 R335/1.2 U201/1.8",
+      "C314/1.2 C318/1.1 R328/1.1 R330/1.2 R332/1.2 U201/1.9",
+      "C315/1.2 C319/1.1 R340/1.2 U201/1.28",
+      "C316/1.2 C320/1.1 R336/1.2 U201/1.29",
+      "C317/1.2 C321/1.1 R339/1.1 R341/1.2 R342/1.2 U201/1.10",
+      "C318/1.2 C322/1.1 R335/1.1 R337/1.2 R339/1.2 U201/1.11",
+      "C319/1.2 C323/1.1 R347/1.2 U201/1.30",
+      "C320/1.2 C324/1.1 R343/1.2 U201/1.31",
+      "C321/1.2 C325/1.1 R346/1.1 R348/1.2 R349/1.2 U201/1.12",
+      "C322/1.2 C326/1.1 R342/1.1 R344/1.2 R346/1.2 U201/1.13",
+      "C323/1.2 C327/1.1 R354/1.2 U201/1.32",
+      "C324/1.2 C328/1.1 R350/1.2 U201/1.33",
+      "C325/1.2 C329/1.1 R353/1.1 R355/1.2 R356/1.2 U201/1.14",
+      "C326/1.2 C330/1.1 R349/1.1 R351/1.2 R353/1.2 U201/1.15",
+      "C327/1.2 C331/1.1 R361/1.2 U201/1.34",
+      "C328/1.2 C332/1.1 R357/1.2 U201/1.35",
+      "C329/1.2 C333/1.1 R360/1.1 R362/1.2 U201/1.16",
+      "C330/1.2 C334/1.1 R356/1.1 R358/1.2 R360/1.2 U201/1.17",
+      "C501/1.2 R501/1.1 R502/1.1 U201/1.43",
+      "C502/1.1 T501/1.2",
+      "C503/1.1 R502/1.2 R503/1.1 U201/1.42",
+      "C504/1.2 R504/1.1 R505/1.1 U201/1.40",
+      "C505/1.1 T502/1.2",
+      "C506/1.1 R505/1.2 R506/1.1 U201/1.41",
+      "C601/1.1 C602/1.1 F601/1.1 L601/1.2 R602/1.1",
+      "C606/1.1 U601/1.10",
+      "D501/1.1 R501/1.2 T501/1.1",
+      "D502/1.2 R503/1.2 T501/1.3",
+      "D503/1.1 R504/1.2 T502/1.3",
+      "D504/1.2 R506/1.2 T502/1.1",
+      "F401/1.1 J401/1.9 V16/1.1",
+      "F402/1.1 J401/1.18 R916/1.2 V15/1.1",
+      "F402/1.2 F419/1.2 F436/1.2 R310/1.1 R316/1.1 R317/1.2 R320/1.1",
+      "F403/1.1 J401/1.8 R915/1.2 V14/1.1",
+      "F403/1.2 F420/1.2 F437/1.2 R317/1.1 R323/1.1 R324/1.2 R327/1.1",
+      "F404/1.1 J401/1.17 R914/1.2 V13/1.1",
+      "F404/1.2 F421/1.2 F438/1.2 R324/1.1 R330/1.1 R331/1.2 R334/1.1",
+      "F405/1.1 J401/1.7 R913/1.2 V12/1.1",
+      "F405/1.2 F422/1.2 F439/1.2 R331/1.1 R337/1.1 R338/1.2 R341/1.1",
+      "F406/1.1 J401/1.16 R912/1.2 V11/1.1",
+      "F406/1.2 F423/1.2 F440/1.2 R338/1.1 R344/1.1 R345/1.2 R348/1.1",
+      "F407/1.1 J401/1.6 R911/1.2 V10/1.1",
+      "F407/1.2 F424/1.2 F441/1.2 R345/1.1 R351/1.1 R352/1.2 R355/1.1",
+      "F408/1.1 J401/1.15 R910/1.2 V9/1.1",
+      "F408/1.2 F425/1.2 F442/1.2 R352/1.1 R358/1.1 R359/1.2 R362/1.1",
+      "F409/1.1 J401/1.5 R909/1.2 V8/1.1",
+      "F409/1.2 F426/1.2 F443/1.2 R301/1.1 R302/1.2 R304/1.1 R359/1.1",
+      "F410/1.1 J401/1.14 R908/1.2 V7/1.1",
+      "F410/1.2 F427/1.2 F444/1.2 R302/1.1 R306/1.1 R308/1.2 R312/1.1",
+      "F411/1.1 J401/1.4 R907/1.2 V6/1.1",
+      "F411/1.2 F428/1.2 F445/1.2 R308/1.1 R315/1.1 R319/1.1",
+      "F412/1.1 J401/1.13 R906/1.2 V5/1.1",
+      "F412/1.2 F429/1.2 F446/1.2 R322/1.1 R326/1.1",
+      "F413/1.1 J401/1.3 R905/1.2 V4/1.1",
+      "F413/1.2 F430/1.2 F447/1.2 R329/1.1 R333/1.1",
+      "F414/1.1 J401/1.12 R904/1.2 V3/1.1",
+      "F414/1.2 F431/1.2 F448/1.2 R336/1.1 R340/1.1",
+      "F415/1.1 J401/1.2 R903/1.2 V2/1.1",
+      "F415/1.2 F432/1.2 F449/1.2 R343/1.1 R347/1.1",
+      "F416/1.1 J401/1.11 R902/1.2 V1/1.1",
+      "F416/1.2 F433/1.2 F450/1.2 R350/1.1 R354/1.1",
+      "F417/1.1 J401/1.1 R901/1.2",
+      "F418/1.1 J402/1.17",
+      "F419/1.1 J402/1.16",
+      "F420/1.1 J402/1.15",
+      "F421/1.1 J402/1.14",
+      "F422/1.1 J402/1.13",
+      "F423/1.1 J402/1.12",
+      "F424/1.1 J402/1.11",
+      "F425/1.1 J402/1.10",
+      "F426/1.1 J402/1.9",
+      "F427/1.1 J402/1.8",
+      "F428/1.1 J402/1.7",
+      "F429/1.1 J402/1.6",
+      "F430/1.1 J402/1.5",
+      "F431/1.1 J402/1.4",
+      "F432/1.1 J402/1.3",
+      "F433/1.1 J402/1.2",
+      "F434/1.1 J402/1.1",
+      "F435/1.1 J403/1.17",
+      "F436/1.1 J403/1.16",
+      "F437/1.1 J403/1.15",
+      "F438/1.1 J403/1.14",
+      "F439/1.1 J403/1.13",
+      "F440/1.1 J403/1.12",
+      "F441/1.1 J403/1.11",
+      "F442/1.1 J403/1.10",
+      "F443/1.1 J403/1.9",
+      "F444/1.1 J403/1.8",
+      "F445/1.1 J403/1.7",
+      "F446/1.1 J403/1.6",
+      "F447/1.1 J403/1.5",
+      "F448/1.1 J403/1.4",
+      "F449/1.1 J403/1.3",
+      "F450/1.1 J403/1.2",
+      "F451/1.1 J403/1.1",
+      "H1/1.1",
+      "H2/1.1",
+      "H3/1.1",
+      "H4/1.1",
+      "J201/1.1 R211/1.2",
+      "J201/1.2 R212/1.2",
+      "J201/1.3 R213/1.2",
+      "J201/1.4 R214/1.2",
+      "J201/1.5 R215/1.2",
+      "J201/1.6 R216/1.2",
+      "J201/1.7 R217/1.2",
+      "J201/1.8 R218/1.2",
+      "J401/1.10",
+      "J401/1.19",
+      "J401/1.20",
+      "J402/1.18",
+      "J402/1.19",
+      "J402/1.20",
+      "J403/1.18",
+      "J403/1.19",
+      "J403/1.20",
+      "J501/1.1 T501/1.6",
+      "J501/1.2 T501/1.4",
+      "J501/1.3",
+      "J501/1.4",
+      "J502/1.1 T502/1.6",
+      "J502/1.2 T502/1.4",
+      "J502/1.3",
+      "J502/1.4",
+      "L601/1.1 U601/1.1",
+      "Q201/1.1 U201/1.48",
+      "R602/1.2 R603/1.1 R604/1.1 U601/1.9",
+      "R901/1.1 V1/1.2",
+      "R902/1.1 V2/1.2",
+      "R903/1.1 V3/1.2",
+      "R904/1.1 V4/1.2",
+      "R905/1.1 V5/1.2",
+      "R906/1.1 V6/1.2",
+      "R907/1.1 V7/1.2",
+      "R908/1.1 V8/1.2",
+      "R909/1.1 V9/1.2",
+      "R910/1.1 V10/1.2",
+      "R911/1.1 V11/1.2",
+      "R912/1.1 V12/1.2",
+      "R913/1.1 V13/1.2",
+      "R914/1.1 V14/1.2",
+      "R915/1.1 V15/1.2",
+      "R916/1.1 V16/1.2",
+      "T501/1.5",
+      "T502/1.5",
+      "U201/1.53",
+      "U201/1.62",
+      "U201/1.63",
+      "U201/1.64",
+      "U601/1.11",
+      "U601/1.5"
+    ]
+  },
+  "llc-converter": {
+    symbols: {
+      "Device:R/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\\"]]"]]',
+      "OpenPE_LLC:+12V_HS/1": '[["global"],[],["[\\"1\\",\\"+12V_HS\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]',
+      "OpenPE_LLC:+12V_IN/1": '[["global"],[],["[\\"1\\",\\"+12V_IN\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]',
+      "OpenPE_LLC:+12V_sw/1": '[["global"],[],["[\\"1\\",\\"+12V_sw\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]',
+      "OpenPE_LLC:+24V/1": '[["global"],[],["[\\"1\\",\\"+24V\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]',
+      "OpenPE_LLC:+5V/1": '[["global"],[],["[\\"1\\",\\"+5V\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]',
+      "OpenPE_LLC:+9V/1": '[["global"],[],["[\\"1\\",\\"\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]',
+      "OpenPE_LLC:+HV/1": '[["global"],[],["[\\"1\\",\\"+HV\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]',
+      "OpenPE_LLC:-HV_pc/1": '[["global"],[],["[\\"1\\",\\"-HV_pc\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"270\\"],[\\"0\\"]]"]]',
+      "OpenPE_LLC:2EDR8259X/1": '[null,[],["[\\"1\\",\\"INA\\",\\"input\\",\\"line\\",[\\"-12.7\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"10\\",\\"OUTB\\",\\"output\\",\\"line\\",[\\"12.7\\",\\"-7.62\\",\\"180\\"],[\\"2.54\\"]]","[\\"11\\",\\"VDDB\\",\\"power_in\\",\\"line\\",[\\"12.7\\",\\"-5.08\\",\\"180\\"],[\\"2.54\\"]]","[\\"12\\",\\"GNDA\\",\\"power_in\\",\\"line\\",[\\"12.7\\",\\"5.08\\",\\"180\\"],[\\"2.54\\"]]","[\\"13\\",\\"OUTA\\",\\"output\\",\\"line\\",[\\"12.7\\",\\"7.62\\",\\"180\\"],[\\"2.54\\"]]","[\\"14\\",\\"VDDA\\",\\"power_in\\",\\"line\\",[\\"12.7\\",\\"10.16\\",\\"180\\"],[\\"2.54\\"]]","[\\"2\\",\\"INB\\",\\"input\\",\\"line\\",[\\"-12.7\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"3\\",\\"VDDI\\",\\"power_in\\",\\"line\\",[\\"-12.7\\",\\"10.16\\",\\"0\\"],[\\"2.54\\"]]","[\\"4\\",\\"GNDI\\",\\"power_in\\",\\"line\\",[\\"-12.7\\",\\"-10.16\\",\\"0\\"],[\\"2.54\\"]]","[\\"5\\",\\"DIS\\",\\"input\\",\\"line\\",[\\"-12.7\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"6\\",\\"STP/DTC\\",\\"passive\\",\\"line\\",[\\"-12.7\\",\\"-7.62\\",\\"0\\"],[\\"2.54\\"]]","[\\"7\\",\\"NC\\",\\"no_connect\\",\\"line\\",[\\"-10.16\\",\\"-5.08\\",\\"0\\"],[\\"2.54\\"]]","[\\"8\\",\\"VDDI\\",\\"passive\\",\\"line\\",[\\"-12.7\\",\\"10.16\\",\\"0\\"],[\\"2.54\\"]]","[\\"9\\",\\"GNDB\\",\\"power_in\\",\\"line\\",[\\"12.7\\",\\"-10.16\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:43650-0315/1": '[null,[],["[\\"1\\",\\"1\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"2\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"3\\",\\"3\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:AP3012/1": '[null,[],["[\\"1\\",\\"SW\\",\\"passive\\",\\"line\\",[\\"10.16\\",\\"2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"2\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-7.62\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"FB\\",\\"input\\",\\"line\\",[\\"10.16\\",\\"-2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"4\\",\\"~{SHDN}\\",\\"input\\",\\"line\\",[\\"-10.16\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"5\\",\\"IN\\",\\"power_in\\",\\"line\\",[\\"-10.16\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"6\\",\\"nc\\",\\"passive\\",\\"line\\",[\\"-10.16\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:ASPI-4030S-100M-T/1": '[null,[],["[\\"1\\",\\"1\\",\\"passive\\",\\"line\\",[\\"5.715\\",\\"0.635\\",\\"0\\"],[\\"1.27\\"]]","[\\"2\\",\\"2\\",\\"passive\\",\\"line\\",[\\"13.335\\",\\"0.635\\",\\"180\\"],[\\"1.27\\"]]"]]',
+      "OpenPE_LLC:BSC027N06LS5ATMA1/1": '[null,[],["[\\"1\\",\\"S_1\\",\\"passive\\",\\"line\\",[\\"0\\",\\"0\\",\\"0\\"],[\\"5.08\\"]]","[\\"2\\",\\"S_2\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-2.54\\",\\"0\\"],[\\"5.08\\"]]","[\\"3\\",\\"S_3\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-5.08\\",\\"0\\"],[\\"5.08\\"]]","[\\"4\\",\\"G\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-7.62\\",\\"0\\"],[\\"5.08\\"]]","[\\"5\\",\\"D_1\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-10.16\\",\\"0\\"],[\\"5.08\\"]]","[\\"6\\",\\"D_2\\",\\"passive\\",\\"line\\",[\\"25.4\\",\\"0\\",\\"180\\"],[\\"5.08\\"]]","[\\"7\\",\\"D_3\\",\\"passive\\",\\"line\\",[\\"25.4\\",\\"-2.54\\",\\"180\\"],[\\"5.08\\"]]","[\\"8\\",\\"D_4\\",\\"passive\\",\\"line\\",[\\"25.4\\",\\"-5.08\\",\\"180\\"],[\\"5.08\\"]]","[\\"9\\",\\"D_5\\",\\"passive\\",\\"line\\",[\\"25.4\\",\\"-7.62\\",\\"180\\"],[\\"5.08\\"]]"]]',
+      "OpenPE_LLC:Battery_Cell/1": '[null,[],["[\\"1\\",\\"+\\",\\"passive\\",\\"line\\",[\\"0\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]","[\\"2\\",\\"-\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-2.54\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:C3M0280090J/1": '[null,[],["[\\"1\\",\\"G\\",\\"input\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"DS\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"3\\",\\"S\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]","[\\"4\\",\\"S\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]","[\\"5\\",\\"S\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]","[\\"6\\",\\"S\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]","[\\"7\\",\\"S\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]","[\\"8\\",\\"D\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:CDSOD323-T15/1": '[null,[],["[\\"1\\",\\"K\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"A\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:CP/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"2.794\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"2.794\\"]]"]]',
+      "OpenPE_LLC:C_Small/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"2.54\\",\\"270\\"],[\\"2.032\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-2.54\\",\\"90\\"],[\\"2.032\\"]]"]]',
+      "OpenPE_LLC:Conn_01x01_Pin/1": '[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"0\\",\\"180\\"],[\\"3.81\\"]]"]]',
+      "OpenPE_LLC:Conn_01x02/1": '[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"3.81\\"]]","[\\"2\\",\\"Pin_2\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"-2.54\\",\\"0\\"],[\\"3.81\\"]]"]]',
+      "OpenPE_LLC:Conn_01x02_Male/1": '[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"0\\",\\"180\\"],[\\"3.81\\"]]","[\\"2\\",\\"Pin_2\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"-2.54\\",\\"180\\"],[\\"3.81\\"]]"]]',
+      "OpenPE_LLC:D/1": '[null,[],["[\\"1\\",\\"K\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"A\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:DMN3300U/1": '[null,[],["[\\"1\\",\\"G\\",\\"input\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"S\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"D\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:Fan/1": '[null,[],["[\\"1\\",\\"+\\",\\"passive\\",\\"line\\",[\\"0\\",\\"7.62\\",\\"270\\"],[\\"2.54\\"]]","[\\"2\\",\\"-\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:FerriteBead_Small/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"2.54\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-2.54\\",\\"90\\"],[\\"1.27\\"]]"]]',
+      "OpenPE_LLC:Fuse/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\\"]]"]]',
+      "OpenPE_LLC:Fuse_clips/1": "[null,[],[]]",
+      "OpenPE_LLC:GND/1": '[["global"],[],["[\\"1\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"270\\"],[\\"0\\"]]"]]',
+      "OpenPE_LLC:GND_OUT/1": '[["global"],[],["[\\"1\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"0\\",\\"270\\"],[\\"0\\"]]"]]',
+      "OpenPE_LLC:INDUCTOR/1": '[null,[],["[\\"1\\",\\"1\\",\\"input\\",\\"line\\",[\\"-6.35\\",\\"0\\",\\"0\\"],[\\"1.27\\"]]","[\\"2\\",\\"2\\",\\"input\\",\\"line\\",[\\"6.35\\",\\"0\\",\\"180\\"],[\\"1.27\\"]]"]]',
+      "OpenPE_LLC:IRF540N/1": '[null,[],["[\\"1\\",\\"G\\",\\"input\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"D\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]","[\\"3\\",\\"S\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:LED/1": '[null,[],["[\\"1\\",\\"K\\",\\"passive\\",\\"line\\",[\\"-3.81\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"A\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:LM2904/1": '[null,[],["[\\"1\\",\\"\\",\\"output\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"2\\",\\"-\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"3\\",\\"+\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:LM2904/2": '[null,[],["[\\"5\\",\\"+\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"6\\",\\"-\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"7\\",\\"\\",\\"output\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:LM2904/3": '[null,[],["[\\"4\\",\\"V-\\",\\"power_in\\",\\"line\\",[\\"-2.54\\",\\"-7.62\\",\\"90\\"],[\\"3.81\\"]]","[\\"8\\",\\"V+\\",\\"power_in\\",\\"line\\",[\\"-2.54\\",\\"7.62\\",\\"270\\"],[\\"3.81\\"]]"]]',
+      "OpenPE_LLC:L_45deg/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-2.54\\",\\"180\\"],[\\"0\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"-2.54\\",\\"2.54\\",\\"0\\"],[\\"0\\"]]"]]',
+      "OpenPE_LLC:MCP1700x-180xxTT/1": '[null,[],["[\\"1\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-7.62\\",\\"90\\"],[\\"2.54\\"]]","[\\"2\\",\\"VO\\",\\"power_out\\",\\"line\\",[\\"7.62\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"3\\",\\"VI\\",\\"power_in\\",\\"line\\",[\\"-7.62\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:MKP1848520704K2/1": '[null,[],["[\\"1\\",\\"1\\",\\"passive\\",\\"line\\",[\\"0\\",\\"0\\",\\"0\\"],[\\"5.08\\"]]","[\\"2\\",\\"2\\",\\"passive\\",\\"line\\",[\\"12.7\\",\\"0\\",\\"180\\"],[\\"5.08\\"]]"]]',
+      "OpenPE_LLC:MP4541_SOP8-EP/1": '[null,[],["[\\"1\\",\\"EN\\",\\"input\\",\\"line\\",[\\"-12.7\\",\\"5.08\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"VCC\\",\\"bidirectional\\",\\"line\\",[\\"-12.7\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"3\\",\\"FREQU\\",\\"output\\",\\"line\\",[\\"-12.7\\",\\"-5.08\\",\\"0\\"],[\\"2.54\\"]]","[\\"4\\",\\"FB\\",\\"passive\\",\\"line\\",[\\"12.7\\",\\"-5.08\\",\\"180\\"],[\\"2.54\\"]]","[\\"5\\",\\"BST\\",\\"bidirectional\\",\\"line\\",[\\"12.7\\",\\"5.08\\",\\"180\\"],[\\"2.54\\"]]","[\\"6\\",\\"SW\\",\\"output\\",\\"line\\",[\\"12.7\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"7\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-10.16\\",\\"90\\"],[\\"2.54\\"]]","[\\"8\\",\\"VIN\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"10.16\\",\\"270\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:NCP43080AMTTWG/1": '[null,[],["[\\"1\\",\\"VCC\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"10.16\\",\\"270\\"],[\\"2.54\\"]]","[\\"2\\",\\"MIN_TOFF\\",\\"passive\\",\\"line\\",[\\"-10.16\\",\\"5.08\\",\\"0\\"],[\\"2.54\\"]]","[\\"3\\",\\"MIN_TON\\",\\"passive\\",\\"line\\",[\\"-10.16\\",\\"1.27\\",\\"0\\"],[\\"2.54\\"]]","[\\"4\\",\\"LLD\\",\\"input\\",\\"line\\",[\\"-10.16\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"5\\",\\"TRIG/DIS\\",\\"input\\",\\"line\\",[\\"-10.16\\",\\"-6.35\\",\\"0\\"],[\\"2.54\\"]]","[\\"6\\",\\"CS\\",\\"input\\",\\"line\\",[\\"10.16\\",\\"2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"7\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-10.16\\",\\"90\\"],[\\"2.54\\"]]","[\\"8\\",\\"DRV\\",\\"output\\",\\"line\\",[\\"10.16\\",\\"-2.54\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:NetTie_2/1": '[null,[],["[\\"1\\",\\"1\\",\\"passive\\",\\"line\\",[\\"-2.54\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"2\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:Q_NIGBT_GCE/1": '[null,[],["[\\"1\\",\\"G\\",\\"input\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"5.334\\"]]","[\\"2\\",\\"C\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]","[\\"3\\",\\"E\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:R76UI22205050J/1": '[null,[],["[\\"1\\",\\"1\\",\\"passive\\",\\"line\\",[\\"0\\",\\"0\\",\\"0\\"],[\\"5.08\\"]]","[\\"2\\",\\"2\\",\\"passive\\",\\"line\\",[\\"12.7\\",\\"0\\",\\"180\\"],[\\"5.08\\"]]"]]',
+      "OpenPE_LLC:R_POT/1": '[null,[],["[\\"1\\",\\"1\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"2\\",\\"passive\\",\\"line\\",[\\"3.81\\",\\"0\\",\\"180\\"],[\\"1.27\\"]]","[\\"3\\",\\"3\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\\"]]"]]',
+      "OpenPE_LLC:R_Small/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"2.54\\",\\"270\\"],[\\"0.762\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-2.54\\",\\"90\\"],[\\"0.762\\"]]"]]',
+      "OpenPE_LLC:SFH617A-1/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"-7.62\\",\\"2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"-7.62\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"3\\",\\"\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"-2.54\\",\\"180\\"],[\\"2.54\\"]]","[\\"4\\",\\"\\",\\"passive\\",\\"line\\",[\\"7.62\\",\\"2.54\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:SolderJumper_3_Open/1": '[null,[],["[\\"1\\",\\"A\\",\\"passive\\",\\"line\\",[\\"-5.08\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"C\\",\\"input\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"B\\",\\"passive\\",\\"line\\",[\\"5.08\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:TBA_1-1212HI/1": '[null,[],["[\\"1\\",\\"+VIN\\",\\"power_in\\",\\"line\\",[\\"-12.7\\",\\"5.08\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"-VIN\\",\\"power_in\\",\\"line\\",[\\"-12.7\\",\\"-5.08\\",\\"0\\"],[\\"2.54\\"]]","[\\"5\\",\\"-VOUT\\",\\"power_out\\",\\"line\\",[\\"12.7\\",\\"-5.08\\",\\"180\\"],[\\"2.54\\"]]","[\\"7\\",\\"+VOUT\\",\\"power_out\\",\\"line\\",[\\"12.7\\",\\"5.08\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:TL431DBZ/1": '[null,[],["[\\"1\\",\\"K\\",\\"passive\\",\\"line\\",[\\"2.54\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]","[\\"2\\",\\"REF\\",\\"passive\\",\\"line\\",[\\"0\\",\\"2.54\\",\\"270\\"],[\\"2.54\\"]]","[\\"3\\",\\"A\\",\\"passive\\",\\"line\\",[\\"-2.54\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:TestPoint/1": '[null,[],["[\\"1\\",\\"1\\",\\"passive\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:Thermistor_PTC/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\\"]]"]]',
+      "OpenPE_LLC:Thermistor_PTC_1/1": "[null,[],[]]",
+      "OpenPE_LLC:Thermistor_PTC_2/1": '[null,[],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"3.81\\",\\"270\\"],[\\"1.27\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-3.81\\",\\"90\\"],[\\"1.27\\"]]"]]',
+      "OpenPE_LLC:Thermistor_PTC_3/1": "[null,[],[]]",
+      "OpenPE_LLC:Transformer_1P_SS/1": '[null,[],["[\\"1\\",\\"AA\\",\\"passive\\",\\"line\\",[\\"-10.16\\",\\"5.08\\",\\"0\\"],[\\"7.62\\"]]","[\\"2\\",\\"AB\\",\\"passive\\",\\"line\\",[\\"-10.16\\",\\"-5.08\\",\\"0\\"],[\\"7.62\\"]]","[\\"3\\",\\"SB\\",\\"passive\\",\\"line\\",[\\"10.16\\",\\"5.08\\",\\"180\\"],[\\"7.62\\"]]","[\\"4\\",\\"SC\\",\\"passive\\",\\"line\\",[\\"10.16\\",\\"0\\",\\"180\\"],[\\"7.62\\"]]","[\\"5\\",\\"SA\\",\\"passive\\",\\"line\\",[\\"10.16\\",\\"-5.08\\",\\"180\\"],[\\"7.62\\"]]"]]',
+      "OpenPE_LLC:UCC25600/1": '[null,[],["[\\"1\\",\\"DT\\",\\"passive\\",\\"line\\",[\\"-7.62\\",\\"-2.54\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"RT\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"3\\",\\"OC\\",\\"input\\",\\"line\\",[\\"-7.62\\",\\"5.08\\",\\"0\\"],[\\"2.54\\"]]","[\\"4\\",\\"SS\\",\\"passive\\",\\"line\\",[\\"-7.62\\",\\"-5.08\\",\\"0\\"],[\\"2.54\\"]]","[\\"5\\",\\"GD2\\",\\"output\\",\\"line\\",[\\"7.62\\",\\"-5.08\\",\\"180\\"],[\\"2.54\\"]]","[\\"6\\",\\"GND\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"-10.16\\",\\"90\\"],[\\"2.54\\"]]","[\\"7\\",\\"VCC\\",\\"power_in\\",\\"line\\",[\\"0\\",\\"10.16\\",\\"270\\"],[\\"2.54\\"]]","[\\"8\\",\\"GD1\\",\\"output\\",\\"line\\",[\\"7.62\\",\\"5.08\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:VS-3C02EJ12-M3_H/1": '[null,[],["[\\"1\\",\\"K\\",\\"passive\\",\\"line\\",[\\"6.35\\",\\"0\\",\\"0\\"],[\\"2.54\\"]]","[\\"2\\",\\"A\\",\\"passive\\",\\"line\\",[\\"13.97\\",\\"0\\",\\"180\\"],[\\"2.54\\"]]"]]',
+      "OpenPE_LLC:XT60_pair/1": '[null,[],["[\\"1\\",\\"Pin_1\\",\\"passive\\",\\"line\\",[\\"-3.302\\",\\"-0.381\\",\\"0\\"],[\\"2.032\\"]]","[\\"2\\",\\"Pin_2\\",\\"passive\\",\\"line\\",[\\"-3.302\\",\\"-2.159\\",\\"0\\"],[\\"2.032\\"]]"]]',
+      "OpenPE_LLC:ZXRE330_SOT23-Regulator_Linear/1": '[null,[],["[\\"1\\",\\"\\",\\"power_out\\",\\"line\\",[\\"10.16\\",\\"-1.27\\",\\"270\\"],[\\"2.54\\"]]","[\\"2\\",\\"\\",\\"power_in\\",\\"line\\",[\\"10.16\\",\\"-8.89\\",\\"90\\"],[\\"2.54\\"]]","[\\"3\\",\\"\\",\\"no_connect\\",\\"line\\",[\\"6.35\\",\\"-3.81\\",\\"0\\"],[\\"2.54\\"]]"]]',
+      "Simulation_SPICE:IPULSE/1": '[null,[["Sim.Device","I"],["Sim.Params","y1=0 y2=1 td=2n tr=2n tf=2n tw=50n per=100n"],["Sim.Pins","1=+ 2=-"],["Sim.Type","PULSE"]],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "Simulation_SPICE:VDC/1": '[null,[["Sim.Device","V"],["Sim.Pins","1=+ 2=-"],["Sim.Type","DC"]],["[\\"1\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"5.08\\",\\"270\\"],[\\"2.54\\"]]","[\\"2\\",\\"\\",\\"passive\\",\\"line\\",[\\"0\\",\\"-5.08\\",\\"90\\"],[\\"2.54\\"]]"]]',
+      "power:PWR_FLAG/1": '[["global"],[],["[\\"1\\",\\"\\",\\"power_out\\",\\"line\\",[\\"0\\",\\"0\\",\\"90\\"],[\\"0\\"]]"]]'
+    },
+    noConnectPins: [
+      "C3.1",
+      "J1.1.1",
+      "J1.1.2",
+      "J1.1.3",
+      "J1.2",
+      "J1.2.1",
+      "J1.3.1",
+      "J1.4.1",
+      "J3.1.1",
+      "J3.1.2",
+      "J3.2.1",
+      "J3.3.1",
+      "J5.1.1",
+      "J5.1.2",
+      "M1.1",
+      "M1.2",
+      "T1.3.1",
+      "T1.3.2",
+      "T1.4.1",
+      "T1.4.2",
+      "T1.5.1",
+      "T1.5.2",
+      "TH1.1",
+      "TH1.2"
+    ],
+    entries: [
+      "PE_AUX_NMOS",
+      "PE_BEAD",
+      "PE_BYPASS",
+      "PE_CDSOD323_T15",
+      "PE_DEADTIME",
+      "PE_DRIVER",
+      "PE_DUAL",
+      "PE_ETD39",
+      "PE_FAN",
+      "PE_FAST",
+      "PE_FREQUENCY",
+      "PE_FUSE",
+      "PE_HV_NMOS",
+      "PE_ISOBIAS",
+      "PE_JUMPER",
+      "PE_LED",
+      "PE_MP4541",
+      "PE_NCP4305",
+      "PE_OPTO",
+      "PE_OTP",
+      "PE_POWER_FUSE",
+      "PE_PRECHARGE",
+      "PE_PTC1",
+      "PE_PTC39",
+      "PE_REF33",
+      "PE_REG_9V",
+      "PE_SCHOTTKY",
+      "PE_SIC",
+      "PE_SIGNAL",
+      "PE_SR_MOS",
+      "PE_TL431",
+      "PE_TLV61048",
+      "PE_UCC25600"
+    ],
+    parts: {
+      "#FLG0101/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[["in_bom","no"]]]',
+      "#FLG0102/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[["in_bom","no"]]]',
+      "#FLG0103/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[["in_bom","no"]]]',
+      "#FLG0104/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[["in_bom","no"]]]',
+      "#FLG0105/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[["in_bom","no"]]]',
+      "#FLG0106/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[["in_bom","no"]]]',
+      "#FLG0107/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[["in_bom","no"]]]',
+      "#FLG0108/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[["in_bom","no"]]]',
+      "#FLG0109/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[["in_bom","no"]]]',
+      "#FLG0110/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[["in_bom","no"]]]',
+      "#FLG0111/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[["in_bom","no"]]]',
+      "#FLG0112/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[["in_bom","no"]]]',
+      "#FLG0113/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[["in_bom","no"]]]',
+      "#FLG0114/1": '["power:PWR_FLAG/1","power",true,"PWR_FLAG",[["in_bom","no"]]]',
+      "#PWR01/1": '["OpenPE_LLC:-HV_pc/1","power",true,"-HV_pc",[]]',
+      "#PWR010/1": '["OpenPE_LLC:GND_OUT/1","power",true,"GND",[]]',
+      "#PWR0101/1": '["OpenPE_LLC:+HV/1","power",true,"+HV",[]]',
+      "#PWR0102/1": '["OpenPE_LLC:+HV/1","power",true,"+HV",[]]',
+      "#PWR0103/1": '["OpenPE_LLC:+HV/1","power",true,"+HV",[]]',
+      "#PWR0105/1": '["OpenPE_LLC:+HV/1","power",true,"+HV",[]]',
+      "#PWR0106/1": '["OpenPE_LLC:+12V_IN/1","power",true,"+12V_IN",[]]',
+      "#PWR0107/1": '["OpenPE_LLC:+12V_HS/1","power",true,"+12V_HS",[]]',
+      "#PWR0109/1": '["OpenPE_LLC:+12V_sw/1","power",true,"+12V_sw",[]]',
+      "#PWR0110/1": '["OpenPE_LLC:-HV_pc/1","power",true,"-HV_pc",[]]',
+      "#PWR0111/1": '["OpenPE_LLC:+12V_IN/1","power",true,"+12V_IN",[]]',
+      "#PWR0112/1": '["OpenPE_LLC:+12V_HS/1","power",true,"+12V_HS",[]]',
+      "#PWR0113/1": '["OpenPE_LLC:-HV_pc/1","power",true,"-HV_pc",[]]',
+      "#PWR0114/1": '["OpenPE_LLC:+12V_IN/1","power",true,"+12V_IN",[]]',
+      "#PWR0115/1": '["OpenPE_LLC:+12V_sw/1","power",true,"+12V_sw",[]]',
+      "#PWR0118/1": '["OpenPE_LLC:+12V_sw/1","power",true,"+12V_sw",[]]',
+      "#PWR0119/1": '["OpenPE_LLC:+12V_sw/1","power",true,"+12V_sw",[]]',
+      "#PWR0121/1": '["OpenPE_LLC:+12V_sw/1","power",true,"+12V_sw",[]]',
+      "#PWR0124/1": '["OpenPE_LLC:-HV_pc/1","power",true,"-HV_pc",[]]',
+      "#PWR0125/1": '["OpenPE_LLC:+12V_IN/1","power",true,"+12V_IN",[]]',
+      "#PWR0126/1": '["OpenPE_LLC:-HV_pc/1","power",true,"-HV_pc",[]]',
+      "#PWR0128/1": '["OpenPE_LLC:-HV_pc/1","power",true,"-HV_pc",[]]',
+      "#PWR014/1": '["OpenPE_LLC:GND_OUT/1","power",true,"GND",[]]',
+      "#PWR015/1": '["OpenPE_LLC:+12V_sw/1","power",true,"+12V_sw",[]]',
+      "#PWR017/1": '["OpenPE_LLC:+5V/1","power",true,"+3V7",[]]',
+      "#PWR018/1": '["OpenPE_LLC:GND/1","power",true,"GND",[]]',
+      "#PWR02/1": '["OpenPE_LLC:+24V/1","power",true,"+24V",[]]',
+      "#PWR020/1": '["OpenPE_LLC:GND_OUT/1","power",true,"GND",[]]',
+      "#PWR021/1": '["OpenPE_LLC:+12V_sw/1","power",true,"+12V_sw",[]]',
+      "#PWR022/1": '["OpenPE_LLC:GND/1","power",true,"GND",[]]',
+      "#PWR023/1": '["OpenPE_LLC:GND_OUT/1","power",true,"GND",[]]',
+      "#PWR024/1": '["OpenPE_LLC:GND_OUT/1","power",true,"GND",[]]',
+      "#PWR03/1": '["OpenPE_LLC:+24V/1","power",true,"+24V",[]]',
+      "#PWR04/1": '["OpenPE_LLC:+24V/1","power",true,"+24V",[]]',
+      "#PWR06/1": '["OpenPE_LLC:+5V/1","power",true,"+3V7",[]]',
+      "#PWR07/1": '["OpenPE_LLC:+9V/1","power",true,"+9V",[]]',
+      "#PWR08/1": '["OpenPE_LLC:+9V/1","power",true,"+9V",[]]',
+      "C1/1": '["OpenPE_LLC:MKP1848520704K2/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C10/1": '["OpenPE_LLC:C_Small/1","off",false,"470pF",[["in_bom","no"],["dnp","yes"]]]',
+      "C11/1": '["OpenPE_LLC:CP/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C12/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C13/1": '["OpenPE_LLC:CP/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C14/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C15/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C16/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C17/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C18/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C19/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C2/1": '["OpenPE_LLC:C_Small/1","off",false,"2.2uF",[["in_bom","no"],["dnp","yes"]]]',
+      "C20/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C21/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C22/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C23/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C24/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C25/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C26/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C27/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C28/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C29/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C3/1": '["OpenPE_LLC:R76UI22205050J/1","off",false,"22nF",[["dnp","yes"]]]',
+      "C30/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C31/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C32/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C33/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C34/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C35/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C36/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C37/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C38/1": '["OpenPE_LLC:C_Small/1","off",false,"120pF",[["in_bom","no"],["dnp","yes"]]]',
+      "C39/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C4/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C40/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C41/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C42/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C43/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C44/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C45/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C46/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C47/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C48/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C49/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C5/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C53/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C54/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C55/1": '["OpenPE_LLC:C_Small/1","off",false,"1nF",[["in_bom","no"],["dnp","yes"]]]',
+      "C6/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C7/1": '["OpenPE_LLC:C_Small/1","off",false,"470pF",[["in_bom","no"],["dnp","yes"]]]',
+      "C8/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C9/1": '["OpenPE_LLC:C_Small/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "C_start1/1": '["OpenPE_LLC:Battery_Cell/1","C",true,"",[],["Sim.Device","C"],["Sim.Pins","1=+ 2=-"]]',
+      "D1/1": '["OpenPE_LLC:LED/1","SUBCKT",true,"HV_Orange",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_LED"],["Sim.Pins","1=1 2=2"]]',
+      "D10/1": '["OpenPE_LLC:D/1","SUBCKT",true,"1N4448",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_SIGNAL"],["Sim.Pins","1=1 2=2"]]',
+      "D11/1": '["OpenPE_LLC:D/1","SUBCKT",true,"VS-E7FX0212HM3/I",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_FAST"],["Sim.Pins","1=1 2=2"]]',
+      "D12/1": '["OpenPE_LLC:D/1","SUBCKT",true,"VS-E7FX0212HM3/I",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_FAST"],["Sim.Pins","1=1 2=2"]]',
+      "D13/1": '["OpenPE_LLC:D/1","SUBCKT",true,"SS1H10",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_SCHOTTKY"],["Sim.Pins","1=1 2=2"]]',
+      "D14/1": '["OpenPE_LLC:VS-3C02EJ12-M3_H/1","SUBCKT",true,"VS-3C02EJ12-M3_H",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_FAST"],["Sim.Pins","1=1 2=2"]]',
+      "D15/1": '["OpenPE_LLC:CDSOD323-T15/1","SUBCKT",true,"CDSOD323-T15",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_CDSOD323_T15"],["Sim.Pins","1=1 2=2"]]',
+      "D16/1": '["OpenPE_LLC:CDSOD323-T15/1","SUBCKT",true,"CDSOD323-T15",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_CDSOD323_T15"],["Sim.Pins","1=1 2=2"]]',
+      "D17/1": '["OpenPE_LLC:D/1","SUBCKT",true,"1N4448",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_SIGNAL"],["Sim.Pins","1=1 2=2"]]',
+      "D18/1": '["OpenPE_LLC:D/1","SUBCKT",true,"1N4448",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_SIGNAL"],["Sim.Pins","1=1 2=2"]]',
+      "D2/1": '["OpenPE_LLC:D/1","SUBCKT",true,"1N4448",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_SIGNAL"],["Sim.Pins","1=1 2=2"]]',
+      "D3/1": '["OpenPE_LLC:LED/1","SUBCKT",true,"Green",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_LED"],["Sim.Pins","1=1 2=2"]]',
+      "D4/1": '["OpenPE_LLC:LED/1","SUBCKT",true,"Green",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_LED"],["Sim.Pins","1=1 2=2"]]',
+      "D5/1": '["OpenPE_LLC:LED/1","SUBCKT",true,"Green",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_LED"],["Sim.Pins","1=1 2=2"]]',
+      "D6/1": '["OpenPE_LLC:LED/1","SUBCKT",true,"Green",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_LED"],["Sim.Pins","1=1 2=2"]]',
+      "D7/1": '["OpenPE_LLC:LED/1","SUBCKT",true,"Green",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_LED"],["Sim.Pins","1=1 2=2"]]',
+      "D8/1": '["OpenPE_LLC:CDSOD323-T15/1","SUBCKT",true,"CDSOD323-T15",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_CDSOD323_T15"],["Sim.Pins","1=1 2=2"]]',
+      "D9/1": '["OpenPE_LLC:D/1","SUBCKT",true,"SS1H10",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_SCHOTTKY"],["Sim.Pins","1=1 2=2"]]',
+      "F1.1/1": '["OpenPE_LLC:Fuse_clips/1","off",false,"Fuse clip",[["on_board","no"]]]',
+      "F1.2/1": '["OpenPE_LLC:Fuse_clips/1","off",false,"Fuse clip",[["on_board","no"]]]',
+      "F1/1": '["OpenPE_LLC:Fuse/1","SUBCKT",true,"1.6A",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F2/1": '["OpenPE_LLC:Fuse/1","SUBCKT",true,"500mA",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "F3/1": '["OpenPE_LLC:Fuse/1","SUBCKT",true,"20A",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_POWER_FUSE"],["Sim.Pins","1=1 2=2"]]',
+      "FB1/1": '["OpenPE_LLC:FerriteBead_Small/1","SUBCKT",true,"470 Ohm",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_BEAD"],["Sim.Pins","1=1 2=2"]]',
+      "I1/1": '["Simulation_SPICE:IPULSE/1","I",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","I"],["Sim.Pins","1=+ 2=-"]]',
+      "J1.1/1": '["OpenPE_LLC:43650-0315/1","off",false,"43645-0300",[["on_board","no"]]]',
+      "J1.2/1": '["OpenPE_LLC:Conn_01x01_Pin/1","off",false,"Conn_01x01_Pin",[["on_board","no"]]]',
+      "J1.3/1": '["OpenPE_LLC:Conn_01x01_Pin/1","off",false,"Conn_01x01_Pin",[["on_board","no"]]]',
+      "J1.4/1": '["OpenPE_LLC:Conn_01x01_Pin/1","off",false,"Conn_01x01_Pin",[["on_board","no"]]]',
+      "J1/1": '["OpenPE_LLC:43650-0315/1","off",false,"43650-0315",[]]',
+      "J2/1": '["OpenPE_LLC:Conn_01x02_Male/1","SUBCKT",true,"Conn_01x02_Male",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_FAN"],["Sim.Pins","1=1 2=2"]]',
+      "J3.1/1": '["OpenPE_LLC:Conn_01x02/1","off",false,"Conn_01x02",[["on_board","no"]]]',
+      "J3.2/1": '["OpenPE_LLC:Conn_01x01_Pin/1","off",false,"Conn_01x01_Pin",[["on_board","no"]]]',
+      "J3.3/1": '["OpenPE_LLC:Conn_01x01_Pin/1","off",false,"Conn_01x01_Pin",[["on_board","no"]]]',
+      "J3/1": '["OpenPE_LLC:Conn_01x02/1","SUBCKT",true,"Conn_01x02",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_JUMPER"],["Sim.Pins","1=1 2=2"]]',
+      "J4/1": '["OpenPE_LLC:Conn_01x02_Male/1","off",false,"Conn_01x02_Male",[]]',
+      "J5.1/1": '["OpenPE_LLC:XT60_pair/1","off",false,"XT60-M",[["on_board","no"]]]',
+      "J5/1": '["OpenPE_LLC:XT60_pair/1","off",false,"XT60-F",[]]',
+      "J6/1": '["OpenPE_LLC:Conn_01x02_Male/1","off",false,"Conn_01x02_Male",[["dnp","yes"]]]',
+      "J7/1": '["OpenPE_LLC:Conn_01x02_Male/1","off",false,"Conn_01x02_Male",[["dnp","yes"]]]',
+      "J8/1": '["OpenPE_LLC:Conn_01x02_Male/1","SUBCKT",true,"Conn_01x02_Male",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_PTC39"],["Sim.Pins","1=1 2=2"]]',
+      "JP1/1": '["OpenPE_LLC:SolderJumper_3_Open/1","SUBCKT",true,"Fan Voltage Select",[["in_bom","no"]],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_JUMPER"],["Sim.Pins","1=1 2=2"]]',
+      "L1/1": '["OpenPE_LLC:ASPI-4030S-100M-T/1","L",true,"",[],["Sim.Device","L"],["Sim.Pins","1=+ 2=-"]]',
+      "L2/1": '["OpenPE_LLC:INDUCTOR/1","L",true,"",[],["Sim.Device","L"],["Sim.Pins","1=+ 2=-"]]',
+      "L3/1": '["OpenPE_LLC:ASPI-4030S-100M-T/1","L",true,"",[],["Sim.Device","L"],["Sim.Pins","1=+ 2=-"]]',
+      "M1/1": '["OpenPE_LLC:Fan/1","off",false,"12 V fan",[["on_board","no"]]]',
+      "NT1/1": '["OpenPE_LLC:NetTie_2/1","SUBCKT",true,"NetTie_2",[["in_bom","no"]],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_JUMPER"],["Sim.Pins","1=1 2=2"]]',
+      "NT2/1": '["OpenPE_LLC:NetTie_2/1","SUBCKT",true,"NetTie_2",[["in_bom","no"]],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_JUMPER"],["Sim.Pins","1=1 2=2"]]',
+      "Q1/1": '["OpenPE_LLC:DMN3300U/1","SUBCKT",true,"PMV20ENR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_AUX_NMOS"],["Sim.Pins","3=1 1=2 2=3"]]',
+      "Q10/1": '["OpenPE_LLC:C3M0280090J/1","SUBCKT",true,"IMBG120R026M2HXTMA1",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_SIC"],["Sim.Pins","8=1 1=2 3=3 2=4"]]',
+      "Q11/1": '["OpenPE_LLC:C3M0280090J/1","SUBCKT",true,"IMBG120R026M2HXTMA1",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_SIC"],["Sim.Pins","8=1 1=2 3=3 2=4"]]',
+      "Q2/1": '["OpenPE_LLC:DMN3300U/1","SUBCKT",true,"PMV20ENR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_AUX_NMOS"],["Sim.Pins","3=1 1=2 2=3"]]',
+      "Q3/1": '["OpenPE_LLC:IRF540N/1","SUBCKT",true,"SIHP24N80AE-GE3",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_HV_NMOS"],["Sim.Pins","2=1 1=2 3=3"]]',
+      "Q4/1": '["OpenPE_LLC:Q_NIGBT_GCE/1","SUBCKT",true,"IXYP8N90C3",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_PRECHARGE"],["Sim.Pins","2=1 1=2 3=3"]]',
+      "Q5/1": '["OpenPE_LLC:DMN3300U/1","SUBCKT",true,"PMV20ENR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_AUX_NMOS"],["Sim.Pins","3=1 1=2 2=3"]]',
+      "Q6/1": '["OpenPE_LLC:DMN3300U/1","SUBCKT",true,"PMV20ENR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_AUX_NMOS"],["Sim.Pins","3=1 1=2 2=3"]]',
+      "Q7/1": '["OpenPE_LLC:DMN3300U/1","SUBCKT",true,"PMV20ENR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_AUX_NMOS"],["Sim.Pins","3=1 1=2 2=3"]]',
+      "Q8/1": '["OpenPE_LLC:BSC027N06LS5ATMA1/1","SUBCKT",true,"ISC015N06NM5LF2ATMA1",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_SR_MOS"],["Sim.Pins","5=1 4=2 1=3"]]',
+      "Q9/1": '["OpenPE_LLC:BSC027N06LS5ATMA1/1","SUBCKT",true,"ISC015N06NM5LF2ATMA1",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_SR_MOS"],["Sim.Pins","5=1 4=2 1=3"]]',
+      "R1/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R10/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R11/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R12/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R13/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R14/1": '["OpenPE_LLC:R_Small/1","off",false,"47",[["in_bom","no"],["dnp","yes"]]]',
+      "R15/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R16/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R17/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R18/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R19/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R2/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R20/1": '["OpenPE_LLC:R_Small/1","off",false,"47",[["in_bom","no"],["dnp","yes"]]]',
+      "R21/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R22/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R23/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R24/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R25/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R26/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R27/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R28/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R29/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R3/1": '["OpenPE_LLC:R_Small/1","off",false,"3.0k",[["in_bom","no"],["dnp","yes"]]]',
+      "R30/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R31/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R32/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R33/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R34/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R35/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R36/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R37/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R38/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R39/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R4/1": '["OpenPE_LLC:R_Small/1","off",false,"1k",[["in_bom","no"],["dnp","yes"]]]',
+      "R40/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R41/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R42/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R43/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R44/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R45/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R46/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R47/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R48/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R49/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R5/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R50/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R51/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R52/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R53/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R54/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R55/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R56/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R57/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R58/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R59/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R6/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R60/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R61/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R62/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R63/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R64/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R65/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R66/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R67/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R68/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R69/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R7/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R70/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R71/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R72/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R75/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R8/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R9/1": '["OpenPE_LLC:R_Small/1","R",true,"",[],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R901/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "R902/1": '["Device:R/1","R",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","R"],["Sim.Pins","1=+ 2=-"]]',
+      "RV1/1": '["OpenPE_LLC:R_POT/1","SUBCKT",true,"20k",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_DEADTIME"],["Sim.Pins","1=1 2=2 3=3"]]',
+      "RV2/1": '["OpenPE_LLC:R_POT/1","SUBCKT",true,"10k",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_FREQUENCY"],["Sim.Pins","1=1 2=2 3=3"]]',
+      "T1.1/1": '["OpenPE_LLC:Thermistor_PTC_1/1","off",false,"N97 \xB7 ungapped",[["on_board","no"]]]',
+      "T1.2/1": '["OpenPE_LLC:Thermistor_PTC_3/1","off",false,"N27 \xB7 1.00 mm gap",[["on_board","no"]]]',
+      "T1.3/1": '["OpenPE_LLC:L_45deg/1","off",false,"1800 mm 120 \xD7 0.10 mm (primary)",[["on_board","no"]]]',
+      "T1.4/1": '["OpenPE_LLC:L_45deg/1","off",false,"165 mm 600 \xD7 0.071 mm (inner secondary)",[["on_board","no"]]]',
+      "T1.5/1": '["OpenPE_LLC:L_45deg/1","off",false,"185 mm 600 \xD7 0.071 mm (outer secondary)",[["on_board","no"]]]',
+      "T1/1": '["OpenPE_LLC:Transformer_1P_SS/1","SUBCKT",true,"DIY Transformer ETD 39",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_ETD39"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5"]]',
+      "TH1/1": '["OpenPE_LLC:Thermistor_PTC_2/1","off",false,"3.9k PTC (read build guide!)",[["on_board","no"]]]',
+      "TH2/1": '["OpenPE_LLC:Thermistor_PTC/1","SUBCKT",true,"1k PTC",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_PTC1"],["Sim.Pins","1=1 2=2"]]',
+      "TP1/1": '["OpenPE_LLC:TestPoint/1","off",false,"TestPoint",[["in_bom","no"]]]',
+      "TP2/1": '["OpenPE_LLC:TestPoint/1","off",false,"TestPoint",[["in_bom","no"]]]',
+      "TP3/1": '["OpenPE_LLC:TestPoint/1","off",false,"TestPoint",[["in_bom","no"]]]',
+      "TP4/1": '["OpenPE_LLC:TestPoint/1","off",false,"TestPoint",[["in_bom","no"]]]',
+      "TP5/1": '["OpenPE_LLC:TestPoint/1","off",false,"TestPoint",[["in_bom","no"]]]',
+      "TP6/1": '["OpenPE_LLC:TestPoint/1","off",false,"TestPoint",[["in_bom","no"]]]',
+      "U1/1": '["OpenPE_LLC:TBA_1-1212HI/1","SUBCKT",true,"RP-1215S",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_ISOBIAS"],["Sim.Pins","1=1 2=2 5=3 7=4"]]',
+      "U10/1": '["OpenPE_LLC:LM2904/1","SUBCKT",true,"LM2904BIDDFR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_BYPASS"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"]]',
+      "U10/2": '["OpenPE_LLC:LM2904/2","SUBCKT",true,"LM2904BIDDFR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_BYPASS"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"]]',
+      "U10/3": '["OpenPE_LLC:LM2904/3","SUBCKT",true,"LM2904BIDDFR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_BYPASS"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"]]',
+      "U11/1": '["OpenPE_LLC:2EDR8259X/1","SUBCKT",true,"2EDR8259XXUMA1",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_DRIVER"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 9=7 10=8 11=9 12=10 13=11 14=12"]]',
+      "U12/1": '["OpenPE_LLC:UCC25600/1","SUBCKT",true,"UCC25600",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_UCC25600"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"]]',
+      "U13/1": '["OpenPE_LLC:ZXRE330_SOT23-Regulator_Linear/1","SUBCKT",true,"ZXRE330ASA-7",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_REF33"],["Sim.Pins","1=1 2=2 3=3"]]',
+      "U14/1": '["OpenPE_LLC:LM2904/1","SUBCKT",true,"LM2904BIDDFR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_DUAL"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"]]',
+      "U14/2": '["OpenPE_LLC:LM2904/2","SUBCKT",true,"LM2904BIDDFR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_DUAL"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"]]',
+      "U14/3": '["OpenPE_LLC:LM2904/3","SUBCKT",true,"LM2904BIDDFR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_DUAL"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"]]',
+      "U2/1": '["OpenPE_LLC:MCP1700x-180xxTT/1","SUBCKT",true,"RT9058-90GVL",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_REG_9V"],["Sim.Pins","3=1 2=2 1=3"]]',
+      "U3/1": '["OpenPE_LLC:MP4541_SOP8-EP/1","SUBCKT",true,"MP4541_SOP8-EP",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_MP4541"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"]]',
+      "U4/1": '["OpenPE_LLC:AP3012/1","SUBCKT",true,"TLV61048DBVR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_TLV61048"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5"]]',
+      "U5/1": '["OpenPE_LLC:NCP43080AMTTWG/1","SUBCKT",true,"NCP4305DMTTWG",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_NCP4305"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"]]',
+      "U6/1": '["OpenPE_LLC:LM2904/1","SUBCKT",true,"LM2904BIDDFR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_OTP"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"]]',
+      "U6/2": '["OpenPE_LLC:LM2904/2","SUBCKT",true,"LM2904BIDDFR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_OTP"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"]]',
+      "U6/3": '["OpenPE_LLC:LM2904/3","SUBCKT",true,"LM2904BIDDFR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_OTP"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"]]',
+      "U7/1": '["OpenPE_LLC:TL431DBZ/1","SUBCKT",true,"TL431BCDBZR",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_TL431"],["Sim.Pins","1=1 2=2 3=3"]]',
+      "U8/1": '["OpenPE_LLC:NCP43080AMTTWG/1","SUBCKT",true,"NCP4305DMTTWG",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_NCP4305"],["Sim.Pins","1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8"]]',
+      "U9/1": '["OpenPE_LLC:SFH617A-1/1","SUBCKT",true,"ACPL-217-560E",[],["Sim.Device","SUBCKT"],["Sim.Library","models/OpenPE_LLC.lib"],["Sim.Name","PE_OPTO"],["Sim.Pins","1=1 2=2 3=3 4=4"]]',
+      "V1/1": '["Simulation_SPICE:VDC/1","V",true,"",[["on_board","no"],["in_bom","no"]],["Sim.Device","V"],["Sim.Pins","1=+ 2=-"]]'
+    },
+    nets: [
+      "#FLG0101/1.1 #PWR01/1.1 #PWR0110/1.1 #PWR0113/1.1 #PWR0124/1.1 #PWR0126/1.1 #PWR0128/1.1 C1/1.1 C3/1.2 C32/1.2 C36/1.2 C37/1.2 C4/1.1 C43/1.2 C44/1.1 C45/1.1 C46/1.2 C47/1.2 D12/1.1 D18/1.2 Q1/1.2 Q10/1.3 Q10/1.4 Q10/1.5 Q10/1.6 Q10/1.7 Q2/1.2 Q3/1.2 Q4/1.2 R2/1.2 R3/1.2 R5/1.1 R59/1.2 R60/1.1 R65/1.2 R68/1.2 RV1/1.3 RV2/1.2 RV2/1.3 U11/1.4 U11/1.5 U11/1.6 U12/1.6 U13/1.2 U14/3.4 U9/1.3",
+      "#FLG0102/1.1 #PWR010/1.1 #PWR014/1.1 #PWR018/1.1 #PWR020/1.1 #PWR022/1.1 #PWR023/1.1 #PWR024/1.1 0 C10/1.1 C11/1.2 C12/1.1 C13/1.2 C15/1.1 C17/1.1 C18/1.2 C20/1.2 C21/1.2 C22/1.2 C23/1.2 C24/1.2 C27/1.2 C28/1.1 C4/1.2 C48/1.1 C49/1.1 C5/1.2 C53/1.1 C54/1.2 C55/1.1 C7/1.1 C8/1.2 C_start1/1.2 D6/1.1 D8/1.2 I1/1.2 J4/1.2 J5/1.2 NT1/1.2 NT2/1.2 Q5/1.2 Q6/1.2 Q8/1.1 Q8/1.2 Q8/1.3 Q9/1.1 Q9/1.2 Q9/1.3 R10/1.2 R11/1.2 R15/1.1 R22/1.1 R23/1.2 R25/1.1 R28/1.2 R31/1.1 R75/1.2 R902/1.2 TH2/1.2 U2/1.1 U3/1.7 U4/1.2 U6/3.4 U7/1.3",
+      "#FLG0103/1.1 #PWR017/1.1 #PWR06/1.1 C54/1.1 C8/1.1 J3/1.2 JP1/1.3 L1/1.1 U4/1.4 U4/1.5 U4/1.6",
+      "#FLG0104/1.1 #PWR0109/1.1 #PWR0115/1.1 #PWR0118/1.1 #PWR0119/1.1 #PWR0121/1.1 #PWR015/1.1 #PWR021/1.1 C18/1.1 C19/1.2 C25/1.1 C27/1.1 C31/1.1 D9/1.1 J8/1.1 JP1/1.1 R16/1.1 R21/1.2 R27/1.1 R34/1.1 R35/1.2 R36/1.2 U1/1.1 U2/1.3 U5/1.1 U6/3.8 U8/1.1",
+      "#FLG0105/1.1 #PWR0106/1.1 #PWR0111/1.1 #PWR0114/1.1 #PWR0125/1.1 C2/1.2 C40/1.2 C45/1.2 C46/1.1 D11/1.1 D2/1.1 D3/1.2 D4/1.2 R70/1.1 U11/1.11 U11/1.3 U11/1.8 U12/1.7 U14/3.8",
+      "#FLG0106/1.1 C40/1.1 D15/1.2 Q10/1.2 R55/1.2 U11/1.9",
+      "#FLG0107/1.1 #PWR02/1.1 #PWR03/1.1 #PWR04/1.1 F2/1.2 FB1/1.1 R26/1.2",
+      "#FLG0108/1.1 Q6/1.3 U1/1.2",
+      "#FLG0109/1.1 #PWR0101/1.1 #PWR0102/1.1 #PWR0103/1.1 #PWR0105/1.1 C1/1.2 C34/1.1 C35/1.1 F1/1.2 Q11/1.8 R1/1.1 R71/1.1 R72/1.1",
+      "#FLG0110/1.1 #PWR0107/1.1 #PWR0112/1.1 C41/1.2 D14/1.1 U11/1.14",
+      "#FLG0111/1.1 C15/1.2 C53/1.2 FB1/1.2 U3/1.1 U3/1.8",
+      "#FLG0112/1.1 C41/1.1 D16/1.2 Q11/1.2 R57/1.2 U11/1.12",
+      "#FLG0113/1.1 C25/1.2 C9/1.1 NT1/1.1 R29/1.1 R30/1.1 R33/1.1 TP1/1.1 U5/1.4 U5/1.7",
+      "#FLG0114/1.1 C31/1.2 C6/1.1 NT2/1.1 R38/1.1 R40/1.1 R43/1.1 TP6/1.1 U8/1.4 U8/1.7",
+      "#PWR07/1.1 #PWR08/1.1 C30/1.2 C5/1.1 R39/1.1 U2/1.2 U9/1.1",
+      "C10/1.2 R20/1.2",
+      "C11/1.1 C13/1.1 F2/1.1 F3/1.1 J4/1.1 L2/1.2 R17/1.1",
+      "C12/1.2 C16/1.2 D7/1.2 L3/1.2 Q7/1.2 R24/1.1",
+      "C14/1.1 L3/1.1 U3/1.6",
+      "C14/1.2 U3/1.5",
+      "C16/1.1 R23/1.1 R24/1.2 U3/1.4",
+      "C17/1.2 U3/1.2",
+      "C19/1.1 J8/1.2 R31/1.2 R75/1.1 U6/2.6",
+      "C2/1.1 R4/1.2",
+      "C20/1.1 C21/1.1 C22/1.1 C23/1.1 C24/1.1 L2/1.1 T1/1.4",
+      "C26/1.1 C29/1.1 R12/1.1 R17/1.2 U7/1.2",
+      "C26/1.2 R37/1.1",
+      "C28/1.2 R35/1.1 R36/1.1 TH2/1.1 U6/1.2",
+      "C29/1.2 R37/1.2 R39/1.2 R41/1.2 U7/1.1",
+      "C3/1.1",
+      "C30/1.1 R41/1.1 U9/1.2",
+      "C32/1.1 R44/1.2 U9/1.4",
+      "C33/1.1 D11/1.2 R45/1.2 R46/1.2 R47/1.2 R53/1.2 R9/1.2 U1/1.7 U10/3.8",
+      "C33/1.2 C38/1.1 D13/1.1 J1/1.1 J6/1.1 J6/1.2 Q3/1.3 R48/1.1 R50/1.1 R51/1.2 R6/1.2 R7/1.2 R901/1.2 U1/1.5 U10/3.4",
+      "C34/1.2 C35/1.2 C36/1.1 C37/1.1 R54/1.2 T1/1.2",
+      "C38/1.2 R52/1.2 R53/1.1 U10/2.6",
+      "C39/1.1 D17/1.2 D18/1.1",
+      "C39/1.2 R54/1.1",
+      "C42/1.1 R44/1.1 RV2/1.1 U12/1.2",
+      "C42/1.2 R59/1.1",
+      "C43/1.1 R61/1.2 U12/1.4",
+      "C44/1.2 D17/1.1 R60/1.2 U12/1.3",
+      "C47/1.1 D2/1.2 R67/1.2 R71/1.2 U14/1.2",
+      "C48/1.2 D10/1.2 R11/1.1 R34/1.2 U6/1.3",
+      "C49/1.2 C55/1.2 F3/1.2 I1/1.1 J5/1.1 R902/1.1",
+      "C6/1.2 R13/1.1 U8/1.6",
+      "C7/1.2 R14/1.2",
+      "C9/1.2 R19/1.1 U5/1.6",
+      "C_start1/1.1 J3/1.1 Q7/1.3",
+      "D1/1.1 R2/1.1",
+      "D1/1.2 R72/1.2",
+      "D10/1.1 Q6/1.1 U6/1.1",
+      "D12/1.2 R52/1.1",
+      "D13/1.2 Q4/1.3 R6/1.1 U10/1.2",
+      "D14/1.2 R46/1.1",
+      "D15/1.1 Q10/1.1 R55/1.1 R56/1.1",
+      "D16/1.1 Q11/1.1 R57/1.1 R58/1.1",
+      "D3/1.1 R63/1.2",
+      "D4/1.1 R5/1.2",
+      "D5/1.1 R7/1.1 R8/1.2 U10/2.7",
+      "D5/1.2 R9/1.1",
+      "D6/1.2 R21/1.1",
+      "D7/1.1 R22/1.2",
+      "D8/1.1 Q7/1.1 R26/1.1",
+      "D9/1.2 L1/1.2 U4/1.1",
+      "F1/1.1 J1/1.3 J7/1.1 J7/1.2 V1/1.1",
+      "J1.1/1.1",
+      "J1.1/1.2",
+      "J1.1/1.3",
+      "J1.2/1.1",
+      "J1.3/1.1",
+      "J1.4/1.1",
+      "J1/1.2",
+      "J2/1.1 JP1/1.2",
+      "J2/1.2 Q5/1.3",
+      "J3.1/1.1",
+      "J3.1/1.2",
+      "J3.2/1.1",
+      "J3.3/1.1",
+      "J5.1/1.1",
+      "J5.1/1.2",
+      "M1/1.1",
+      "M1/1.2",
+      "Q1/1.1 R62/1.1 R63/1.1 U14/1.1",
+      "Q1/1.3 Q2/1.3 R61/1.1",
+      "Q10/1.8 Q11/1.3 Q11/1.4 Q11/1.5 Q11/1.6 Q11/1.7 T1/1.1",
+      "Q2/1.1 R69/1.1 U14/2.7",
+      "Q3/1.1 R8/1.1",
+      "Q4/1.1 R49/1.1",
+      "Q5/1.1 R18/1.1 U6/2.7",
+      "Q8/1.4 R32/1.1 TP2/1.1",
+      "Q8/1.5 Q8/1.6 Q8/1.7 Q8/1.8 Q8/1.9 R19/1.2 R20/1.1 T1/1.5 TP3/1.1",
+      "Q9/1.4 R42/1.1 TP4/1.1",
+      "Q9/1.5 Q9/1.6 Q9/1.7 Q9/1.8 Q9/1.9 R13/1.2 R14/1.1 T1/1.3 TP5/1.1",
+      "R1/1.2 R66/1.1 R69/1.2 U14/2.5",
+      "R10/1.1 R12/1.2",
+      "R15/1.2 R16/1.2 R18/1.2 U6/2.5",
+      "R25/1.2 U3/1.3",
+      "R27/1.2 R28/1.1 U4/1.3",
+      "R29/1.2 U5/1.3",
+      "R3/1.1 R4/1.1 RV1/1.1 RV1/1.2 U12/1.1",
+      "R30/1.2 R32/1.2 U5/1.8 U8/1.5",
+      "R33/1.2 U5/1.2",
+      "R38/1.2 U8/1.3",
+      "R40/1.2 R42/1.2 U5/1.5 U8/1.8",
+      "R43/1.2 U8/1.2",
+      "R45/1.1 R48/1.2 U10/1.3",
+      "R47/1.1 R50/1.2 U10/2.5",
+      "R49/1.2 R51/1.1 U10/1.1",
+      "R56/1.2 U11/1.10",
+      "R58/1.2 U11/1.13",
+      "R62/1.2 R64/1.1 U14/1.3",
+      "R64/1.2 R70/1.2 U13/1.1 U14/2.6",
+      "R65/1.1 R66/1.2",
+      "R67/1.1 R68/1.1",
+      "R901/1.1 V1/1.2",
+      "T1.3/1.1",
+      "T1.3/1.2",
+      "T1.4/1.1",
+      "T1.4/1.2",
+      "T1.5/1.1",
+      "T1.5/1.2",
+      "TH1/1.1",
+      "TH1/1.2",
+      "U11/1.1 U12/1.8",
+      "U11/1.2 U12/1.5",
+      "U11/1.7",
+      "U13/1.3"
+    ]
+  }
+};
+
 // lib/simulation-source-parameters.ts
 var sourceParameterSpecs = {
   DC: [{ key: "dc", label: "Voltage", unit: "V", required: true }],
@@ -18543,6 +20810,312 @@ function simulationSourceValues(type, text2, literalValue, reference) {
   } else if (values.ampl === void 0 || !(values.f > 0) || (values.td ?? 0) < 0)
     throw new Error(`${reference}: invalid SIN parameters.`);
   return values;
+}
+
+// plugins/spice-simulation/domain/spice-power.ts
+var studies = {
+  "pfc-boost-stm32": {
+    title: "Boost PFC",
+    voltage: 311,
+    frequency: 5e4,
+    stop: 0.02,
+    step: 4e-7,
+    probes: [
+      ["DC bus", "R902", "1", "2"],
+      ["Line", "J1", "1", "2"],
+      ["Gate / source", "Q3", "1", "3"],
+      ["Controller input", "J7", "18", "19"],
+      ["Logic supply", "J7", "20", "19"]
+    ],
+    assumptions: [
+      "Precharged DC link. A sinusoidal current command and voltage feedback drive the J5 MCU socket. The bridge, relays, current shunt, limit latch and gate drive remain in the circuit.",
+      "The energized bias module has an equivalent input load. A1 regulates 5 V to 3.3 V at J7. U7 is unpopulated. No MCU firmware, relay bounce, fan or conducted emissions model."
+    ]
+  },
+  "usb-c-buck-boost": {
+    title: "USB-C Buck-Boost",
+    voltage: 15,
+    frequency: 2e5,
+    stop: 2e-3,
+    step: 8e-8,
+    probes: [
+      ["OUT_P", "R902", "1", "2"],
+      ["Inductor", "L2", "1", "2"],
+      ["Shunt", "R27", "1", "2"]
+    ],
+    assumptions: [
+      "An established PD contract supplies the input. The four switching MOSFETs, bootstrap diodes, inductor, output disconnect, current shunt and DAC feedback are connected as drawn.",
+      "The controller uses a behavioural PWM approximation. Logic levels represent enabled firmware, a fixed DAC code and idle USB and I\xB2C. The auxiliary buck is averaged. Input and output capacitors start charged."
+    ]
+  },
+  "bldc-inverter": {
+    title: "BLDC Inverter",
+    voltage: 24,
+    frequency: 2e4,
+    stop: 0.01,
+    step: 4e-7,
+    probes: [
+      ["Phase U\u2013V", "J3", "1", "2"],
+      ["Phase V\u2013W", "J3", "2", "3"],
+      ["Phase W\u2013U", "J3", "3", "1"]
+    ],
+    assumptions: [
+      "A 20 kHz sinusoidal PWM timer drives three half bridges with dead time and bootstrap supplies. The testbench has a floating star point, three winding impedances and fixed-speed back EMF.",
+      "The control supplies start charged. Bias regulation is averaged. Logic, clock, angle sensing and CAN are static loads. No rotor dynamics, firmware, commutation loop or network traffic."
+    ]
+  },
+  "battery-balancer": {
+    title: "Battery Balancer",
+    voltage: 58.6,
+    frequency: 1 / 6e-3,
+    stop: 6e-3,
+    step: 1e-6,
+    probes: [
+      ["Cell 8", "U201", "19", "21"],
+      ["Cell 7", "U201", "21", "23"],
+      ["Cell 9", "U201", "17", "19"],
+      ["Pack", "U201", "3", "35"]
+    ],
+    assumptions: [
+      "Each of 16 adjacent VC channels controls its own 2 \u03A9 bleed switch during the 1\u20134 ms window, with 3.78 V and 3.74 V thresholds. The fixture supplies individual cells through harness fuses.",
+      "Starts from the DC operating point. The 8.8 V buck is averaged, the isolated link is idle and the optional banks are unpopulated. No firmware, electrochemistry or temperature evolution."
+    ]
+  },
+  "llc-converter": {
+    title: "LLC Converter",
+    voltage: 500,
+    frequency: 114e3,
+    stop: 1e-3,
+    step: 5e-8,
+    probes: [
+      ["LOAD_24V", "R902", "1", "2"],
+      ["Half bridge", "Q10", "8", "3"],
+      ["Primary", "T1", "1", "2"],
+      ["Gate low", "Q10", "1", "2"],
+      ["Gate high", "Q11", "1", "2"]
+    ],
+    assumptions: [
+      "Precharged DC link, 3.7 V startup reservoir and charged output. Variable-frequency half bridge, 29:2:2 ETD39 with 56 \xB5H leakage and 110 \xB5H magnetizing inductance, synchronous rectification and optocoupler feedback.",
+      "The 12 V fan option and bias jumper are connected. The isolated bias and auxiliary regulators are behavioural. No core saturation, cold start, switching qualification, isolation or fault safety prediction."
+    ]
+  }
+};
+var byFile = new Map(
+  Object.entries(power_models_lock_default.projects).map(([name, model]) => [model.file, name])
+);
+function powerProfile(d) {
+  for (const p of d.parts) {
+    const name = byFile.get(partFields(p)["Sim.Library"]);
+    if (name) return name;
+  }
+}
+function powerTransient(key2) {
+  const { voltage, frequency, stop, step } = studies[key2];
+  return {
+    inputId: "",
+    pwmId: "",
+    outputId: "",
+    switchId: "",
+    currentId: "",
+    voltage,
+    frequency,
+    duty: 50,
+    stop,
+    step
+  };
+}
+function passive(text2, kind) {
+  const value2 = text2.trim().replace(
+    /\s+(?:\d+(?:\.\d+)?(?:V|W|%)|X7[RS]|C0G)(?:\s+(?:\d+(?:\.\d+)?(?:V|W|%)|X7[RS]|C0G))*$/,
+    ""
+  );
+  const token = kind === "R" ? value2.replace(/^(\d+)R(\d+)$/, "$1.$2").replace(/^(\d+)([Mk])(\d+)$/, "$1.$3$2").replace(/R$/, "") : value2;
+  return passiveValue(token, kind);
+}
+function primitive({ kind, part, fields: fields3 }) {
+  if (kind === "V" || kind === "I") {
+    const f = effectiveSimulationModelFields(part, fields3);
+    return {
+      stamp: simulationSourceExpression(f["Sim.Type"], f["Sim.Params"] || "", part.value, part.ref),
+      esr: 0
+    };
+  }
+  if (kind !== "R" && kind !== "L" && kind !== "C")
+    throw new Error(part.ref + ": unsupported primitive.");
+  const value2 = passive(part.value, kind);
+  const resistance = fields3["OpenPE.SeriesResistance"];
+  if (kind === "R" && (resistance !== void 0 || fields3["OpenPE.InitialVoltage"] !== void 0 || fields3["OpenPE.InitialCurrent"] !== void 0))
+    throw new Error(part.ref + ": a resistance has no series or initial state.");
+  const esr = resistance === void 0 ? 0 : simulationParameterValue("OpenPE.SeriesResistance", resistance, part.ref);
+  const initial = kind === "R" ? void 0 : primitiveInitialCondition(kind, fields3, part.ref);
+  return { stamp: String(value2) + (initial === void 0 ? "" : " IC=" + initial), esr };
+}
+function validated(d, key2) {
+  const circuit = powerCircuit(d, key2);
+  checkPowerProfile(circuit.profile, power_spice_profiles_default[key2]);
+  for (const device of circuit.devices.values()) {
+    if (device.kind === "off" || device.kind === "SUBCKT") continue;
+    primitive(device);
+  }
+  return circuit;
+}
+function powerSupportError(d, key2) {
+  try {
+    validated(d, key2);
+    return "";
+  } catch (error) {
+    return error instanceof Error ? error.message : "Invalid power circuit.";
+  }
+}
+function buildPowerSpice(d, c, key2) {
+  const { nets, devices } = validated(d, key2);
+  const expected = powerTransient(key2);
+  for (const field of Object.keys(expected))
+    if (field !== "stop" && field !== "step" && expected[field] !== c[field])
+      throw new Error(
+        "Change electrical inputs at the testbench sources. The dialog sets duration and maximum time step."
+      );
+  validateTransientTiming(c);
+  const study = studies[key2];
+  const lines = [
+    "OpenPE " + study.title + " transient",
+    ".options method=gear reltol=0.003 abstol=1e-8 vntol=1e-6 gmin=1e-10 rshunt=1e10 itl4=80",
+    ".include example-model-0.lib"
+  ];
+  const nodes = /* @__PURE__ */ new Set();
+  const voltages = /* @__PURE__ */ new Map();
+  const probes = /* @__PURE__ */ new Set();
+  const currents = [];
+  const terminal = (ref, pin) => {
+    const node = devices.get(ref)?.terminals.get(pin);
+    if (!node) throw new Error(ref + ": missing pin " + pin + ".");
+    nodes.add(node);
+    return node;
+  };
+  for (const [label, ref, p, n] of study.probes) {
+    const positive = terminal(ref, p), negative = terminal(ref, n);
+    let node = positive;
+    if (negative !== "0") {
+      node = "diff" + probes.size;
+      lines.push("E" + node + " " + node + " 0 " + positive + " " + negative + " 1");
+    }
+    probes.add(node);
+    voltages.set(node, {
+      label: "V(" + label + ")",
+      unit: "V",
+      vector: "v(" + node + ")",
+      targets: []
+    });
+  }
+  let uic = false;
+  if (key2 === "llc-converter") {
+    lines.push("Riso " + terminal("C4", "1") + " 0 1meg");
+  }
+  for (const [ref, device] of [...devices].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+    const { part, fields: fields3, kind } = device;
+    if (kind === "off") continue;
+    const pin = (number2) => terminal(ref, number2);
+    const current = (vector2, pos, neg, method) => {
+      currents.push({
+        label: "I(" + ref + ") \xB7 pin " + pos + " \u2192 " + neg,
+        unit: "A",
+        vector: vector2,
+        targets: [{ kind: "current", id: part.id }],
+        ...method ? {
+          dissipation: {
+            method,
+            positivePin: pos,
+            negativePin: neg,
+            positiveNode: pin(pos),
+            negativeNode: pin(neg)
+          }
+        } : {}
+      });
+    };
+    const sense = (pos, neg, method) => {
+      const mid = "s_" + ref;
+      lines.push("Vm_" + ref + " " + pin(pos) + " " + mid + " 0");
+      current("i(vm_" + ref.toLowerCase() + ")", pos, neg, method);
+      return mid;
+    };
+    if (kind === "SUBCKT") {
+      const numbers = fields3["Sim.Pins"].split(" ").map((item) => item.split("=")[0]);
+      const ports = numbers.map(pin);
+      if (/^Q\d+$/.test(ref) && fields3["Sim.Name"] !== "PE_NPN") {
+        ports[0] = sense(
+          numbers[0],
+          numbers[2],
+          fields3["Sim.Name"] === "PE_PRECHARGE" ? "switch" : "mosfet"
+        );
+      } else if (/^D\d+$/.test(ref) && numbers.length === 2) {
+        ports[1] = sense(numbers[1], numbers[0], "diode");
+      } else if (ref === "T1" || ref === "T501" || ref === "T502") {
+        ports[0] = sense(numbers[0], numbers[ref === "T1" ? 1 : 2]);
+      }
+      lines.push("X" + ref + " " + ports.join(" ") + " " + fields3["Sim.Name"]);
+      continue;
+    }
+    const { esr, stamp } = primitive(device);
+    if (stamp.includes(" IC=")) uic = true;
+    const a = pin("1"), b = pin("2");
+    let positive = a;
+    if (esr > 0) {
+      positive = "esr_" + ref;
+      lines.push("Resr_" + ref + " " + a + " " + positive + " " + esr);
+    }
+    const name = ref.toLowerCase();
+    if (kind === "I") positive = sense("1", "2");
+    else
+      current(
+        kind === "L" || kind === "V" ? "i(" + name + ")" : "@" + name + "[i]",
+        "1",
+        "2",
+        kind === "R" && !/^R9\d\d$/.test(ref) ? "resistor" : void 0
+      );
+    lines.push(ref + " " + positive + " " + b + " " + stamp);
+  }
+  const named = new Set(probes);
+  for (const { node, target, label } of nets.probeNodes()) {
+    if (node === "0" || !nodes.has(node)) continue;
+    const trace = voltages.get(node) ?? {
+      label: "V(" + (label || node) + ")",
+      unit: "V",
+      vector: "v(" + node + ")",
+      targets: []
+    };
+    if (!named.has(node) && label && !label.includes(":")) {
+      trace.label = "V(" + label + ")";
+      named.add(node);
+    }
+    trace.targets.push(target);
+    voltages.set(node, trace);
+  }
+  const traces = [...voltages.values(), ...currents];
+  const vectors = traces.map((t) => t.vector).join(" ");
+  lines.push(
+    ".save " + vectors,
+    ".control",
+    "set wr_singlescale",
+    "set wr_vecnames",
+    "set numdgt=15",
+    "tran " + transientOutputStep(c) + " " + c.stop + " 0 " + c.step + (uic ? " uic" : ""),
+    "linearize",
+    "wrdata waveforms.txt " + vectors,
+    "quit",
+    ".endc",
+    ".end",
+    ""
+  );
+  return {
+    netlist: lines.join("\n"),
+    modelIds: [power_models_lock_default.projects[key2].id],
+    traces,
+    stop: c.stop,
+    assumptions: [
+      ...study.assumptions,
+      "OpenPE behavioural devices at nominal temperature. The source and load sheet is virtual. Heat estimates cover measured resistor, diode and switch paths only. No vendor accuracy or production qualification."
+    ]
+  };
 }
 
 // plugins/spice-simulation/domain/spice-examples.ts
@@ -18684,7 +21257,7 @@ function modelParameters(text2, expected) {
     [...expected.matchAll(/([a-z][a-z0-9]*)\s*=/gi)].map((v) => v[1].toLowerCase())
   );
 }
-function passive(d, p, def) {
+function passive2(d, p, def) {
   const model = activePassiveModel(partFields(p));
   if (model) return String(passiveValue(displayPartValue(p), model));
   const text2 = (fields2(d, p)["Sim.Params"] || p.value).trim();
@@ -18716,7 +21289,7 @@ function initialVoltage(d, p) {
   return simulationParameterValue("OpenPE.InitialVoltage", text2, p.ref);
 }
 function magneticValues(d, p) {
-  const inductance = String(Number(Number(passive(d, p, { kind: "L" })).toPrecision(15)));
+  const inductance = String(Number(Number(passive2(d, p, { kind: "L" })).toPrecision(15)));
   const coupling = simulationParameterValue(
     "OpenPE.Coupling",
     fields2(d, p)["OpenPE.Coupling"] ?? "",
@@ -18769,7 +21342,7 @@ function validate(d, profile) {
         throw new Error(`${p.ref}: unsupported simulation field or pin assignment ${key2}.`);
     }
     if (["R", "C", "L"].includes(def.kind)) {
-      passive(d, p, def);
+      passive2(d, p, def);
       seriesResistance(d, p);
       if (def.kind === "C" || def.kind === "L")
         primitiveInitialCondition(def.kind, fields2(d, p), p.ref);
@@ -18924,7 +21497,7 @@ function buildExampleSpice(d, c) {
       });
       return;
     }
-    const passiveBody = ["R", "C", "L"].includes(def.kind) ? passive(d, p, def) : "";
+    const passiveBody = ["R", "C", "L"].includes(def.kind) ? passive2(d, p, def) : "";
     const measure = def.kind === "Q" || def.kind === "R" && passiveBody.startsWith("r={");
     const currentParameter = { R: "i", C: "i", D: "id", M: "id" }[def.kind];
     if (measure) {
@@ -19043,6 +21616,7 @@ var emc_flyback_simulation_default = {
   parts: [
     {
       ref: "J1",
+      excluded: false,
       libId: "Connector_Generic:Conn_01x01",
       value: "VIN+ 24V",
       simulation: {},
@@ -19050,6 +21624,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "J2",
+      excluded: false,
       libId: "Connector_Generic:Conn_01x01",
       value: "VIN- 0V",
       simulation: {},
@@ -19057,6 +21632,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "F1",
+      excluded: false,
       libId: "Device:Polyfuse",
       value: "2A/30V PTC",
       simulation: {},
@@ -19064,13 +21640,20 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "D1",
+      excluded: false,
       libId: "Device:D_Schottky",
       value: "SS510C",
-      simulation: {},
+      simulation: {
+        "Sim.Library": "models/EMC_SS510C.lib",
+        "Sim.Name": "EMC_SS510C",
+        "Sim.Device": "D",
+        "Sim.Pins": "2=A 1=K"
+      },
       pins: '["1",["-3.81","0","0"],["2.54"],"passive"]|["2",["3.81","0","180"],["2.54"],"passive"]'
     },
     {
       ref: "L1",
+      excluded: false,
       libId: "Device:Filter_EMI_CommonMode",
       value: "2.2mH",
       simulation: {},
@@ -19078,6 +21661,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "CM1",
+      excluded: false,
       libId: "Connector_Generic:Conn_01x02",
       value: "CM bypass +",
       simulation: {},
@@ -19085,6 +21669,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "CM2",
+      excluded: false,
       libId: "Connector_Generic:Conn_01x02",
       value: "CM bypass -",
       simulation: {},
@@ -19092,6 +21677,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C1",
+      excluded: false,
       libId: "Device:C",
       value: "1u",
       simulation: {},
@@ -19099,6 +21685,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C2",
+      excluded: false,
       libId: "Device:C",
       value: "10n",
       simulation: {},
@@ -19106,6 +21693,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C3",
+      excluded: false,
       libId: "Device:C",
       value: "10n",
       simulation: {},
@@ -19113,6 +21701,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "YCAP",
+      excluded: false,
       libId: "Connector_Generic:Conn_01x02",
       value: "Y-caps to chassis",
       simulation: {},
@@ -19120,6 +21709,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "L2",
+      excluded: false,
       libId: "Device:L",
       value: "10uH",
       simulation: {},
@@ -19127,6 +21717,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "DM",
+      excluded: false,
       libId: "Connector_Generic:Conn_01x02",
       value: "DM bypass",
       simulation: {},
@@ -19134,6 +21725,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C4",
+      excluded: false,
       libId: "Device:C_Polarized",
       value: "100u",
       simulation: {},
@@ -19141,6 +21733,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C5",
+      excluded: false,
       libId: "Device:C",
       value: "4.7u",
       simulation: {},
@@ -19148,6 +21741,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C6",
+      excluded: false,
       libId: "Device:C",
       value: "4.7u",
       simulation: {},
@@ -19155,6 +21749,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R1",
+      excluded: false,
       libId: "Device:R",
       value: "10k",
       simulation: {},
@@ -19162,20 +21757,33 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "D5",
+      excluded: false,
       libId: "Device:LED",
       value: "RED",
-      simulation: {},
+      simulation: {
+        "Sim.Library": "models/EMC_board.lib",
+        "Sim.Name": "EMC_RED",
+        "Sim.Device": "D",
+        "Sim.Pins": "2=A 1=K"
+      },
       pins: '["1",["-3.81","0","0"],["2.54"],"passive"]|["2",["3.81","0","180"],["2.54"],"passive"]'
     },
     {
       ref: "U2",
+      excluded: false,
       libId: "Regulator_Linear:L78L12_SOT89",
       value: "L78L12ACUTR",
-      simulation: {},
+      simulation: {
+        "Sim.Library": "models/EMC_board.lib",
+        "Sim.Name": "EMC_BIAS",
+        "Sim.Device": "SUBCKT",
+        "Sim.Pins": "3=1 1=2 2=3"
+      },
       pins: '["1",["7.62","0","180"],["2.54"],"power_out"]|["2",["0","-7.62","90"],["2.54"],"power_in"]|["3",["-7.62","0","0"],["2.54"],"power_in"]'
     },
     {
       ref: "C7",
+      excluded: false,
       libId: "Device:C",
       value: "100n",
       simulation: {},
@@ -19183,6 +21791,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C8",
+      excluded: false,
       libId: "Device:C",
       value: "10u",
       simulation: {},
@@ -19190,6 +21799,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C9",
+      excluded: false,
       libId: "Device:C",
       value: "100n",
       simulation: {},
@@ -19197,6 +21807,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "U1",
+      excluded: false,
       libId: "Regulator_Controller:UC3845_SOIC8",
       value: "UC3845B",
       simulation: {
@@ -19209,6 +21820,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R2",
+      excluded: false,
       libId: "Device:R",
       value: "5.6k",
       simulation: {},
@@ -19216,6 +21828,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C10",
+      excluded: false,
       libId: "Device:C",
       value: "1n",
       simulation: {},
@@ -19223,6 +21836,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C11",
+      excluded: false,
       libId: "Device:C",
       value: "100n",
       simulation: {},
@@ -19230,6 +21844,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C12",
+      excluded: false,
       libId: "Device:C",
       value: "1n",
       simulation: {},
@@ -19237,6 +21852,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R3",
+      excluded: false,
       libId: "Device:R",
       value: "1k",
       simulation: {},
@@ -19244,6 +21860,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C13",
+      excluded: false,
       libId: "Device:C",
       value: "220p",
       simulation: {},
@@ -19251,6 +21868,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R4",
+      excluded: false,
       libId: "Device:R",
       value: "0.15R",
       simulation: {},
@@ -19258,6 +21876,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "RG",
+      excluded: false,
       libId: "Connector_Generic:Conn_02x03_Odd_Even",
       value: "Rg select",
       simulation: {},
@@ -19265,6 +21884,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R5",
+      excluded: false,
       libId: "Device:R",
       value: "4.7R",
       simulation: {},
@@ -19272,6 +21892,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R6",
+      excluded: false,
       libId: "Device:R",
       value: "22R",
       simulation: {},
@@ -19279,6 +21900,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R7",
+      excluded: false,
       libId: "Device:R",
       value: "100R",
       simulation: {},
@@ -19286,6 +21908,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R8",
+      excluded: false,
       libId: "Device:R",
       value: "10k",
       simulation: {},
@@ -19293,6 +21916,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "Q1",
+      excluded: false,
       libId: "Transistor_FET:IRF540N",
       value: "IRF520NPBF",
       simulation: {
@@ -19306,6 +21930,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "MH5",
+      excluded: false,
       libId: "Mechanical:MountingHole_Pad",
       value: "M3 CASE",
       simulation: {},
@@ -19313,6 +21938,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "CASE",
+      excluded: false,
       libId: "Connector_Generic:Conn_02x03_Odd_Even",
       value: "Case select",
       simulation: {},
@@ -19320,6 +21946,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C14",
+      excluded: false,
       libId: "Device:C",
       value: "1n",
       simulation: {},
@@ -19327,6 +21954,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "T1",
+      excluded: false,
       libId: "EMC_Demo:Wurth_750311591",
       value: "750311591",
       simulation: {},
@@ -19334,6 +21962,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "D2",
+      excluded: false,
       libId: "Device:D",
       value: "ES2D",
       simulation: {
@@ -19346,6 +21975,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C15",
+      excluded: false,
       libId: "Device:C",
       value: "22n",
       simulation: {},
@@ -19353,6 +21983,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R9",
+      excluded: false,
       libId: "Device:R",
       value: "4.7k",
       simulation: {},
@@ -19360,6 +21991,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R10",
+      excluded: false,
       libId: "Device:R",
       value: "4.7k",
       simulation: {},
@@ -19367,6 +21999,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R20",
+      excluded: false,
       libId: "Device:R",
       value: "4.7k",
       simulation: {},
@@ -19374,6 +22007,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "SNUB",
+      excluded: false,
       libId: "Connector_Generic:Conn_01x02",
       value: "RC snubber on",
       simulation: {},
@@ -19381,6 +22015,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C16",
+      excluded: false,
       libId: "Device:C",
       value: "100p",
       simulation: {},
@@ -19388,6 +22023,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R11",
+      excluded: false,
       libId: "Device:R",
       value: "47R",
       simulation: {},
@@ -19395,6 +22031,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "D3",
+      excluded: false,
       libId: "Device:D_Schottky",
       value: "SS510C",
       simulation: {
@@ -19407,6 +22044,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "D7",
+      excluded: false,
       libId: "Device:D_Schottky",
       value: "SS510C",
       simulation: {
@@ -19419,6 +22057,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R12",
+      excluded: true,
       libId: "Device:R",
       value: "10R",
       simulation: {},
@@ -19426,6 +22065,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C17",
+      excluded: true,
       libId: "Device:C",
       value: "100p",
       simulation: {},
@@ -19433,6 +22073,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C18",
+      excluded: false,
       libId: "Device:C_Polarized",
       value: "470u",
       simulation: {},
@@ -19440,6 +22081,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C19",
+      excluded: false,
       libId: "Device:C_Polarized",
       value: "470u",
       simulation: {},
@@ -19447,6 +22089,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C20",
+      excluded: false,
       libId: "Device:C",
       value: "22u",
       simulation: {},
@@ -19454,6 +22097,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C21",
+      excluded: false,
       libId: "Device:C",
       value: "22u",
       simulation: {},
@@ -19461,6 +22105,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R13",
+      excluded: false,
       libId: "Device:R",
       value: "1k",
       simulation: {},
@@ -19468,6 +22113,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R14",
+      excluded: false,
       libId: "Device:R",
       value: "4.7k",
       simulation: {},
@@ -19475,13 +22121,20 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "D6",
+      excluded: false,
       libId: "Device:LED",
       value: "GREEN",
-      simulation: {},
+      simulation: {
+        "Sim.Library": "models/EMC_board.lib",
+        "Sim.Name": "EMC_GREEN",
+        "Sim.Device": "D",
+        "Sim.Pins": "2=A 1=K"
+      },
       pins: '["1",["-3.81","0","0"],["2.54"],"passive"]|["2",["3.81","0","180"],["2.54"],"passive"]'
     },
     {
       ref: "J3",
+      excluded: false,
       libId: "Connector_Generic:Conn_01x01",
       value: "VOUT +12V",
       simulation: {},
@@ -19489,6 +22142,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "J4",
+      excluded: false,
       libId: "Connector_Generic:Conn_01x01",
       value: "VOUT 0V",
       simulation: {},
@@ -19496,6 +22150,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R15",
+      excluded: false,
       libId: "Device:R",
       value: "39k",
       simulation: {},
@@ -19503,6 +22158,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R16",
+      excluded: false,
       libId: "Device:R",
       value: "10k",
       simulation: {},
@@ -19510,6 +22166,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "U3",
+      excluded: false,
       libId: "Reference_Voltage:TL431DBZ",
       value: "TL431AIDBZR",
       simulation: {
@@ -19522,6 +22179,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R17",
+      excluded: false,
       libId: "Device:R",
       value: "1k",
       simulation: {},
@@ -19529,6 +22187,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R18",
+      excluded: false,
       libId: "Device:R",
       value: "1k",
       simulation: {},
@@ -19536,6 +22195,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R19",
+      excluded: false,
       libId: "Device:R",
       value: "10k",
       simulation: {},
@@ -19543,6 +22203,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C22",
+      excluded: false,
       libId: "Device:C",
       value: "47n",
       simulation: {},
@@ -19550,6 +22211,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "U4",
+      excluded: false,
       libId: "Isolator:LTV-817S",
       value: "LTV-817S",
       simulation: {
@@ -19562,6 +22224,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "SGCH",
+      excluded: false,
       libId: "Connector_Generic:Conn_01x02",
       value: "SGND to chassis",
       simulation: {},
@@ -19569,6 +22232,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "YPS",
+      excluded: false,
       libId: "Connector_Generic:Conn_02x02_Odd_Even",
       value: "Pri-sec Y-cap",
       simulation: {},
@@ -19576,6 +22240,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C23",
+      excluded: false,
       libId: "Device:C",
       value: "1n",
       simulation: {},
@@ -19583,6 +22248,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "C24",
+      excluded: false,
       libId: "Device:C",
       value: "10n",
       simulation: {},
@@ -19590,6 +22256,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "J5",
+      excluded: false,
       libId: "Connector_Generic:Conn_01x01",
       value: "CHASSIS",
       simulation: {},
@@ -19597,6 +22264,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "MH1",
+      excluded: false,
       libId: "Mechanical:MountingHole",
       value: "M3",
       simulation: {},
@@ -19604,6 +22272,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "MH2",
+      excluded: false,
       libId: "Mechanical:MountingHole",
       value: "M3",
       simulation: {},
@@ -19611,6 +22280,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "MH3",
+      excluded: false,
       libId: "Mechanical:MountingHole",
       value: "M3",
       simulation: {},
@@ -19618,6 +22288,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "MH4",
+      excluded: false,
       libId: "Mechanical:MountingHole",
       value: "M3",
       simulation: {},
@@ -19625,6 +22296,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "DRAIN",
+      excluded: false,
       libId: "Connector:TestPoint",
       value: "SW",
       simulation: {},
@@ -19632,6 +22304,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "GATE",
+      excluded: false,
       libId: "Connector:TestPoint",
       value: "GATE",
       simulation: {},
@@ -19639,6 +22312,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "CS",
+      excluded: false,
       libId: "Connector:TestPoint",
       value: "CSRAW",
       simulation: {},
@@ -19646,6 +22320,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "PGND1",
+      excluded: false,
       libId: "Connector:TestPoint",
       value: "PGND",
       simulation: {},
@@ -19653,6 +22328,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "PGND2",
+      excluded: false,
       libId: "Connector:TestPoint",
       value: "PGND",
       simulation: {},
@@ -19660,6 +22336,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "VOUT",
+      excluded: false,
       libId: "Connector:TestPoint",
       value: "VOUT",
       simulation: {},
@@ -19667,6 +22344,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "SGND",
+      excluded: false,
       libId: "Connector:TestPoint",
       value: "SGND",
       simulation: {},
@@ -19674,6 +22352,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "HS",
+      excluded: false,
       libId: "Connector:TestPoint",
       value: "HS",
       simulation: {},
@@ -19681,6 +22360,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "VBUS",
+      excluded: false,
       libId: "Connector:TestPoint",
       value: "VBUS",
       simulation: {},
@@ -19688,6 +22368,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "CHAS",
+      excluded: false,
       libId: "Connector:TestPoint",
       value: "CHASSIS",
       simulation: {},
@@ -19695,6 +22376,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR088",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19702,6 +22384,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR089",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19709,6 +22392,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR090",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19716,6 +22400,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR091",
+      excluded: false,
       libId: "EMC_Demo:CHASSIS",
       value: "CHASSIS",
       simulation: {},
@@ -19723,6 +22408,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR092",
+      excluded: false,
       libId: "EMC_Demo:VBUS",
       value: "VBUS",
       simulation: {},
@@ -19730,6 +22416,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR093",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19737,6 +22424,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR094",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19744,6 +22432,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR095",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19751,6 +22440,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR096",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19758,6 +22448,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR097",
+      excluded: false,
       libId: "EMC_Demo:VBUS",
       value: "VBUS",
       simulation: {},
@@ -19765,6 +22456,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR098",
+      excluded: false,
       libId: "EMC_Demo:VBUS",
       value: "VBUS",
       simulation: {},
@@ -19772,6 +22464,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR099",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19779,6 +22472,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR100",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19786,6 +22480,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR101",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19793,6 +22488,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR102",
+      excluded: false,
       libId: "EMC_Demo:CHASSIS",
       value: "CHASSIS",
       simulation: {},
@@ -19800,6 +22496,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR103",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19807,6 +22504,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR104",
+      excluded: false,
       libId: "EMC_Demo:SGND",
       value: "SGND",
       simulation: {},
@@ -19814,6 +22512,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR105",
+      excluded: false,
       libId: "EMC_Demo:SGND",
       value: "SGND",
       simulation: {},
@@ -19821,6 +22520,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR106",
+      excluded: false,
       libId: "EMC_Demo:SGND",
       value: "SGND",
       simulation: {},
@@ -19828,6 +22528,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR107",
+      excluded: false,
       libId: "EMC_Demo:SGND",
       value: "SGND",
       simulation: {},
@@ -19835,6 +22536,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR108",
+      excluded: false,
       libId: "EMC_Demo:SGND",
       value: "SGND",
       simulation: {},
@@ -19842,6 +22544,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR109",
+      excluded: false,
       libId: "EMC_Demo:SGND",
       value: "SGND",
       simulation: {},
@@ -19849,6 +22552,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR110",
+      excluded: false,
       libId: "EMC_Demo:SGND",
       value: "SGND",
       simulation: {},
@@ -19856,6 +22560,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR111",
+      excluded: false,
       libId: "EMC_Demo:SGND",
       value: "SGND",
       simulation: {},
@@ -19863,6 +22568,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR112",
+      excluded: false,
       libId: "EMC_Demo:VOUT",
       value: "VOUT",
       simulation: {},
@@ -19870,6 +22576,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR113",
+      excluded: false,
       libId: "EMC_Demo:VBUS",
       value: "VBUS",
       simulation: {},
@@ -19877,6 +22584,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR114",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19884,6 +22592,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR115",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19891,6 +22600,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR116",
+      excluded: false,
       libId: "EMC_Demo:VCC",
       value: "VCC",
       simulation: {},
@@ -19898,6 +22608,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR117",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19905,6 +22616,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR118",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19912,6 +22624,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR119",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19919,6 +22632,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR120",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19926,6 +22640,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR121",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19933,6 +22648,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR122",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19940,6 +22656,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR123",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19947,6 +22664,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR124",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19954,6 +22672,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR125",
+      excluded: false,
       libId: "EMC_Demo:VOUT",
       value: "VOUT",
       simulation: {},
@@ -19961,6 +22680,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR126",
+      excluded: false,
       libId: "EMC_Demo:SGND",
       value: "SGND",
       simulation: {},
@@ -19968,6 +22688,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR127",
+      excluded: false,
       libId: "EMC_Demo:SGND",
       value: "SGND",
       simulation: {},
@@ -19975,6 +22696,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR128",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -19982,6 +22704,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR129",
+      excluded: false,
       libId: "EMC_Demo:SGND",
       value: "SGND",
       simulation: {},
@@ -19989,6 +22712,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR130",
+      excluded: false,
       libId: "EMC_Demo:CHASSIS",
       value: "CHASSIS",
       simulation: {},
@@ -19996,6 +22720,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR131",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -20003,6 +22728,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR132",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -20010,6 +22736,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR133",
+      excluded: false,
       libId: "EMC_Demo:SGND",
       value: "SGND",
       simulation: {},
@@ -20017,6 +22744,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR134",
+      excluded: false,
       libId: "EMC_Demo:CHASSIS",
       value: "CHASSIS",
       simulation: {},
@@ -20024,6 +22752,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR135",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -20031,6 +22760,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR136",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -20038,6 +22768,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR137",
+      excluded: false,
       libId: "EMC_Demo:PGND",
       value: "PGND",
       simulation: {},
@@ -20045,6 +22776,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR138",
+      excluded: false,
       libId: "EMC_Demo:SGND",
       value: "SGND",
       simulation: {},
@@ -20052,6 +22784,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "#PWR139",
+      excluded: false,
       libId: "EMC_Demo:CHASSIS",
       value: "CHASSIS",
       simulation: {},
@@ -20059,6 +22792,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "V1",
+      excluded: false,
       libId: "Simulation_SPICE:VDC",
       value: "${SIM.PARAMS}",
       simulation: {
@@ -20071,6 +22805,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "R21",
+      excluded: false,
       libId: "Device:R",
       value: "10m",
       simulation: {},
@@ -20078,18 +22813,20 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "V2",
+      excluded: false,
       libId: "Simulation_SPICE:VDC",
       value: "${SIM.PARAMS}",
       simulation: {
         "Sim.Pins": "1=+ 2=-",
         "Sim.Type": "DC",
         "Sim.Device": "V",
-        "Sim.Params": "dc=12"
+        "Sim.Params": "dc=0"
       },
       pins: '["1",["0","5.08","270"],["2.54"],"passive"]|["2",["0","-5.08","90"],["2.54"],"passive"]'
     },
     {
       ref: "R22",
+      excluded: false,
       libId: "Device:R",
       value: "100",
       simulation: {},
@@ -20097,6 +22834,7 @@ var emc_flyback_simulation_default = {
     },
     {
       ref: "I1",
+      excluded: false,
       libId: "Simulation_SPICE:IPULSE",
       value: "${SIM.PARAMS}",
       simulation: {
@@ -20113,11 +22851,12 @@ var emc_flyback_simulation_default = {
     "T1.6"
   ],
   groups: [
-    "#PWR088.1|#PWR089.1|#PWR090.1|#PWR093.1|#PWR094.1|#PWR095.1|#PWR096.1|#PWR099.1|#PWR100.1|#PWR101.1|#PWR103.1|#PWR104.1|#PWR105.1|#PWR106.1|#PWR107.1|#PWR108.1|#PWR109.1|#PWR110.1|#PWR111.1|#PWR114.1|#PWR115.1|#PWR117.1|#PWR118.1|#PWR119.1|#PWR120.1|#PWR121.1|#PWR122.1|#PWR123.1|#PWR124.1|#PWR126.1|#PWR127.1|#PWR128.1|#PWR129.1|#PWR131.1|#PWR132.1|#PWR133.1|#PWR135.1|#PWR136.1|#PWR137.1|#PWR138.1|C1.2|C10.2|C11.2|C12.2|C13.2|C14.2|C18.2|C19.2|C20.2|C21.2|C23.1|C24.1|C3.2|C4.2|C5.2|C6.2|C7.2|C8.2|C9.2|CASE.2|CM2.2|D5.1|D6.1|I1.2|J4.1|L1.4|PGND1.1|PGND2.1|R11.2|R13.2|R16.2|R22.2|R4.2|SGCH.1|SGND.1|T1.10|T1.11|T1.12|U1.2|U1.5|U2.2|U3.3|U4.3|V1.2|V2.2|YPS.2|YPS.4",
-    "#PWR091.1|#PWR102.1|#PWR130.1|#PWR134.1|#PWR139.1|CASE.4|CHAS.1|J5.1|SGCH.2|YCAP.2",
-    "#PWR092.1|#PWR097.1|#PWR098.1|#PWR113.1|C15.2|C4.1|C5.1|C6.1|C7.1|DM.2|L2.2|R1.1|R10.2|R20.2|R21.2|R9.2|T1.1|T1.2|U2.3|VBUS.1",
+    "#PWR088.1|#PWR089.1|#PWR090.1|#PWR093.1|#PWR094.1|#PWR095.1|#PWR096.1|#PWR099.1|#PWR100.1|#PWR101.1|#PWR103.1|#PWR114.1|#PWR115.1|#PWR117.1|#PWR118.1|#PWR119.1|#PWR120.1|#PWR121.1|#PWR122.1|#PWR123.1|#PWR124.1|#PWR128.1|#PWR131.1|#PWR132.1|#PWR135.1|#PWR136.1|#PWR137.1|C1.2|C10.2|C11.2|C12.2|C13.2|C14.2|C23.1|C24.1|C3.2|C4.2|C5.2|C6.2|C7.2|C8.2|C9.2|CASE.2|CM2.2|D5.1|L1.4|PGND1.1|PGND2.1|R11.2|R4.2|U1.2|U1.5|U2.2|U4.3|V2.2",
+    "#PWR091.1|#PWR102.1|#PWR130.1|#PWR134.1|#PWR139.1|CASE.4|CHAS.1|J5.1|SGCH.2|V2.1|YCAP.2",
+    "#PWR092.1|#PWR097.1|#PWR098.1|#PWR113.1|C15.2|C4.1|C5.1|C6.1|C7.1|DM.2|L2.2|R1.1|R10.2|R20.2|R9.2|T1.1|T1.2|U2.3|VBUS.1",
+    "#PWR104.1|#PWR105.1|#PWR106.1|#PWR107.1|#PWR108.1|#PWR109.1|#PWR110.1|#PWR111.1|#PWR126.1|#PWR127.1|#PWR129.1|#PWR133.1|#PWR138.1|C18.2|C19.2|C20.2|C21.2|D6.1|I1.2|J4.1|R13.2|R16.2|R22.2|SGCH.1|SGND.1|T1.10|T1.11|T1.12|U3.3|YPS.2|YPS.4",
     "#PWR112.1|#PWR125.1|C17.2|C18.1|C19.1|C20.1|C21.1|D3.1|D7.1|I1.1|J3.1|R13.1|R14.1|R15.1|R17.1|R22.1|VOUT.1",
-    "#PWR116.1|C8.1|C9.1|U1.7|U2.1|V2.1",
+    "#PWR116.1|C8.1|C9.1|U1.7|U2.1",
     "C1.1|C2.1|CM1.2|DM.1|L1.2|L2.1",
     "C10.1|R2.2|U1.4",
     "C11.1|R2.1|U1.8",
@@ -20135,14 +22874,14 @@ var emc_flyback_simulation_default = {
     "C24.2|YPS.3",
     "CASE.1|CASE.3|CASE.5|HS.1|MH5.1",
     "CM1.1|D1.1|L1.1",
-    "CM2.1|J2.1|L1.3",
+    "CM2.1|J2.1|L1.3|V1.2",
     "CS.1|Q1.3|R3.1|R4.1|R8.2",
     "D1.2|F1.2",
     "D2.2|DRAIN.1|Q1.2|SNUB.1|T1.3|T1.4",
     "D3.2|D7.2|R12.1|T1.7|T1.8|T1.9",
     "D5.2|R1.2",
     "D6.2|R14.2",
-    "F1.1|J1.1",
+    "F1.1|J1.1|R21.2",
     "GATE.1|Q1.1|R5.2|R6.2|R7.2|R8.1",
     "R17.2|R18.1|U4.1",
     "R18.2|R19.1|U3.1|U4.2",
@@ -20170,6 +22909,11 @@ function emcFlybackInitialNodeGroups(node) {
   return [
     [
       [node("D3", "1"), 12.23],
+      [node("F1", "1"), 24],
+      [node("F1", "2"), 24],
+      [node("L1", "1"), 23.75],
+      [node("L1", "2"), 23.75],
+      [node("U2", "1"), 12],
       [node("T1", "1"), 24],
       [node("C15", "1"), 64],
       [node("U1", "8"), 5],
@@ -20189,43 +22933,60 @@ function emcFlybackInitialNodeGroups(node) {
 // plugins/spice-simulation/domain/spice-emc-flyback.ts
 var isEmcFlyback = (d) => d.parts.some((p) => p.libId === "EMC_Demo:Wurth_750311591");
 var emcFlybackResistors = [
+  "R1",
   "R2",
   "R3",
   "R4",
   "R5",
+  "R6",
+  "R7",
   "R8",
   "R9",
   "R10",
-  "R20",
+  "R11",
+  "R13",
+  "R14",
   "R15",
   "R16",
   "R17",
   "R18",
   "R19",
+  "R20",
   "R21",
   "R22"
 ];
 var emcFlybackCapacitors = [
+  "C1",
+  "C2",
+  "C3",
   "C4",
   "C5",
   "C6",
+  "C7",
+  "C8",
+  "C9",
   "C10",
   "C11",
   "C12",
   "C13",
+  "C14",
   "C15",
+  "C16",
   "C18",
   "C19",
   "C20",
   "C21",
-  "C22"
+  "C22",
+  "C23",
+  "C24"
 ];
 var resistors = emcFlybackResistors;
 var capacitors = emcFlybackCapacitors;
 var sources = /* @__PURE__ */ new Set(["V1", "V2", "I1"]);
 var virtualResistors = /* @__PURE__ */ new Set(["R21", "R22"]);
-var configurable = /* @__PURE__ */ new Set([...resistors, ...capacitors, ...sources]);
-var zeroNames = ["PGND", "SGND"];
+var inductors = ["L1", "L2"];
+var configurable = /* @__PURE__ */ new Set([...resistors, ...capacitors, ...inductors, ...sources]);
+var zeroNames = ["PGND"];
 function sourceFields(part) {
   return effectiveSimulationModelFields(part, partFields(part));
 }
@@ -20276,8 +23037,8 @@ function validate2(circuit) {
       throw new Error(`${expected.ref}: restore the bundled EMC Flyback symbol and reference.`);
     assertSimulationModelConfiguration(p);
     if (partFields(p)["OpenPE.ModelSource"] === "basic" && !configurable.has(p.ref))
-      throw new Error(`${p.ref}: no basic model is included for this omitted EMC Flyback device.`);
-    if (p.excludeFromSimulation)
+      throw new Error(`${p.ref}: retain this device's reviewed EMC Flyback model.`);
+    if (!participatesInSimulation(p) !== expected.excluded)
       throw new Error(
         `${p.ref}: this bounded EMC Flyback model requires the original simulation participation.`
       );
@@ -20285,9 +23046,9 @@ function validate2(circuit) {
     const model = activePassiveModel(initial);
     if (model && !resistors.includes(p.ref) && !capacitors.includes(p.ref))
       throw new Error(`${p.ref}: this EMC Flyback device requires its original model.`);
-    if (!model && (initial["OpenPE.InitialCurrent"] !== void 0 || initial["OpenPE.InitialVoltage"] !== void 0 && !capacitors.includes(p.ref)))
+    if (!model && (initial["OpenPE.InitialCurrent"] !== void 0 && p.ref !== "L2" || initial["OpenPE.InitialVoltage"] !== void 0 && !capacitors.includes(p.ref)))
       throw new Error(
-        `${p.ref}: initial conditions are not supported for this omitted EMC Flyback device.`
+        `${p.ref}: this initial condition is not supported by the EMC Flyback device.`
       );
     const pins = unitGraphics(spiceLibrary(d, p), p.unit || 1).flatMap((s) => children(s, "pin"));
     const signature2 = pins.map(
@@ -20329,7 +23090,11 @@ function validate2(circuit) {
         throw new Error(
           `${p.ref}: retain the original value rating and use a single numeric component value.`
         );
-      value(p, model ?? (resistors.includes(p.ref) ? "R" : "C"), model !== void 0);
+      value(
+        p,
+        model ?? (resistors.includes(p.ref) ? "R" : inductors.includes(p.ref) ? "L" : "C"),
+        model !== void 0
+      );
     } else if (p.value !== expected.value)
       throw new Error(
         `${p.ref}: this bounded EMC Flyback model requires the bundled value ${expected.value}.`
@@ -20344,21 +23109,9 @@ function validate2(circuit) {
     throw new Error(
       "EMC Flyback connectivity changed. Restore its bundled topology before using this bounded model."
     );
-  const noConnectPins = (d.pages?.map(({ circuit: circuit2 }) => circuit2) ?? [d]).flatMap(
-    (sheet) => (sheet.noConnects ?? []).map(
-      (marker) => sheet.parts.flatMap((p) => {
-        const pins = unitGraphics(sheet.libraries[p.libId], p.unit || 1).flatMap(
-          (s) => children(s, "pin")
-        );
-        return pinPositions(p, sheet.libraries[p.libId]).flatMap(
-          (position, i) => Math.abs(position.x - marker.x) < 1e-5 && Math.abs(position.y - marker.y) < 1e-5 ? [`${p.ref}.${val(child(pins[i], "number"))}`] : []
-        );
-      }).sort().join("|")
-    )
-  ).sort();
-  if (JSON.stringify(noConnectPins) !== JSON.stringify(emc_flyback_simulation_default.noConnectPins))
+  if (JSON.stringify(spiceNoConnectPins(d)) !== JSON.stringify(emc_flyback_simulation_default.noConnectPins))
     throw new Error(
-      "EMC Flyback supports no-connect markers only on the original omitted auxiliary winding."
+      "EMC Flyback supports no-connect markers only on the reviewed auxiliary winding terminals."
     );
   return nets;
 }
@@ -20384,7 +23137,7 @@ function buildEmcFlybackSpice(d, c) {
   const nodes = /* @__PURE__ */ new Set(["0"]);
   const lines = [
     "OpenPE EMC Flyback closed-loop behavioural transient",
-    ".options reltol=0.001 abstol=1e-9 gmin=1e-10",
+    ".options method=gear reltol=0.001 abstol=1e-9 gmin=1e-10 itl4=100",
     ".param CTR=1 FOPTO=20k RDIV=30k",
     ...emc_flyback_models_lock_default.models.map((_, index) => `.include example-model-${index}.lib`)
   ];
@@ -20399,11 +23152,11 @@ function buildEmcFlybackSpice(d, c) {
     const name = kind === original ? ref : `${kind}_OPENPE_${ref}`;
     const esr = emcFlybackCapacitorEsr[ref];
     const positive = esr ? `emc_${ref}` : a;
-    const initial = kind === "R" ? void 0 : primitiveInitialCondition(kind, effectiveSimulationModelFields(p, stored), ref);
+    const initial2 = kind === "R" ? void 0 : primitiveInitialCondition(kind, effectiveSimulationModelFields(p, stored), ref);
     addNodes(a, b);
     if (esr) lines.push(`RESR_${ref} ${a} emc_${ref} ${esr}`);
     lines.push(
-      `${name} ${positive} ${b} ${value(p, kind, model !== void 0)}${initial === void 0 ? "" : ` IC=${initial}`}`
+      `${name} ${positive} ${b} ${value(p, kind, model !== void 0)}${initial2 === void 0 ? "" : ` IC=${initial2}`}`
     );
     currents.push({
       label: `I(${ref}) \xB7 pin 1 \u2192 2`,
@@ -20421,10 +23174,17 @@ function buildEmcFlybackSpice(d, c) {
       } : {}
     });
   }
-  for (const ref of ["D2", "D3", "D7"]) {
+  for (const [ref, name] of Object.entries({
+    D1: "EMC_SS510C",
+    D2: "EMC_ES2D",
+    D3: "EMC_SS510C",
+    D5: "EMC_RED",
+    D6: "EMC_GREEN",
+    D7: "EMC_SS510C"
+  })) {
     const a = node(ref, "2"), k = node(ref, "1");
     addNodes(a, k);
-    lines.push(`${ref} ${a} ${k} ${ref === "D2" ? "EMC_ES2D" : "EMC_SS510C"}`);
+    lines.push(`${ref} ${a} ${k} ${name}`);
     currents.push({
       label: `I(${ref}) \xB7 pin 2 \u2192 1`,
       unit: "A",
@@ -20442,23 +23202,62 @@ function buildEmcFlybackSpice(d, c) {
   for (const ref of sources) {
     const p = part(ref), a = node(ref, "1"), b = node(ref, "2");
     addNodes(a, b);
-    lines.push(`${ref} ${a} ${b} ${sourceExpression(p)}`);
-    if (ref.startsWith("V"))
-      currents.push({
-        label: `I(${ref}) \xB7 pin 1 \u2192 2`,
-        unit: "A",
-        vector: `i(${ref.toLowerCase()})`,
-        targets: [{ kind: "current", id: p.id }]
-      });
+    if (ref === "I1") lines.push(`VSTEP ${a} emc_load 0`);
+    lines.push(`${ref} ${ref === "I1" ? "emc_load" : a} ${b} ${sourceExpression(p)}`);
+    currents.push({
+      label: `I(${ref}) \xB7 pin 1 \u2192 2`,
+      unit: "A",
+      vector: ref === "I1" ? "i(vstep)" : `i(${ref.toLowerCase()})`,
+      targets: [{ kind: "current", id: p.id }]
+    });
   }
   const bus = node("T1", "1"), drain = node("Q1", "2"), gate = node("Q1", "1"), cs = node("Q1", "3"), sec = node("D3", "2"), out = node("D3", "1");
-  addNodes(bus, drain, gate, cs, sec, out);
+  const secondary = node("T1", "10");
+  addNodes(bus, drain, gate, cs, sec, out, secondary);
+  const commonMode = value(part("L1"), "L");
+  const choke = part("L2");
+  const initial = primitiveInitialCondition("L", partFields(choke), "L2");
+  for (const [ref, pin, closed] of [
+    ["CM1", 1, false],
+    ["CM2", 1, false],
+    ["DM", 1, false],
+    ["YCAP", 1, true],
+    ["RG", 3, false],
+    ["RG", 5, false],
+    ["SNUB", 1, true],
+    ["SGCH", 1, false],
+    ["YPS", 1, true],
+    ["YPS", 3, false],
+    ["CASE", 1, false],
+    ["CASE", 3, false],
+    ["CASE", 5, true]
+  ]) {
+    const a = node(ref, String(pin)), b = node(ref, String(pin + 1));
+    addNodes(a, b);
+    lines.push("R_" + ref + "_" + pin + " " + a + " " + b + (closed ? " 0.01" : " 1G"));
+  }
+  addNodes(node("F1", "1"), node("F1", "2"), node("L1", "3"));
   lines.push(
+    "RF1 " + node("F1", "1") + " " + node("F1", "2") + " 0.06",
+    "RCP " + node("L1", "1") + " emc_cp 0.05",
+    "RCN " + node("L1", "3") + " emc_cn 0.05",
+    "LCP emc_cp " + node("L1", "2") + " " + commonMode,
+    "LCN emc_cn " + node("L1", "4") + " " + commonMode,
+    "KCM LCP LCN 0.995",
+    "CcmP " + node("L1", "1") + " " + node("L1", "2") + " 18p",
+    "CcmN " + node("L1", "3") + " " + node("L1", "4") + " 18p",
+    "RcoreP " + node("L1", "1") + " " + node("L1", "2") + " 68k",
+    "RcoreN " + node("L1", "3") + " " + node("L1", "4") + " 68k",
+    "RDM " + node("L2", "1") + " emc_dm 0.035",
+    "L2 emc_dm " + node("L2", "2") + " " + value(choke, "L") + (initial === void 0 ? "" : " IC=" + initial),
+    "CTAB " + drain + " " + node("CASE", "1") + " 30p",
+    "XU2 " + node("U2", "3") + " " + node("U2", "1") + " " + node("U2", "2") + " EMC_BIAS",
+    "EVOUT emc_out 0 " + out + " " + secondary + " 1",
     `VRG ${node("RG", "1")} ${node("RG", "2")} 0`,
     `RPRI ${bus} emc_pri 0.015`,
     `LPRI emc_pri ${drain} 8u`,
     `RSEC ${sec} emc_sec 0.01`,
-    `LSEC 0 emc_sec 3.555555555555555u`,
+    `LSEC ${secondary} emc_sec 3.555555555555555u`,
     "KFLYBACK LPRI LSEC 0.9747",
     `MQ1 ${drain} ${gate} emc_source EMC_IRF520N`,
     `LPCB emc_source ${cs} 10n`,
@@ -20470,6 +23269,19 @@ function buildEmcFlybackSpice(d, c) {
     )
   );
   currents.push(
+    {
+      label: "I(L1) \xB7 pin 1 \u2192 2",
+      unit: "A",
+      vector: "i(lcp)",
+      targets: [{ kind: "current", id: part("L1").id }]
+    },
+    { label: "I(L1) \xB7 pin 3 \u2192 4", unit: "A", vector: "i(lcn)" },
+    {
+      label: "I(L2) \xB7 pin 1 \u2192 2",
+      unit: "A",
+      vector: "i(l2)",
+      targets: [{ kind: "current", id: choke.id }]
+    },
     {
       label: "I(Q1) \xB7 drain pin 2 \u2192 source pin 3",
       unit: "A",
@@ -20502,8 +23314,9 @@ function buildEmcFlybackSpice(d, c) {
     trace.targets.push(entry.target);
     if (d.labels.some((label) => label.id === entry.target.id)) trace.label = `V(${entry.label})`;
   }
-  const output = traces.findIndex((t) => t.vector === `v(${out})`);
-  if (output > 0) traces.unshift(...traces.splice(output, 1));
+  const output = traces.find((t) => t.vector === `v(${out})`);
+  output.label = "V(VOUT to PGND)";
+  traces.unshift({ label: "V(VOUT)", unit: "V", vector: "v(emc_out)" });
   traces.push({ label: "V(Q1 internal source)", unit: "V", vector: "v(emc_source)" });
   traces.push(...currents);
   const vectors = traces.map((t) => t.vector).join(" ");
@@ -20528,9 +23341,10 @@ function buildEmcFlybackSpice(d, c) {
     stop: c.stop,
     assumptions: [
       "Pinned AI-PCB-layout EMC Flyback closed-loop behavioural bench: fitted IRF520N, generic ES2D/SS510C and behavioural UC3845B/TL431/LTV817; these are approximate non-vendor models.",
-      "Visible virtual V1/R21 feed VBUS after the omitted input EMI/protection network; V2 supplies the controller VCC instead of modeling L78L12 regulation. RG selects R5; drain snubber, indicators, output bleeder, auxiliary winding, case and common-mode/Y-cap paths are omitted. PGND and SGND share simulator ground only.",
+      "V1 and R21 supply J1 and J2 through F1, D1, the common-mode choke (k = 0.995) and L2. U2 provides bias with average controller supply current. V2 sets the chassis relative to PGND. VOUT is measured across the isolated load.",
+      "RG selects R5. SNUB, YCAP, CASE pins 5\u20136 and YPS pins 1\u20132 are closed. CM1, CM2, DM and SGCH are open. Tab-to-case capacitance is 30 pF. The auxiliary winding is unconnected and R12/C17 are unpopulated.",
       "T1 uses 8 uH primary, 1.5 turns ratio, coupling 0.9747 and fixed winding/ESR parasitics from the upstream bench. Visible R22 and I1 define the output load. Source waveforms, source resistance and output resistance follow the current schematic; initial conditions approximate steady state. External testbench losses are excluded from PCB heat.",
-      "Current values and supported R/C values follow the current native schematic. Q1 heat uses the fitted model drain-source current and its internal source voltage, excluding the series 10 nH source parasitic, gate, controller, transformer and omitted-device losses.",
+      "R, C and choke values follow the schematic. Q1 heat uses the channel terminals, excluding its 10 nH source parasitic, gate, controller and magnetics. PTC and jumper resistances are fixed.",
       "The model supports electrical trends and a bounded board heat-source estimate; it does not predict conducted EMC, junction/case temperature, complete board losses or production safety."
     ]
   };
@@ -20584,6 +23398,25 @@ function spiceCircuitForPages(pages) {
 }
 var spiceLibrary = (d, p) => d.symbolLibrary?.(p.id) ?? d.libraries[p.libId];
 var spiceHasNoConnects = (d) => d.pages?.some(({ circuit }) => hasSimulationNoConnects(circuit)) ?? hasSimulationNoConnects(d);
+function spiceNoConnectPins(d) {
+  return (d.pages?.map(({ circuit }) => circuit) ?? [d]).flatMap((sheet) => {
+    if (!sheet.noConnects?.length) return [];
+    const terminals = sheet.parts.flatMap((p) => {
+      const lib = sheet.libraries[p.libId];
+      const pins = unitGraphics(lib, p.unit || 1).flatMap((s) => children(s, "pin"));
+      return pinPositions(p, lib).map((position, i) => ({
+        position,
+        id: p.ref + "." + val(child(pins[i], "number"))
+      }));
+    });
+    return sheet.noConnects.map((marker) => {
+      const names = terminals.filter((t) => samePoint(t.position, marker)).map((t) => t.id);
+      if (!names.length || sheet.wires.some((w) => onWire(marker, w)))
+        throw new Error("A no-connect marker must be on an open device terminal.");
+      return names.sort().join("|");
+    });
+  }).sort();
+}
 var supported = /* @__PURE__ */ new Set([
   "Device:R",
   "Device:C",
@@ -20600,22 +23433,26 @@ function simulationSupportError(d) {
     return error instanceof Error ? error.message : "Invalid simulation model configuration.";
   }
   if (isEmcFlyback(d)) return emcFlybackSupportError(d);
+  const power = powerProfile(d);
+  if (power) return powerSupportError(d, power);
   if (exampleSimulationProfile(d)) return exampleSimulationSupportError(d);
   for (const p of simulationParts(d)) {
     const fields3 = partFields(p);
-    const passive2 = activePassiveModel(fields3);
-    if (passive2 && !canSelectPassiveSimulationModel(p, { libraries: { [p.libId]: spiceLibrary(d, p) } }))
+    const passive3 = activePassiveModel(fields3);
+    if (passive3 && !canSelectPassiveSimulationModel(p, { libraries: { [p.libId]: spiceLibrary(d, p) } }))
       return `${p.ref}: the selected model requires supported terminals 1 and 2.`;
     const model = effectiveSimulationModelFields(p, fields3, {})["Sim.Library"];
     if (model)
       return `${p.ref}: external model "${model}" is not included or supported. This schematic cannot be simulated here. Use a supported OpenPE simulation circuit.`;
-    if (!supported.has(p.libId) && !(passive2 && p.libId === passiveConnectorSymbol))
+    if (!supported.has(p.libId) && !(passive3 && p.libId === passiveConnectorSymbol))
       return `${p.ref}: no simulation model for ${p.libId}. Use the supported symbols listed in the simulation model documentation.`;
   }
   return "";
 }
 function defaultTransient(d) {
   if (isEmcFlyback(d)) return emcFlybackDefaults();
+  const power = powerProfile(d);
+  if (power) return powerTransient(power);
   if (exampleSimulationProfile(d)) return exampleTransient(d);
   const parts = simulationParts(d);
   const ports = parts.filter((p) => p.libId === SPICE_PORT);
@@ -20817,7 +23654,7 @@ function spiceNets(d, groundNames = []) {
   };
   return { node, probeNodes };
 }
-var simulationSpiceNets = (d) => spiceNets(d, isEmcFlyback(d) ? ["PGND", "SGND"] : []);
+var simulationSpiceNets = (d) => spiceNets(d, isEmcFlyback(d) ? ["PGND"] : powerGrounds(powerProfile(d) ?? ""));
 function buildSpiceDeck(d, input) {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Error("Invalid transient settings.");
@@ -20838,6 +23675,8 @@ function buildSpiceDeck(d, input) {
     throw new Error("Unknown or missing transient settings.");
   for (const p of simulationParts(d)) assertSimulationModelConfiguration(p);
   if (isEmcFlyback(d)) return buildEmcFlybackSpice(d, c);
+  const power = powerProfile(d);
+  if (power) return buildPowerSpice(d, c, power);
   if (exampleSimulationProfile(d)) return buildExampleSpice(d, c);
   for (const [key2, lo, hi] of [
     ["voltage", 0.01, 1e3],
@@ -21077,5 +23916,6 @@ export {
   spiceHasNoConnects,
   spiceLibrary,
   spiceNets,
+  spiceNoConnectPins,
   validatedSimulationResult
 };

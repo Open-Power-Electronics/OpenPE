@@ -1,4 +1,12 @@
 import assert from 'node:assert/strict';
+import { homeExamples, homeReferences } from '../lib/home-examples';
+
+// Explicitly paired checks exercise both SPICE and layout heat. The
+// six hardware transients have their own offline acceptance suite.
+export const pairedSimulationExamples = [
+  ...homeExamples.filter((e) => e.id === 'emc-flyback-demo'),
+  ...homeReferences.filter((e) => e.bench),
+];
 
 export const homeSimulationDuration = 0.01;
 

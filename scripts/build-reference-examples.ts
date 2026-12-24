@@ -1,3 +1,4 @@
+import { routeReference } from './example-routing';
 import { exampleModelPath } from '../lib/example-model-paths';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -318,6 +319,7 @@ for (const entry of manifest.examples) {
     if (Object.hasOwn(metadata, name)) property[2] = JSON.stringify(metadata[name]);
   }
   arrangeExampleText(project.schematic, entry.id);
+  routeReference(entry.file, project.schematic);
   project.extensions['org.openpe.reference-example'] = {
     id: entry.id,
     source: entry.source,
@@ -377,7 +379,9 @@ for (const entry of manifest.examples) {
       ]),
     },
   );
-  const reopened = parseProject(serializeProject({ ...preparedNativeProject, nativeFiles: native }));
+  const reopened = parseProject(
+    serializeProject({ ...preparedNativeProject, nativeFiles: native }),
+  );
   const canonical = serializeProject(reopened);
   const erc = runSchematicERC(reopened.schematic);
   if (!erc.complete || erc.issues.length)

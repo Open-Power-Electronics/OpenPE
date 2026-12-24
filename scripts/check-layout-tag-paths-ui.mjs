@@ -10,12 +10,14 @@ import { checkTagPadEdges } from './tag-overlay-test-helpers.mjs';
 const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
 const { projectFromNativeFiles } = await tsImport('../lib/project.ts', import.meta.url);
 const { projectComponentTags } = await tsImport('../lib/kicad-project.ts', import.meta.url);
+const { tagsForDisplay } = await tsImport('../components/tag-order.ts', import.meta.url);
 const { analyzePCBConnectivity } = await tsImport('../lib/pcb-connectivity.ts', import.meta.url);
 const filename = 'examples/emc-flyback/emc-flyback.kicad_pro';
 const native = await readNativeProject(filename);
 const project = projectFromNativeFiles(native);
 const { pcb: board } = project;
 const tags = projectComponentTags(native);
+const displayedNames = tagsForDisplay(tags).map((tag) => tag.name);
 const sw = board.nets.find((n) => n.name === 'SW').id;
 const gap = {
   ...board,
@@ -99,7 +101,7 @@ function Fixture(){
  return <ComponentTagProvider tags={inspectClamp?clampTags(inspectClamp):tags} parts={schematic.parts}>
  <SchematicVisualization pages={pages} boardNets={variants[index].nets} visibility={visibility}>
  <div id="sch">
- <svg id="circuit" viewBox="136 35 149 89">
+ <svg id="circuit" viewBox="129 108 158 98">
    <SchematicDrawing drawing={schematic} libraries={schematic.libraries}
      junctions={schematic.junctions} selection={[]} layers={{...defaultSchematicLayers,hiddenConnections:visibility.hiddenConnections}} hitPadding={0.5}
      offset={()=>({x:0,y:0})} onPointerDown={()=>{}} onPinPointerDown={()=>{}}/>
@@ -192,7 +194,7 @@ try {
     await drawer
       .getByRole('button', { name: /^Highlight tag / })
       .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
-    tags.map(({ name }) => 'Highlight tag ' + name),
+    displayedNames.map((name) => 'Highlight tag ' + name),
   );
   const tabs = drawer.getByRole('tablist');
   assert.ok(await tabs.evaluate((el) => el.scrollWidth <= el.clientWidth));
@@ -292,9 +294,31 @@ try {
       );
     }
   };
+  const circuit = page.locator('#circuit');
+  const originalBox = await circuit.getAttribute('viewBox');
+  await page.setViewportSize({ width: 3120, height: 940 });
+  for (const [name, net, members, fills, viewBox, center, scale, file] of [
+    ['Secondary loop', '/SEC', 5, 2, '230 104 134 83', [122, 91], 20, 'secondary'],
+    ['RCD clamp', '/CLAMP', 3, 0, '168 97 120 79', [98, 86], 23, 'rcd-clamp'],
+  ]) {
+    await tagButton(name).click();
+    await drawing
+      .locator('[data-tag-connection="' + net + '"] [data-tag-copper]')
+      .first()
+      .waitFor({ state: 'attached' });
+    await circuit.evaluate((svg, box) => svg.setAttribute('viewBox', box), viewBox);
+    await focus(center, scale);
+    assert.equal(await drawing.locator('[data-component-tag]').count(), members);
+    assert.equal(await circuit.locator('[data-component-tag]').count(), members);
+    assert.equal(await drawing.locator('[data-tag-pour]').count(), fills);
+    assert.equal(await drawing.locator('[data-tag-airwire]').count(), 0);
+    await staticDrawing();
+    await page.screenshot({ path: dir + '/' + file + '.png', animations: 'disabled' });
+  }
+  await page.setViewportSize({ width: 1600, height: 940 });
   await checkComposition(gate);
   await gate.press('Enter');
-  await drawing.locator('[data-tag-connection="RG1"]').first().waitFor({ state: 'attached' });
+  await drawing.locator('[data-tag-connection="/RG1"]').first().waitFor({ state: 'attached' });
   assert.equal(await drawing.locator('[data-component-tag]').count(), 7);
   assert.equal(await primary.getAttribute('aria-pressed'), 'false');
   assert.equal(await gate.getAttribute('aria-pressed'), 'true');
@@ -338,9 +362,7 @@ try {
   await detail([86, 95.5], 56, 'gate-r5');
   await focus([86, 101], 15.1);
   await page.setViewportSize({ width: 3120, height: 940 });
-  const circuit = page.locator('#circuit');
-  const originalBox = await circuit.getAttribute('viewBox');
-  await circuit.evaluate((svg) => svg.setAttribute('viewBox', '53 75 213 121'));
+  await circuit.evaluate((svg) => svg.setAttribute('viewBox', '49 150 218 136'));
   await settle();
   assert.equal(await circuit.locator('[data-component-tag]').count(), 7);
   for (const ref of ['R5', 'C8', 'C9']) {
@@ -366,16 +388,20 @@ try {
   assert.equal(await wireCount(), 19);
   assert.equal(await wires.first().evaluate((l) => l.closest('[data-export-exclude]').getAttribute('stroke')), tags.find((t) => t.name === 'Gate charge').color);
   await sheet.evaluate((el) => el.classList.add('inspect'));
-  await circuit.evaluate((svg) => svg.setAttribute('viewBox', '53 59 213 135'));
+  await circuit.evaluate((svg) => svg.setAttribute('viewBox', '49 150 218 151'));
   const schTab = (name) => schematicPanel.getByRole('tab', { name, exact: true });
   const schGate = schematicPanel.getByRole('button', { name: 'Highlight tag Gate charge' });
   await schTab('Objects').press('ArrowRight');
   assert.equal(await schTab('Nets').getAttribute('aria-selected'), 'true');
   assert.equal(await schematicPanel.getByRole('checkbox').count(), 39);
-  assert.deepEqual(
-    await schematicPanel.locator('.layout-net-name > span').allTextContents(),
-    [...board.nets.map((n) => n.name).filter((name) => !['AUX_A', 'AUX_B'].includes(name)), 'EMC_VIN'],
-  );
+  const shared = board.nets
+    .map((n) => n.name)
+    .filter((name) => !name.startsWith('/') && !name.startsWith('unconnected-'));
+  const local = board.nets.filter((n) => n.name.startsWith('/')).map((n) => n.name.slice(1));
+  assert.deepEqual(await schematicPanel.locator('.layout-net-name > span').allTextContents(), [
+    ...shared,
+    ...[...local, 'EMC_VIN'].sort(),
+  ]);
   assert.equal(await schematicPanel.locator('.layout-net-name').count(), 39);
   const search = schematicPanel.getByRole('textbox');
   await search.fill('gaTe');
@@ -427,7 +453,7 @@ try {
   await sheet.screenshot({ path: dir + '/schematic-net-light.png' });
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
   await schematicPanel.getByRole('button', { name: 'Highlight PGND', exact: true }).click();
-  assert.equal(await wireCount(), 16);
+  assert.equal(await wireCount(), 15);
   assert.equal(await schematicPanel.locator('[aria-pressed=true]').count(), 1);
   await schematicPanel.getByRole('button', { name: 'Clear net highlight' }).press('Enter');
   assert.equal(await wireCount(), 0);
@@ -608,10 +634,7 @@ try {
   assert.equal(await drawing.count(), 0);
   await picker.click();
   await page.getByRole('option', { name: 'Primary loop', exact: true }).waitFor();
-  assert.deepEqual(
-    await page.getByRole('option').allTextContents(),
-    tags.map(({ name }) => name),
-  );
+  assert.deepEqual(await page.getByRole('option').allTextContents(), displayedNames);
   await page.getByRole('option', { name: 'Primary loop', exact: true }).click();
   await waitResults(6);
   await dock.getByRole('button', { name: 'Close Layout Parasitics' }).click();
@@ -748,13 +771,13 @@ try {
   await referenceButton(key, 'F.Cu').click();
   await referenceButton(key, 'F.Cu').click();
   assert.equal(await bottom.getAttribute('opacity'), null);
-  await routes.getByRole('button', { name: /^CLAMP / }).click();
+  await routes.getByRole('button', { name: /^\/CLAMP / }).click();
   await checkTracks(7);
   assert.equal(await drawing.locator('[data-tag-via]').count(), 2);
   await page.mouse.move(4, 4);
   await page.screenshot({ path: dir + '/native-track-clamp.png', animations: 'disabled' });
   const queries = await page.evaluate(() => window.measurements.length);
-  const clamp = routes.getByRole('button', { name: /^CLAMP / });
+  const clamp = routes.getByRole('button', { name: /^\/CLAMP / });
   assert.match(await clamp.innerText(), /C15\.1 to R9\.1/);
   await staticDrawing();
   await checkTracks(7);

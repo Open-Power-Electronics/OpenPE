@@ -133,6 +133,25 @@
 .geometryHeader > h3 {
   overflow-wrap: anywhere;
 }
+.labelHint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-small);
+}
+.legend {
+  display: grid;
+  gap: var(--properties-column-gap);
+  padding-block: 8px;
+  border-top: 1px solid var(--border);
+}
+.legend .geometryHeader > label {
+  flex: 1;
+  min-width: 0;
+}
+.legend button[aria-pressed='true'] {
+  color: var(--openpe-green);
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
 .colorField {
   grid-column: 1 / -1;
   display: grid;

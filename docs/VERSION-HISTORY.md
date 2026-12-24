@@ -92,7 +92,9 @@ review, Source and close gates follow
 Personal repositories live under `OpenPE/project-history-v1`, keyed by SHA-256
 of the normalized native destination. `OPENPE_DATA_DIR` selects application data.
 Reopening a destination reconnects history; Save as associates an independent
-repository. History does not travel in KiCad files.
+repository. Renaming files in place also changes the destination. The old
+repository stays keyed to the previous path. Changing only the display
+name keeps the same history. History does not travel in KiCad files.
 
 Home examples also use destination-keyed private history. Show in File Explorer
 reveals the actual project folder. Closing preserves its private history.

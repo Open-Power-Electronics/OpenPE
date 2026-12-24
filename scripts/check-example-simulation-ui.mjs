@@ -4,8 +4,12 @@ import { chromium } from 'playwright';
 import { readFile, mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import manifest from '../resources/example-catalog/manifest.json' with { type: 'json' };
-import { parseProject } from '../server/project-format.mjs';
-import { buildSpiceDeck } from '../plugins/spice-simulation/host/spice-format.mjs';
+import home from '../resources/example-catalog/home-manifest.json' with { type: 'json' };
+import { parseProject, projectSchematicPages } from '../server/project-format.mjs';
+import {
+  buildSpiceDeck,
+  spiceCircuitForPages,
+} from '../plugins/spice-simulation/host/spice-format.mjs';
 import { simulationModelDefinitions } from '../server/simulation-model-format.mjs';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 const bundle = await build({
@@ -14,10 +18,17 @@ const bundle = await build({
 import React,{useState,useRef} from 'react';import {createRoot} from 'react-dom/client';
 import SimulationDialog from './plugins/spice-simulation/renderer/SimulationDialog';import SymbolGraphic from './components/SymbolGraphic';
 import {createReferenceExample} from './lib/reference-examples';
-import {serializeProject} from './lib/project';
+import {createHomeExample} from './lib/create-home-example';
+import {serializeProject,projectSchematicPages} from './lib/project';
 import {loadWorkbenchPlugins} from './lib/workbench-plugins';
 function App(){const [project,setProject]=useState(createReferenceExample('reference-lm2596-to220-5-buck'));const [probe,setProbe]=useState(null);const host=useRef(null),wave=useRef(null);
 window.projectSource=serializeProject(project);
+window.showHardware=id=>{setProbe(null);setProject(createHomeExample(id));};
+window.renderedId=project.id;
+window.probeSource=()=>{
+  const supply=projectSchematicPages(project).flatMap(({circuit})=>circuit.parts).find(p=>p.ref==='V1');
+  setProbe({kind:'current',id:supply.id});
+};
 window.chooseExample=id=>{setProbe(null);setProject(createReferenceExample(id));};
 window.prepareModelReferenceRun=()=>{const p=createReferenceExample('reference-lm2596-to220-5-buck');delete p.simulationModels;setProject(p);setProbe({kind:'voltage',id:p.schematic.labels.find(label=>label.text==='VOUT').id});};
 const specimens=[['reference-lm2598-to220-7-buck','V1'],['reference-lm2598-to220-7-buck','V1',true],['reference-lm2596-to220-5-buck','V1']];
@@ -46,6 +57,7 @@ try {
     window.openpe = { connection: async () => ({ base: 'http://localhost', token: 'test' }) };
   });
   let simulationRequests = 0;
+  let lastDeck;
   let convergenceFixture = false;
   let convergenceRequests = 0;
   await page.route('http://localhost/**', async (route) => {
@@ -59,9 +71,14 @@ try {
       simulationRequests++;
       const payload = route.request().postDataJSON();
       assert.equal(payload.fileId, '00000000-0000-4000-8000-000000000001');
+      assert.equal(payload.keepFullWaveforms, false);
       const project = parseProject(payload.source);
       assert.ok(Array.isArray(project.simulationModels) || project.simulationModels === undefined);
-      const deck = buildSpiceDeck(project.schematic, payload.config);
+      const deck = buildSpiceDeck(
+        spiceCircuitForPages(projectSchematicPages(project)),
+        payload.config,
+      );
+      lastDeck = deck;
       if (convergenceFixture && deck.stop === 0.02) {
         convergenceRequests++;
         const message =
@@ -107,7 +124,12 @@ try {
       return b && !b.disabled;
     });
     assert.equal(await page.getByRole('alert').count(), 0, entry.id);
-    assert.equal(await page.locator('input').count(), 2, entry.id);
+    assert.equal(await page.getByRole('textbox').count(), 2, entry.id);
+    assert.equal(
+      await page.getByRole('checkbox', { name: 'Keep full waveforms' }).isChecked(),
+      false,
+      entry.id,
+    );
     if (entry.id.startsWith('reference-')) {
       assert.equal(
         await page.getByRole('textbox', { name: 'Duration (ms)', exact: true }).inputValue(),
@@ -122,7 +144,60 @@ try {
     }
   }
   assert.equal(await page.locator('[data-source-mark="voltage"]').count(), 12);
-  await page.evaluate(() => window.prepareModelReferenceRun());
+  const expectations = {
+    'emc-flyback': [10, 0.005, 'V(VOUT)'],
+    'pfc-boost-stm32': [20, 0.4, 'V(DC bus)'],
+    'usb-c-buck-boost': [2, 0.08, 'V(OUT_P)'],
+    'bldc-inverter': [10, 0.4, 'V(Phase U–V)'],
+    'battery-balancer': [6, 1, 'V(Cell 8)'],
+    'llc-converter': [1, 0.05, 'V(LOAD_24V)'],
+  };
+  for (const { id, file } of home.examples) {
+    const [ms, microseconds, signal] = expectations[file];
+    const previous = await page.evaluate((id) => {
+      const current = window.renderedId;
+      window.showHardware(id);
+      return current;
+    }, id);
+    await page.waitForFunction((previous) => window.renderedId !== previous, previous);
+    const run = page.getByRole('button', { name: 'Run', exact: true });
+    await run.click({ trial: true });
+    assert.equal(await page.getByRole('alert').count(), 0, file);
+    assert.equal(await page.getByRole('textbox').count(), 2, file);
+    assert.equal(
+      await page.getByRole('checkbox', { name: 'Keep full waveforms' }).isChecked(),
+      false,
+      file,
+    );
+    assert.equal(
+      Number(await page.getByLabel('Duration (ms)', { exact: true }).inputValue()),
+      ms,
+      file,
+    );
+    assert.equal(
+      Number(await page.getByLabel('Max. time step (µs)', { exact: true }).inputValue()),
+      microseconds,
+      file,
+    );
+    const previousRequests = simulationRequests;
+    await page.evaluate(() => window.probeSource());
+    await run.click();
+    const headings = page.locator('.simulation-trace-heading strong');
+    await headings.filter({ hasText: /^I\(V1\)$/ }).waitFor();
+    assert.equal(simulationRequests, previousRequests + 1, file);
+    assert.equal(lastDeck.traces[0].label, signal, file);
+    assert.equal(lastDeck.modelIds.length, file === 'emc-flyback' ? 5 : 1, file);
+    const add = page.getByRole('combobox', { name: 'Add waveform', exact: true });
+    await add.click();
+    await page.getByRole('option', { name: signal, exact: true }).click();
+    assert.deepEqual(await headings.allTextContents(), [signal, 'I(V1)'], file);
+    assert.equal(await page.getByRole('alert').count(), 0, file);
+    console.log(file, 'source probe and', signal, 'visible.');
+  }
+  await page.evaluate(() => {
+    window.storedModelReferences = null;
+    window.prepareModelReferenceRun();
+  });
   await page.waitForFunction(() => !JSON.parse(window.projectSource).simulationModels);
   const duration = page.getByRole('textbox', { name: 'Duration (ms)', exact: true });
   const step = page.getByRole('textbox', { name: 'Max. time step (µs)', exact: true });
@@ -203,7 +278,7 @@ try {
   assert.equal(await page.evaluate(() => window.projectSource), before);
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: nine Home setup panels, 12 voltage source orientations, model-reference storage and explicit convergence recovery without design changes or implicit runs.',
+    'PASS: 15 Home setup panels, six source probes and differential or output traces, 12 voltage source orientations, model-reference storage and explicit convergence recovery without design changes or implicit runs.',
   );
 } finally {
   await browser.close();

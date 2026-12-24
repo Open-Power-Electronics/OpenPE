@@ -1,0 +1,118 @@
+(footprint "R_2512_6332Metric_Pad1.40x3.35mm_HandSolder"
+  (version 20260206)
+  (generator "openpe")
+  (layer "F.Cu")
+  (descr "Resistor SMD 2512 (6332 Metric), square (rectangular) end terminal, IPC_7351 nominal with elongated pad for handsoldering. (Body size source: IPC-SM-782 page 72, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf), generated with kicad-footprint-generator")
+  (tags "resistor handsolder")
+  (property "Reference" "REF**"
+    (at 0 0.03 90)
+    (layer "F.SilkS")
+    (effects
+      (font
+        (size 0.6 0.6)
+        (thickness 0.1))))
+  (property "Value" "R_2512_6332Metric_Pad1.40x3.35mm_HandSolder"
+    (at 0 2.62 0)
+    (layer "F.Fab")
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (attr smd)
+  (duplicate_pad_numbers_are_jumpers no)
+  (fp_line
+    (start 2.177064 -1.71)
+    (end -2.177064 -1.71)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start 2.177064 1.71)
+    (end -2.177064 1.71)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start 4 -1.92)
+    (end -4 -1.92)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -4 -1.92)
+    (end -4 1.92)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 4 1.92)
+    (end 4 -1.92)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -4 1.92)
+    (end 4 1.92)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 3.15 -1.6)
+    (end -3.15 -1.6)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -3.15 -1.6)
+    (end -3.15 1.6)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start 3.15 1.6)
+    (end 3.15 -1.6)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -3.15 1.6)
+    (end 3.15 1.6)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_text user "${REFERENCE}"
+    (at 0 0 0)
+    (layer "F.Fab")
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (pad "1" smd roundrect
+    (at -3.05 0 180)
+    (size 1.4 3.35)
+    (layers "F.Cu" "F.Mask" "F.Paste")
+    (roundrect_rratio 0.1785707143)
+    (clearance 1.2))
+  (pad "2" smd roundrect
+    (at 3.05 0 180)
+    (size 1.4 3.35)
+    (layers "F.Cu" "F.Mask" "F.Paste")
+    (roundrect_rratio 0.1785707143))
+  (embedded_fonts no)
+  (model "${KIPRJMOD}/models/R_2512_6332Metric.step"
+    (offset
+      (xyz 0 0 0))
+    (scale
+      (xyz 1 1 1))
+    (rotate
+      (xyz 0 0 0))))

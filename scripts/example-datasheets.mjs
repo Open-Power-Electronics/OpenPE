@@ -18,7 +18,26 @@ import Ajv2020 from 'ajv/dist/2020.js';
  * }} DatasheetRecord
  */
 
+import { tsImport } from 'tsx/esm/api';
 const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));
+
+async function flybackComponents(fixture) {
+  const { parseSExpr, children, child, val } = await tsImport('../lib/sexpr.ts', import.meta.url);
+  return fixture.nativeFiles.files
+    .filter(({ name }) => name.endsWith('.kicad_sch'))
+    .flatMap(({ source }) => children(parseSExpr(source), 'symbol'))
+    .map((symbol) => {
+      const fields = Object.fromEntries(
+        children(symbol, 'property').map((field) => [val(field), val(field, 2)]),
+      );
+      return {
+        reference: fields.Reference,
+        value: fields.Value,
+        symbol: val(child(symbol, 'lib_name') ?? child(symbol, 'lib_id')),
+        fields,
+      };
+    });
+}
 const schema = JSON.parse(
   await readFile(
     new URL('../resources/example-catalog/ic-datasheet.schema.json', import.meta.url),
@@ -96,7 +115,10 @@ function datasheetDirectory(root, catalog, example) {
 
 export async function loadDatasheetCatalog(root = repositoryRoot) {
   const catalog = await readHomeManifest(root);
-  const examples = [...catalog.examples, ...catalog.recent].filter((entry) => entry.bench);
+  const examples = [
+    ...catalog.references.filter((entry) => entry.bench),
+    ...catalog.examples.filter((entry) => entry.id === 'emc-flyback-demo'),
+  ];
   const reviewed = JSON.parse(
     await readFile(path.join(root, 'resources/example-catalog/ic-datasheets.json'), 'utf8'),
   );
@@ -126,9 +148,11 @@ export async function loadDatasheetCatalog(root = repositoryRoot) {
         'utf8',
       ),
     );
-    const controller = fixture.schematic.components.find(
-      (part) => part.reference === record.ic.reference,
-    );
+    const components =
+      example.id === 'emc-flyback-demo'
+        ? await flybackComponents(fixture)
+        : fixture.schematic.components;
+    const controller = components.find((part) => part.reference === record.ic.reference);
     if (
       !controller ||
       controller.value !== record.ic.schematic_value ||
@@ -147,7 +171,7 @@ export async function loadDatasheetCatalog(root = repositoryRoot) {
 // parameter records and are never submitted as Agent context.
 export async function loadSupplementalDatasheets(root = repositoryRoot) {
   const catalog = await readHomeManifest(root);
-  const example = catalog.recent.find((entry) => entry.id === 'emc-flyback-demo');
+  const example = catalog.examples.find((entry) => entry.id === 'emc-flyback-demo');
   if (!example) throw new Error('The EMC Flyback Home entry is missing.');
   const directory = datasheetDirectory(root, catalog, example);
   const assets = JSON.parse(
@@ -159,6 +183,7 @@ export async function loadSupplementalDatasheets(root = repositoryRoot) {
   const fixture = JSON.parse(
     await readFile(path.join(root, 'lib/emc-flyback-example.json'), 'utf8'),
   );
+  const components = await flybackComponents(fixture);
   const sources = {
     U2: 'https://www.st.com/resource/en/datasheet/l78l.pdf',
     U3: 'https://www.ti.com/lit/ds/symlink/tl431.pdf',
@@ -172,7 +197,7 @@ export async function loadSupplementalDatasheets(root = repositoryRoot) {
     throw new Error('Expected one supplemental PDF for each of EMC U2, U3 and U4.');
   return assets.map((record) => {
     const { ic, datasheet } = record;
-    const part = fixture.schematic.components.find((part) => part.reference === ic?.reference);
+    const part = components.find((part) => part.reference === ic?.reference);
     if (
       Object.keys(record).sort().join() !== 'datasheet,ic' ||
       !part ||

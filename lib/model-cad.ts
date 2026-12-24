@@ -9,6 +9,7 @@ import { uid } from './circuit';
 import { isOwnedProjectNode } from './immutable-project';
 import type { PCB } from './pcb';
 import { pcbGraphicPoints } from './pcb-geometry';
+import { validatePanelLabels, type PanelLabel } from './panel-labels';
 import type { Project } from './project';
 
 export { modelCadObjectSchema } from './model-cad-schema';
@@ -70,6 +71,8 @@ export type ModelCadObject = {
   opacity: number;
   /** Optional RGB appearance override; absence uses the selected material color. */
   color?: string;
+  /** Printed legends in local XY on the stock's top face. */
+  labels?: PanelLabel[];
   topDiameterMm?: number;
   profile?: ModelCadProfile;
   edgeTreatment?: ModelCadEdgeTreatment;
@@ -469,6 +472,8 @@ export function newModelCadBooleanObject(
   validateModelCadObject(target);
   validateModelCadObject(tool);
   if (target.id === tool.id) return fail('Choose two different bodies for a Boolean operation.');
+  if (tool.labels || (target.labels && operation !== 'difference'))
+    return fail('Remove panel labels before changing their supporting face.');
   const operand = (body: ModelCadObject) => ({
     shape: modelCadShape(body),
     position: { ...body.position },
@@ -484,6 +489,7 @@ export function newModelCadBooleanObject(
     material: target.material,
     opacity: target.opacity,
     ...(target.footprintId && { footprintId: target.footprintId }),
+    ...(target.labels && { labels: structuredClone(target.labels) }),
     ...(target.color === undefined ? {} : { color: target.color }),
   });
 }
@@ -497,6 +503,7 @@ export function validateModelCadObject(input: unknown): ModelCadObject {
 function validateObjectParameters(body: ModelCadObject): ModelCadObject {
   if (!body.name.trim()) return fail('An object name is required.');
   validateModelCadShape(modelCadShape(body));
+  if (body.labels) validatePanelLabels(body, modelCadOperandBounds);
   return body;
 }
 

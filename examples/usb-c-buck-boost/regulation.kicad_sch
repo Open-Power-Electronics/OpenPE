@@ -1,0 +1,5085 @@
+(kicad_sch
+  (version 20260306)
+  (generator "eeschema")
+  (generator_version "10.0")
+  (uuid "4968643e-c9d0-52f3-af3f-20c860986a41")
+  (title_block
+    (title "Regulation")
+    (company "HeyPCB method / pure KiCad")
+    (date "2026-10-01")
+    (rev "A"))
+  (lib_symbols
+    (symbol "power:GND"
+      (power global)
+      (pin_numbers
+        (hide yes))
+      (pin_names
+        (offset 0)
+        (hide yes))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "#PWR"
+        (at 0 -6.35 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "GND"
+        (at 0 -3.81 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "global power"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "GND_0_1"
+        (polyline
+          (pts
+            (xy 0 0)
+            (xy 0 -1.27)
+            (xy 1.27 -1.27)
+            (xy 0 -2.54)
+            (xy -1.27 -1.27)
+            (xy 0 -1.27))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "GND_1_1"
+        (pin power_in line
+          (at 0 0 270)
+          (length 0)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "Device:R"
+      (pin_numbers
+        (hide yes))
+      (pin_names
+        (offset 0))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "R"
+        (at 2.032 0 90)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "R"
+        (at 0 0 90)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" ""
+        (at -1.778 0 90)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Resistor"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "R res resistor"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "R_*"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "R_0_1"
+        (rectangle
+          (start -1.016 -2.54)
+          (end 1.016 2.54)
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "R_1_1"
+        (pin passive line
+          (at 0 3.81 270)
+          (length 1.27)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 0 -3.81 90)
+          (length 1.27)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "Device:C"
+      (pin_numbers
+        (hide yes))
+      (pin_names
+        (offset 0.254))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "C"
+        (at 0.635 2.54 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Value" "C"
+        (at 0.635 -2.54 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Footprint" ""
+        (at 0.9652 -3.81 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Unpolarized capacitor"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "cap capacitor"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "C_*"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "C_0_1"
+        (polyline
+          (pts
+            (xy -2.032 0.762)
+            (xy 2.032 0.762))
+          (stroke
+            (width 0.508)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy -2.032 -0.762)
+            (xy 2.032 -0.762))
+          (stroke
+            (width 0.508)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "C_1_1"
+        (pin passive line
+          (at 0 3.81 270)
+          (length 2.794)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 0 -3.81 90)
+          (length 2.794)
+          (name ""
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "Regulator_Switching:LM5176PWP"
+      (pin_names
+        (offset 1.016))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "U"
+        (at -12.7 24.13 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Value" "LM5176PWP"
+        (at -12.7 21.59 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Footprint" "Package_SO:HTSSOP-28-1EP_4.4x9.7mm_P0.65mm_EP3.4x9.5mm_ThermalVias"
+        (at 17.78 21.59 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))
+          (justify left)))
+      (property "Datasheet" "http://www.ti.com/lit/ds/symlink/lm5176.pdf"
+        (at 50.8 -11.43 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "55-V wide Vin synchronous 4-switch Buck-Boost controller, HTSSOP-28 package"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "Buck Boost step-up step-down"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "HTSSOP*4.4x9.7mm*P0.65*ThermalVias*"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "LM5176PWP_0_1"
+        (rectangle
+          (start -12.7 20.32)
+          (end 12.7 -20.32)
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type background))))
+      (symbol "LM5176PWP_1_1"
+        (pin input line
+          (at -17.78 12.7 0)
+          (length 5.08)
+          (name "EN/UVLO"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin power_in line
+          (at 5.08 25.4 270)
+          (length 5.08)
+          (name "VIN"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin input line
+          (at 2.54 25.4 270)
+          (length 5.08)
+          (name "VISNS"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "3"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin input line
+          (at -17.78 5.08 0)
+          (length 5.08)
+          (name "MODE"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "4"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at -17.78 0 0)
+          (length 5.08)
+          (name "DITH"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "5"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin input line
+          (at -17.78 2.54 0)
+          (length 5.08)
+          (name "RT/SYNC"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "6"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at -17.78 -2.54 0)
+          (length 5.08)
+          (name "SLOPE"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "7"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at -17.78 10.16 0)
+          (length 5.08)
+          (name "SS"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "8"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at -17.78 7.62 0)
+          (length 5.08)
+          (name "COMP"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "9"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin power_in line
+          (at -7.62 -25.4 90)
+          (length 5.08)
+          (name "AGND"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "10"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin input line
+          (at 17.78 0 180)
+          (length 5.08)
+          (name "FB"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "11"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin output line
+          (at 17.78 12.7 180)
+          (length 5.08)
+          (name "VOSNS"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "12"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin input line
+          (at 17.78 -15.24 180)
+          (length 5.08)
+          (name "ISNS(-)"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "13"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin input line
+          (at 17.78 -17.78 180)
+          (length 5.08)
+          (name "ISNS(+)"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "14"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin input line
+          (at -17.78 -7.62 0)
+          (length 5.08)
+          (name "CSG"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "15"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin input line
+          (at -17.78 -5.08 0)
+          (length 5.08)
+          (name "CS"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "16"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin output line
+          (at 17.78 -2.54 180)
+          (length 5.08)
+          (name "PGOOD"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "17"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin output line
+          (at 17.78 -10.16 180)
+          (length 5.08)
+          (name "SW2"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "18"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin output line
+          (at 17.78 -5.08 180)
+          (length 5.08)
+          (name "HDRV2"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "19"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 17.78 -7.62 180)
+          (length 5.08)
+          (name "BOOT2"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "20"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin output line
+          (at 17.78 -12.7 180)
+          (length 5.08)
+          (name "LDRV2"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "21"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin power_in line
+          (at -5.08 -25.4 90)
+          (length 5.08)
+          (name "PGND"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "22"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin power_in line
+          (at 17.78 17.78 180)
+          (length 5.08)
+          (name "VCC"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "23"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin input line
+          (at 17.78 15.24 180)
+          (length 5.08)
+          (name "BIAS"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "24"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin output line
+          (at 17.78 2.54 180)
+          (length 5.08)
+          (name "LDRV1"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "25"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 17.78 7.62 180)
+          (length 5.08)
+          (name "BOOT1"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "26"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin output line
+          (at 17.78 10.16 180)
+          (length 5.08)
+          (name "HDRV1"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "27"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin output line
+          (at 17.78 5.08 180)
+          (length 5.08)
+          (name "SW1"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "28"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin input line
+          (at -2.54 -25.4 90)
+          (length 5.08)
+          (name "PowerPAD"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "29"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "Device:D_Schottky"
+      (pin_numbers
+        (hide yes))
+      (pin_names
+        (offset 1.016)
+        (hide yes))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "D"
+        (at 0 2.54 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "D_Schottky"
+        (at 0 -2.54 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" ""
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "Schottky diode"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "diode Schottky"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "TO-???* *_Diode_* *SingleDiode* D_*"
+        (at 0 0 0)
+        (show_name no)
+        (do_not_autoplace no)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "D_Schottky_0_1"
+        (polyline
+          (pts
+            (xy -1.905 0.635)
+            (xy -1.905 1.27)
+            (xy -1.27 1.27)
+            (xy -1.27 -1.27)
+            (xy -0.635 -1.27)
+            (xy -0.635 -0.635))
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 1.27 1.27)
+            (xy 1.27 -1.27)
+            (xy -1.27 0)
+            (xy 1.27 1.27))
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type none)))
+        (polyline
+          (pts
+            (xy 1.27 0)
+            (xy -1.27 0))
+          (stroke
+            (width 0)
+            (type default))
+          (fill
+            (type none))))
+      (symbol "D_Schottky_1_1"
+        (pin passive line
+          (at -3.81 0 0)
+          (length 2.54)
+          (name "K"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin passive line
+          (at 3.81 0 180)
+          (length 2.54)
+          (name "A"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27))))))
+      (embedded_fonts no)))
+  (embedded_fonts no)
+  (symbol
+    (lib_id "Regulator_Switching:LM5176PWP")
+    (at 135.89 101.6 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (fields_autoplaced yes)
+    (uuid "49596858-baae-5e2e-a3de-f47e2af6729b")
+    (property "Reference" "U5"
+      (at 123.19 77.47 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "LM5176PWPR"
+      (at 123.19 80.01 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Package_SO:HTSSOP-28-1EP_4.4x9.7mm_P0.65mm_EP3.4x9.5mm_ThermalVias"
+      (at 153.67 80.01 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)
+        (hide yes)))
+    (property "Datasheet" "http://www.ti.com/lit/ds/symlink/lm5176.pdf"
+      (at 186.69 113.03 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "55-V wide Vin synchronous 4-switch Buck-Boost controller, HTSSOP-28 package"
+      (at 135.89 101.6 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "Texas Instruments"
+      (at 135.89 101.6 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "LM5176PWPR"
+      (at 135.89 101.6 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C442493"
+      (at 135.89 101.6 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "SUBCKT"
+      (at 135.89 101.6 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Library" "models/OpenPE_USB.lib"
+      (at 135.89 101.6 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Name" "PE_LM5176"
+      (at 135.89 101.6 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8 9=9 10=10 11=11 12=12 13=13 14=14 15=15 16=16 17=17 18=18 19=19 20=20 21=21 22=22 23=23 24=24 25=25 26=26 27=27 28=28"
+      (at 135.89 101.6 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "6bcb70d0-0116-56f4-870a-06b2045620ca"))
+    (pin "2"
+      (uuid "df09eb15-29f9-5ce2-a6aa-33faec9d2474"))
+    (pin "3"
+      (uuid "277825e2-3855-547d-b16e-f240aa22b76e"))
+    (pin "4"
+      (uuid "c4401c8a-c5b7-5705-a70d-cf8b56b6316b"))
+    (pin "5"
+      (uuid "d17e411a-3e81-5c6b-9973-d3cbf8506509"))
+    (pin "6"
+      (uuid "37a0f5da-8da0-5f78-b0da-b02bdb389f35"))
+    (pin "7"
+      (uuid "c2a41dea-fe52-5c7e-8c15-20c4a5d24a27"))
+    (pin "8"
+      (uuid "1c0cc9e1-2b51-56d0-961b-de4f8ad945a2"))
+    (pin "9"
+      (uuid "f1590c03-dc6f-5f1c-b680-5e19f54d66f9"))
+    (pin "10"
+      (uuid "6d5d075d-06b0-57cb-add1-69f667610144"))
+    (pin "11"
+      (uuid "f8c5827e-182a-5d1b-9414-e8b511499df4"))
+    (pin "12"
+      (uuid "a4b76fa9-40e4-5160-902d-2522af454552"))
+    (pin "13"
+      (uuid "8e1d3f24-9293-5527-a640-cbe681e22d6b"))
+    (pin "14"
+      (uuid "8517d32f-07d5-5c20-adfc-70ea409a48d7"))
+    (pin "15"
+      (uuid "38afd5ab-cb9b-505b-8c03-7fefb7e92423"))
+    (pin "16"
+      (uuid "a5d6017c-59ce-553b-9b84-b2f8828adf60"))
+    (pin "17"
+      (uuid "6350f36e-96dc-5234-bf49-2d45a835a426"))
+    (pin "18"
+      (uuid "30ce9515-c582-57cd-99bd-f185517ce469"))
+    (pin "19"
+      (uuid "94e891db-e9c6-58a4-a70e-4649d09d14da"))
+    (pin "20"
+      (uuid "1b6396a2-d361-5398-a17a-e8ed146d4902"))
+    (pin "21"
+      (uuid "19472186-a1ab-50ff-a5f9-516205bcb6d5"))
+    (pin "22"
+      (uuid "f675bc1a-691b-5e54-9c5c-148e031e1a28"))
+    (pin "23"
+      (uuid "908a72ef-b33a-5a9d-a38a-41a3cc36f968"))
+    (pin "24"
+      (uuid "6c85bb58-06eb-5001-b46b-ba3494c3d2fb"))
+    (pin "25"
+      (uuid "984bca69-e0cc-5dc3-9946-a4342ee65590"))
+    (pin "26"
+      (uuid "2a38dd6a-6f5e-5e16-bee2-3eee8c07c9e8"))
+    (pin "27"
+      (uuid "2895dcdd-6f05-5602-88f7-37535ff6e5ca"))
+    (pin "28"
+      (uuid "1f81e9bc-7d19-538a-be2b-e86f4a181131"))
+    (pin "29"
+      (uuid "7ac5b467-3e73-52bf-bd68-d344cc6b9b8e"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "U5")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:R")
+    (at 31.75 128.27 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "cac1a082-7bb3-5378-aac3-0072d4f29215")
+    (property "Reference" "R19"
+      (at 34.29 127 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "100k"
+      (at 34.29 129.54 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 29.972 128.27 90)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 31.75 128.27 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Resistor"
+      (at 31.75 128.27 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "UNI-ROYAL(Uniroyal Elec)"
+      (at 31.75 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "0603WAF1003T5E"
+      (at 31.75 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C25803"
+      (at 31.75 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 31.75 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 31.75 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "2e1f2ceb-dd42-526a-b4ec-a0ab0a40ab16"))
+    (pin "2"
+      (uuid "8815435e-a078-5130-bf9e-3c7a5981b0f3"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "R19")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:C")
+    (at 41.91 128.27 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "037a53e7-a044-5755-bac8-722d90b197ad")
+    (property "Reference" "C17"
+      (at 44.45 127 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "33nF"
+      (at 44.45 129.54 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+      (at 42.8752 132.08 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 41.91 128.27 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Unpolarized capacitor"
+      (at 41.91 128.27 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "Samsung Electro-Mechanics"
+      (at 41.91 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "CL10B333KB8NNNC"
+      (at 41.91 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C21117"
+      (at 41.91 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "OpenPE.InitialVoltage" "1"
+      (at 41.91 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "C"
+      (at 41.91 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 41.91 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "2bbad237-2907-5f83-bfe0-9ad22410a401"))
+    (pin "2"
+      (uuid "20b6193b-896c-512d-b72f-bb7d9ad10c12"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "C17")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:R")
+    (at 64.77 116.84 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "0e75266c-f376-50bd-ab5a-2a241f0b03d7")
+    (property "Reference" "R15"
+      (at 67.31 115.57 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "33k"
+      (at 67.31 118.11 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 64.77 115.062 90)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 64.77 116.84 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Resistor"
+      (at 64.77 116.84 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "UNI-ROYAL(Uniroyal Elec)"
+      (at 64.77 116.84 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "0603WAF3302T5E"
+      (at 64.77 116.84 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C4216"
+      (at 64.77 116.84 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 64.77 116.84 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 64.77 116.84 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "ce037e40-4090-5370-81df-1ea27b80b1b8"))
+    (pin "2"
+      (uuid "ca26fdf6-4ed2-5245-aa67-336a25471056"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "R15")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:C")
+    (at 54.61 128.27 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "034e27a5-ccdf-5e9f-843c-996f6df7d560")
+    (property "Reference" "C19"
+      (at 57.15 127 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "100pF"
+      (at 57.15 129.54 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+      (at 55.5752 132.08 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 54.61 128.27 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Unpolarized capacitor"
+      (at 54.61 128.27 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "Samsung Electro-Mechanics"
+      (at 54.61 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "CL10C101JB8NNNC"
+      (at 54.61 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C14858"
+      (at 54.61 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "OpenPE.InitialVoltage" "1.5"
+      (at 54.61 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "C"
+      (at 54.61 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 54.61 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "ac5499e4-d934-5b7d-895f-5d4f8b55d311"))
+    (pin "2"
+      (uuid "658e5e96-643c-5f8e-8aa7-72a332eb3f60"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "C19")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:R")
+    (at 78.74 128.27 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "eb806e1c-6d99-532a-ba08-ed73159a948f")
+    (property "Reference" "R16"
+      (at 81.28 127 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "82k"
+      (at 81.28 129.54 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 76.962 128.27 90)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 78.74 128.27 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Resistor"
+      (at 78.74 128.27 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "UNI-ROYAL(Uniroyal Elec)"
+      (at 78.74 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "0603WAF8202T5E"
+      (at 78.74 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C23254"
+      (at 78.74 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 78.74 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 78.74 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "39e66313-3630-579c-ac84-0017851b42df"))
+    (pin "2"
+      (uuid "6c4b3f4d-082b-5a0b-a491-b44b08cea72c"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "R16")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:R")
+    (at 88.9 128.27 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "a9bbf113-8e94-5fca-8d3d-ec45f2d8ff63")
+    (property "Reference" "R14"
+      (at 91.44 127 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "20k"
+      (at 91.44 129.54 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 87.122 128.27 90)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 88.9 128.27 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Resistor"
+      (at 88.9 128.27 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "UNI-ROYAL(Uniroyal Elec)"
+      (at 88.9 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "0603WAF2002T5E"
+      (at 88.9 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C4184"
+      (at 88.9 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 88.9 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 88.9 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "759d263d-df48-5a8d-8e2e-32278af76b61"))
+    (pin "2"
+      (uuid "093e1609-a337-5559-9679-ad52b94abcce"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "R14")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:C")
+    (at 101.6 128.27 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "7956bec7-fad3-5e2e-acd5-5cc5990c2910")
+    (property "Reference" "C20"
+      (at 104.14 127 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "220pF"
+      (at 104.14 129.54 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+      (at 102.5652 132.08 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 101.6 128.27 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Unpolarized capacitor"
+      (at 101.6 128.27 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "Samsung Electro-Mechanics"
+      (at 101.6 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "CL10B221KB8NNNC"
+      (at 101.6 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C1603"
+      (at 101.6 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "C"
+      (at 101.6 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 101.6 128.27 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "1fd47c77-a4c5-5b97-8ac7-bb14ea07cc13"))
+    (pin "2"
+      (uuid "e90bd446-98b8-58e8-a883-cd73bf45ad4e"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "C20")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:R")
+    (at 175.26 173.99 90)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "dacac7ef-aaa4-5416-848f-14382079a832")
+    (property "Reference" "R20"
+      (at 175.26 168.91 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "100"
+      (at 175.26 171.45 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 175.26 175.768 90)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 175.26 173.99 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Resistor"
+      (at 175.26 173.99 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "UNI-ROYAL(Uniroyal Elec)"
+      (at 175.26 173.99 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "0603WAF1000T5E"
+      (at 175.26 173.99 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C22775"
+      (at 175.26 173.99 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 175.26 173.99 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 175.26 173.99 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "88f90ad8-fdb6-5856-939e-bf98c47d4aeb"))
+    (pin "2"
+      (uuid "398ac0f0-2134-5e61-8257-54c3bd4eb422"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "R20")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:R")
+    (at 175.26 191.77 90)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "fe271a4a-8eb3-55ac-ac20-59ff21cc21a8")
+    (property "Reference" "R21"
+      (at 175.26 186.69 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "100"
+      (at 175.26 189.23 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 177.038 191.77 90)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 175.26 191.77 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Resistor"
+      (at 175.26 191.77 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "UNI-ROYAL(Uniroyal Elec)"
+      (at 175.26 191.77 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "0603WAF1000T5E"
+      (at 175.26 191.77 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C22775"
+      (at 175.26 191.77 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 175.26 191.77 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 175.26 191.77 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "93d23291-89ec-5760-9981-a08b360c5b6d"))
+    (pin "2"
+      (uuid "35bccdb3-e8a3-527f-8742-851bf8d46dab"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "R21")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:C")
+    (at 184.15 182.88 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "65e33e46-c71f-58fe-a248-8dcf14d438f8")
+    (property "Reference" "C21"
+      (at 186.69 181.61 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "47pF"
+      (at 186.69 184.15 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+      (at 187.96 181.9148 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 184.15 182.88 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Unpolarized capacitor"
+      (at 184.15 182.88 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "Samsung Electro-Mechanics"
+      (at 184.15 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "CL10C470JB8NNNC"
+      (at 184.15 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C1671"
+      (at 184.15 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "C"
+      (at 184.15 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 184.15 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "445b2290-3720-5169-a5d5-691a8a663aa8"))
+    (pin "2"
+      (uuid "f6d269d7-0387-50ea-9119-a87b05338b60"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "C21")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:R")
+    (at 252.73 67.31 270)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "d22b09fe-c036-53f3-90d8-2050601fffc9")
+    (property "Reference" "R10"
+      (at 252.73 62.23 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "10"
+      (at 252.73 64.77 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 252.73 65.532 90)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 252.73 67.31 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Resistor"
+      (at 252.73 67.31 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "UNI-ROYAL(Uniroyal Elec)"
+      (at 252.73 67.31 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "0603WAF100JT5E"
+      (at 252.73 67.31 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C22859"
+      (at 252.73 67.31 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 252.73 67.31 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 252.73 67.31 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "deef9225-d49b-55bf-b4c0-017aee243e1d"))
+    (pin "2"
+      (uuid "fe82b0bd-84e5-58b8-8cec-ab7fb262287f"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "R10")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:R")
+    (at 218.44 67.31 270)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "e5a6506e-cfd0-54ee-a02c-9052dc946247")
+    (property "Reference" "R11"
+      (at 218.44 62.23 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "2k"
+      (at 218.44 64.77 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 218.44 69.088 90)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 218.44 67.31 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Resistor"
+      (at 218.44 67.31 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "UNI-ROYAL(Uniroyal Elec)"
+      (at 218.44 67.31 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "0603WAF2001T5E"
+      (at 218.44 67.31 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C22975"
+      (at 218.44 67.31 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 218.44 67.31 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 218.44 67.31 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "01ce582d-a196-50e5-a531-b49460828e9b"))
+    (pin "2"
+      (uuid "c1eedec0-5532-528d-b770-418df27d77a2"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "R11")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:C")
+    (at 232.41 74.93 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "0f7b3b93-61d1-55d3-acb1-168fc77de3d0")
+    (property "Reference" "C13"
+      (at 234.95 73.66 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "100nF"
+      (at 234.95 76.2 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+      (at 233.3752 78.74 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 232.41 74.93 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Unpolarized capacitor"
+      (at 232.41 74.93 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "YAGEO"
+      (at 232.41 74.93 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "CC0603KRX7R9BB104"
+      (at 232.41 74.93 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C14663"
+      (at 232.41 74.93 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "OpenPE.InitialVoltage" "15"
+      (at 232.41 74.93 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "C"
+      (at 232.41 74.93 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 232.41 74.93 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "abc752b4-759f-56bb-b103-626cdc367113"))
+    (pin "2"
+      (uuid "b6d7693b-3582-53f0-b57d-183a27419692"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "C13")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:C")
+    (at 199.39 107.95 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "d72254dc-29de-5c65-b74c-06985f9a8ca6")
+    (property "Reference" "C14"
+      (at 201.93 106.68 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "4.7uF"
+      (at 201.93 109.22 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0805_2012Metric"
+      (at 200.3552 111.76 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 199.39 107.95 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Unpolarized capacitor"
+      (at 199.39 107.95 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "Samsung Electro-Mechanics"
+      (at 199.39 107.95 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "CL21A475KAQNNNE"
+      (at 199.39 107.95 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C1779"
+      (at 199.39 107.95 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "OpenPE.InitialVoltage" "7.5"
+      (at 199.39 107.95 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "C"
+      (at 199.39 107.95 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 199.39 107.95 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "0eb349d3-2e48-5642-8c0c-f58d04824f8b"))
+    (pin "2"
+      (uuid "748ea9be-49f9-599a-aea2-9e83aad51a57"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "C14")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:R")
+    (at 243.84 100.33 270)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "eb25ba47-ee68-50dd-9b68-262b13e736ca")
+    (property "Reference" "R24"
+      (at 243.84 95.25 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "10"
+      (at 243.84 97.79 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 243.84 98.552 90)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 243.84 100.33 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Resistor"
+      (at 243.84 100.33 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "UNI-ROYAL(Uniroyal Elec)"
+      (at 243.84 100.33 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "0603WAF100JT5E"
+      (at 243.84 100.33 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C22859"
+      (at 243.84 100.33 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 243.84 100.33 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 243.84 100.33 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "199021c7-2601-54ff-937a-eb159180d17f"))
+    (pin "2"
+      (uuid "68b44dce-331d-506c-bbfd-f75cc28f0480"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "R24")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:C")
+    (at 223.52 110.49 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "21627396-ac44-533e-8d08-707549a2258d")
+    (property "Reference" "C23"
+      (at 226.06 109.22 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "100pF"
+      (at 226.06 111.76 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+      (at 224.4852 114.3 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 223.52 110.49 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Unpolarized capacitor"
+      (at 223.52 110.49 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "Samsung Electro-Mechanics"
+      (at 223.52 110.49 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "CL10C101JB8NNNC"
+      (at 223.52 110.49 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C14858"
+      (at 223.52 110.49 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "OpenPE.InitialVoltage" "12"
+      (at 223.52 110.49 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "C"
+      (at 223.52 110.49 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 223.52 110.49 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "9d2dc276-d5be-545c-8b01-3149083133cd"))
+    (pin "2"
+      (uuid "dad99d0b-0ea6-569d-b218-b4a6f072201a"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "C23")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:D_Schottky")
+    (at 53.34 173.99 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "46dc3a8d-7d6b-5414-ba8b-fda4b2d3cd69")
+    (property "Reference" "D2"
+      (at 53.34 171.45 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "B5819W"
+      (at 53.34 178.054 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "Diode_SMD:D_SOD-123"
+      (at 53.34 173.99 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 53.34 173.99 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Schottky diode"
+      (at 53.34 173.99 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "Jiangsu Changjing Electronics Technology Co., Ltd."
+      (at 53.34 173.99 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "B5819W SL"
+      (at 53.34 173.99 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C8598"
+      (at 53.34 173.99 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "SUBCKT"
+      (at 53.34 173.99 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Library" "models/OpenPE_USB.lib"
+      (at 53.34 173.99 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Name" "PE_SCHOTTKY"
+      (at 53.34 173.99 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=1 2=2"
+      (at 53.34 173.99 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "5697eefa-5bab-54b9-a8c1-d07ac3e915a5"))
+    (pin "2"
+      (uuid "5c7240b4-481e-528b-96b5-aa2980c3de8e"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "D2")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:C")
+    (at 39.37 182.88 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "1ef7ad81-c399-55c3-b1f6-e5ab0c96163b")
+    (property "Reference" "C15"
+      (at 41.91 181.61 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "100nF"
+      (at 41.91 184.15 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+      (at 43.18 181.9148 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 39.37 182.88 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Unpolarized capacitor"
+      (at 39.37 182.88 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "YAGEO"
+      (at 39.37 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "CC0603KRX7R9BB104"
+      (at 39.37 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C14663"
+      (at 39.37 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "OpenPE.InitialVoltage" "7.15"
+      (at 39.37 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "C"
+      (at 39.37 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 39.37 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "07312f3e-3ffe-5142-b254-f2ae1b7c27e8"))
+    (pin "2"
+      (uuid "65205d0a-9909-5f71-87f2-404367f8678f"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "C15")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:R")
+    (at 53.34 191.77 270)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "d7f48d0a-1f54-54ac-b74f-b56764902e3c")
+    (property "Reference" "R12"
+      (at 53.34 186.69 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "1"
+      (at 53.34 189.23 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 53.34 189.992 90)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 53.34 191.77 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Resistor"
+      (at 53.34 191.77 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "UNI-ROYAL(Uniroyal Elec)"
+      (at 53.34 191.77 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "0603WAF100KT5E"
+      (at 53.34 191.77 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C22936"
+      (at 53.34 191.77 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 53.34 191.77 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 53.34 191.77 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "46d1ab12-75d8-5229-9b9a-154cc8ad3573"))
+    (pin "2"
+      (uuid "4ad54a0c-550c-581c-b187-a72f5ee51da6"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "R12")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:R")
+    (at 243.84 128.27 270)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "17fa57d1-94c2-5358-80c9-5905b605ec37")
+    (property "Reference" "R17"
+      (at 243.84 123.19 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "100k"
+      (at 243.84 125.73 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 243.84 126.492 90)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 243.84 128.27 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Resistor"
+      (at 243.84 128.27 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "UNI-ROYAL(Uniroyal Elec)"
+      (at 243.84 128.27 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "0603WAF1003T5E"
+      (at 243.84 128.27 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C25803"
+      (at 243.84 128.27 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 243.84 128.27 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 243.84 128.27 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "24c4f69a-8981-5565-919f-fee09493e508"))
+    (pin "2"
+      (uuid "91084c4a-9a7c-5638-ab51-c415baf163ab"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "R17")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:R")
+    (at 223.52 138.43 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "e3f43a23-2339-5977-a7d3-2dc15d22a02f")
+    (property "Reference" "R18"
+      (at 226.06 137.16 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "4.7k"
+      (at 226.06 139.7 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 221.742 138.43 90)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 223.52 138.43 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Resistor"
+      (at 223.52 138.43 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "UNI-ROYAL(Uniroyal Elec)"
+      (at 223.52 138.43 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "0603WAF4701T5E"
+      (at 223.52 138.43 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C23162"
+      (at 223.52 138.43 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 223.52 138.43 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 223.52 138.43 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "98407dea-b8cb-5dc1-9bfb-aedfa6195aad"))
+    (pin "2"
+      (uuid "4128bccb-d436-55d1-81ea-0ea1efaec72e"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "R18")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:C")
+    (at 64.77 132.08 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "85a4c0a8-42a0-5381-80b2-02b5b34a3eb9")
+    (property "Reference" "C18"
+      (at 67.31 130.81 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "10nF"
+      (at 67.31 133.35 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+      (at 65.7352 135.89 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 64.77 132.08 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Unpolarized capacitor"
+      (at 64.77 132.08 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "FH (Guangdong Fenghua Advanced Tech)"
+      (at 64.77 132.08 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "0603B103K500NT"
+      (at 64.77 132.08 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C57112"
+      (at 64.77 132.08 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "OpenPE.InitialVoltage" "1.5"
+      (at 64.77 132.08 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "C"
+      (at 64.77 132.08 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 64.77 132.08 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "bdef3fa0-f392-5354-b2ab-c766760b6a94"))
+    (pin "2"
+      (uuid "4b0ec187-01bb-574b-98e1-8987aec19eaa"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "C18")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:D_Schottky")
+    (at 116.84 173.99 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "1b6c0db2-9225-52b8-a576-b4019e02696c")
+    (property "Reference" "D3"
+      (at 116.84 171.45 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "B5819W"
+      (at 116.84 178.054 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "Diode_SMD:D_SOD-123"
+      (at 116.84 173.99 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 116.84 173.99 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Schottky diode"
+      (at 116.84 173.99 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "Jiangsu Changjing Electronics Technology Co., Ltd."
+      (at 116.84 173.99 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "B5819W SL"
+      (at 116.84 173.99 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C8598"
+      (at 116.84 173.99 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "SUBCKT"
+      (at 116.84 173.99 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Library" "models/OpenPE_USB.lib"
+      (at 116.84 173.99 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Name" "PE_SCHOTTKY"
+      (at 116.84 173.99 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=1 2=2"
+      (at 116.84 173.99 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "c694ec3f-b201-55ba-81df-b23b74d58041"))
+    (pin "2"
+      (uuid "a349aef8-4821-5f30-82e5-cdf7ce4dcd7b"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "D3")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:C")
+    (at 105.41 182.88 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "286f1a89-223e-573a-a145-eaa3c4929642")
+    (property "Reference" "C16"
+      (at 107.95 181.61 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "100nF"
+      (at 107.95 184.15 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+      (at 109.22 181.9148 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 105.41 182.88 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Unpolarized capacitor"
+      (at 105.41 182.88 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "YAGEO"
+      (at 105.41 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "CC0603KRX7R9BB104"
+      (at 105.41 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C14663"
+      (at 105.41 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "OpenPE.InitialVoltage" "7.15"
+      (at 105.41 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "C"
+      (at 105.41 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 105.41 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "00a363df-3ec2-5e09-8c69-13160ee32717"))
+    (pin "2"
+      (uuid "117c4ff0-1842-5df6-9ed9-c2ba54232cf8"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "C16")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:R")
+    (at 116.84 191.77 270)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "f19dbe0b-2ec0-56cf-bde6-1f8bd8674bba")
+    (property "Reference" "R13"
+      (at 116.84 186.69 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "1"
+      (at 116.84 189.23 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 116.84 189.992 90)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 116.84 191.77 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Resistor"
+      (at 116.84 191.77 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "UNI-ROYAL(Uniroyal Elec)"
+      (at 116.84 191.77 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "0603WAF100KT5E"
+      (at 116.84 191.77 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C22936"
+      (at 116.84 191.77 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 116.84 191.77 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 116.84 191.77 270)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "d4f9a324-ad77-549f-8a7a-64772e2b0464"))
+    (pin "2"
+      (uuid "63a651f6-5418-5017-9b48-a1e3679f3959"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "R13")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:R")
+    (at 229.87 191.77 90)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "bf8a8597-d6c4-5cb6-9b9f-0d622b0606b3")
+    (property "Reference" "R23"
+      (at 229.87 186.69 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "100"
+      (at 229.87 189.23 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 229.87 189.992 90)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 229.87 191.77 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Resistor"
+      (at 229.87 191.77 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "UNI-ROYAL(Uniroyal Elec)"
+      (at 229.87 191.77 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "0603WAF1000T5E"
+      (at 229.87 191.77 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C22775"
+      (at 229.87 191.77 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 229.87 191.77 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 229.87 191.77 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "acd04ff0-a74a-55b5-bb53-28f8fa75fd49"))
+    (pin "2"
+      (uuid "d768bab7-2076-500b-8bda-50e871934c04"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "R23")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:C")
+    (at 242.57 182.88 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "033febf9-bfd1-5354-97d3-56f9ba682813")
+    (property "Reference" "C22"
+      (at 245.11 181.61 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Value" "1uF"
+      (at 245.11 184.15 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (justify left)))
+    (property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+      (at 238.76 183.8452 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 242.57 182.88 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Unpolarized capacitor"
+      (at 242.57 182.88 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "Samsung Electro-Mechanics"
+      (at 242.57 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "CL10A105KB8NNNC"
+      (at 242.57 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C15849"
+      (at 242.57 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "OpenPE.InitialVoltage" "0.01"
+      (at 242.57 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "C"
+      (at 242.57 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 242.57 182.88 0)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "bab0b3f7-f48e-5d81-b537-2876417b7724"))
+    (pin "2"
+      (uuid "6a2298eb-4de3-51d0-a29f-f1165c7d55b9"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "C22")
+          (unit 1)))))
+  (symbol
+    (lib_id "Device:R")
+    (at 229.87 173.99 90)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "90e936e3-4f3b-5200-9d49-0d849a6f96ae")
+    (property "Reference" "R22"
+      (at 229.87 168.91 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Value" "100"
+      (at 229.87 171.45 90)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+      (at 229.87 172.212 90)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 229.87 173.99 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Resistor"
+      (at 229.87 173.99 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Manufacturer" "UNI-ROYAL(Uniroyal Elec)"
+      (at 229.87 173.99 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Manufacturer Part Number" "0603WAF1000T5E"
+      (at 229.87 173.99 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "LCSC Part #" "C22775"
+      (at 229.87 173.99 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Device" "R"
+      (at 229.87 173.99 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (property "Sim.Pins" "1=+ 2=-"
+      (at 229.87 173.99 90)
+      (hide yes)
+      (effects
+        (font
+          (size 1 1))))
+    (pin "1"
+      (uuid "d889ce12-f692-5c1b-8eb2-8544d2a3bdcb"))
+    (pin "2"
+      (uuid "d8ccddf1-b84b-58d1-b0f1-5087afb1a1b5"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "R22")
+          (unit 1)))))
+  (text "1. LM5176 CONTROL (U5)"
+    (exclude_from_sim no)
+    (at 22.86 57.15 0)
+    (effects
+      (font
+        (size 2.3 2.3)
+        (bold yes))
+      (justify left))
+    (uuid "ba7e449d-447f-5a12-abf0-6deb2d50b85c"))
+  (rectangle
+    (start 20.32 53.34)
+    (end 187.96 157.48)
+    (stroke
+      (width 0.15)
+      (type dash))
+    (fill
+      (type none))
+    (uuid "9d3c780f-9c9d-5cb9-a8da-1f1b8b66d935"))
+  (text "2. VOLTAGE SENSE + VCC"
+    (exclude_from_sim no)
+    (at 193.04 57.15 0)
+    (effects
+      (font
+        (size 2.3 2.3)
+        (bold yes))
+      (justify left))
+    (uuid "47704fc4-421e-54c5-a01e-94ce19a0a33b"))
+  (rectangle
+    (start 190.5 53.34)
+    (end 275.59 157.48)
+    (stroke
+      (width 0.15)
+      (type dash))
+    (fill
+      (type none))
+    (uuid "1433adc8-4ac3-55b8-a137-06601a44dc5c"))
+  (text "3. BOOTSTRAP SUPPLIES"
+    (exclude_from_sim no)
+    (at 22.86 163.83 0)
+    (effects
+      (font
+        (size 2.3 2.3)
+        (bold yes))
+      (justify left))
+    (uuid "3930dbfc-0653-5d72-a519-ea3080ad9e4e"))
+  (rectangle
+    (start 20.32 160.02)
+    (end 147.32 201.93)
+    (stroke
+      (width 0.15)
+      (type dash))
+    (fill
+      (type none))
+    (uuid "00066370-600b-5a99-a7c6-0872f7d76f47"))
+  (text "4. CURRENT FILTERS"
+    (exclude_from_sim no)
+    (at 152.4 163.83 0)
+    (effects
+      (font
+        (size 2.3 2.3)
+        (bold yes))
+      (justify left))
+    (uuid "1661141d-4422-5882-aeff-58dfe3742088"))
+  (rectangle
+    (start 149.86 160.02)
+    (end 275.59 201.93)
+    (stroke
+      (width 0.15)
+      (type dash))
+    (fill
+      (type none))
+    (uuid "c3491e8f-2d14-58c9-a13f-b197ab2393f9"))
+  (wire
+    (pts
+      (xy 140.97 76.2)
+      (xy 140.97 73.66))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "766cbf15-0c80-59c6-b644-ddfe28c09986"))
+  (hierarchical_label "BB_VINP"
+    (shape passive)
+    (at 140.97 73.66 90)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "8bbb8515-8943-5213-a198-dd517f418f68"))
+  (wire
+    (pts
+      (xy 138.43 76.2)
+      (xy 138.43 73.66))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "e308ac19-f093-5d24-979c-31cb06d0c1fa"))
+  (global_label "U5_BB_VISNS"
+    (shape passive)
+    (at 138.43 73.66 90)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "7bdda687-7ad2-513d-91ea-6ab616e6fd3b")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 138.43 73.66 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (wire
+    (pts
+      (xy 118.11 101.6)
+      (xy 115.57 101.6))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "69f77d8b-fae1-518c-b5f3-167ba153e0da"))
+  (global_label "GND"
+    (shape input)
+    (at 115.57 101.6 180)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "9b8ac1f9-6c05-5914-9bdf-d20a68cd142e")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 115.57 101.6 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (wire
+    (pts
+      (xy 153.67 101.6)
+      (xy 156.21 101.6))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "f2547593-b469-5599-bc75-a3da7759d4d8"))
+  (hierarchical_label "BB_FB"
+    (shape passive)
+    (at 156.21 101.6 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "d567d4b6-ab48-57cf-8e8a-d07bf567f813"))
+  (wire
+    (pts
+      (xy 153.67 88.9)
+      (xy 156.21 88.9))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "2295bad5-1d12-5342-89e6-26a3799bc157"))
+  (global_label "U5_BB_VOSNS"
+    (shape passive)
+    (at 156.21 88.9 0)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "d8eed33e-ebc9-5de9-bb8d-4938a70e54cd")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 156.21 88.9 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (wire
+    (pts
+      (xy 153.67 116.84)
+      (xy 156.21 116.84))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "06e0b6d7-7cae-5f64-8a18-408ff3bbba64"))
+  (hierarchical_label "BB_ISN"
+    (shape passive)
+    (at 156.21 116.84 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "551264c9-ad54-5ab8-9ab9-36aa7231ad77"))
+  (wire
+    (pts
+      (xy 153.67 119.38)
+      (xy 156.21 119.38))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "aa62e062-47ca-555a-b37a-acb280c42460"))
+  (hierarchical_label "BB_ISP"
+    (shape passive)
+    (at 156.21 119.38 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "3ddabd08-f5b5-53f7-8a01-97a6cb449e4e"))
+  (wire
+    (pts
+      (xy 118.11 109.22)
+      (xy 115.57 109.22))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "39333c4b-d7c2-5613-8a37-7fd5bead8ec1"))
+  (global_label "U5_BB_CSN"
+    (shape passive)
+    (at 115.57 109.22 180)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "0e352c27-996e-51b8-b646-e26a234e235f")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 115.57 109.22 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (wire
+    (pts
+      (xy 118.11 106.68)
+      (xy 115.57 106.68))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "cf4239b2-d82a-5aee-891e-bbf677fdb9a0"))
+  (global_label "U5_BB_CSP"
+    (shape passive)
+    (at 115.57 106.68 180)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "a4006139-9a87-5995-8ab0-d8c93246b8bb")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 115.57 106.68 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (no_connect
+    (at 153.67 104.14)
+    (uuid "5d432e41-99c2-52e8-8146-c731fba2318d"))
+  (wire
+    (pts
+      (xy 153.67 111.76)
+      (xy 156.21 111.76))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "d38752e6-15f7-5338-b048-8ace8d8b0d35"))
+  (global_label "BB_SW2K"
+    (shape passive)
+    (at 156.21 111.76 0)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "1da5a47e-824c-5626-8ac3-f9be626825f0")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 156.21 111.76 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (wire
+    (pts
+      (xy 153.67 106.68)
+      (xy 156.21 106.68))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "ede74cdc-fdc3-5071-a914-af81601f8dce"))
+  (hierarchical_label "BB_HDRV2"
+    (shape passive)
+    (at 156.21 106.68 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "3ce68368-19ca-5f1a-a6e4-0e897de39001"))
+  (wire
+    (pts
+      (xy 153.67 109.22)
+      (xy 156.21 109.22))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "89a49439-1c79-5fdd-a27e-8f4d2125c369"))
+  (global_label "BB_BOOT2"
+    (shape passive)
+    (at 156.21 109.22 0)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "165d6f17-0e07-54b0-a9a5-a0f56502c662")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 156.21 109.22 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (wire
+    (pts
+      (xy 153.67 114.3)
+      (xy 156.21 114.3))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "434850b3-7122-5f5e-822d-a9cf14a4d598"))
+  (hierarchical_label "BB_LDRV2"
+    (shape passive)
+    (at 156.21 114.3 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "af3708b8-e15d-59d9-97df-3c1b6491ddfb"))
+  (wire
+    (pts
+      (xy 153.67 83.82)
+      (xy 156.21 83.82))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "29be5a41-e3d4-543f-9e79-5224940bebe7"))
+  (hierarchical_label "BB_VCC"
+    (shape passive)
+    (at 156.21 83.82 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "ab9eb329-c623-5213-bff2-2130b195d211"))
+  (wire
+    (pts
+      (xy 153.67 86.36)
+      (xy 156.21 86.36))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "124d73a0-f8b8-52b1-93da-8a7cb17da6a0"))
+  (global_label "GND"
+    (shape input)
+    (at 156.21 86.36 0)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "598f5003-5bb9-5377-a4e4-24d66b48dd7a")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 156.21 86.36 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (wire
+    (pts
+      (xy 153.67 99.06)
+      (xy 156.21 99.06))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "d103b95f-47da-5ac6-b5b3-99b3e58cdc29"))
+  (hierarchical_label "BB_LDRV1"
+    (shape passive)
+    (at 156.21 99.06 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "556651cb-01d7-539a-979a-19d73a3aaec4"))
+  (wire
+    (pts
+      (xy 153.67 93.98)
+      (xy 156.21 93.98))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "b07ffeba-2f7a-55aa-a946-1e0ecef9f9d8"))
+  (global_label "BB_BOOT1"
+    (shape passive)
+    (at 156.21 93.98 0)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "1808ceea-e6a2-5a51-b162-d762a7201617")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 156.21 93.98 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (wire
+    (pts
+      (xy 153.67 91.44)
+      (xy 156.21 91.44))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "774040b6-0165-57fe-a7c2-dc90e9deaa66"))
+  (hierarchical_label "BB_HDRV1"
+    (shape passive)
+    (at 156.21 91.44 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "8100b434-459e-54f7-b84c-83dc258c3273"))
+  (wire
+    (pts
+      (xy 153.67 96.52)
+      (xy 156.21 96.52))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "51751dbf-cddc-5870-930e-16c9edf8d8d3"))
+  (global_label "BB_SW1K"
+    (shape passive)
+    (at 156.21 96.52 0)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "249cca08-433f-5039-bced-8b778487df8d")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 156.21 96.52 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (hierarchical_label "BB_EN"
+    (shape passive)
+    (at 31.75 88.9 180)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "c344ca0d-6fec-592c-844d-1cff735f3431"))
+  (global_label "BB_SS"
+    (shape passive)
+    (at 41.91 91.44 180)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "57987aa6-070a-5b3c-8558-23ab019dcaa0")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 41.91 91.44 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (global_label "BB_COMP"
+    (shape passive)
+    (at 54.61 93.98 180)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "3be19515-6c92-560e-8f1b-584a73bd52af")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 54.61 93.98 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (global_label "BB_MODE"
+    (shape passive)
+    (at 78.74 96.52 180)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "909900d5-07f0-5505-b915-cdfb994615f4")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 78.74 96.52 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (global_label "BB_RT"
+    (shape passive)
+    (at 88.9 99.06 180)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "7a3dd4de-8cf1-5e7d-ab68-04c93e367627")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 88.9 99.06 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (global_label "BB_SLOPE"
+    (shape passive)
+    (at 101.6 104.14 180)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "0de0f132-5430-510f-8b39-b6ee02855887")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 101.6 104.14 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (global_label "BB_COMPZ"
+    (shape passive)
+    (at 64.77 124.46 0)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "f18245ce-05d4-5560-ba27-dce788c5b8f2")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 64.77 124.46 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (symbol
+    (lib_id "power:GND")
+    (at 115.57 147.32 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "0d064b69-7d1f-55d3-a7d1-4cd221c52a2e")
+    (property "Reference" "#PWR033"
+      (at 115.57 153.67 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Value" "GND"
+      (at 115.57 152.4 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at 115.57 147.32 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 115.57 147.32 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+      (at 115.57 147.32 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (pin "1"
+      (uuid "f4f7bf9e-1b76-5a3b-a80e-2f7490ce879c"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "#PWR033")
+          (unit 1)))))
+  (hierarchical_label "VIN"
+    (shape passive)
+    (at 264.16 67.31 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "da311399-6f72-5ac7-8332-2ee03360d159"))
+  (hierarchical_label "BB_VINP"
+    (shape passive)
+    (at 232.41 62.23 180)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "815a18b6-1075-5115-9cde-112711551e69"))
+  (global_label "U5_BB_VISNS"
+    (shape passive)
+    (at 208.28 67.31 180)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "f6ebbab5-dd6a-5749-83e7-4ab983c3c293")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 208.28 67.31 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (symbol
+    (lib_id "power:GND")
+    (at 232.41 82.55 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "b9dfed8f-3c43-5d90-993c-22499e8ddaef")
+    (property "Reference" "#PWR034"
+      (at 232.41 88.9 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Value" "GND"
+      (at 232.41 87.63 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at 232.41 82.55 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 232.41 82.55 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+      (at 232.41 82.55 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (pin "1"
+      (uuid "7fe747ec-151a-5149-8c4a-2dd6ec805231"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "#PWR034")
+          (unit 1)))))
+  (hierarchical_label "BB_VCC"
+    (shape passive)
+    (at 199.39 93.98 180)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "cc531224-0210-591b-950f-74e3638ef189"))
+  (symbol
+    (lib_id "power:GND")
+    (at 199.39 116.84 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "d4f6958d-315f-5396-b9d0-c3f6d9347e5a")
+    (property "Reference" "#PWR035"
+      (at 199.39 123.19 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Value" "GND"
+      (at 199.39 121.92 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at 199.39 116.84 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 199.39 116.84 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+      (at 199.39 116.84 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (pin "1"
+      (uuid "ba090947-8a4d-5fcb-8de0-4e6a6e24e0bd"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "#PWR035")
+          (unit 1)))))
+  (hierarchical_label "VOUT"
+    (shape passive)
+    (at 265.43 100.33 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "5baab70e-0d3d-5f77-ba31-2cb0931708c2"))
+  (global_label "U5_BB_VOSNS"
+    (shape passive)
+    (at 214.63 100.33 180)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "37db01a9-620a-50e2-86d9-1b466b13d9b3")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 214.63 100.33 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (symbol
+    (lib_id "power:GND")
+    (at 223.52 118.11 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "5fe298ae-3e7b-5eca-866c-70fbdfc5459d")
+    (property "Reference" "#PWR036"
+      (at 223.52 124.46 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Value" "GND"
+      (at 223.52 123.19 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at 223.52 118.11 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 223.52 118.11 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+      (at 223.52 118.11 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (pin "1"
+      (uuid "e1ceff9a-67b6-54fd-a1ec-c59ddb1a00f1"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "#PWR036")
+          (unit 1)))))
+  (hierarchical_label "BB_FB"
+    (shape passive)
+    (at 214.63 128.27 180)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "b9596e6b-6449-556f-997a-0e7a7f8d1f0e"))
+  (symbol
+    (lib_id "power:GND")
+    (at 223.52 146.05 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "fa92d0e2-d119-505f-aa7d-b4d4fd646abf")
+    (property "Reference" "#PWR037"
+      (at 223.52 152.4 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Value" "GND"
+      (at 223.52 151.13 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at 223.52 146.05 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 223.52 146.05 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+      (at 223.52 146.05 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (pin "1"
+      (uuid "69a230f2-beb2-5f90-a25c-3a4c0806f775"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "#PWR037")
+          (unit 1)))))
+  (global_label "BB_BOOT1"
+    (shape passive)
+    (at 34.29 173.99 180)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "bfe10010-a27c-54ad-aaff-1954caef43c8")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 34.29 173.99 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (hierarchical_label "BB_VCC"
+    (shape passive)
+    (at 60.96 173.99 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "32fb2888-b6a9-568a-9136-d9dd12791eb1"))
+  (global_label "BB_SW1K"
+    (shape passive)
+    (at 34.29 191.77 180)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "e16470ab-0fc3-5acf-8fdf-c4019e9264e1")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 34.29 191.77 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (hierarchical_label "BB_SW1"
+    (shape passive)
+    (at 60.96 191.77 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "297ed0bd-8015-5444-8bd5-c76f26a13082"))
+  (global_label "BB_BOOT2"
+    (shape passive)
+    (at 102.87 173.99 180)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "3c3ad815-0b31-5a2d-96ec-7717ee5d3fc8")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 102.87 173.99 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (hierarchical_label "BB_VCC"
+    (shape passive)
+    (at 127 173.99 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "cf2ca9c1-3970-5fdf-a30a-b0c10cd86426"))
+  (global_label "BB_SW2K"
+    (shape passive)
+    (at 102.87 191.77 180)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "89c05f48-f994-5baa-8cd3-8d272286f055")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 102.87 191.77 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (hierarchical_label "BB_SW2"
+    (shape passive)
+    (at 127 191.77 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "ef73c846-814f-5fb8-9b6f-940335fb7084"))
+  (hierarchical_label "BB_CS"
+    (shape passive)
+    (at 166.37 173.99 180)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "989226c0-63b7-5d7f-ac71-6b982d9e0fd5"))
+  (symbol
+    (lib_id "power:GND")
+    (at 166.37 191.77 0)
+    (unit 1)
+    (exclude_from_sim no)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "5f4c0165-0031-595e-a73e-f5cae8e3cffb")
+    (property "Reference" "#PWR038"
+      (at 166.37 198.12 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Value" "GND"
+      (at 166.37 196.85 0)
+      (effects
+        (font
+          (size 1.27 1.27))))
+    (property "Footprint" ""
+      (at 166.37 191.77 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Datasheet" ""
+      (at 166.37 191.77 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+      (at 166.37 191.77 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes)))
+    (pin "1"
+      (uuid "1517b884-9f66-5057-993f-bf5694b926c1"))
+    (instances
+      (project "usb-c-buck-boost"
+        (path "/641d9df2-b2de-5324-a258-aa5c199c7999/da77f203-f074-58c6-af9e-6e2dc052bfdc"
+          (reference "#PWR038")
+          (unit 1)))))
+  (global_label "U5_BB_CSP"
+    (shape passive)
+    (at 191.77 173.99 0)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "008939f8-24fa-5425-967b-4117b7fb384b")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 191.77 173.99 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (global_label "U5_BB_CSN"
+    (shape passive)
+    (at 191.77 191.77 0)
+    (fields_autoplaced yes)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "7c1eb736-1c25-56c0-8e28-584a5ceb9802")
+    (property "Intersheetrefs" "${INTERSHEET_REFS}"
+      (at 191.77 191.77 0)
+      (effects
+        (font
+          (size 1.27 1.27))
+        (hide yes))))
+  (hierarchical_label "VOUT"
+    (shape passive)
+    (at 220.98 173.99 180)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "3ec13fe4-3ffc-5e26-a8b2-55d5f6e3c596"))
+  (hierarchical_label "VOUT_SH"
+    (shape passive)
+    (at 220.98 191.77 180)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify right))
+    (uuid "e853defa-a0be-59e5-a3d6-e0876a36d0f8"))
+  (hierarchical_label "BB_ISP"
+    (shape passive)
+    (at 254 173.99 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "38066276-827d-5eca-9673-e3b3563768bf"))
+  (hierarchical_label "BB_ISN"
+    (shape passive)
+    (at 254 191.77 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "ca1df2c5-8d89-5992-8f2c-24edf744ee3e"))
+  (wire
+    (pts
+      (xy 31.75 88.9)
+      (xy 118.11 88.9))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "42610a04-5d63-56c0-a1e6-888053d87390"))
+  (wire
+    (pts
+      (xy 31.75 88.9)
+      (xy 31.75 124.46))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "d6f662b3-d56e-59a8-a483-3f91b1200272"))
+  (wire
+    (pts
+      (xy 31.75 132.08)
+      (xy 31.75 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "a209e9da-c330-5fe5-a755-9120852b8a6f"))
+  (wire
+    (pts
+      (xy 41.91 91.44)
+      (xy 118.11 91.44))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "7d0c85ad-edb2-584f-ac43-16616ade3c3b"))
+  (wire
+    (pts
+      (xy 41.91 91.44)
+      (xy 41.91 124.46))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "f4482ce1-84e2-502a-a829-1627bdcf6944"))
+  (wire
+    (pts
+      (xy 41.91 132.08)
+      (xy 41.91 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "3c594622-d3fe-5731-a460-73cc15c9ecef"))
+  (wire
+    (pts
+      (xy 54.61 93.98)
+      (xy 64.77 93.98))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "47eed28f-c34c-5312-a5bd-2ab9616c7178"))
+  (wire
+    (pts
+      (xy 64.77 93.98)
+      (xy 118.11 93.98))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "e019e2d6-4808-5968-a0fd-c532ff494ebc"))
+  (wire
+    (pts
+      (xy 54.61 93.98)
+      (xy 54.61 124.46))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "1914024f-2938-51b2-a944-1f914c39bbe8"))
+  (wire
+    (pts
+      (xy 54.61 132.08)
+      (xy 54.61 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "8044f70c-ca86-54eb-af20-67ea7b0983b5"))
+  (wire
+    (pts
+      (xy 78.74 96.52)
+      (xy 118.11 96.52))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "c8485ccc-4612-5c7a-abee-12d892a7591e"))
+  (wire
+    (pts
+      (xy 78.74 96.52)
+      (xy 78.74 124.46))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "2a582554-a711-5397-a4b2-0bf28102e479"))
+  (wire
+    (pts
+      (xy 78.74 132.08)
+      (xy 78.74 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "b6eae9a6-c951-52b9-ae41-89184703c8cf"))
+  (wire
+    (pts
+      (xy 88.9 99.06)
+      (xy 118.11 99.06))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "9f609389-e682-5a6c-a168-5b6b843b9a0a"))
+  (wire
+    (pts
+      (xy 88.9 99.06)
+      (xy 88.9 124.46))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "719e9414-3fd1-5837-a993-e0caa89c2069"))
+  (wire
+    (pts
+      (xy 88.9 132.08)
+      (xy 88.9 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "a6fafec4-2452-5471-a398-abbecd8fc117"))
+  (wire
+    (pts
+      (xy 101.6 104.14)
+      (xy 118.11 104.14))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "e18f2dd5-17dd-5dbb-aa1b-157d4629b4fb"))
+  (wire
+    (pts
+      (xy 101.6 104.14)
+      (xy 101.6 124.46))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "3131a151-69b4-525f-abaa-80c9c02c8d27"))
+  (wire
+    (pts
+      (xy 101.6 132.08)
+      (xy 101.6 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "30e0fdac-c01f-5d01-aad1-0c5ac0a5644b"))
+  (wire
+    (pts
+      (xy 64.77 93.98)
+      (xy 64.77 113.03))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "d46ce1d2-c3f9-5d0c-ad18-46461e91e6a0"))
+  (wire
+    (pts
+      (xy 64.77 120.65)
+      (xy 64.77 124.46))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "a898bc87-95f6-5677-a15d-aeb37ba89217"))
+  (wire
+    (pts
+      (xy 64.77 124.46)
+      (xy 64.77 128.27))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "a90e3cca-417b-58a4-a3e8-b17e2562fe40"))
+  (wire
+    (pts
+      (xy 64.77 135.89)
+      (xy 64.77 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "8ee05af8-f11b-5927-a6fa-2e02c066dd55"))
+  (wire
+    (pts
+      (xy 31.75 143.51)
+      (xy 41.91 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "01b1803b-6095-572a-a980-fa694ad41b64"))
+  (wire
+    (pts
+      (xy 41.91 143.51)
+      (xy 54.61 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "c70df986-1e60-5df1-ab8c-360059c6c91f"))
+  (wire
+    (pts
+      (xy 54.61 143.51)
+      (xy 64.77 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "e56ea8e2-90d6-53f1-ad8f-efc42f249c07"))
+  (wire
+    (pts
+      (xy 64.77 143.51)
+      (xy 78.74 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "7d12c3c9-b8d7-5284-aeb5-8887df81af56"))
+  (wire
+    (pts
+      (xy 78.74 143.51)
+      (xy 88.9 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "c29ef9c3-2283-5573-a744-75f72ca6c753"))
+  (wire
+    (pts
+      (xy 88.9 143.51)
+      (xy 101.6 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "545bb3de-5e48-50c7-a78a-dee83c578db5"))
+  (wire
+    (pts
+      (xy 101.6 143.51)
+      (xy 115.57 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "e8001adb-b93b-5394-a136-2be9345a5f36"))
+  (wire
+    (pts
+      (xy 115.57 143.51)
+      (xy 128.27 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "3f63ff6d-7480-5d22-a41d-18e33c26016c"))
+  (wire
+    (pts
+      (xy 128.27 143.51)
+      (xy 130.81 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "f48f79c9-36ff-51ee-a893-292f1cfde5a0"))
+  (wire
+    (pts
+      (xy 130.81 143.51)
+      (xy 133.35 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "349843cf-2a7b-5384-a60d-929123ca7872"))
+  (wire
+    (pts
+      (xy 128.27 127)
+      (xy 128.27 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "0daa0f63-c155-56a8-afc4-5ac9277b1622"))
+  (wire
+    (pts
+      (xy 130.81 127)
+      (xy 130.81 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "57446a0b-4b1c-5bc4-abb3-7af153a08e0e"))
+  (wire
+    (pts
+      (xy 133.35 127)
+      (xy 133.35 143.51))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "3024fd63-a374-5bc0-a22b-0c39e44cf70a"))
+  (wire
+    (pts
+      (xy 115.57 143.51)
+      (xy 115.57 147.32))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "ced33d2a-b532-5fff-aec2-1f0cb2c5adb5"))
+  (wire
+    (pts
+      (xy 256.54 67.31)
+      (xy 264.16 67.31))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "e85dd66a-26fa-50dd-a7a9-27c0eeb58e97"))
+  (wire
+    (pts
+      (xy 222.25 67.31)
+      (xy 232.41 67.31))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "99cacf22-ddf7-500d-a922-09087b365bcf"))
+  (wire
+    (pts
+      (xy 232.41 67.31)
+      (xy 248.92 67.31))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "722046dd-0aa4-5f94-ae48-b79b455bb58e"))
+  (wire
+    (pts
+      (xy 232.41 62.23)
+      (xy 232.41 67.31))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "f1839baa-89a2-5f31-a556-952ca8e7fe6f"))
+  (wire
+    (pts
+      (xy 232.41 67.31)
+      (xy 232.41 71.12))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "5c9f6d9f-b778-5db6-a8f7-5df1d12c6e7c"))
+  (wire
+    (pts
+      (xy 208.28 67.31)
+      (xy 214.63 67.31))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "3c2ae6d0-bd5c-50cc-a1a1-a7442b0e68bc"))
+  (wire
+    (pts
+      (xy 232.41 78.74)
+      (xy 232.41 82.55))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "73d1ce4a-f7a2-5091-ab1c-6874286fc5bf"))
+  (wire
+    (pts
+      (xy 199.39 93.98)
+      (xy 199.39 104.14))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "17f34ccb-41a9-51bb-a3b1-f69ffe38e4ab"))
+  (wire
+    (pts
+      (xy 199.39 111.76)
+      (xy 199.39 116.84))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "af835022-d043-5cd3-a53a-7a2c6b781dd9"))
+  (wire
+    (pts
+      (xy 247.65 100.33)
+      (xy 259.08 100.33))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "7c326b75-0a6d-55a1-a885-87e1e4e368b1"))
+  (wire
+    (pts
+      (xy 259.08 100.33)
+      (xy 265.43 100.33))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "58f87a13-858e-559f-a72c-1453f83ea6eb"))
+  (wire
+    (pts
+      (xy 259.08 100.33)
+      (xy 259.08 128.27))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "8d57725a-a439-5c1b-a398-ab2c4b5524e9"))
+  (wire
+    (pts
+      (xy 247.65 128.27)
+      (xy 259.08 128.27))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "7f0656d5-16e6-5e4f-a067-3361aca66a6b"))
+  (wire
+    (pts
+      (xy 214.63 100.33)
+      (xy 223.52 100.33))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "3ede6d6d-01e6-5a68-a668-937f3765c57e"))
+  (wire
+    (pts
+      (xy 223.52 100.33)
+      (xy 240.03 100.33))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "d77f6fc8-3107-53bb-aa0f-776249a74f11"))
+  (wire
+    (pts
+      (xy 223.52 100.33)
+      (xy 223.52 106.68))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "94ec4346-6650-5c2c-aeb8-d7566f5eb06c"))
+  (wire
+    (pts
+      (xy 223.52 114.3)
+      (xy 223.52 118.11))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "a53c3c85-3d5c-505a-a524-7b3fa7521eb8"))
+  (wire
+    (pts
+      (xy 214.63 128.27)
+      (xy 223.52 128.27))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "055dfaf3-1827-589a-a42e-b901d0022af4"))
+  (wire
+    (pts
+      (xy 223.52 128.27)
+      (xy 240.03 128.27))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "3d8daa6c-3ec4-50cb-a0d7-85068b551689"))
+  (wire
+    (pts
+      (xy 223.52 128.27)
+      (xy 223.52 134.62))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "c858939b-ec1d-536e-a409-1a7dec6fa7bc"))
+  (wire
+    (pts
+      (xy 223.52 142.24)
+      (xy 223.52 146.05))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "660a6dfd-9b77-5006-a647-c087ca7e6eec"))
+  (wire
+    (pts
+      (xy 34.29 173.99)
+      (xy 39.37 173.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "60b01707-af6a-5cff-a16a-0517bc8dc173"))
+  (wire
+    (pts
+      (xy 39.37 173.99)
+      (xy 49.53 173.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "2080da85-1a4a-55e4-afd7-23979f941c8a"))
+  (wire
+    (pts
+      (xy 39.37 173.99)
+      (xy 39.37 179.07))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "460c0ce0-d5f3-531a-ae7c-cd38ca808342"))
+  (wire
+    (pts
+      (xy 57.15 173.99)
+      (xy 60.96 173.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "358408af-80c6-54fd-a23f-4c178dd75785"))
+  (wire
+    (pts
+      (xy 39.37 186.69)
+      (xy 39.37 191.77))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "e2919765-2de6-551c-a12f-1fdb55ae72e6"))
+  (wire
+    (pts
+      (xy 34.29 191.77)
+      (xy 39.37 191.77))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "02acb140-9a4c-5683-affe-d8ea21cafe89"))
+  (wire
+    (pts
+      (xy 39.37 191.77)
+      (xy 49.53 191.77))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "140e79f6-937f-5902-a9b8-dd6ef38cb406"))
+  (wire
+    (pts
+      (xy 57.15 191.77)
+      (xy 60.96 191.77))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "6f7af386-8edb-5ee2-ade3-657e9ade1d46"))
+  (wire
+    (pts
+      (xy 102.87 173.99)
+      (xy 105.41 173.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "9b1a2ff3-b19e-5b59-a1ec-b3ff2de2121d"))
+  (wire
+    (pts
+      (xy 105.41 173.99)
+      (xy 113.03 173.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "bd889dfa-31a5-560f-adf1-99a03b40c421"))
+  (wire
+    (pts
+      (xy 105.41 173.99)
+      (xy 105.41 179.07))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "7bd52c17-b2ac-5ee5-aa12-b1bbc53324a1"))
+  (wire
+    (pts
+      (xy 120.65 173.99)
+      (xy 127 173.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "13cbc2a6-e798-5f0c-aca6-3dc219f6b298"))
+  (wire
+    (pts
+      (xy 105.41 186.69)
+      (xy 105.41 191.77))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "0c32bd26-1af0-5043-aa20-36c474b9b875"))
+  (wire
+    (pts
+      (xy 102.87 191.77)
+      (xy 105.41 191.77))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "ace03b5c-b72a-5619-a8ae-70423efc031b"))
+  (wire
+    (pts
+      (xy 105.41 191.77)
+      (xy 113.03 191.77))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "01a076c9-1aef-5361-a66f-3d85f3b88d81"))
+  (wire
+    (pts
+      (xy 120.65 191.77)
+      (xy 127 191.77))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "ee0f9eee-3392-5314-ab33-f19af003b6a0"))
+  (wire
+    (pts
+      (xy 166.37 173.99)
+      (xy 171.45 173.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "4489dc59-ae49-59e8-ad53-f43b2ae50686"))
+  (wire
+    (pts
+      (xy 166.37 191.77)
+      (xy 171.45 191.77))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "825a0c25-7836-55ee-a5cb-757ff4aefdb4"))
+  (wire
+    (pts
+      (xy 179.07 173.99)
+      (xy 184.15 173.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "2b2ed2b9-6e9a-56fc-acef-d69bc7a7824a"))
+  (wire
+    (pts
+      (xy 184.15 173.99)
+      (xy 191.77 173.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "a065f48f-ba78-5d7e-a1ff-91b1bdda4fe4"))
+  (wire
+    (pts
+      (xy 184.15 173.99)
+      (xy 184.15 179.07))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "58736c56-f404-508d-a2dc-4718af5f073b"))
+  (wire
+    (pts
+      (xy 179.07 191.77)
+      (xy 184.15 191.77))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "88ebc6f7-7c7a-5916-a2f5-c84d8396e218"))
+  (wire
+    (pts
+      (xy 184.15 191.77)
+      (xy 191.77 191.77))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "4d176bb5-9eb5-5c08-a711-1f7361c3d1ba"))
+  (wire
+    (pts
+      (xy 184.15 186.69)
+      (xy 184.15 191.77))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "352f8e56-bd75-5895-a886-713c959fe537"))
+  (wire
+    (pts
+      (xy 220.98 173.99)
+      (xy 226.06 173.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "19c3d241-a8ff-58eb-a693-485510734c47"))
+  (wire
+    (pts
+      (xy 220.98 191.77)
+      (xy 226.06 191.77))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "6f87f0bb-8b42-530c-a1c5-e31dfba63b72"))
+  (wire
+    (pts
+      (xy 233.68 173.99)
+      (xy 242.57 173.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "773b40ed-12ff-5709-a876-97e9df566da9"))
+  (wire
+    (pts
+      (xy 242.57 173.99)
+      (xy 254 173.99))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "5449b51e-453d-5c68-a58f-75e60e3c85c8"))
+  (wire
+    (pts
+      (xy 242.57 173.99)
+      (xy 242.57 179.07))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "8b06e655-ec35-58d9-a083-838dd58f071d"))
+  (wire
+    (pts
+      (xy 233.68 191.77)
+      (xy 242.57 191.77))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "b067c177-fe1a-5627-a2ea-378b2b05abef"))
+  (wire
+    (pts
+      (xy 242.57 191.77)
+      (xy 254 191.77))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "e2e110c8-69df-55f2-a5e2-ff30b9f1d47a"))
+  (wire
+    (pts
+      (xy 242.57 186.69)
+      (xy 242.57 191.77))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "424c6a71-f20b-579d-a86f-c2fd57d23b05"))
+  (junction
+    (at 41.91 143.51)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "bd4c742c-1bcc-51bc-a9c8-43f41284b670"))
+  (junction
+    (at 54.61 143.51)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "25b076d1-f9da-562b-a046-cee9a7f3f69b"))
+  (junction
+    (at 78.74 143.51)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "531e15a0-3839-5688-a769-924404ef6958"))
+  (junction
+    (at 88.9 143.51)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "94fbdbfc-c3d8-50df-ae2d-11a670006bd5"))
+  (junction
+    (at 101.6 143.51)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "4c153771-adc5-5018-aa5b-88cfcbd7f8da"))
+  (junction
+    (at 64.77 93.98)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "5edf760c-7801-57d8-a6ea-fd9c5654a224"))
+  (junction
+    (at 64.77 143.51)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "6d0e28ce-bcef-5c16-a887-103605e0b5d2"))
+  (junction
+    (at 128.27 143.51)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "dacd700b-1bfe-5cce-a740-a5712bbc8310"))
+  (junction
+    (at 130.81 143.51)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "0a3e8709-6076-50c0-a31e-8ffbd8b58666"))
+  (junction
+    (at 115.57 143.51)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "f6f9159d-9af1-5798-a892-ff1ff064af96"))
+  (junction
+    (at 259.08 100.33)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "7f0286ff-6e15-5b3e-a8a5-1bdd8d0e5a78"))
+  (junction
+    (at 223.52 100.33)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "632fd396-4c8e-524a-a8e1-bacaa1eaa602"))
+  (junction
+    (at 223.52 128.27)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "e8ed7ce8-f9d2-5e7d-a03f-b2d6c51069a7"))
+  (junction
+    (at 39.37 173.99)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "8e912b39-5d3f-508c-adf9-cac3672927aa"))
+  (junction
+    (at 39.37 191.77)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "0f38769b-26a4-5f79-af5e-f1979be5f645"))
+  (junction
+    (at 105.41 173.99)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "845c30a2-e5f4-5c18-a1bd-d466ef65b75c"))
+  (junction
+    (at 105.41 191.77)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "bf67c870-5147-50c3-a63a-294a3d7566f1"))
+  (junction
+    (at 184.15 173.99)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "ec0aa84a-50c1-577f-aaff-129c334fb8bd"))
+  (junction
+    (at 184.15 191.77)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "4a77b385-885c-5cb6-a121-9793d500dce8"))
+  (junction
+    (at 242.57 173.99)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "d2929159-2913-5937-a6bd-a571caf7e217"))
+  (junction
+    (at 242.57 191.77)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "b606edba-ad43-5e0e-a95d-9dfab5f5caca"))
+  (junction
+    (at 232.41 67.31)
+    (diameter 0)
+    (color 0 0 0 0)
+    (uuid "f689968b-0a07-574d-ad4d-915739aa4489")))

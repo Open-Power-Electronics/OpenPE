@@ -105,6 +105,30 @@ for (const entry of manifest.examples) {
     prepareReferenceSimulation(prepared, entry.id, entry.modelId);
     arrangeExampleText(prepared, entry.id);
     assert.deepEqual(originalConnections(prepared, original), expected);
+    const published = parseProject((snapshots as Record<string, string>)[entry.id]).schematic;
+    // The curated LM2735 symbol shortens the two unused pins that touch
+    // EN in the pinned source. Both must remain isolated after routing.
+    const expectedPublished = structuredClone(expected);
+    if (entry.id === 'reference-lm2735-msop8-sepic') {
+      const id = original.parts.find((p) => p.ref === 'U1')!.id;
+      for (const pin of [id + ':1', id + ':8']) {
+        const net = expectedPublished.find((group) => group.includes(pin))!;
+        assert.ok(net.length > 1);
+        net.splice(net.indexOf(pin), 1);
+        expectedPublished.push([pin]);
+      }
+      expectedPublished.sort((a, b) => a[0].localeCompare(b[0]));
+    }
+    assert.deepEqual(
+      originalConnections(published, original),
+      expectedPublished,
+      'Routed example keeps all source pin and label connections.',
+    );
+    assert.deepEqual(
+      originalConnections(importDocument(serializeCircuit(published)).schematic, original),
+      expectedPublished,
+      'Native export keeps the routed connections.',
+    );
     assert.deepEqual(
       originalConnections(importDocument(serializeCircuit(prepared)).schematic, original),
       expected,

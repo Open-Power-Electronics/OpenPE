@@ -4,7 +4,12 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { projectFromNativeFiles } from '../lib/project';
 import type { Point } from '../lib/circuit';
-import { buildSpiceDeck, defaultTransient } from '../plugins/spice-simulation/domain/spice';
+import { projectSchematicPages } from '../lib/kicad-project';
+import {
+  buildSpiceDeck,
+  defaultTransient,
+  spiceCircuitForPages,
+} from '../plugins/spice-simulation/domain/spice';
 import {
   defaultThermalConfig,
   deriveThermalSpiceSources,
@@ -28,11 +33,12 @@ const { readNativeProject } = createRequire(import.meta.url)('../electron/native
 const nativePath = path.resolve('examples/emc-flyback/emc-flyback.kicad_pro');
 const native = await readNativeProject(nativePath);
 const project = projectFromNativeFiles(native);
-const deck = buildSpiceDeck(project.schematic, defaultTransient(project.schematic));
+const d = spiceCircuitForPages(projectSchematicPages(project));
+const deck = buildSpiceDeck(d, defaultTransient(d));
 const completed = JSON.parse(
   await readFile('test-results/emc-flyback-simulation/result.json', 'utf8'),
 );
-const imported = deriveThermalSpiceSources(project.schematic, project.pcb!, deck, completed);
+const imported = deriveThermalSpiceSources(d, project.pcb!, deck, completed);
 const config = {
   ...defaultThermalConfig(project.pcb!),
   heatSources: imported.heatSources,

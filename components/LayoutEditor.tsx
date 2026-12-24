@@ -31,6 +31,7 @@ import {
   ImageDown,
   FlipHorizontal2,
   LockKeyhole,
+  LockKeyholeOpen,
   Maximize,
   Minus,
   Move,
@@ -3214,7 +3215,7 @@ function LayoutEditor({
       icon = Square;
     } else if (candidate.selection.kind === 'track') {
       const track = pcb.tracks.find((item) => item.id === candidate.selection.id);
-      label = ['Track', track?.layer, track && netNames.get(track.netId)]
+      label = ['Track', track?.layer, track && netNames.get(track.netId), track?.locked && 'Locked']
         .filter(Boolean)
         .join(' · ');
       icon = TrackIcon;
@@ -3344,6 +3345,7 @@ function LayoutEditor({
       priorityLayer: priorityLayer ?? undefined,
       trackPickup,
       onAmbiguous,
+      includeLockedOverlaps: tool === 'select' && !analysisPicking,
       layerOrder: paintLayerOrder,
       filters,
       preparedFills: placed === pcb && !exceedsFillAnalysis ? copper.fills : undefined,
@@ -5757,19 +5759,8 @@ function LayoutEditor({
       );
     });
   }, airwireInputs);
-  const lockMarkers = useMemo(
-    () =>
-      displayBoard.footprints.flatMap((footprint) => {
-        const bounds = footprint.locked && footprintBounds.get(footprint.id);
-        if (!bounds) return [];
-        const at = footprintPoint(footprint, { x: bounds.maxX, y: bounds.minY });
-        return [{ id: footprint.id, reference: footprint.reference, at }];
-      }),
-    [displayBoard.footprints, footprintBounds],
-  );
   // Empty overlays retain their mounted state without a camera subscription.
   const hasCameraOverlays = Boolean(
-    lockMarkers.length ||
     analysisMarkers ||
     (analysisPickMode === 'terminal' && analysisTerminals?.length) ||
     tool === 'measure' ||
@@ -6272,7 +6263,7 @@ function LayoutEditor({
       id: 'lock',
       group: 'protection',
       label: contextAllLocked ? 'Unlock' : 'Lock',
-      icon: LockKeyhole,
+      icon: contextAllLocked ? LockKeyholeOpen : LockKeyhole,
       disabled: contextEditingBlocked || Boolean(inspectedFootprint?.locked),
       run: () => {
         commit(setPCBLocked(pcb, contextLockTargets, !contextAllLocked));
@@ -6818,25 +6809,6 @@ function LayoutEditor({
               <LayoutCameraScaleRender camera={camera} active={hasCameraOverlays}>
                 {(view) => (
                   <>
-                    {lockMarkers.map(({ id, reference, at }) => (
-                      <g
-                        key={id}
-                        data-annotation-overlay
-                        data-layout-lock={id}
-                        aria-label={`${reference || 'Component'} locked`}
-                        pointerEvents="none"
-                        transform={`translate(${at.x} ${at.y}) scale(${view.width / size.width})`}
-                      >
-                        <rect x={-8} y={-8} width={16} height={16} rx={4} fill="var(--panel)" />
-                        <LockKeyhole
-                          x={-6}
-                          y={-6}
-                          width={12}
-                          height={12}
-                          color="var(--pcb-locked)"
-                        />
-                      </g>
-                    ))}
                     {analysisMarkers?.(view.width / size.width)}
                     {analysisPickMode === 'terminal' &&
                       analysisTerminals?.map((terminal, index) =>

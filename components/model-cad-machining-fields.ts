@@ -1,13 +1,44 @@
 import {
+  canRotateCut,
+  patternCopies,
   profileAxes,
   profileCornerEdges,
   type MachiningProfile,
 } from './model-cad-machining-sketch';
+import type { CutPattern } from '@/lib/model-cad-cut-layout';
 import { parseNumericInput } from './numeric-input';
+
+function wallCorners({ kind, plane, edgeTreatment }: MachiningProfile) {
+  if (kind !== 'rectangle' || plane === 'XY') return;
+  if (!edgeTreatment) return 'lower';
+  const { edges } = edgeTreatment;
+  for (const all of [false, true]) {
+    const ids = profileCornerEdges(plane, all);
+    if (ids.length === edges.length && ids.every((id) => edges.includes(id)))
+      return all ? 'all' : 'lower';
+  }
+}
+
+export function cornerChoices(profile: MachiningProfile) {
+  const wall = wallCorners(profile);
+  const suffix = wall ? ' lower pair' : profile.edgeTreatment ? '' : ' all corners';
+  const options = [
+    { value: 'none', label: 'Sharp corners' },
+    { value: 'fillet', label: 'Fillet' + suffix },
+    { value: 'chamfer', label: 'Chamfer' + suffix },
+  ];
+  if (wall)
+    options.push(
+      { value: 'fillet-all', label: 'Fillet all corners' },
+      { value: 'chamfer-all', label: 'Chamfer all corners' },
+    );
+  return options;
+}
 
 // The solid inspector and the sketch use the same local axes, dimensions
 // and validation, including composite slots and countersinks.
 export function fieldsFor(p: MachiningProfile) {
+  const finish = p.edgeTreatment?.kind ?? 'none';
   return {
     u: String(p.u),
     v: String(p.v),
@@ -15,8 +46,15 @@ export function fieldsFor(p: MachiningProfile) {
     height: String(p.height),
     offset: String(p.offset),
     depth: String(p.depth),
+    angle: String(p.angle ?? 0),
+    pattern: 'none' as 'none' | CutPattern['kind'],
+    count: '2',
+    stepU: '0',
+    stepV: String(p.height + 2),
+    pivotU: '0',
+    pivotV: '0',
     taper: p.topDiameter === undefined ? '' : String(p.topDiameter),
-    edge: p.edgeTreatment?.kind ?? 'none',
+    edge: wallCorners(p) === 'all' ? finish + '-all' : finish,
     distance: String(p.edgeTreatment?.distanceMm ?? 1),
     base: String(p.cone?.base ?? 8),
     top: String(p.cone?.top ?? 2),
@@ -25,7 +63,10 @@ export function fieldsFor(p: MachiningProfile) {
   };
 }
 export type Fields = ReturnType<typeof fieldsFor>;
-export type NumericField = Exclude<keyof Fields, 'edge'>;
+export type NumericField = Exclude<keyof Fields, 'edge' | 'pattern'>;
+export function featureUnit(key: NumericField) {
+  return key === 'angle' ? '°' : key === 'count' ? undefined : 'mm';
+}
 export function fieldNames(
   { kind, plane }: MachiningProfile,
   edge: Fields['edge'],
@@ -50,12 +91,18 @@ export function fieldNames(
             : 'Height',
     offset: 'Center ' + n,
     depth: 'Depth',
+    angle: 'Angle',
+    count: 'Instances',
+    stepU: 'Step ' + u,
+    stepV: 'Step ' + v,
+    pivotU: 'Pivot ' + u,
+    pivotV: 'Pivot ' + v,
     base: 'Base Ø',
     top: 'End Ø',
     coneDepth: 'Taper depth',
     coneOffset: 'Taper Z',
     taper: 'Top Ø',
-    distance: edge === 'fillet' ? 'Radius' : 'Distance',
+    distance: edge === 'fillet' || edge === 'fillet-all' ? 'Radius' : 'Distance',
   };
 }
 export function profileFor(source: MachiningProfile, fields: Fields): MachiningProfile {
@@ -69,6 +116,11 @@ export function profileFor(source: MachiningProfile, fields: Fields): MachiningP
   const offset = read('offset'),
     depth = read('depth');
   const profile: MachiningProfile = { ...source, u, v, offset, width, height, depth };
+  if (canRotateCut(source)) {
+    const angle = read('angle');
+    if (angle) profile.angle = angle;
+    else delete profile.angle;
+  }
   if (kind === 'countersink')
     profile.cone = {
       base: read('base'),
@@ -81,14 +133,36 @@ export function profileFor(source: MachiningProfile, fields: Fields): MachiningP
     else delete profile.topDiameter;
   }
   if (kind === 'rectangle' || kind === 'circle') {
-    if (fields.edge === 'fillet' || fields.edge === 'chamfer')
+    const finish = fields.edge.replace(/-all$/, '');
+    const all = finish !== fields.edge;
+    if (finish === 'fillet' || finish === 'chamfer') {
+      const wall = wallCorners(source);
+      const keep = !wall || (wall === 'all') === all;
       profile.edgeTreatment = {
-        kind: fields.edge,
+        kind: finish,
         distanceMm: read('distance'),
-        edges: source.edgeTreatment?.edges ??
-          (kind === 'circle' ? ['profile:top:0'] : profileCornerEdges(plane)),
+        edges:
+          keep && source.edgeTreatment
+            ? source.edgeTreatment.edges
+            : kind === 'circle'
+              ? ['profile:top:0']
+              : profileCornerEdges(plane, all),
       };
-    else delete profile.edgeTreatment;
+    } else delete profile.edgeTreatment;
   }
   return profile;
+}
+
+export function copiesFor(profile: MachiningProfile, fields: Fields) {
+  const kind = fields.pattern;
+  if (kind === 'none') return [];
+  const labels = fieldNames(profile, fields.edge);
+  const read = (key: NumericField) => parseNumericInput(fields[key], labels[key]);
+  const count = read('count');
+  return patternCopies(
+    profile,
+    kind === 'linear'
+      ? { kind, count, stepX: read('stepU'), stepY: read('stepV') }
+      : { kind, count, centerX: read('pivotU'), centerY: read('pivotV') },
+  );
 }

@@ -32,6 +32,12 @@ import {
 } from './emc-flyback-analytical-models.mjs';
 import { prepareEmcFlybackTestbench } from './emc-flyback-testbench';
 import { tagEmcFlyback } from './emc-flyback-tags';
+import { publishPowerGuides } from './power-project-guides';
+import { preparePowerDesign } from './power-overviews';
+import { print } from './example-kicad';
+import { flybackLegends, flybackPackages } from './emc-flyback-layout';
+import { projectSchematicSymbols } from '../lib/kicad-project';
+import { flybackProjectSettings } from './emc-flyback-settings.mjs';
 import layout from './emc-flyback-layout.json';
 import { writeHomeExampleNativeFiles, writeExampleFile as writeFile } from './example-native-files';
 
@@ -441,9 +447,10 @@ if (!erc.complete || erc.issues.length)
   );
 const filename = path.basename(homeExampleNativePath('emc-flyback-demo'));
 const stem = filename.replace(/\.kicad_pro$/, '');
-const settings = JSON.parse(await readFile(`${root}/design/emc_flyback.kicad_pro`, 'utf8'));
-settings.meta = { ...settings.meta, filename };
-const settingsSource = JSON.stringify(settings, null, 2) + '\n';
+const originalSettings = await readFile(`${root}/design/emc_flyback.kicad_pro`, 'utf8');
+const settingsSource = flybackProjectSettings(originalSettings, stem, {
+  OPENPE_PROJECT_NAME: project.name,
+});
 const rules = await readFile(`${root}/design/emc_flyback.kicad_dru`, 'utf8');
 const board = preparePCB(
   stableUpgrade(await readFile(`${conversion}/emc_flyback.kicad_pcb`, 'utf8')),
@@ -523,8 +530,46 @@ symbolLibrary.source = symbolLibrary.source.replace(
   localSymbols.map((symbol) => `  ${writeSExpr(symbol, 1)}\n`).join('') + ')\n',
 );
 project.nativeFiles = tagEmcFlyback({ ...project, nativeFiles: native }).nativeFiles;
-validateProject(project);
-project.schematic = projectFromNativeFiles(projectNativeFiles(project, filename)).schematic;
-await writeHomeExampleNativeFiles(project, 'emc-flyback-demo');
-await writeFile('lib/emc-flyback-example.json', serializeProject(project) + '\n');
-console.log(JSON.stringify({ parts: project.schematic.parts.length, ...parsed.audit }));
+const settingsWithModels = projectNativeFiles(project, filename).files.find(
+  (item) => item.name === filename,
+)!;
+project.nativeFiles!.files.find((item) => item.name === filename)!.source = flybackProjectSettings(
+  originalSettings,
+  stem,
+  JSON.parse(settingsWithModels.source).text_variables,
+);
+const original = projectNativeFiles(project, filename);
+const data = new Map(original.files.filter((f) => !f.encoding).map((f) => [f.name, f.source]));
+const pcb = parseSExpr(data.get(stem + '.kicad_pcb')!);
+const packages = flybackPackages(pcb, data);
+flybackLegends(pcb);
+const sourcing = preparePowerDesign(stem, project.name, data, pcb);
+data.set(stem + '.kicad_pcb', print(pcb));
+const finished = projectFromNativeFiles({
+  entry: filename,
+  files: [
+    ...[...data].map(([name, source]) => ({ name, source })),
+    ...original.files.filter((f) => f.encoding),
+  ],
+});
+finished.id = project.id;
+finished.extensions['org.openpe.emc-flyback-example'] =
+  project.extensions['org.openpe.emc-flyback-example'];
+validateProject(finished);
+await writeHomeExampleNativeFiles(finished, 'emc-flyback-demo');
+await publishPowerGuides(stem, sourcing);
+await writeFile('resources/example-catalog/emc-flyback-packages.json', packages);
+for (const [name, source] of [
+  ['LICENSE.txt', root + '/LICENSE'],
+  ['NOTICE.txt', 'public/licenses/emc-flyback/NOTICE.txt'],
+  ['KICAD-LIBRARIES.txt', 'public/licenses/kicad-libraries.txt'],
+  ['KICAD-CREDITS.txt', 'resources/example-catalog/footprints/CREDITS.md'],
+  ...['manifest.json', 'MOUNTING-HARDWARE.md', 'MODEL-SOURCES.md', 'WURTH-KICAD-LICENSE.txt'].map(
+    (file) => [file, 'resources/example-catalog/footprints/emc-flyback/' + file],
+  ),
+])
+  await writeFile('examples/emc-flyback/' + name, await readFile(source));
+await writeFile('lib/emc-flyback-example.json', serializeProject(finished) + '\n');
+console.log(
+  JSON.stringify({ parts: projectSchematicSymbols(finished).parts.length, ...parsed.audit }),
+);

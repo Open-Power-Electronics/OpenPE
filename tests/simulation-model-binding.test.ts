@@ -1,3 +1,4 @@
+import { sheetFor } from './power-fixture';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPart, emptyCircuit, type Part } from '../lib/circuit';
@@ -95,7 +96,7 @@ test('primitive model mapping uses established symbol polarity and preserves oth
 });
 
 test('native electrical role mappings retain their authority over drawn pin names', () => {
-  const circuit = createHomeExample('emc-flyback-demo').schematic;
+  const circuit = sheetFor(createHomeExample('emc-flyback-demo'), 'Q1');
   const part = circuit.parts.find((part) => part.ref === 'Q1')!;
   part.fields = { ...partFields(part), 'Sim.Pins': '1=D 2=G 3=S' };
   const before = JSON.stringify(partFields(part));

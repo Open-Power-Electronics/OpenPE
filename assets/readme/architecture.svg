@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="484" viewBox="0 0 1080 484" role="img" aria-labelledby="title description">
+  <title id="title">OpenPE architecture</title>
+  <desc id="description">Context Management passes selected GUI context to the Agent. The Agent and GUI share a Uniform API for Core and Plugins.</desc>
+  <style>
+    text { font: 600 26px "Segoe UI", "Helvetica Neue", Arial, sans-serif; text-anchor: middle; fill: #25372e }
+    .detail { font-size: 21px; font-weight: 400; fill: #41554a }
+    .paper { fill: #fcfdfb }
+    .grid { fill: none; stroke: #e8eee8 }
+    .panel { fill: #f0f3f1; stroke: #adc1b4 }
+    .agent { fill: #eff9e9; stroke: #8bc37e }
+    .api { fill: #d6efcf; stroke: #68ac5b }
+    .accent { fill: #225e2b }
+    .wire { fill: none; stroke: #587363; stroke-width: 2.5 }
+    .head { fill: #587363 }
+    .icon { fill: none; stroke: #2e7640; stroke-width: 2.3; stroke-linejoin: round; stroke-linecap: round }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #eff7f0 }
+      .detail { fill: #c5d6cc }
+      .paper { fill: #101914 }
+      .grid { stroke: #1c2a22 }
+      .panel { fill: #1f2c26; stroke: #546c5c }
+      .agent { fill: #1c3522; stroke: #517e52 }
+      .api { fill: #224e2e; stroke: #6ea967 }
+      .accent { fill: #d1f6c6 }
+      .wire { stroke: #9ab6a5 }
+      .head { fill: #9ab6a5 }
+      .icon { stroke: #9cde94 }
+    }
+  </style>
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path class="grid" d="M24 0H0V24"/>
+    </pattern>
+    <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto-start-reverse">
+      <path class="head" d="M0 0 11 6 0 12Z"/>
+    </marker>
+  </defs>
+  <rect class="paper" width="1080" height="484" rx="16"/>
+  <rect fill="url(#grid)" width="1080" height="484" rx="16"/>
+
+  <g class="wire" marker-end="url(#arrow)">
+    <path d="M787 94V124" marker-start="url(#arrow)"/>
+    <path d="M574 163H506"/>
+    <path d="M293 124V94"/>
+    <path d="M80 55H54Q38 55 38 71V206Q38 222 54 222H277Q293 222 293 238V242"/>
+    <path d="M787 202V242" marker-start="url(#arrow)"/>
+    <path d="M293 318V350"/>
+    <path d="M787 318V350"/>
+  </g>
+  <g stroke-width="1.5">
+    <rect class="agent" x="86" y="22" width="414" height="66" rx="12"/>
+    <rect class="panel" x="580" y="22" width="414" height="66" rx="12"/>
+    <rect class="agent" x="86" y="130" width="414" height="66" rx="12"/>
+    <rect class="panel" x="580" y="130" width="414" height="66" rx="12"/>
+    <rect class="api" x="24" y="248" width="1032" height="64" rx="12"/>
+    <rect class="agent" x="58" y="356" width="470" height="106" rx="12"/>
+    <rect class="panel" x="552" y="356" width="470" height="106" rx="12"/>
+  </g>
+
+  <g class="icon">
+    <g transform="translate(222 40)">
+      <rect x="3" y="7" width="24" height="20" rx="5"/>
+      <path d="M15 7V2H10M0 16H3M27 16H30M10 15V19M20 15V19"/>
+    </g>
+    <g transform="translate(710 40)">
+      <circle cx="15" cy="8" r="6"/>
+      <path d="M3 28C3 14 27 14 27 28"/>
+    </g>
+    <g transform="translate(432 265)">
+      <rect x="10" y="1" width="10" height="8" rx="2"/>
+      <rect x="1" y="21" width="10" height="8" rx="2"/>
+      <rect x="19" y="21" width="10" height="8" rx="2"/>
+      <path d="M15 9V15M6 21V15H24V21"/>
+    </g>
+    <path transform="translate(230 379)" d="M15 1 29 8 15 15 1 8Z M1 15 15 22 29 15M1 22 15 29 29 22"/>
+    <path transform="translate(708 379)" d="M2 5H12V15H2ZM2 17H12V27H2ZM14 17H24V27H14ZM18 1H28V11H18Z"/>
+  </g>
+  <text class="accent" x="312" y="64">Agent</text>
+  <text x="806" y="64">Human</text>
+  <text class="accent" x="293" y="172">Context Management</text>
+  <text x="787" y="172">GUI</text>
+  <text class="accent" x="559" y="289">Uniform API</text>
+  <text class="accent" x="312" y="403">Core</text>
+  <text x="806" y="403">Plugins</text>
+  <text class="detail" x="293" y="438">Project edits and undo</text>
+  <text class="detail" x="787" y="438">Simulation and analysis</text>
+</svg>

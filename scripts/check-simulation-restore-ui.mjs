@@ -51,7 +51,7 @@ const bundle = await build({
           response: (body, savedConfig, value=7) => { const p = parseProject(body.source);
             const config = body.config ?? savedConfig ?? defaultTransient(p.schematic);
             const deck = buildSpiceDeck(p.schematic, config);
-            return {config, result:{version:'fixture', log:'fixture', time:[0, deck.stop],
+            return {config, keepFullWaveforms:false, result:{version:'fixture', log:'fixture', time:[0, deck.stop],
               traces: deck.traces.map(trace => ({...trace, values:[value, value]}))}}; },
         };
         return <><div className="fixture-surface schematic-surface"><div className="schematic-drawing">
@@ -122,6 +122,7 @@ try {
       config: storedConfig,
       value,
     });
+  let storedFull = false;
   const cachedResponse = async (body) => {
     // Explicit settings require an exact cache match. Omitted settings discover the
     // stored run, independently of the fresh renderer's default duration/step.
@@ -133,6 +134,7 @@ try {
     )
       return { result: null };
     const response = await fixtureResponse(body);
+    response.keepFullWaveforms = storedFull;
     if (legacyProbeMetadata) {
       const trace = response.result.traces.find((trace) => trace.targets?.length > 1);
       assert.ok(trace, 'LM25017 has a waveform with multiple current probe targets.');
@@ -185,6 +187,8 @@ try {
       const body = route.request().postDataJSON();
       const response = await fixtureResponse(body, 9);
       storedConfig = body.config;
+      assert.equal(typeof body.keepFullWaveforms, 'boolean');
+      storedFull = body.keepFullWaveforms;
       return route.fulfill({ json: response.result });
     }
     return route.fulfill({
@@ -236,7 +240,9 @@ try {
     assert.ok(Math.abs(context.config.stop - stop) < 1e-15);
     assert.ok(Math.abs(context.config.step - maxStep) < 1e-15);
   };
+  const restoredLabel = page.getByText('Saved result loaded', { exact: true });
   const assertPlot = async () => {
+    assert.equal(await restoredLabel.isVisible(), true);
     assert.equal(
       await page.locator('.simulation-dock').isVisible(),
       true,
@@ -246,8 +252,12 @@ try {
     await page.waitForFunction(() => {
       const plot = document.querySelector('.simulation-dock .simulation-plot');
       const bounds = plot?.getBoundingClientRect();
-      return bounds && bounds.width >= 220 && bounds.height >= 128 &&
-        plot.querySelector('svg[aria-label$=" waveform"]')?.getBoundingClientRect().height > 0;
+      return (
+        bounds &&
+        bounds.width >= 220 &&
+        bounds.height >= 128 &&
+        plot.querySelector('svg[aria-label$=" waveform"]')?.getBoundingClientRect().height > 0
+      );
     });
     assert.ok(
       (await page
@@ -289,6 +299,18 @@ try {
   await assertPlot();
   assert.equal(await page.locator('[data-saved-result-loading]').count(), 0);
   assert.ok((await page.evaluate(() => window.savedResultStages)).includes('preparing'));
+  const full = page.getByRole('checkbox', { name: 'Keep full waveforms' });
+  assert.equal(await full.isChecked(), false);
+  await full.check();
+  assert.ok(
+    (await page.evaluate(() => window.fixture.context().settings)).some(
+      (row) => row.label === 'Keep full waveforms' && row.value === 'On',
+    ),
+  );
+  await page.evaluate(() =>
+    window.fixture.execute('simulation.configure', { keepFullWaveforms: false }),
+  );
+  assert.equal(await full.isChecked(), false);
   assert.equal(lookups.length, 1);
   assert.equal('config' in lookups[0], false, 'Pristine settings discover saved timing.');
   assert.equal(runs, 0, 'Opening settings restores a result without Run.');
@@ -362,11 +384,14 @@ try {
   await complete();
   await assertPlot();
 
+  storedFull = true;
   storedConfig = { ...defaults, stop: 0.0073, step: 0.00000035 };
   await remount();
   await complete();
   await assertPlot();
   await assertTiming(storedConfig.stop, storedConfig.step);
+  assert.equal(await full.isChecked(), true);
+  storedFull = false;
   assert.deepEqual(await page.evaluate(() => window.fixture.context().resultConfig), storedConfig);
   assert.deepEqual(await page.evaluate(() => window.fixture.context().result.timeRange), [
     0,
@@ -531,6 +556,7 @@ try {
   const nextSource = await waitForHeld(2);
   assert.notEqual(previousSource.body.source, nextSource.body.source);
   await deliver(previousSource, previousResponse);
+  assert.equal(await restoredLabel.count(), 0);
   assert.equal(await page.evaluate(() => window.fixture.context().result), null);
   hold = false;
   await deliver(nextSource, await cachedResponse(nextSource.body));
@@ -577,6 +603,7 @@ try {
   await page.waitForTimeout(100);
   assert.equal(await page.evaluate(() => window.fixture.context().result), null);
   assert.equal(await page.locator('.simulation-dock').isVisible(), false);
+  assert.equal(await restoredLabel.count(), 0);
   assert.equal(runs, 0, 'A cache miss never starts a simulation.');
   held.length = 0;
   hold = true;
@@ -594,6 +621,7 @@ try {
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   await complete();
   await deliver(beforeRun, oldResult);
+  assert.equal(await restoredLabel.count(), 0, 'An explicit run has no restore label.');
   assert.equal(runs, 1);
   assert.equal(
     await page.evaluate(() => window.fixture.context().result.traces[0].statistics.first),

@@ -1,5 +1,5 @@
 import { passiveValue } from '../../../lib/passive-value';
-import { libraries, pinPositions, type Circuit, type Part } from '../../../lib/circuit';
+import { libraries, type Circuit, type Part } from '../../../lib/circuit';
 import { displayPartValue, partFields, partFootprint, unitGraphics } from '../../../lib/library';
 import { primitiveInitialCondition } from '../../../lib/simulation-initial-conditions';
 import {
@@ -10,6 +10,7 @@ import {
 import { child, children, val } from '../../../lib/sexpr';
 import {
   spiceLibrary,
+  spiceNoConnectPins,
   spiceNets,
   type SpiceCircuit,
   type SpiceDeck,
@@ -29,43 +30,60 @@ import {
 export const isEmcFlyback = (d: Circuit) =>
   d.parts.some((p) => p.libId === 'EMC_Demo:Wurth_750311591');
 export const emcFlybackResistors = [
+  'R1',
   'R2',
   'R3',
   'R4',
   'R5',
+  'R6',
+  'R7',
   'R8',
   'R9',
   'R10',
-  'R20',
+  'R11',
+  'R13',
+  'R14',
   'R15',
   'R16',
   'R17',
   'R18',
   'R19',
+  'R20',
   'R21',
   'R22',
 ];
 export const emcFlybackCapacitors = [
+  'C1',
+  'C2',
+  'C3',
   'C4',
   'C5',
   'C6',
+  'C7',
+  'C8',
+  'C9',
   'C10',
   'C11',
   'C12',
   'C13',
+  'C14',
   'C15',
+  'C16',
   'C18',
   'C19',
   'C20',
   'C21',
   'C22',
+  'C23',
+  'C24',
 ];
 const resistors = emcFlybackResistors;
 const capacitors = emcFlybackCapacitors;
 const sources = new Set(['V1', 'V2', 'I1']);
 const virtualResistors = new Set(['R21', 'R22']);
-const configurable = new Set([...resistors, ...capacitors, ...sources]);
-const zeroNames = ['PGND', 'SGND'];
+const inductors = ['L1', 'L2'];
+const configurable = new Set([...resistors, ...capacitors, ...inductors, ...sources]);
+const zeroNames = ['PGND'];
 
 function sourceFields(part: Part) {
   return effectiveSimulationModelFields(part, partFields(part));
@@ -133,8 +151,8 @@ function validate(circuit: SpiceCircuit) {
       throw new Error(`${expected.ref}: restore the bundled EMC Flyback symbol and reference.`);
     assertSimulationModelConfiguration(p);
     if (partFields(p)['OpenPE.ModelSource'] === 'basic' && !configurable.has(p.ref))
-      throw new Error(`${p.ref}: no basic model is included for this omitted EMC Flyback device.`);
-    if (p.excludeFromSimulation)
+      throw new Error(`${p.ref}: retain this device's reviewed EMC Flyback model.`);
+    if (!participatesInSimulation(p) !== expected.excluded)
       throw new Error(
         `${p.ref}: this bounded EMC Flyback model requires the original simulation participation.`,
       );
@@ -144,11 +162,11 @@ function validate(circuit: SpiceCircuit) {
       throw new Error(`${p.ref}: this EMC Flyback device requires its original model.`);
     if (
       !model &&
-      (initial['OpenPE.InitialCurrent'] !== undefined ||
+      ((initial['OpenPE.InitialCurrent'] !== undefined && p.ref !== 'L2') ||
         (initial['OpenPE.InitialVoltage'] !== undefined && !capacitors.includes(p.ref)))
     )
       throw new Error(
-        `${p.ref}: initial conditions are not supported for this omitted EMC Flyback device.`,
+        `${p.ref}: this initial condition is not supported by the EMC Flyback device.`,
       );
     const pins = unitGraphics(spiceLibrary(d, p), p.unit || 1).flatMap((s) => children(s, 'pin'));
     const signature = pins
@@ -201,7 +219,11 @@ function validate(circuit: SpiceCircuit) {
         throw new Error(
           `${p.ref}: retain the original value rating and use a single numeric component value.`,
         );
-      value(p, model ?? (resistors.includes(p.ref) ? 'R' : 'C'), model !== undefined);
+      value(
+        p,
+        model ?? (resistors.includes(p.ref) ? 'R' : inductors.includes(p.ref) ? 'L' : 'C'),
+        model !== undefined,
+      );
     } else if (p.value !== expected.value)
       throw new Error(
         `${p.ref}: this bounded EMC Flyback model requires the bundled value ${expected.value}.`,
@@ -217,28 +239,9 @@ function validate(circuit: SpiceCircuit) {
     throw new Error(
       'EMC Flyback connectivity changed. Restore its bundled topology before using this bounded model.',
     );
-  const noConnectPins = (d.pages?.map(({ circuit }) => circuit) ?? [d])
-    .flatMap((sheet) =>
-      (sheet.noConnects ?? []).map((marker) =>
-        sheet.parts
-          .flatMap((p) => {
-            const pins = unitGraphics(sheet.libraries[p.libId], p.unit || 1).flatMap((s) =>
-              children(s, 'pin'),
-            );
-            return pinPositions(p, sheet.libraries[p.libId]).flatMap((position, i) =>
-              Math.abs(position.x - marker.x) < 1e-5 && Math.abs(position.y - marker.y) < 1e-5
-                ? [`${p.ref}.${val(child(pins[i], 'number'))}`]
-                : [],
-            );
-          })
-          .sort()
-          .join('|'),
-      ),
-    )
-    .sort();
-  if (JSON.stringify(noConnectPins) !== JSON.stringify(profile.noConnectPins))
+  if (JSON.stringify(spiceNoConnectPins(d)) !== JSON.stringify(profile.noConnectPins))
     throw new Error(
-      'EMC Flyback supports no-connect markers only on the original omitted auxiliary winding.',
+      'EMC Flyback supports no-connect markers only on the reviewed auxiliary winding terminals.',
     );
   return nets;
 }
@@ -274,7 +277,7 @@ export function buildEmcFlybackSpice(d: Circuit, c: TransientConfig): SpiceDeck 
   const nodes = new Set<string>(['0']);
   const lines = [
     'OpenPE EMC Flyback closed-loop behavioural transient',
-    '.options reltol=0.001 abstol=1e-9 gmin=1e-10',
+    '.options method=gear reltol=0.001 abstol=1e-9 gmin=1e-10 itl4=100',
     '.param CTR=1 FOPTO=20k RDIV=30k',
     ...models.models.map((_, index) => `.include example-model-${index}.lib`),
   ];
@@ -318,11 +321,18 @@ export function buildEmcFlybackSpice(d: Circuit, c: TransientConfig): SpiceDeck 
         : {}),
     });
   }
-  for (const ref of ['D2', 'D3', 'D7']) {
+  for (const [ref, name] of Object.entries({
+    D1: 'EMC_SS510C',
+    D2: 'EMC_ES2D',
+    D3: 'EMC_SS510C',
+    D5: 'EMC_RED',
+    D6: 'EMC_GREEN',
+    D7: 'EMC_SS510C',
+  })) {
     const a = node(ref, '2'),
       k = node(ref, '1');
     addNodes(a, k);
-    lines.push(`${ref} ${a} ${k} ${ref === 'D2' ? 'EMC_ES2D' : 'EMC_SS510C'}`);
+    lines.push(`${ref} ${a} ${k} ${name}`);
     currents.push({
       label: `I(${ref}) · pin 2 → 1`,
       unit: 'A',
@@ -342,14 +352,14 @@ export function buildEmcFlybackSpice(d: Circuit, c: TransientConfig): SpiceDeck 
       a = node(ref, '1'),
       b = node(ref, '2');
     addNodes(a, b);
-    lines.push(`${ref} ${a} ${b} ${sourceExpression(p)}`);
-    if (ref.startsWith('V'))
-      currents.push({
-        label: `I(${ref}) · pin 1 → 2`,
-        unit: 'A',
-        vector: `i(${ref.toLowerCase()})`,
-        targets: [{ kind: 'current', id: p.id }],
-      });
+    if (ref === 'I1') lines.push(`VSTEP ${a} emc_load 0`);
+    lines.push(`${ref} ${ref === 'I1' ? 'emc_load' : a} ${b} ${sourceExpression(p)}`);
+    currents.push({
+      label: `I(${ref}) · pin 1 → 2`,
+      unit: 'A',
+      vector: ref === 'I1' ? 'i(vstep)' : `i(${ref.toLowerCase()})`,
+      targets: [{ kind: 'current', id: p.id }],
+    });
   }
   const bus = node('T1', '1'),
     drain = node('Q1', '2'),
@@ -357,13 +367,59 @@ export function buildEmcFlybackSpice(d: Circuit, c: TransientConfig): SpiceDeck 
     cs = node('Q1', '3'),
     sec = node('D3', '2'),
     out = node('D3', '1');
-  addNodes(bus, drain, gate, cs, sec, out);
+  const secondary = node('T1', '10');
+  addNodes(bus, drain, gate, cs, sec, out, secondary);
+  const commonMode = value(part('L1'), 'L');
+  const choke = part('L2');
+  const initial = primitiveInitialCondition('L', partFields(choke), 'L2');
+  // Open selector positions have a high off resistance. Every branch
+  // terminates on its actual header, including the chassis and Y-cap links.
+  for (const [ref, pin, closed] of [
+    ['CM1', 1, false],
+    ['CM2', 1, false],
+    ['DM', 1, false],
+    ['YCAP', 1, true],
+    ['RG', 3, false],
+    ['RG', 5, false],
+    ['SNUB', 1, true],
+    ['SGCH', 1, false],
+    ['YPS', 1, true],
+    ['YPS', 3, false],
+    ['CASE', 1, false],
+    ['CASE', 3, false],
+    ['CASE', 5, true],
+  ] as const) {
+    const a = node(ref, String(pin)),
+      b = node(ref, String(pin + 1));
+    addNodes(a, b);
+    lines.push('R_' + ref + '_' + pin + ' ' + a + ' ' + b + (closed ? ' 0.01' : ' 1G'));
+  }
+  addNodes(node('F1', '1'), node('F1', '2'), node('L1', '3'));
   lines.push(
+    'RF1 ' + node('F1', '1') + ' ' + node('F1', '2') + ' 0.06',
+    'RCP ' + node('L1', '1') + ' emc_cp 0.05',
+    'RCN ' + node('L1', '3') + ' emc_cn 0.05',
+    'LCP emc_cp ' + node('L1', '2') + ' ' + commonMode,
+    'LCN emc_cn ' + node('L1', '4') + ' ' + commonMode,
+    'KCM LCP LCN 0.995',
+    'CcmP ' + node('L1', '1') + ' ' + node('L1', '2') + ' 18p',
+    'CcmN ' + node('L1', '3') + ' ' + node('L1', '4') + ' 18p',
+    'RcoreP ' + node('L1', '1') + ' ' + node('L1', '2') + ' 68k',
+    'RcoreN ' + node('L1', '3') + ' ' + node('L1', '4') + ' 68k',
+    'RDM ' + node('L2', '1') + ' emc_dm 0.035',
+    'L2 emc_dm ' +
+      node('L2', '2') +
+      ' ' +
+      value(choke, 'L') +
+      (initial === undefined ? '' : ' IC=' + initial),
+    'CTAB ' + drain + ' ' + node('CASE', '1') + ' 30p',
+    'XU2 ' + node('U2', '3') + ' ' + node('U2', '1') + ' ' + node('U2', '2') + ' EMC_BIAS',
+    'EVOUT emc_out 0 ' + out + ' ' + secondary + ' 1',
     `VRG ${node('RG', '1')} ${node('RG', '2')} 0`,
     `RPRI ${bus} emc_pri 0.015`,
     `LPRI emc_pri ${drain} 8u`,
     `RSEC ${sec} emc_sec 0.01`,
-    `LSEC 0 emc_sec 3.555555555555555u`,
+    `LSEC ${secondary} emc_sec 3.555555555555555u`,
     'KFLYBACK LPRI LSEC 0.9747',
     `MQ1 ${drain} ${gate} emc_source EMC_IRF520N`,
     `LPCB emc_source ${cs} 10n`,
@@ -375,6 +431,19 @@ export function buildEmcFlybackSpice(d: Circuit, c: TransientConfig): SpiceDeck 
     ),
   );
   currents.push(
+    {
+      label: 'I(L1) · pin 1 → 2',
+      unit: 'A',
+      vector: 'i(lcp)',
+      targets: [{ kind: 'current', id: part('L1').id }],
+    },
+    { label: 'I(L1) · pin 3 → 4', unit: 'A', vector: 'i(lcn)' },
+    {
+      label: 'I(L2) · pin 1 → 2',
+      unit: 'A',
+      vector: 'i(l2)',
+      targets: [{ kind: 'current', id: choke.id }],
+    },
     {
       label: 'I(Q1) · drain pin 2 → source pin 3',
       unit: 'A',
@@ -407,9 +476,10 @@ export function buildEmcFlybackSpice(d: Circuit, c: TransientConfig): SpiceDeck 
     trace.targets!.push(entry.target);
     if (d.labels.some((label) => label.id === entry.target.id)) trace.label = `V(${entry.label})`;
   }
-  // Put the regulated output first for result restoration and scientific checks.
-  const output = traces.findIndex((t) => t.vector === `v(${out})`);
-  if (output > 0) traces.unshift(...traces.splice(output, 1));
+  // Compare the isolated output across the two terminals of the load.
+  const output = traces.find((t) => t.vector === `v(${out})`)!;
+  output.label = 'V(VOUT to PGND)';
+  traces.unshift({ label: 'V(VOUT)', unit: 'V', vector: 'v(emc_out)' });
   traces.push({ label: 'V(Q1 internal source)', unit: 'V', vector: 'v(emc_source)' });
   traces.push(...currents);
   const vectors = traces.map((t) => t.vector).join(' ');
@@ -434,9 +504,10 @@ export function buildEmcFlybackSpice(d: Circuit, c: TransientConfig): SpiceDeck 
     stop: c.stop,
     assumptions: [
       'Pinned AI-PCB-layout EMC Flyback closed-loop behavioural bench: fitted IRF520N, generic ES2D/SS510C and behavioural UC3845B/TL431/LTV817; these are approximate non-vendor models.',
-      'Visible virtual V1/R21 feed VBUS after the omitted input EMI/protection network; V2 supplies the controller VCC instead of modeling L78L12 regulation. RG selects R5; drain snubber, indicators, output bleeder, auxiliary winding, case and common-mode/Y-cap paths are omitted. PGND and SGND share simulator ground only.',
+      'V1 and R21 supply J1 and J2 through F1, D1, the common-mode choke (k = 0.995) and L2. U2 provides bias with average controller supply current. V2 sets the chassis relative to PGND. VOUT is measured across the isolated load.',
+      'RG selects R5. SNUB, YCAP, CASE pins 5–6 and YPS pins 1–2 are closed. CM1, CM2, DM and SGCH are open. Tab-to-case capacitance is 30 pF. The auxiliary winding is unconnected and R12/C17 are unpopulated.',
       'T1 uses 8 uH primary, 1.5 turns ratio, coupling 0.9747 and fixed winding/ESR parasitics from the upstream bench. Visible R22 and I1 define the output load. Source waveforms, source resistance and output resistance follow the current schematic; initial conditions approximate steady state. External testbench losses are excluded from PCB heat.',
-      'Current values and supported R/C values follow the current native schematic. Q1 heat uses the fitted model drain-source current and its internal source voltage, excluding the series 10 nH source parasitic, gate, controller, transformer and omitted-device losses.',
+      'R, C and choke values follow the schematic. Q1 heat uses the channel terminals, excluding its 10 nH source parasitic, gate, controller and magnetics. PTC and jumper resistances are fixed.',
       'The model supports electrical trends and a bounded board heat-source estimate; it does not predict conducted EMC, junction/case temperature, complete board losses or production safety.',
     ],
   };

@@ -12,21 +12,44 @@ const bundle = await build({
     contents: `
       import React from 'react';
       import {createRoot} from 'react-dom/client';
+      import {createPortal} from 'react-dom';
       import Navigation from './components/ProjectNavigation';
-      const projects=[{id:'a',title:'Project A',unsaved:false,sessions:[
+      import {WorkspacePresentationContext, createWorkspacePresentation} from './components/WorkspacePresentation';
+      const projects=[{id:'a',title:'Project A',unsaved:true,sessions:[
         {id:'session-a',title:'Existing conversation',pinned:true},
         {id:'session-a-latest',title:'Latest conversation'},
         {id:'session-a-archived',title:'Archived conversation',archived:true}]},
         {id:'b',title:'Project B',unsaved:false,sessions:[{id:'session-b',title:'Other project conversation'}]},
         {id:'empty',title:'Empty navigation',unsaved:false}];
       window.menuEvents=[];
-      createRoot(document.getElementById('root')).render(<nav className="nav-rail">
-        <Navigation projects={projects} activeId="a" activeSessionId="session-a"
-          onSelect={(id,sessionId)=>window.menuEvents.push({kind:'select',id,sessionId})}
-          onNewSession={id=>window.menuEvents.push({kind:'session',id})}
-          onAction={(id,action)=>window.menuEvents.push({kind:'file',id,action})}
-          onSelectSession={()=>{}} onSessionAction={()=>{}}/>
-      </nav>);`,
+      const presentation=createWorkspacePresentation();
+      presentation.publishProjects(projects);
+      // Each editor retains its own rail in a detached portal when inactive.
+      const hosts=projects.map(()=>document.createElement('div'));
+      const root=createRoot(document.getElementById('root'));
+      function Surface({host,active,id,sessionId}){
+        React.useLayoutEffect(()=>{
+          if(!active)return;
+          document.body.append(host);
+          return ()=>host.remove();
+        },[active,host]);
+        return createPortal(<nav className="nav-rail">
+          <Navigation active={active} activeId={id} activeSessionId={sessionId}
+            onSelect={(id,sessionId)=>{
+              window.menuEvents.push({kind:'select',id,sessionId});
+              select(id,sessionId);
+            }}
+            onNewSession={id=>window.menuEvents.push({kind:'session',id})}
+            onAction={(id,action)=>window.menuEvents.push({kind:'file',id,action})}
+            onSelectSession={select} onSessionAction={()=>{}}/>
+        </nav>,host);
+      }
+      const select=(activeId,sessionId)=>root.render(
+        <WorkspacePresentationContext.Provider value={presentation}>
+          {projects.map(({id},i)=><Surface key={id} id={id} active={activeId===id}
+            host={hosts[i]} sessionId={sessionId}/>)}
+        </WorkspacePresentationContext.Provider>);
+      select('a','session-a');`,
   },
   bundle: true,
   write: false,
@@ -41,6 +64,7 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage({ viewport: { width: 700, height: 520 } });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.setContent('<div id="root"></div>');
@@ -57,27 +81,109 @@ try {
   const list = rail.locator('.project-navigation');
   assert.ok(await list.evaluate((node) => node.scrollHeight > node.clientHeight));
   const railBounds = await rail.boundingBox();
-  for (const item of [first, rail.locator('.project-session-dot').first(), second]) {
+  assert.equal(railBounds.width, 44);
+  for (const folder of [first, second]) {
+    const icon = await folder.locator('svg').boundingBox();
+    assert.equal(icon.width, 20);
+    assert.equal(icon.height, 20);
+  }
+  const expectOpenFolder = async (folder) => {
+    await folder.locator('svg').waitFor();
+    assert.equal(await folder.getAttribute('aria-current'), 'page');
+    assert.equal(await rail.locator('.project-folder .active').count(), 1);
+  };
+  const outlines = () =>
+    rail
+      .locator('.project-folder path')
+      .evaluateAll((paths) => paths.map((path) => getComputedStyle(path).d));
+  const [open, closed] = await outlines();
+  assert.notEqual(open, closed);
+  assert.deepEqual(await rail.locator('.project-folder').allTextContents(), ['', '', '']);
+  await expectOpenFolder(first);
+  const sessions = rail.locator('.project-session');
+  for (const item of [first, sessions.first(), second]) {
     const box = await item.boundingBox();
+    assert.equal(box.width, 36);
     assert.equal(box.x + box.width / 2, railBounds.x + railBounds.width / 2);
+  }
+  assert.deepEqual(
+    await sessions.evaluateAll((rows) =>
+      rows.map((row) => {
+        const above = getComputedStyle(row, '::before');
+        const below = getComputedStyle(row, '::after');
+        return [above.width, above.top, below.content !== 'none'];
+      }),
+    ),
+    [
+      ['1px', '-10px', true],
+      ['1px', '0px', false],
+      ['1px', '-10px', false],
+    ],
+  );
+  for (const session of await sessions.all()) {
+    const current = (await session.getAttribute('aria-current')) === 'true';
+    const dot = session.locator('.project-session-dot');
+    const box = await dot.boundingBox();
+    assert.equal(box.width, current ? 6 : 8);
+    assert.equal(box.x + box.width / 2, railBounds.x + railBounds.width / 2);
+    assert.equal(
+      await dot.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return style.backgroundColor === style.color && style.outlineStyle === 'solid';
+      }),
+      current,
+    );
   }
   await rail.evaluate((node) => node.style.removeProperty('height'));
   const popup = page.getByRole('tooltip');
-  await page.locator('[data-session-id="session-a"]').focus();
-  await popup.getByText('Project A', { exact: true }).waitFor();
-  await popup.getByText('Existing conversation', { exact: true }).waitFor();
+  await page.locator('[data-session-id="session-a"]').hover();
+  await popup.filter({ hasText: /^Existing conversation$/ }).waitFor();
   await page.locator('[data-session-id="session-b"]').focus();
-  await popup.getByText('Project B', { exact: true }).waitFor();
-  await popup.getByText('Other project conversation', { exact: true }).waitFor();
+  await popup.filter({ hasText: /^Other project conversation$/ }).waitFor();
   await first.focus();
-  await popup.getByText('Project A', { exact: true }).waitFor();
-  assert.equal(await popup.locator('.dock-name-project').count(), 0);
+  await popup.filter({ hasText: /^Project A$/ }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.menuEvents), []);
   await first.click();
   await first.click();
+  assert.equal(
+    await rail
+      .locator('.project-folder path')
+      .evaluateAll((paths) => paths.flatMap((path) => path.getAnimations()).length),
+    0,
+  );
+  const pause = await page.addStyleTag({
+    content: '.project-folder path { animation-play-state: paused !important; }',
+  });
   await second.click();
+  await expectOpenFolder(second);
+  const frames = await rail.locator('.project-folder path').evaluateAll((paths) =>
+    paths.flatMap((path) =>
+      path.getAnimations().map((animation) => {
+        const duration = animation.effect.getTiming().duration;
+        return [0, 0.5, 1, 0.5].map((fraction) => {
+          animation.currentTime = duration * fraction;
+          return getComputedStyle(path).d;
+        });
+      }),
+    ),
+  );
+  assert.equal(frames.length, 2);
+  assert.equal(new Set(frames[0]).size, 3, 'The flap passes through an intermediate shape.');
+  assert.deepEqual(frames[0].slice(0, 3), [open, frames[1][1], closed]);
+  assert.deepEqual(frames[1].slice(0, 3), [closed, frames[0][1], open]);
+  await page.locator('[data-session-id="session-a"]').click();
+  await expectOpenFolder(first);
+  assert.deepEqual(await outlines(), [frames[0][1], frames[1][1], closed], 'Reverse at mid-frame');
+  await pause.evaluate((node) => node.remove());
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.locator('[data-session-id="session-b"]').click();
+  assert.deepEqual(await outlines(), [closed, open, closed]);
   await first.focus();
   await first.press('Enter');
+  await expectOpenFolder(first);
+  assert.equal(await rail.evaluate((node) => node.getAnimations({ subtree: true }).length), 0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  assert.deepEqual(await outlines(), [open, closed, closed]);
   await first.press('Space');
   const beforeComposition = await page.evaluate(() => window.menuEvents.length);
   await first.evaluate((element) =>
@@ -197,6 +303,18 @@ try {
     path: 'test-results/project-session-menu/dark.png',
     animations: 'disabled',
   });
+  await page.keyboard.press('Escape');
+  await page.locator('[data-session-id="session-a-latest"]').click();
+  await expectOpenFolder(first);
+  await page.mouse.move(300, 300);
+  await page.evaluate(() => document.activeElement.blur());
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme);
+    await rail.screenshot({
+      path: `test-results/project-session-menu/rail-${theme}.png`,
+      animations: 'disabled',
+    });
+  }
   assert.deepEqual(errors, []);
   console.log(
     'PASS: Project folders select the latest unarchived session without creating one; New session stays explicit, with keyboard/IME, focus and narrow-layout coverage.',

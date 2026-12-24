@@ -1,0 +1,53 @@
+(footprint "MountingHole_M3_tight"
+  (version 20260206)
+  (generator "openpe")
+  (layer "F.Cu")
+  (descr "Mounting Hole 3.0mm, no annular. Trust me, even 2.9mm fit nicely for M3 scews, but yeah, it's tight af. so 3,0 mm for everyone ordering after May 17, 2025")
+  (tags "mounting hole 3.0mm no annular")
+  (property "Reference" "REF**"
+    (at 0.1 0.1 0)
+    (layer "F.SilkS")
+    (hide yes)
+    (effects
+      (font
+        (size 0.6 0.6)
+        (thickness 0.1))))
+  (property "Value" "MountingHole_M3_tight"
+    (at 0 3.5 0)
+    (layer "F.Fab")
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (clearance 1.3)
+  (attr board_only exclude_from_pos_files exclude_from_bom)
+  (duplicate_pad_numbers_are_jumpers no)
+  (fp_circle
+    (center 0 0)
+    (end 2.5 0)
+    (stroke
+      (width 0.15)
+      (type solid))
+    (fill no)
+    (layer "Cmts.User"))
+  (fp_circle
+    (center 0 0)
+    (end 2.75 0)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (fill no)
+    (layer "F.CrtYd"))
+  (fp_text user "${REFERENCE}"
+    (at 0.3 0 0)
+    (layer "F.Fab")
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (pad "" np_thru_hole circle
+    (at 0 0 0)
+    (size 3 3)
+    (drill 3)
+    (layers "*.Cu" "*.Mask"))
+  (embedded_fonts no))

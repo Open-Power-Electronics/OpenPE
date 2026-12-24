@@ -109,6 +109,7 @@ function shapeSchema(depth: number, drawing: Drawing): Record<string, unknown> {
 }
 export const modelCadShapeSchema = shapeSchema(0, 'assembly');
 export const componentStepBooleanSchema = booleanSchema(0, 'component');
+export const panelLabelLimit = 64;
 export const modelCadObjectSchema = object(
   {
     id: identity,
@@ -122,12 +123,33 @@ export const modelCadObjectSchema = object(
     material: { enum: ['aluminium', 'pmma', 'plastic'] },
     opacity: number(0.05, 1),
     color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$', minLength: 7, maxLength: 7 },
+    labels: {
+      type: 'array',
+      minItems: 1,
+      maxItems: panelLabelLimit,
+      items: object({
+        text: { type: 'string', minLength: 1, maxLength: 40, pattern: '^[^\\x00-\\x1f\\x7f]+$' },
+        x: number(-500, 500),
+        y: number(-500, 500),
+        heightMm: number(0.5, 20),
+        rotation: { enum: [0, 90, 180, 270] },
+      }),
+    },
     profile: modelCadProfileSchema,
     edgeTreatment: modelCadEdgeTreatmentSchema,
     finishes: finishSchema,
     boolean: booleanSchema(0, 'assembly'),
   },
-  ['profile', 'edgeTreatment', 'finishes', 'boolean', 'color', 'topDiameterMm', 'footprintId'],
+  [
+    'profile',
+    'edgeTreatment',
+    'finishes',
+    'boolean',
+    'color',
+    'topDiameterMm',
+    'footprintId',
+    'labels',
+  ],
 );
 export const modelCadSchema = object({
   version: { const: 1 },

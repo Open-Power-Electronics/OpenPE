@@ -1,0 +1,42 @@
+{
+  "id": "bldc-inverter",
+  "repository": "https://github.com/enkhbold470/kicad-projects",
+  "commit": "ed46643a839d66541489124677bd557a8f830163",
+  "source": "spinner/kicad/spinner",
+  "license": "LICENSE",
+  "author": "enkhbold470 (Spinner)",
+  "spdx": "CERN-OHL-S-2.0",
+  "files": {
+    "LICENSE": "253ad3f89603e728abfa60c36fbcaf8225cf55c1eab12725f19fb3d74d647f3a",
+    "README.md": "fd94d6ef8642f42cc4b38bb19b513211f3ddabb535fc08074174651805220cd5",
+    "spinner/README.md": "6738d3bba0a3d0737b47c2378bca646a14061856bc99667526e829c2b5480fae",
+    "spinner/kicad/models/maixu_mx126_5.0_02p.wrl": "8e5375109b0ad4123ddd3c568fdf3b6c3113c94cfd19401a2c2dd662b37e7d26",
+    "spinner/kicad/models/maixu_mx126_5.0_03p.wrl": "5b4d97dd7d1f252238847923a9b949d05384b30d21a8433104e125640eed2ce8",
+    "spinner/kicad/spinner.kicad_pcb": "45048401dec2e7891b3e819a766b6dfc284169e15b1b3e0a8d587c77eddd5ace",
+    "spinner/kicad/spinner.kicad_pro": "6dcd2094f7085ae48202af577ab362ddc8622b772f75714b9c5376992e28f552",
+    "spinner/kicad/spinner.kicad_sch": "2b7da04379fdd0371337bfb3cf1bf3c816bb1ca49006b21f4b6d8ccee001ca47"
+  },
+  "kicad": "bc82151111e9edddf4295228e6ceb5e0584c9c3e",
+  "models": {
+    "Button_Switch_SMD.3dshapes/SW_SPDT_PCM12.step": "a10ea113b1599b80249c9f289ca60875d1442ab8e7b62a025b047afe6e77cf92",
+    "Capacitor_SMD.3dshapes/CP_Elec_8x10.5.step": "ae35c4f1043bc64d44be9822563a47867ce2b6bed1663a1144d81c9b58368562",
+    "Capacitor_SMD.3dshapes/C_0603_1608Metric.step": "4857b3dc717675bf1fb22edda622ac3b3ae03cf44d81eefaf3fa3ba3a86d84c1",
+    "Capacitor_SMD.3dshapes/C_0805_2012Metric.step": "9a669c1a2f1ea25b88b401acef6efeaa80a067bd7da9db6993de719a7fbe155c",
+    "Connector_JST.3dshapes/JST_GH_SM03B-GHS-TB_1x03-1MP_P1.25mm_Horizontal.step": "c02685bf34438acc08c7d8a43f3da26bb5c288e7078b4632446b5be81f15feaf",
+    "Connector_PinHeader_1.27mm.3dshapes/PinHeader_2x05_P1.27mm_Vertical_SMD.step": "d287b971aeda48cb67beb9ed000c622650132162ad000815a77524fb92021e0a",
+    "Crystal.3dshapes/Crystal_SMD_3225-4Pin_3.2x2.5mm.step": "d2a89df82ee5f0f56ef23ee59c8161b8d4e92af2b21959d72778316dde3f9f22",
+    "Diode_SMD.3dshapes/D_SMA.step": "1cfddd4e3b1bf22b8fc6ee3258c2aade882ed7b85b528e23b9db42437775a1db",
+    "Diode_SMD.3dshapes/D_SOD-123.step": "b3dc4065573abc72e3d5b4cca0e908f72a24205a41b6284b1f75ccacbe99adf8",
+    "Inductor_SMD.3dshapes/L_0603_1608Metric.step": "b0136ad7160588d2f5dac8c85da84a35646db656b5bc54bbb873b6b548eedbb3",
+    "Inductor_SMD.3dshapes/L_Changjiang_FNR4030S.step": "ecbb54182b8db8c46bef1197bd250a4f1fd78c00b7597348a47d8af567b55a42",
+    "LED_SMD.3dshapes/LED_0603_1608Metric.step": "98343205ec260ec165026ba2d44329a23096779ac36c553ea84aa7b370242e6d",
+    "Package_QFP.3dshapes/LQFP-32_7x7mm_P0.8mm.step": "be0e412f1c66fee70039b0e109e0cc7c823161dda97593718afa97569bc61ce3",
+    "Package_SO.3dshapes/SO-8_3.9x4.9mm_P1.27mm.step": "3a43c30f85df84a46f7a811d70f537f4954705952036b0e4529a19de2e15a1f2",
+    "Package_SO.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step": "07f46cff378d30e6c27dfd5a03092c795323f86d91c71fc7e743f4f418dc553a",
+    "Package_TO_SOT_SMD.3dshapes/SOT-89-3.step": "844c0bb504d0c383535d9845c6376fe7a4053241a2ede8d8ef694df3fcfc37c8",
+    "Package_TO_SOT_SMD.3dshapes/TDSON-8-1.step": "5a963e380dc0ff0eec7e2ba3f7e348613ee7c8d464841726d7b5dfbac6af3411",
+    "Package_TO_SOT_SMD.3dshapes/TSOT-23-6.step": "1007b8f67a3e81e2c5182bfd1fd27afe4d8d3710e0bfa1a14b8a91db8b595eb5",
+    "Resistor_SMD.3dshapes/R_0603_1608Metric.step": "1875571c326d0d9e96f36b4efeb8094068ef7619f0a449c781caf0b49c2e5861",
+    "Resistor_SMD.3dshapes/R_2512_6332Metric.step": "76b2052a3c120193de7cdc0af99157b6f375e9a4af7721e3e3d012968c877f27"
+  }
+}

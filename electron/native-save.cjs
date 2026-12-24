@@ -5,8 +5,75 @@ const {
   preflightNativeProject,
   writeNativeProject,
   savedAssembly,
+  nativeName,
+  nativeSources,
 } = require('./native-project.cjs');
 const { designFile } = require('./project-locks.cjs');
+
+function renameEntry(project) {
+  const stem = project.name;
+  const entry = stem + '.kicad_pro';
+  if (
+    typeof stem !== 'string' ||
+    !stem ||
+    stem.length > 120 ||
+    stem.trim() !== stem ||
+    /[. ]$|[\/\\\x7f]|\.kicad_(?:pro|sch|pcb)$/i.test(stem) ||
+    !nativeName(entry) ||
+    Buffer.byteLength(entry) > 230
+  )
+    throw new Error('Use a valid project filename without a path or KiCad extension.');
+  return entry;
+}
+
+async function planRename(file, original, bundle, sources) {
+  if (!sources?.has(original.entry))
+    throw new Error('Reopen the saved project before renaming its files.');
+  const directory = path.dirname(file);
+  const destination = new Set(bundle.files.map((item) => item.name));
+  const previous = new Set(original.files.map((item) => item.name));
+  const retire = [];
+  for (const name of sources.keys()) {
+    if (destination.has(name)) continue;
+    if (!previous.has(name) && !/\.fcstd$/i.test(name))
+      throw new Error(`The rename is missing ${name}. Save the project first.`);
+    retire.push(name);
+  }
+  // A stray companion would be picked up on the next Open even if the
+  // current design does not produce that particular file.
+  const stem = bundle.entry.slice(0, -'.kicad_pro'.length).toLowerCase();
+  const reserved = new Set(
+    ['.kicad_pro', '.kicad_sch', '.kicad_pcb', '.kicad_dru', '.kicad_sym', '.fcstd', '.pretty'].map(
+      (extension) => stem + extension,
+    ),
+  );
+  const root = await fs.lstat(directory);
+  if (!root.isDirectory() || root.isSymbolicLink()) throw new Error('Invalid project directory.');
+  for (const sub of ['', 'symbols', 'footprints']) {
+    const parent = path.join(directory, sub);
+    if (sub) {
+      const info = await fs.lstat(parent).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (!info) continue;
+      if (!info.isDirectory() || info.isSymbolicLink())
+        throw new Error('Invalid project library directory.');
+    }
+    for (const name of await fs.readdir(parent)) {
+      if (!reserved.has(name.toLowerCase())) continue;
+      // Prior renames leave empty library directories in place. They carry
+      // no files and can safely receive the library again.
+      if (name === bundle.entry.slice(0, -'.kicad_pro'.length) + '.pretty') {
+        const library = path.join(parent, name);
+        const info = await fs.lstat(library);
+        if (info.isDirectory() && !info.isSymbolicLink() && !(await fs.readdir(library)).length)
+          continue;
+      }
+      throw new Error(`The destination ${name} already exists. Choose a different name.`);
+    }
+  }
+  return { sources, retire };
+}
 
 function createNativeSave({
   parseProject,
@@ -19,18 +86,35 @@ function createNativeSave({
   prepareProjectFiles,
   atomicWrite,
 }) {
-  return async ({ source, name, saveAs, fileId }) => {
+  return async ({ source, name, saveAs, fileId, renameFiles = false }) => {
     if (typeof source !== 'string') throw new Error('Invalid project.');
+    if (typeof renameFiles !== 'boolean' || (renameFiles && saveAs))
+      throw new Error('Invalid project rename request.');
     const savedProject = parseProject(source);
     const sourceFile = fileGrants.get(fileId);
     let file = sourceFile && /\.kicad_pro$/i.test(sourceFile) ? sourceFile : null;
-    if (!file || saveAs) {
+    const inExamples = (candidate) =>
+      exampleRoots.some((root) => {
+        const relative = path.relative(root, candidate);
+        return (
+          relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
+        );
+      });
+    const entry = renameFiles ? renameEntry(savedProject) : undefined;
+    const rename = renameFiles && file && !inExamples(file) && !fileGrants.isLocalExample(fileId);
+    if (rename) {
+      if (savedProject.nativeFiles?.entry !== path.basename(file))
+        throw new Error('The project destination changed. Reopen the project.');
+      file = path.join(path.dirname(file), entry);
+    } else if (!file || saveAs || renameFiles) {
       const result = await showSaveDialog({
         title: 'Save KiCad project',
         buttonLabel: 'Save project',
-        defaultPath: `${String(name || savedProject.name || 'project')
-          .replace(/\.kicad_(?:pro|sch|pcb)$/i, '')
-          .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')}.kicad_pro`,
+        defaultPath:
+          entry ??
+          `${String(name || savedProject.name || 'project')
+            .replace(/\.kicad_(?:pro|sch|pcb)$/i, '')
+            .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')}.kicad_pro`,
         filters: [{ name: 'KiCad Project', extensions: ['kicad_pro'] }],
       });
       if (result.canceled || !result.filePath) return null;
@@ -38,14 +122,7 @@ function createNativeSave({
       if (!file.toLowerCase().endsWith('.kicad_pro')) file += '.kicad_pro';
       // Existing grants may save their own example. Pickers cannot target any
       // application-owned example folder, including another example's assets.
-      if (
-        exampleRoots.some((root) => {
-          const relative = path.relative(root, file);
-          return (
-            relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
-          );
-        })
-      )
+      if (inExamples(file))
         throw new Error('Choose a save location outside the bundled example folders.');
     }
     const owner = fileGrants.find(file);
@@ -62,6 +139,13 @@ function createNativeSave({
         originalAssembly,
         expectedAssembly: owner === fileId ? originalAssembly : undefined,
       };
+      if (rename && sourceFile !== file)
+        options.rename = await planRename(
+          file,
+          projectNativeFiles(savedProject, path.basename(sourceFile)),
+          bundle,
+          fileGrants.nativeSources(fileId),
+        );
       const planned = await preflightNativeProject(file, bundle, options);
       const originalFileCount = bundle.files.length;
       await prepareModelSources?.(savedProject, bundle, file, sourceFile);
@@ -97,7 +181,7 @@ function createNativeSave({
         for (const { target, source } of only ? [only] : targets) {
           const shared = fileGrants.owners(target).some((owner) => owner !== fileId);
           if (!shared) continue;
-          if (designFile(target))
+          if (designFile(target) || source === undefined)
             throw new Error(
               'A KiCad project file is open in another project. Choose a different folder.',
             );
@@ -123,8 +207,9 @@ function createNativeSave({
       await checkOwners();
       await writeNativeProject(file, bundle, atomicWrite, checkOwners, options);
       fileGrants.assign(fileId, file);
-      fileGrants.setProjectFiles(fileId, nativeFiles, savedAssembly(bundle));
+      fileGrants.setProjectFiles(fileId, nativeFiles, savedAssembly(bundle), nativeSources(bundle));
       return {
+        ...(options.rename ? { renamedFrom: sourceFile } : {}),
         name: path.basename(file),
         path: file,
         localExample: fileGrants.isLocalExample(fileId),

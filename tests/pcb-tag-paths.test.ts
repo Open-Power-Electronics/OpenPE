@@ -1,3 +1,4 @@
+import { projectSchematicSymbols } from '../lib/kicad-project';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -516,6 +517,29 @@ test('LM2596 net inspection shares the two saved sheets across all eight return 
   assert.deepEqual(new Set(steps.map((s) => s.layer)), new Set(['F.Cu', 'B.Cu']));
 });
 
+test('Flyback turn-off tags follow the two rectifiers and the short clamp path on front copper', () => {
+  const project = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
+  const tags = projectComponentTags(project.nativeFiles);
+  for (const [id, expected] of [
+    ['flyback-secondary-loop', { '/SEC': 2, VOUT: 3, SGND: 2 }],
+    ['flyback-rcd-clamp', { SW: 1, '/CLAMP': 1, VBUS: 1 }],
+  ] as const) {
+    const tag = tags.find((t) => t.id === id)!;
+    const { nets, warnings } = pcbTagPaths(project.pcb!, { ...tag, symbolIds: tag.componentIds });
+    assert.deepEqual(warnings, []);
+    assert.deepEqual(Object.fromEntries(nets.map((n) => [n.name, n.copper.length])), expected);
+    for (const net of nets) {
+      assert.equal(net.error, undefined);
+      assert.deepEqual(net.airwires, []);
+      const steps = net.copper.flatMap((c) => c.steps);
+      assert.ok(steps.every((step) => step.layer === 'F.Cu'));
+      assert.ok(net.copper.every((c) => !c.vias.length));
+      const fills = new Set(steps.map((s) => s.plane).filter(Boolean));
+      assert.equal(fills.size, ['VOUT', 'SGND'].includes(net.name) ? 1 : 0);
+    }
+  }
+});
+
 test('Flyback gate charge uses one shared PGND sheet without a detour through the back layer', () => {
   const project = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
   const tag = projectComponentTags(project.nativeFiles).find(
@@ -523,7 +547,7 @@ test('Flyback gate charge uses one shared PGND sheet without a detour through th
   )!;
   const { nets, warnings } = pcbTagPaths(project.pcb!, { ...tag, symbolIds: tag.componentIds });
   assert.deepEqual(warnings, []);
-  assert.deepEqual(nets.map((n) => n.name).sort(), ['CSRAW', 'DRV', 'GATE', 'PGND', 'RG1', 'VCC']);
+  assert.deepEqual(nets.map((n) => n.name).sort(), ['/RG1', 'CSRAW', 'DRV', 'GATE', 'PGND', 'VCC']);
   assert.equal(nets.flatMap((n) => n.copper).length, 9);
   for (const net of nets) {
     assert.equal(net.error, undefined);
@@ -559,8 +583,8 @@ test('Flyback traces enter R9 through the fill and stop at R10 before the untagg
   const project = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
   const board = project.pcb!;
   const before = JSON.stringify(board);
-  const symbolIds = project.schematic.parts
-    .filter((p) => ['R9', 'R10', 'T1'].includes(p.ref))
+  const symbolIds = projectSchematicSymbols(project)
+    .parts.filter((p) => ['R9', 'R10', 'T1'].includes(p.ref))
     .map((p) => p.id);
   const { nets, warnings } = pcbTagPaths(board, { ...tag, symbolIds });
   assert.deepEqual(warnings, []);

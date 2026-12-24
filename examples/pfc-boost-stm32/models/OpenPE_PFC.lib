@@ -1,0 +1,201 @@
+* OpenPE contributors. Behavioural models, SPDX-License-Identifier: Apache-2.0
+* Nominal values at room temperature. No vendor model or SOA data.
+* MOS channels are bilateral. The freewheel path conducts during dead time.
+.model pe_model_fast d(is=1n n=1.3 rs=0.024)
+.model pe_model_low d(is=1u n=1.15 rs=0.012)
+.model pe_model_led d(is=1e-20 n=1.9 rs=8)
+.model pe_model_signal d(is=2n n=1.7 rs=0.8)
+.model pe_model_npn npn(is=8f bf=170 br=8 vaf=80 rc=0.3 re=0.05)
+.model pe_model_relay sw(ron=0.025 roff=100meg vt=6 vh=0.8)
+.subckt PE_SIGNAL k a
+D1 a k pe_model_signal
+.ends
+.subckt PE_SCHOTTKY k a
+D1 a k pe_model_low
+.ends
+.subckt PE_FAST k a
+D1 a k pe_model_fast
+.ends
+.subckt PE_LED k a
+D1 a k pe_model_led
+.ends
+.subckt PE_TVS24 k a
+.model dt d(bv=27 ibv=1m rs=0.1)
+D1 a k dt
+.ends
+.subckt PE_Z12 k a
+.model dz d(bv=12 ibv=1m rs=0.2)
+D1 a k dz
+.ends
+.subckt PE_TVS15 a b
+.model ds d(bv=16.7 ibv=1m rs=0.2)
+D1 a z ds
+D2 b z ds
+.ends
+.subckt PE_NPN b e c
+Q1 c b e pe_model_npn
+.ends
+.subckt PE_BEAD a b
+R1 a m 0.045
+L1 m b 100n
+.ends
+.subckt PE_FUSE a b
+R1 a b 0.08
+.ends
+.subckt PE_OPEN a b
+R1 a b 1g
+.ends
+.subckt PE_JUMPER a b
+R1 a b 2m
+.ends
+.subckt PE_LV_NMOS d g s
+.model ch sw(ron=0.004 roff=100meg vt=2.8 vh=0.3)
+S1 d s g s ch
+D1 s d pe_model_low
+C1 g s 1.2n
+R1 g s 10meg
+C2 d s 230p
+.ends
+.subckt PE_AUX_NMOS d g s
+.model ch sw(ron=0.09 roff=100meg vt=1.6 vh=0.18)
+S1 d s g s ch
+D1 s d pe_model_fast
+C1 g s 180p
+R1 g s 10meg
+.ends
+* Fixed nominal regulator with current drawn at the input.
+.subckt PE_LDO vin out com params: setpoint=3.3 drop=0.85
+Breg drive com v=min(setpoint,max(0,v(vin,com)-drop))
+R1 drive vs 0.1
+Vsense vs out 0
+Fload vin com Vsense 1
+Rq vin com 8k
+.ends
+.subckt PE_REG_3V3 vin out com
+X1 vin out com PE_LDO
+.ends
+.subckt PE_REG_5V vin out com
+X1 vin out com PE_LDO setpoint=5
+.ends
+.subckt PE_REG_12V vin out com
+X1 vin out com PE_LDO setpoint=12 drop=1.6
+.ends
+.subckt PE_REG_9V vin out com
+X1 vin out com PE_LDO setpoint=9 drop=1
+.ends
+* Averaged auxiliary buck. The fitted filter, feedback and load stay external.
+.subckt PE_AP63203 fb en vi g sw bst
+Ren vi en 500k
+Bavg drv g v=min(max(0,v(vi,g)-0.25),max(0,3.3+1.5*(3.3-v(fb,g))))*min(1,max(0,v(en,g)-0.3))
+Rdrv drv sense 0.32
+Vm sense sw 0
+Bin vi g i=max(0,v(drv,g)*i(Vm))/(0.9*max(3,v(vi,g)))
+Rin vi g 20k
+Vboot bst sw 4.5
+.ends
+* Supply-limited, dominant-pole op amp.
+.subckt PE_AMP out minus plus hi lo params: initial=0
+Btarget a lo v=min(max(0.01,v(hi,lo)-1.0),max(0.01,1000*v(plus,minus)))
+R1 a b 1k
+C1 b lo 100n ic={initial}
+E1 c lo b lo 1
+R2 c out 8
+R3 plus lo 5g
+R4 minus lo 5g
+.ends
+.subckt PE_DUAL a am ap lo bp bm b hi
+Xa a am ap hi lo PE_AMP
+Xb b bm bp hi lo PE_AMP
+Rq hi lo 20k
+.ends
+
+.subckt PE_POWER_FUSE a b
+R1 a b 0.003
+.ends
+.subckt PE_HV_NMOS d g s
+.model mh sw(ron=0.4 roff=100meg vt=3.8 vh=0.3)
+S1 d s g s mh
+D1 s d pe_model_fast
+C1 g s 1.4n
+C2 d s 95p
+R1 g s 20meg
+.ends
+
+* Boost PFC. The line input, bridge, sense electronics, latch and bus are external.
+.subckt PE_CLAMP a k m
+D1 a m pe_model_low
+D2 m k pe_model_low
+.ends
+.subckt PE_BRIDGE p n l m
+D1 n p pe_model_fast
+D2 l p pe_model_fast
+D3 m n pe_model_fast
+D4 m l pe_model_fast
+.ends
+.subckt PE_RELAY no a com nc b
+Rcoil a b 400
+Bctl x com v=abs(v(b,a))
+Bnc y com v=12-abs(v(b,a))
+Sno no com x com pe_model_relay
+Snc nc com y com pe_model_relay
+.ends
+* Energized bias module with reservoir. Resistive line load represents bias draw.
+.subckt PE_AUX12 l n g p
+Rin l n 32k
+Vbias vreg g 12
+Rout vreg p 0.16
+.ends
+.subckt PE_QUAD a am ap hi bp bm b c cm cp lo dp dm d
+Xa a am ap hi lo PE_AMP
+Xb b bm bp hi lo PE_AMP
+Xc c cm cp hi lo PE_AMP
+Xd d dm dp hi lo PE_AMP
+Rq hi lo 8k
+.ends
+.subckt PE_OC out g a b vdd
+Bop q g v=v(vdd,g)*0.5*(1+tanh(400*v(a,b)))
+Rop q out 40
+Cop out g 100p
+.ends
+.subckt PE_TC4427 a g b ob vp oa
+Ba da g v=max(0,v(vp,g))*min(1,max(0,2*(v(a,g)-1)))
+Bb db g v=max(0,v(vp,g))*min(1,max(0,2*(v(b,g)-1)))
+Ra da oa 6
+Rb db ob 6
+Rq vp g 12k
+.ends
+.subckt PE_NAND a b out vdd g
+Bop q g v=max(0,v(vdd,g))*(0.5-0.5*tanh(4*(min(v(a,g),v(b,g))-1.55)))
+Rop q out 45
+Cop out g 100p
+.ends
+.subckt PE_HC00 a b ab c d cd g ef e f gh h i vp
+X1 a b ab vp g PE_NAND
+X2 c d cd vp g PE_NAND
+X3 e f ef vp g PE_NAND
+X4 h i gh vp g PE_NAND
+Rh h g 2meg
+Ri i g 2meg
+.ends
+.subckt PE_AND a b g out vdd
+Bop q g v=max(0,v(vdd,g))*(0.5+0.5*tanh(4*(min(v(a,g),v(b,g))-1.55)))
+Rop q out 25
+Cop out g 200p
+.ends
+* A behavioural controller in the MCU socket. Filter the measured current
+* and voltage, shape the mains current and compare duty to a 50 kHz carrier.
+.subckt PE_PFC g vdd main bypass vi vo isns pwm
+Rm vdd main 22
+Rb vdd bypass 22
+Rq vdd g 130
+Vtri tri g pulse(0 1 0 9.99u 9.99u 10n 20u)
+Ei raw g isns g 1
+Ri raw avg 1k
+Ci avg g 22n
+Eo bus g vo g 121
+Ro bus err 1k
+Co err g 8u ic=380
+Bref ref g v=max(0,v(vi,g))*min(0.45,max(0.05,0.254+0.0075*(380-v(err,g))))
+Bd duty g v=min(0.94,max(0,1-122.33*v(vi,g)/max(250,121*v(vo,g))+0.25*(v(ref,g)-v(avg,g))))
+Bp pwm g v=v(vdd,g)*min(1,max(0,10*(v(vi,g)-0.07)))*min(1,max(0,300*v(duty,tri)))
+.ends

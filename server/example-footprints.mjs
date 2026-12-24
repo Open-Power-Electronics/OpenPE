@@ -3,7 +3,7 @@ import { readFile, lstat, realpath, mkdir, writeFile, rename, unlink } from 'nod
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import manifest from '../resources/example-catalog/footprints/manifest.json' with { type: 'json' };
-import portable from '../resources/example-catalog/pfc-boost-stm32-assets.json' with { type: 'json' };
+import portable from './portable-example-assets.mjs';
 import emcManifest from '../resources/example-catalog/emc-flyback-assets.json' with { type: 'json' };
 import {
   parseSExpr,
@@ -207,16 +207,17 @@ async function safeDirectory(dir) {
 
 export async function prepareExampleFootprints(project, projectFile) {
   const linked = new Map((await emcProjectAssets(project)).map(({ file, bytes }) => [file, bytes]));
+  async function linkModel(id, reference) {
+    const asset = portableAsset(id, reference);
+    if (!asset) return;
+    const target = 'models/' + path.basename(reference);
+    if (!linked.has(target))
+      linked.set(target, await readAsset(asset.file, asset.sha256, catalogRoot));
+    else if (digest(linked.get(target)) !== asset.sha256)
+      throw new Error('Conflicting pinned models: ' + target);
+  }
   for (const fp of project.pcb?.footprints ?? [])
-    for (const model of fp.models ?? []) {
-      const asset = portableAsset(fp.libraryId, model.path);
-      if (!asset) continue;
-      const target = 'models/' + path.basename(model.path);
-      if (!linked.has(target))
-        linked.set(target, await readAsset(asset.file, asset.sha256, catalogRoot));
-      else if (digest(linked.get(target)) !== asset.sha256)
-        throw new Error('Conflicting pinned models: ' + target);
-    }
+    for (const model of fp.models ?? []) await linkModel(fp.libraryId, model.path);
   const nativeFiles = project.nativeFiles?.files ?? [];
   const nativeTable = nativeFiles.find((file) => file.name === 'fp-lib-table');
   const nativeLibraries = new Map(
@@ -228,13 +229,18 @@ export async function prepareExampleFootprints(project, projectFile) {
   const retainedCustomPackage = (entry) => {
     const [library, name] = entry.id.split(':');
     const uri = nativeLibraries.get(library);
-    return (
-      uri?.startsWith('${KIPRJMOD}/') &&
-      nativeFiles.some(
-        (file) => file.name === `${uri.slice('${KIPRJMOD}/'.length)}/${name}.kicad_mod`,
-      )
+    if (!uri?.startsWith('${KIPRJMOD}/')) return;
+    return nativeFiles.find(
+      (file) => file.name === `${uri.slice('${KIPRJMOD}/'.length)}/${name}.kicad_mod`,
     );
   };
+  // Off-board connectors can be present in the schematic and the local library
+  // alone. Only an exact bundled package can request its own pinned model.
+  for (const entry of portablePackages.values()) {
+    if (!entry.footprint || retainedCustomPackage(entry)?.source !== entry.footprint) continue;
+    for (const model of children(parseSExpr(entry.footprint), 'model'))
+      await linkModel(entry.id, val(model));
+  }
   const entries = [
     ...new Set(
       (project.pcb?.footprints ?? [])

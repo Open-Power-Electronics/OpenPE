@@ -19,14 +19,15 @@ import { readNativeFiles } from './source-editor-test-helpers.mjs';
 // The native picker only grants fresh test destinations. Save, pinned asset
 // preparation and fresh reopening use the real host ports; no Electron, user
 // destination, provider, solver, downloaded asset or mocked Save is involved.
-const { homeExamples: entries, homeExampleNativePath } = await tsImport(
+const { homeReferences, homeExampleNativePath } = await tsImport(
   '../lib/home-examples.ts',
   import.meta.url,
 );
+const entries = homeReferences.filter((entry) => entry.bench);
 assert.equal(
   entries.length,
   9,
-  'This matrix covers precisely the current nine Home Example projects.',
+  'This matrix covers the nine reference circuits with controller fixtures.',
 );
 assert.equal(new Set(entries.map((entry) => entry.id)).size, 9);
 assert.ok(entries.every((entry) => entry.id.startsWith('reference-')));

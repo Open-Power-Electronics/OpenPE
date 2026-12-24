@@ -10,16 +10,18 @@ Update the diagram and contract together when implemented boundaries change. `np
 
 ## README images
 
-Both READMEs share the workspace screenshot and Assembly render with the [website](https://github.com/Open-Power-Electronics/open-power-electronics.github.io/tree/main/public/media). All four views use the native [EMC Flyback project](../docs/EMC-FLYBACK.md) in the OpenPE v0.3.0 renderer in an isolated browser session. They require no Agent replies or simulation results.
+Both READMEs use [architecture.svg](readme/architecture.svg) for a compact view of the [architecture layers](../docs/ARCHITECTURE.md#architecture-layers). It follows the workflow video's layout with Core and Plugins below the Uniform API.
 
-| File under `readme/`          | View in OpenPE                                                                        | File under the website’s `public/media/` |
-| ----------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `workspace.webp`              | Light theme, Layout with T1 selected, bundled plugin tools and an empty Agent session | `workspace.webp`                         |
-| `primary-loop-schematic.webp` | Schematic with **Visualization → Tags → Primary loop** selected                       | README only                              |
-| `primary-loop-layout.webp`    | Layout with the same tag active, including the saved copper pours                     | README only                              |
-| `model-cad.jpg`               | Assembly render of the populated PCB and 33 solids from `emc-flyback.FCStd`           | `openpe-workflow-demo.jpg`               |
+Both READMEs use `<picture>` to switch the [logo](../DESIGN.md#brand-signal-e), badges and project views with `prefers-color-scheme`. The architecture SVG switches its own palette. The four views below show the native [EMC Flyback project](../docs/EMC-FLYBACK.md) in the OpenPE v0.3.0 renderer in an isolated browser session. They require no Agent replies or simulation results.
 
-Keep the 2× WebP captures lossless. The 2048 × 1152 Assembly render uses 128 samples per pixel and also supplies the website’s social preview. The first frame shows the same assembly on white without a logo, axes or scale. The OpenPE mark and name fade in with the website headline during playback. Its poster comes from the first frame of the web video. The [design attribution](../README.md#acknowledgements) applies to all four views.
+| View in OpenPE | Light image under `readme/` | Dark image under `readme/` |
+| --- | --- | --- |
+| Layout with T1 selected, bundled plugin tools and an empty Agent session | `workspace.webp` | `workspace-dark.webp` |
+| Schematic with **Visualization → Tags → Primary loop** selected | `primary-loop-schematic-light.webp` | `primary-loop-schematic.webp` |
+| Layout with the same tag active, including the saved copper pours | `primary-loop-layout-light.webp` | `primary-loop-layout.webp` |
+| Assembly render of the populated PCB and 33 solids from `emc-flyback.FCStd` | `model-cad-light.jpg` | `model-cad.jpg` |
+
+Keep the 2× WebP captures lossless. Both Assembly renders use 128 samples per pixel. The [website](https://github.com/Open-Power-Electronics/open-power-electronics.github.io/tree/main/public/media) shares the light workspace screenshot and uses the 2048 × 1152 dark Assembly render for its social preview and `openpe-workflow-demo.jpg`. The 2560 × 1440 light render shows the same assembly on white without a logo, axes or scale, as in the opening frame of the workflow video. The [design attribution](../README.md#acknowledgements) applies to all four views.
 
 ## Home artwork
 

@@ -24,15 +24,17 @@ const homeManifest = JSON.parse(
   await readFile('resources/example-catalog/home-manifest.json', 'utf8'),
 );
 const home = {
-  examples: [...homeManifest.recent, ...homeManifest.examples].map(
+  examples: [...homeManifest.examples, ...homeManifest.references].map(
     ({ id, title, description, root }) => ({ id, title, description, section: root }),
   ),
-  recent: homeManifest.recent.map(({ id, title, directory, file }) => ({
-    id,
-    title,
-    description: `/fixture/examples/${directory}/${file}.kicad_pro`,
-    pinned: true,
-  })),
+  recent: homeManifest.examples
+    .filter((entry) => entry.shortcut)
+    .map(({ id, title, directory, file }) => ({
+      id,
+      title,
+      description: `/fixture/examples/${directory}/${file}.kicad_pro`,
+      pinned: true,
+    })),
 };
 const bundle = await build({
   stdin: {
@@ -153,6 +155,8 @@ try {
       count,
     );
   };
+  const revealReferences = () => button('Load more').click();
+  await revealReferences();
   await button(firstExampleButton).evaluate((el) => {
     el.click();
     el.click();
@@ -194,6 +198,7 @@ try {
     false,
     'The retained editor must not participate in the Home layout.',
   );
+  await revealReferences();
   await button(firstExampleButton).click();
   await page.getByRole('textbox', { name: 'Project file source', exact: true }).waitFor();
   assert.equal(await readSource(page), '{unfinished source');
@@ -204,9 +209,11 @@ try {
   );
   await expectProjects(1);
   await button('Home').click();
+  await revealReferences();
   await button(secondExampleButton).click();
   await expectProjects(2);
   await button('Home').click();
+  await revealReferences();
   await button(firstExampleButton).click();
   assert.equal(
     await readSource(page),
@@ -225,6 +232,7 @@ try {
   await button('Rename').click();
   await expectProjects(2);
   await button('Home').click();
+  await revealReferences();
   await button(firstExampleButton).click();
   await expectProjects(2);
   assert.equal((await readNativeProject(page)).schematic.title, 'Renamed Reference schematic');
@@ -301,6 +309,7 @@ try {
     await expectProjects(count);
   }
   await button('Home').click();
+  await revealReferences();
   await button(firstExampleButton).click();
   assert.equal((await readNativeProject(page)).schematic.title, 'Renamed Reference schematic');
   await expectProjects(12);
@@ -309,6 +318,7 @@ try {
   await button('Discard').click();
   await expectProjects(11);
   await button('Home').click();
+  await revealReferences();
   await button(firstExampleButton).click();
   await expectProjects(12);
   assert.equal(
@@ -353,6 +363,7 @@ try {
     };
     requestAnimationFrame(frame);
   });
+  await revealReferences();
   await button(firstExampleButton).click();
   await page.getByTestId('schematic-canvas').waitFor();
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
@@ -404,7 +415,10 @@ try {
   // A personal copy keeps its workspace ID on Save as. The same catalog
   // ID must still open the original, including from the pinned Recent card.
   await button('Home').click();
-  await button('Open EMC Flyback example').click();
+  await page
+    .getByRole('region', { name: 'Recent', exact: true })
+    .getByRole('button', { name: 'Open EMC Flyback example', exact: true })
+    .click();
   await expectProjects(2);
   const emcId = defaults.find((item) => item.key === 'example:emc-flyback-demo').id;
   await page.evaluate(() => {
@@ -425,7 +439,10 @@ try {
   await page.getByRole('menuitem', { name: 'Save as', exact: true }).click();
   await savedCopy;
   await button('Home').click();
-  await button('Open EMC Flyback example').click();
+  await page
+    .getByRole('region', { name: 'Recent', exact: true })
+    .getByRole('button', { name: 'Open EMC Flyback example', exact: true })
+    .click();
   await page.getByTestId('schematic-canvas').first().waitFor();
   assert.equal(
     await projects().count(),

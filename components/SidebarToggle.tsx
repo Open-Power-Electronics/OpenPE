@@ -35,12 +35,14 @@ export function SidebarIcon({
 export default function SidebarToggle({
   visible,
   onToggle,
+  disabled,
   className = '',
   side = 'right',
 }: {
   side?: Side;
   visible: boolean;
   onToggle: () => void;
+  disabled?: boolean;
   className?: string;
 }) {
   const label = side === 'left' ? 'Toggle sidebar' : 'Toggle right sidebar';
@@ -51,6 +53,7 @@ export default function SidebarToggle({
       aria-label={label}
       title={label}
       aria-pressed={visible}
+      disabled={disabled}
       onKeyDown={guardButtonActivation}
       onKeyUp={guardButtonActivation}
       onClick={onToggle}

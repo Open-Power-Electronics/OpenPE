@@ -336,7 +336,7 @@ async function run(name, check) {
         }
       }
     };
-    const click = async (x, y) => {
+    const clickCanvas = async (x, y) => {
       const p = await canvas.evaluate(
         (svg, p) => {
           const at = new DOMPoint(p.x, p.y).matrixTransform(svg.getScreenCTM());
@@ -346,6 +346,9 @@ async function run(name, check) {
       );
       await page.mouse.click(p.x, p.y);
       await frames();
+    };
+    const click = async (x, y) => {
+      await clickCanvas(x, y);
       await panel.waitFor({ state: 'visible' });
       await assertPropertiesFormatting();
     };
@@ -382,7 +385,20 @@ async function run(name, check) {
       await frames();
     };
     const pad = (pcb, id = ids.smd) => pcb.footprints[0].pads.find((pad) => pad.id === id);
-    await check({ page, canvas, panel, click, number, choose, state, native, undo, frames, pad });
+    await check({
+      page,
+      canvas,
+      panel,
+      click,
+      clickCanvas,
+      number,
+      choose,
+      state,
+      native,
+      undo,
+      frames,
+      pad,
+    });
     assert.deepEqual(errors, [], 'No renderer errors.');
     assert.equal((await state()).error, '', 'All accepted property transactions pass Core.');
     console.log(`Layout properties: ${name}.`);
@@ -480,8 +496,8 @@ try {
     },
   );
   await run(
-    'locked component keeps Properties and a visible screen-size lock marker',
-    async ({ page, canvas, panel, click, state, frames }) => {
+    'locked component remains selectable over its pad without a canvas lock icon',
+    async ({ page, canvas, panel, click, clickCanvas, state, frames }) => {
       await click(20, 15);
       await panel.getByRole('button', { name: 'Footprint properties', exact: true }).click();
       const before = await state();
@@ -489,29 +505,22 @@ try {
       await lock.check();
       await frames();
       assert.equal(await lock.isChecked(), true);
-      const marker = page.locator(`[data-layout-lock="${ids.footprint}"]`);
-      await marker.waitFor();
-      assert.equal(await marker.getAttribute('aria-label'), 'J1 locked');
-      const markerSize = await marker.locator(':scope > rect').boundingBox();
-      assert.ok(Math.abs(markerSize.width - 16) < 0.1);
-      const beforeView = await canvas.getAttribute('viewBox');
-      await canvas.hover({ position: { x: 12, y: 12 } });
-      await page.mouse.wheel(0, -100);
-      await page.waitForFunction(
-        (before) =>
-          document.querySelector('[data-testid="layout-canvas"]').getAttribute('viewBox') !==
-          before,
-        beforeView,
-      );
+      assert.equal(await canvas.locator('.lucide-lock-keyhole').count(), 0);
+      await clickCanvas(60, 45);
+      const disclosure = page.getByRole('button', { name: 'Selection', exact: true });
+      await disclosure.click();
+      await page.getByRole('checkbox', { name: 'Footprints', exact: true }).check();
+      await page.getByRole('checkbox', { name: 'Locked items', exact: true }).check();
+      await disclosure.click();
+      await clickCanvas(20, 15);
+      const menu = page.getByRole('menu', { name: 'Choose layout object', exact: true });
+      await menu.getByRole('menuitem', { name: 'Pad 1 · J1' }).waitFor();
+      await menu.getByRole('menuitem', { name: 'Footprint · J1' }).click();
       await frames();
-      const zoomed = await marker.locator(':scope > rect').boundingBox();
-      assert.ok(
-        Math.abs(zoomed.width - 16) < 0.1,
-        `The zoomed marker stays 16 px wide (${zoomed.width}).`,
-      );
+      assert.equal(await lock.isChecked(), true);
+      assert.equal((await state()).revision, before.revision + 1);
       await lock.uncheck();
       await frames();
-      assert.equal(await marker.count(), 0);
       assert.equal((await state()).revision, before.revision + 2);
     },
   );

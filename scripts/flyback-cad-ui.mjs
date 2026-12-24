@@ -160,12 +160,13 @@ export async function checkSketchCut({ page, button, screenPoint, solids, waitOb
   const native = () => page.evaluate(() => window.cad.core.getNativeFiles());
   const before = await native();
   const workspace = page.getByRole('region', { name: 'Sketch tools' });
+  const settings = workspace.getByRole('complementary');
   const toggle = button('Toggle right sidebar');
   await toggle.click();
   await button('Create sketch').click();
   await page.getByRole('region', { name: 'Feature settings' }).waitFor();
   assert.equal(await button('XY plane').count(), 1);
-  assert.equal(await page.getByRole('combobox', { name: 'Boolean operations' }).count(), 0);
+  assert.ok(await page.getByRole('combobox', { name: 'Boolean operations' }).isDisabled());
   assert.equal(await page.getByRole('combobox', { name: 'Sketch plane', exact: true }).count(), 0);
   await button('XZ plane').click();
   assert.equal(await button('XZ plane').getAttribute('aria-pressed'), 'true');
@@ -177,44 +178,36 @@ export async function checkSketchCut({ page, button, screenPoint, solids, waitOb
   const a = await screenPoint({ x: 90, y: 88, z: -7.2 });
   const b = await screenPoint({ x: 110, y: 88, z: 8.8 });
   await button('Close sketch settings').click();
-  assert.ok(await workspace.isHidden());
+  assert.ok(await settings.isHidden());
   assert.ok(await button('Exit sketch').isVisible());
   await page.mouse.move(a.x, a.y);
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 5 });
   await page.mouse.up();
-  assert.ok(await workspace.isHidden());
+  assert.ok(await settings.isHidden());
   assert.ok(await button('Finish sketch').isEnabled());
   await button('Show sketch settings').click();
-  assert.ok(await workspace.isVisible());
+  assert.ok(await settings.isVisible());
   assert.equal(await button('Edit horizontal dimension').count(), 0);
   assert.equal(await page.locator('.pcb-object-stage .model-tool-popup').count(), 1);
   assert.equal(await page.locator('.model-properties-dock').isVisible(), false);
-  for (const name of [
-    'Visualization',
-    'Selection',
-    'Place box',
-    'Extrude sketch',
-    'Undo',
-    'Redo',
-    'Measure distance',
-  ])
-    assert.equal(await button(name).count(), 0);
+  for (const name of ['Place box', 'Measure distance']) assert.ok(await button(name).isDisabled());
+  const history = page.locator('.pcb-object-toolbar .editor-history-actions');
+  assert.ok(await history.evaluate((group) => group.inert));
+  for (const name of ['Undo', 'Redo'])
+    assert.ok(await history.locator(`[aria-label="${name}"]`).isDisabled(), name);
+  for (const name of ['Visualization', 'Selection', 'Extrude sketch'])
+    assert.equal(await button(name).count(), 0, name);
   await button('Measure sketch').click();
   for (const name of ['Finish sketch', 'Draw rectangle', 'Undo sketch edit', 'Clear sketch'])
-    assert.equal(await button(name).count(), 0);
+    assert.equal(await button(name).count(), 0, name);
   await toggle.click();
   assert.ok(await workspace.isVisible());
   assert.equal(await page.locator('.model-properties-dock .model-tool-popup').count(), 0);
   await workspace.getByRole('region', { name: 'Sketch measurement' }).waitFor();
   assert.deepEqual(await native(), before);
   await button('Edit horizontal dimension').click();
-  await page.getByLabel('Sketch width (mm)', { exact: true }).waitFor();
-  assert.ok(
-    await page
-      .getByLabel('Sketch width (mm)', { exact: true })
-      .evaluate((e) => e === document.activeElement),
-  );
+  await page.getByLabel('Sketch width (mm)', { exact: true }).and(page.locator(':focus')).waitFor();
   await button('Update contour').click();
   await button('Finish sketch').click();
   await button('Extrude sketch').click();
@@ -435,13 +428,11 @@ export async function drawEnclosure({ page, button, part, capture: screenshot, s
     await button('Measure sketch').click();
     await capture('01b-profile-measurement');
     await button('Edit radius dimension').click();
-    await input('Radius').waitFor();
-    assert.ok(await input('Radius').evaluate((e) => e === document.activeElement));
+    await input('Radius').and(page.locator(':focus')).waitFor();
     await button('Measure sketch').click();
     await button('Edit horizontal dimension').focus();
     await page.keyboard.press('Enter');
-    await input('Width').waitFor();
-    assert.ok(await input('Width').evaluate((e) => e === document.activeElement));
+    await input('Width').and(page.locator(':focus')).waitFor();
     await extrude('Y', 96, 47);
     await button('Sketch countersink').click();
     await button('Measure sketch').click();

@@ -2,6 +2,14 @@ import { sectionSegments } from './model-cad-extrusion';
 import type { Point } from '@/lib/circuit';
 import type { ModelCadObject, ModelCadVector } from '@/lib/model-cad';
 import {
+  cutPatternPlacements,
+  rotateCutPoint,
+  roundSlotCuts,
+  slotEnds,
+  wallProfileEdges,
+  type CutPattern,
+} from '@/lib/model-cad-cut-layout';
+import {
   machiningShape,
   type MachiningCut,
   type MachiningPart,
@@ -29,6 +37,7 @@ export type MachiningProfile = {
   width: number;
   height: number;
   depth: number;
+  angle?: number;
   topDiameter?: number;
   cone?: { base: number; top: number; depth: number; offset: number };
   edgeTreatment?: MachiningShape['edgeTreatment'];
@@ -49,6 +58,26 @@ export function stockPlacement(part: MachiningPart, body: ModelCadObject) {
   ];
 }
 const straight = (rotation: ModelCadVector) => !rotation.x && !rotation.y && !rotation.z;
+export function canRotateCut(p: MachiningProfile) {
+  return (
+    p.plane === 'XY' &&
+    (p.kind === 'slot' ||
+      (p.kind === 'rectangle' && !p.edgeTreatment?.edges.some((id) => !id.startsWith('side:'))))
+  );
+}
+
+export function patternCopies(p: MachiningProfile, pattern: CutPattern) {
+  const locations = cutPatternPlacements({ x: p.u, y: p.v }, pattern);
+  return locations.slice(1).map(({ x, y, turn }) => {
+    const copy = { ...p, u: x, v: y };
+    if (turn && canRotateCut(p)) {
+      const angle = ((p.angle ?? 0) + turn) % 360;
+      if (angle) copy.angle = angle;
+      else delete copy.angle;
+    }
+    return copy;
+  });
+}
 export function profileCutCount(kind: MachiningProfile['kind']) {
   if (kind === 'slot') return 3;
   if (kind === 'notch' || kind === 'countersink') return 2;
@@ -81,7 +110,9 @@ export function changeProfilePlane(profile: MachiningProfile, plane: ModelCadSke
 function readProfile(cut: MachiningCut): MachiningProfile | null {
   const { shape, rotation, center } = cut;
   let plane: ModelCadSketchPlane = 'XY';
-  if (!straight(rotation)) {
+  if (shape.kind === 'box' && rotation.z && !rotation.x && !rotation.y) {
+    if (shape.edgeTreatment?.edges.some((id) => !id.startsWith('side:'))) return null;
+  } else if (!straight(rotation)) {
     if (shape.kind === 'box' || rotation.z !== 0) return null;
     if (rotation.y === 90 && !rotation.x) plane = 'YZ';
     else if (rotation.x === -90 && !rotation.y) plane = 'XZ';
@@ -103,6 +134,7 @@ function readProfile(cut: MachiningCut): MachiningProfile | null {
     return {
       ...position,
       kind: 'rectangle',
+      ...(rotation.z && { angle: rotation.z }),
       width: shape.size[a],
       height: shape.size[b],
       depth: shape.size[n],
@@ -125,6 +157,23 @@ function readProfile(cut: MachiningCut): MachiningProfile | null {
   };
 }
 
+// A balanced union may recenter the ends in different local frames. Allow
+// only floating point round-off from those translations, never a design gap.
+function matchesSlot(p: MachiningProfile, q: MachiningProfile, r: MachiningProfile) {
+  const ends = slotEnds({ x: p.u, y: p.v }, p.width, p.angle ?? 0);
+  const tolerance =
+    32 * Number.EPSILON * Math.max(1, p.width, Math.abs(p.u), Math.abs(p.v), Math.abs(p.offset));
+  return [q, r].every(
+    (end, index) =>
+      end.plane === 'XY' &&
+      end.width === p.height &&
+      end.depth === p.depth &&
+      Math.abs(end.offset - p.offset) <= tolerance &&
+      Math.abs(end.u - ends[index].x) <= tolerance &&
+      Math.abs(end.v - ends[index].y) <= tolerance,
+  );
+}
+
 export function profileGroups(part: MachiningPart) {
   const stock = readProfile({ ...part.stock, rotation: zero })!;
   const groups: ProfileGroup[] = [{ row: 0, count: 1, profile: stock }];
@@ -144,16 +193,7 @@ export function profileGroups(part: MachiningPart) {
         !r.edgeTreatment &&
         q.topDiameter === undefined &&
         r.topDiameter === undefined &&
-        [q, r].every(
-          (end) =>
-            end.plane === 'XY' &&
-            end.width === p.height &&
-            end.v === p.v &&
-            end.depth === p.depth &&
-            end.offset === p.offset,
-        ) &&
-        q.u === p.u - p.width / 2 &&
-        r.u === p.u + p.width / 2
+        matchesSlot(p, q, r)
       ) {
         groups.push({ row, count: 3, profile: { ...p, kind: 'slot', width: p.width + p.height } });
         i += 2;
@@ -187,6 +227,7 @@ export function profileGroups(part: MachiningPart) {
         p.kind === 'circle' &&
         p.plane === 'YZ' &&
         q.kind === 'rectangle' &&
+        !q.angle &&
         q.plane === 'XY' &&
         q.width === p.depth &&
         q.height === p.width &&
@@ -210,9 +251,12 @@ export function profileCuts(profile: MachiningProfile): MachiningCut[] {
   const { kind, plane, u, v, width, height, depth, offset, cone, topDiameter, edgeTreatment } =
     profile;
   const edge = edgeTreatment ? { edgeTreatment } : {};
+  const angle = profile.angle ?? 0;
+  if (!Number.isFinite(angle) || Math.abs(angle) > 360 || (angle && !canRotateCut(profile)))
+    throw new Error('Use an XY rectangle or slot angle from −360° to 360°.');
   const box = (w: number, h: number, y = v): MachiningCut => ({
     center: planeVector(plane, u, y, offset),
-    rotation: zero,
+    rotation: angle ? { ...zero, z: angle } : zero,
     shape: { kind: 'box', size: planeVector(plane, w, h, depth), ...edge },
   });
   const circle = (
@@ -246,14 +290,8 @@ export function profileCuts(profile: MachiningProfile): MachiningCut[] {
         },
       ];
     case 'slot': {
-      if (plane !== 'XY' || width - height < 0.5)
-        throw new Error('Slot length must exceed width by at least 0.5 mm.');
-      const distance = width - height;
-      return [
-        box(distance, height),
-        circle(height, u - distance / 2),
-        circle(height, u + distance / 2),
-      ];
+      if (plane !== 'XY') throw new Error('Round-ended slots require the XY plane.');
+      return roundSlotCuts({ x: u, y: v, z: offset }, width, height, depth, angle);
     }
     case 'notch': {
       if (plane !== 'YZ' || height < width / 2)
@@ -278,22 +316,29 @@ export function withMachiningProfile(
   part: MachiningPart,
   group: ProfileGroup,
   profile: MachiningProfile,
+  copies: readonly MachiningProfile[] = [],
 ) {
   // Keep nested translations byte-exact when returning from an unchanged view.
   const original =
     group.profile.kind === 'rectangle'
       ? changeProfilePlane(group.profile, profile.plane)
       : group.profile;
-  if (group.count && JSON.stringify(original) === JSON.stringify(profile)) return part;
+  // A typed angle can be added after the dimensions, while a reopened
+  // cut reads it from the pose. Compare primitive geometry in either case.
   const next = profileCuts(profile);
+  const unchanged = group.count && JSON.stringify(profileCuts(original)) === JSON.stringify(next);
+  if (unchanged && !copies.length) return part;
   if (!group.row) {
+    if (copies.length) throw new Error('Only cuts can be repeated.');
     if (next.length !== 1 || !straight(next[0].rotation))
       throw new Error('Use an unrotated profile for the stock.');
     const { center, shape } = next[0];
     return { ...part, stock: { center, shape } };
   }
   const cuts = part.cuts.slice();
-  cuts.splice(group.row - 1, group.count, ...next);
+  const start = group.row - 1;
+  const seed = unchanged ? cuts.slice(start, start + group.count) : next;
+  cuts.splice(start, group.count, ...seed, ...copies.flatMap(profileCuts));
   if (cuts.length > 31) throw new Error('This profile exceeds the 31-cut limit.');
   return { ...part, cuts };
 }
@@ -303,8 +348,8 @@ const cornerEdges = {
   XZ: ['profile:bottom:3', 'profile:bottom:1', 'profile:top:1', 'profile:top:3'],
   YZ: ['profile:bottom:0', 'profile:bottom:2', 'profile:top:2', 'profile:top:0'],
 };
-export function profileCornerEdges(plane: ModelCadSketchPlane) {
-  return cornerEdges[plane].slice(0, plane === 'XY' ? 4 : 2).sort();
+export function profileCornerEdges(plane: ModelCadSketchPlane, allCorners = false) {
+  return plane === 'XY' ? cornerEdges.XY.slice() : wallProfileEdges(plane, allCorners);
 }
 
 export function profileDimension(profile: MachiningProfile): SketchDimension {
@@ -320,6 +365,7 @@ export function profileDimension(profile: MachiningProfile): SketchDimension {
       : -1;
   return {
     position: { x: u, y: notch ? v + (height - width / 2) / 2 : v },
+    ...(profile.angle && { angle: profile.angle }),
     size: {
       x: rotatedHex ? height : kind === 'hexagon' ? acrossPoints : width,
       y: rotatedHex ? acrossPoints : diameter ? width : notch ? height + width / 2 : height,
@@ -353,6 +399,22 @@ function arc(x: number, y: number, r: number, start: number) {
   });
 }
 function profileGeometry(p: MachiningProfile) {
+  const geometry = localProfileGeometry(p);
+  const angle = p.angle ?? 0;
+  if (!angle) return geometry;
+  function rotate(point: Point) {
+    const local = rotateCutPoint({ x: point.x - p.u, y: point.y - p.v }, angle);
+    return { x: local.x + p.u, y: local.y + p.v };
+  }
+  return {
+    paths: geometry.paths.map((path) => path.map(rotate)),
+    targets: {
+      centers: geometry.targets.centers.map(rotate),
+      vertices: geometry.targets.vertices.map(rotate),
+    },
+  };
+}
+function localProfileGeometry(p: MachiningProfile) {
   const { kind, u, v, width, height, edgeTreatment } = p;
   if (kind === 'slot') {
     const d = (width - height) / 2;
@@ -477,18 +539,21 @@ export function profileInspection(
   };
 }
 
-export type ProfileOutline = SketchOutline;
+// Both rims of a tapered copy drag the same instance. Each instance still
+// shares the seed's row and dimensions until the pattern is committed.
+export type ProfileOutline = SketchOutline & { copyIndex?: number };
 export function machiningOutlines(
   groups: readonly ProfileGroup[],
   active: ProfileGroup,
   showActive = true,
+  copies: readonly MachiningProfile[] = [],
 ): ProfileOutline[] {
   const { plane, offset } = active.profile;
   const outlines: ProfileOutline[] = [];
-  function append(group: ProfileGroup, selected: boolean) {
+  function append(group: ProfileGroup, selected: boolean, copyIndex = 0) {
     let p = group.profile;
     if (p.plane !== plane) {
-      if (p.kind !== 'rectangle') return;
+      if (p.kind !== 'rectangle' || p.angle) return;
       p = changeProfilePlane(p, plane);
     }
     const intersects = !group.row || Math.abs(p.offset - offset) <= p.depth / 2;
@@ -499,14 +564,15 @@ export function machiningOutlines(
     const dimension = profileDimension(p);
     const { paths, targets } = profileGeometry(p);
     const [main, rim] = paths;
-    outlines.push({ points: main, role, row: group.row, dimension, targets });
+    const identity = { row: group.row, ...(copyIndex && { copyIndex }) };
+    outlines.push({ points: main, role, ...identity, dimension, targets });
     const d = p.kind === 'countersink' ? p.cone?.base : p.topDiameter;
     if (rim && d) {
       // The second circle belongs to the same cut, but measures a different diameter.
       outlines.push({
         points: rim,
         role,
-        row: group.row,
+        ...identity,
         targets,
         dimension: {
           ...dimension,
@@ -518,7 +584,11 @@ export function machiningOutlines(
     }
   }
   for (const group of groups) if (group.row !== active.row) append(group, false);
-  if (showActive) append(active, true);
+  if (showActive) {
+    // Measure the seed by default. All instances share its dimensions until Apply.
+    append(active, true);
+    copies.forEach((profile, index) => append({ ...active, profile }, true, index + 1));
+  }
   return outlines;
 }
 

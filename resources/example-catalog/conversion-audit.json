@@ -1,8 +1,8 @@
 [
   {
     "id": "reference-lm2596-to220-5-buck",
-    "sha256": "cb430605f89d4e4b0ec1cd8374bb3d70392db22659a7243ac5a5bf67e7f6187a",
-    "bytes": 417356,
+    "sha256": "62ae3c126c699a0c71c6532cda232706e94fcbebd9de0cd0a72dfa31fde03016",
+    "bytes": 416011,
     "schematic": {
       "components": 23,
       "wires": 33
@@ -105,8 +105,8 @@
   },
   {
     "id": "reference-tps61046-bga6-boost",
-    "sha256": "5fc76837f42299d4bc13994d8df01f3ddb8d7f0fcd95fd75b4dba96872be13f3",
-    "bytes": 318510,
+    "sha256": "0fb4b3845a44db93012f4b9ddd8bc42ce38fe9d7f6b1145e3750880526ec6e59",
+    "bytes": 317269,
     "schematic": {
       "components": 22,
       "wires": 34
@@ -214,8 +214,8 @@
   },
   {
     "id": "reference-lm2735-msop8-sepic",
-    "sha256": "9e9e2eca60aa2ef9ee6f00f2575f3204cbc7cdc98b2b17b05484dc9776c2ab2e",
-    "bytes": 453163,
+    "sha256": "85f89b2becc00617e3a82edbf36922d96618ac6a994ee7f29cd3546b7679b27b",
+    "bytes": 451569,
     "schematic": {
       "components": 28,
       "wires": 48
@@ -318,8 +318,8 @@
   },
   {
     "id": "reference-lm25017-wson8-flybuck",
-    "sha256": "3d3f9322719dae64a2e78f50940d89502f9dad672ebf36ea1f7113851b0fd0d0",
-    "bytes": 666489,
+    "sha256": "c7034632dcc461f1e35d8251ee5f1e6875f4650d07ee54fcdc4441a7b6c14ab0",
+    "bytes": 664383,
     "schematic": {
       "components": 40,
       "wires": 73
@@ -502,8 +502,8 @@
   },
   {
     "id": "reference-lm5001-soic8-boost",
-    "sha256": "50f3836a69dafd51ee2b2df8744766573dc164016ce1cf5f1eedebc65c3095b3",
-    "bytes": 449985,
+    "sha256": "ffd74ca461068975495144edc6b2a4b6f312d2e9df8f8189a9ce136c657eea3a",
+    "bytes": 448184,
     "schematic": {
       "components": 30,
       "wires": 46
@@ -606,8 +606,8 @@
   },
   {
     "id": "reference-lm27761-wson8-pump",
-    "sha256": "25c6552464ab0df34d6cda8a16284750542c147c25e420f5dc464f86e96d21ad",
-    "bytes": 447284,
+    "sha256": "933820db1e9f79e02a27a4d59d65adf54aa050315c3b589610ff1a34683d5037",
+    "bytes": 446096,
     "schematic": {
       "components": 22,
       "wires": 46
@@ -710,8 +710,8 @@
   },
   {
     "id": "reference-lmr12010-sot236-buck",
-    "sha256": "b76a6fa81a0110620822afc8f4594233393957b032f291683ec8a29249dc743d",
-    "bytes": 604946,
+    "sha256": "f98eac3953ee1f2d43509b081fbc5b95e37609025c5dc81207473c7cf605d214",
+    "bytes": 603530,
     "schematic": {
       "components": 31,
       "wires": 54
@@ -814,8 +814,8 @@
   },
   {
     "id": "reference-lmr70503-bga8-buckboost",
-    "sha256": "dbf46b73100ba32fd3cf743375c25f695f9afdb9657d40bf21a4930460468874",
-    "bytes": 397029,
+    "sha256": "0d2ed7d791baee516f3b86d94e14672eaadc0567296709d2d4aede1b1040b779",
+    "bytes": 395717,
     "schematic": {
       "components": 24,
       "wires": 47
@@ -918,8 +918,8 @@
   },
   {
     "id": "reference-lm2598-to220-7-buck",
-    "sha256": "4c181fff6971db28fb90967f075cefcf66025a578506650e400677d00c14f422",
-    "bytes": 550315,
+    "sha256": "18c28d964a40000e8f117d1a640960c1bb24559a1487b3e4290bd950cd658bba",
+    "bytes": 548728,
     "schematic": {
       "components": 32,
       "wires": 52

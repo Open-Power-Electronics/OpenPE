@@ -1,17 +1,27 @@
+import powerModels from '../resources/power-models-lock.json';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { homeExampleCatalog, homeExampleNativePath } from '../lib/home-examples';
+import {
+  homeExampleCatalog,
+  homeExampleNativePath,
+  homeExamples,
+  homeReferences,
+} from '../lib/home-examples';
 import { projectFromNativeFiles } from '../lib/project';
 import { projectSchematicPages, projectSchematicSymbols } from '../lib/kicad-project';
 import { pcbPinKey, schematicPCBPhysicalNets } from '../lib/pcb-sync';
 import { schematicInterfaceAnchors } from '../lib/schematic-hierarchy';
 import { samePoint } from '../lib/wiring';
 import { discoverExamples } from '../server/example-discovery.mjs';
-import { verifyExampleFootprints } from '../server/example-footprints.mjs';
+import {
+  prepareExampleFootprints,
+  verifyExampleFootprints,
+} from '../server/example-footprints.mjs';
+import powerAssets from '../resources/example-catalog/power-assets.json';
 import footprintManifest from '../resources/example-catalog/footprints/manifest.json';
 const { readNativeProject, nativeName } = createRequire(import.meta.url)(
   '../electron/native-project.cjs',
@@ -23,8 +33,8 @@ async function temporary(t: TestContext) {
   return directory;
 }
 
-test('all eleven original examples retain their actual native filenames and parse as current projects', async () => {
-  assert.equal(homeExampleCatalog.length, 11);
+test('all sixteen original examples retain their actual native filenames and parse as current projects', async () => {
+  assert.equal(homeExampleCatalog.length, 16);
   for (const entry of homeExampleCatalog) {
     const native = await readNativeProject(path.resolve(homeExampleNativePath(entry.id)));
     assert.equal(native.entry, `${entry.file}.kicad_pro`);
@@ -45,7 +55,7 @@ test('all eleven original examples retain their actual native filenames and pars
   await assert.rejects(readFile('examples/emc-flyback/emc-flyback.scad'), {
     code: 'ENOENT',
   });
-  const reference = homeExampleCatalog.find((entry) => entry.id !== 'emc-flyback-demo')!;
+  const [reference] = homeReferences;
   await assert.rejects(readFile(`examples/${reference.file}/datasheets/parameters.json`), {
     code: 'ENOENT',
   });
@@ -71,7 +81,15 @@ test('packaging keeps original designs and excludes local state, results and ven
     'EMC_flyback_control.lib',
     'EMC_IRF520N.lib',
     'EMC_SS510C.lib',
+    'EMC_board.lib',
   ]);
+  for (const [stem, model] of Object.entries(powerModels.projects)) {
+    const library = configuration.build.extraResources.find(
+      (entry: { from: string }) => entry.from === 'examples/' + stem + '/models',
+    );
+    assert.equal(library.to, 'examples-native/' + stem + '/models');
+    assert.deepEqual(library.filter, [model.file.slice('models/'.length)]);
+  }
   const includes = (filter: string[], file: string) =>
     filter
       .filter((pattern: string) => !pattern.startsWith('!'))
@@ -88,6 +106,11 @@ test('packaging keeps original designs and excludes local state, results and ven
     assert.equal(includes(examples.filter, file), false, file);
   assert.equal(includes(examples.filter, 'emc-flyback/datasheets/controller.pdf'), false);
   assert.equal(includes(examples.filter, 'emc-flyback/models/ti/hash/controller.lib'), false);
+  for (const { directory, file } of homeExamples)
+    for (const name of ['LICENSE.txt', 'NOTICE.txt', file + '.FCStd', file + '.kicad_pro']) {
+      const relative = directory + '/' + name;
+      assert.ok(includes(examples.filter, relative), relative);
+    }
   for (const file of [
     'emc-flyback/emc-flyback.kicad_pro',
     'emc-flyback/emc-flyback.FCStd',
@@ -99,6 +122,13 @@ test('packaging keeps original designs and excludes local state, results and ven
     'pfc-boost-stm32/pfc-boost-stm32.kicad_pro',
     'pfc-boost-stm32/models/Inductor_NEE-30-15-15.step',
     'pfc-boost-stm32/NOTICE.txt',
+    'battery-balancer/LICENSES/CERN-OHL-P-2.0.txt',
+    'battery-balancer/LICENSES/KICAD-LIBRARY-EXCEPTION.txt',
+    'battery-balancer/UPSTREAM-NOTICE.md',
+    'llc-converter/UPSTREAM-BUILD-NOTES.md',
+    'llc-converter/models/ETD39 Transformer v9-3.step',
+    'llc-converter/sources/LLC_MicroFit_3.geo',
+    'usb-c-buck-boost/GPL-3.0-only.txt',
   ]) {
     assert.ok(includes(examples.filter, file), file);
   }
@@ -182,6 +212,15 @@ test('discovery lists a wired nested schematic fixture as one project', async ()
 
 test('packaging keeps pinned manufacturer models and notices beside their shared catalog sources', async () => {
   const configuration = JSON.parse(await readFile('package.json', 'utf8'));
+  const bundled = configuration.build.files as string[];
+  assert.ok(bundled.includes('resources/example-catalog/power-assets.json'));
+  for (const { file } of Object.values(powerAssets.models)) {
+    const source = 'resources/example-catalog/' + file;
+    assert.ok(
+      bundled.some((pattern) => path.matchesGlob(source, pattern)),
+      source,
+    );
+  }
   const footprintResources = 'resources/example-catalog/footprints/**/*';
   assert.ok(configuration.build.files.includes(footprintResources));
   const manufacturerRoot = 'resources/example-catalog/footprints/emc-flyback';
@@ -273,6 +312,30 @@ test('ngspice packaging matches each platform lock and keeps Windows files on wi
     ),
     false,
   );
+});
+
+test('only an exact local package prepares the unplaced cell connector on a fresh checkout', async (t) => {
+  const native = await readNativeProject(path.resolve(homeExampleNativePath('battery-balancer')));
+  const project = projectFromNativeFiles(native);
+  const name = 'JST_XH_B20B-XH-A_1x20_P2.50mm_Vertical';
+  const model = `${name}.step` as const;
+  const library = project.nativeFiles!.files.find((item) =>
+    item.name.endsWith('/' + name + '.kicad_mod'),
+  )!;
+  assert.ok(library.source.includes(model));
+  assert.ok(!project.pcb!.footprints.some((fp) => fp.libraryId === 'OpenPE_Balancer:' + name));
+  const clean = await temporary(t);
+  await prepareExampleFootprints(project, path.join(clean, native.entry));
+  const pinned = powerAssets.models[model];
+  assert.deepEqual(
+    await readFile(path.join(clean, 'models', model)),
+    await readFile(path.join('resources/example-catalog', pinned.file)),
+  );
+  const edited = structuredClone(project);
+  edited.nativeFiles!.files.find((item) => item.name === library.name)!.source += '\n';
+  const changed = await temporary(t);
+  await prepareExampleFootprints(edited, path.join(changed, native.entry));
+  await assert.rejects(readFile(path.join(changed, 'models', model)), { code: 'ENOENT' });
 });
 
 test('build verification requires every pinned footprint/model asset and matching hashes', async (t) => {

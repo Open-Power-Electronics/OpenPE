@@ -79,6 +79,10 @@ function cadMaterial(object: THREE.Object3D): CadMaterial {
 
 function physicalSurface(object: THREE.Object3D): object is SourceMesh {
   if (!(object instanceof THREE.Mesh)) return false;
+  // Match the editing viewport. An empty index draws nothing even when
+  // the mesh retains vertices. Nonempty inputs still undergo full validation.
+  const geometry: THREE.BufferGeometry = object.geometry;
+  if ((geometry.index?.count ?? geometry.attributes.position?.count ?? 0) === 0) return false;
   for (let parent: THREE.Object3D | null = object; parent; parent = parent.parent)
     if (parent.userData.modelMeasurementExcluded || parent.userData.modelSolderMaskBacking)
       return false;

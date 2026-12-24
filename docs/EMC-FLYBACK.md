@@ -4,17 +4,17 @@ EMC Flyback is converted from [AI-PCB-layout's EMC Flyback demo](https://github.
 
 ## Native conversion
 
-The official KiCad 10 upgrader converts the schematic and board. The build adapter preserves original UUIDs and deterministically identifies newly explicit fields. Its single custom rectangular pad is represented by two same-number rectangles with the identical copper union. Multi-layer keepouts become individual layer records. Native polylines, bold text, inert datasheet links and lock metadata survive import and Save. The native schematic adds five virtual testbench components while retaining the original circuit.
+The official KiCad 10 upgrader converts the schematic and board. The [project settings](../scripts/emc-flyback-settings.mjs) retain the published KiCad 10 rule severities, net classes and top-level sheet while adding the Home display name. The build adapter preserves original UUIDs and deterministically identifies newly explicit fields. Its single custom rectangular pad is represented by two same-number rectangles with the identical copper union. Multi-layer keepouts become individual layer records. Native polylines, bold text, inert datasheet links and lock metadata survive import and Save. The [single sheet](../examples/emc-flyback/emc-flyback.kicad_sch) keeps the six original functional frames. The dashed strip above them contains all five virtual components.
 
-The test-point panel declares VBUS, PGND, VOUT, SGND and CHASSIS with official `PWR_FLAG` symbols. The project-local `EMC_Demo` library supplies the embedded LED, TL431DBZ and LTV-817S drawings. Generation requires a complete, issue-free OpenPE ERC report. The native verification script also requires a zero-issue KiCad 10 ERC report and checks the original pin network partitions.
+The testbench declares VBUS, PGND, VOUT, SGND and CHASSIS with official `PWR_FLAG` symbols. The project-local `EMC_Demo` library supplies the embedded LED, TL431DBZ and LTV-817S drawings. Generation requires a complete, issue-free OpenPE ERC report. The native verification script also requires a zero-issue KiCad 10 ERC report and checks the original pin network partitions.
 
 Passive R/C/L Values contain only their nominal value and unit, such as L2 = `10uH` and C4 = `100u`. The original current/voltage/power ratings, dielectric, package and series text are retained in ordinary `Specifications` fields on schematic instances and PCB footprints. Pinned originals and reference notes retain their source text. Simulation signatures use the cleaned native Values.
 
-The Home annotation layout adjusts instance Reference and Value placement while
-retaining symbol poses and connectivity. Panel borders use a 2.54 mm gap in
-both directions. The framed Simulation testbench above the circuit uses equal
-horizontal spacing for its five components. Datasheet references are available
-in the component Datasheet and Product page fields and in the pinned source notes.
+The frames keep references and values beside their symbols. The
+[component list](../examples/emc-flyback/SOURCING.md) documents the selected
+parts and pin conventions. Eighteen [local footprint variants](../resources/example-catalog/emc-flyback-packages.json)
+carry the installed geometry and model placements. Their silkscreen clears
+pads and adjacent outlines. The routed copper at the pads is unchanged.
 
 ## PCB design rules
 
@@ -22,7 +22,10 @@ The layout data in `scripts/emc-flyback-layout.json` records the courtyard-safe 
 
 The converter refills the copper zones together using KiCad 10 and the native project rules. The refill adds 1 µm of margin to the Q1 screw keepout on both copper layers to account for boundary clipping. The published board retains the original keepout outlines.
 
-`scripts/check-emc-flyback-kicad.py` uses KiCad 10's Python and CLI to verify original schematic connectivity, pad copper at the accepted placements, track/via geometry and lock metadata against the pinned source and the layout data. It runs error-level DRC on the saved board and requires zero violations and zero unconnected items. The saved native project also has a regression test requiring a complete, issue-free report under OpenPE's [default DRC rules](DESIGN-RULES.md#layout-drc). KiCad can also report silkscreen and footprint-library warnings.
+`scripts/check-emc-flyback-kicad.py` uses KiCad 10's Python and CLI to verify original schematic connectivity, pad copper at the accepted placements, track/via geometry and lock metadata against the pinned source and the layout data. Sheet-local names are checked against the exported KiCad netlist.
+Two open auxiliary terminals use the explicit KiCad no-connect names.
+The script checks error-level DRC, unconnected items and schematic parity
+on the saved board. The saved native project also has a regression test requiring a complete, issue-free report under OpenPE's [default DRC rules](DESIGN-RULES.md#layout-drc). KiCad can also report silkscreen and footprint-library warnings.
 
 ## Loop tags
 
@@ -30,13 +33,28 @@ Open **Visualization → Tags** in Schematic, Layout or Assembly. Select a
 row to highlight its members. Select another row to switch groups or the
 same row to clear the highlight. Hover over a name for the component list.
 
-The [example generator](../scripts/emc-flyback-tags.ts) assigns two editable
-loop tags to physical components.
+The [example generator](../scripts/emc-flyback-tags.ts) assigns four editable
+tags. T1 belongs to all three power loops. Follow the highlighted nets to
+identify which winding participates. **Gate charge** shares Q1 and R4 with
+**Primary loop** but traces the drive into the gate instead of the drain.
 
-| Tag | What to inspect |
-|---|---|
-| Primary loop | C5 and C6, primary winding of T1, switch Q1 and shunt R4. |
-| Gate charge | Parallel C8 and C9 feed U1. Follow DRV to RG, the R5 option, Q1 and the return through R4. |
+| Tag | Interval | Current path |
+|---|---|---|
+| Primary loop (orange) | Q1 on | C5 ∥ C6 → VBUS → T1 primary → SW → Q1 → CSRAW → R4 → PGND → C5 ∥ C6 |
+| Secondary loop (green) | Q1 off, rectifiers conducting | T1 secondary → /SEC → D3 ∥ D7 → VOUT → C20 ∥ C21 → SGND → T1 secondary |
+| RCD clamp (purple) | Turn-off transient while D2 conducts | T1 primary → SW → D2 → /CLAMP → C15 → VBUS → T1 primary |
+| Gate charge (blue) | Q1 gate charging through the R5 option | C8 ∥ C9 → U1 → DRV → RG → R5 → Q1 gate → gate-source capacitance → R4 → PGND → C8 ∥ C9 |
+
+The first two tags use the nearby ceramic capacitors. Bulk capacitors C4,
+C18 and C19 remain connected. The clamp tag follows the short charging path
+into C15. To inspect its parallel discharge resistors R9, R10 and R20,
+select **/CLAMP** in Layout → Visualization → Nets.
+
+The [route display](LAYOUT.md#tag-connections) highlights static copper.
+It does not calculate current sharing, switching times or direction.
+The saved board has six primary links, seven secondary links and three
+clamp links, all without tag airwires. The secondary routes share the VOUT
+and SGND pours. The clamp path stays on F.Cu without vias.
 
 In Schematic, **Gate charge** highlights the R5 path and leaves R6 and R7
 dimmed. Open **Visualization → Nets** and select **GATE** to see all three
@@ -46,28 +64,22 @@ again to clear the net or select **Gate charge** in Tags to highlight the loop.
 The R5 option follows the [example testbench](SIMULATION.md). The selector
 jumper is external. Layout can reach a different common DRV pad on RG
 because it chooses the shortest connection to a footprint on each net.
-
-The [route display](LAYOUT.md#tag-connections) uses saved board geometry.
-**Gate charge** has nine connections across VCC, PGND, DRV, RG1, GATE and
+**Gate charge** has nine connections across VCC, PGND, DRV, /RG1, GATE and
 CSRAW. Three PGND connections share one continuous F.Cu pour. The whole
 sheet is shaded once. Routed PGND segments remain visible on F.Cu.
-The GATE highlight follows the elbow from Q1.1 into R5.2. The highlighted geometry
-does not determine switch state or model current through the jumper.
-For **Primary loop** on the saved board,
-[Layout](LAYOUT.md#tag-connections) shows two VBUS links, two PGND links through
-saved fill, one SW link and one CSRAW link, with no tag airwires.
+The GATE highlight follows the elbow from Q1.1 into R5.2.
 
 The headless check `node scripts/check-layout-tag-paths-ui.mjs` captures the
 schematic and board side by side, the board alone, a close-up of PGND and
 two in-memory comparisons under
-`test-results/flyback-tags/`. The gate-charge view checks seven linked
-components in both editors and the shared PGND sheet on the board.
+`test-results/flyback-tags/`. It checks all four saved tags, including
+the R5 elbow and hidden GATE branches.
 Interrupting SW produces one dashed link.
 Removing traces, vias and zones produces eight tag airwires. The check also
 exercises [tag measurements](LAYOUT.md#measuring-tagged-routes) on all three
 boards and imports the SW route at 100 kHz in memory. A temporary C15 and R9
 tag checks the native layers, widths and endpoints of 16 trace intervals,
-including the VBUS entry into R9.2. Isolating CLAMP keeps seven intervals and
+including the VBUS entry into R9.2. Isolating /CLAMP keeps seven intervals and
 two vias. Close-ups cover R5 and the traces between R9 and R10 inside the
 two pours. The check changes one tag color across both native layers, brings
 layers forward in the Parasitics dock and verifies static
@@ -76,24 +88,24 @@ clears the highlight and compares the original native files with their initial
 bytes.
 
 `node scripts/check-assembly-tags-ui.mjs` loads the same board with its pinned
-component meshes in WebGPU, without enclosure solids. It switches between
-the two loops and checks membership, static copper, whole pours and airwires.
+component meshes in WebGPU, without enclosure solids. It switches among
+the four tags and checks membership, static copper, whole pours and airwires.
 The SW gap produces one airwire.
 Its eye in Nets hides the dashed link in both Nets and Tags while preserving
 the count and the highlighted copper. The check verifies native copper colors
-on CLAMP, SW and the PGND fill when inspecting a net, then checks that
+on /CLAMP, SW and the PGND fill when inspecting a net, then checks that
 clearing net focus leaves no tag selected. It also covers whole-net search,
 T1 transparency, visibility and both camera projections. For the temporary
 C15 and R9 tag, it checks projected walls and pin guides during vertical
 separation. It checks that revisiting a net and its tag uses
 the previous routes and changing the board starts fresh analysis. Close-ups
-cover the Q1 plated pads in Tags and a CLAMP via in Nets.
+cover the Q1 plated pads in Tags and a /CLAMP via in Nets.
 
 With benchmark approval, run
 `node scripts/check-assembly-tags-ui.mjs --interaction-frames` for the
 Flyback motion check. Add `--hidpi` for a device pixel ratio of 2. It rotates
 the board, zooms with wheel events and drags the Explosion slider for
-Primary loop, CLAMP, PGND and Dense routing. The timing fixture adds a
+Primary loop, /CLAMP, PGND and Dense routing. The timing fixture adds a
 temporary Dense routing tag in memory, excluding C5, C6, T1, Q1, R4, C15
 and R9 to keep the workload stable (65 barrels and 156 displaced pins).
 The ordinary UI check loads all saved tags.
@@ -128,7 +140,9 @@ The behavioural controller, fitted MOSFET and generic diodes follow the pinned a
 
 The check validates the completed duration, bounded output-voltage windows and final mean rectifier-current balance against the 100 Ω resistor plus current source. It records input/output power, ripple, diode currents, drain-to-ground and internal drain-to-source peaks, all supported signed device losses, and exact source/deck hashes under `test-results/emc-flyback-simulation/`. The upstream measure named `Vds_max` means drain voltage relative to ground; the internal model-pin differential and startup maxima are separate measurements.
 
-Thermal inputs use the final 20% of the original accepted native SPICE samples. The 17 supported paths exclude transformer, controller, gate-drive, input protection and other omitted losses. [Simulation](SIMULATION.md#full-resolution-dissipative-power) defines the sampling and model boundaries. Numerical results apply only to their recorded load, timing, model and source identities.
+Thermal inputs use the final 20% of the original accepted native SPICE samples. The 26 measured paths cover 19 resistors, six diodes and the MOSFET
+channel. Transformer, controller, gate-drive, PTC and other unmeasured
+losses remain outside the power summary. [Simulation](SIMULATION.md#full-resolution-dissipative-power) defines the sampling and model boundaries. Numerical results apply only to their recorded load, timing, model and source identities.
 
 ## Thermal comparison
 
@@ -140,9 +154,15 @@ PCB pad temperatures cannot stand for component junction/case temperatures or es
 
 ## Enclosure CAD
 
-The Home project stores 33 editable solids in `emc-flyback.FCStd` alongside
+**Home → Examples → EMC Flyback** stores 33 editable solids in `emc-flyback.FCStd` alongside
 `emc-flyback.kicad_pro`. The [Assembly document](FORMAT.md#model-cad-parameters)
-contains the aluminium channel, clear cover and hardware. The two original
+contains the blue aluminium U-channel, clear cover and hardware.
+The blue finish changes the display color only. The channel keeps the
+reference bends, open ends and mounting geometry.
+The cover is unprinted. The side slots align with J1 VIN+, J2 VIN−,
+J3 VOUT+, J4 SGND and J5 chassis.
+See the [project license](../examples/emc-flyback/LICENSE.txt) and
+[modification notice](../examples/emc-flyback/NOTICE.txt). The two original
 MECH footprints remain only in the pinned source archive. The
 [workshop drawing](https://github.com/ChengminLi/AI-PCB-layout/blob/e1b9a64ac9ac306647fa30094932fb792d17e373/examples/emc-flyback-demo/outputs/case/EMC_flyback_case_revD_drawing.pdf)
 and assembly STEP files retain Rev D filenames. Their Q1 hole C at
@@ -159,7 +179,7 @@ models and all 33 CAD solids, with one representation per mounting position.
 | --- | --- |
 | Aluminium U-channel | 112 × 94 × 33 mm, 3 mm sheet, inside R3 and outside R6 bends along Y. The long sides are open. Five 12 mm wide, open-top socket slots have R6 roots 15.1 mm above the floor. |
 | Floor | Nine Ø3.4 mm through bores with 90° underside countersinks to Ø6.5 mm for MH1–MH5 and four cover pillars. Q1 has a Ø2.5 mm tap drill aligned to the PCB access hole. |
-| Transparent PMMA cover | 112 × 94 × 3 mm at 30% opacity. Four Ø3.4 mm bores align with the pillars. Two 20 × 3 mm and three 22 × 3 mm vents have semicircular ends. |
+| Transparent PMMA cover | 112 × 94 × 3 mm at 28% opacity. Four Ø3.4 mm bores align with the pillars. Two 20 × 3 mm and three 22 × 3 mm vents have semicircular ends. |
 | Hardware | Five bored 8 mm hex stand-offs, four bored 30 mm hex pillars, nine pan heads, nine countersunk heads and four Ø10 × 3 mm feet. MH5 uses a metal stand-off. |
 
 The OpenPE layout moved J1 and J3. Their 11 mm barrels would interfere
@@ -263,7 +283,7 @@ dimensions. Choose **Set** for the last one. Check the preview and the
 
 #### Cover
 
-Use PMMA at 30% opacity. Sketch a 112 × 94 XY rectangle centered at
+Use PMMA at 28% opacity. Sketch a 112 × 94 XY rectangle centered at
 (53, 47) and extrude 3 at Z = 31.5. All 19 cuts have depth 5 at Z = 31.5.
 Use Ø3.4 circles at the four cover pillar centers. Use **Round-ended slot**
 with overall length 20 for the first two vents and 22 for the last three,

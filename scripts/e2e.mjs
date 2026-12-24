@@ -1,10 +1,12 @@
 import { runCanvasAction, openCanvasContextMenu } from './canvas-context-menu-test-helpers.mjs';
 import {
   parseProject,
+  projectSchematicSymbols,
   serializeProject,
   schematicDocumentItems,
 } from '../server/project-format.mjs';
 import { fileMenuAction } from './file-menu-test-helpers.mjs';
+import { openHomeExample } from './home-example-test-helpers.mjs';
 import { nativeFileState } from './native-file-test-helpers.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 import { tsImport } from 'tsx/esm/api';
@@ -36,7 +38,7 @@ assert.ok(
 const homeManifest = JSON.parse(
   await readFile(path.join(root, 'resources/example-catalog/home-manifest.json'), 'utf8'),
 );
-const homeCatalog = [...homeManifest.recent, ...homeManifest.examples];
+const homeCatalog = [...homeManifest.examples, ...homeManifest.references];
 const firstExampleButton = `Open ${homeManifest.examples[0].title} example`;
 const projectButtonSelector = '.project-navigation:not([hidden] *) .project-folder > button';
 const activeProjectButton = projectButtonSelector + '[aria-current="page"]';
@@ -210,8 +212,8 @@ async function checkHome(page) {
   assert.equal(await canvas.count(), 0);
   // Idle Home must not fabricate an active document or write a recovery file.
   await page.waitForFunction(
-    (count) => document.querySelectorAll('.home-example-preview svg').length === count,
-    homeCatalog.length,
+    (count) => document.querySelectorAll('.home-example-preview > svg > defs').length === count,
+    homeManifest.examples.length,
   );
   await capture('test-results/home.png');
   await page.setViewportSize({ width: 1120, height: 760 });
@@ -268,9 +270,9 @@ async function checkHome(page) {
     await page.getByLabel('Describe your circuit', { exact: true }).inputValue(),
     'Keep this brief while changing agents',
   );
-  assert.equal(
+  assert.match(
     await page.getByLabel('Describe your circuit', { exact: true }).getAttribute('placeholder'),
-    'Describe your circuit. Include the input, output and load.',
+    /^Let’s build your circuit\. Try “.+”$/,
   );
   await page.getByLabel('Describe your circuit', { exact: true }).fill('');
   await page.getByRole('button', { name: 'New project', exact: true }).click();
@@ -298,12 +300,6 @@ async function checkHome(page) {
     'Keep this unsent draft',
   );
   await page.getByRole('button', { name: 'Home', exact: true }).click();
-  // Promote the initial Recent card into real history before opening other files.
-  for (const { title } of homeManifest.recent) {
-    await page.getByRole('button', { name: `Open ${title} example`, exact: true }).click();
-    await canvas.waitFor();
-    await page.getByRole('button', { name: 'Home', exact: true }).click();
-  }
   await page.getByRole('button', { name: firstExampleButton, exact: true }).click();
   await canvas.waitFor();
   assert.equal(
@@ -312,7 +308,7 @@ async function checkHome(page) {
     'Opening an example is not an edit.',
   );
   assert.equal(await page.getByRole('dialog').count(), 0);
-  assert.equal(await page.locator(projectButtonSelector).count(), homeManifest.recent.length + 2);
+  assert.equal(await page.locator(projectButtonSelector).count(), 2);
   await page.getByRole('button', { name: 'Home', exact: true }).click();
   // The brief is handed to the real Chat composer without inventing a response.
   const brief = 'Design a 48 V to 12 V converter.\nCompare switching topologies.';
@@ -384,11 +380,8 @@ async function checkHome(page) {
   await canvas.waitFor();
   assert.equal(await source(), firstExample, 'Reopening keeps the existing example document.');
   for (const { id, file, title } of homeCatalog) {
-    const name = homeManifest.recent.some((entry) => entry.id === id)
-      ? `Open ${file}`
-      : `Open ${title} example`;
     await page.getByRole('button', { name: 'Home', exact: true }).click();
-    await page.getByRole('button', { name, exact: true }).click();
+    await openHomeExample(page, title);
     await canvas.waitFor();
     const first = JSON.parse(await source());
     assert.equal(first.nativeFiles.entry, `${file}.kicad_pro`);
@@ -407,9 +400,13 @@ async function checkHome(page) {
         );
       });
     });
-    assert.ok(parseProject(JSON.stringify(first)).pcb.footprints.length > 0);
-    assert.ok(parseProject(JSON.stringify(first)).pcb.tracks.length > 0);
-    assert.ok(first.schematic.components.length > 0, `${id} retains its native components.`);
+    const viewed = parseProject(JSON.stringify(first));
+    assert.ok(viewed.pcb.footprints.length > 0);
+    assert.ok(viewed.pcb.tracks.length > 0);
+    assert.ok(
+      projectSchematicSymbols(viewed).parts.length > 0,
+      `${id} retains its native components.`,
+    );
     await page.getByRole('button', { name: 'Layout', exact: true }).click();
     await page.getByTestId('layout-canvas').waitFor();
     assert.deepEqual(
@@ -421,7 +418,7 @@ async function checkHome(page) {
     await fileMenuAction(page, 'Save as');
     assert.equal(await application.evaluate(() => globalThis.__homeSaveDialogCalls), before + 1);
     await page.getByRole('button', { name: 'Home', exact: true }).click();
-    await page.getByRole('button', { name, exact: true }).click();
+    await openHomeExample(page, title);
     await canvas.waitFor();
     assert.deepEqual(
       JSON.parse(await source()),
@@ -486,7 +483,7 @@ async function checkHome(page) {
   }
   await closeCurrentProject(page);
   console.log(
-    'PASS: document-free Home, shared composer preference/draft handoff, recovery preservation, native opening, non-destructive project creation and all eleven Home schematic/Layout projects.',
+    'PASS: document-free Home, shared composer preference/draft handoff, recovery preservation, native opening, non-destructive project creation and all sixteen Home schematic/Layout projects.',
   );
   assert.equal(homeChatRequests, 0, 'Home actions transfer drafts without sending Agent requests.');
   // Later canvas tests use the switching-stage test circuit as a fixture.

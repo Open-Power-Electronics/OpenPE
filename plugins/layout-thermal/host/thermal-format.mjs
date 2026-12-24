@@ -6399,10 +6399,13 @@ var fromTree = (tree) => import_clipper_lib3.default.JS.PolyTreeToExPolygons(tre
 }));
 function operation(subject, clip, type, { strictlySimple = false, pour = false } = {}) {
   if (!subject.length) return [];
+  return clipPaths(paths(subject), paths(clip), type, strictlySimple, pour);
+}
+function clipPaths(subject, clip, type, strictlySimple = false, pour = false) {
   const engine = new import_clipper_lib3.default.Clipper(), tree = new import_clipper_lib3.default.PolyTree();
   engine.StrictlySimple = strictlySimple;
-  engine.AddPaths(paths(subject), import_clipper_lib3.default.PolyType.ptSubject, true);
-  engine.AddPaths(paths(clip), import_clipper_lib3.default.PolyType.ptClip, true);
+  engine.AddPaths(subject, import_clipper_lib3.default.PolyType.ptSubject, true);
+  engine.AddPaths(clip, import_clipper_lib3.default.PolyType.ptClip, true);
   if (pour) sweepCopper(engine, tree, type, import_clipper_lib3.default.PolyFillType.pftNonZero);
   else engine.Execute(type, tree, import_clipper_lib3.default.PolyFillType.pftNonZero, import_clipper_lib3.default.PolyFillType.pftNonZero);
   return fromTree(tree);

@@ -17,13 +17,8 @@ import {
   symbolAnnotation,
   symbolUnits,
 } from '@/lib/library';
-import {
-  globalLabelPath,
-  schematicJunctionRadius,
-  schematicLabelPose,
-  schematicWireWidth,
-  visibleJunctions,
-} from '@/lib/schematic-view';
+import { schematicJunctionRadius, schematicWireWidth, visibleJunctions } from '@/lib/schematic-view';
+import { schematicLabelArtwork } from './schematic-label';
 import { compareSchematicVersions, type SchematicChange } from '@/lib/schematic-version-diff';
 
 type View = { x: number; y: number; width: number; height: number };
@@ -130,27 +125,11 @@ const Drawing = memo(function Drawing({
         />
       ))}
       {d.labels.map((label) => {
-        const pose = schematicLabelPose(label);
+        const { rotation, elements } = schematicLabelArtwork(label);
         return (
           <g key={label.id} data-compare-id={label.id} data-change={changes.get(label.id)}>
-            <g transform={`translate(${label.x} ${label.y}) rotate(${pose.rotation})`}>
-              {label.scope === 'global' && (
-                <path
-                  d={globalLabelPath(label)}
-                  fill="var(--canvas)"
-                  stroke="var(--wire)"
-                  strokeWidth="0.25"
-                />
-              )}
-              <text
-                className={label.scope === 'global' ? 'net-label global-net-label' : 'net-label'}
-                x={pose.x}
-                y={pose.y}
-                textAnchor={pose.anchor}
-              >
-                {label.text}
-              </text>
-              <circle r="0.5" fill="var(--wire)" />
+            <g transform={`translate(${label.x} ${label.y}) rotate(${rotation})`}>
+              {elements}
             </g>
           </g>
         );

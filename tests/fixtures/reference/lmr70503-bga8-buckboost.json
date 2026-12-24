@@ -13,7 +13,7 @@
     "components": [
       {
         "id": "2dbdc6dd-a0d7-4aa3-aede-4c8ff700474a",
-        "position": { "x": 39.37, "y": 82.55 },
+        "position": { "x": 38.1, "y": 74.93 },
         "kicad": [
           ["fields_autoplaced","yes"],
           ["pin","\"2\"",["uuid","\"4c74103f-50a8-47e1-81ed-edc924ad6b8c\""]],
@@ -24,14 +24,14 @@
         "value": "511k",
         "fieldLayout": {
           "Reference": [
-            ["at","41.91","81.2799","0"],
+            ["at","40.64","73.6599","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ],
           "Value": [
-            ["at","41.91","83.8199","0"],
+            ["at","40.64","76.1999","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ],
-          "Footprint": [["at","37.592","82.55","90"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]]
+          "Footprint": [["at","36.322","74.93","90"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]]
         },
         "fields": {
           "Footprint": "Resistor_SMD:R_0402_1005Metric",
@@ -166,7 +166,7 @@
       },
       {
         "id": "36d8a421-a8fd-43a3-9f02-19db372f6284",
-        "position": { "x": 105.41, "y": 63.5 },
+        "position": { "x": 97.79, "y": 55.88 },
         "kicad": [
           ["fields_autoplaced","yes"],
           ["pin","\"1\"",["uuid","\"cb36996f-c7c7-4d03-988f-5df6d0ea1c88\""]],
@@ -178,14 +178,14 @@
         "rotation": 180,
         "fieldLayout": {
           "Reference": [
-            ["at","109.22","63.5","0"],
+            ["at","101.6","55.88","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ],
           "Value": [
-            ["at","109.22","66.04","0"],
+            ["at","101.6","58.42","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ],
-          "Footprint": [["at","104.4448","59.69","0"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]]
+          "Footprint": [["at","96.8248","52.07","0"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]]
         },
         "fields": {
           "Footprint": "Capacitor_SMD:C_0805_2012Metric",
@@ -324,7 +324,7 @@
       },
       {
         "id": "3efa92f4-e44d-4467-b365-b0fdbe3c710f",
-        "position": { "x": 27.94, "y": 66.04 },
+        "position": { "x": 27.94, "y": 58.42 },
         "kicad": [
           ["fields_autoplaced","yes"],
           ["pin","\"1\"",["uuid","\"d77bca4d-0304-4747-9a6d-f99e92305821\""]],
@@ -335,14 +335,14 @@
         "value": "10uF",
         "fieldLayout": {
           "Reference": [
-            ["at","31.75","64.7699","0"],
+            ["at","31.75","57.1499","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ],
           "Value": [
-            ["at","31.75","67.3099","0"],
+            ["at","31.75","59.6899","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ],
-          "Footprint": [["at","28.9052","69.85","0"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]]
+          "Footprint": [["at","28.9052","62.23","0"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]]
         },
         "fields": {
           "Footprint": "Capacitor_SMD:C_0805_2012Metric",
@@ -481,7 +481,7 @@
       },
       {
         "id": "40c5d16f-d079-46f5-b4cf-3646530dbdc5",
-        "position": { "x": 27.94, "y": 74.93 },
+        "position": { "x": 27.94, "y": 67.31 },
         "kicad": [
           ["fields_autoplaced","yes"],
           ["pin","\"1\"",["uuid","\"aa05758a-b08c-4c2c-a50b-4530796c9124\""]]
@@ -490,8 +490,8 @@
         "reference": "#PWR02",
         "value": "GND",
         "fieldLayout": {
-          "Reference": [["at","27.94","81.28","0"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]],
-          "Value": [["at","27.94","80.01","0"],["effects",["font",["size","1.27","1.27"]]]]
+          "Reference": [["at","27.94","73.66","0"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]],
+          "Value": [["at","27.94","72.39","0"],["effects",["font",["size","1.27","1.27"]]]]
         },
         "fields": {
           "Footprint": "",
@@ -501,7 +501,7 @@
       },
       {
         "id": "531817d4-2565-4d2d-816a-99d8960fce87",
-        "position": { "x": 69.85, "y": 63.5 },
+        "position": { "x": 68.58, "y": 55.88 },
         "kicad": [
           ["fields_autoplaced","yes"],
           ["pin","\"2\"",["uuid","\"ab87bebe-93bc-49b1-a8cc-8b30389dd2bf\""]],
@@ -513,11 +513,11 @@
         "rotation": 270,
         "fieldLayout": {
           "Reference": [
-            ["at","72.39","62.2299","90"],
+            ["at","71.12","54.6099","90"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ],
           "Value": [
-            ["at","72.39","64.7699","90"],
+            ["at","71.12","57.1499","90"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ]
         },
@@ -756,7 +756,7 @@
       },
       {
         "id": "6da370bc-c835-4c66-80c5-598eb9fbe18f",
-        "position": { "x": 55.88, "y": 68.58 },
+        "position": { "x": 54.61, "y": 60.96 },
         "kicad": [
           ["fields_autoplaced","yes"],
           ["pin","\"B1\"",["uuid","\"889bc871-7b22-4cfb-8f03-364dfc2f23eb\""]],
@@ -773,8 +773,8 @@
         "reference": "U1",
         "value": "LMR70503",
         "fieldLayout": {
-          "Reference": [["at","55.88","54.61","0"],["effects",["font",["size","1.27","1.27"]]]],
-          "Value": [["at","55.88","57.15","0"],["effects",["font",["size","1.27","1.27"]]]]
+          "Reference": [["at","54.61","46.99","0"],["effects",["font",["size","1.27","1.27"]]]],
+          "Value": [["at","54.61","49.53","0"],["effects",["font",["size","1.27","1.27"]]]]
         },
         "fields": {
           "Footprint": "Package_BGA:Texas_DSBGA-8_0.9x1.9mm_Layout2x4_P0.5mm",
@@ -1539,7 +1539,7 @@
       },
       {
         "id": "81b421da-aa98-4e46-ab21-46cb44e7cd69",
-        "position": { "x": 62.23, "y": 26.67 },
+        "position": { "x": 58.42, "y": 26.67 },
         "kicad": [
           ["pin","\"2\"",["uuid","\"f53086e6-7087-4ac3-a24a-22e8e1826f93\""]],
           ["pin","\"1\"",["uuid","\"d58692d9-2527-4572-8a9c-11d50c18394a\""]]
@@ -1549,11 +1549,11 @@
         "value": "Conn_01x02",
         "fieldLayout": {
           "Reference": [
-            ["at","64.77","26.6699","0"],
+            ["at","60.96","26.6699","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ],
           "Value": [
-            ["at","58.42","33.274","0"],
+            ["at","54.61","33.274","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ]
         },
@@ -1896,7 +1896,7 @@
       },
       {
         "id": "a087315f-0d15-4551-b813-6e09f659fb4f",
-        "position": { "x": 93.98, "y": 63.5 },
+        "position": { "x": 86.36, "y": 55.88 },
         "kicad": [
           ["fields_autoplaced","yes"],
           ["pin","\"1\"",["uuid","\"1f18b0d6-7b96-4694-acb6-8f4aec5b9746\""]],
@@ -1907,12 +1907,15 @@
         "value": "22uF",
         "rotation": 180,
         "fieldLayout": {
-          "Reference": [["at","97.79","63.5","0"],["effects",["font",["size","1.27","1.27"]],["justify","left"]]],
-          "Value": [
-            ["at","97.79","66.04","0"],
+          "Reference": [
+            ["at","90.17","55.88","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ],
-          "Footprint": [["at","93.0148","59.69","0"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]]
+          "Value": [
+            ["at","90.17","58.42","0"],
+            ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
+          ],
+          "Footprint": [["at","85.3948","52.07","0"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]]
         },
         "fields": {
           "Footprint": "Capacitor_SMD:C_0805_2012Metric",
@@ -2051,7 +2054,7 @@
       },
       {
         "id": "a3eed90c-a542-44c4-b394-91b334eba336",
-        "position": { "x": 116.84, "y": 59.69 },
+        "position": { "x": 107.95, "y": 52.07 },
         "kicad": [
           ["fields_autoplaced","yes"],
           ["pin","\"1\"",["uuid","\"ec08eb8c-e983-4b55-ab15-809bc178d61d\""]]
@@ -2061,9 +2064,9 @@
         "value": "GND",
         "rotation": 90,
         "fieldLayout": {
-          "Reference": [["at","123.19","59.69","0"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]],
+          "Reference": [["at","114.3","52.07","0"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]],
           "Value": [
-            ["at","120.65","59.69","90"],
+            ["at","111.76","52.07","90"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ]
         },
@@ -2075,7 +2078,7 @@
       },
       {
         "id": "b020f2d9-a8ab-4ebc-8b32-a1cc5b9e62bb",
-        "position": { "x": 69.85, "y": 72.39 },
+        "position": { "x": 68.58, "y": 64.77 },
         "kicad": [
           ["fields_autoplaced","yes"],
           ["pin","\"2\"",["uuid","\"04ffcc2c-9b6f-4d06-8817-fab48f51543e\""]],
@@ -2086,14 +2089,14 @@
         "value": "300k",
         "fieldLayout": {
           "Reference": [
-            ["at","72.39","71.1199","0"],
+            ["at","71.12","63.4999","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ],
           "Value": [
-            ["at","72.39","73.6599","0"],
+            ["at","71.12","66.0399","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ],
-          "Footprint": [["at","68.072","72.39","90"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]]
+          "Footprint": [["at","66.802","64.77","90"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]]
         },
         "fields": {
           "Footprint": "Resistor_SMD:R_0402_1005Metric",
@@ -2228,7 +2231,7 @@
       },
       {
         "id": "b5c422d3-aa2d-4f74-a625-9b0d77bfc6c6",
-        "position": { "x": 69.85, "y": 85.09 },
+        "position": { "x": 68.58, "y": 77.47 },
         "kicad": [
           ["fields_autoplaced","yes"],
           ["pin","\"2\"",["uuid","\"7323b0c3-b404-4633-b1b1-12190d36ecfc\""]],
@@ -2239,14 +2242,14 @@
         "value": "91k",
         "fieldLayout": {
           "Reference": [
-            ["at","72.39","83.8199","0"],
+            ["at","71.12","76.1999","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ],
           "Value": [
-            ["at","72.39","86.3599","0"],
+            ["at","71.12","78.7399","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ],
-          "Footprint": [["at","68.072","85.09","90"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]]
+          "Footprint": [["at","66.802","77.47","90"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]]
         },
         "fields": {
           "Footprint": "Resistor_SMD:R_0402_1005Metric",
@@ -2381,7 +2384,7 @@
       },
       {
         "id": "be600012-a990-43b6-8ee6-8a841a635779",
-        "position": { "x": 39.37, "y": 72.39 },
+        "position": { "x": 38.1, "y": 64.77 },
         "kicad": [
           ["fields_autoplaced","yes"],
           ["pin","\"2\"",["uuid","\"bb654d10-74df-46ff-b50c-e6c47d52e2cf\""]],
@@ -2392,14 +2395,14 @@
         "value": "511k",
         "fieldLayout": {
           "Reference": [
-            ["at","41.91","71.1199","0"],
+            ["at","40.64","63.4999","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ],
           "Value": [
-            ["at","41.91","73.6599","0"],
+            ["at","40.64","66.0399","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ],
-          "Footprint": [["at","37.592","72.39","90"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]]
+          "Footprint": [["at","36.322","64.77","90"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]]
         },
         "fields": {
           "Footprint": "Resistor_SMD:R_0402_1005Metric",
@@ -2534,7 +2537,7 @@
       },
       {
         "id": "c20252ff-6c03-42d3-be60-42c3cb915eed",
-        "position": { "x": 55.88, "y": 86.36 },
+        "position": { "x": 54.61, "y": 78.74 },
         "kicad": [
           ["fields_autoplaced","yes"],
           ["pin","\"1\"",["uuid","\"d91c199f-0b6a-41d5-b673-e3d5ea13d2e0\""]]
@@ -2543,8 +2546,8 @@
         "reference": "#PWR04",
         "value": "GND",
         "fieldLayout": {
-          "Reference": [["at","55.88","92.71","0"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]],
-          "Value": [["at","55.88","91.44","0"],["effects",["font",["size","1.27","1.27"]]]]
+          "Reference": [["at","54.61","85.09","0"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]],
+          "Value": [["at","54.61","83.82","0"],["effects",["font",["size","1.27","1.27"]]]]
         },
         "fields": {
           "Footprint": "",
@@ -2554,7 +2557,7 @@
       },
       {
         "id": "f49a6d84-9d88-47ba-a5e9-83fd0be9f439",
-        "position": { "x": 81.28, "y": 71.12 },
+        "position": { "x": 78.74, "y": 63.5 },
         "kicad": [
           ["fields_autoplaced","yes"],
           ["pin","\"1\"",["uuid","\"d089b004-7fc6-40fc-aa7b-02bee36fa396\""]],
@@ -2565,15 +2568,12 @@
         "value": "47pF",
         "rotation": 180,
         "fieldLayout": {
-          "Reference": [
-            ["at","85.09","71.12","0"],
-            ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
-          ],
+          "Reference": [["at","82.55","63.5","0"],["effects",["font",["size","1.27","1.27"]],["justify","left"]]],
           "Value": [
-            ["at","85.09","73.66","0"],
+            ["at","82.55","66.04","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ],
-          "Footprint": [["at","80.3148","67.31","0"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]]
+          "Footprint": [["at","77.7748","59.69","0"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]]
         },
         "fields": {
           "Footprint": "Capacitor_SMD:C_0402_1005Metric",
@@ -2712,7 +2712,7 @@
       },
       {
         "id": "f6ac8810-2fb1-4fba-a56e-88507a664d78",
-        "position": { "x": 53.34, "y": 29.21 },
+        "position": { "x": 49.53, "y": 29.21 },
         "kicad": [
           ["fields_autoplaced","yes"],
           ["pin","\"1\"",["uuid","\"1831a5eb-049c-4eaa-b1c2-520a96e453a7\""]]
@@ -2721,8 +2721,8 @@
         "reference": "#PWR03",
         "value": "GND",
         "fieldLayout": {
-          "Reference": [["at","53.34","35.56","0"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]],
-          "Value": [["at","53.34","34.29","0"],["effects",["font",["size","1.27","1.27"]]]]
+          "Reference": [["at","49.53","35.56","0"],["hide","yes"],["effects",["font",["size","1.27","1.27"]]]],
+          "Value": [["at","49.53","34.29","0"],["effects",["font",["size","1.27","1.27"]]]]
         },
         "fields": {
           "Footprint": "",
@@ -2752,7 +2752,7 @@
       },
       {
         "id": "fd844e88-54f2-4ff8-b135-b2b655648a3d",
-        "position": { "x": 81.28, "y": 59.69 },
+        "position": { "x": 78.74, "y": 52.07 },
         "kicad": [
           ["fields_autoplaced","yes"],
           ["pin","\"1\"",["uuid","\"332acc7b-9c80-4050-b2a6-d754d3cccb9c\""]],
@@ -2763,8 +2763,8 @@
         "value": "1uH",
         "rotation": 90,
         "fieldLayout": {
-          "Reference": [["at","81.28","53.34","90"],["effects",["font",["size","1.27","1.27"]]]],
-          "Value": [["at","81.28","55.88","90"],["effects",["font",["size","1.27","1.27"]]]]
+          "Reference": [["at","78.74","45.72","90"],["effects",["font",["size","1.27","1.27"]]]],
+          "Value": [["at","78.74","48.26","90"],["effects",["font",["size","1.27","1.27"]]]]
         },
         "fields": {
           "Footprint": "Inductor_SMD_Wurth:L_Wurth_WE-LQSH-2512",
@@ -2929,17 +2929,17 @@
       },
       {
         "id": "6188360b-726a-59b1-ad81-109fb3555941",
-        "position": { "x": 76.2, "y": 27.94 },
+        "position": { "x": 71.12, "y": 27.94 },
         "symbol": "Simulation_SPICE:VDC",
         "reference": "V1",
         "value": "5",
         "fieldLayout": {
           "Reference": [
-            ["at","80.01","26.74","0"],
+            ["at","74.93","26.74","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ],
           "Value": [
-            ["at","80.01","29.34","0"],
+            ["at","74.93","29.34","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ]
         },
@@ -2952,17 +2952,17 @@
       },
       {
         "id": "de1c2d18-5708-575e-a132-141e7f44e2fe",
-        "position": { "x": 118.11, "y": 27.94 },
+        "position": { "x": 109.22, "y": 27.94 },
         "symbol": "Device:R",
         "reference": "R5",
         "value": "100",
         "fieldLayout": {
           "Reference": [
-            ["at","120.396","26.74","0"],
+            ["at","111.506","26.74","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ],
           "Value": [
-            ["at","120.396","29.34","0"],
+            ["at","111.506","29.34","0"],
             ["effects",["font",["size","1.27","1.27"]],["justify","left"]]
           ]
         },
@@ -2973,14 +2973,14 @@
       },
       {
         "id": "e9ede247-3716-5445-a405-9826f6999356",
-        "position": { "x": 76.2, "y": 35.56 },
+        "position": { "x": 71.12, "y": 35.56 },
         "kicad": [["in_bom","no"]],
         "symbol": "power:GND",
         "reference": "#PWR1",
         "value": "GND",
         "fieldLayout": {
-          "Reference": [["at","76.2","40.64","0"],["effects",["font",["size","1.27","1.27"]],"hide"]],
-          "Value": [["at","76.2","40.64","0"],["effects",["font",["size","1.27","1.27"]]]]
+          "Reference": [["at","71.12","40.64","0"],["effects",["font",["size","1.27","1.27"]],"hide"]],
+          "Value": [["at","71.12","40.64","0"],["effects",["font",["size","1.27","1.27"]]]]
         },
         "fields": {
           "Description": "Power symbol creates a global label with name \"GND\" , ground"
@@ -2988,14 +2988,14 @@
       },
       {
         "id": "d31b6375-18d1-532a-a009-2e6be9365182",
-        "position": { "x": 118.11, "y": 35.56 },
+        "position": { "x": 109.22, "y": 35.56 },
         "kicad": [["in_bom","no"]],
         "symbol": "power:GND",
         "reference": "#PWR2",
         "value": "GND",
         "fieldLayout": {
-          "Reference": [["at","118.11","40.64","0"],["effects",["font",["size","1.27","1.27"]],"hide"]],
-          "Value": [["at","118.11","40.64","0"],["effects",["font",["size","1.27","1.27"]]]]
+          "Reference": [["at","109.22","40.64","0"],["effects",["font",["size","1.27","1.27"]],"hide"]],
+          "Value": [["at","109.22","40.64","0"],["effects",["font",["size","1.27","1.27"]]]]
         },
         "fields": {
           "Description": "Power symbol creates a global label with name \"GND\" , ground"
@@ -3003,14 +3003,14 @@
       },
       {
         "id": "824c200d-ec5a-55f2-ad6a-37b0269fad6e",
-        "position": { "x": 90.17, "y": 27.94 },
+        "position": { "x": 83.82, "y": 27.94 },
         "kicad": [["in_bom","no"]],
         "symbol": "power:PWR_FLAG",
         "reference": "#FLG1",
         "value": "PWR_FLAG",
         "fieldLayout": {
-          "Reference": [["at","90.17","30.48","0"],["effects",["font",["size","1.27","1.27"]],"hide"]],
-          "Value": [["at","90.17","30.48","0"],["effects",["font",["size","1.27","1.27"]]]]
+          "Reference": [["at","83.82","30.48","0"],["effects",["font",["size","1.27","1.27"]],"hide"]],
+          "Value": [["at","83.82","30.48","0"],["effects",["font",["size","1.27","1.27"]]]]
         },
         "fields": {
           "Description": "Special symbol for telling ERC where power comes from"
@@ -3018,14 +3018,14 @@
       },
       {
         "id": "7f745fc6-4ff9-5901-a194-eb31c68de932",
-        "position": { "x": 104.14, "y": 27.94 },
+        "position": { "x": 96.52, "y": 27.94 },
         "kicad": [["in_bom","no"]],
         "symbol": "power:PWR_FLAG",
         "reference": "#FLG2",
         "value": "PWR_FLAG",
         "fieldLayout": {
-          "Reference": [["at","104.14","30.48","0"],["effects",["font",["size","1.27","1.27"]],"hide"]],
-          "Value": [["at","104.14","30.48","0"],["effects",["font",["size","1.27","1.27"]]]]
+          "Reference": [["at","96.52","30.48","0"],["effects",["font",["size","1.27","1.27"]],"hide"]],
+          "Value": [["at","96.52","30.48","0"],["effects",["font",["size","1.27","1.27"]]]]
         },
         "fields": {
           "Description": "Special symbol for telling ERC where power comes from"
@@ -3093,48 +3093,48 @@
           "wires": [
             {
               "id": "19bf936a-3462-4b98-80a7-626197ab135e",
-              "start": { "x": 67.31, "y": 78.74 },
-              "end": { "x": 69.85, "y": 78.74 },
+              "start": { "x": 66.04, "y": 71.12 },
+              "end": { "x": 68.58, "y": 71.12 },
               "order": 4
             },
             {
               "id": "1b07241a-856e-45e4-9d18-8697439787bb",
-              "start": { "x": 69.85, "y": 76.2 },
-              "end": { "x": 69.85, "y": 78.74 },
+              "start": { "x": 68.58, "y": 68.58 },
+              "end": { "x": 68.58, "y": 71.12 },
               "order": 6
             },
             {
               "id": "24718a54-2f9f-45b9-ba72-a87a3968bc09",
-              "start": { "x": 64.77, "y": 72.39 },
-              "end": { "x": 67.31, "y": 72.39 },
+              "start": { "x": 63.5, "y": 64.77 },
+              "end": { "x": 66.04, "y": 64.77 },
               "order": 10
             },
             {
               "id": "6edf382c-66fe-4b67-805c-2566debf6126",
-              "start": { "x": 69.85, "y": 78.74 },
-              "end": { "x": 81.28, "y": 78.74 },
+              "start": { "x": 68.58, "y": 71.12 },
+              "end": { "x": 78.74, "y": 71.12 },
               "order": 21
             },
             {
               "id": "ac93ce8c-1a62-461b-a4b6-1500ae28a2c9",
-              "start": { "x": 67.31, "y": 72.39 },
-              "end": { "x": 67.31, "y": 78.74 },
+              "start": { "x": 66.04, "y": 64.77 },
+              "end": { "x": 66.04, "y": 71.12 },
               "order": 29
             },
             {
               "id": "ca8f1827-2c87-492a-bfa2-e4c3bb11d0b0",
-              "start": { "x": 81.28, "y": 74.93 },
-              "end": { "x": 81.28, "y": 78.74 },
+              "start": { "x": 78.74, "y": 67.31 },
+              "end": { "x": 78.74, "y": 71.12 },
               "order": 32
             },
             {
               "id": "f9336a57-6dae-4f1f-8adf-29015c90033b",
-              "start": { "x": 69.85, "y": 78.74 },
-              "end": { "x": 69.85, "y": 81.28 },
+              "start": { "x": 68.58, "y": 71.12 },
+              "end": { "x": 68.58, "y": 73.66 },
               "order": 41
             }
           ],
-          "junctions": [{"id":"71b405da-fff2-4e71-a14e-4689e5d9e541","position":{"x":69.85,"y":78.74},"order":5}]
+          "junctions": [{"id":"71b405da-fff2-4e71-a14e-4689e5d9e541","position":{"x":68.58,"y":71.12},"order":5}]
         }
       },
       {
@@ -3311,93 +3311,93 @@
           "wires": [
             {
               "id": "15f51e69-2d98-40be-aa41-4c94acfa9924",
-              "start": { "x": 93.98, "y": 67.31 },
-              "end": { "x": 105.41, "y": 67.31 },
+              "start": { "x": 86.36, "y": 59.69 },
+              "end": { "x": 97.79, "y": 59.69 },
               "order": 3
             },
             {
               "id": "1ac409d9-03ab-4397-8ca1-9ac59970d0fe",
-              "start": { "x": 69.85, "y": 68.58 },
-              "end": { "x": 69.85, "y": 67.31 },
+              "start": { "x": 68.58, "y": 60.96 },
+              "end": { "x": 68.58, "y": 59.69 },
               "order": 5
             },
             {
               "id": "21904bab-9464-414d-a19e-dd4bfaf79be3",
-              "start": { "x": 50.8, "y": 26.67 },
-              "end": { "x": 57.15, "y": 26.67 },
+              "start": { "x": 46.99, "y": 26.67 },
+              "end": { "x": 53.34, "y": 26.67 },
               "order": 7
             },
             {
               "id": "28bba107-6adb-46a4-a168-620396519455",
-              "start": { "x": 81.28, "y": 67.31 },
-              "end": { "x": 93.98, "y": 67.31 },
+              "start": { "x": 78.74, "y": 59.69 },
+              "end": { "x": 86.36, "y": 59.69 },
               "order": 12
             },
             {
               "id": "320036db-04ab-4ee5-b525-c9a28e5c3f19",
-              "start": { "x": 69.85, "y": 67.31 },
-              "end": { "x": 81.28, "y": 67.31 },
+              "start": { "x": 68.58, "y": 59.69 },
+              "end": { "x": 78.74, "y": 59.69 },
               "order": 13
             },
             {
               "id": "56e24c3d-848d-4e01-9667-8f7f48e17e96",
-              "start": { "x": 64.77, "y": 67.31 },
-              "end": { "x": 69.85, "y": 67.31 },
+              "start": { "x": 63.5, "y": 59.69 },
+              "end": { "x": 68.58, "y": 59.69 },
               "order": 17
             },
             {
               "id": "a0a66ab4-836f-46de-b0fd-018a71af5f31",
-              "start": { "x": 105.41, "y": 67.31 },
-              "end": { "x": 116.84, "y": 67.31 },
+              "start": { "x": 97.79, "y": 59.69 },
+              "end": { "x": 107.95, "y": 59.69 },
               "order": 28
             },
             {
               "id": "bfbaeec8-020d-5240-a390-ef7bef2441d3",
-              "start": { "x": 118.11, "y": 24.13 },
-              "end": { "x": 118.11, "y": 20.32 },
+              "start": { "x": 109.22, "y": 24.13 },
+              "end": { "x": 109.22, "y": 20.32 },
               "order": 45
             }
           ],
           "junctions": [
             {
               "id": "14b21246-22c1-43d6-a754-b6b0e8a0ca15",
-              "position": { "x": 105.41, "y": 67.31 },
+              "position": { "x": 97.79, "y": 59.69 },
               "order": 0
             },
             {
               "id": "1661da9e-d490-4e6c-bebd-a643894b120b",
-              "position": { "x": 81.28, "y": 67.31 },
+              "position": { "x": 78.74, "y": 59.69 },
               "order": 1
             },
             {
               "id": "71ada2fd-133d-4819-b029-f20a9f7abb75",
-              "position": { "x": 93.98, "y": 67.31 },
+              "position": { "x": 86.36, "y": 59.69 },
               "order": 4
             },
             {
               "id": "f779dcaa-db5d-4dc6-a0ed-33bfd074d0f3",
-              "position": { "x": 69.85, "y": 67.31 },
+              "position": { "x": 68.58, "y": 59.69 },
               "order": 10
             }
           ],
           "labels": [
             {
               "id": "3256b215-5ad6-4624-9fe6-8567aeb88681",
-              "position": { "x": 50.8, "y": 26.67 },
+              "position": { "x": 46.99, "y": 26.67 },
               "kicad": [["effects",["font",["size","1.27","1.27"]],["justify","left","bottom"]]],
               "text": "VOUT",
               "order": 0
             },
             {
               "id": "ae2f163b-2317-4148-aed3-c26d02805faa",
-              "position": { "x": 116.84, "y": 67.31 },
+              "position": { "x": 107.95, "y": 59.69 },
               "kicad": [["effects",["font",["size","1.27","1.27"]],["justify","left","bottom"]]],
               "text": "VOUT",
               "order": 3
             },
             {
               "id": "3efa151a-d8f9-5801-aa16-303bf87619ac",
-              "position": { "x": 118.11, "y": 20.32 },
+              "position": { "x": 109.22, "y": 20.32 },
               "kicad": [["effects",["font",["size","1.27","1.27"]],["justify","left","bottom"]]],
               "text": "VOUT",
               "order": 5
@@ -3441,26 +3441,26 @@
           "wires": [
             {
               "id": "24079758-78d0-4b38-9651-fd8df201fa28",
-              "start": { "x": 66.04, "y": 76.2 },
-              "end": { "x": 66.04, "y": 91.44 },
+              "start": { "x": 64.77, "y": 68.58 },
+              "end": { "x": 64.77, "y": 83.82 },
               "order": 8
             },
             {
               "id": "5a5d683f-57fd-4843-89cf-cdf064d1413e",
-              "start": { "x": 66.04, "y": 91.44 },
-              "end": { "x": 69.85, "y": 91.44 },
+              "start": { "x": 64.77, "y": 83.82 },
+              "end": { "x": 68.58, "y": 83.82 },
               "order": 18
             },
             {
               "id": "858a6ba2-e36c-4dc6-a685-bb9de98862bc",
-              "start": { "x": 69.85, "y": 88.9 },
-              "end": { "x": 69.85, "y": 91.44 },
+              "start": { "x": 68.58, "y": 81.28 },
+              "end": { "x": 68.58, "y": 83.82 },
               "order": 26
             },
             {
               "id": "f01e365d-e291-491e-a5d3-9992d2e8ae3f",
-              "start": { "x": 64.77, "y": 76.2 },
-              "end": { "x": 66.04, "y": 76.2 },
+              "start": { "x": 63.5, "y": 68.58 },
+              "end": { "x": 64.77, "y": 68.58 },
               "order": 39
             }
           ]
@@ -3568,30 +3568,30 @@
           "wires": [
             {
               "id": "246767e4-c370-48c7-9dc5-cd952b6fd84a",
-              "start": { "x": 39.37, "y": 77.47 },
-              "end": { "x": 39.37, "y": 78.74 },
+              "start": { "x": 38.1, "y": 69.85 },
+              "end": { "x": 38.1, "y": 71.12 },
               "order": 9
             },
             {
               "id": "ad97192c-8162-4a0a-8474-115805b5f0dd",
-              "start": { "x": 39.37, "y": 77.47 },
-              "end": { "x": 46.99, "y": 77.47 },
+              "start": { "x": 38.1, "y": 69.85 },
+              "end": { "x": 45.72, "y": 69.85 },
               "order": 30
             },
             {
               "id": "cb75b0d9-781e-4322-bb7a-c7c7fb18cdab",
-              "start": { "x": 39.37, "y": 76.2 },
-              "end": { "x": 39.37, "y": 77.47 },
+              "start": { "x": 38.1, "y": 68.58 },
+              "end": { "x": 38.1, "y": 69.85 },
               "order": 33
             },
             {
               "id": "cbf03e42-32da-4233-a18a-542722d82c42",
-              "start": { "x": 46.99, "y": 67.31 },
-              "end": { "x": 46.99, "y": 77.47 },
+              "start": { "x": 45.72, "y": 59.69 },
+              "end": { "x": 45.72, "y": 69.85 },
               "order": 34
             }
           ],
-          "junctions": [{"id":"69dfde52-a362-4c24-b9c3-37d9b3d02390","position":{"x":39.37,"y":77.47},"order":3}]
+          "junctions": [{"id":"69dfde52-a362-4c24-b9c3-37d9b3d02390","position":{"x":38.1,"y":69.85},"order":3}]
         }
       },
       {
@@ -4375,116 +4375,116 @@
             },
             {
               "id": "2668551f-19e0-47db-ad63-39c1ac6ad229",
-              "start": { "x": 27.94, "y": 69.85 },
-              "end": { "x": 27.94, "y": 74.93 },
+              "start": { "x": 27.94, "y": 62.23 },
+              "end": { "x": 27.94, "y": 67.31 },
               "order": 11
             },
             {
               "id": "459eb156-20bc-41bf-8666-f84c93c751ca",
-              "start": { "x": 85.09, "y": 59.69 },
-              "end": { "x": 93.98, "y": 59.69 },
+              "start": { "x": 82.55, "y": 52.07 },
+              "end": { "x": 86.36, "y": 52.07 },
               "order": 14
             },
             {
               "id": "50aaf802-0f9e-4347-85cd-b5e8eae9d0ed",
-              "start": { "x": 52.07, "y": 83.82 },
-              "end": { "x": 55.88, "y": 83.82 },
+              "start": { "x": 50.8, "y": 76.2 },
+              "end": { "x": 54.61, "y": 76.2 },
               "order": 16
             },
             {
               "id": "66751488-bea7-49fb-88de-7b777ceb1e45",
-              "start": { "x": 52.07, "y": 86.36 },
-              "end": { "x": 52.07, "y": 83.82 },
+              "start": { "x": 50.8, "y": 78.74 },
+              "end": { "x": 50.8, "y": 76.2 },
               "order": 19
             },
             {
               "id": "735501f9-ac68-4f60-901c-8a8b154ed955",
-              "start": { "x": 53.34, "y": 29.21 },
-              "end": { "x": 57.15, "y": 29.21 },
+              "start": { "x": 49.53, "y": 29.21 },
+              "end": { "x": 53.34, "y": 29.21 },
               "order": 22
             },
             {
               "id": "7b24c556-5db1-4e80-845c-4b956dacb585",
-              "start": { "x": 52.07, "y": 81.28 },
-              "end": { "x": 52.07, "y": 83.82 },
+              "start": { "x": 50.8, "y": 73.66 },
+              "end": { "x": 50.8, "y": 76.2 },
               "order": 24
             },
             {
               "id": "879d1b11-12a1-4137-b83d-b2bc92a38daa",
-              "start": { "x": 55.88, "y": 83.82 },
-              "end": { "x": 55.88, "y": 86.36 },
+              "start": { "x": 54.61, "y": 76.2 },
+              "end": { "x": 54.61, "y": 78.74 },
               "order": 27
             },
             {
               "id": "d361dc57-d6d5-44c9-967c-9ebf38760702",
-              "start": { "x": 105.41, "y": 59.69 },
-              "end": { "x": 116.84, "y": 59.69 },
+              "start": { "x": 97.79, "y": 52.07 },
+              "end": { "x": 107.95, "y": 52.07 },
               "order": 35
             },
             {
               "id": "d5d8464f-a8a2-403e-bfbb-4769c41a00a0",
-              "start": { "x": 93.98, "y": 59.69 },
-              "end": { "x": 105.41, "y": 59.69 },
+              "start": { "x": 86.36, "y": 52.07 },
+              "end": { "x": 97.79, "y": 52.07 },
               "order": 36
             },
             {
               "id": "e0b5b8fe-8377-42a8-8534-8fc0e6a378ef",
-              "start": { "x": 39.37, "y": 86.36 },
-              "end": { "x": 52.07, "y": 86.36 },
+              "start": { "x": 38.1, "y": 78.74 },
+              "end": { "x": 50.8, "y": 78.74 },
               "order": 37
             },
             {
               "id": "faa9836b-9040-4c4b-8f44-fa08ee82ec64",
-              "start": { "x": 55.88, "y": 81.28 },
-              "end": { "x": 55.88, "y": 83.82 },
+              "start": { "x": 54.61, "y": 73.66 },
+              "end": { "x": 54.61, "y": 76.2 },
               "order": 42
             },
             {
               "id": "c93ad997-8d61-5a36-a91f-6e5f1c2506a3",
-              "start": { "x": 76.2, "y": 33.02 },
-              "end": { "x": 76.2, "y": 35.56 },
+              "start": { "x": 71.12, "y": 33.02 },
+              "end": { "x": 71.12, "y": 35.56 },
               "order": 44
             },
             {
               "id": "e0364fc6-ee22-53b9-a44f-64abe62cf8d5",
-              "start": { "x": 118.11, "y": 31.75 },
-              "end": { "x": 118.11, "y": 35.56 },
+              "start": { "x": 109.22, "y": 31.75 },
+              "end": { "x": 109.22, "y": 35.56 },
               "order": 46
             }
           ],
           "junctions": [
             {
               "id": "48a22bcb-d33c-4d97-8503-77e202b1d853",
-              "position": { "x": 93.98, "y": 59.69 },
+              "position": { "x": 86.36, "y": 52.07 },
               "order": 2
             },
             {
               "id": "a401b075-7ad2-42b6-927d-249ecad921b5",
-              "position": { "x": 55.88, "y": 83.82 },
+              "position": { "x": 54.61, "y": 76.2 },
               "order": 8
             },
             {
               "id": "d06d2485-c4a7-4f36-a258-94aa23d26fee",
-              "position": { "x": 105.41, "y": 59.69 },
+              "position": { "x": 97.79, "y": 52.07 },
               "order": 9
             },
             {
               "id": "f8cf90a6-042f-4c68-9603-20f06eb47b6c",
-              "position": { "x": 52.07, "y": 83.82 },
+              "position": { "x": 50.8, "y": 76.2 },
               "order": 12
             }
           ],
           "labels": [
             {
               "id": "7c5ea890-bd8f-5d5e-a3cf-0ff4358eeb5a",
-              "position": { "x": 76.2, "y": 35.56 },
+              "position": { "x": 71.12, "y": 35.56 },
               "kicad": [["effects",["font",["size","1.27","1.27"]],["justify","left","bottom"]]],
               "text": "GND",
               "order": 6
             },
             {
               "id": "b75bf133-ca71-5984-aebb-f6dfaa24962b",
-              "position": { "x": 104.14, "y": 27.94 },
+              "position": { "x": 96.52, "y": 27.94 },
               "kicad": [["effects",["font",["size","1.27","1.27"]],["justify","left","bottom"]]],
               "text": "GND",
               "order": 8
@@ -4528,33 +4528,33 @@
           "wires": [
             {
               "id": "05ba5d57-4349-4c46-8dfd-c4de4b4b850a",
-              "start": { "x": 66.04, "y": 62.23 },
-              "end": { "x": 66.04, "y": 59.69 },
+              "start": { "x": 64.77, "y": 54.61 },
+              "end": { "x": 64.77, "y": 52.07 },
               "order": 0
             },
             {
               "id": "4bcc855e-4911-425f-9a84-c4b0ac22c5a9",
-              "start": { "x": 66.04, "y": 59.69 },
-              "end": { "x": 69.85, "y": 59.69 },
+              "start": { "x": 64.77, "y": 52.07 },
+              "end": { "x": 68.58, "y": 52.07 },
               "order": 15
             },
             {
               "id": "6df9b4b0-6867-47e2-977a-626947ba1835",
-              "start": { "x": 69.85, "y": 59.69 },
-              "end": { "x": 77.47, "y": 59.69 },
+              "start": { "x": 68.58, "y": 52.07 },
+              "end": { "x": 74.93, "y": 52.07 },
               "order": 20
             },
             {
               "id": "c0827b72-9a37-403d-9b4f-99ad4e1f69fb",
-              "start": { "x": 64.77, "y": 62.23 },
-              "end": { "x": 66.04, "y": 62.23 },
+              "start": { "x": 63.5, "y": 54.61 },
+              "end": { "x": 64.77, "y": 54.61 },
               "order": 31
             }
           ],
           "junctions": [
             {
               "id": "f7e0fa47-cff9-4d22-91d2-c8dc812f3f58",
-              "position": { "x": 69.85, "y": 59.69 },
+              "position": { "x": 68.58, "y": 52.07 },
               "order": 11
             }
           ]
@@ -4650,51 +4650,51 @@
             },
             {
               "id": "7792cf26-eb50-451f-8a68-1809b11ad279",
-              "start": { "x": 39.37, "y": 62.23 },
-              "end": { "x": 46.99, "y": 62.23 },
+              "start": { "x": 38.1, "y": 54.61 },
+              "end": { "x": 45.72, "y": 54.61 },
               "order": 23
             },
             {
               "id": "82593d4e-d708-41a5-a269-7861fbaa99e8",
-              "start": { "x": 27.94, "y": 62.23 },
-              "end": { "x": 39.37, "y": 62.23 },
+              "start": { "x": 27.94, "y": 54.61 },
+              "end": { "x": 38.1, "y": 54.61 },
               "order": 25
             },
             {
               "id": "e117d443-cf73-42f7-95e9-7991fb2b58fa",
-              "start": { "x": 24.13, "y": 62.23 },
-              "end": { "x": 27.94, "y": 62.23 },
+              "start": { "x": 24.13, "y": 54.61 },
+              "end": { "x": 27.94, "y": 54.61 },
               "order": 38
             },
             {
               "id": "f6e2f7e1-8a5d-4cda-a212-858dc79d9e86",
-              "start": { "x": 39.37, "y": 62.23 },
-              "end": { "x": 39.37, "y": 68.58 },
+              "start": { "x": 38.1, "y": 54.61 },
+              "end": { "x": 38.1, "y": 60.96 },
               "order": 40
             },
             {
               "id": "17758123-5575-50fa-a6b3-1a06a7ec5f4e",
-              "start": { "x": 76.2, "y": 22.86 },
-              "end": { "x": 76.2, "y": 20.32 },
+              "start": { "x": 71.12, "y": 22.86 },
+              "end": { "x": 71.12, "y": 20.32 },
               "order": 43
             }
           ],
           "junctions": [
             {
               "id": "86714a48-4d10-4ff0-82ff-229eabfb9639",
-              "position": { "x": 27.94, "y": 62.23 },
+              "position": { "x": 27.94, "y": 54.61 },
               "order": 6
             },
             {
               "id": "8af02543-ca28-4d34-ba9f-63e8fe815b2b",
-              "position": { "x": 39.37, "y": 62.23 },
+              "position": { "x": 38.1, "y": 54.61 },
               "order": 7
             }
           ],
           "labels": [
             {
               "id": "6ffa0e40-4fbf-469f-8a89-69e1a1912d51",
-              "position": { "x": 24.13, "y": 62.23 },
+              "position": { "x": 24.13, "y": 54.61 },
               "kicad": [["effects",["font",["size","1.27","1.27"]],["justify","left","bottom"]]],
               "text": "VIN",
               "order": 1
@@ -4708,14 +4708,14 @@
             },
             {
               "id": "cf3e66ca-c5fc-56e0-ab23-600afb523daf",
-              "position": { "x": 76.2, "y": 20.32 },
+              "position": { "x": 71.12, "y": 20.32 },
               "kicad": [["effects",["font",["size","1.27","1.27"]],["justify","left","bottom"]]],
               "text": "VIN",
               "order": 4
             },
             {
               "id": "eeac29fa-42a0-5f93-aec0-ce250eba6777",
-              "position": { "x": 90.17, "y": 27.94 },
+              "position": { "x": 83.82, "y": 27.94 },
               "kicad": [["effects",["font",["size","1.27","1.27"]],["justify","left","bottom"]]],
               "text": "VIN",
               "order": 7
@@ -6095,7 +6095,7 @@
       },
       {
         "name": "lmr70503-bga8-buckboost.kicad_sch",
-        "source": "(kicad_sch\n  (version 20260306)\n  (generator \"openpe\")\n  (uuid \"b5a6b0c1-6389-4e02-a773-2642f4e0466d\")\n  (sheet_instances\n    (path \"/\"\n      (page \"1\")))\n  (embedded_fonts no)\n  (title_block\n    (title \"LMR70503 Buck-Boost\"))\n  (lib_symbols\n    (symbol \"Connector_Generic:Conn_01x02\"\n      (pin_names\n        (offset 1.016)\n        (hide yes))\n      (exclude_from_sim no)\n      (in_bom yes)\n      (on_board yes)\n      (in_pos_files yes)\n      (duplicate_pin_numbers_are_jumpers no)\n      (property \"Reference\" \"J\"\n        (at 0 2.54 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Value\" \"Conn_01x02\"\n        (at 0 -5.08 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Footprint\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Datasheet\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Description\" \"Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_keywords\" \"connector\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_fp_filters\" \"Connector*:*_1x??_*\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (symbol \"Conn_01x02_1_1\"\n        (rectangle\n          (start -1.27 1.27)\n          (end 1.27 -3.81)\n          (stroke\n            (width 0.254)\n            (type default))\n          (fill\n            (type background)))\n        (rectangle\n          (start -1.27 0.127)\n          (end 0 -0.127)\n          (stroke\n            (width 0.1524)\n            (type default))\n          (fill\n            (type none)))\n        (rectangle\n          (start -1.27 -2.413)\n          (end 0 -2.667)\n          (stroke\n            (width 0.1524)\n            (type default))\n          (fill\n            (type none)))\n        (pin passive line\n          (at -5.08 0 0)\n          (length 3.81)\n          (name \"Pin_1\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin passive line\n          (at -5.08 -2.54 0)\n          (length 3.81)\n          (name \"Pin_2\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"2\"\n            (effects\n              (font\n                (size 1.27 1.27))))))\n      (embedded_fonts no))\n    (symbol \"Device:C\"\n      (pin_numbers\n        (hide yes))\n      (pin_names\n        (offset 0.254))\n      (exclude_from_sim no)\n      (in_bom yes)\n      (on_board yes)\n      (in_pos_files yes)\n      (duplicate_pin_numbers_are_jumpers no)\n      (property \"Reference\" \"C\"\n        (at 0.635 2.54 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))\n          (justify left)))\n      (property \"Value\" \"C\"\n        (at 0.635 -2.54 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))\n          (justify left)))\n      (property \"Footprint\" \"\"\n        (at 0.9652 -3.81 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Datasheet\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Description\" \"Unpolarized capacitor\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_keywords\" \"cap capacitor\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_fp_filters\" \"C_*\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (symbol \"C_0_1\"\n        (polyline\n          (pts\n            (xy -2.032 0.762)\n            (xy 2.032 0.762))\n          (stroke\n            (width 0.508)\n            (type default))\n          (fill\n            (type none)))\n        (polyline\n          (pts\n            (xy -2.032 -0.762)\n            (xy 2.032 -0.762))\n          (stroke\n            (width 0.508)\n            (type default))\n          (fill\n            (type none))))\n      (symbol \"C_1_1\"\n        (pin passive line\n          (at 0 3.81 270)\n          (length 2.794)\n          (name \"\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin passive line\n          (at 0 -3.81 90)\n          (length 2.794)\n          (name \"\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"2\"\n            (effects\n              (font\n                (size 1.27 1.27))))))\n      (embedded_fonts no))\n    (symbol \"Device:D\"\n      (pin_numbers\n        (hide yes))\n      (pin_names\n        (offset 1.016)\n        (hide yes))\n      (exclude_from_sim no)\n      (in_bom yes)\n      (on_board yes)\n      (in_pos_files yes)\n      (duplicate_pin_numbers_are_jumpers no)\n      (property \"Reference\" \"D\"\n        (at 0 2.54 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Value\" \"D\"\n        (at 0 -2.54 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Footprint\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Datasheet\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Description\" \"Diode\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Sim.Device\" \"D\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Sim.Pins\" \"1=K 2=A\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_keywords\" \"diode\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_fp_filters\" \"TO-???* *_Diode_* *SingleDiode* D_*\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (symbol \"D_0_1\"\n        (polyline\n          (pts\n            (xy -1.27 1.27)\n            (xy -1.27 -1.27))\n          (stroke\n            (width 0.254)\n            (type default))\n          (fill\n            (type none)))\n        (polyline\n          (pts\n            (xy 1.27 1.27)\n            (xy 1.27 -1.27)\n            (xy -1.27 0)\n            (xy 1.27 1.27))\n          (stroke\n            (width 0.254)\n            (type default))\n          (fill\n            (type none)))\n        (polyline\n          (pts\n            (xy 1.27 0)\n            (xy -1.27 0))\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none))))\n      (symbol \"D_1_1\"\n        (pin passive line\n          (at -3.81 0 0)\n          (length 2.54)\n          (name \"K\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin passive line\n          (at 3.81 0 180)\n          (length 2.54)\n          (name \"A\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"2\"\n            (effects\n              (font\n                (size 1.27 1.27))))))\n      (embedded_fonts no))\n    (symbol \"Device:L_Iron\"\n      (pin_numbers\n        (hide yes))\n      (pin_names\n        (offset 1.016)\n        (hide yes))\n      (exclude_from_sim no)\n      (in_bom yes)\n      (on_board yes)\n      (in_pos_files yes)\n      (duplicate_pin_numbers_are_jumpers no)\n      (property \"Reference\" \"L\"\n        (at -1.27 0 90)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Value\" \"L_Iron\"\n        (at 2.794 0 90)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Footprint\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Datasheet\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Description\" \"Inductor with iron core\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_keywords\" \"inductor choke coil reactor magnetic\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_fp_filters\" \"Choke_* *Coil* Inductor_* L_*\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (symbol \"L_Iron_0_1\"\n        (arc\n          (start 0 2.54)\n          (mid 0.6323 1.905)\n          (end 0 1.27)\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none)))\n        (arc\n          (start 0 1.27)\n          (mid 0.6323 0.635)\n          (end 0 0)\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none)))\n        (arc\n          (start 0 0)\n          (mid 0.6323 -0.635)\n          (end 0 -1.27)\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none)))\n        (arc\n          (start 0 -1.27)\n          (mid 0.6323 -1.905)\n          (end 0 -2.54)\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none)))\n        (polyline\n          (pts\n            (xy 1.016 2.54)\n            (xy 1.016 -2.54))\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none)))\n        (polyline\n          (pts\n            (xy 1.524 -2.54)\n            (xy 1.524 2.54))\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none))))\n      (symbol \"L_Iron_1_1\"\n        (pin passive line\n          (at 0 3.81 270)\n          (length 1.27)\n          (name \"1\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin passive line\n          (at 0 -3.81 90)\n          (length 1.27)\n          (name \"2\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"2\"\n            (effects\n              (font\n                (size 1.27 1.27))))))\n      (embedded_fonts no))\n    (symbol \"Device:R\"\n      (pin_numbers\n        (hide yes))\n      (pin_names\n        (offset 0))\n      (exclude_from_sim no)\n      (in_bom yes)\n      (on_board yes)\n      (in_pos_files yes)\n      (duplicate_pin_numbers_are_jumpers no)\n      (property \"Reference\" \"R\"\n        (at 2.032 0 90)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Value\" \"R\"\n        (at 0 0 90)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Footprint\" \"\"\n        (at -1.778 0 90)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Datasheet\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Description\" \"Resistor\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_keywords\" \"R res resistor\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_fp_filters\" \"R_*\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (symbol \"R_0_1\"\n        (rectangle\n          (start -1.016 -2.54)\n          (end 1.016 2.54)\n          (stroke\n            (width 0.254)\n            (type default))\n          (fill\n            (type none))))\n      (symbol \"R_1_1\"\n        (pin passive line\n          (at 0 3.81 270)\n          (length 1.27)\n          (name \"\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin passive line\n          (at 0 -3.81 90)\n          (length 1.27)\n          (name \"\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"2\"\n            (effects\n              (font\n                (size 1.27 1.27))))))\n      (embedded_fonts no))\n    (symbol \"power:GND\"\n      (power global)\n      (pin_numbers\n        (hide yes))\n      (pin_names\n        (offset 0)\n        (hide yes))\n      (exclude_from_sim no)\n      (in_bom yes)\n      (on_board yes)\n      (in_pos_files yes)\n      (duplicate_pin_numbers_are_jumpers no)\n      (property \"Reference\" \"#PWR\"\n        (at 0 -6.35 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Value\" \"GND\"\n        (at 0 -3.81 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Footprint\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Datasheet\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Description\" \"Power symbol creates a global label with name \\\"GND\\\" , ground\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_keywords\" \"global power\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (symbol \"GND_0_1\"\n        (polyline\n          (pts\n            (xy 0 0)\n            (xy 0 -1.27)\n            (xy 1.27 -1.27)\n            (xy 0 -2.54)\n            (xy -1.27 -1.27)\n            (xy 0 -1.27))\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none))))\n      (symbol \"GND_1_1\"\n        (pin power_in line\n          (at 0 0 270)\n          (length 0)\n          (name \"\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"1\"\n            (effects\n              (font\n                (size 1.27 1.27))))))\n      (embedded_fonts no))\n    (symbol \"Reference_lmr70503_bga8_buckboost\"\n      (exclude_from_sim no)\n      (in_bom yes)\n      (on_board yes)\n      (in_pos_files yes)\n      (duplicate_pin_numbers_are_jumpers no)\n      (property \"Reference\" \"U\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Value\" \"LMR70503\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Footprint\" \"Package_BGA:Texas_DSBGA-8_0.9x1.9mm_Layout2x4_P0.5mm\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Datasheet\" \"https://www.ti.com/lit/ds/symlink/lmr70503.pdf\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Description\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (symbol \"Reference_lmr70503_bga8_buckboost_0_1\"\n        (rectangle\n          (start -6.35 8.89)\n          (end 6.35 -10.16)\n          (stroke\n            (width 0.254)\n            (type default))\n          (fill\n            (type background))))\n      (symbol \"Reference_lmr70503_bga8_buckboost_1_1\"\n        (pin output line\n          (at 8.89 -7.62 180)\n          (length 2.54)\n          (name \"VREF\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"A1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin input line\n          (at 8.89 -3.81 180)\n          (length 2.54)\n          (name \"FB\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"A2\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin input line\n          (at -8.89 1.27 0)\n          (length 2.54)\n          (name \"EN\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"B1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin output line\n          (at 8.89 1.27 180)\n          (length 2.54)\n          (name \"VOUT\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"B2\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin power_in line\n          (at -3.81 -12.7 90)\n          (length 2.54)\n          (name \"GND\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"C1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin power_in line\n          (at 0 -12.7 90)\n          (length 2.54)\n          (name \"GND\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"C2\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin power_out line\n          (at 8.89 6.35 180)\n          (length 2.54)\n          (name \"SW\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"D1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin power_in line\n          (at -8.89 6.35 0)\n          (length 2.54)\n          (name \"VIN\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"D2\"\n            (effects\n              (font\n                (size 1.27 1.27))))))\n      (embedded_fonts no))\n    (symbol \"Simulation_SPICE:VDC\"\n      (pin_numbers\n        (hide yes))\n      (pin_names\n        (offset 0.0254))\n      (exclude_from_sim no)\n      (in_bom yes)\n      (on_board yes)\n      (in_pos_files yes)\n      (duplicate_pin_numbers_are_jumpers no)\n      (property \"Reference\" \"V\"\n        (at 2.54 2.54 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))\n          (justify left)))\n      (property \"Value\" \"1\"\n        (at 2.54 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))\n          (justify left)))\n      (property \"Footprint\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Datasheet\" \"https://ngspice.sourceforge.io/docs/ngspice-html-manual/manual.xhtml#sec_Independent_Sources_for\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Description\" \"Voltage source, DC\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Sim.Pins\" \"1=+ 2=-\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Sim.Type\" \"DC\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Sim.Device\" \"V\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))\n          (justify left)))\n      (property \"ki_keywords\" \"simulation\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (symbol \"VDC_0_0\"\n        (polyline\n          (pts\n            (xy -1.27 0.254)\n            (xy 1.27 0.254))\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none)))\n        (polyline\n          (pts\n            (xy -0.762 -0.254)\n            (xy -1.27 -0.254))\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none)))\n        (polyline\n          (pts\n            (xy 0.254 -0.254)\n            (xy -0.254 -0.254))\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none)))\n        (polyline\n          (pts\n            (xy 1.27 -0.254)\n            (xy 0.762 -0.254))\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none)))\n        (text \"+\"\n          (at 0 1.905 0)\n          (effects\n            (font\n              (size 1.27 1.27)))))\n      (symbol \"VDC_0_1\"\n        (circle\n          (center 0 0)\n          (radius 2.54)\n          (stroke\n            (width 0.254)\n            (type default))\n          (fill\n            (type background))))\n      (symbol \"VDC_1_1\"\n        (pin passive line\n          (at 0 5.08 270)\n          (length 2.54)\n          (name \"\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin passive line\n          (at 0 -5.08 90)\n          (length 2.54)\n          (name \"\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"2\"\n            (effects\n              (font\n                (size 1.27 1.27))))))\n      (embedded_fonts no))\n    (symbol \"power:PWR_FLAG\"\n      (power global)\n      (pin_numbers\n        (hide yes))\n      (pin_names\n        (offset 0)\n        (hide yes))\n      (exclude_from_sim no)\n      (in_bom yes)\n      (on_board yes)\n      (in_pos_files yes)\n      (duplicate_pin_numbers_are_jumpers no)\n      (property \"Reference\" \"#FLG\"\n        (at 0 1.905 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Value\" \"PWR_FLAG\"\n        (at 0 3.81 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Footprint\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Datasheet\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Description\" \"Special symbol for telling ERC where power comes from\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_keywords\" \"flag power\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (symbol \"PWR_FLAG_0_0\"\n        (pin power_out line\n          (at 0 0 90)\n          (length 0)\n          (name \"\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"1\"\n            (effects\n              (font\n                (size 1.27 1.27))))))\n      (symbol \"PWR_FLAG_0_1\"\n        (polyline\n          (pts\n            (xy 0 0)\n            (xy 0 1.27)\n            (xy -1.016 1.905)\n            (xy 0 2.54)\n            (xy 1.016 1.905)\n            (xy 0 1.27))\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none))))\n      (embedded_fonts no)))\n  (wire\n    (pts\n      (xy 66.04 62.23)\n      (xy 66.04 59.69))\n    (uuid \"05ba5d57-4349-4c46-8dfd-c4de4b4b850a\"))\n  (wire\n    (pts\n      (xy 25.4 26.67)\n      (xy 29.21 26.67))\n    (uuid \"0835fe2e-1c10-4453-a206-ba91cd597cef\"))\n  (wire\n    (pts\n      (xy 25.4 29.21)\n      (xy 29.21 29.21))\n    (uuid \"0b57d11b-cce8-4d7f-b3df-054e3f3ddf6d\"))\n  (wire\n    (pts\n      (xy 93.98 67.31)\n      (xy 105.41 67.31))\n    (uuid \"15f51e69-2d98-40be-aa41-4c94acfa9924\"))\n  (wire\n    (pts\n      (xy 67.31 78.74)\n      (xy 69.85 78.74))\n    (uuid \"19bf936a-3462-4b98-80a7-626197ab135e\"))\n  (wire\n    (pts\n      (xy 69.85 68.58)\n      (xy 69.85 67.31))\n    (uuid \"1ac409d9-03ab-4397-8ca1-9ac59970d0fe\"))\n  (wire\n    (pts\n      (xy 69.85 76.2)\n      (xy 69.85 78.74))\n    (uuid \"1b07241a-856e-45e4-9d18-8697439787bb\"))\n  (wire\n    (pts\n      (xy 50.8 26.67)\n      (xy 57.15 26.67))\n    (uuid \"21904bab-9464-414d-a19e-dd4bfaf79be3\"))\n  (wire\n    (pts\n      (xy 66.04 76.2)\n      (xy 66.04 91.44))\n    (uuid \"24079758-78d0-4b38-9651-fd8df201fa28\"))\n  (wire\n    (pts\n      (xy 39.37 77.47)\n      (xy 39.37 78.74))\n    (uuid \"246767e4-c370-48c7-9dc5-cd952b6fd84a\"))\n  (wire\n    (pts\n      (xy 64.77 72.39)\n      (xy 67.31 72.39))\n    (uuid \"24718a54-2f9f-45b9-ba72-a87a3968bc09\"))\n  (wire\n    (pts\n      (xy 27.94 69.85)\n      (xy 27.94 74.93))\n    (uuid \"2668551f-19e0-47db-ad63-39c1ac6ad229\"))\n  (wire\n    (pts\n      (xy 81.28 67.31)\n      (xy 93.98 67.31))\n    (uuid \"28bba107-6adb-46a4-a168-620396519455\"))\n  (wire\n    (pts\n      (xy 69.85 67.31)\n      (xy 81.28 67.31))\n    (uuid \"320036db-04ab-4ee5-b525-c9a28e5c3f19\"))\n  (wire\n    (pts\n      (xy 85.09 59.69)\n      (xy 93.98 59.69))\n    (uuid \"459eb156-20bc-41bf-8666-f84c93c751ca\"))\n  (wire\n    (pts\n      (xy 66.04 59.69)\n      (xy 69.85 59.69))\n    (uuid \"4bcc855e-4911-425f-9a84-c4b0ac22c5a9\"))\n  (wire\n    (pts\n      (xy 52.07 83.82)\n      (xy 55.88 83.82))\n    (uuid \"50aaf802-0f9e-4347-85cd-b5e8eae9d0ed\"))\n  (wire\n    (pts\n      (xy 64.77 67.31)\n      (xy 69.85 67.31))\n    (uuid \"56e24c3d-848d-4e01-9667-8f7f48e17e96\"))\n  (wire\n    (pts\n      (xy 66.04 91.44)\n      (xy 69.85 91.44))\n    (uuid \"5a5d683f-57fd-4843-89cf-cdf064d1413e\"))\n  (wire\n    (pts\n      (xy 52.07 86.36)\n      (xy 52.07 83.82))\n    (uuid \"66751488-bea7-49fb-88de-7b777ceb1e45\"))\n  (wire\n    (pts\n      (xy 69.85 59.69)\n      (xy 77.47 59.69))\n    (uuid \"6df9b4b0-6867-47e2-977a-626947ba1835\"))\n  (wire\n    (pts\n      (xy 69.85 78.74)\n      (xy 81.28 78.74))\n    (uuid \"6edf382c-66fe-4b67-805c-2566debf6126\"))\n  (wire\n    (pts\n      (xy 53.34 29.21)\n      (xy 57.15 29.21))\n    (uuid \"735501f9-ac68-4f60-901c-8a8b154ed955\"))\n  (wire\n    (pts\n      (xy 39.37 62.23)\n      (xy 46.99 62.23))\n    (uuid \"7792cf26-eb50-451f-8a68-1809b11ad279\"))\n  (wire\n    (pts\n      (xy 52.07 81.28)\n      (xy 52.07 83.82))\n    (uuid \"7b24c556-5db1-4e80-845c-4b956dacb585\"))\n  (wire\n    (pts\n      (xy 27.94 62.23)\n      (xy 39.37 62.23))\n    (uuid \"82593d4e-d708-41a5-a269-7861fbaa99e8\"))\n  (wire\n    (pts\n      (xy 69.85 88.9)\n      (xy 69.85 91.44))\n    (uuid \"858a6ba2-e36c-4dc6-a685-bb9de98862bc\"))\n  (wire\n    (pts\n      (xy 55.88 83.82)\n      (xy 55.88 86.36))\n    (uuid \"879d1b11-12a1-4137-b83d-b2bc92a38daa\"))\n  (wire\n    (pts\n      (xy 105.41 67.31)\n      (xy 116.84 67.31))\n    (uuid \"a0a66ab4-836f-46de-b0fd-018a71af5f31\"))\n  (wire\n    (pts\n      (xy 67.31 72.39)\n      (xy 67.31 78.74))\n    (uuid \"ac93ce8c-1a62-461b-a4b6-1500ae28a2c9\"))\n  (wire\n    (pts\n      (xy 39.37 77.47)\n      (xy 46.99 77.47))\n    (uuid \"ad97192c-8162-4a0a-8474-115805b5f0dd\"))\n  (wire\n    (pts\n      (xy 64.77 62.23)\n      (xy 66.04 62.23))\n    (uuid \"c0827b72-9a37-403d-9b4f-99ad4e1f69fb\"))\n  (wire\n    (pts\n      (xy 81.28 74.93)\n      (xy 81.28 78.74))\n    (uuid \"ca8f1827-2c87-492a-bfa2-e4c3bb11d0b0\"))\n  (wire\n    (pts\n      (xy 39.37 76.2)\n      (xy 39.37 77.47))\n    (uuid \"cb75b0d9-781e-4322-bb7a-c7c7fb18cdab\"))\n  (wire\n    (pts\n      (xy 46.99 67.31)\n      (xy 46.99 77.47))\n    (uuid \"cbf03e42-32da-4233-a18a-542722d82c42\"))\n  (wire\n    (pts\n      (xy 105.41 59.69)\n      (xy 116.84 59.69))\n    (uuid \"d361dc57-d6d5-44c9-967c-9ebf38760702\"))\n  (wire\n    (pts\n      (xy 93.98 59.69)\n      (xy 105.41 59.69))\n    (uuid \"d5d8464f-a8a2-403e-bfbb-4769c41a00a0\"))\n  (wire\n    (pts\n      (xy 39.37 86.36)\n      (xy 52.07 86.36))\n    (uuid \"e0b5b8fe-8377-42a8-8534-8fc0e6a378ef\"))\n  (wire\n    (pts\n      (xy 24.13 62.23)\n      (xy 27.94 62.23))\n    (uuid \"e117d443-cf73-42f7-95e9-7991fb2b58fa\"))\n  (wire\n    (pts\n      (xy 64.77 76.2)\n      (xy 66.04 76.2))\n    (uuid \"f01e365d-e291-491e-a5d3-9992d2e8ae3f\"))\n  (wire\n    (pts\n      (xy 39.37 62.23)\n      (xy 39.37 68.58))\n    (uuid \"f6e2f7e1-8a5d-4cda-a212-858dc79d9e86\"))\n  (wire\n    (pts\n      (xy 69.85 78.74)\n      (xy 69.85 81.28))\n    (uuid \"f9336a57-6dae-4f1f-8adf-29015c90033b\"))\n  (wire\n    (pts\n      (xy 55.88 81.28)\n      (xy 55.88 83.82))\n    (uuid \"faa9836b-9040-4c4b-8f44-fa08ee82ec64\"))\n  (wire\n    (pts\n      (xy 76.2 22.86)\n      (xy 76.2 20.32))\n    (uuid \"17758123-5575-50fa-a6b3-1a06a7ec5f4e\"))\n  (wire\n    (pts\n      (xy 76.2 33.02)\n      (xy 76.2 35.56))\n    (uuid \"c93ad997-8d61-5a36-a91f-6e5f1c2506a3\"))\n  (wire\n    (pts\n      (xy 118.11 24.13)\n      (xy 118.11 20.32))\n    (uuid \"bfbaeec8-020d-5240-a390-ef7bef2441d3\"))\n  (wire\n    (pts\n      (xy 118.11 31.75)\n      (xy 118.11 35.56))\n    (uuid \"e0364fc6-ee22-53b9-a44f-64abe62cf8d5\"))\n  (junction\n    (at 105.41 67.31)\n    (uuid \"14b21246-22c1-43d6-a754-b6b0e8a0ca15\"))\n  (junction\n    (at 81.28 67.31)\n    (uuid \"1661da9e-d490-4e6c-bebd-a643894b120b\"))\n  (junction\n    (at 93.98 59.69)\n    (uuid \"48a22bcb-d33c-4d97-8503-77e202b1d853\"))\n  (junction\n    (at 39.37 77.47)\n    (uuid \"69dfde52-a362-4c24-b9c3-37d9b3d02390\"))\n  (junction\n    (at 93.98 67.31)\n    (uuid \"71ada2fd-133d-4819-b029-f20a9f7abb75\"))\n  (junction\n    (at 69.85 78.74)\n    (uuid \"71b405da-fff2-4e71-a14e-4689e5d9e541\"))\n  (junction\n    (at 27.94 62.23)\n    (uuid \"86714a48-4d10-4ff0-82ff-229eabfb9639\"))\n  (junction\n    (at 39.37 62.23)\n    (uuid \"8af02543-ca28-4d34-ba9f-63e8fe815b2b\"))\n  (junction\n    (at 55.88 83.82)\n    (uuid \"a401b075-7ad2-42b6-927d-249ecad921b5\"))\n  (junction\n    (at 105.41 59.69)\n    (uuid \"d06d2485-c4a7-4f36-a258-94aa23d26fee\"))\n  (junction\n    (at 69.85 67.31)\n    (uuid \"f779dcaa-db5d-4dc6-a0ed-33bfd074d0f3\"))\n  (junction\n    (at 69.85 59.69)\n    (uuid \"f7e0fa47-cff9-4d22-91d2-c8dc812f3f58\"))\n  (junction\n    (at 52.07 83.82)\n    (uuid \"f8cf90a6-042f-4c68-9603-20f06eb47b6c\"))\n  (label \"VOUT\"\n    (at 50.8 26.67 0)\n    (uuid \"3256b215-5ad6-4624-9fe6-8567aeb88681\")\n    (effects\n      (font\n        (size 1.27 1.27))\n      (justify left bottom)))\n  (label \"VIN\"\n    (at 24.13 62.23 0)\n    (uuid \"6ffa0e40-4fbf-469f-8a89-69e1a1912d51\")\n    (effects\n      (font\n        (size 1.27 1.27))\n      (justify left bottom)))\n  (label \"VIN\"\n    (at 25.4 26.67 0)\n    (uuid \"a52ef228-1522-4b94-a36f-c80467b2d47d\")\n    (effects\n      (font\n        (size 1.27 1.27))\n      (justify left bottom)))\n  (label \"VOUT\"\n    (at 116.84 67.31 0)\n    (uuid \"ae2f163b-2317-4148-aed3-c26d02805faa\")\n    (effects\n      (font\n        (size 1.27 1.27))\n      (justify left bottom)))\n  (label \"VIN\"\n    (at 76.2 20.32 0)\n    (uuid \"cf3e66ca-c5fc-56e0-ab23-600afb523daf\")\n    (effects\n      (font\n        (size 1.27 1.27))\n      (justify left bottom)))\n  (label \"VOUT\"\n    (at 118.11 20.32 0)\n    (uuid \"3efa151a-d8f9-5801-aa16-303bf87619ac\")\n    (effects\n      (font\n        (size 1.27 1.27))\n      (justify left bottom)))\n  (label \"GND\"\n    (at 76.2 35.56 0)\n    (uuid \"7c5ea890-bd8f-5d5e-a3cf-0ff4358eeb5a\")\n    (effects\n      (font\n        (size 1.27 1.27))\n      (justify left bottom)))\n  (label \"VIN\"\n    (at 90.17 27.94 0)\n    (uuid \"eeac29fa-42a0-5f93-aec0-ce250eba6777\")\n    (effects\n      (font\n        (size 1.27 1.27))\n      (justify left bottom)))\n  (label \"GND\"\n    (at 104.14 27.94 0)\n    (uuid \"b75bf133-ca71-5984-aebb-f6dfaa24962b\")\n    (effects\n      (font\n        (size 1.27 1.27))\n      (justify left bottom)))\n  (symbol\n    (lib_id \"Device:R\")\n    (at 39.37 82.55 0)\n    (unit 1)\n    (uuid \"2dbdc6dd-a0d7-4aa3-aede-4c8ff700474a\")\n    (fields_autoplaced yes)\n    (pin \"2\"\n      (uuid \"4c74103f-50a8-47e1-81ed-edc924ad6b8c\"))\n    (pin \"1\"\n      (uuid \"65a4ae85-544d-4bbb-a12e-2784f7023ee6\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"R2\")\n          (unit 1))))\n    (property \"Reference\" \"R2\"\n      (at 41.91 81.2799 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"511k\"\n      (at 41.91 83.8199 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Resistor_SMD:R_0402_1005Metric\"\n      (at 37.592 82.55 90)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Datasheet\" \"\"\n      (at 39.37 82.55 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Resistor\"\n      (at 39.37 82.55 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:C\")\n    (at 105.41 63.5 180)\n    (unit 1)\n    (uuid \"36d8a421-a8fd-43a3-9f02-19db372f6284\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"cb36996f-c7c7-4d03-988f-5df6d0ea1c88\"))\n    (pin \"2\"\n      (uuid \"29c9a3c2-e293-440f-8021-0e9fa9b65a2e\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"C4\")\n          (unit 1))))\n    (property \"Reference\" \"C4\"\n      (at 109.22 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"22uF\"\n      (at 109.22 66.04 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Capacitor_SMD:C_0805_2012Metric\"\n      (at 104.4448 59.69 0)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Datasheet\" \"\"\n      (at 105.41 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Unpolarized capacitor\"\n      (at 105.41 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"OpenPE.SeriesResistance\" \"50m\"\n      (at 105.41 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"OpenPE.InitialVoltage\" \"-3.3\"\n      (at 105.41 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:C\")\n    (at 27.94 66.04 0)\n    (unit 1)\n    (uuid \"3efa92f4-e44d-4467-b365-b0fdbe3c710f\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"d77bca4d-0304-4747-9a6d-f99e92305821\"))\n    (pin \"2\"\n      (uuid \"c9376522-07bf-480a-ac67-5ac1f520c8a1\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"C1\")\n          (unit 1))))\n    (property \"Reference\" \"C1\"\n      (at 31.75 64.7699 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"10uF\"\n      (at 31.75 67.3099 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Capacitor_SMD:C_0805_2012Metric\"\n      (at 28.9052 69.85 0)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Datasheet\" \"\"\n      (at 27.94 66.04 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Unpolarized capacitor\"\n      (at 27.94 66.04 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"OpenPE.SeriesResistance\" \"50m\"\n      (at 27.94 66.04 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"OpenPE.InitialVoltage\" \"5\"\n      (at 27.94 66.04 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"power:GND\")\n    (at 27.94 74.93 0)\n    (unit 1)\n    (uuid \"40c5d16f-d079-46f5-b4cf-3646530dbdc5\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"aa05758a-b08c-4c2c-a50b-4530796c9124\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"#PWR02\")\n          (unit 1))))\n    (property \"Reference\" \"#PWR02\"\n      (at 27.94 81.28 0)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Value\" \"GND\"\n      (at 27.94 80.01 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Footprint\" \"\"\n      (at 27.94 74.93 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"\"\n      (at 27.94 74.93 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Power symbol creates a global label with name \\\"GND\\\" , ground\"\n      (at 27.94 74.93 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:D\")\n    (at 69.85 63.5 270)\n    (unit 1)\n    (uuid \"531817d4-2565-4d2d-816a-99d8960fce87\")\n    (fields_autoplaced yes)\n    (pin \"2\"\n      (uuid \"ab87bebe-93bc-49b1-a8cc-8b30389dd2bf\"))\n    (pin \"1\"\n      (uuid \"71c41865-211c-4343-a913-67d6f21976bf\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"D1\")\n          (unit 1))))\n    (property \"Reference\" \"D1\"\n      (at 72.39 62.2299 90)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"D\"\n      (at 72.39 64.7699 90)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Diode_SMD:D_MicroMELF\"\n      (at 69.85 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"\"\n      (at 69.85 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Diode\"\n      (at 69.85 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Sim.Device\" \"D\"\n      (at 69.85 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Sim.Pins\" \"1=K 2=A\"\n      (at 69.85 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Reference:Reference_lmr70503_bga8_buckboost\")\n    (lib_name \"Reference_lmr70503_bga8_buckboost\")\n    (at 55.88 68.58 0)\n    (unit 1)\n    (uuid \"6da370bc-c835-4c66-80c5-598eb9fbe18f\")\n    (fields_autoplaced yes)\n    (pin \"B1\"\n      (uuid \"889bc871-7b22-4cfb-8f03-364dfc2f23eb\"))\n    (pin \"A2\"\n      (uuid \"81e2d194-7bd4-43fa-826c-d68ca6c530e4\"))\n    (pin \"D1\"\n      (uuid \"e468b488-5519-488f-bbc4-f0e471fd7da2\"))\n    (pin \"B2\"\n      (uuid \"537302b5-4daf-4e61-af9c-a870fd6995bb\"))\n    (pin \"C2\"\n      (uuid \"045e1994-3f45-4ea8-bc16-70efd17a763b\"))\n    (pin \"D2\"\n      (uuid \"18d95794-6180-4543-9b77-8d26e6e067e4\"))\n    (pin \"A1\"\n      (uuid \"3eb543c7-7958-48a4-8c1f-9f78afcab470\"))\n    (pin \"C1\"\n      (uuid \"99c542d6-4051-4724-8545-d25cc07c8d2e\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"U1\")\n          (unit 1))))\n    (property \"Reference\" \"U1\"\n      (at 55.88 54.61 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Value\" \"LMR70503\"\n      (at 55.88 57.15 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Footprint\" \"Package_BGA:Texas_DSBGA-8_0.9x1.9mm_Layout2x4_P0.5mm\"\n      (at 55.88 68.58 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"https://www.ti.com/lit/ds/symlink/lmr70503.pdf\"\n      (at 55.88 68.58 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"2.8V to 5.5V, 300mA Buck/Boost Negative Output Voltage Regulator\"\n      (at 55.88 68.58 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Sim.Device\" \"SUBCKT\"\n      (at 55.88 68.58 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Sim.Name\" \"LMR70503_TRANS\"\n      (at 55.88 68.58 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Sim.Library\" \"TI:reference-lmr70503\"\n      (at 55.88 68.58 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Sim.Pins\" \"D2=1 B1=2 C1=3 A1=4 A2=5 B2=6 D1=7\"\n      (at 55.88 68.58 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Connector_Generic:Conn_01x02\")\n    (at 34.29 26.67 0)\n    (unit 1)\n    (uuid \"6f8993bc-e245-47a1-95b7-f013884753e3\")\n    (exclude_from_sim yes)\n    (pin \"2\"\n      (uuid \"98356cb5-ead7-4319-a1d0-55a8bc6f98c7\"))\n    (pin \"1\"\n      (uuid \"281d9e63-3a3c-42f2-aced-d86580506f6b\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"J1\")\n          (unit 1))))\n    (property \"Reference\" \"J1\"\n      (at 36.83 26.6699 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"Conn_01x02\"\n      (at 30.48 33.274 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Connector_PinHeader_1.27mm:PinHeader_1x02_P1.27mm_Horizontal\"\n      (at 34.29 26.67 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"\"\n      (at 34.29 26.67 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)\"\n      (at 34.29 26.67 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Connector_Generic:Conn_01x02\")\n    (at 62.23 26.67 0)\n    (unit 1)\n    (uuid \"81b421da-aa98-4e46-ab21-46cb44e7cd69\")\n    (exclude_from_sim yes)\n    (pin \"2\"\n      (uuid \"f53086e6-7087-4ac3-a24a-22e8e1826f93\"))\n    (pin \"1\"\n      (uuid \"d58692d9-2527-4572-8a9c-11d50c18394a\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"J2\")\n          (unit 1))))\n    (property \"Reference\" \"J2\"\n      (at 64.77 26.6699 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"Conn_01x02\"\n      (at 58.42 33.274 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Connector_PinHeader_1.27mm:PinHeader_1x02_P1.27mm_Horizontal\"\n      (at 62.23 26.67 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"\"\n      (at 62.23 26.67 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)\"\n      (at 62.23 26.67 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:C\")\n    (at 93.98 63.5 180)\n    (unit 1)\n    (uuid \"a087315f-0d15-4551-b813-6e09f659fb4f\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"1f18b0d6-7b96-4694-acb6-8f4aec5b9746\"))\n    (pin \"2\"\n      (uuid \"bb98029e-5099-454e-9802-6a09a440e99d\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"C3\")\n          (unit 1))))\n    (property \"Reference\" \"C3\"\n      (at 97.79 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"22uF\"\n      (at 97.79 66.04 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Capacitor_SMD:C_0805_2012Metric\"\n      (at 93.0148 59.69 0)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Datasheet\" \"\"\n      (at 93.98 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Unpolarized capacitor\"\n      (at 93.98 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"OpenPE.SeriesResistance\" \"50m\"\n      (at 93.98 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"OpenPE.InitialVoltage\" \"-3.3\"\n      (at 93.98 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"power:GND\")\n    (at 116.84 59.69 90)\n    (unit 1)\n    (uuid \"a3eed90c-a542-44c4-b394-91b334eba336\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"ec08eb8c-e983-4b55-ab15-809bc178d61d\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"#PWR05\")\n          (unit 1))))\n    (property \"Reference\" \"#PWR05\"\n      (at 123.19 59.69 0)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Value\" \"GND\"\n      (at 120.65 59.69 90)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"\"\n      (at 116.84 59.69 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"\"\n      (at 116.84 59.69 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Power symbol creates a global label with name \\\"GND\\\" , ground\"\n      (at 116.84 59.69 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:R\")\n    (at 69.85 72.39 0)\n    (unit 1)\n    (uuid \"b020f2d9-a8ab-4ebc-8b32-a1cc5b9e62bb\")\n    (fields_autoplaced yes)\n    (pin \"2\"\n      (uuid \"04ffcc2c-9b6f-4d06-8817-fab48f51543e\"))\n    (pin \"1\"\n      (uuid \"67491c1d-e839-43e4-acda-3a5bfceb94d4\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"R3\")\n          (unit 1))))\n    (property \"Reference\" \"R3\"\n      (at 72.39 71.1199 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"300k\"\n      (at 72.39 73.6599 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Resistor_SMD:R_0402_1005Metric\"\n      (at 68.072 72.39 90)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Datasheet\" \"\"\n      (at 69.85 72.39 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Resistor\"\n      (at 69.85 72.39 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:R\")\n    (at 69.85 85.09 0)\n    (unit 1)\n    (uuid \"b5c422d3-aa2d-4f74-a625-9b0d77bfc6c6\")\n    (fields_autoplaced yes)\n    (pin \"2\"\n      (uuid \"7323b0c3-b404-4633-b1b1-12190d36ecfc\"))\n    (pin \"1\"\n      (uuid \"e08c2f7b-7880-4eff-83d8-a59677b73840\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"R4\")\n          (unit 1))))\n    (property \"Reference\" \"R4\"\n      (at 72.39 83.8199 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"91k\"\n      (at 72.39 86.3599 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Resistor_SMD:R_0402_1005Metric\"\n      (at 68.072 85.09 90)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Datasheet\" \"\"\n      (at 69.85 85.09 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Resistor\"\n      (at 69.85 85.09 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:R\")\n    (at 39.37 72.39 0)\n    (unit 1)\n    (uuid \"be600012-a990-43b6-8ee6-8a841a635779\")\n    (fields_autoplaced yes)\n    (pin \"2\"\n      (uuid \"bb654d10-74df-46ff-b50c-e6c47d52e2cf\"))\n    (pin \"1\"\n      (uuid \"86f542b3-f59e-4142-a4f5-27f15de3ad10\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"R1\")\n          (unit 1))))\n    (property \"Reference\" \"R1\"\n      (at 41.91 71.1199 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"511k\"\n      (at 41.91 73.6599 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Resistor_SMD:R_0402_1005Metric\"\n      (at 37.592 72.39 90)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Datasheet\" \"\"\n      (at 39.37 72.39 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Resistor\"\n      (at 39.37 72.39 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"power:GND\")\n    (at 55.88 86.36 0)\n    (unit 1)\n    (uuid \"c20252ff-6c03-42d3-be60-42c3cb915eed\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"d91c199f-0b6a-41d5-b673-e3d5ea13d2e0\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"#PWR04\")\n          (unit 1))))\n    (property \"Reference\" \"#PWR04\"\n      (at 55.88 92.71 0)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Value\" \"GND\"\n      (at 55.88 91.44 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Footprint\" \"\"\n      (at 55.88 86.36 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"\"\n      (at 55.88 86.36 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Power symbol creates a global label with name \\\"GND\\\" , ground\"\n      (at 55.88 86.36 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:C\")\n    (at 81.28 71.12 180)\n    (unit 1)\n    (uuid \"f49a6d84-9d88-47ba-a5e9-83fd0be9f439\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"d089b004-7fc6-40fc-aa7b-02bee36fa396\"))\n    (pin \"2\"\n      (uuid \"9f26ae9e-eae7-4184-abd7-133da9fc26ad\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"C2\")\n          (unit 1))))\n    (property \"Reference\" \"C2\"\n      (at 85.09 71.12 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"47pF\"\n      (at 85.09 73.66 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Capacitor_SMD:C_0402_1005Metric\"\n      (at 80.3148 67.31 0)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Datasheet\" \"\"\n      (at 81.28 71.12 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Unpolarized capacitor\"\n      (at 81.28 71.12 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"OpenPE.SeriesResistance\" \"50m\"\n      (at 81.28 71.12 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"OpenPE.InitialVoltage\" \"3.3\"\n      (at 81.28 71.12 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"power:GND\")\n    (at 53.34 29.21 0)\n    (unit 1)\n    (uuid \"f6ac8810-2fb1-4fba-a56e-88507a664d78\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"1831a5eb-049c-4eaa-b1c2-520a96e453a7\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"#PWR03\")\n          (unit 1))))\n    (property \"Reference\" \"#PWR03\"\n      (at 53.34 35.56 0)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Value\" \"GND\"\n      (at 53.34 34.29 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Footprint\" \"\"\n      (at 53.34 29.21 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"\"\n      (at 53.34 29.21 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Power symbol creates a global label with name \\\"GND\\\" , ground\"\n      (at 53.34 29.21 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"power:GND\")\n    (at 25.4 29.21 0)\n    (unit 1)\n    (uuid \"f782901d-2486-4ed2-a530-c020b5e27428\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"9e4e82e5-69bb-4fa1-b6c1-533c9fc8c6c8\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"#PWR01\")\n          (unit 1))))\n    (property \"Reference\" \"#PWR01\"\n      (at 25.4 35.56 0)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Value\" \"GND\"\n      (at 25.4 34.29 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Footprint\" \"\"\n      (at 25.4 29.21 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"\"\n      (at 25.4 29.21 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Power symbol creates a global label with name \\\"GND\\\" , ground\"\n      (at 25.4 29.21 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:L_Iron\")\n    (at 81.28 59.69 90)\n    (unit 1)\n    (uuid \"fd844e88-54f2-4ff8-b135-b2b655648a3d\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"332acc7b-9c80-4050-b2a6-d754d3cccb9c\"))\n    (pin \"2\"\n      (uuid \"f008552d-feb3-4af3-bc67-3770e497aa7d\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"L1\")\n          (unit 1))))\n    (property \"Reference\" \"L1\"\n      (at 81.28 53.34 90)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Value\" \"1uH\"\n      (at 81.28 55.88 90)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Footprint\" \"Inductor_SMD_Wurth:L_Wurth_WE-LQSH-2512\"\n      (at 81.28 59.69 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"\"\n      (at 81.28 59.69 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Inductor with iron core\"\n      (at 81.28 59.69 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"OpenPE.SeriesResistance\" \"50m\"\n      (at 81.28 59.69 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Simulation_SPICE:VDC\")\n    (at 76.2 27.94 0)\n    (unit 1)\n    (uuid \"6188360b-726a-59b1-ad81-109fb3555941\")\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"V1\")\n          (unit 1))))\n    (property \"Reference\" \"V1\"\n      (at 80.01 26.74 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"${SIM.PARAMS}\"\n      (at 80.01 29.34 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Sim.Device\" \"V\"\n      (at 76.2 27.94 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Sim.Type\" \"DC\"\n      (at 76.2 27.94 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Sim.Pins\" \"1=+ 2=-\"\n      (at 76.2 27.94 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Sim.Params\" \"dc=5\"\n      (at 76.2 27.94 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:R\")\n    (at 118.11 27.94 0)\n    (unit 1)\n    (uuid \"de1c2d18-5708-575e-a132-141e7f44e2fe\")\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"R5\")\n          (unit 1))))\n    (property \"Reference\" \"R5\"\n      (at 120.396 26.74 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"100\"\n      (at 120.396 29.34 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Description\" \"Resistor\"\n      (at 118.11 27.94 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Footprint\" \"\"\n      (at 118.11 27.94 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"power:GND\")\n    (at 76.2 35.56 0)\n    (unit 1)\n    (uuid \"e9ede247-3716-5445-a405-9826f6999356\")\n    (in_bom no)\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"#PWR1\")\n          (unit 1))))\n    (property \"Reference\" \"#PWR1\"\n      (at 76.2 40.64 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Value\" \"GND\"\n      (at 76.2 40.64 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Description\" \"Power symbol creates a global label with name \\\"GND\\\" , ground\"\n      (at 76.2 35.56 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"power:GND\")\n    (at 118.11 35.56 0)\n    (unit 1)\n    (uuid \"d31b6375-18d1-532a-a009-2e6be9365182\")\n    (in_bom no)\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"#PWR2\")\n          (unit 1))))\n    (property \"Reference\" \"#PWR2\"\n      (at 118.11 40.64 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Value\" \"GND\"\n      (at 118.11 40.64 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Description\" \"Power symbol creates a global label with name \\\"GND\\\" , ground\"\n      (at 118.11 35.56 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"power:PWR_FLAG\")\n    (at 90.17 27.94 0)\n    (unit 1)\n    (uuid \"824c200d-ec5a-55f2-ad6a-37b0269fad6e\")\n    (in_bom no)\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"#FLG1\")\n          (unit 1))))\n    (property \"Reference\" \"#FLG1\"\n      (at 90.17 30.48 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Value\" \"PWR_FLAG\"\n      (at 90.17 30.48 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Description\" \"Special symbol for telling ERC where power comes from\"\n      (at 90.17 27.94 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"power:PWR_FLAG\")\n    (at 104.14 27.94 0)\n    (unit 1)\n    (uuid \"7f745fc6-4ff9-5901-a194-eb31c68de932\")\n    (in_bom no)\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"#FLG2\")\n          (unit 1))))\n    (property \"Reference\" \"#FLG2\"\n      (at 104.14 30.48 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Value\" \"PWR_FLAG\"\n      (at 104.14 30.48 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Description\" \"Special symbol for telling ERC where power comes from\"\n      (at 104.14 27.94 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (generator_version \"0.1\"))\n"
+        "source": "(kicad_sch\n  (version 20260306)\n  (generator \"openpe\")\n  (uuid \"b5a6b0c1-6389-4e02-a773-2642f4e0466d\")\n  (sheet_instances\n    (path \"/\"\n      (page \"1\")))\n  (embedded_fonts no)\n  (title_block\n    (title \"LMR70503 Buck-Boost\"))\n  (lib_symbols\n    (symbol \"Connector_Generic:Conn_01x02\"\n      (pin_names\n        (offset 1.016)\n        (hide yes))\n      (exclude_from_sim no)\n      (in_bom yes)\n      (on_board yes)\n      (in_pos_files yes)\n      (duplicate_pin_numbers_are_jumpers no)\n      (property \"Reference\" \"J\"\n        (at 0 2.54 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Value\" \"Conn_01x02\"\n        (at 0 -5.08 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Footprint\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Datasheet\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Description\" \"Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_keywords\" \"connector\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_fp_filters\" \"Connector*:*_1x??_*\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (symbol \"Conn_01x02_1_1\"\n        (rectangle\n          (start -1.27 1.27)\n          (end 1.27 -3.81)\n          (stroke\n            (width 0.254)\n            (type default))\n          (fill\n            (type background)))\n        (rectangle\n          (start -1.27 0.127)\n          (end 0 -0.127)\n          (stroke\n            (width 0.1524)\n            (type default))\n          (fill\n            (type none)))\n        (rectangle\n          (start -1.27 -2.413)\n          (end 0 -2.667)\n          (stroke\n            (width 0.1524)\n            (type default))\n          (fill\n            (type none)))\n        (pin passive line\n          (at -5.08 0 0)\n          (length 3.81)\n          (name \"Pin_1\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin passive line\n          (at -5.08 -2.54 0)\n          (length 3.81)\n          (name \"Pin_2\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"2\"\n            (effects\n              (font\n                (size 1.27 1.27))))))\n      (embedded_fonts no))\n    (symbol \"Device:C\"\n      (pin_numbers\n        (hide yes))\n      (pin_names\n        (offset 0.254))\n      (exclude_from_sim no)\n      (in_bom yes)\n      (on_board yes)\n      (in_pos_files yes)\n      (duplicate_pin_numbers_are_jumpers no)\n      (property \"Reference\" \"C\"\n        (at 0.635 2.54 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))\n          (justify left)))\n      (property \"Value\" \"C\"\n        (at 0.635 -2.54 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))\n          (justify left)))\n      (property \"Footprint\" \"\"\n        (at 0.9652 -3.81 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Datasheet\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Description\" \"Unpolarized capacitor\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_keywords\" \"cap capacitor\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_fp_filters\" \"C_*\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (symbol \"C_0_1\"\n        (polyline\n          (pts\n            (xy -2.032 0.762)\n            (xy 2.032 0.762))\n          (stroke\n            (width 0.508)\n            (type default))\n          (fill\n            (type none)))\n        (polyline\n          (pts\n            (xy -2.032 -0.762)\n            (xy 2.032 -0.762))\n          (stroke\n            (width 0.508)\n            (type default))\n          (fill\n            (type none))))\n      (symbol \"C_1_1\"\n        (pin passive line\n          (at 0 3.81 270)\n          (length 2.794)\n          (name \"\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin passive line\n          (at 0 -3.81 90)\n          (length 2.794)\n          (name \"\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"2\"\n            (effects\n              (font\n                (size 1.27 1.27))))))\n      (embedded_fonts no))\n    (symbol \"Device:D\"\n      (pin_numbers\n        (hide yes))\n      (pin_names\n        (offset 1.016)\n        (hide yes))\n      (exclude_from_sim no)\n      (in_bom yes)\n      (on_board yes)\n      (in_pos_files yes)\n      (duplicate_pin_numbers_are_jumpers no)\n      (property \"Reference\" \"D\"\n        (at 0 2.54 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Value\" \"D\"\n        (at 0 -2.54 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Footprint\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Datasheet\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Description\" \"Diode\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Sim.Device\" \"D\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Sim.Pins\" \"1=K 2=A\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_keywords\" \"diode\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_fp_filters\" \"TO-???* *_Diode_* *SingleDiode* D_*\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (symbol \"D_0_1\"\n        (polyline\n          (pts\n            (xy -1.27 1.27)\n            (xy -1.27 -1.27))\n          (stroke\n            (width 0.254)\n            (type default))\n          (fill\n            (type none)))\n        (polyline\n          (pts\n            (xy 1.27 1.27)\n            (xy 1.27 -1.27)\n            (xy -1.27 0)\n            (xy 1.27 1.27))\n          (stroke\n            (width 0.254)\n            (type default))\n          (fill\n            (type none)))\n        (polyline\n          (pts\n            (xy 1.27 0)\n            (xy -1.27 0))\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none))))\n      (symbol \"D_1_1\"\n        (pin passive line\n          (at -3.81 0 0)\n          (length 2.54)\n          (name \"K\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin passive line\n          (at 3.81 0 180)\n          (length 2.54)\n          (name \"A\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"2\"\n            (effects\n              (font\n                (size 1.27 1.27))))))\n      (embedded_fonts no))\n    (symbol \"Device:L_Iron\"\n      (pin_numbers\n        (hide yes))\n      (pin_names\n        (offset 1.016)\n        (hide yes))\n      (exclude_from_sim no)\n      (in_bom yes)\n      (on_board yes)\n      (in_pos_files yes)\n      (duplicate_pin_numbers_are_jumpers no)\n      (property \"Reference\" \"L\"\n        (at -1.27 0 90)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Value\" \"L_Iron\"\n        (at 2.794 0 90)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Footprint\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Datasheet\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Description\" \"Inductor with iron core\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_keywords\" \"inductor choke coil reactor magnetic\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_fp_filters\" \"Choke_* *Coil* Inductor_* L_*\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (symbol \"L_Iron_0_1\"\n        (arc\n          (start 0 2.54)\n          (mid 0.6323 1.905)\n          (end 0 1.27)\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none)))\n        (arc\n          (start 0 1.27)\n          (mid 0.6323 0.635)\n          (end 0 0)\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none)))\n        (arc\n          (start 0 0)\n          (mid 0.6323 -0.635)\n          (end 0 -1.27)\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none)))\n        (arc\n          (start 0 -1.27)\n          (mid 0.6323 -1.905)\n          (end 0 -2.54)\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none)))\n        (polyline\n          (pts\n            (xy 1.016 2.54)\n            (xy 1.016 -2.54))\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none)))\n        (polyline\n          (pts\n            (xy 1.524 -2.54)\n            (xy 1.524 2.54))\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none))))\n      (symbol \"L_Iron_1_1\"\n        (pin passive line\n          (at 0 3.81 270)\n          (length 1.27)\n          (name \"1\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin passive line\n          (at 0 -3.81 90)\n          (length 1.27)\n          (name \"2\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"2\"\n            (effects\n              (font\n                (size 1.27 1.27))))))\n      (embedded_fonts no))\n    (symbol \"Device:R\"\n      (pin_numbers\n        (hide yes))\n      (pin_names\n        (offset 0))\n      (exclude_from_sim no)\n      (in_bom yes)\n      (on_board yes)\n      (in_pos_files yes)\n      (duplicate_pin_numbers_are_jumpers no)\n      (property \"Reference\" \"R\"\n        (at 2.032 0 90)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Value\" \"R\"\n        (at 0 0 90)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Footprint\" \"\"\n        (at -1.778 0 90)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Datasheet\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Description\" \"Resistor\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_keywords\" \"R res resistor\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_fp_filters\" \"R_*\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (symbol \"R_0_1\"\n        (rectangle\n          (start -1.016 -2.54)\n          (end 1.016 2.54)\n          (stroke\n            (width 0.254)\n            (type default))\n          (fill\n            (type none))))\n      (symbol \"R_1_1\"\n        (pin passive line\n          (at 0 3.81 270)\n          (length 1.27)\n          (name \"\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin passive line\n          (at 0 -3.81 90)\n          (length 1.27)\n          (name \"\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"2\"\n            (effects\n              (font\n                (size 1.27 1.27))))))\n      (embedded_fonts no))\n    (symbol \"power:GND\"\n      (power global)\n      (pin_numbers\n        (hide yes))\n      (pin_names\n        (offset 0)\n        (hide yes))\n      (exclude_from_sim no)\n      (in_bom yes)\n      (on_board yes)\n      (in_pos_files yes)\n      (duplicate_pin_numbers_are_jumpers no)\n      (property \"Reference\" \"#PWR\"\n        (at 0 -6.35 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Value\" \"GND\"\n        (at 0 -3.81 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Footprint\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Datasheet\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Description\" \"Power symbol creates a global label with name \\\"GND\\\" , ground\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_keywords\" \"global power\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (symbol \"GND_0_1\"\n        (polyline\n          (pts\n            (xy 0 0)\n            (xy 0 -1.27)\n            (xy 1.27 -1.27)\n            (xy 0 -2.54)\n            (xy -1.27 -1.27)\n            (xy 0 -1.27))\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none))))\n      (symbol \"GND_1_1\"\n        (pin power_in line\n          (at 0 0 270)\n          (length 0)\n          (name \"\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"1\"\n            (effects\n              (font\n                (size 1.27 1.27))))))\n      (embedded_fonts no))\n    (symbol \"Reference_lmr70503_bga8_buckboost\"\n      (exclude_from_sim no)\n      (in_bom yes)\n      (on_board yes)\n      (in_pos_files yes)\n      (duplicate_pin_numbers_are_jumpers no)\n      (property \"Reference\" \"U\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Value\" \"LMR70503\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Footprint\" \"Package_BGA:Texas_DSBGA-8_0.9x1.9mm_Layout2x4_P0.5mm\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Datasheet\" \"https://www.ti.com/lit/ds/symlink/lmr70503.pdf\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Description\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (symbol \"Reference_lmr70503_bga8_buckboost_0_1\"\n        (rectangle\n          (start -6.35 8.89)\n          (end 6.35 -10.16)\n          (stroke\n            (width 0.254)\n            (type default))\n          (fill\n            (type background))))\n      (symbol \"Reference_lmr70503_bga8_buckboost_1_1\"\n        (pin output line\n          (at 8.89 -7.62 180)\n          (length 2.54)\n          (name \"VREF\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"A1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin input line\n          (at 8.89 -3.81 180)\n          (length 2.54)\n          (name \"FB\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"A2\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin input line\n          (at -8.89 1.27 0)\n          (length 2.54)\n          (name \"EN\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"B1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin output line\n          (at 8.89 1.27 180)\n          (length 2.54)\n          (name \"VOUT\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"B2\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin power_in line\n          (at -3.81 -12.7 90)\n          (length 2.54)\n          (name \"GND\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"C1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin power_in line\n          (at 0 -12.7 90)\n          (length 2.54)\n          (name \"GND\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"C2\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin power_out line\n          (at 8.89 6.35 180)\n          (length 2.54)\n          (name \"SW\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"D1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin power_in line\n          (at -8.89 6.35 0)\n          (length 2.54)\n          (name \"VIN\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"D2\"\n            (effects\n              (font\n                (size 1.27 1.27))))))\n      (embedded_fonts no))\n    (symbol \"Simulation_SPICE:VDC\"\n      (pin_numbers\n        (hide yes))\n      (pin_names\n        (offset 0.0254))\n      (exclude_from_sim no)\n      (in_bom yes)\n      (on_board yes)\n      (in_pos_files yes)\n      (duplicate_pin_numbers_are_jumpers no)\n      (property \"Reference\" \"V\"\n        (at 2.54 2.54 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))\n          (justify left)))\n      (property \"Value\" \"1\"\n        (at 2.54 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))\n          (justify left)))\n      (property \"Footprint\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Datasheet\" \"https://ngspice.sourceforge.io/docs/ngspice-html-manual/manual.xhtml#sec_Independent_Sources_for\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Description\" \"Voltage source, DC\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Sim.Pins\" \"1=+ 2=-\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Sim.Type\" \"DC\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Sim.Device\" \"V\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))\n          (justify left)))\n      (property \"ki_keywords\" \"simulation\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (symbol \"VDC_0_0\"\n        (polyline\n          (pts\n            (xy -1.27 0.254)\n            (xy 1.27 0.254))\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none)))\n        (polyline\n          (pts\n            (xy -0.762 -0.254)\n            (xy -1.27 -0.254))\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none)))\n        (polyline\n          (pts\n            (xy 0.254 -0.254)\n            (xy -0.254 -0.254))\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none)))\n        (polyline\n          (pts\n            (xy 1.27 -0.254)\n            (xy 0.762 -0.254))\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none)))\n        (text \"+\"\n          (at 0 1.905 0)\n          (effects\n            (font\n              (size 1.27 1.27)))))\n      (symbol \"VDC_0_1\"\n        (circle\n          (center 0 0)\n          (radius 2.54)\n          (stroke\n            (width 0.254)\n            (type default))\n          (fill\n            (type background))))\n      (symbol \"VDC_1_1\"\n        (pin passive line\n          (at 0 5.08 270)\n          (length 2.54)\n          (name \"\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"1\"\n            (effects\n              (font\n                (size 1.27 1.27)))))\n        (pin passive line\n          (at 0 -5.08 90)\n          (length 2.54)\n          (name \"\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"2\"\n            (effects\n              (font\n                (size 1.27 1.27))))))\n      (embedded_fonts no))\n    (symbol \"power:PWR_FLAG\"\n      (power global)\n      (pin_numbers\n        (hide yes))\n      (pin_names\n        (offset 0)\n        (hide yes))\n      (exclude_from_sim no)\n      (in_bom yes)\n      (on_board yes)\n      (in_pos_files yes)\n      (duplicate_pin_numbers_are_jumpers no)\n      (property \"Reference\" \"#FLG\"\n        (at 0 1.905 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Value\" \"PWR_FLAG\"\n        (at 0 3.81 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Footprint\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Datasheet\" \"\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"Description\" \"Special symbol for telling ERC where power comes from\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (property \"ki_keywords\" \"flag power\"\n        (at 0 0 0)\n        (show_name no)\n        (do_not_autoplace no)\n        (hide yes)\n        (effects\n          (font\n            (size 1.27 1.27))))\n      (symbol \"PWR_FLAG_0_0\"\n        (pin power_out line\n          (at 0 0 90)\n          (length 0)\n          (name \"\"\n            (effects\n              (font\n                (size 1.27 1.27))))\n          (number \"1\"\n            (effects\n              (font\n                (size 1.27 1.27))))))\n      (symbol \"PWR_FLAG_0_1\"\n        (polyline\n          (pts\n            (xy 0 0)\n            (xy 0 1.27)\n            (xy -1.016 1.905)\n            (xy 0 2.54)\n            (xy 1.016 1.905)\n            (xy 0 1.27))\n          (stroke\n            (width 0)\n            (type default))\n          (fill\n            (type none))))\n      (embedded_fonts no)))\n  (wire\n    (pts\n      (xy 64.77 54.61)\n      (xy 64.77 52.07))\n    (uuid \"05ba5d57-4349-4c46-8dfd-c4de4b4b850a\"))\n  (wire\n    (pts\n      (xy 25.4 26.67)\n      (xy 29.21 26.67))\n    (uuid \"0835fe2e-1c10-4453-a206-ba91cd597cef\"))\n  (wire\n    (pts\n      (xy 25.4 29.21)\n      (xy 29.21 29.21))\n    (uuid \"0b57d11b-cce8-4d7f-b3df-054e3f3ddf6d\"))\n  (wire\n    (pts\n      (xy 86.36 59.69)\n      (xy 97.79 59.69))\n    (uuid \"15f51e69-2d98-40be-aa41-4c94acfa9924\"))\n  (wire\n    (pts\n      (xy 66.04 71.12)\n      (xy 68.58 71.12))\n    (uuid \"19bf936a-3462-4b98-80a7-626197ab135e\"))\n  (wire\n    (pts\n      (xy 68.58 60.96)\n      (xy 68.58 59.69))\n    (uuid \"1ac409d9-03ab-4397-8ca1-9ac59970d0fe\"))\n  (wire\n    (pts\n      (xy 68.58 68.58)\n      (xy 68.58 71.12))\n    (uuid \"1b07241a-856e-45e4-9d18-8697439787bb\"))\n  (wire\n    (pts\n      (xy 46.99 26.67)\n      (xy 53.34 26.67))\n    (uuid \"21904bab-9464-414d-a19e-dd4bfaf79be3\"))\n  (wire\n    (pts\n      (xy 64.77 68.58)\n      (xy 64.77 83.82))\n    (uuid \"24079758-78d0-4b38-9651-fd8df201fa28\"))\n  (wire\n    (pts\n      (xy 38.1 69.85)\n      (xy 38.1 71.12))\n    (uuid \"246767e4-c370-48c7-9dc5-cd952b6fd84a\"))\n  (wire\n    (pts\n      (xy 63.5 64.77)\n      (xy 66.04 64.77))\n    (uuid \"24718a54-2f9f-45b9-ba72-a87a3968bc09\"))\n  (wire\n    (pts\n      (xy 27.94 62.23)\n      (xy 27.94 67.31))\n    (uuid \"2668551f-19e0-47db-ad63-39c1ac6ad229\"))\n  (wire\n    (pts\n      (xy 78.74 59.69)\n      (xy 86.36 59.69))\n    (uuid \"28bba107-6adb-46a4-a168-620396519455\"))\n  (wire\n    (pts\n      (xy 68.58 59.69)\n      (xy 78.74 59.69))\n    (uuid \"320036db-04ab-4ee5-b525-c9a28e5c3f19\"))\n  (wire\n    (pts\n      (xy 82.55 52.07)\n      (xy 86.36 52.07))\n    (uuid \"459eb156-20bc-41bf-8666-f84c93c751ca\"))\n  (wire\n    (pts\n      (xy 64.77 52.07)\n      (xy 68.58 52.07))\n    (uuid \"4bcc855e-4911-425f-9a84-c4b0ac22c5a9\"))\n  (wire\n    (pts\n      (xy 50.8 76.2)\n      (xy 54.61 76.2))\n    (uuid \"50aaf802-0f9e-4347-85cd-b5e8eae9d0ed\"))\n  (wire\n    (pts\n      (xy 63.5 59.69)\n      (xy 68.58 59.69))\n    (uuid \"56e24c3d-848d-4e01-9667-8f7f48e17e96\"))\n  (wire\n    (pts\n      (xy 64.77 83.82)\n      (xy 68.58 83.82))\n    (uuid \"5a5d683f-57fd-4843-89cf-cdf064d1413e\"))\n  (wire\n    (pts\n      (xy 50.8 78.74)\n      (xy 50.8 76.2))\n    (uuid \"66751488-bea7-49fb-88de-7b777ceb1e45\"))\n  (wire\n    (pts\n      (xy 68.58 52.07)\n      (xy 74.93 52.07))\n    (uuid \"6df9b4b0-6867-47e2-977a-626947ba1835\"))\n  (wire\n    (pts\n      (xy 68.58 71.12)\n      (xy 78.74 71.12))\n    (uuid \"6edf382c-66fe-4b67-805c-2566debf6126\"))\n  (wire\n    (pts\n      (xy 49.53 29.21)\n      (xy 53.34 29.21))\n    (uuid \"735501f9-ac68-4f60-901c-8a8b154ed955\"))\n  (wire\n    (pts\n      (xy 38.1 54.61)\n      (xy 45.72 54.61))\n    (uuid \"7792cf26-eb50-451f-8a68-1809b11ad279\"))\n  (wire\n    (pts\n      (xy 50.8 73.66)\n      (xy 50.8 76.2))\n    (uuid \"7b24c556-5db1-4e80-845c-4b956dacb585\"))\n  (wire\n    (pts\n      (xy 27.94 54.61)\n      (xy 38.1 54.61))\n    (uuid \"82593d4e-d708-41a5-a269-7861fbaa99e8\"))\n  (wire\n    (pts\n      (xy 68.58 81.28)\n      (xy 68.58 83.82))\n    (uuid \"858a6ba2-e36c-4dc6-a685-bb9de98862bc\"))\n  (wire\n    (pts\n      (xy 54.61 76.2)\n      (xy 54.61 78.74))\n    (uuid \"879d1b11-12a1-4137-b83d-b2bc92a38daa\"))\n  (wire\n    (pts\n      (xy 97.79 59.69)\n      (xy 107.95 59.69))\n    (uuid \"a0a66ab4-836f-46de-b0fd-018a71af5f31\"))\n  (wire\n    (pts\n      (xy 66.04 64.77)\n      (xy 66.04 71.12))\n    (uuid \"ac93ce8c-1a62-461b-a4b6-1500ae28a2c9\"))\n  (wire\n    (pts\n      (xy 38.1 69.85)\n      (xy 45.72 69.85))\n    (uuid \"ad97192c-8162-4a0a-8474-115805b5f0dd\"))\n  (wire\n    (pts\n      (xy 63.5 54.61)\n      (xy 64.77 54.61))\n    (uuid \"c0827b72-9a37-403d-9b4f-99ad4e1f69fb\"))\n  (wire\n    (pts\n      (xy 78.74 67.31)\n      (xy 78.74 71.12))\n    (uuid \"ca8f1827-2c87-492a-bfa2-e4c3bb11d0b0\"))\n  (wire\n    (pts\n      (xy 38.1 68.58)\n      (xy 38.1 69.85))\n    (uuid \"cb75b0d9-781e-4322-bb7a-c7c7fb18cdab\"))\n  (wire\n    (pts\n      (xy 45.72 59.69)\n      (xy 45.72 69.85))\n    (uuid \"cbf03e42-32da-4233-a18a-542722d82c42\"))\n  (wire\n    (pts\n      (xy 97.79 52.07)\n      (xy 107.95 52.07))\n    (uuid \"d361dc57-d6d5-44c9-967c-9ebf38760702\"))\n  (wire\n    (pts\n      (xy 86.36 52.07)\n      (xy 97.79 52.07))\n    (uuid \"d5d8464f-a8a2-403e-bfbb-4769c41a00a0\"))\n  (wire\n    (pts\n      (xy 38.1 78.74)\n      (xy 50.8 78.74))\n    (uuid \"e0b5b8fe-8377-42a8-8534-8fc0e6a378ef\"))\n  (wire\n    (pts\n      (xy 24.13 54.61)\n      (xy 27.94 54.61))\n    (uuid \"e117d443-cf73-42f7-95e9-7991fb2b58fa\"))\n  (wire\n    (pts\n      (xy 63.5 68.58)\n      (xy 64.77 68.58))\n    (uuid \"f01e365d-e291-491e-a5d3-9992d2e8ae3f\"))\n  (wire\n    (pts\n      (xy 38.1 54.61)\n      (xy 38.1 60.96))\n    (uuid \"f6e2f7e1-8a5d-4cda-a212-858dc79d9e86\"))\n  (wire\n    (pts\n      (xy 68.58 71.12)\n      (xy 68.58 73.66))\n    (uuid \"f9336a57-6dae-4f1f-8adf-29015c90033b\"))\n  (wire\n    (pts\n      (xy 54.61 73.66)\n      (xy 54.61 76.2))\n    (uuid \"faa9836b-9040-4c4b-8f44-fa08ee82ec64\"))\n  (wire\n    (pts\n      (xy 71.12 22.86)\n      (xy 71.12 20.32))\n    (uuid \"17758123-5575-50fa-a6b3-1a06a7ec5f4e\"))\n  (wire\n    (pts\n      (xy 71.12 33.02)\n      (xy 71.12 35.56))\n    (uuid \"c93ad997-8d61-5a36-a91f-6e5f1c2506a3\"))\n  (wire\n    (pts\n      (xy 109.22 24.13)\n      (xy 109.22 20.32))\n    (uuid \"bfbaeec8-020d-5240-a390-ef7bef2441d3\"))\n  (wire\n    (pts\n      (xy 109.22 31.75)\n      (xy 109.22 35.56))\n    (uuid \"e0364fc6-ee22-53b9-a44f-64abe62cf8d5\"))\n  (junction\n    (at 97.79 59.69)\n    (uuid \"14b21246-22c1-43d6-a754-b6b0e8a0ca15\"))\n  (junction\n    (at 78.74 59.69)\n    (uuid \"1661da9e-d490-4e6c-bebd-a643894b120b\"))\n  (junction\n    (at 86.36 52.07)\n    (uuid \"48a22bcb-d33c-4d97-8503-77e202b1d853\"))\n  (junction\n    (at 38.1 69.85)\n    (uuid \"69dfde52-a362-4c24-b9c3-37d9b3d02390\"))\n  (junction\n    (at 86.36 59.69)\n    (uuid \"71ada2fd-133d-4819-b029-f20a9f7abb75\"))\n  (junction\n    (at 68.58 71.12)\n    (uuid \"71b405da-fff2-4e71-a14e-4689e5d9e541\"))\n  (junction\n    (at 27.94 54.61)\n    (uuid \"86714a48-4d10-4ff0-82ff-229eabfb9639\"))\n  (junction\n    (at 38.1 54.61)\n    (uuid \"8af02543-ca28-4d34-ba9f-63e8fe815b2b\"))\n  (junction\n    (at 54.61 76.2)\n    (uuid \"a401b075-7ad2-42b6-927d-249ecad921b5\"))\n  (junction\n    (at 97.79 52.07)\n    (uuid \"d06d2485-c4a7-4f36-a258-94aa23d26fee\"))\n  (junction\n    (at 68.58 59.69)\n    (uuid \"f779dcaa-db5d-4dc6-a0ed-33bfd074d0f3\"))\n  (junction\n    (at 68.58 52.07)\n    (uuid \"f7e0fa47-cff9-4d22-91d2-c8dc812f3f58\"))\n  (junction\n    (at 50.8 76.2)\n    (uuid \"f8cf90a6-042f-4c68-9603-20f06eb47b6c\"))\n  (label \"VOUT\"\n    (at 46.99 26.67 0)\n    (uuid \"3256b215-5ad6-4624-9fe6-8567aeb88681\")\n    (effects\n      (font\n        (size 1.27 1.27))\n      (justify left bottom)))\n  (label \"VIN\"\n    (at 24.13 54.61 0)\n    (uuid \"6ffa0e40-4fbf-469f-8a89-69e1a1912d51\")\n    (effects\n      (font\n        (size 1.27 1.27))\n      (justify left bottom)))\n  (label \"VIN\"\n    (at 25.4 26.67 0)\n    (uuid \"a52ef228-1522-4b94-a36f-c80467b2d47d\")\n    (effects\n      (font\n        (size 1.27 1.27))\n      (justify left bottom)))\n  (label \"VOUT\"\n    (at 107.95 59.69 0)\n    (uuid \"ae2f163b-2317-4148-aed3-c26d02805faa\")\n    (effects\n      (font\n        (size 1.27 1.27))\n      (justify left bottom)))\n  (label \"VIN\"\n    (at 71.12 20.32 0)\n    (uuid \"cf3e66ca-c5fc-56e0-ab23-600afb523daf\")\n    (effects\n      (font\n        (size 1.27 1.27))\n      (justify left bottom)))\n  (label \"VOUT\"\n    (at 109.22 20.32 0)\n    (uuid \"3efa151a-d8f9-5801-aa16-303bf87619ac\")\n    (effects\n      (font\n        (size 1.27 1.27))\n      (justify left bottom)))\n  (label \"GND\"\n    (at 71.12 35.56 0)\n    (uuid \"7c5ea890-bd8f-5d5e-a3cf-0ff4358eeb5a\")\n    (effects\n      (font\n        (size 1.27 1.27))\n      (justify left bottom)))\n  (label \"VIN\"\n    (at 83.82 27.94 0)\n    (uuid \"eeac29fa-42a0-5f93-aec0-ce250eba6777\")\n    (effects\n      (font\n        (size 1.27 1.27))\n      (justify left bottom)))\n  (label \"GND\"\n    (at 96.52 27.94 0)\n    (uuid \"b75bf133-ca71-5984-aebb-f6dfaa24962b\")\n    (effects\n      (font\n        (size 1.27 1.27))\n      (justify left bottom)))\n  (symbol\n    (lib_id \"Device:R\")\n    (at 38.1 74.93 0)\n    (unit 1)\n    (uuid \"2dbdc6dd-a0d7-4aa3-aede-4c8ff700474a\")\n    (fields_autoplaced yes)\n    (pin \"2\"\n      (uuid \"4c74103f-50a8-47e1-81ed-edc924ad6b8c\"))\n    (pin \"1\"\n      (uuid \"65a4ae85-544d-4bbb-a12e-2784f7023ee6\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"R2\")\n          (unit 1))))\n    (property \"Reference\" \"R2\"\n      (at 40.64 73.6599 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"511k\"\n      (at 40.64 76.1999 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Resistor_SMD:R_0402_1005Metric\"\n      (at 36.322 74.93 90)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Datasheet\" \"\"\n      (at 38.1 74.93 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Resistor\"\n      (at 38.1 74.93 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:C\")\n    (at 97.79 55.88 180)\n    (unit 1)\n    (uuid \"36d8a421-a8fd-43a3-9f02-19db372f6284\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"cb36996f-c7c7-4d03-988f-5df6d0ea1c88\"))\n    (pin \"2\"\n      (uuid \"29c9a3c2-e293-440f-8021-0e9fa9b65a2e\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"C4\")\n          (unit 1))))\n    (property \"Reference\" \"C4\"\n      (at 101.6 55.88 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"22uF\"\n      (at 101.6 58.42 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Capacitor_SMD:C_0805_2012Metric\"\n      (at 96.8248 52.07 0)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Datasheet\" \"\"\n      (at 97.79 55.88 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Unpolarized capacitor\"\n      (at 97.79 55.88 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"OpenPE.SeriesResistance\" \"50m\"\n      (at 97.79 55.88 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"OpenPE.InitialVoltage\" \"-3.3\"\n      (at 97.79 55.88 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:C\")\n    (at 27.94 58.42 0)\n    (unit 1)\n    (uuid \"3efa92f4-e44d-4467-b365-b0fdbe3c710f\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"d77bca4d-0304-4747-9a6d-f99e92305821\"))\n    (pin \"2\"\n      (uuid \"c9376522-07bf-480a-ac67-5ac1f520c8a1\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"C1\")\n          (unit 1))))\n    (property \"Reference\" \"C1\"\n      (at 31.75 57.1499 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"10uF\"\n      (at 31.75 59.6899 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Capacitor_SMD:C_0805_2012Metric\"\n      (at 28.9052 62.23 0)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Datasheet\" \"\"\n      (at 27.94 58.42 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Unpolarized capacitor\"\n      (at 27.94 58.42 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"OpenPE.SeriesResistance\" \"50m\"\n      (at 27.94 58.42 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"OpenPE.InitialVoltage\" \"5\"\n      (at 27.94 58.42 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"power:GND\")\n    (at 27.94 67.31 0)\n    (unit 1)\n    (uuid \"40c5d16f-d079-46f5-b4cf-3646530dbdc5\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"aa05758a-b08c-4c2c-a50b-4530796c9124\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"#PWR02\")\n          (unit 1))))\n    (property \"Reference\" \"#PWR02\"\n      (at 27.94 73.66 0)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Value\" \"GND\"\n      (at 27.94 72.39 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Footprint\" \"\"\n      (at 27.94 67.31 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"\"\n      (at 27.94 67.31 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Power symbol creates a global label with name \\\"GND\\\" , ground\"\n      (at 27.94 67.31 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:D\")\n    (at 68.58 55.88 270)\n    (unit 1)\n    (uuid \"531817d4-2565-4d2d-816a-99d8960fce87\")\n    (fields_autoplaced yes)\n    (pin \"2\"\n      (uuid \"ab87bebe-93bc-49b1-a8cc-8b30389dd2bf\"))\n    (pin \"1\"\n      (uuid \"71c41865-211c-4343-a913-67d6f21976bf\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"D1\")\n          (unit 1))))\n    (property \"Reference\" \"D1\"\n      (at 71.12 54.6099 90)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"D\"\n      (at 71.12 57.1499 90)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Diode_SMD:D_MicroMELF\"\n      (at 68.58 55.88 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"\"\n      (at 68.58 55.88 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Diode\"\n      (at 68.58 55.88 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Sim.Device\" \"D\"\n      (at 68.58 55.88 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Sim.Pins\" \"1=K 2=A\"\n      (at 68.58 55.88 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Reference:Reference_lmr70503_bga8_buckboost\")\n    (lib_name \"Reference_lmr70503_bga8_buckboost\")\n    (at 54.61 60.96 0)\n    (unit 1)\n    (uuid \"6da370bc-c835-4c66-80c5-598eb9fbe18f\")\n    (fields_autoplaced yes)\n    (pin \"B1\"\n      (uuid \"889bc871-7b22-4cfb-8f03-364dfc2f23eb\"))\n    (pin \"A2\"\n      (uuid \"81e2d194-7bd4-43fa-826c-d68ca6c530e4\"))\n    (pin \"D1\"\n      (uuid \"e468b488-5519-488f-bbc4-f0e471fd7da2\"))\n    (pin \"B2\"\n      (uuid \"537302b5-4daf-4e61-af9c-a870fd6995bb\"))\n    (pin \"C2\"\n      (uuid \"045e1994-3f45-4ea8-bc16-70efd17a763b\"))\n    (pin \"D2\"\n      (uuid \"18d95794-6180-4543-9b77-8d26e6e067e4\"))\n    (pin \"A1\"\n      (uuid \"3eb543c7-7958-48a4-8c1f-9f78afcab470\"))\n    (pin \"C1\"\n      (uuid \"99c542d6-4051-4724-8545-d25cc07c8d2e\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"U1\")\n          (unit 1))))\n    (property \"Reference\" \"U1\"\n      (at 54.61 46.99 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Value\" \"LMR70503\"\n      (at 54.61 49.53 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Footprint\" \"Package_BGA:Texas_DSBGA-8_0.9x1.9mm_Layout2x4_P0.5mm\"\n      (at 54.61 60.96 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"https://www.ti.com/lit/ds/symlink/lmr70503.pdf\"\n      (at 54.61 60.96 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"2.8V to 5.5V, 300mA Buck/Boost Negative Output Voltage Regulator\"\n      (at 54.61 60.96 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Sim.Device\" \"SUBCKT\"\n      (at 54.61 60.96 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Sim.Name\" \"LMR70503_TRANS\"\n      (at 54.61 60.96 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Sim.Library\" \"TI:reference-lmr70503\"\n      (at 54.61 60.96 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Sim.Pins\" \"D2=1 B1=2 C1=3 A1=4 A2=5 B2=6 D1=7\"\n      (at 54.61 60.96 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Connector_Generic:Conn_01x02\")\n    (at 34.29 26.67 0)\n    (unit 1)\n    (uuid \"6f8993bc-e245-47a1-95b7-f013884753e3\")\n    (exclude_from_sim yes)\n    (pin \"2\"\n      (uuid \"98356cb5-ead7-4319-a1d0-55a8bc6f98c7\"))\n    (pin \"1\"\n      (uuid \"281d9e63-3a3c-42f2-aced-d86580506f6b\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"J1\")\n          (unit 1))))\n    (property \"Reference\" \"J1\"\n      (at 36.83 26.6699 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"Conn_01x02\"\n      (at 30.48 33.274 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Connector_PinHeader_1.27mm:PinHeader_1x02_P1.27mm_Horizontal\"\n      (at 34.29 26.67 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"\"\n      (at 34.29 26.67 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)\"\n      (at 34.29 26.67 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Connector_Generic:Conn_01x02\")\n    (at 58.42 26.67 0)\n    (unit 1)\n    (uuid \"81b421da-aa98-4e46-ab21-46cb44e7cd69\")\n    (exclude_from_sim yes)\n    (pin \"2\"\n      (uuid \"f53086e6-7087-4ac3-a24a-22e8e1826f93\"))\n    (pin \"1\"\n      (uuid \"d58692d9-2527-4572-8a9c-11d50c18394a\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"J2\")\n          (unit 1))))\n    (property \"Reference\" \"J2\"\n      (at 60.96 26.6699 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"Conn_01x02\"\n      (at 54.61 33.274 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Connector_PinHeader_1.27mm:PinHeader_1x02_P1.27mm_Horizontal\"\n      (at 58.42 26.67 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"\"\n      (at 58.42 26.67 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)\"\n      (at 58.42 26.67 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:C\")\n    (at 86.36 55.88 180)\n    (unit 1)\n    (uuid \"a087315f-0d15-4551-b813-6e09f659fb4f\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"1f18b0d6-7b96-4694-acb6-8f4aec5b9746\"))\n    (pin \"2\"\n      (uuid \"bb98029e-5099-454e-9802-6a09a440e99d\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"C3\")\n          (unit 1))))\n    (property \"Reference\" \"C3\"\n      (at 90.17 55.88 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"22uF\"\n      (at 90.17 58.42 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Capacitor_SMD:C_0805_2012Metric\"\n      (at 85.3948 52.07 0)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Datasheet\" \"\"\n      (at 86.36 55.88 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Unpolarized capacitor\"\n      (at 86.36 55.88 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"OpenPE.SeriesResistance\" \"50m\"\n      (at 86.36 55.88 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"OpenPE.InitialVoltage\" \"-3.3\"\n      (at 86.36 55.88 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"power:GND\")\n    (at 107.95 52.07 90)\n    (unit 1)\n    (uuid \"a3eed90c-a542-44c4-b394-91b334eba336\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"ec08eb8c-e983-4b55-ab15-809bc178d61d\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"#PWR05\")\n          (unit 1))))\n    (property \"Reference\" \"#PWR05\"\n      (at 114.3 52.07 0)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Value\" \"GND\"\n      (at 111.76 52.07 90)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"\"\n      (at 107.95 52.07 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"\"\n      (at 107.95 52.07 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Power symbol creates a global label with name \\\"GND\\\" , ground\"\n      (at 107.95 52.07 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:R\")\n    (at 68.58 64.77 0)\n    (unit 1)\n    (uuid \"b020f2d9-a8ab-4ebc-8b32-a1cc5b9e62bb\")\n    (fields_autoplaced yes)\n    (pin \"2\"\n      (uuid \"04ffcc2c-9b6f-4d06-8817-fab48f51543e\"))\n    (pin \"1\"\n      (uuid \"67491c1d-e839-43e4-acda-3a5bfceb94d4\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"R3\")\n          (unit 1))))\n    (property \"Reference\" \"R3\"\n      (at 71.12 63.4999 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"300k\"\n      (at 71.12 66.0399 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Resistor_SMD:R_0402_1005Metric\"\n      (at 66.802 64.77 90)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Datasheet\" \"\"\n      (at 68.58 64.77 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Resistor\"\n      (at 68.58 64.77 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:R\")\n    (at 68.58 77.47 0)\n    (unit 1)\n    (uuid \"b5c422d3-aa2d-4f74-a625-9b0d77bfc6c6\")\n    (fields_autoplaced yes)\n    (pin \"2\"\n      (uuid \"7323b0c3-b404-4633-b1b1-12190d36ecfc\"))\n    (pin \"1\"\n      (uuid \"e08c2f7b-7880-4eff-83d8-a59677b73840\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"R4\")\n          (unit 1))))\n    (property \"Reference\" \"R4\"\n      (at 71.12 76.1999 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"91k\"\n      (at 71.12 78.7399 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Resistor_SMD:R_0402_1005Metric\"\n      (at 66.802 77.47 90)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Datasheet\" \"\"\n      (at 68.58 77.47 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Resistor\"\n      (at 68.58 77.47 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:R\")\n    (at 38.1 64.77 0)\n    (unit 1)\n    (uuid \"be600012-a990-43b6-8ee6-8a841a635779\")\n    (fields_autoplaced yes)\n    (pin \"2\"\n      (uuid \"bb654d10-74df-46ff-b50c-e6c47d52e2cf\"))\n    (pin \"1\"\n      (uuid \"86f542b3-f59e-4142-a4f5-27f15de3ad10\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"R1\")\n          (unit 1))))\n    (property \"Reference\" \"R1\"\n      (at 40.64 63.4999 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"511k\"\n      (at 40.64 66.0399 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Resistor_SMD:R_0402_1005Metric\"\n      (at 36.322 64.77 90)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Datasheet\" \"\"\n      (at 38.1 64.77 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Resistor\"\n      (at 38.1 64.77 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"power:GND\")\n    (at 54.61 78.74 0)\n    (unit 1)\n    (uuid \"c20252ff-6c03-42d3-be60-42c3cb915eed\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"d91c199f-0b6a-41d5-b673-e3d5ea13d2e0\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"#PWR04\")\n          (unit 1))))\n    (property \"Reference\" \"#PWR04\"\n      (at 54.61 85.09 0)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Value\" \"GND\"\n      (at 54.61 83.82 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Footprint\" \"\"\n      (at 54.61 78.74 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"\"\n      (at 54.61 78.74 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Power symbol creates a global label with name \\\"GND\\\" , ground\"\n      (at 54.61 78.74 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:C\")\n    (at 78.74 63.5 180)\n    (unit 1)\n    (uuid \"f49a6d84-9d88-47ba-a5e9-83fd0be9f439\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"d089b004-7fc6-40fc-aa7b-02bee36fa396\"))\n    (pin \"2\"\n      (uuid \"9f26ae9e-eae7-4184-abd7-133da9fc26ad\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"C2\")\n          (unit 1))))\n    (property \"Reference\" \"C2\"\n      (at 82.55 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"47pF\"\n      (at 82.55 66.04 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Footprint\" \"Capacitor_SMD:C_0402_1005Metric\"\n      (at 77.7748 59.69 0)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Datasheet\" \"\"\n      (at 78.74 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Unpolarized capacitor\"\n      (at 78.74 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"OpenPE.SeriesResistance\" \"50m\"\n      (at 78.74 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"OpenPE.InitialVoltage\" \"3.3\"\n      (at 78.74 63.5 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"power:GND\")\n    (at 49.53 29.21 0)\n    (unit 1)\n    (uuid \"f6ac8810-2fb1-4fba-a56e-88507a664d78\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"1831a5eb-049c-4eaa-b1c2-520a96e453a7\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"#PWR03\")\n          (unit 1))))\n    (property \"Reference\" \"#PWR03\"\n      (at 49.53 35.56 0)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Value\" \"GND\"\n      (at 49.53 34.29 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Footprint\" \"\"\n      (at 49.53 29.21 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"\"\n      (at 49.53 29.21 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Power symbol creates a global label with name \\\"GND\\\" , ground\"\n      (at 49.53 29.21 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"power:GND\")\n    (at 25.4 29.21 0)\n    (unit 1)\n    (uuid \"f782901d-2486-4ed2-a530-c020b5e27428\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"9e4e82e5-69bb-4fa1-b6c1-533c9fc8c6c8\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"#PWR01\")\n          (unit 1))))\n    (property \"Reference\" \"#PWR01\"\n      (at 25.4 35.56 0)\n      (hide yes)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Value\" \"GND\"\n      (at 25.4 34.29 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Footprint\" \"\"\n      (at 25.4 29.21 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"\"\n      (at 25.4 29.21 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Power symbol creates a global label with name \\\"GND\\\" , ground\"\n      (at 25.4 29.21 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:L_Iron\")\n    (at 78.74 52.07 90)\n    (unit 1)\n    (uuid \"fd844e88-54f2-4ff8-b135-b2b655648a3d\")\n    (fields_autoplaced yes)\n    (pin \"1\"\n      (uuid \"332acc7b-9c80-4050-b2a6-d754d3cccb9c\"))\n    (pin \"2\"\n      (uuid \"f008552d-feb3-4af3-bc67-3770e497aa7d\"))\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"L1\")\n          (unit 1))))\n    (property \"Reference\" \"L1\"\n      (at 78.74 45.72 90)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Value\" \"1uH\"\n      (at 78.74 48.26 90)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Footprint\" \"Inductor_SMD_Wurth:L_Wurth_WE-LQSH-2512\"\n      (at 78.74 52.07 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Datasheet\" \"\"\n      (at 78.74 52.07 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Description\" \"Inductor with iron core\"\n      (at 78.74 52.07 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"OpenPE.SeriesResistance\" \"50m\"\n      (at 78.74 52.07 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Simulation_SPICE:VDC\")\n    (at 71.12 27.94 0)\n    (unit 1)\n    (uuid \"6188360b-726a-59b1-ad81-109fb3555941\")\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"V1\")\n          (unit 1))))\n    (property \"Reference\" \"V1\"\n      (at 74.93 26.74 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"${SIM.PARAMS}\"\n      (at 74.93 29.34 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Sim.Device\" \"V\"\n      (at 71.12 27.94 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Sim.Type\" \"DC\"\n      (at 71.12 27.94 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Sim.Pins\" \"1=+ 2=-\"\n      (at 71.12 27.94 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Sim.Params\" \"dc=5\"\n      (at 71.12 27.94 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"Device:R\")\n    (at 109.22 27.94 0)\n    (unit 1)\n    (uuid \"de1c2d18-5708-575e-a132-141e7f44e2fe\")\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"R5\")\n          (unit 1))))\n    (property \"Reference\" \"R5\"\n      (at 111.506 26.74 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Value\" \"100\"\n      (at 111.506 29.34 0)\n      (effects\n        (font\n          (size 1.27 1.27))\n        (justify left)))\n    (property \"Description\" \"Resistor\"\n      (at 109.22 27.94 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Footprint\" \"\"\n      (at 109.22 27.94 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"power:GND\")\n    (at 71.12 35.56 0)\n    (unit 1)\n    (uuid \"e9ede247-3716-5445-a405-9826f6999356\")\n    (in_bom no)\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"#PWR1\")\n          (unit 1))))\n    (property \"Reference\" \"#PWR1\"\n      (at 71.12 40.64 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Value\" \"GND\"\n      (at 71.12 40.64 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Description\" \"Power symbol creates a global label with name \\\"GND\\\" , ground\"\n      (at 71.12 35.56 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"power:GND\")\n    (at 109.22 35.56 0)\n    (unit 1)\n    (uuid \"d31b6375-18d1-532a-a009-2e6be9365182\")\n    (in_bom no)\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"#PWR2\")\n          (unit 1))))\n    (property \"Reference\" \"#PWR2\"\n      (at 109.22 40.64 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Value\" \"GND\"\n      (at 109.22 40.64 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Description\" \"Power symbol creates a global label with name \\\"GND\\\" , ground\"\n      (at 109.22 35.56 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"power:PWR_FLAG\")\n    (at 83.82 27.94 0)\n    (unit 1)\n    (uuid \"824c200d-ec5a-55f2-ad6a-37b0269fad6e\")\n    (in_bom no)\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"#FLG1\")\n          (unit 1))))\n    (property \"Reference\" \"#FLG1\"\n      (at 83.82 30.48 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Value\" \"PWR_FLAG\"\n      (at 83.82 30.48 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Description\" \"Special symbol for telling ERC where power comes from\"\n      (at 83.82 27.94 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (symbol\n    (lib_id \"power:PWR_FLAG\")\n    (at 96.52 27.94 0)\n    (unit 1)\n    (uuid \"7f745fc6-4ff9-5901-a194-eb31c68de932\")\n    (in_bom no)\n    (instances\n      (project \"lmr70503-bga8-buckboost\"\n        (path \"/b5a6b0c1-6389-4e02-a773-2642f4e0466d\"\n          (reference \"#FLG2\")\n          (unit 1))))\n    (property \"Reference\" \"#FLG2\"\n      (at 96.52 30.48 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes))\n    (property \"Value\" \"PWR_FLAG\"\n      (at 96.52 30.48 0)\n      (effects\n        (font\n          (size 1.27 1.27))))\n    (property \"Description\" \"Special symbol for telling ERC where power comes from\"\n      (at 96.52 27.94 0)\n      (effects\n        (font\n          (size 1.27 1.27)))\n      (hide yes)))\n  (generator_version \"0.1\"))\n"
       },
       {
         "name": "lmr70503-bga8-buckboost.kicad_pcb",

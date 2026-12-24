@@ -50,10 +50,10 @@ import { resolvePCBPrunedCopper } from './pcb-pruned-copper';
 import { preparePCBNetTies } from './pcb-net-ties';
 import {
   borrowFilledCopperPolygons,
-  circlePolygon,
   closedGraphicContours,
   graphicVertices,
   intersectPolygons,
+  pourIntersectsKeepout,
   nativeCustomPadCopperPolygons,
   nativeCustomPadCopperTolerance,
   pcbPadCopperPolygonTolerance,
@@ -452,23 +452,47 @@ export function runPCBDesignRules(
   ) => queryBoundsIndex(node, bounds, margin, visit, spend);
   // The same ray-cast as insidePolygon, visiting only possible ray crossings.
   // Ring tags preserve outer-minus-holes semantics, including offset drill holes.
+  const containment = new WeakMap<DistanceBody, Map<string, boolean>>();
   const insideBody = (p: Point, value: DistanceBody) => {
-    if (!value.polygon || p.x > value.maxX || p.y < value.minY || p.y > value.maxY) return false;
+    if (
+      !value.polygon ||
+      p.x < value.minX ||
+      p.x > value.maxX ||
+      p.y < value.minY ||
+      p.y > value.maxY
+    )
+      return false;
+    // A track endpoint, via centre and circular drill can ask exactly the
+    // same pour question. Cache only within this read-only check.
+    let cache = containment.get(value);
+    if (!cache && value.edges.length > 128) containment.set(value, (cache = new Map()));
+    const key = cache ? p.x + ',' + p.y : '';
+    const known = cache?.get(key);
+    if (known !== undefined) return known;
+    // Closed rings cross the full scan line an even number of times. Cast
+    // towards the closer side and put exact ties on the complementary ray.
+    // The full index includes offset drill outlines outside the pad body.
+    const tree = index(value);
+    const left = p.x - tree.minX < tree.maxX - p.x;
     const rings: boolean[] = [];
     query(
-      index(value),
-      { minX: p.x, maxX: value.maxX, minY: p.y, maxY: p.y },
+      tree,
+      { minX: left ? tree.minX : p.x, maxX: left ? p.x : tree.maxX, minY: p.y, maxY: p.y },
       0,
       ({ line: [a, b], ring }) => {
-        if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x)
+        if (
+          a.y > p.y !== b.y > p.y &&
+          p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x !== left
+        )
           rings[ring] = !rings[ring];
       },
     );
-    return Boolean(rings[0]) && !rings.slice(1).some(Boolean);
+    const inside = Boolean(rings[0]) && !rings.slice(1).some(Boolean);
+    cache?.set(key, inside);
+    return inside;
   };
   const distance = (a: DistanceBody, b: DistanceBody, threshold = settings.clearance): number => {
-    // Circular pads/vias and their centered drills stay exact. Polygon vertices
-    // still describe them for the other bounded outline/keepout operations.
+    // Circular pads and vias use their exact radial intervals, including drills.
     if (a.disk || b.disk) {
       const disk = (a.disk ? a : b).disk!;
       const other = a.disk ? b : a;
@@ -510,6 +534,18 @@ export function runPCBDesignRules(
     const outer = a.edges.length <= b.edges.length ? a : b;
     const target = outer === a ? b : a;
     const margin = a.radius + b.radius + threshold + epsilon;
+    // Narrow a long pour to the package or track bounds once. Repeating a
+    // full tree descent for every short pad edge exhausts the work limit on
+    // dense multilayer boards. The final distances still use the same lines.
+    if (outer.edges.length > 1 && target.edges.length > outer.edges.length * 4) {
+      query(index(target), index(outer), margin, ({ line: [r, s] }) => {
+        if (squared === 0) return;
+        query(index(outer), edgeBounds([r, s]), margin, ({ line: [p, q] }) => {
+          squared = Math.min(squared, segmentDistance(p, q, r, s));
+        });
+      });
+      return Math.max(0, Math.sqrt(squared) - a.radius - b.radius);
+    }
     for (const line of outer.edges) {
       query(index(target), edgeBounds(line), margin, ({ line: [r, s] }) => {
         squared = Math.min(squared, segmentDistance(line[0], line[1], r, s));
@@ -1359,22 +1395,17 @@ export function runPCBDesignRules(
             ...pointBounds([via], drill / 2),
           });
         if (!needsCopper || diameter <= drill) continue;
-        const polygon = {
-          outer: circlePolygon(via, diameter / 2),
-          holes: [circlePolygon(via, drill / 2)],
-        };
-        const copper = body(
-          via.id,
-          'via',
-          'Via',
-          via.netId || null,
-          layers,
-          polygon.outer,
-          0,
-          polygon,
-        );
-        copper.disk = { at: via, outer: diameter / 2, inner: drill / 2 };
-        bodies.push(copper);
+        // One rim point establishes which side of the outline contains the
+        // annulus. Exact disk tests below cover every edge, including a cutout
+        // wholly inside the copper. Do not tessellate both rings per via.
+        const outer = diameter / 2;
+        const rim = { x: via.x + outer, y: via.y };
+        bodies.push({
+          ...body(via.id, 'via', 'Via', via.netId || null, layers, [rim]),
+          ...pointBounds([via], outer),
+          at: { x: via.x, y: via.y },
+          disk: { at: via, outer, inner: drill / 2 },
+        });
       }
     }
     for (const g of graphics) {
@@ -1710,8 +1741,23 @@ export function runPCBDesignRules(
             )
               uncertain = true;
           });
-        } else
-          for (const [a, b] of copper.edges) {
+        } else {
+          // A filled pour can have tens of thousands of interior segments.
+          // Query in the other direction for those contours. Keep the point
+          // and cutout tests above even with no nearby boundary segments.
+          let candidates = copper.edges;
+          if (candidates.length > 8) {
+            const nearby = new Set<[Point, Point]>();
+            // Drill contours may extend outside the nominal pad shape.
+            const fullContour = index(copper);
+            query(edges, fullContour, boundaryMargin + copper.radius, (edge) => {
+              query(fullContour, edge, boundaryMargin + copper.radius, ({ line }) =>
+                nearby.add(line),
+              );
+            });
+            candidates = [...nearby];
+          }
+          for (const [a, b] of candidates) {
             const cuts = [0, 1];
             let touchesBoundary = false;
             const dx = b.x - a.x,
@@ -1734,6 +1780,7 @@ export function runPCBDesignRules(
               checkPoint({ x: a.x + dx * t, y: a.y + dy * t });
             }
           }
+        }
         if (outside || gap + epsilon + precision < settings.copperToEdge)
           issue(
             'pcb.copper-edge',
@@ -1774,7 +1821,11 @@ export function runPCBDesignRules(
           const near = Math.sqrt(pointSegmentDistance(at, ...hole.line));
           const far = Math.sqrt(Math.max(...hole.line.map((end) => squaredDistance(at, end))));
           gap = Math.max(0, near - outer, inner - far) - hole.radius;
-        } else if (hole.line.some((end) => insideBody(end, copper))) gap = -hole.radius;
+        } else if (
+          insideBody(hole.line[0], copper) ||
+          (squaredDistance(...hole.line) > 0 && insideBody(hole.line[1], copper))
+        )
+          gap = -hole.radius;
         else {
           query(
             index(copper),
@@ -2077,7 +2128,6 @@ export function runPCBDesignRules(
       const { bounds, polygons } = interior;
       if (!polygons.length || !overlapsBounds(copper, bounds, polygonResolution)) return false;
       // Holes outside the clipping bounds cannot affect the intersection.
-      let edgeCount = pour.outer.length;
       const holes = pour.holes.filter((hole) => {
         spend();
         let bounds = holeBounds.get(hole);
@@ -2086,12 +2136,15 @@ export function runPCBDesignRules(
           bounds = pointBounds(hole);
           holeBounds.set(hole, bounds);
         }
-        if (!overlapsBounds(bounds, interior.bounds, polygonResolution)) return false;
-        edgeCount += hole.length;
-        return true;
+        return overlapsBounds(bounds, interior.bounds, polygonResolution);
       });
-      spend(edgeCount * interior.edgeCount);
-      return intersectPolygons([{ outer: pour.outer, holes }], polygons).length > 0;
+      return pourIntersectsKeepout(
+        { outer: pour.outer, holes },
+        polygons,
+        bounds,
+        interior.edgeCount,
+        spend,
+      );
     };
     for (const zone of keepouts ? zones.filter((z) => z.keepout) : []) {
       if (zone.keepout!.footprints)

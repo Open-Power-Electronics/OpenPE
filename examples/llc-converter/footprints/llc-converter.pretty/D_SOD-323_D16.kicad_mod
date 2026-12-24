@@ -1,0 +1,168 @@
+(footprint "D_SOD-323_D16"
+  (version 20260206)
+  (generator "openpe")
+  (layer "F.Cu")
+  (descr "SOD-323")
+  (tags "SOD-323")
+  (property "Reference" "REF**"
+    (at 0.004032 0 90)
+    (layer "F.Fab")
+    (effects
+      (font
+        (size 0.6 0.6)
+        (thickness 0.1)
+        (bold yes))))
+  (property "Value" "D_SOD-323_D16"
+    (at 0.1 1.9 180)
+    (layer "F.Fab")
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (attr smd)
+  (duplicate_pad_numbers_are_jumpers no)
+  (fp_line
+    (start 1.05 0.85)
+    (end -1.61 0.85)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start -1.61 0.85)
+    (end -1.61 -0.85)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start 1.05 -0.85)
+    (end -1.61 -0.85)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start 1.6 0.95)
+    (end -1.6 0.95)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 1.6 0.95)
+    (end 1.6 -0.95)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -1.6 0.95)
+    (end -1.6 -0.95)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 1.6 -0.95)
+    (end -1.6 -0.95)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 0.9 0.7)
+    (end 0.9 -0.7)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -0.9 0.7)
+    (end 0.9 0.7)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start 0.2 0.35)
+    (end 0.2 -0.35)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -0.3 0.35)
+    (end -0.3 -0.35)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start 0.45 0)
+    (end 0.2 0)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -0.3 0)
+    (end 0.2 0.35)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -0.5 0)
+    (end -0.3 0)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start 0.2 -0.35)
+    (end -0.3 0)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start 0.9 -0.7)
+    (end -0.9 -0.7)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -0.9 -0.7)
+    (end -0.9 0.7)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_text user "${REFERENCE}"
+    (at 0 -1.85 180)
+    (layer "F.Fab")
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (pad "1" smd roundrect
+    (at -1.05 0 180)
+    (size 0.6 0.45)
+    (layers "F.Cu" "F.Mask" "F.Paste")
+    (roundrect_rratio 0.25)
+    (zone_connect 2))
+  (pad "2" smd roundrect
+    (at 1.05 0 180)
+    (size 0.6 0.45)
+    (layers "F.Cu" "F.Mask" "F.Paste")
+    (roundrect_rratio 0.25))
+  (embedded_fonts no)
+  (model "${KIPRJMOD}/models/D_SOD-323.step"
+    (offset
+      (xyz 0 0 0))
+    (scale
+      (xyz 1 1 1))
+    (rotate
+      (xyz 0 0 0))))

@@ -1,0 +1,190 @@
+(footprint "SMDIP-4_W9.53mm"
+  (version 20260206)
+  (generator "openpe")
+  (layer "F.Cu")
+  (descr "4-lead surface-mounted (SMD) DIP package, row spacing 9.53 mm (375 mils)")
+  (tags "SMD DIP DIL PDIP SMDIP 2.54mm 9.53mm 375mil")
+  (property "Reference" "REF**"
+    (at 0 -3.6 0)
+    (layer "F.SilkS")
+    (effects
+      (font
+        (size 0.9 0.9)
+        (thickness 0.15))))
+  (property "Value" "SMDIP-4_W9.53mm"
+    (at 0 3.6 0)
+    (layer "F.Fab")
+    (hide yes)
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (property "Datasheet" "https://www.lcsc.com/datasheet/C189217.pdf"
+    (at 218 239 -180)
+    (layer "F.Fab")
+    (hide yes)
+    (effects
+      (font
+        (size 1.27 1.27))))
+  (property "Description" ""
+    (at 0 0 0)
+    (layer "F.Fab")
+    (hide yes)
+    (effects
+      (font
+        (size 1.27 1.27))))
+  (property "LCSC" "C189217"
+    (at 218 239 -180)
+    (layer "F.Fab")
+    (hide yes)
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (property "MPN" "LTV-817S"
+    (at 218 239 -180)
+    (layer "F.Fab")
+    (hide yes)
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (attr smd)
+  (duplicate_pad_numbers_are_jumpers no)
+  (fp_line
+    (start 3.235 2.6)
+    (end 3.235 -2.6)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start 3.235 -2.6)
+    (end 1 -2.6)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start -1 -2.6)
+    (end -3.235 -2.6)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start -3.235 2.6)
+    (end 3.235 2.6)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start -3.235 -2.6)
+    (end -3.235 2.6)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_arc
+    (start 1 -2.6)
+    (mid 0 -1.6)
+    (end -1 -2.6)
+    (stroke
+      (width 0.12)
+      (type solid))
+    (layer "F.SilkS"))
+  (fp_line
+    (start 6.05 2.8)
+    (end 6.05 -2.8)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 6.05 -2.8)
+    (end -6.05 -2.8)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -6.05 2.8)
+    (end 6.05 2.8)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start -6.05 -2.8)
+    (end -6.05 2.8)
+    (stroke
+      (width 0.05)
+      (type solid))
+    (layer "F.CrtYd"))
+  (fp_line
+    (start 3.175 2.54)
+    (end -3.175 2.54)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start 3.175 -2.54)
+    (end 3.175 2.54)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -2.175 -2.54)
+    (end 3.175 -2.54)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -3.175 2.54)
+    (end -3.175 -1.54)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_line
+    (start -3.175 -1.54)
+    (end -2.175 -2.54)
+    (stroke
+      (width 0.1)
+      (type solid))
+    (layer "F.Fab"))
+  (fp_text user "${REFERENCE}"
+    (at 0 0 0)
+    (layer "F.Fab")
+    (effects
+      (font
+        (size 1 1)
+        (thickness 0.15))))
+  (pad "1" smd rect
+    (at -4.765 -1.27 0)
+    (size 2 1.78)
+    (layers "F.Cu" "F.Mask" "F.Paste"))
+  (pad "2" smd rect
+    (at -4.765 1.27 0)
+    (size 2 1.78)
+    (layers "F.Cu" "F.Mask" "F.Paste"))
+  (pad "3" smd rect
+    (at 4.765 1.27 0)
+    (size 2 1.78)
+    (layers "F.Cu" "F.Mask" "F.Paste"))
+  (pad "4" smd rect
+    (at 4.765 -1.27 0)
+    (size 2 1.78)
+    (layers "F.Cu" "F.Mask" "F.Paste"))
+  (embedded_fonts no)
+  (model "${KIPRJMOD}/models/SMDIP-4_W9.53mm.step"
+    (offset
+      (xyz 0 0 0))
+    (scale
+      (xyz 1 1 1))
+    (rotate
+      (xyz 0 0 0))))

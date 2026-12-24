@@ -322,8 +322,17 @@ export async function startServer({
   });
   const simulations = registerSpice(
     app,
-    (deck, signal, store, onSamples, resultFiles, config) =>
-      simulationRunner(deck, signal, store, simulationRoot, onSamples, resultFiles, config),
+    (deck, signal, store, onSamples, resultFiles, config, keepFullWaveforms) =>
+      simulationRunner(
+        deck,
+        signal,
+        store,
+        simulationRoot,
+        onSamples,
+        resultFiles,
+        config,
+        keepFullWaveforms,
+      ),
     (signal) => simulationDetector(signal, simulationRoot),
     dataDir,
     simulationModelFetcher,

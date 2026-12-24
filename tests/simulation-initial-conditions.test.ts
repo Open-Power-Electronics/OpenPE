@@ -1,3 +1,4 @@
+import { circuitFor } from './power-fixture';
 import { createReferenceExample } from '../lib/reference-examples';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -97,15 +98,21 @@ test('ideal, model Buck and curated compilers apply capacitor voltage and induct
   }
 });
 
-test('EMC applies modeled capacitor overrides and explicitly rejects omitted-device initial conditions', () => {
-  const circuit = createHomeExample('emc-flyback-demo').schematic;
+test('EMC accepts capacitor and differential choke initial states and rejects a single state on coupled windings', () => {
+  const circuit = circuitFor(createHomeExample('emc-flyback-demo'));
   const capacitor = circuit.parts.find((part) => part.ref === 'C4')!;
   capacitor.fields = { ...partFields(capacitor), 'OpenPE.InitialVoltage': '1.5' };
   const config = defaultTransient(circuit);
   assert.match(buildSpiceDeck(circuit, config).netlist, /^C4 .* IC=1\.5$/m);
   const coil = circuit.parts.find((part) => part.ref === 'L2')!;
   coil.fields = { ...partFields(coil), 'OpenPE.InitialCurrent': '2m' };
-  assert.throws(() => buildSpiceDeck(circuit, config), /L2: initial conditions are not supported/);
+  assert.match(buildSpiceDeck(circuit, config).netlist, /^L2 .* IC=0\.002$/m);
+  const pair = circuit.parts.find((part) => part.ref === 'L1')!;
+  pair.fields = { ...partFields(pair), 'OpenPE.InitialCurrent': '2m' };
+  assert.throws(
+    () => buildSpiceDeck(circuit, config),
+    /L1: this initial condition is not supported/,
+  );
 });
 
 test('capacitor initialization solves ground-referenced voltages without inventing a floating common mode', () => {

@@ -1,8 +1,10 @@
+import { circuitFor } from './power-fixture';
+import { scopeNets } from '../scripts/power-overviews';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { createHomeExample } from '../lib/create-home-example';
-import { homeExampleCatalog, homeExamples, homeRecent } from '../lib/home-examples';
+import { homeExampleCatalog, homeExamples, homeReferences } from '../lib/home-examples';
 import { validExampleKey } from '../lib/workspace-example';
 import {
   parseProject,
@@ -21,11 +23,17 @@ import { prepareEmcFlybackValues } from '../scripts/emc-flyback-values';
 import { prepareEmcFlybackModelBindings } from '../scripts/emc-flyback-model-bindings';
 import { prepareEmcFlybackTestbench } from '../scripts/emc-flyback-testbench';
 import layout from '../scripts/emc-flyback-layout.json';
+import { flybackLegends, flybackPackageId } from '../scripts/emc-flyback-layout';
 import { partFields } from '../lib/library';
-import { projectComponentTags, setProjectComponentTags } from '../lib/kicad-project';
+import {
+  projectSchematicSymbols,
+  projectSchematicPages,
+  projectComponentTags,
+  setProjectComponentTags,
+} from '../lib/kicad-project';
 import { tagEmcFlyback } from '../scripts/emc-flyback-tags';
 
-test('EMC primary and gate loops match the native example and keep their links in copies', () => {
+test('EMC power and gate loops match the native example and keep their links in copies', () => {
   const project = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
   const settings = JSON.parse(readFileSync('examples/emc-flyback/emc-flyback.kicad_pro', 'utf8'));
   const tags = projectComponentTags(project.nativeFiles);
@@ -35,12 +43,16 @@ test('EMC primary and gate loops match the native example and keep their links i
     tags,
   );
   assert.deepEqual(
-    tags.map((tag) => tag.name),
-    ['Primary loop', 'Gate charge'],
+    tags.map(({ id, name, color }) => [id, name, color]),
+    [
+      ['flyback-primary-loop', 'Primary loop', '#ffac35'],
+      ['flyback-gate-charge', 'Gate charge', '#60a5fa'],
+      ['flyback-secondary-loop', 'Secondary loop', '#34d399'],
+      ['flyback-rcd-clamp', 'RCD clamp', '#a78bfa'],
+    ],
   );
-  assert.equal(new Set(tags.map((tag) => tag.color)).size, tags.length);
   const members = (design: typeof project) => {
-    const refs = new Map(design.schematic.parts.map((part) => [part.id, part.ref]));
+    const refs = new Map(projectSchematicSymbols(design).parts.map((part) => [part.id, part.ref]));
     const linked = new Set(design.pcb!.footprints.map((f) => f.symbolId));
     return projectComponentTags(design.nativeFiles).map(({ componentIds }) =>
       componentIds.map((id) => {
@@ -53,6 +65,8 @@ test('EMC primary and gate loops match the native example and keep their links i
   const expected = members(project);
   assert.deepEqual(expected[0], ['C5', 'C6', 'T1', 'Q1', 'R4']);
   assert.deepEqual(expected[1], ['C8', 'C9', 'U1', 'RG', 'R5', 'Q1', 'R4']);
+  assert.deepEqual(expected[2], ['T1', 'D3', 'D7', 'C20', 'C21']);
+  assert.deepEqual(expected[3], ['T1', 'D2', 'C15']);
   const copy = createHomeExample('emc-flyback-demo');
   assert.deepEqual(members(projectFromNativeFiles(projectNativeFiles(copy))), expected);
 });
@@ -68,9 +82,10 @@ test('EMC native passive values separate specifications and retain them through 
   const native = projectNativeFiles(project, 'emc-flyback.kicad_pro');
   const reopened = projectFromNativeFiles(native);
   const board = parseSExpr(native.files.find((file) => file.name.endsWith('.kicad_pcb'))!.source);
+  const all = circuitFor(reopened);
   for (const before of original.parts.filter((part) => /^[RCL]\d+$/.test(part.ref))) {
     const [nominal, ...details] = before.value.split(/\s+/);
-    const after = reopened.schematic.parts.find((part) => part.ref === before.ref)!;
+    const after = all.parts.find((part) => part.ref === before.ref)!;
     assert.equal(after.value, nominal, before.ref);
     if (details.length)
       assert.equal(partFields(after).Specifications, details.join(' '), before.ref);
@@ -85,8 +100,8 @@ test('EMC native passive values separate specifications and retain them through 
     if (details.length)
       assert.equal(val(field('Specifications'), 2), details.join(' '), before.ref);
   }
-  assert.equal(reopened.schematic.parts.find((part) => part.ref === 'L2')!.value, '10uH');
-  assert.equal(simulationSupportError(reopened.schematic), '');
+  assert.equal(all.parts.find((part) => part.ref === 'L2')!.value, '10uH');
+  assert.equal(simulationSupportError(all), '');
 });
 
 test('EMC annotation layout changes only instance field placement and preserves the full SPICE deck', () => {
@@ -123,15 +138,15 @@ test('EMC annotation layout changes only instance field placement and preserves 
   assert.deepEqual(buildSpiceDeck(circuit, defaultTransient(circuit)), deck);
 });
 
-test('Home keeps EMC Flyback in Recent and restores the charge pump in Examples', () => {
-  assert.equal(homeExamples.length, 9);
+test('Home features EMC Flyback and keeps the charge pump in the additional examples', () => {
+  assert.equal(homeReferences.length, 10);
   assert.deepEqual(
-    homeRecent.map((entry) => entry.id),
+    homeExamples.slice(0, 2).map((entry) => entry.id),
     ['emc-flyback-demo', 'pfc-boost-stm32'],
   );
-  assert.equal(homeExampleCatalog.length, 11);
-  assert.ok(!homeExamples.some((entry) => entry.id === 'emc-flyback-demo'));
-  assert.ok(homeExamples.some((entry) => entry.id === 'reference-lm27761-wson8-pump'));
+  assert.equal(homeExampleCatalog.length, 16);
+  assert.ok(homeExamples.some((entry) => entry.id === 'emc-flyback-demo'));
+  assert.ok(homeReferences.some((entry) => entry.id === 'reference-lm27761-wson8-pump'));
   assert.ok(validExampleKey('example:reference-lm27761-wson8-pump'));
   assert.ok(validExampleKey('example:emc-flyback-demo'));
 });
@@ -147,18 +162,28 @@ test('EMC editable copies retain native KiCad 10 geometry, independent IDs, note
   assert.equal(cadA.objects.length, 33);
   assert.notEqual(cadA.objects[0].id, cadB.objects[0].id);
   assert.equal(new Set([...cadA.objects, ...cadB.objects].map((body) => body.id)).size, 66);
+  const drawing = circuitFor(a);
   assert.equal(a.schematic.parts.length, 150);
+  assert.equal(projectSchematicPages(a).length, 1);
+  assert.equal(
+    children(a.schematic.original!, 'polyline').filter(
+      (line) => children(child(line, 'pts')!, 'xy').length === 5,
+    ).length,
+    7,
+  );
+  assert.equal(children(a.schematic.original!, 'sheet').length, 0);
+  assert.equal(drawing.parts.length, 150);
   assert.equal(a.pcb!.footprints.length, 88);
   assert.equal(a.pcb!.tracks.length, 336);
   assert.equal(a.pcb!.vias.length, 155);
-  const q = a.schematic.parts.find((p) => p.ref === 'Q1')!;
+  const q = drawing.parts.find((p) => p.ref === 'Q1')!;
   assert.ok(a.pcb!.footprints.some((fp) => fp.symbolId === q.id));
   assert.ok(schematicPolylines(a.schematic.original).length > 0);
   assert.ok(schematicTexts(a.schematic.original).some((t) => t.bold));
-  assert.ok(a.schematic.parts.some((part) => partFields(part).Datasheet?.startsWith('https://')));
+  assert.ok(drawing.parts.some((part) => partFields(part).Datasheet?.startsWith('https://')));
   assert.ok(!schematicTexts(a.schematic.original).some((t) => /^7\./.test(t.text)));
-  assert.equal(simulationSupportError(a.schematic), '');
-  assert.equal(defaultTransient(a.schematic).stop, 0.01);
+  assert.equal(simulationSupportError(drawing), '');
+  assert.equal(defaultTransient(drawing).stop, 0.01);
   const parsed = parseProject(serializeProject(a));
   assert.deepEqual(schematicTexts(parsed.schematic.original), schematicTexts(a.schematic.original));
   const bundle = projectNativeFiles(parsed, 'flyback.kicad_pro');
@@ -172,7 +197,7 @@ test('EMC editable copies retain native KiCad 10 geometry, independent IDs, note
   assert.equal(val(child(board, 'version')), '20260206');
   const segments = children(board, 'segment');
   assert.equal(segments.filter((n) => val(child(n, 'locked')) === 'yes').length, 130);
-  for (const net of ['SNA', 'SNB'])
+  for (const net of ['/SNA', '/SNB'])
     assert.equal(segments.filter((n) => val(child(n, 'net')) === net).length, 1, net);
   for (const segment of segments) {
     const [start, end] = ['start', 'end'].map((key) =>
@@ -203,7 +228,9 @@ test('EMC enclosure includes a bent channel, vented cover and source mounting ha
   assert.deepEqual(channel.position, { x: 100, y: 88, z: 4.7 });
   assert.equal(cover.kind, 'boolean');
   assert.equal(cover.material, 'pmma');
-  assert.equal(cover.opacity, 0.3);
+  assert.equal(cover.opacity, 0.28);
+  assert.equal(cover.color, '#BEE5EC');
+  assert.equal(channel.color, '#326897');
   assert.deepEqual(cover.size, { x: 112, y: 94, z: 3 });
   assert.deepEqual(cover.position, { x: 100, y: 88, z: 22.7 });
   for (const [pattern, count] of [
@@ -220,7 +247,8 @@ test('EMC enclosure includes a bent channel, vented cover and source mounting ha
   assert.equal(hardware.filter((body) => body.footprintId).length, 15);
   for (const fp of mounts) {
     const ref =
-      fp.reference ?? project.schematic.parts.find((part) => part.id === fp.symbolId)!.ref;
+      fp.reference ??
+      projectSchematicSymbols(project).parts.find((part) => part.id === fp.symbolId)!.ref;
     const linked = hardware.filter((body) => body.footprintId === fp.id);
     assert.deepEqual(
       linked.map((body) => body.name),
@@ -328,6 +356,21 @@ test('EMC enclosure exists only in Model CAD, outside PCB footprints and project
           ? node.filter((item) => !Array.isArray(item) || item[0] !== 'filled_polygon')
           : node,
       );
+  scopeNets('emc-flyback', before, {});
+  flybackLegends(before);
+  for (const fp of children(before, 'footprint')) fp[1] = quote(flybackPackageId(val(fp)));
+  // The assembly, sourcing and schematic links are checked on their own.
+  // Compare the remaining PCB records including copper, models and all pads.
+  for (const image of [before, generated])
+    for (const fp of children(image, 'footprint')) {
+      for (const key of ['path', 'sheetfile', 'sheetname', 'property'])
+        for (const item of children(fp, key)) {
+          if (key === 'property' && ['Reference', 'Value'].includes(val(item))) continue;
+          fp.splice(fp.indexOf(item), 1);
+        }
+      const attr = child(fp, 'attr');
+      if (attr && ['C17', 'R12'].includes(reference(fp)) && !attr.includes('dnp')) attr.push('dnp');
+    }
   const expected = withoutCasesOrFills(before);
   const actual = withoutCasesOrFills(generated);
   assert.equal(actual.length, expected.length);

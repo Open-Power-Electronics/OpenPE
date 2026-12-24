@@ -50,7 +50,7 @@ test('an oversized root rejects discovery without publishing a partial project l
   );
 });
 
-test('Default Recent projects retain their catalog identity under the single examples root', async (t) => {
+test('Featured projects retain their catalog identity under the single examples root', async (t) => {
   const { root, files, grants } = await fixture(t, 2);
   const examples = new ExampleProjects(root, grants, noHistory());
   const listed = await examples.list();
@@ -321,7 +321,7 @@ test('invalid or missing original example files remain untouched and opening ret
   await writeFile(file, correct);
   assert.equal((await examples.openDefault(recentKey)).filename, path.basename(file));
   await assert.rejects(
-    examples.openDefault(`example:${homeExamples[0].id}`),
+    examples.openDefault(`example:${homeExamples[1].id}`),
     /ENOENT|unavailable|missing/i,
   );
   for (const invalid of ['../escape', 'C:\\arbitrary', { key: recentKey }])

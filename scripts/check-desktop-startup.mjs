@@ -67,7 +67,7 @@ try {
   const manifest = JSON.parse(
     await readFile('resources/example-catalog/home-manifest.json', 'utf8'),
   );
-  const catalog = [...manifest.recent, ...manifest.examples];
+  const catalog = [...manifest.examples, ...manifest.references];
   assert.equal((await readdir(path.join(profile, 'project-history-v1'))).length, catalog.length);
   await assert.rejects(readdir(path.join(profile, 'example-projects')), { code: 'ENOENT' });
   for (const entry of catalog) {
@@ -96,7 +96,7 @@ try {
   assert.equal(await application.evaluate(() => globalThis.startupCheck.calls), 1);
   await page.evaluate((fileId) => window.openpe.releaseFile(fileId), reopened.fileId);
   console.log(
-    'Desktop startup: Home skips example checks; explicit example IPC waits for all eleven native KiCad/model/history preparations; preparation runs once.',
+    'Desktop startup: Home skips example checks; explicit example IPC waits for all sixteen native KiCad/model/history preparations; preparation runs once.',
   );
 } finally {
   await application.close();

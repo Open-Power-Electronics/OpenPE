@@ -1,5 +1,6 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { sheetFor } from './power-fixture';
 import { readFileSync } from 'node:fs';
 import {
   createPart,
@@ -237,7 +238,7 @@ test('native C3 branch drag has GUI-Agent file parity and restores original nati
     readFileSync('examples/lm25017-wson8-flybuck/lm25017-wson8-flybuck.kicad_sch', 'utf8'),
   );
   const part = source.parts.find((part) => part.ref === 'C3')!;
-  const junction = source.junctions.find((point) => samePoint(point, { x: 113.03, y: 83.82 }))!;
+  const junction = source.junctions.find((point) => samePoint(point, { x: part.x, y: part.y - 10.16 }))!;
   const project = createProject(source);
   const gui = new ProjectCore(project),
     agent = new ProjectCore(project);
@@ -274,7 +275,7 @@ test('native C3 branch drag has GUI-Agent file parity and restores original nati
     assert.ok(
       samePoint(
         preview.junctions.find((point) => point.id === junction.id)!,
-        { x: 114.3, y: 83.82 },
+        { x: junction.x + 1.27, y: junction.y },
       ),
     );
     assert.deepEqual(topology(preview), topology(source));
@@ -305,8 +306,9 @@ test('native C3 branch drag has GUI-Agent file parity and restores original nati
 });
 
 for (const pose of [
-  { name: 'horizontal leads', target: { x: 167.64, y: 74.93 }, additionalWires: 2 },
-  { name: 'collapsed short lead', target: { x: 165.1, y: 77.47 }, additionalWires: 0 },
+  { name: 'horizontal leads', dx: 2.54, dy: 0, additionalWires: 2 },
+  { name: 'collapsed short lead', dx: 0, dy: 1.27, additionalWires: 0 },
+  { name: 'coincident return', dx: 0, dy: 2.54, additionalWires: 0, merges: true },
 ])
   test(`real EMC R1 connected drag retains pin and label nets through ${pose.name} and one native undo`, () => {
     const core = new ProjectCore(
@@ -315,14 +317,14 @@ for (const pose of [
     );
     const originalFiles = core.getNativeFiles();
     const before = core.getSnapshot();
-    const source = before.project!.schematic;
+    const source = sheetFor(before.project!, 'R1');
     const part = source.parts.find((part) => part.ref === 'R1')!;
     const leadId = '93e1b175-0d39-43f8-ba23-5645b6da7ae6';
     const label = source.labels.find((label) => label.text === 'LEDP')!;
     assert.equal(part.id, 'c3a5e462-128c-5a61-b5bb-fbf1b427d406');
-    assert.ok(samePoint(part, { x: 165.1, y: 74.93 }));
-    assert.ok(samePoint(label, { x: 165.1, y: 80.01 }));
-    const preview = previewSchematicMove(source, [part.id], part, pose.target, [], true);
+    assert.ok(samePoint(label, { x: part.x - 3.81, y: part.y + 5.08 }));
+    const target = { x: part.x + pose.dx, y: part.y + pose.dy };
+    const preview = previewSchematicMove(source, [part.id], part, target, [], true);
     assert.equal(core.getSnapshot().source, before.source, 'The complete preview remains local.');
     assert.equal(core.getSnapshot().undoDepth, 0);
     assert.deepEqual(
@@ -333,7 +335,7 @@ for (const pose of [
     assert.ok(
       samePoint(
         preview.parts.find((item) => item.id === part.id)!,
-        pose.target,
+        target,
       ),
     );
     assert.equal(preview.wires.length, source.wires.length + pose.additionalWires);
@@ -342,13 +344,24 @@ for (const pose of [
       'A collapsed lead creates no zero-length wire.',
     );
     const placedLabel = preview.labels.find((item) => item.id === label.id)!;
-    assert.ok(samePoint(placedLabel, { x: 165.1, y: 81.28 }));
-    assert.deepEqual(
-      { ...placedLabel, x: label.x, y: label.y },
-      label,
-      'The native label retains UUID, rotation and all metadata.',
-    );
-    for (const wire of source.wires.filter((wire) => wire.id !== leadId))
+    assert.deepEqual(placedLabel, label, 'The separate LEDP branch and label remain stationary.');
+    const returnId = '1ef52133-1cc2-5b24-a5c6-b2312d4f4ff6';
+    if (pose.merges) {
+      // R1 has crossed the branch, so its lead now runs along the existing return.
+      const leg = source.wires.find((wire) => wire.id === returnId)!;
+      const coincident = preview.wires.filter(
+        ({ a, b }) =>
+          (samePoint(a, leg.a) && samePoint(b, leg.b)) ||
+          (samePoint(a, leg.b) && samePoint(b, leg.a)),
+      );
+      assert.deepEqual(
+        coincident.map((wire) => wire.id),
+        [leadId],
+      );
+    }
+    for (const wire of source.wires.filter(
+      (wire) => wire.id !== leadId && !(pose.merges && wire.id === returnId),
+    ))
       assert.deepEqual(
         preview.wires.find((item) => item.id === wire.id),
         wire,
@@ -363,7 +376,10 @@ for (const pose of [
       originalFiles.files.filter((file) => file.name !== 'emc-flyback.kicad_sch'),
       'Connected schematic editing retains native PCB and project bytes.',
     );
-    assert.deepEqual(topology(projectFromNativeFiles(committedFiles).schematic), topology(source));
+    assert.deepEqual(
+      topology(sheetFor(projectFromNativeFiles(committedFiles), 'R1')),
+      topology(source),
+    );
     assert.equal(core.undo(), true);
     assert.equal(core.getSnapshot().undoDepth, 0);
     assert.deepEqual(

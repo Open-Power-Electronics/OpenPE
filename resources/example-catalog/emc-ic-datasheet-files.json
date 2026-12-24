@@ -6,7 +6,7 @@
       "reference": "U2",
       "schematic_value": "L78L12ACUTR",
       "symbol_library_id": "Regulator_Linear:L78L12_SOT89",
-      "footprint": "Package_TO_SOT_SMD:SOT-89-3"
+      "footprint": "EMC_Demo:SOT-89-3"
     },
     "datasheet": {
       "title": "L78L - Positive voltage regulators",
@@ -25,7 +25,7 @@
       "reference": "U3",
       "schematic_value": "TL431AIDBZR",
       "symbol_library_id": "Reference_Voltage:TL431DBZ",
-      "footprint": "Package_TO_SOT_SMD:SOT-23"
+      "footprint": "EMC_Demo:SOT-23"
     },
     "datasheet": {
       "title": "TL431, TL432 Precision Programmable Reference (Rev. S)",
@@ -44,7 +44,7 @@
       "reference": "U4",
       "schematic_value": "LTV-817S",
       "symbol_library_id": "Isolator:LTV-817S",
-      "footprint": "Package_DIP:SMDIP-4_W9.53mm"
+      "footprint": "EMC_Demo:SMDIP-4_W9.53mm"
     },
     "datasheet": {
       "title": "LTV-817/827/847 series, DS-70-96-0016, Revision O",

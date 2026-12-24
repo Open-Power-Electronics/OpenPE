@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { DiscoveredExample, RecentProject } from '@/lib/bridge';
-import { homeExamples, homeRecent } from '@/lib/home-examples';
+import { homeExamples, homeReferences } from '@/lib/home-examples';
+import { projectDisplayName } from './project-display-name';
 
 export function useExampleList(active: boolean, screen: string) {
   const [discovered, setDiscovered] = useState<DiscoveredExample[] | null>(null);
-  const [recent, setRecent] = useState<RecentProject[]>(homeRecent);
+  const [recent, setRecent] = useState<RecentProject[]>([]);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -53,18 +54,33 @@ export function useExampleList(active: boolean, screen: string) {
         title: 'Recent',
         examples: recent.map((entry) =>
           entry.id.startsWith('recent:')
-            ? { ...entry, title: entry.title.replace(/\.kicad_pro$/i, '') }
+            ? { ...entry, title: projectDisplayName(entry.title) }
             : entry,
         ),
       },
       {
         id: 'example-heading',
-        title: 'Example',
-        examples:
-          discovered === null
-            ? homeExamples
-            : discovered.filter((entry) => !homeRecent.some((item) => item.id === entry.id)),
+        title: 'Examples',
+        examples: homeExamples.filter(
+          (entry) => !discovered || discovered.some((item) => item.id === entry.id),
+        ),
       },
+      {
+        id: 'reference-heading',
+        title: 'Reference circuits',
+        examples: homeReferences.filter(
+          (entry) => !discovered || discovered.some((item) => item.id === entry.id),
+        ),
+      },
+      ...(discovered?.some((entry) => entry.id.startsWith('local-'))
+        ? [
+            {
+              id: 'local-heading',
+              title: 'Local projects',
+              examples: discovered.filter((entry) => entry.id.startsWith('local-')),
+            },
+          ]
+        : []),
     ],
     [discovered, recent],
   );
