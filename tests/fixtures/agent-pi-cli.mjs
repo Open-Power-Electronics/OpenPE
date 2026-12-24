@@ -118,6 +118,14 @@ if (process.argv.includes('--help')) {
             success: true,
             data: {
               models: [
+                ...(mode === 'large-catalog'
+                  ? Array.from({ length: 600 }, (_, index) => ({
+                      provider: 'fixture',
+                      id: `catalog-model-${index}`,
+                      reasoning: false,
+                      input: ['text'],
+                    }))
+                  : []),
                 {
                   ...state.model,
                   name: 'Fixture model',
