@@ -20,6 +20,10 @@ import {
 } from './host-path.cjs';
 
 const piEventLimit = 2_000_000;
+// Aggregated Pi catalogs routinely exceed 500 entries (a single OpenRouter
+// provider already publishes hundreds), so keep headroom below the 2 MB event
+// limit instead of refusing the whole catalog.
+const piModelCatalogLimit = 2_000;
 // A transcript echo can include both capability arguments and textual results
 // encoded again as JSON strings. Allow that escaping and the ordinary envelope.
 const piEchoLimit =
@@ -631,8 +635,10 @@ export async function listPiModels(launch, cwd, signal, options = {}) {
         if (event.id === 'openpe-models') {
           if (!Array.isArray(event.data?.models))
             throw new Error('Pi returned an invalid model list.');
-          if (event.data.models.length > 500)
-            throw new Error('Pi returned more than 500 models. Narrow the CLI configuration.');
+          if (event.data.models.length > piModelCatalogLimit)
+            throw new Error(
+              `Pi returned more than ${piModelCatalogLimit} models. Narrow the CLI configuration.`,
+            );
           const unique = new Map();
           for (const item of event.data.models) {
             const id = piModelId(item);
