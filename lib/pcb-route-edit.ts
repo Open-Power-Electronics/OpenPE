@@ -5,7 +5,8 @@ import { createPCBViaValidator } from './pcb-via-routing';
 
 type RouteVia = { id?: string; diameter: number; drill: number };
 export type PCBRouteLeg = { layer: CopperLayer; points: Point[]; via?: RouteVia };
-type RouteOptions = { netId: string; width: number; clearance: number };
+import { adCheckRouteSize, type AdRules } from './altium-rules';
+type RouteOptions = { netId: string; width: number; clearance: number; ad?: AdRules };
 type RouteValidators = {
   track(layer: CopperLayer, points: Point[], spend: () => void): string;
   via(index: number, at: Point, spend: () => void): string;
@@ -49,12 +50,16 @@ export function preparePCBRoute(
   legs: readonly PCBRouteLeg[],
   validators?: RouteValidators,
 ) {
+  if (options.ad)
+    for (const leg of legs)
+      adCheckRouteSize(options.ad, board, options.netId, leg.layer, options.width, leg.via);
   const vias = legs.flatMap(({ points, via }) =>
     via
       ? [
           {
             id: via.id ?? uid(),
-            ...points.at(-1)!,
+            x: points.at(-1)!.x,
+            y: points.at(-1)!.y,
             diameter: via.diameter,
             drill: via.drill,
             netId: options.netId,
@@ -84,8 +89,8 @@ export function preparePCBRoute(
         : [
             {
               id: uid(),
-              start: points[index],
-              end,
+              start: { x: points[index].x, y: points[index].y },
+              end: { x: end.x, y: end.y },
               layer,
               width: options.width,
               netId: options.netId,

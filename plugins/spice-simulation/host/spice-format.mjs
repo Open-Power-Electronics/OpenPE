@@ -5109,28 +5109,28 @@ var require_clipper = __commonJS({
         }
       };
       ClipperLib.JS = {};
-      ClipperLib.JS.AreaOfPolygon = function(poly, scale) {
-        if (!scale) scale = 1;
-        return ClipperLib.Clipper.Area(poly) / (scale * scale);
+      ClipperLib.JS.AreaOfPolygon = function(poly, scale2) {
+        if (!scale2) scale2 = 1;
+        return ClipperLib.Clipper.Area(poly) / (scale2 * scale2);
       };
-      ClipperLib.JS.AreaOfPolygons = function(poly, scale) {
-        if (!scale) scale = 1;
+      ClipperLib.JS.AreaOfPolygons = function(poly, scale2) {
+        if (!scale2) scale2 = 1;
         var area = 0;
         for (var i = 0; i < poly.length; i++) {
           area += ClipperLib.Clipper.Area(poly[i]);
         }
-        return area / (scale * scale);
+        return area / (scale2 * scale2);
       };
-      ClipperLib.JS.BoundsOfPath = function(path, scale) {
-        return ClipperLib.JS.BoundsOfPaths([path], scale);
+      ClipperLib.JS.BoundsOfPath = function(path, scale2) {
+        return ClipperLib.JS.BoundsOfPaths([path], scale2);
       };
-      ClipperLib.JS.BoundsOfPaths = function(paths, scale) {
-        if (!scale) scale = 1;
+      ClipperLib.JS.BoundsOfPaths = function(paths, scale2) {
+        if (!scale2) scale2 = 1;
         var bounds = ClipperLib.Clipper.GetBounds(paths);
-        bounds.left /= scale;
-        bounds.bottom /= scale;
-        bounds.right /= scale;
-        bounds.top /= scale;
+        bounds.left /= scale2;
+        bounds.bottom /= scale2;
+        bounds.right /= scale2;
+        bounds.top /= scale2;
         return bounds;
       };
       ClipperLib.JS.Clean = function(polygon, delta) {
@@ -5302,7 +5302,7 @@ var require_clipper = __commonJS({
         }
         return results;
       };
-      ClipperLib.JS.PerimeterOfPath = function(path, closed, scale) {
+      ClipperLib.JS.PerimeterOfPath = function(path, closed, scale2) {
         if (typeof path === "undefined") return 0;
         var sqrt = Math.sqrt;
         var perimeter = 0;
@@ -5323,59 +5323,59 @@ var require_clipper = __commonJS({
           perimeter += sqrt((p1x - p2x) * (p1x - p2x) + (p1y - p2y) * (p1y - p2y));
         }
         if (closed) path.pop();
-        return perimeter / scale;
+        return perimeter / scale2;
       };
-      ClipperLib.JS.PerimeterOfPaths = function(paths, closed, scale) {
-        if (!scale) scale = 1;
+      ClipperLib.JS.PerimeterOfPaths = function(paths, closed, scale2) {
+        if (!scale2) scale2 = 1;
         var perimeter = 0;
         for (var i = 0; i < paths.length; i++) {
-          perimeter += ClipperLib.JS.PerimeterOfPath(paths[i], closed, scale);
+          perimeter += ClipperLib.JS.PerimeterOfPath(paths[i], closed, scale2);
         }
         return perimeter;
       };
-      ClipperLib.JS.ScaleDownPath = function(path, scale) {
+      ClipperLib.JS.ScaleDownPath = function(path, scale2) {
         var i, p;
-        if (!scale) scale = 1;
+        if (!scale2) scale2 = 1;
         i = path.length;
         while (i--) {
           p = path[i];
-          p.X = p.X / scale;
-          p.Y = p.Y / scale;
+          p.X = p.X / scale2;
+          p.Y = p.Y / scale2;
         }
       };
-      ClipperLib.JS.ScaleDownPaths = function(paths, scale) {
+      ClipperLib.JS.ScaleDownPaths = function(paths, scale2) {
         var i, j, p;
-        if (!scale) scale = 1;
+        if (!scale2) scale2 = 1;
         i = paths.length;
         while (i--) {
           j = paths[i].length;
           while (j--) {
             p = paths[i][j];
-            p.X = p.X / scale;
-            p.Y = p.Y / scale;
+            p.X = p.X / scale2;
+            p.Y = p.Y / scale2;
           }
         }
       };
-      ClipperLib.JS.ScaleUpPath = function(path, scale) {
+      ClipperLib.JS.ScaleUpPath = function(path, scale2) {
         var i, p, round = Math.round;
-        if (!scale) scale = 1;
+        if (!scale2) scale2 = 1;
         i = path.length;
         while (i--) {
           p = path[i];
-          p.X = round(p.X * scale);
-          p.Y = round(p.Y * scale);
+          p.X = round(p.X * scale2);
+          p.Y = round(p.Y * scale2);
         }
       };
-      ClipperLib.JS.ScaleUpPaths = function(paths, scale) {
+      ClipperLib.JS.ScaleUpPaths = function(paths, scale2) {
         var i, j, p, round = Math.round;
-        if (!scale) scale = 1;
+        if (!scale2) scale2 = 1;
         i = paths.length;
         while (i--) {
           j = paths[i].length;
           while (j--) {
             p = paths[i][j];
-            p.X = round(p.X * scale);
-            p.Y = round(p.Y * scale);
+            p.X = round(p.X * scale2);
+            p.Y = round(p.Y * scale2);
           }
         }
       };
@@ -5825,6 +5825,14 @@ var pcbTextCachePolygonPattern = `^${pcbTextCachePointPattern}(?: ${pcbTextCache
 
 // lib/pcb-text.ts
 var cacheCoordinate = new RegExp(`^${pcbTextCacheCoordinatePattern}$`);
+
+// lib/pcb-geometry.ts
+var pcbPadCorners = [
+  { x: -1, y: -1, name: "top_left" },
+  { x: 1, y: -1, name: "top_right" },
+  { x: 1, y: 1, name: "bottom_right" },
+  { x: -1, y: 1, name: "bottom_left" }
+];
 
 // lib/pcb-custom-pad.ts
 var import_clipper_lib = __toESM(require_clipper(), 1);
@@ -7252,6 +7260,34 @@ var grid = 1.27;
 var lead = 2 * grid;
 var portClearance = 4 * grid;
 var pinSpacing = 2 * grid;
+
+// lib/pcb-polygons.ts
+var import_clipper_lib3 = __toESM(require_clipper(), 1);
+
+// lib/pcb-geometry-kernel.ts
+var layerBits = new Map(pcbCopperLayers.map((layer, i) => [layer, 2 ** i]));
+
+// lib/pcb-clearance-sweep.ts
+var import_clipper_lib2 = __toESM(require_clipper(), 1);
+var { TopX } = import_clipper_lib2.default.Clipper;
+
+// lib/pcb-polygons.ts
+var polygonResolution = 1e-4;
+var scale = 1 / polygonResolution;
+var padCornerSegments = 8;
+var padCornerStep = Math.PI / 2 / padCornerSegments;
+var padCornerDirections = pcbPadCorners.map((_, i) => {
+  const start = Math.PI + i * Math.PI / 2;
+  return Array.from({ length: padCornerSegments + 1 }, (_2, j) => ({
+    x: Math.cos(start + j * padCornerStep),
+    y: Math.sin(start + j * padCornerStep)
+  }));
+});
+var nativePadChordTolerance = 5e-4;
+var nativeCustomPadCopperTolerance = 2 * (nativePadChordTolerance + polygonResolution);
+var clearanceArcTolerance = 1e-3;
+var clearanceArcGuard = 3 * clearanceArcTolerance + 4 * polygonResolution;
+var sweepMargin = 8 * polygonResolution;
 
 // lib/reference-simulation.json
 var reference_simulation_default = {

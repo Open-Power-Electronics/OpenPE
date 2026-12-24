@@ -37,6 +37,7 @@ import {
   type PCBFillSolver,
 } from '../lib/pcb-fill-preparation';
 import type { PCBRuleChecker } from '../lib/pcb-rule-check';
+import { adRulesFor } from '../lib/altium-rules';
 import { pcbDRCRuleContext, pcbFillRuleContext } from '../lib/pcb-clearance-sources';
 import { partFields, displayPartValue } from '../lib/library';
 import { preparePartGeometry, preparePartProperties, type FieldRow } from '../lib/part-properties';
@@ -1915,7 +1916,13 @@ export class ProjectCore {
           board: project.pcb,
           settings,
           schematic: { parts: projectSchematicSymbols(project).parts },
-          clearance: settings.scopes.includes('clearance') ? pcbDRCRuleContext(project) : undefined,
+          clearance:
+            settings.scopes.includes('clearance') ||
+            project.nativeFiles?.files.some(
+              (f) => f.name.endsWith('.kicad_pro') && f.source.includes('OPENPE_ALTIUM_RULES'),
+            )
+              ? pcbDRCRuleContext(project)
+              : undefined,
           componentRules: placement ? getProjectComponentRules(project) : undefined,
           padRules: placement ? getProjectPadPlacementRules(project) : undefined,
         },
@@ -2115,7 +2122,12 @@ export class ProjectCore {
     }
     if (id.startsWith('layout.')) {
       if (id === 'layout.placement.preview') this.requireAppliedSource();
-      const result = queryLayout(project.pcb, id, args);
+      const result = queryLayout(
+        project.pcb,
+        id,
+        args,
+        adRulesFor(pcbDRCRuleContext(project).projectSource),
+      );
       return id === 'layout.get' ? { ...result, project: JSON.parse(this.source) } : result;
     }
     if (id === 'schematic.list')
@@ -2310,6 +2322,7 @@ export class ProjectCore {
         }).then(() => ({ revision: String(this.revision) }));
       }
       const result = executeLayout(project.pcb, id, args, {
+        ad: adRulesFor(pcbDRCRuleContext(project).projectSource),
         fillRules: pcbFillRuleContext(project),
         ...(id === 'layout.duplicate'
           ? { reservedReferences: projectSchematicSymbols(project).parts.map(({ ref }) => ref) }

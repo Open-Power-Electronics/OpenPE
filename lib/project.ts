@@ -58,6 +58,8 @@ import { ungroupProjectSchematic } from './project-objects';
 export { schematicDocumentItems, projectDocumentFootprints } from './project-objects';
 export { projectFootprintSource, projectPackageModelPaths } from './library-project-assets';
 export { footprintModels } from './pcb-models';
+export { compileAltiumRules, AD_KEY } from './altium-rules';
+export { copperFillContour, fillCopperZones } from './pcb-polygons';
 export { freeCadModel } from './freecad-model';
 export { assemblyFeatures } from './freecad-features';
 export {

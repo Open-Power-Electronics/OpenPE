@@ -67,6 +67,7 @@ OpenPE 会自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 
 ## 功能
 
 - **KiCad 10 原生文件。** 在 Source 中编辑 `.kicad_pro`、`.kicad_sch` 和 `.kicad_pcb`，保存包含配套资源的可移植工程。保存会逐字节保留未修改的原生文件。
+- **[导入 Altium Designer](docs/FORMAT.md#altium-designer-import)。** 在桌面端点 **File → Import Altium Designer…** 或 **Open project**，选择 `.PrjPcb`、`.SchDoc` 或 `.PcbDoc`，也可以多选原理图和一块 PCB。选择保存位置后，OpenPE 会新建可编辑的 KiCad 工程。在 [Layout → AD](docs/LAYOUT.md#altium-layout-tools) 中查看和编辑导入的设计规则。
 - **本地检查和制造文件。** 无需安装 KiCad，即可运行只读 ERC、DRC 和装配规则检查（ARC），或导出受支持的 Gerber X2、Excellon 和板框 DXF。详见[设计规则](docs/DESIGN-RULES.md)和[导出范围](docs/FORMAT.md#manufacturing-export)。
 - **层级原理图。** 同一张子图可多次使用，每个实例有独立的元件位号。通过图页路径或层级树切换页面，用 ERC 检查图页引脚和端口是否匹配，并将各页的封装和网络同步到 Layout。[原生层级支持范围](docs/FORMAT.md#schematic-hierarchy)
 - **绘制元器件。** 在 Draw component 中，用 Symbol 绘制原理图符号，用 Footprint 绘制焊盘和封装图形，用 Model 绘制元器件的 STEP 模型。Model 与 Assembly 共用[二维草图、三维拉伸、切削与边角处理](docs/LAYOUT.md#model-cad)工具。在 Assembly 中查看整板装配。

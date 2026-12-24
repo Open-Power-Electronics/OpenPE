@@ -36,7 +36,19 @@ import {
   type BoundsIndex,
 } from './pcb-collision';
 
+import {
+  adMM,
+  adCheckRouteSize,
+  adGap,
+  adPadTarget,
+  adViaTarget,
+  adTrackTarget,
+  adTarget,
+  type AdRules,
+  type Target,
+} from './altium-rules';
 export type RoutingOptions = {
+  ad?: AdRules;
   layer: CopperLayer;
   netId: string | null;
   width: number;
@@ -452,9 +464,25 @@ export function createPCBRouter(
     clearance > 20
   )
     throw new Error('Choose a valid copper layer, net, track width and clearance before routing.');
+  const ad = options.ad;
+  if (ad && netId && obstacleType === 'track') adCheckRouteSize(ad, board, netId, layer, width);
+  const subject = {
+    ...adTarget(board, netId, layer, obstacleType),
+    width,
+    diameter: obstacleType === 'via' ? width : undefined,
+  };
+  const extra = (target: Target) => Math.max(0, adGap(ad, subject, target).gap - clearance);
   const margin = width / 2 + clearance + safety;
   // Local pad clearances can distinguish two settings with the same margin.
-  const routingKey = JSON.stringify([layer, netId, width, clearance, obstacleType, board.layers]);
+  const routingKey = JSON.stringify([
+    layer,
+    netId,
+    width,
+    clearance,
+    obstacleType,
+    board.layers,
+    ...(ad ? [ad.doc] : []),
+  ]);
   const preparedStation = reuseStation ? session?.prepared.get(routingKey) : undefined;
   if (reuseStation && !preparedStation)
     throw new Error('Router station is not prepared for this clearance.');
@@ -539,6 +567,7 @@ export function createPCBRouter(
         const extraClearance = Math.max(
           0,
           (pcbPadCopperClearance(footprint, pad) ?? 0) - clearance,
+          ad ? extra(adPadTarget(ad, board, footprint, pad, layer)) : 0,
         );
         if (pad.shape === 'circle')
           add(footprint, [padPosition(footprint, pad)], pad.size.x / 2 + extraClearance);
@@ -570,8 +599,14 @@ export function createPCBRouter(
     }
   for (const track of board.tracks)
     if (track.layer === layer && track.netId !== netId)
-      add(track, [track.start, track.end], track.width / 2);
-  for (const via of board.vias) if (via.netId !== netId) add(via, [via], via.diameter / 2);
+      add(
+        track,
+        [track.start, track.end],
+        track.width / 2 + (ad ? extra(adTrackTarget(ad, board, track)) : 0),
+      );
+  for (const via of board.vias)
+    if (via.netId !== netId)
+      add(via, [via], via.diameter / 2 + (ad ? extra(adViaTarget(ad, board, via, layer)) : 0));
   // New tracks invalidate saved pours; only explicit track keepouts block routing.
   for (const zone of worldZones(board)) {
     if (zone.layer !== layer) continue;
@@ -598,7 +633,11 @@ export function createPCBRouter(
   if (preparedStation && edgeCuts)
     throw new Error('Dynamic routing cannot change the board outline.');
   const boundary = preparedStation?.boundary ?? (edgeCuts ? boardOutline(board, session) : []);
-  const edgeMargin = preparedStation?.edgeMargin ?? margin + edgeTolerance;
+  const edgeLimit = adMM(
+    ad?.find('BoardOutlineClearance', subject, { type: 'outline', layer: 'Edge.Cuts' })?.GAP,
+  );
+  const edgeMargin =
+    preparedStation?.edgeMargin ?? margin + edgeTolerance + Math.max(0, edgeLimit - clearance);
   const boundaryEdges = preparedStation?.boundaryEdges ?? boundary.flatMap(polygonEdges);
   if (!preparedStation) vertices += boundaryEdges.length;
   if (vertices > 120000) throw new Error(limitMessage);

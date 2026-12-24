@@ -7,8 +7,8 @@ two to 32 ordered copper layers in supported KiCad 10 boards. Manual stack
 creation offers two or four layers. Bounded manual editing covers embedded
 footprints, straight tracks, through vias, polygon zones and saved fills.
 Loaded supported artwork, holes,
-pads, keepouts, dimensions and model transforms survive round trips. There is no
-general importer, autorouter or full KiCad manufacturing-rule implementation.
+pads, keepouts, dimensions and model transforms survive round trips.
+Import and manufacturing checks cover bounded subsets.
 Use the explicit [DRC report](DESIGN-RULES.md); structural acceptance, airwires,
 routing checks and export do not establish manufacturing readiness.
 
@@ -93,6 +93,30 @@ independent.
 Catalog placement retains explicit footprint-level solder mask margin, solder
 paste margin and paste margin ratio independently of pad-level values.
 Pads retain KiCad's native `pad_prop_heatsink` fabrication property.
+
+### Altium Layout tools
+
+Open **Layout → AD** on a newly imported board with [live rules](DESIGN-RULES.md#live-altium-rules).
+Changes use the ordinary project undo history. The dialog lets you review
+the selected rule and the plan before changing a board.
+
+- **Route** ranks unresolved pad-group connections by routing priority, then
+  topology cost. Shortest prefers short links. Directional costs favour the
+  corresponding axis. Apply one checked path on a common permitted layer using
+  the imported 45° setback or square corners. Blocked paths need manual routing.
+- **Fanout** selects the first applicable package rule, including BGA, LCC,
+  SOIC, small parts and the general rule. Review the SMT pad, track endpoint
+  and through via before applying. The source pattern and pin count determine
+  package matching. Fanout operates on one pad per application.
+- **Testpoints** selects a test method, net and site. Change the applicable
+  usage policy for its full scope or assign and remove individual sites.
+- **Polygons** assigns a name and the polygon or power-plane policy to a pour.
+  A fill uses its matching clearance and pad connection. **Height** edits the
+  declared package height used in DRC.
+
+- **Queries** edits a rule's scope expressions and priority. Check the two
+  candidate counts before applying. [Query semantics and limits](DESIGN-RULES.md#live-altium-rules)
+  apply in the editor and workers.
 
 ### Imported routing
 
