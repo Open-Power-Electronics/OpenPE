@@ -1,4 +1,13 @@
 import Clipper from 'clipper-lib';
+import {
+  adPadTarget,
+  adTrackTarget,
+  adViaTarget,
+  adCopperTarget,
+  adGap,
+  adRulesFor,
+  adZoneSettings,
+} from './altium-rules';
 import { pcbGeometry } from './pcb-geometry-kernel';
 import { expandClearance, sweepCopper } from './pcb-clearance-sweep';
 import type { Point } from './circuit';
@@ -847,6 +856,10 @@ export function preparePCBFillRules(board: PCB, context?: PCBFillRuleContext) {
     };
   };
   const gap = (a: PCBRuleOperand, b: PCBRuleOperand, minimum: number) => {
+    if (a.adTarget && b.adTarget) {
+      const layer = a.adTarget.layer;
+      minimum = Math.max(minimum, adGap(sources.ad, a.adTarget, { ...b.adTarget, layer }).gap);
+    }
     const local = Math.max(a.localClearance ?? 0, b.localClearance ?? 0);
     if (local > 0) return Math.max(minimum, limits.clearance, local);
     const custom = matchingPCBClearanceRule(rules, a, b, spend);
@@ -864,15 +877,14 @@ export function preparePCBFillRules(board: PCB, context?: PCBFillRuleContext) {
   return {
     edge: limits.copperToEdge,
     hole: limits.copperToHole,
-    zone: (zone: BoardZone) => operand('Zone', zone.netId),
+    zone: (zone: BoardZone) => ({...operand('Zone', zone.netId),adTarget:sources.ad&&adCopperTarget(sources.ad,board,zone)}),
     track: (track: PCB['tracks'][number]) =>
-      operand('Track', track.netId, () =>
-        strokedPath([track.start, track.end], track.width, false),
-      ),
+      ({...operand('Track', track.netId, () =>strokedPath([track.start, track.end], track.width, false)),adTarget:sources.ad&&adTrackTarget(sources.ad,board,track)}),
     via: (via: PCB['vias'][number]) =>
-      operand('Via', via.netId, () => [{ outer: circlePolygon(via, via.diameter / 2), holes: [] }]),
+      ({...operand('Via', via.netId, () => [{ outer: circlePolygon(via, via.diameter / 2), holes: [] }]),adTarget:sources.ad&&adViaTarget(sources.ad,board,via)}),
     pad: (footprint: Footprint, pad: Pad) => ({
       ...operand('Pad', pad.netId, () => [padPolygon(footprint, pad)]),
+      adTarget: sources.ad && adPadTarget(sources.ad, board, footprint, pad),
       localClearance: pcbPadCopperClearance(footprint, pad),
     }),
     gap,
@@ -1387,7 +1399,10 @@ function prepareCopperPolygons(
   };
   if (!Number.isFinite(minimumClearance) || minimumClearance < 0.0001 || minimumClearance > 1000)
     throw new Error('Copper fill clearance must be from 0.0001 to 1000 mm.');
-  const zones = worldZones(board).filter((z) => z.layer.endsWith('.Cu'));
+  const ad = adRulesFor(rules?.projectSource);
+  const zones = worldZones(board)
+    .filter((z) => z.layer.endsWith('.Cu'))
+    .map((z) => adZoneSettings(ad, board, z)?.zone ?? z);
   const fills = zones.filter((z) => !z.keepout && z.fillEnabled !== false);
   const result = new Map<string, CopperFillPolygon[]>();
   const reusedContours = new Map<string, NonNullable<BoardZone['filledPolygons']>>();
@@ -1526,7 +1541,9 @@ function prepareCopperPolygons(
           ? p.layers.includes('*.Cu') || p.layers.includes(z.layer)
           : z.layer === (f.side === 'front' ? 'F.Cu' : 'B.Cu'));
       if (!present) continue;
-      const connection = pcbPadZoneConnection(f, p, z);
+      const policy = adZoneSettings(ad, board, z, operand.adTarget);
+      const effective = policy?.zone ?? z;
+      const connection = pcbPadZoneConnection(f, p, effective);
       if (!p.netId || p.netId !== z.netId || connection === 'none' || p.type === 'np_thru_hole') {
         const padClearance =
           p.netId === z.netId && p.type !== 'np_thru_hole'
@@ -1539,13 +1556,16 @@ function prepareCopperPolygons(
           blocked.push(...obstacle(shape, padClearance + chordLoss));
         }
       } else if (connection === 'thermal') {
-        const thermalGap = p.thermalGap || z.thermalGap;
-        const thermalBridge = Math.max(p.thermalBridge || z.thermalBridge, z.minThickness);
+        const thermalGap = p.thermalGap || effective.thermalGap;
+        const thermalBridge = Math.max(p.thermalBridge || effective.thermalBridge, z.minThickness);
         const gap = offset([shape], thermalGap);
         const at = padPosition(f, p),
           r = padReach(p) + thermalGap + thermalBridge;
-        const spokes = Array.from({ length: 2 }, (_, i) => {
-          const a = (((p.thermalBridgeAngle ?? 90) - padRotation(f, p) + i * 90) * Math.PI) / 180;
+        const relief = policy?.connect;
+        const bridgeAngle = relief?.POLYGONRELIEFANGLE ? parseFloat(relief.POLYGONRELIEFANGLE) : 90;
+        const spokes = Array.from({ length: relief?.RELIEFENTRIES === '2' ? 1 : 2 }, (_, i) => {
+          const a =
+            (((p.thermalBridgeAngle ?? bridgeAngle) - padRotation(f, p) + i * 90) * Math.PI) / 180;
           return strokePolygon(
             [
               { x: at.x - r * Math.cos(a), y: at.y - r * Math.sin(a) },
@@ -1756,7 +1776,7 @@ export function prepareCopperFill(
   return {
     pair,
     finish: (reply?: [Polygon[], Polygon[]]) =>
-      withCopperFills(board, finish(reply).polygons, minimumClearance, targets),
+      withCopperFills(board, finish(reply).polygons, minimumClearance, targets,rules),
   };
 }
 
@@ -1769,10 +1789,13 @@ function withCopperFills(
   calculated: ReadonlyMap<string, CopperFillPolygon[]>,
   minimumClearance: number,
   targets?: ReadonlySet<string>,
+  rules?:PCBFillRuleContext,
 ): PCB {
+  const ad = adRulesFor(rules?.projectSource);
   let vertices = 0;
   const fill = (z: BoardZone, local = (p: Point) => p): BoardZone => {
     const polygons = !targets || targets.has(z.id) ? calculated.get(z.id) : undefined;
+    if (polygons) z = adZoneSettings(ad, board, z)?.zone ?? z;
     const result = polygons
       ? {
           ...z,
@@ -1951,7 +1974,13 @@ export function refreshPCBFill(
   const writeTargets = reuse
     ? new Set([...targetIds].filter((id) => !calculated.reusedContours.has(id)))
     : targetIds;
-  const refreshed = withCopperFills(effective, calculated.polygons, minimumClearance, writeTargets);
+  const refreshed = withCopperFills(
+    effective,
+    calculated.polygons,
+    minimumClearance,
+    writeTargets,
+    rules,
+  );
   if (!isOwnedPCB(previous)) return refreshed;
   const owned = ownProjectData(refreshed, previous);
   if (reuse && calculated.stored)

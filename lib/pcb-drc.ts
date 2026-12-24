@@ -43,6 +43,22 @@ import {
 } from './pcb-pad-contour';
 import { pcbZoneCircle, transformPCBGraphic } from './pcb-geometry';
 import { pcbSilkscreen } from './pcb-silkscreen';
+import { checkAD } from './altium-checks';
+import {
+  adFootprintTarget,
+  adGap,
+  adViaTarget,
+  adTrackTarget,
+  adPadTarget,
+  adCopperTarget,
+  type Target,
+  adMM,
+  adTarget,
+  adZoneSettings,
+  yesAD,
+} from './altium-rules';
+import { padHasMaskOpening } from './pcb-solder-mask';
+import { pcbPadOnLayer } from './pcb-padstack';
 import { padSilkscreenLayers } from './pcb-pad-role';
 import { pcbStrokeText } from './pcb-stroke-text';
 import { pcbPadCopperSections, pcbViaLayerSections } from './pcb-padstack';
@@ -59,6 +75,7 @@ import {
   pcbPadCopperPolygonTolerance,
   pcbOutlineGraphics,
   offsetPolygons,
+  offsetPadPolygons,
   polygonResolution,
   polygonsFromContours,
   pourKeepoutPolygons,
@@ -258,6 +275,8 @@ function courtyardContoursIntersect(contours: Point[][], spend: () => void): boo
   return false;
 }
 const mm = (value: number) => `${Number(value.toFixed(4))} mm`;
+const clearanceMM = (value: number, other: number) =>
+  value !== other && mm(value) === mm(other) ? `${value.toFixed(6)} mm` : mm(value);
 const nanometres = (value: number) => Math.round(value * 1e6);
 const midpoint = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
@@ -309,17 +328,25 @@ export function runPCBDesignRules(
       footprint.pads.some((pad) => pad.fabricationProperty === 'pad_prop_castellated'),
     );
   const edge = enabled.has('pcb.copper-edge') && !castellatedEdge;
+  const ad = sources?.ad;
   const silkEdge = enabled.has('pcb.silk-edge');
+  const adMask = enabled.has('pcb.silk-clearance') && ad?.has('SilkToSolderMaskClearance');
+  const adBoundary = silkEdge && ad?.has('SilkToBoardRegionClearance');
   const outline = edge || silkEdge || enabled.has('pcb.outline');
   const copperHoles = enabled.has('pcb.copper-hole');
-  const holeSpacing = enabled.has('pcb.hole-spacing') && settings.holeToHole > 0;
+  const maxHoleGap = Math.max(settings.holeToHole, ad?.maximum('HoleToHoleClearance') ?? 0);
+  const holeSpacing = enabled.has('pcb.hole-spacing') && maxHoleGap > 0;
   const coLocatedHoles = enabled.has('pcb.holes-co-located');
   const holesEnabled = copperHoles || holeSpacing || coLocatedHoles;
   const clearance = enabled.has('pcb.short') || enabled.has('pcb.clearance');
   const courtyardsEnabled =
     enabled.has('pcb.courtyard-malformed') || enabled.has('pcb.courtyard-overlap');
+  const baseComponentGap = componentRules?.bounds.clearanceMm ?? 0;
+  const adComponents = new Map(
+    ad ? board.footprints.map((f) => [f.id, adFootprintTarget(ad, f)] as const) : [],
+  );
   const componentClearance = enabled.has('pcb.component-clearance')
-    ? (componentRules?.bounds.clearanceMm ?? 0)
+    ? Math.max(baseComponentGap, ad?.maximum('ComponentClearance') ?? 0)
     : 0;
   const localPlacementChecks =
     enabled.has('pcb.component-distance') &&
@@ -370,6 +397,14 @@ export function runPCBDesignRules(
     result.notes.push(
       'Copper-to-edge clearance on castellated boards requires the native KiCad check.',
     );
+  }
+  if (ad) {
+    if (adMask) result.checkedRules.push('ad.SilkToSolderMaskClearance');
+    if (adBoundary) result.checkedRules.push('ad.SilkToBoardRegionClearance');
+    if (enabled.has('pcb.short') && ad.has('ShortCircuit'))
+      result.checkedRules.push('ad.ShortCircuit');
+    if (enabled.has('pcb.unrouted') && ad.has('UnRoutedNet'))
+      result.checkedRules.push('ad.UnRoutedNet');
   }
   let operations = 0;
   let phase = 'the board outline';
@@ -608,6 +643,7 @@ export function runPCBDesignRules(
     };
   };
   try {
+    if (ad) checkAD(board, settings, ad, issue, result.notes, result.checkedRules);
     const copperGraphic = (graphic: BoardLine) =>
       board.layers.some((layer) => layer === graphic.layer);
     const graphics = needsCopper
@@ -1060,12 +1096,14 @@ export function runPCBDesignRules(
               reportedMinimum.has(pairKey(a.id, b.id))
             )
               continue;
-            const gap = placementGap(a, b, componentClearance);
+            const limit=Math.max(baseComponentGap,adMM(ad?.find('ComponentClearance',adComponents.get(a.id),adComponents.get(b.id))?.GAP));
+            if(!limit)continue;
+            const gap = placementGap(a, b, limit);
             comparePlacementGap(
               a,
               b,
               gap,
-              componentClearance,
+              limit,
               'minimum',
               'pcb.component-clearance',
             );
@@ -1446,7 +1484,10 @@ export function runPCBDesignRules(
             enabled.has('pcb.clearance') &&
             override?.enabled !== false
           ) {
-            copper.clearance = override?.clearance ?? zone.clearance;
+            copper.clearance =
+              override?.clearance ??
+              adZoneSettings(ad, board, zone)?.zone.clearance ??
+              zone.clearance;
             copper.clearanceLabel = `zone ${zoneSources.get(key)?.label ?? zone.id}`;
           }
           bodies.push(copper);
@@ -1486,11 +1527,24 @@ export function runPCBDesignRules(
         }
       }
     }
+    const queryTargets = new Map<string, Target>();
+    if (ad) {
+      for (const f of board.footprints)
+        for (const p of f.pads) queryTargets.set(p.id, adPadTarget(ad, board, f, p));
+      for (const t of [...board.tracks, ...(board.arcTracks ?? [])])
+        queryTargets.set(t.id, adTrackTarget(ad, board, t));
+      for (const v of board.vias) queryTargets.set(v.id, adViaTarget(ad, board, v));
+      for (const z of zones) queryTargets.set(z.id, adCopperTarget(ad, board, z));
+    }
+    const adOperand = (item: Body, layer: string) => ({
+      ...(queryTargets.get(item.id) ?? adTarget(board, item.netId, layer, item.kind)),
+      layer,
+    });
     const searchClearance = sorted.reduce(
       (maximum, copper) => Math.max(maximum, copper.clearance ?? 0, copper.localClearance ?? 0),
       customRules.reduce(
         (maximum, rule) => Math.max(maximum, overrides.get(rule.key)?.clearance ?? rule.clearance),
-        enabled.has('pcb.clearance') ? settings.clearance : 0,
+        enabled.has('pcb.clearance') ? Math.max(settings.clearance, ad?.maxGap ?? 0) : 0,
       ),
     );
     const courtyardTargets = new Map<string, Body[]>();
@@ -1595,6 +1649,16 @@ export function runPCBDesignRules(
           required = settings.clearance;
           clearanceLabel = '';
         }
+        if (ad && enabled.has('pcb.clearance')) {
+          for (const layer of a.layers)
+            if (b.layers.includes(layer)) {
+              const match = adGap(ad, adOperand(a, layer), adOperand(b, layer));
+              if (match.gap > required) {
+                required = match.gap;
+                clearanceLabel = match.rule!.NAME;
+              }
+            }
+        }
         const precision = (a.precision ?? 0) + (b.precision ?? 0);
         if (!overlapsBounds(a, b, required + epsilon + precision)) continue;
         const gap = distance(a, b, required + precision);
@@ -1624,13 +1688,41 @@ export function runPCBDesignRules(
         if (reported.has(key)) continue;
         reported.add(key);
         if (!knownNets) result.complete = false;
+        const short =
+          rule === 'pcb.short' && ad
+            ? ad.find(
+                'ShortCircuit',
+                adOperand(
+                  a,
+                  a.layers.find((l) => b.layers.includes(l))!,
+                ),
+                adOperand(
+                  b,
+                  a.layers.find((l) => b.layers.includes(l))!,
+                ),
+              )
+            : undefined;
+        if (short) {
+          const permitted = yesAD(short.ALLOWED);
+          issue(
+            'pcb.short',
+            short.NAME +
+              (permitted
+                ? ': allowed AD contact, verify before fabrication.'
+                : ': short circuit prohibited between these nets.'),
+            [a.id, b.id],
+            a.at,
+            permitted ? 'warning' : 'error',
+          );
+          continue;
+        }
         issue(
           rule,
           !knownNets
             ? `${a.label} is within ${mm(gap)} of ${b.label}, but at least one copper object has no assigned net. Assign nets and check this contact/clearance.`
             : rule === 'pcb.short'
               ? `${a.label} touches ${b.label} on a shared copper layer with different or unassigned nets.`
-              : `${a.label} to ${b.label} clearance is ${mm(gap)}; requires ${mm(required)}${clearanceLabel ? ` (${clearanceLabel})` : ''}.`,
+              : `${a.label} to ${b.label} clearance is ${clearanceMM(gap, required)}; requires ${clearanceMM(required, gap)}${clearanceLabel ? ` (${clearanceLabel})` : ''}.`,
           [a.id, b.id],
           { x: (a.at.x + b.at.x) / 2, y: (a.at.y + b.at.y) / 2 },
           knownNets ? defaultPCBRuleSeverity : 'warning',
@@ -1668,7 +1760,16 @@ export function runPCBDesignRules(
       if (edge && boundaryIndex) {
         const edges = boundaryIndex;
         const precision = boundaryPrecision + copperPrecision;
-        const boundaryMargin = Math.max(settings.copperToEdge, epsilon) + precision;
+        const edgeLimit = Math.max(
+          settings.copperToEdge,
+          adMM(
+            ad?.find('BoardOutlineClearance', adOperand(copper, copper.layers[0]), {
+              type: 'outline',
+              layer: 'Edge.Cuts',
+            })?.GAP,
+          ),
+        );
+        const boundaryMargin = Math.max(edgeLimit, epsilon) + precision;
         let gap = Infinity;
         let outside = false;
         let uncertain = false;
@@ -1734,16 +1835,16 @@ export function runPCBDesignRules(
               checkPoint({ x: a.x + dx * t, y: a.y + dy * t });
             }
           }
-        if (outside || gap + epsilon + precision < settings.copperToEdge)
+        if (outside || gap + epsilon + precision < edgeLimit)
           issue(
             'pcb.copper-edge',
             outside
               ? `${copper.label} extends outside the board or into a cutout.`
-              : `${copper.label} to board edge/cutout clearance is ${mm(Math.max(0, gap))}; requires ${mm(settings.copperToEdge)}.`,
+              : `${copper.label} to board edge/cutout clearance is ${mm(Math.max(0, gap))}; requires ${mm(edgeLimit)}.`,
             [copper.id],
             copper.at,
           );
-        else if (precision && (uncertain || gap + epsilon - precision < settings.copperToEdge))
+        else if (precision && (uncertain || gap + epsilon - precision < edgeLimit))
           coverage(
             'pcb.geometry-limit',
             `${copper.label} is too close to the board edge to resolve the clearance at the contour precision.`,
@@ -1808,7 +1909,7 @@ export function runPCBDesignRules(
       phase = 'drill-to-drill clearance';
       const ordered = holes.toSorted((a, b) => a.minX - b.minX);
       const reportedHoles = new Set<string>();
-      const search = Math.max(holeSpacing ? settings.holeToHole : 0, drillCoLocationTolerance);
+      const search = Math.max(holeSpacing ? maxHoleGap : 0, drillCoLocationTolerance);
       for (let i = 0; i < ordered.length; i++) {
         const a = ordered[i];
         for (let j = i + 1; j < ordered.length; j++) {
@@ -1827,7 +1928,13 @@ export function runPCBDesignRules(
           const gap = coLocated
             ? 0
             : Math.sqrt(segmentDistance(...a.line, ...b.line)) - a.radius - b.radius;
-          if (!coLocated && gap + epsilon >= settings.holeToHole) continue;
+          const separation = Math.max(
+            settings.holeToHole,
+            adMM(
+              ad?.find('HoleToHoleClearance', queryTargets.get(a.id), queryTargets.get(b.id))?.GAP,
+            ),
+          );
+          if (!coLocated && gap + epsilon >= separation) continue;
           const ids = [a.id, b.id].sort();
           const key = ids.join(':');
           if (reportedHoles.has(key)) continue;
@@ -1843,14 +1950,18 @@ export function runPCBDesignRules(
           else
             issue(
               'pcb.hole-spacing',
-              `Drill-to-drill clearance is ${mm(Math.max(0, gap))}; requires ${mm(settings.holeToHole)}.`,
+              `Drill-to-drill clearance is ${mm(Math.max(0, gap))}; requires ${mm(separation)}.`,
               [a.id, b.id],
               a.at,
             );
         }
       }
     }
-    const silkClearance = enabled.has('pcb.silk-clearance') && settings.minSilkClearance > 0;
+    const maxSilk = Math.max(
+      settings.minSilkClearance,
+      ad?.maximum('SilkToSilkClearance', 'SILKTOSILKCLEARANCE') ?? 0,
+    );
+    const silkClearance = enabled.has('pcb.silk-clearance') && maxSilk > 0;
     phase = 'silkscreen';
     let outlineStrokes: ReturnType<typeof silkOutlineStrokes>;
     if (silkEdge && !boundaryIndex) {
@@ -1865,7 +1976,7 @@ export function runPCBDesignRules(
       : undefined;
     if (silkEdge && !silkEdgeIndex)
       result.checkedRules = result.checkedRules.filter((rule) => rule !== 'pcb.silk-edge');
-    const inspectSilkStrokes = silkClearance || Boolean(silkEdgeIndex);
+    const inspectSilkStrokes = silkClearance || Boolean(silkEdgeIndex) || adMask;
     const silkHeight = enabled.has('pcb.silk-text-height') && settings.minTextHeight > 0;
     const silkThickness = enabled.has('pcb.silk-text-thickness') && settings.minTextThickness > 0;
     if (inspectSilkStrokes || silkHeight || silkThickness) {
@@ -1991,11 +2102,76 @@ export function runPCBDesignRules(
           silkBodies.push(shape);
         }
       }
+      if (adMask && ad) {
+        // Reuse the native glyph strokes and mask-aware pad contours. Keep
+        // apertures separate from the silk-to-silk clearance checks.
+        for (const f of board.footprints)
+          for (const p of f.pads)
+            for (const side of ['front', 'back'] as const) {
+              if (!padHasMaskOpening(f, p, side)) continue;
+              const layer = side === 'front' ? 'F.SilkS' : 'B.SilkS';
+              const rule = ad.find(
+                'SilkToSolderMaskClearance',
+                {
+                  ...adTarget(board, p.netId, side === 'front' ? 'F.Cu' : 'B.Cu', 'pad'),
+                  smd: p.type === 'smd',
+                  ref: ad.doc.components[f.id]?.ref,
+                },
+                { type: 'text', layer },
+              );
+              if (!rule) continue;
+              const gap = adMM(rule.MINSILKSCREENTOMASKGAP);
+              const mask = p.solderMaskMargin ?? f.solderMaskMargin ?? 0;
+              const exposed = yesAD(rule.CLEARANCETOEXPOSEDCOPPER);
+              const margin = exposed ? Math.min(0, mask) : mask;
+              for (const poly of offsetPadPolygons(
+                f,
+                pcbPadOnLayer(p, side === 'front' ? 'F.Mask' : 'B.Mask'),
+                margin,
+              )) {
+                const aperture = body(
+                  p.id,
+                  'pad',
+                  'Pad opening',
+                  p.netId,
+                  [layer],
+                  poly.outer,
+                  0,
+                  poly,
+                );
+                for (const silk of silkBodies) {
+                  if (silk.layers[0] !== layer || !overlapsBounds(aperture, silk, gap + epsilon))
+                    continue;
+                  spend();
+                  const separation = distance(silk, aperture, gap + epsilon);
+                  if (separation <= epsilon || separation + epsilon < gap)
+                    issue(
+                      'ad.silk-to-mask',
+                      rule.NAME +
+                        ': silk to ' +
+                        (exposed ? 'exposed copper' : 'solder mask opening') +
+                        ' gap ' +
+                        mm(separation) +
+                        ' (minimum ' +
+                        mm(gap) +
+                        ').',
+                      [silk.id, p.id],
+                      silk.at,
+                    );
+                }
+              }
+            }
+      }
       if (silkEdgeIndex)
         for (const silk of silkBodies) {
           const precision =
             (outlineStrokes?.precision ?? boundaryPrecision) + (silk.precision ?? 0);
-          const limit = silk.radius + settings.minSilkClearance;
+          const edgeRule = adBoundary
+            ? ad?.find('SilkToBoardRegionClearance', { type: 'graphic', layer: silk.layers[0] })
+            : undefined;
+          const limit =
+            silk.radius +
+            Math.max(settings.minSilkClearance, adMM(edgeRule?.GAP ?? edgeRule?.CLEARANCE));
           const margin = limit + precision + epsilon;
           if (!overlapsBounds(silk, silkEdgeIndex, margin)) continue;
           let gap = Infinity;
@@ -2027,10 +2203,10 @@ export function runPCBDesignRules(
           if (boundaryInArtwork || gap + precision + epsilon < limit || (crosses && !precision))
             issue(
               'pcb.silk-edge',
-              'Silkscreen is clipped by or too close to the board edge.',
+              (edgeRule?edgeRule.NAME+': ':'')+'Silkscreen is clipped by or too close to the board edge.',
               [silk.id],
               near,
-              'warning',
+              edgeRule?'error':'warning',
             );
           else if (precision && gap - precision <= limit)
             coverage(
@@ -2045,17 +2221,29 @@ export function runPCBDesignRules(
         const a = silkBodies[i];
         for (let j = i + 1; j < silkBodies.length; j++) {
           const b = silkBodies[j];
-          if (b.minX > a.maxX + settings.minSilkClearance) break;
+          if (b.minX > a.maxX + maxSilk) break;
           spend();
-          if (a.layers[0] !== b.layers[0] || !overlapsBounds(a, b, settings.minSilkClearance))
-            continue;
+          if (a.layers[0] !== b.layers[0] || !overlapsBounds(a, b, maxSilk)) continue;
           if (plainSilk.has(a.id) && plainSilk.has(b.id) && owners.get(a.id) === owners.get(b.id))
             continue;
-          const gap = distance(a, b, settings.minSilkClearance);
-          if (gap + epsilon < settings.minSilkClearance)
+          const silkTarget = (v: Body): Target => ({
+            ...adComponents.get(owners.get(v.id) ?? ''),
+            type: plainSilk.has(v.id) ? 'track' : 'text',
+            layer: v.layers[0],
+            width: v.radius * 2,
+          });
+          const targetGap = Math.max(
+            settings.minSilkClearance,
+            adMM(
+              ad?.find('SilkToSilkClearance', silkTarget(a), silkTarget(b))?.SILKTOSILKCLEARANCE,
+            ),
+          );
+          if (!targetGap) continue;
+          const gap = distance(a, b, targetGap);
+          if (gap + epsilon < targetGap)
             issue(
               'pcb.silk-clearance',
-              `Silkscreen clearance is ${mm(gap)}; requires ${mm(settings.minSilkClearance)}.`,
+              `Silkscreen clearance is ${mm(gap)}; requires ${mm(targetGap)}.`,
               [a.id, b.id],
               a.at,
             );
@@ -2181,16 +2369,18 @@ export function runPCBDesignRules(
         pruning,
       });
       const names = new Map(board.nets.map((net) => [net.id, net.name]));
-      for (const connection of connectivity.edges)
+      for (const connection of connectivity.edges) {
+        const unrouted = ad?.find('UnRoutedNet', { type: 'net', net: names.get(connection.netId) });
         issue(
           'pcb.unrouted',
-          `Net ${names.get(connection.netId) ?? connection.netId} has disconnected pad groups.`,
+          (unrouted?unrouted.NAME+': ':'')+`Net ${names.get(connection.netId) ?? connection.netId} has disconnected pad groups.`,
           [connection.startPadId, connection.endPadId],
           {
             x: (connection.start.x + connection.end.x) / 2,
             y: (connection.start.y + connection.end.y) / 2,
           },
         );
+      }
       for (const warning of connectivity.warnings)
         if (!result.notes.includes(warning)) result.notes.push(warning);
     }

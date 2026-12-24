@@ -256,6 +256,64 @@ contacts or the route analysis work limit, DRC reports incomplete coverage.
 Both distance types run in the `placement` scope. Electrical copper clearance
 and courtyard overlap run independently.
 
+## Live Altium rules
+
+An [Altium import](FORMAT.md#altium-designer-import) translates the supported
+native fields and compiles additional policies into the KiCad project. Save,
+Save as and reopen use the project variable. No report or AD installation is
+needed for execution. Import the original design again to upgrade an older
+conversion. Preserve changes to older copies separately.
+
+The compiler reads enabled rules in ascending AD rule priority. The [Layout
+query editor](LAYOUT.md#altium-layout-tools) edits the same expressions used by
+DRC, fills and routing. Expressions are parsed as data. Unsupported predicates
+are reported and never treated as All. An unsupported scope on a key routing
+constraint blocks automatic planning. Review the original rule and reimport after
+correcting an unsupported constraint.
+
+Supported expressions include nested parentheses, AND, OR, NOT, XOR,
+comparisons, arithmetic, inclusive BETWEEN, IN lists and LIKE with * and ?
+wildcards. Object checks can use net and component classes, footprints, pad
+names, layer aliases, named pours, component parameters captured at import,
+track size, via drill and position. An expression can combine them, for
+example `IsTrack And InNetClass('Power') And AsMM(Width) Between 0.2 And 1`.
+Use explicit units or AsMM and AsMils for dimensions. Query length is limited
+to 4,096 characters and 512 tokens. These are supported subsets of the
+[Altium query language](https://www.altium.com/documentation/altium-designer/query-language).
+
+Width and via rules set route dimensions and DRC ranges. The two clearance
+scopes can match in either order. Pair clearances participate in obstacle
+checks, copper fills and DRC. Global project minimums remain floors. The
+preview counts matching individual objects before applying rule priority,
+layer and pair conditions. A match count alone does not indicate a violation.
+Individual fields are subject to the operation limits below. A mapped rule can
+have no current targets. A check that finds no targets establishes no coverage
+for objects that could not be represented in the native board.
+
+- Layout DRC checks absent pours, dangling track and arc ends, layer pairs,
+  routing layers, height and testpoint coverage. It reuses native connectivity
+  for UnRoutedNet and native copper contact for ShortCircuit. Allowed shorts
+  keep a review warning. Silkscreen checks use actual strokes, the board
+  boundary and pad apertures or exposed copper. Internal rigid-flex boundaries
+  and arbitrary standalone mask artwork are outside the AD checks.
+- A testpoint includes both its board object ID and side. Fabrication and
+  assembly have separate style and usage policies. The site list ranks
+  eligible pads and vias by preferred dimensions and checks grid, size, hole,
+  openings, side and the projected body bounds. Binary fabrication flags and
+  supported ASCII flags seed assignments. Review missing assembly assignments.
+  Legacy VALID 0, 1 and 2 mean required, prohibited and optional. A missing
+  usage mode is treated as optional with a note. Set it in the dialog.
+  The supported usage model is per net. It excludes per-leaf allocation.
+- Height checks use the declared package height, with a manual override for
+  unknown or revised packages. They do not infer a precise solid from a STEP
+  bounding box. Changes to 3D models require review of the declared height.
+- [AD tools](LAYOUT.md#altium-layout-tools) use the same policy data.
+  The interactive editor and Core reject new routes on disallowed layers.
+  Existing split planes and solid regions retain separate settings. Regular
+  copper pours use the highest-priority matching named or general polygon
+  clearance and connection settings during creation and refill. Explicit
+  minimum clearances and local pad overrides still apply.
+
 ## Verification
 
 With `KICAD_CLI` pointing to KiCad 10, run `node --import tsx scripts/check-home-drc-kicad.ts`. It compares minimum-size and copper-clearance findings by rule, severity and object UUID on all eleven native Home boards. The comparison applies supported board minima, saved zone and net-class clearances and supported conditional rules. KiCad runs with `--all-track-errors` for a per-pair comparison. Reports and the remaining native finding counts are saved under `test-results/home-kicad-drc/`.

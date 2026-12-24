@@ -52,6 +52,10 @@ import CanvasPlanarScale from './CanvasPlanarScale';
 import { pointerGuideStroke } from './pointer-guide-stroke';
 import { FootprintIcon, ThroughViaIcon, TrackIcon } from './EditorIcons';
 import { bindToolbarWheel } from './toolbar-scroll';
+import AltiumRuleDialog from './AltiumRuleDialog';
+import BoardAutorouteDialog from './BoardAutorouteDialog';
+import { adLayerAllowed, adZoneSettings, type AdDocument, type AdRules } from '@/lib/altium-rules';
+import { adPriority } from '@/lib/altium-routing';
 import LayoutRegionFilletDialog from './LayoutRegionFilletDialog';
 import type { PCBRegionTarget } from '@/lib/pcb-region-fillet';
 import { MeasurementDrawing, MeasurementReadout } from './CanvasMeasurement';
@@ -421,6 +425,9 @@ type Props = {
   fileId?: string;
   projectSource?: string;
   fillRules?: PCBFillRuleContext;
+  adRules?: AdRules;
+  routeLimits?: import('@/lib/design-rule-checks').PCBDesignRuleThresholds;
+  onUpdateAD?: (doc: AdDocument) => boolean;
   getRevision?: () => number;
   onPickRuleTarget?: StartComponentRuleTargetPick;
   ruleTargetPicker?: ComponentRuleTargetPicker;
@@ -508,6 +515,9 @@ function LayoutEditor({
   fileId,
   projectSource,
   fillRules,
+  adRules,
+  routeLimits,
+  onUpdateAD,
   getRevision,
   onPickRuleTarget,
   ruleTargetPicker,
@@ -786,6 +796,14 @@ function LayoutEditor({
   const [inspectorFocus, setInspectorFocus] = useState(0);
   const focusedInspectorRequest = useRef(0);
   const outlineLayer = activeLayer;
+  const [adOpen, setADOpen] = useState(false);
+  const [autoOpen, setAutoOpen] = useState(false);
+  useEffect(() => {
+    if (!active) {
+      setAutoOpen(false);
+      setADOpen(false);
+    }
+  }, [active]);
   const [regionNet, setRegionNet] = useState('');
   const regionNetId = pcb.nets.some((item) => item.id === regionNet) ? regionNet : '';
   const [net, setNet] = useState('');
@@ -1717,21 +1735,31 @@ function LayoutEditor({
     () => (boardRegions ? polygonPath(boardRegions) : ''),
     [boardRegions],
   );
-  const validNet = pcb.nets.some((n) => n.id === net) ? net : (pcb.nets[0]?.id ?? '');
-  const netOptions = useMemo(
-    () => pcb.nets.map((n) => ({ value: n.id, label: n.name })),
-    [pcb.nets],
-  );
+  const netOptions = useMemo(() => {
+    const items = pcb.nets.map((n) => ({
+      value: n.id,
+      label: n.name,
+      priority: adRules ? adPriority(adRules, n.name) : 0,
+    }));
+    return adRules ? items.sort((a, b) => b.priority - a.priority) : items;
+  }, [pcb.nets, adRules]);
+  const validNet = pcb.nets.some((n) => n.id === net) ? net : (netOptions[0]?.value ?? '');
   const routers = useMemo(
     () =>
       new Map<CopperLayer, { engine: ReturnType<typeof createPCBRouter> | null; error: string }>(
         pcb.layers.map((copperLayer) => {
           if (!route) return [copperLayer, { engine: null, error: '' }] as const;
+          if (!adLayerAllowed(adRules, pcb, route.netId, copperLayer))
+            return [
+              copperLayer,
+              { engine: null, error: 'AD routing layers prohibit this net on ' + copperLayer },
+            ] as const;
           try {
             return [
               copperLayer,
               {
                 engine: createPCBRouter(pcb, {
+                  ad: adRules,
                   layer: copperLayer,
                   netId: route.netId,
                   width,
@@ -1746,7 +1774,7 @@ function LayoutEditor({
           }
         }),
       ),
-    [pcb, route?.netId, Boolean(route), width, routeClearance],
+    [pcb, route?.netId, Boolean(route), width, routeClearance, adRules],
   );
   const router = routers.get(route?.layer ?? layer) ?? { engine: null, error: '' };
   const viaObstacleBoard = useMemo(
@@ -1764,6 +1792,7 @@ function LayoutEditor({
       tool !== 'via' && !route
         ? { validate: () => '' }
         : createPCBViaValidator(viaObstacleBoard, {
+            ad: adRules,
             netId: route?.netId ?? validNet,
             diameter: viaDiameter,
             drill: viaDrill,
@@ -1771,6 +1800,7 @@ function LayoutEditor({
           }),
     [
       viaObstacleBoard,
+      adRules,
       route?.netId,
       Boolean(route),
       tool,
@@ -1793,13 +1823,14 @@ function LayoutEditor({
           },
           {
             netId: route.netId,
+            ad: adRules,
             diameter: leg.via.diameter,
             drill: leg.via.drill,
             clearance: routeClearance,
           },
         ),
       ) ?? [],
-    [pcb, route?.legs, route?.netId, routeClearance],
+    [pcb, route?.legs, route?.netId, routeClearance, adRules],
   );
   const routeValidators = useMemo(
     () => ({
@@ -3826,8 +3857,13 @@ function LayoutEditor({
       return;
     }
     const routeLayer = destination.target?.layer ?? layer;
+    if (!adLayerAllowed(adRules, pcb, routeNet, routeLayer)) {
+      setError('AD routing layers prohibit this net on ' + routeLayer);
+      return;
+    }
     try {
       const issue = createPCBRouter(pcb, {
+        ad: adRules,
         layer: routeLayer,
         netId: routeNet,
         width,
@@ -3885,7 +3921,7 @@ function LayoutEditor({
     try {
       const proposal = preparePCBRoute(
         pcb,
-        { netId: route.netId, width, clearance: routeClearance },
+        { netId: route.netId, width, clearance: routeClearance, ad: adRules },
         [...route.legs, { points, layer: route.layer }],
         routeValidators,
       );
@@ -4072,6 +4108,10 @@ function LayoutEditor({
             },
           ],
         };
+    if (copperLayer && adRules) {
+      const z = next.zones.at(-1)!;
+      next.zones[next.zones.length - 1] = adZoneSettings(adRules, pcb, z)?.zone ?? z;
+    }
     placeBoard(next, {
       accepted: () => {
         setOutline(null);
@@ -6374,6 +6414,28 @@ function LayoutEditor({
         <div className="editor-primary-actions">
           <div className="editor-tool-group" role="group" aria-label="Place and connect">
             {connectToolButtons}
+            <button
+              type="button"
+              className="tool-button"
+              title="Auto route board"
+              aria-label="Auto route board"
+              disabled={analysisPicking || tool !== 'select' || !!pendingPose}
+              onClick={() => setAutoOpen(true)}
+            >
+              <Route size={17} aria-hidden="true" />
+            </button>
+            {adRules && onUpdateAD && (
+              <button
+                type="button"
+                className="tool-button"
+                aria-label="AD rules"
+                title="AD rules"
+                disabled={analysisPicking || tool !== 'select' || !!pendingPose}
+                onClick={() => setADOpen(true)}
+              >
+                AD
+              </button>
+            )}
           </div>
           <div className="editor-tool-group" role="group" aria-label="Measurement">
             <button
@@ -6409,7 +6471,16 @@ function LayoutEditor({
         )}
       </div>
     ),
-    [connectToolButtons, tool, analysisPicking, undoAction, analysisAction],
+    [
+      connectToolButtons,
+      tool,
+      analysisPicking,
+      undoAction,
+      analysisAction,
+      adRules,
+      onUpdateAD,
+      pendingPose,
+    ],
   );
   const moving = Boolean(
     outlineResize ||
@@ -6510,6 +6581,41 @@ function LayoutEditor({
       >
         <div className="layout-drawing-region editor-drawing-region">
           {layoutToolbar}
+          {autoOpen && active && (
+            <BoardAutorouteDialog
+              board={pcb}
+              ad={adRules}
+              fill={fillRules}
+              thresholds={routeLimits}
+              layer={layer}
+              getRevision={getRevision}
+              onClose={() => setAutoOpen(false)}
+              onApply={(next) => {
+                if (latestBoard.current !== pcb || propertiesDraftPending()) return false;
+                return placeBoard(next);
+              }}
+            />
+          )}
+          {adRules && adOpen && onUpdateAD && active && (
+            <AltiumRuleDialog
+              board={pcb}
+              rules={adRules}
+              onAuto={() => {
+                setADOpen(false);
+                setAutoOpen(true);
+              }}
+              selection={selectedFootprint?.id}
+              zoneId={selectedZone?.id}
+              layer={layer}
+              edges={connectivity.edges}
+              onClose={() => setADOpen(false)}
+              onUpdate={onUpdateAD}
+              onApply={(next) => {
+                if (pcb !== latestBoard.current || propertiesDraftPending()) return false;
+                return placeBoard(next);
+              }}
+            />
+          )}
           {pcb && hasNativePCBPadPruning(pcb) && (
             <div className="layout-sync-status" role="status">
               Connection-dependent pads show the rings confirmed by native settings. KiCad resolves

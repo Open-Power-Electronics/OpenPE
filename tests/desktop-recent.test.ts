@@ -152,6 +152,7 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
   );
   assert.equal((await call('list-recent')).entries.length, 0);
   await assert.rejects(call('open', 'unbounded-id'), /Invalid project opening progress request/);
+  await assert.rejects(call('open', 1, 'unsupported'), /Invalid import format/);
   let finishPicker!: () => void;
   pausePicker = () => new Promise<void>((resolve) => (finishPicker = resolve));
   const replacedOpen = call('open', 1);

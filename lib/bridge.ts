@@ -59,6 +59,7 @@ declare global {
       writeWorkspaceRecovery(content: string | null): Promise<void>;
       open(
         onProgress?: (progress: NativeProjectOpenProgress) => void,
+        format?: 'altium',
       ): Promise<
         | { source: string; name: string; native: boolean; openId: number }
         | { fileId: string }

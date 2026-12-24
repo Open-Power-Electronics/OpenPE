@@ -11,7 +11,9 @@ import {
 import { createPCBRouter } from './pcb-routing';
 import { preparePCBArtworkObstacles } from './pcb-routing-artwork';
 
+import { adCheckViaSize, type AdRules } from './altium-rules';
 type PCBViaOptions = {
+  ad?: AdRules;
   netId: string;
   diameter: number;
   drill: number;
@@ -39,6 +41,7 @@ export function createPCBViaValidator(
 } {
   try {
     const { netId, diameter, drill, clearance } = options;
+    if (options.ad) adCheckViaSize(options.ad, board, netId, options);
     if (
       !board.nets.some((net) => net.id === netId) ||
       !Number.isFinite(diameter) ||
@@ -86,6 +89,7 @@ export function createPCBViaValidator(
         width: diameter,
         clearance,
         obstacleType: 'via',
+        ad: options.ad,
       }),
     );
     const radius = diameter / 2 + clearance + safety;

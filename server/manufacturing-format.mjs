@@ -14,9 +14,9 @@ var __commonJS = (cb, mod) => function __require() {
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
-    for (let key2 of __getOwnPropNames(from))
-      if (!__hasOwnProp.call(to, key2) && key2 !== except)
-        __defProp(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc(from, key2)) || desc.enumerable });
+    for (let key4 of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key4) && key4 !== except)
+        __defProp(to, key4, { get: () => from[key4], enumerable: !(desc = __getOwnPropDesc(from, key4)) || desc.enumerable });
   }
   return to;
 };
@@ -5626,7 +5626,7 @@ var manifest_default7 = {
 // plugins/runtime/manifest.mjs
 var record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var text = (value, max = 200) => typeof value === "string" && value.length > 0 && value.length <= max && !value.includes("\0");
-var keys = (value, allowed) => record(value) && Object.keys(value).every((key2) => allowed.includes(key2));
+var keys = (value, allowed) => record(value) && Object.keys(value).every((key4) => allowed.includes(key4));
 var idPattern = /^[a-z][a-z0-9-]{0,63}@[a-z][a-z0-9-]{0,63}$/;
 var capabilityPattern = /^[a-zA-Z][a-zA-Z0-9]*(?:\.[a-zA-Z][a-zA-Z0-9]*)+$/;
 function validateExternalSchema(schema) {
@@ -5980,16 +5980,16 @@ function ownProjectData(value, previous, maxNodes = MAX_PROJECT_NODES) {
     const comparable = prior && keys3.length === oldKeys.length && (!array || value2.length === prior.length) && Object.getPrototypeOf(prior) === prototype;
     let result = comparable ? null : create();
     for (let index = 0; index < keys3.length; index++) {
-      const key2 = keys3[index];
-      if (key2 === "__proto__" || key2 === "prototype" || key2 === "constructor")
-        throw new Error(`Invalid OpenPE project: reserved key ${key2}.`);
-      const child2 = copy(value2[key2], prior?.[key2], depth + 1);
+      const key4 = keys3[index];
+      if (key4 === "__proto__" || key4 === "prototype" || key4 === "constructor")
+        throw new Error(`Invalid OpenPE project: reserved key ${key4}.`);
+      const child2 = copy(value2[key4], prior?.[key4], depth + 1);
       if (!result) {
-        if (key2 === oldKeys[index] && Object.is(child2, prior[key2])) continue;
+        if (key4 === oldKeys[index] && Object.is(child2, prior[key4])) continue;
         result = create();
         for (let i = 0; i < index; i++) result[keys3[i]] = prior[keys3[i]];
       }
-      result[key2] = child2;
+      result[key4] = child2;
     }
     if (!result) return prior;
     Object.freeze(result);
@@ -6044,8 +6044,8 @@ var uuid = (node) => {
   if (!sheetIdPattern.test(id)) invalid("every sheet block, pin and port requires a UUID.");
   return id;
 };
-var geometry = (node, fields5) => {
-  if (!node || node.length !== fields5 + 1) return invalid("invalid sheet geometry.");
+var geometry = (node, fields6) => {
+  if (!node || node.length !== fields6 + 1) return invalid("invalid sheet geometry.");
   const coordinates = node.slice(1).map((_, index) => {
     const value = val(node, index + 1);
     if (!value || !Number.isFinite(Number(value)) || Math.abs(Number(value)) > 1e6)
@@ -6653,17 +6653,17 @@ function partFields(part2) {
   const owned = isOwnedProjectNode(part2);
   const cached2 = owned ? ownedPartFields.get(part2) : void 0;
   if (cached2) return { ...cached2 };
-  const fields5 = {
+  const fields6 = {
     ...Object.fromEntries(
       children(part2.raw || [], "property").filter((p) => !["Reference", "Value"].includes(val(p))).map((p) => [val(p), val(p, 2)])
     ),
     ...part2.fields
   };
   if (owned) {
-    ownedPartFields.set(part2, fields5);
-    return { ...fields5 };
+    ownedPartFields.set(part2, fields6);
+    return { ...fields6 };
   }
-  return fields5;
+  return fields6;
 }
 function partFootprint(part2) {
   return (partFields(part2).Footprint ?? "").trim();
@@ -6970,8 +6970,8 @@ function materializedCircuitTree(d) {
   }
   return root;
 }
-function replace(n, key2, value) {
-  const i = n.findIndex((x) => Array.isArray(x) && x[0] === key2);
+function replace(n, key4, value) {
+  const i = n.findIndex((x) => Array.isArray(x) && x[0] === key4);
   if (i < 0) n.push(value);
   else n[i] = value;
 }
@@ -6980,15 +6980,15 @@ function applyFields(s, p) {
   if (mirror) s.splice(s.indexOf(mirror), 1);
   if (p.mirror) s.push(["mirror", p.mirror]);
   if (!p.fields) return;
-  const fields5 = new Map(Object.entries(p.fields));
+  const fields6 = new Map(Object.entries(p.fields));
   for (const property2 of children(s, "property")) {
     const name = val(property2);
-    const value = fields5.get(name);
+    const value = fields6.get(name);
     if (value === void 0) continue;
     property2[2] = quote(value);
-    fields5.delete(name);
+    fields6.delete(name);
   }
-  for (const [name, value] of fields5)
+  for (const [name, value] of fields6)
     s.push([
       "property",
       quote(name),
@@ -7384,15 +7384,15 @@ function nativeIdentity(value) {
 function normalizeNativePCBIdentifiers(root) {
   const normalizeAtom = (atom2, value) => /^0-0-0-0-[0-9a-f]{12}$/i.test(value) ? quote(nativeIdentity(`KiCad PCB compact UUID: ${value.toLowerCase()}`)) : atom2;
   const visit = (node, parent) => {
-    const key2 = node[0];
-    const ids = key2 === "uuid" || key2 === "members" && (parent === "group" || parent === "generated");
+    const key4 = node[0];
+    const ids = key4 === "uuid" || key4 === "members" && (parent === "group" || parent === "generated");
     let next;
     for (let index = 1; index < node.length; index++) {
       const entry = node[index];
-      const normalized = Array.isArray(entry) ? visit(entry, key2) : ids ? normalizeAtom(entry, val(node, index)) : entry;
-      if (entry !== normalized) {
+      const normalized2 = Array.isArray(entry) ? visit(entry, key4) : ids ? normalizeAtom(entry, val(node, index)) : entry;
+      if (entry !== normalized2) {
         next ??= [...node];
-        next[index] = normalized;
+        next[index] = normalized2;
       }
     }
     return next ?? node;
@@ -7405,19 +7405,19 @@ function separateNativeScopedIdentities(board) {
   const uses = /* @__PURE__ */ new Map();
   const references = /* @__PURE__ */ new Set();
   const collect = (container, owner) => {
-    for (const record3 of container) {
-      if (!Array.isArray(record3)) continue;
-      const kind = record3[0];
+    for (const record4 of container) {
+      if (!Array.isArray(record4)) continue;
+      const kind = record4[0];
       if (kind === "group" || kind === "generated") {
-        const members = child(record3, "members");
+        const members = child(record4, "members");
         for (let i = 1; members && i < members.length; i++)
           references.add(val(members, i).toLowerCase());
       }
-      const id = val(child(record3, "uuid")).toLowerCase();
+      const id = val(child(record4, "uuid")).toLowerCase();
       if (!id) continue;
       uses.set(id, (uses.get(id) ?? 0) + 1);
       if (!owner || kind !== "zone" && (kind !== "property" || container === board)) continue;
-      const occurrence = { container, record: record3, owner, kind };
+      const occurrence = { container, record: record4, owner, kind };
       const group = records2.get(id);
       if (group) group.push(occurrence);
       else records2.set(id, [occurrence]);
@@ -7430,30 +7430,30 @@ function separateNativeScopedIdentities(board) {
   for (const [id, occurrences] of records2) {
     if (occurrences.length < 2 || uses.get(id) !== occurrences.length || references.has(id) || new Set(occurrences.map(({ owner }) => owner)).size !== occurrences.length || occurrences.some(({ kind }) => kind !== occurrences[0].kind))
       continue;
-    for (const { container, record: record3, owner, kind } of occurrences.slice(1)) {
+    for (const { container, record: record4, owner, kind } of occurrences.slice(1)) {
       const updated = copies.get(container) ?? [...container];
-      const uuid2 = child(record3, "uuid");
-      updated[container.indexOf(record3)] = record3.map(
+      const uuid2 = child(record4, "uuid");
+      updated[container.indexOf(record4)] = record4.map(
         (field) => field === uuid2 ? ["uuid", quote(nativeIdentity(`KiCad PCB footprint ${kind} UUID: ${owner}: ${id}`))] : field
       );
       copies.set(container, updated);
     }
   }
-  return copies.size ? board.map((record3) => Array.isArray(record3) ? copies.get(record3) ?? record3 : record3) : board;
+  return copies.size ? board.map((record4) => Array.isArray(record4) ? copies.get(record4) ?? record4 : record4) : board;
 }
 function separateNativeZoneIdentities(board) {
   const zonesById = /* @__PURE__ */ new Map();
   const references = /* @__PURE__ */ new Set();
-  for (const record3 of board) {
-    if (!Array.isArray(record3)) continue;
-    const id = val(child(record3, "uuid")).toLowerCase();
-    if (record3[0] === "zone" && id) {
+  for (const record4 of board) {
+    if (!Array.isArray(record4)) continue;
+    const id = val(child(record4, "uuid")).toLowerCase();
+    if (record4[0] === "zone" && id) {
       const zones = zonesById.get(id);
-      if (zones) zones.push(record3);
-      else zonesById.set(id, [record3]);
+      if (zones) zones.push(record4);
+      else zonesById.set(id, [record4]);
     } else if (id) references.add(id);
-    if (record3[0] === "group") {
-      const members = child(record3, "members") ?? [];
+    if (record4[0] === "group") {
+      const members = child(record4, "members") ?? [];
       for (let i = 1; i < members.length; i++) references.add(val(members, i).toLowerCase());
     }
   }
@@ -7474,7 +7474,7 @@ function separateNativeZoneIdentities(board) {
       );
     }
   }
-  return changed.size ? board.map((record3) => Array.isArray(record3) ? changed.get(record3) ?? record3 : record3) : board;
+  return changed.size ? board.map((record4) => Array.isArray(record4) ? changed.get(record4) ?? record4 : record4) : board;
 }
 
 // lib/pcb-zone-settings.ts
@@ -7650,27 +7650,27 @@ function validatePCBAssemblyVariants(board) {
   };
   const validateVariants = (records2, footprint) => {
     const names = /* @__PURE__ */ new Set();
-    for (const record3 of records2) {
-      if (!Array.isArray(record3) || record3[0] !== "variant") return failVariant();
-      const name = child(record3, "name") ?? failVariant();
+    for (const record4 of records2) {
+      if (!Array.isArray(record4) || record4[0] !== "variant") return failVariant();
+      const name = child(record4, "name") ?? failVariant();
       validateName(name, names);
       const seen = /* @__PURE__ */ new Set(["name"]);
-      const fields5 = /* @__PURE__ */ new Set();
-      for (const item of record3.slice(1)) {
+      const fields6 = /* @__PURE__ */ new Set();
+      for (const item of record4.slice(1)) {
         if (item === name) continue;
         if (!Array.isArray(item) || typeof item[0] !== "string") return failVariant();
-        const key2 = item[0];
-        if (footprint && key2 === "field") {
+        const key4 = item[0];
+        if (footprint && key4 === "field") {
           const fieldName = child(item, "name") ?? failVariant();
           const value = child(item, "value");
-          validateName(fieldName, fields5);
+          validateName(fieldName, fields6);
           if (item.length !== 3 || value?.length !== 2 || !quoted(value[1])) failVariant();
           continue;
         }
-        if (seen.has(key2) || item.length !== 2) return failVariant();
-        if (footprint ? !["dnp", "exclude_from_bom", "exclude_from_pos_files"].includes(key2) || item[1] !== "yes" && item[1] !== "no" : key2 !== "description" || !quoted(item[1]))
+        if (seen.has(key4) || item.length !== 2) return failVariant();
+        if (footprint ? !["dnp", "exclude_from_bom", "exclude_from_pos_files"].includes(key4) || item[1] !== "yes" && item[1] !== "no" : key4 !== "description" || !quoted(item[1]))
           return failVariant();
-        seen.add(key2);
+        seen.add(key4);
       }
     }
   };
@@ -7681,8 +7681,8 @@ function validatePCBAssemblyVariants(board) {
     validateVariants(variants, true);
   }
 }
-function nativeId(record3) {
-  const id = val(child(record3, "uuid"));
+function nativeId(record4) {
+  const id = val(child(record4, "uuid"));
   return uuidPattern.test(id) ? id.toLowerCase() : "";
 }
 var tuningText = /* @__PURE__ */ new Set(["name", "last_netname", "last_tuning"]);
@@ -7736,10 +7736,10 @@ function validateNativePCBTuningPatterns(patterns, tracks, layers, groups = []) 
     for (const field of pattern.slice(1)) {
       if (!Array.isArray(field) || typeof field[0] !== "string" || seen.has(field[0]))
         return fail("Invalid or repeated PCB tuning pattern field.");
-      const [key2, value] = field;
-      seen.add(key2);
+      const [key4, value] = field;
+      seen.add(key4);
       let valid;
-      if (key2 === "members") {
+      if (key4 === "members") {
         valid = field.length >= 2 && field.slice(1).every((_, index) => {
           const member = val(field, index + 1).toLowerCase();
           if (!uuidPattern.test(member) || claimed.has(member) || byTrack.get(member) !== layer)
@@ -7748,19 +7748,19 @@ function validateNativePCBTuningPatterns(patterns, tracks, layers, groups = []) 
           return true;
         });
       } else if (field.length !== 2) valid = false;
-      else if (key2 === "type") valid = value === "tuning_pattern";
-      else if (key2 === "uuid" || key2 === "layer") valid = quoted(value);
-      else if (key2 === "origin" || key2 === "end") valid = tuningPoint(value);
-      else if (key2 === "base_line" || key2 === "base_line_coupled")
-        valid = Array.isArray(value) && value[0] === "pts" && value.length >= (key2 === "base_line_coupled" ? 2 : 3) && value.slice(1).every(tuningPoint);
-      else if (tuningText.has(key2)) valid = quoted(value) && val(field).length <= 4096;
-      else if (tuningFlags.has(key2)) valid = value === "yes" || value === "no";
-      else if (tuningMeasures.has(key2)) valid = tuningNumber(value, 1e9);
+      else if (key4 === "type") valid = value === "tuning_pattern";
+      else if (key4 === "uuid" || key4 === "layer") valid = quoted(value);
+      else if (key4 === "origin" || key4 === "end") valid = tuningPoint(value);
+      else if (key4 === "base_line" || key4 === "base_line_coupled")
+        valid = Array.isArray(value) && value[0] === "pts" && value.length >= (key4 === "base_line_coupled" ? 2 : 3) && value.slice(1).every(tuningPoint);
+      else if (tuningText.has(key4)) valid = quoted(value) && val(field).length <= 4096;
+      else if (tuningFlags.has(key4)) valid = value === "yes" || value === "no";
+      else if (tuningMeasures.has(key4)) valid = tuningNumber(value, 1e9);
       else
-        valid = Object.hasOwn(tuningOption, key2) && quoted(value) && tuningOption[key2].includes(val(field));
-      if (!valid) return fail(`Unsupported or invalid PCB tuning pattern field ${key2}.`);
+        valid = Object.hasOwn(tuningOption, key4) && quoted(value) && tuningOption[key4].includes(val(field));
+      if (!valid) return fail(`Unsupported or invalid PCB tuning pattern field ${key4}.`);
     }
-    if (!["uuid", "type", "name", "layer", "origin", "end", "members"].every((key2) => seen.has(key2)))
+    if (!["uuid", "type", "name", "layer", "origin", "end", "members"].every((key4) => seen.has(key4)))
       return fail("Incomplete PCB tuning pattern.");
     return rawId;
   });
@@ -7915,8 +7915,8 @@ function retainNativeBoardGroups(before, after) {
       const member = group.memberIds[index];
       return known.has(member) && known.has(parentByMember.get(member).id);
     });
-    const record3 = members.length === group.memberIds.length ? group.node : group.node.map((item) => item === group.members ? ["members", ...members] : item);
-    after.push(record3);
+    const record4 = members.length === group.memberIds.length ? group.node : group.node.map((item) => item === group.members ? ["members", ...members] : item);
+    after.push(record4);
   }
 }
 
@@ -8046,16 +8046,16 @@ var pcbTextCachePolygonPattern = `^${pcbTextCachePointPattern}(?: ${pcbTextCache
 // lib/pcb-text.ts
 var cacheCoordinate = new RegExp(`^${pcbTextCacheCoordinatePattern}$`);
 var nativeFootprintCaptionDefaultSize = 1.27;
-function isExplicitlyHiddenFootprintCaption(record3) {
-  const [hide, duplicate] = children(record3, "hide");
-  return record3[0] === "property" && ["Reference", "Value"].includes(val(record3)) && hide?.length === 2 && hide[1] === "yes" && !duplicate && !record3.includes("hide");
+function isExplicitlyHiddenFootprintCaption(record4) {
+  const [hide, duplicate] = children(record4, "hide");
+  return record4[0] === "property" && ["Reference", "Value"].includes(val(record4)) && hide?.length === 2 && hide[1] === "yes" && !duplicate && !record4.includes("hide");
 }
 function readPCBTextLineSpacing(font, fail9) {
-  const [record3, duplicate] = children(font, "line_spacing");
-  if (!record3) return {};
-  const raw = record3[1];
+  const [record4, duplicate] = children(font, "line_spacing");
+  if (!record4) return {};
+  const raw = record4[1];
   const value = Number(raw);
-  if (duplicate || record3.length !== 2 || typeof raw !== "string" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw) || !(value >= 0 && value <= 1e3))
+  if (duplicate || record4.length !== 2 || typeof raw !== "string" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw) || !(value >= 0 && value <= 1e3))
     return fail9("Invalid native PCB text line spacing.");
   return { lineSpacing: value || 0 };
 }
@@ -8082,9 +8082,9 @@ function readPCBTextFont(text2, font, fail9) {
   if (cache.length < 3 || cache.length > maxPCBTextCachePolygons + 3 || typeof cache[1] !== "string" || !cache[1].startsWith('"') || value.length > 4096 || typeof cache[2] !== "string" || !cacheCoordinate.test(cache[2]) || Math.abs(rotation) > 360)
     return fail9("Invalid PCB text render cache.");
   const polygons = [];
-  for (const record3 of cache.slice(3)) {
-    const pts = Array.isArray(record3) ? child(record3, "pts") : void 0;
-    if (!Array.isArray(record3) || record3[0] !== "polygon" || record3.length !== 2 || !pts || pts.length < 4 || pts.length > maxPCBTextCachePolygonVertices + 1)
+  for (const record4 of cache.slice(3)) {
+    const pts = Array.isArray(record4) ? child(record4, "pts") : void 0;
+    if (!Array.isArray(record4) || record4[0] !== "polygon" || record4.length !== 2 || !pts || pts.length < 4 || pts.length > maxPCBTextCachePolygonVertices + 1)
       return fail9("Unsupported PCB text render cache polygon.");
     polygons.push(
       pts.slice(1).map((point3) => {
@@ -8126,12 +8126,12 @@ function footprintTextPlacement(node, fail9) {
 // lib/pcb-geometry.ts
 var nativePCBPadRoundRectRatio = 0.25;
 function readPCBPadRoundRectRatio(node, fail9) {
-  const [record3, duplicate] = children(node, "roundrect_rratio");
-  if (!record3) return val(node, 3) === "roundrect" ? nativePCBPadRoundRectRatio : void 0;
+  const [record4, duplicate] = children(node, "roundrect_rratio");
+  if (!record4) return val(node, 3) === "roundrect" ? nativePCBPadRoundRectRatio : void 0;
   if (val(node, 3) !== "roundrect") fail9("Only rounded rectangular pads accept a corner ratio.");
-  const raw = record3[1];
+  const raw = record4[1];
   const ratio = Number(raw);
-  if (duplicate || record3.length !== 2 || typeof raw !== "string" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw) || !(ratio >= 0 && ratio <= 0.5))
+  if (duplicate || record4.length !== 2 || typeof raw !== "string" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw) || !(ratio >= 0 && ratio <= 0.5))
     fail9("Pad corner ratio must be between 0 and 0.5.");
   return ratio || 0;
 }
@@ -8263,8 +8263,8 @@ function validatePCBPadTrapezoid(pad, fail9) {
   if (!(x > 0 && y > 0 && Math.abs(dx) / y + Math.abs(dy) / x < 1))
     fail9("The trapezoid pad delta must retain a convex four-corner shape.");
 }
-function readPCBPadTrapezoidDelta(record3, fail9) {
-  const records2 = children(record3, "rect_delta");
+function readPCBPadTrapezoidDelta(record4, fail9) {
+  const records2 = children(record4, "rect_delta");
   if (!records2.length) return;
   const delta = records2[0].slice(1);
   if (records2.length !== 1 || delta.length !== 2 || !delta.every(
@@ -8281,23 +8281,23 @@ function readPCBPadTrapezoidDelta(record3, fail9) {
 function readPCBPadPostMachining(pad, fail9) {
   const machining = {};
   for (const side of ["front", "back"]) {
-    const fields5 = children(pad, `${side}_post_machining`);
-    const [node] = fields5;
+    const fields6 = children(pad, `${side}_post_machining`);
+    const [node] = fields6;
     if (!node) continue;
     const mode = node[1];
-    if (fields5.length !== 1 || mode !== "counterbore" && mode !== "countersink")
+    if (fields6.length !== 1 || mode !== "counterbore" && mode !== "countersink")
       return fail9("Invalid native pad post-machining mode.");
     const result = { mode };
     for (const field of node.slice(2)) {
       if (!Array.isArray(field) || field.length !== 2)
         return fail9("Invalid native pad post-machining parameter.");
-      const [key2, raw] = field;
-      if (key2 !== "size" && key2 !== "depth" && key2 !== "angle" || Object.hasOwn(result, key2) || typeof raw !== "string" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw))
+      const [key4, raw] = field;
+      if (key4 !== "size" && key4 !== "depth" && key4 !== "angle" || Object.hasOwn(result, key4) || typeof raw !== "string" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw))
         return fail9("Invalid native pad post-machining parameter.");
       const value = Number(raw);
-      if (!(value > 0 && value <= (key2 === "angle" ? 180 : 1e3)) || Math.abs(value - Number(value.toFixed(key2 === "angle" ? 1 : 6))) > 1e-9)
+      if (!(value > 0 && value <= (key4 === "angle" ? 180 : 1e3)) || Math.abs(value - Number(value.toFixed(key4 === "angle" ? 1 : 6))) > 1e-9)
         return fail9("Native pad post-machining needs positive values at native precision.");
-      result[key2] = value;
+      result[key4] = value;
     }
     machining[side] = result;
   }
@@ -8309,7 +8309,7 @@ function writePCBPadPostMachining(machining) {
     const operation2 = machining[side];
     if (!operation2) continue;
     const values = ["size", "depth", "angle"].flatMap(
-      (key2) => operation2[key2] === void 0 ? [] : [` (${key2} ${operation2[key2]})`]
+      (key4) => operation2[key4] === void 0 ? [] : [` (${key4} ${operation2[key4]})`]
     );
     records2.push(`(${side}_post_machining ${operation2.mode}${values.join("")})`);
   }
@@ -8394,12 +8394,12 @@ function nativeNumberBox(primitive2, reject) {
   if (!size.x || !size.y) return reject("Degenerate native pad label box.");
   return { size, center: { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 } };
 }
-function nativeCustomPadShapes(record3, reject) {
-  if (!["outline", "convexhull"].includes(record3.clearance) || record3.primitives.length > maxPrimitives)
+function nativeCustomPadShapes(record4, reject) {
+  if (!["outline", "convexhull"].includes(record4.clearance) || record4.primitives.length > maxPrimitives)
     return reject("Unsupported native custom pad clearance or primitive count.");
   const number6 = (value) => nativeCoordinate(value, reject);
   const point3 = (node) => nativeCustomPadPoint(node, reject);
-  const copper = record3.primitives.filter((primitive2) => {
+  const copper = record4.primitives.filter((primitive2) => {
     if (primitive2[0] !== "gr_bbox") return true;
     nativeNumberBox(primitive2, reject);
     return false;
@@ -8596,9 +8596,9 @@ function readCustomPad(pad, reject) {
   const records2 = primitives[0]?.slice(1) ?? [];
   if (primitives.length !== 1 || !records2.length || records2.length > rectangleLimit)
     reject(`Custom pads require one polygon or up to ${rectangleLimit} rectangular primitives.`);
-  const polygons = records2.map((record3) => {
-    if (!Array.isArray(record3)) reject("Invalid custom pad primitive.");
-    return readPadPolygon(record3, reject);
+  const polygons = records2.map((record4) => {
+    if (!Array.isArray(record4)) reject("Invalid custom pad primitive.");
+    return readPadPolygon(record4, reject);
   });
   if (polygons.length > 1 && anchorShape !== "rect")
     reject("Compound custom pads require a rectangular anchor.");
@@ -8617,7 +8617,7 @@ function readBoardCustomPad(pad, geometry2, reject) {
   if (options.length !== 1 || option.length !== 3 || anchor?.length !== 2 || !circular && val(anchor) !== "rect" || clearanceField?.length !== 2 || clearance !== "outline" && clearance !== "convexhull" || primitives.length !== 1)
     return reject("Invalid native custom pad options.");
   const records2 = primitives[0].slice(1).map(
-    (record3) => Array.isArray(record3) ? record3 : reject("Invalid native custom pad primitive.")
+    (record4) => Array.isArray(record4) ? record4 : reject("Invalid native custom pad primitive.")
   );
   const nativeCustomPad = { clearance, primitives: records2 };
   if (!records2.length) return { nativeCustomPad, ...circular ? { customAnchor: "circle" } : {} };
@@ -8720,34 +8720,34 @@ function isPCBViaSpanValid(layers, span) {
 }
 function readPCBViaBackdrills(node, fail9) {
   const result = {};
-  for (const [native, key2] of backdrillFields) {
-    const [record3, repeated] = children(node, native);
-    if (!record3) continue;
-    const [size, extraSize] = children(record3, "size");
-    const [layers, extraLayers] = children(record3, "layers");
+  for (const [native, key4] of backdrillFields) {
+    const [record4, repeated] = children(node, native);
+    if (!record4) continue;
+    const [size, extraSize] = children(record4, "size");
+    const [layers, extraLayers] = children(record4, "layers");
     const start = val(layers);
     const end = pcbCopperLayers.find((layer) => layer === val(layers, 2));
     const diameter = Number(val(size));
-    if (repeated || record3.length !== 3 || extraSize || extraLayers || size?.length !== 2 || !/^[+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(String(size[1])) || !(diameter >= 1e-6 && diameter <= 1e3) || layers?.length !== 3 || start !== "F.Cu" && start !== "B.Cu" || !end)
+    if (repeated || record4.length !== 3 || extraSize || extraLayers || size?.length !== 2 || !/^[+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(String(size[1])) || !(diameter >= 1e-6 && diameter <= 1e3) || layers?.length !== 3 || start !== "F.Cu" && start !== "B.Cu" || !end)
       return fail9("Invalid native via backdrill diameter or layer range.");
-    result[key2] = { diameter, start, end };
+    result[key4] = { diameter, start, end };
   }
   return result.secondary || result.tertiary ? result : void 0;
 }
 function writePCBViaBackdrills(backdrills) {
   if (!backdrills) return "";
-  return backdrillFields.map(([native, key2]) => {
-    const drill = backdrills[key2];
+  return backdrillFields.map(([native, key4]) => {
+    const drill = backdrills[key4];
     return drill ? ` (${native} (size ${drill.diameter}) (layers ${quote(drill.start)} ${quote(drill.end)}))` : "";
   }).join("");
 }
 function readPCBViaSpan(node, layers, fail9) {
   const records2 = children(node, "layers");
-  const [record3] = records2;
-  if (records2.length !== 1 || record3.length !== 3 || record3.slice(1).some((layer) => typeof layer !== "string"))
+  const [record4] = records2;
+  if (records2.length !== 1 || record4.length !== 3 || record4.slice(1).some((layer) => typeof layer !== "string"))
     return fail9("Invalid native via layers.");
-  const start = layers.find((layer) => layer === val(record3));
-  const end = layers.find((layer) => layer === val(record3, 2));
+  const start = layers.find((layer) => layer === val(record4));
+  const end = layers.find((layer) => layer === val(record4, 2));
   const atoms = node.slice(1).filter((entry) => typeof entry === "string" && entry !== "locked");
   const kind = kinds.find((option) => option === atoms[0]);
   if (atoms.length > 1 || atoms.length && !kind)
@@ -8760,22 +8760,22 @@ function readPCBViaSpan(node, layers, fail9) {
     return fail9("Invalid native via span for this copper stack.");
   return { kind, start, end };
 }
-function readPCBViaFlag(node, key2, fail9, allowBare = false) {
-  const records2 = children(node, key2);
-  const [record3] = records2;
-  if (!record3) return;
-  if (records2.length !== 1 || record3.length !== 2 && !(allowBare && record3.length === 1) || record3.length === 2 && record3[1] !== "yes" && record3[1] !== "no")
-    return fail9(`Invalid native via ${key2} setting.`);
-  return record3.length === 1 || record3[1] === "yes";
+function readPCBViaFlag(node, key4, fail9, allowBare = false) {
+  const records2 = children(node, key4);
+  const [record4] = records2;
+  if (!record4) return;
+  if (records2.length !== 1 || record4.length !== 2 && !(allowBare && record4.length === 1) || record4.length === 2 && record4[1] !== "yes" && record4[1] !== "no")
+    return fail9(`Invalid native via ${key4} setting.`);
+  return record4.length === 1 || record4[1] === "yes";
 }
 function readPCBViaPruning(node, fail9) {
   const removeUnusedLayers = readPCBViaFlag(node, "remove_unused_layers", fail9, true);
   const keepEndLayers = readPCBViaFlag(node, "keep_end_layers", fail9, true);
   const startEndOnly = readPCBViaFlag(node, "start_end_only", fail9, true);
-  const [record3, duplicate] = children(node, "zone_layer_connections");
-  if (duplicate || record3?.slice(1).some((entry) => typeof entry !== "string"))
+  const [record4, duplicate] = children(node, "zone_layer_connections");
+  if (duplicate || record4?.slice(1).some((entry) => typeof entry !== "string"))
     return fail9("Invalid native via zone layer connections.");
-  const zoneLayerConnections = record3?.slice(1).map((_, i) => val(record3, i + 1));
+  const zoneLayerConnections = record4?.slice(1).map((_, i) => val(record4, i + 1));
   if (zoneLayerConnections?.some((layer) => !pcbCopperLayers.includes(layer)))
     return fail9("Native via zone connections require copper layers.");
   return {
@@ -8786,7 +8786,7 @@ function readPCBViaPruning(node, fail9) {
   };
 }
 function writePCBViaPruning(pruning) {
-  const fields5 = [
+  const fields6 = [
     ...pruning.removeUnusedLayers === void 0 ? [] : [`(remove_unused_layers ${pruning.removeUnusedLayers ? "yes" : "no"})`],
     ...pruning.keepEndLayers === void 0 ? [] : [`(keep_end_layers ${pruning.keepEndLayers ? "yes" : "no"})`],
     ...pruning.startEndOnly === void 0 ? [] : [`(start_end_only ${pruning.startEndOnly ? "yes" : "no"})`],
@@ -8794,27 +8794,27 @@ function writePCBViaPruning(pruning) {
       `(zone_layer_connections${pruning.zoneLayerConnections.map((layer) => ` ${quote(layer)}`).join("")})`
     ] : []
   ];
-  return fields5.length ? ` ${fields5.join(" ")}` : "";
+  return fields6.length ? ` ${fields6.join(" ")}` : "";
 }
 function readPCBViaTreatment(node, fail9) {
   const treatment = {};
-  for (const key2 of ["capping", "filling"]) {
-    const value = readPCBViaFlag(node, key2, fail9);
-    if (value !== void 0) treatment[key2] = value;
+  for (const key4 of ["capping", "filling"]) {
+    const value = readPCBViaFlag(node, key4, fail9);
+    if (value !== void 0) treatment[key4] = value;
   }
-  for (const key2 of ["covering", "plugging"]) {
-    const records2 = children(node, key2);
-    const [record3] = records2;
-    if (!record3) continue;
-    if (records2.length !== 1 || record3.length < 2 || record3.length > 3)
-      return fail9(`Invalid native via ${key2} settings.`);
+  for (const key4 of ["covering", "plugging"]) {
+    const records2 = children(node, key4);
+    const [record4] = records2;
+    if (!record4) continue;
+    if (records2.length !== 1 || record4.length < 2 || record4.length > 3)
+      return fail9(`Invalid native via ${key4} settings.`);
     const values = {};
-    for (const flag2 of record3.slice(1)) {
+    for (const flag2 of record4.slice(1)) {
       if (!Array.isArray(flag2) || flag2.length !== 2 || flag2[0] !== "front" && flag2[0] !== "back" || flag2[1] !== "yes" && flag2[1] !== "no" || Object.hasOwn(values, flag2[0]))
-        return fail9(`Invalid native via ${key2} settings.`);
+        return fail9(`Invalid native via ${key4} settings.`);
       values[flag2[0]] = flag2[1] === "yes";
     }
-    treatment[key2] = values;
+    treatment[key4] = values;
   }
   return Object.keys(treatment).length ? treatment : void 0;
 }
@@ -8825,14 +8825,14 @@ function pcbViaHasTreatment(treatment) {
 }
 function writePCBViaTreatment(treatment) {
   const flag2 = (value) => value ? "yes" : "no";
-  return ["capping", "covering", "plugging", "filling"].flatMap((key2) => {
-    const value = treatment[key2];
+  return ["capping", "covering", "plugging", "filling"].flatMap((key4) => {
+    const value = treatment[key4];
     if (value === void 0) return [];
-    if (typeof value === "boolean") return [`(${key2} ${flag2(value)})`];
+    if (typeof value === "boolean") return [`(${key4} ${flag2(value)})`];
     const records2 = sides.flatMap(
       (side) => value[side] === void 0 ? [] : [`(${side} ${flag2(value[side])})`]
     );
-    return [`(${key2} ${records2.join(" ")})`];
+    return [`(${key4} ${records2.join(" ")})`];
   }).join(" ");
 }
 
@@ -8842,13 +8842,13 @@ var maxPCBPadstackSize = 1e3;
 
 // lib/pcb-padstack.ts
 function readLayerStack(records2, readLayer, fail9) {
-  const [record3] = records2;
-  if (!record3) return;
-  const modes = children(record3, "mode");
-  const layers = children(record3, "layer");
+  const [record4] = records2;
+  if (!record4) return;
+  const modes = children(record4, "mode");
+  const layers = children(record4, "layer");
   const inner = layers.find((layer) => val(layer) === "Inner");
   const back = layers.find((layer) => val(layer) === "B.Cu");
-  if (records2.length !== 1 || record3.length !== 4 || modes.length !== 1 || modes[0].length !== 2 || modes[0][1] !== "front_inner_back" || layers.length !== 2 || !inner || !back)
+  if (records2.length !== 1 || record4.length !== 4 || modes.length !== 1 || modes[0].length !== 2 || modes[0][1] !== "front_inner_back" || layers.length !== 2 || !inner || !back)
     return fail9(
       "Only native front_inner_back padstacks with Inner and B.Cu records are supported."
     );
@@ -8887,11 +8887,11 @@ function readPCBPadstack(node, fail9) {
     };
   };
   const records2 = children(node, "padstack");
-  const [record3, duplicate] = records2;
-  const mode = record3 && child(record3, "mode");
+  const [record4, duplicate] = records2;
+  const mode = record4 && child(record4, "mode");
   if (mode?.[1] !== "custom") return readLayerStack(records2, readShape, fail9);
-  const layers = children(record3, "layer");
-  if (duplicate || mode.length !== 2 || record3.length !== layers.length + 2 || !layers.length || layers.length > 32)
+  const layers = children(record4, "layer");
+  if (duplicate || mode.length !== 2 || record4.length !== layers.length + 2 || !layers.length || layers.length > 32)
     return fail9("Invalid native custom padstack.");
   const seen = /* @__PURE__ */ new Set();
   return {
@@ -8935,9 +8935,9 @@ function stackLayer(layer) {
 }
 function pcbPadStackShapeOnLayer(pad, layer) {
   if (!pad.padstack) return;
-  const key2 = stackLayer(layer);
+  const key4 = stackLayer(layer);
   const copperLayer = layer.endsWith(".Cu") ? layer : layer.startsWith("B.") ? "B.Cu" : layer.startsWith("F.") ? "F.Cu" : void 0;
-  return "mode" in pad.padstack ? pad.padstack.layers.find(({ layer: layer2 }) => layer2 === copperLayer) ?? pad.padstack.layers.find(({ layer: layer2 }) => layer2 === "F.Cu") : key2 && pad.padstack[key2];
+  return "mode" in pad.padstack ? pad.padstack.layers.find(({ layer: layer2 }) => layer2 === copperLayer) ?? pad.padstack.layers.find(({ layer: layer2 }) => layer2 === "F.Cu") : key4 && pad.padstack[key4];
 }
 function pcbPadWithStackShape(pad, geometry2) {
   const x = geometry2.offset?.x ?? 0;
@@ -8974,8 +8974,8 @@ function pcbViaDiameter(via, layer) {
   return pcbViaLandDiameter(via, layer);
 }
 function pcbViaLandDiameter(via, layer) {
-  const key2 = layer && stackLayer(layer);
-  return (key2 ? via.padstack?.[key2] : void 0) ?? via.diameter;
+  const key4 = layer && stackLayer(layer);
+  return (key4 ? via.padstack?.[key4] : void 0) ?? via.diameter;
 }
 
 // lib/pcb-pad-role.ts
@@ -8999,17 +8999,17 @@ function padApertureLayers(pad) {
 function padHasElectricalPin(pad) {
   return pad.type !== "np_thru_hole" && !padApertureLayers(pad);
 }
-function readPCBPadPruning(record3, fail9) {
-  const flag2 = (key2) => {
-    const [node, duplicate2] = children(record3, key2);
+function readPCBPadPruning(record4, fail9) {
+  const flag2 = (key4) => {
+    const [node, duplicate2] = children(record4, key4);
     if (!node) return;
     if (duplicate2 || node.length !== 2 || node[1] !== "yes" && node[1] !== "no")
-      fail9(`Invalid pad ${key2} setting.`);
+      fail9(`Invalid pad ${key4} setting.`);
     return node[1] === "yes";
   };
   const removeUnusedLayers = flag2("remove_unused_layers");
   const keepEndLayers = flag2("keep_end_layers");
-  const [connectionRecord, duplicate] = children(record3, "zone_layer_connections");
+  const [connectionRecord, duplicate] = children(record4, "zone_layer_connections");
   if (duplicate || connectionRecord?.slice(1).some((item) => typeof item !== "string"))
     fail9("Invalid pad zone_layer_connections.");
   const zoneLayerConnections = connectionRecord?.slice(1).map((_, i) => val(connectionRecord, i + 1));
@@ -9099,27 +9099,27 @@ var defaultPCBTeardropThermal = 0.5;
 function readPCBTeardropSettings(owner, fail9) {
   const records2 = children(owner, "teardrops");
   if (!records2.length) return void 0;
-  const [record3] = records2;
-  if (records2.length !== 1 || record3.length < 2) return fail9("Invalid teardrop settings.");
+  const [record4] = records2;
+  if (records2.length !== 1 || record4.length < 2) return fail9("Invalid teardrop settings.");
   const settings = {};
-  const remaining = new Set(record3.slice(1));
-  for (const key2 of Object.keys(pcbTeardropDimensionFields)) {
-    const field = child(record3, pcbTeardropDimensionFields[key2]);
+  const remaining = new Set(record4.slice(1));
+  for (const key4 of Object.keys(pcbTeardropDimensionFields)) {
+    const field = child(record4, pcbTeardropDimensionFields[key4]);
     if (!field) continue;
     const value = field[1];
     const number6 = Number(value);
     if (field.length !== 2 || typeof value !== "string" || !/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value) || !Number.isFinite(number6) || number6 > maxPCBTeardropParameter)
-      return fail9(`Invalid teardrop ${pcbTeardropDimensionFields[key2]}.`);
-    settings[key2] = number6;
+      return fail9(`Invalid teardrop ${pcbTeardropDimensionFields[key4]}.`);
+    settings[key4] = number6;
     remaining.delete(field);
   }
-  for (const key2 of Object.keys(pcbTeardropOptionFields)) {
-    const field = child(record3, pcbTeardropOptionFields[key2]);
+  for (const key4 of Object.keys(pcbTeardropOptionFields)) {
+    const field = child(record4, pcbTeardropOptionFields[key4]);
     if (!field) continue;
     const value = field[1];
     if (field.length !== 2 || value !== "yes" && value !== "no")
-      return fail9(`Invalid teardrop ${pcbTeardropOptionFields[key2]}.`);
-    settings[key2] = value === "yes";
+      return fail9(`Invalid teardrop ${pcbTeardropOptionFields[key4]}.`);
+    settings[key4] = value === "yes";
     remaining.delete(field);
   }
   if (remaining.size) return fail9("Teardrop settings contain an unsupported or duplicate field.");
@@ -9127,24 +9127,24 @@ function readPCBTeardropSettings(owner, fail9) {
 }
 function writePCBTeardropSettings(settings) {
   if (!settings) return "";
-  const fields5 = [];
-  for (const key2 of Object.keys(pcbTeardropDimensionFields)) {
-    if (settings[key2] !== void 0) fields5.push(`(${pcbTeardropDimensionFields[key2]} ${settings[key2]})`);
+  const fields6 = [];
+  for (const key4 of Object.keys(pcbTeardropDimensionFields)) {
+    if (settings[key4] !== void 0) fields6.push(`(${pcbTeardropDimensionFields[key4]} ${settings[key4]})`);
   }
-  for (const key2 of Object.keys(pcbTeardropOptionFields)) {
-    if (settings[key2] !== void 0)
-      fields5.push(`(${pcbTeardropOptionFields[key2]} ${settings[key2] ? "yes" : "no"})`);
+  for (const key4 of Object.keys(pcbTeardropOptionFields)) {
+    if (settings[key4] !== void 0)
+      fields6.push(`(${pcbTeardropOptionFields[key4]} ${settings[key4] ? "yes" : "no"})`);
   }
-  return fields5.length ? `(teardrops ${fields5.join(" ")})` : "";
+  return fields6.length ? `(teardrops ${fields6.join(" ")})` : "";
 }
 function readPCBTeardropKind(zone, fail9) {
   const records2 = children(zone, "attr");
   if (!records2.length) return void 0;
-  const [record3] = records2;
-  const teardrop = child(record3, "teardrop");
+  const [record4] = records2;
+  const teardrop = child(record4, "teardrop");
   const type = child(teardrop ?? [], "type");
   const value = type?.[1];
-  if (records2.length !== 1 || record3.length !== 2 || teardrop?.length !== 2 || type?.length !== 2 || value !== "padvia" && value !== "track_end")
+  if (records2.length !== 1 || record4.length !== 2 || teardrop?.length !== 2 || type?.length !== 2 || value !== "padvia" && value !== "track_end")
     return fail9("Unsupported PCB zone attribute.");
   return value;
 }
@@ -9154,11 +9154,11 @@ var sides2 = ["front", "back"];
 function readPCBViaTenting(node, fail9) {
   const records2 = children(node, "tenting");
   if (records2.length === 0) return;
-  const [record3] = records2;
-  if (records2.length !== 1 || record3.length < 2 || record3.length > 3)
+  const [record4] = records2;
+  if (records2.length !== 1 || record4.length < 2 || record4.length > 3)
     return fail9("Invalid via tenting settings.");
   const tenting = {};
-  for (const side of record3.slice(1)) {
+  for (const side of record4.slice(1)) {
     if (!Array.isArray(side) || side.length !== 2 || side[0] !== "front" && side[0] !== "back" || side[1] !== "yes" && side[1] !== "no" || Object.hasOwn(tenting, side[0]))
       return fail9("Invalid via tenting settings.");
     tenting[side[0]] = side[1] === "yes";
@@ -9213,8 +9213,8 @@ function readBarcode(node) {
   const kind = val(child(node, "type"));
   const knockout = val(child(node, "knockout"));
   const margins = child(node, "margins");
-  const numeric = (record3, index = 1) => {
-    const value2 = val(record3, index);
+  const numeric = (record4, index = 1) => {
+    const value2 = val(record4, index);
     return value2 ? Number(value2) : NaN;
   };
   const x = numeric(position2);
@@ -9301,43 +9301,43 @@ var strokeTypes = ["default", "solid", "dash", "dot", "dash_dot", "dash_dot_dot"
 var fail2 = () => {
   throw new Error("KiCad PCB: Unsupported native PCB table geometry or cell fields.");
 };
-function fields3(record3, offset2, names) {
+function fields3(record4, offset2, names) {
   const result = /* @__PURE__ */ new Map();
-  for (const entry of record3.slice(offset2)) {
+  for (const entry of record4.slice(offset2)) {
     if (!Array.isArray(entry) || typeof entry[0] !== "string" || !names.includes(entry[0]) || result.has(entry[0]))
       return fail2();
     result.set(entry[0], entry);
   }
   return result;
 }
-function number(record3, index = 1) {
-  const atom2 = val(record3, index);
+function number(record4, index = 1) {
+  const atom2 = val(record4, index);
   const value = Number(atom2);
   return !atom2 || !Number.isFinite(value) || Math.abs(value) > 1e5 ? fail2() : value;
 }
-function point(record3) {
-  return record3?.length === 3 ? { x: number(record3), y: number(record3, 2) } : fail2();
+function point(record4) {
+  return record4?.length === 3 ? { x: number(record4), y: number(record4, 2) } : fail2();
 }
-function flag(record3) {
-  return record3?.length === 2 && (record3[1] === "yes" || record3[1] === "no") ? record3[1] === "yes" : fail2();
+function flag(record4) {
+  return record4?.length === 2 && (record4[1] === "yes" || record4[1] === "no") ? record4[1] === "yes" : fail2();
 }
-function positiveSizes(record3) {
-  if (!record3 || record3.length < 2 || record3.length > 257) return fail2();
-  return record3.slice(1).map((_, index) => {
-    const size = number(record3, index + 1);
+function positiveSizes(record4) {
+  if (!record4 || record4.length < 2 || record4.length > 257) return fail2();
+  return record4.slice(1).map((_, index) => {
+    const size = number(record4, index + 1);
     return size > 0 ? size : fail2();
   });
 }
-function strokeSettings(record3, keys3) {
-  if (!record3) return fail2();
-  const values = fields3(record3, 1, [...keys3, "stroke"]);
+function strokeSettings(record4, keys3) {
+  if (!record4) return fail2();
+  const values = fields3(record4, 1, [...keys3, "stroke"]);
   const stroke = values.get("stroke");
   const width = child(stroke ?? [], "width");
   const type = child(stroke ?? [], "type");
   const kind = strokeTypes.find((name) => name === val(type));
   if (stroke?.length !== 3 || width?.length !== 2 || type?.length !== 2 || !kind) return fail2();
   return {
-    enabled: keys3.map((key2) => flag(values.get(key2))),
+    enabled: keys3.map((key4) => flag(values.get(key4))),
     width: number(width),
     stroke: kind
   };
@@ -9345,9 +9345,9 @@ function strokeSettings(record3, keys3) {
 var uuidPattern2 = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 var samePoint = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) <= 3e-6;
 var sameSize = (value, expected) => Math.abs(value - expected) <= 3e-6;
-function readNativePCBTable(record3) {
-  if (record3[0] !== "table") return fail2();
-  const native = fields3(record3, 1, [
+function readNativePCBTable(record4) {
+  if (record4[0] !== "table") return fail2();
+  const native = fields3(record4, 1, [
     "column_count",
     "uuid",
     "layer",
@@ -9495,17 +9495,17 @@ var footprintZoneOverrideNames = pcbFootprintZoneOverrideFields.map(([native]) =
 var padZoneOverrideNames = pcbPadZoneOverrideFields.map(([native]) => native);
 function readZoneOverrides(node, footprint = false) {
   const overrides = {};
-  const fields5 = footprint ? pcbFootprintZoneOverrideFields : pcbPadZoneOverrideFields;
-  for (const [native, key2] of fields5) {
+  const fields6 = footprint ? pcbFootprintZoneOverrideFields : pcbPadZoneOverrideFields;
+  for (const [native, key4] of fields6) {
     const records2 = children(node, native);
     if (!records2.length) continue;
-    const [record3] = records2;
-    if (records2.length !== 1 || record3.length !== 2 || typeof record3[1] !== "string")
+    const [record4] = records2;
+    if (records2.length !== 1 || record4.length !== 2 || typeof record4[1] !== "string")
       fail3(`Invalid ${native} override.`);
-    const value = number2(record3);
-    if (key2 === "zoneConnect" ? !Number.isInteger(value) || value < -1 || value > 3 : value < 0)
+    const value = number2(record4);
+    if (key4 === "zoneConnect" ? !Number.isInteger(value) || value < -1 || value > 3 : value < 0)
       fail3(`Invalid ${native} override.`);
-    overrides[key2] = value;
+    overrides[key4] = value;
   }
   return overrides;
 }
@@ -9628,7 +9628,7 @@ function textData(n, value, at = child(n, "at")) {
   };
 }
 function readBoardTextBox(n, common, readText = textData) {
-  const fields5 = [
+  const fields6 = [
     "start",
     "end",
     "pts",
@@ -9643,8 +9643,8 @@ function readBoardTextBox(n, common, readText = textData) {
     "stroke",
     "knockout"
   ];
-  allow(n, fields5, "text box");
-  if (fields5.some((key2) => children(n, key2).length > 1) || typeof n[1] !== "string" || !n[1].startsWith('"'))
+  allow(n, fields6, "text box");
+  if (fields6.some((key4) => children(n, key4).length > 1) || typeof n[1] !== "string" || !n[1].startsWith('"'))
     return fail3("Invalid PCB text box fields.");
   const boundary = child(n, "pts");
   const a = child(n, "start");
@@ -9656,11 +9656,11 @@ function readBoardTextBox(n, common, readText = textData) {
   const outline = boundary ? points(boundary) : void 0;
   const margins = child(n, "margins");
   if (margins?.length !== 5) return fail3("PCB text box requires four native margins.");
-  const flag2 = (key2) => {
-    const record3 = child(n, key2);
-    if (record3?.length !== 2 || record3[1] !== "yes" && record3[1] !== "no")
-      return fail3(`Invalid PCB text box ${key2}.`);
-    return record3[1] === "yes";
+  const flag2 = (key4) => {
+    const record4 = child(n, key4);
+    if (record4?.length !== 2 || record4[1] !== "yes" && record4[1] !== "no")
+      return fail3(`Invalid PCB text box ${key4}.`);
+    return record4[1] === "yes";
   };
   const stroke = child(n, "stroke");
   const strokeType = val(child(stroke ?? [], "type"));
@@ -9689,8 +9689,8 @@ function readBoardTextBox(n, common, readText = textData) {
     }
   };
 }
-function readNativePCBTableDrawing(record3) {
-  const table = readNativePCBTable(record3);
+function readNativePCBTableDrawing(record4) {
+  const table = readNativePCBTable(record4);
   return {
     id: table.id,
     layer: table.layer,
@@ -9711,13 +9711,13 @@ var nativePCBTableDrawings = /* @__PURE__ */ new WeakMap();
 function pcbTableDrawings(records2) {
   if (!records2?.length) return [];
   if (records2.length > 32) return fail3("A board can contain at most 32 native tables.");
-  return records2.map((record3) => {
-    const cached2 = nativePCBTableDrawings.get(record3);
+  return records2.map((record4) => {
+    const cached2 = nativePCBTableDrawings.get(record4);
     if (cached2) return cached2;
-    const drawing = readNativePCBTableDrawing(record3);
-    if (!isOwnedProjectNode(record3)) return drawing;
+    const drawing = readNativePCBTableDrawing(record4);
+    if (!isOwnedProjectNode(record4)) return drawing;
     const owned = ownProjectData(drawing);
-    nativePCBTableDrawings.set(record3, owned);
+    nativePCBTableDrawings.set(record4, owned);
     return owned;
   });
 }
@@ -9732,11 +9732,11 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
   const version = boardVersion(tree);
   if (version !== KICAD_PCB_VERSION && !hasKiCad10Generator(tree))
     fail3(`Unsupported board format ${version}. Use KiCad 10.`);
-  const normalized = normalizeNativePCBIdentifiers(tree);
-  const textVariables = validateNativeBoardMetadata(normalized);
-  validatePCBAssemblyVariants(normalized);
-  validateNativePCBEmbeddedFiles(normalized);
-  const root = expandNativeBoardZones(normalized, stableIdSeed);
+  const normalized2 = normalizeNativePCBIdentifiers(tree);
+  const textVariables = validateNativeBoardMetadata(normalized2);
+  validatePCBAssemblyVariants(normalized2);
+  validateNativePCBEmbeddedFiles(normalized2);
+  const root = expandNativeBoardZones(normalized2, stableIdSeed);
   allow(
     root,
     [
@@ -9776,8 +9776,8 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
     ],
     "board"
   );
-  const stable = (key2) => nativeIdentity(stableIdSeed + ": " + key2);
-  const id = (n, key2) => val(child(n, "uuid")) || stable(key2);
+  const stable = (key4) => nativeIdentity(stableIdSeed + ": " + key4);
+  const id = (n, key4) => val(child(n, "uuid")) || stable(key4);
   const nativeRectangleIds = /* @__PURE__ */ new Set();
   const groupLocked = nativePCBGroupLocks(root);
   const groupLocks = [];
@@ -9802,8 +9802,8 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
     if (!nets.has(name)) nets.set(name, stable("net:" + name));
     return nets.get(name);
   };
-  const readText = (record3, literal, at) => {
-    const text2 = textData(record3, literal, at);
+  const readText = (record4, literal, at) => {
+    const text2 = textData(record4, literal, at);
     if (!textVariables.size || !literal.includes("${")) return text2;
     let length = literal.length;
     const value = literal.replace(/\$\{([^{}]+)\}/g, (token, name) => {
@@ -9816,12 +9816,12 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
     });
     return value === literal ? text2 : { ...text2, nativeExpansion: { source: literal, value } };
   };
-  const graph = (n, key2, footprintRotation) => {
+  const graph = (n, key4, footprintRotation) => {
     const kind = String(n[0]).replace(/^(fp|gr)_/, "");
     const nativeLayer = child(n, "layer");
     const nativeLayers = child(n, "layers");
     const layer = val(nativeLayer ?? nativeLayers);
-    const recordId = id(n, key2);
+    const recordId = id(n, key4);
     const common = {
       id: recordId,
       layer,
@@ -9829,11 +9829,11 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
       ...lock(n, recordId)
     };
     if (kind === "point") {
-      const fields5 = ["at", "size", "layer", "uuid", "locked"];
-      allow(n, fields5, "board reference point");
+      const fields6 = ["at", "size", "layer", "uuid", "locked"];
+      allow(n, fields6, "board reference point");
       const anchor = child(n, "at");
       const size = child(n, "size");
-      if (anchor?.length !== 3 || size?.length !== 2 || fields5.some((field) => children(n, field).length > 1))
+      if (anchor?.length !== 3 || size?.length !== 2 || fields6.some((field) => children(n, field).length > 1))
         return fail3("Invalid board reference point.");
       const start = point2(anchor);
       return { ...common, kind, start, end: start, width: number2(size) };
@@ -10083,7 +10083,7 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
     if (kind !== "line") fail3(`Unsupported graphic ${kind}.`);
     return { ...common, ...extra, start: point2(child(n, "start")), end: point2(child(n, "end")) };
   };
-  const zone = (n, key2, local = (p) => p) => {
+  const zone = (n, key4, local = (p) => p) => {
     allow(
       n,
       [
@@ -10138,10 +10138,10 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
       (option) => option === hatchBorder?.[1]
     );
     const hatchFields = pcbZoneHatchNumericFields.map(([field]) => {
-      const [record3, duplicate] = children(fill, field);
-      if (duplicate || record3 && (record3.length !== 2 || typeof record3[1] !== "string"))
+      const [record4, duplicate] = children(fill, field);
+      if (duplicate || record4 && (record4.length !== 2 || typeof record4[1] !== "string"))
         fail3(`Invalid native zone ${field} setting.`);
-      return record3 && number2(record3);
+      return record4 && number2(record4);
     });
     let hatchFill;
     if (fillMode || hatchBorder || hatchFields.some((field) => field !== void 0)) {
@@ -10256,7 +10256,7 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
     const teardrop = readPCBTeardropKind(n, fail3);
     const thermalGap = child(fill, "thermal_gap");
     const thermalBridge = child(fill, "thermal_bridge_width");
-    const recordId = id(n, key2);
+    const recordId = id(n, key4);
     const layer = val(child(n, "layer"));
     return {
       id: recordId,
@@ -10298,8 +10298,8 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
   );
   const rootPrefix = `/${schematic.id.toLowerCase()}`;
   const relativePath = (path) => {
-    const normalized2 = path.toLowerCase();
-    return normalized2.startsWith(rootPrefix + "/") ? normalized2.slice(rootPrefix.length) : normalized2;
+    const normalized3 = path.toLowerCase();
+    return normalized3.startsWith(rootPrefix + "/") ? normalized3.slice(rootPrefix.length) : normalized3;
   };
   const byPath = schematic.symbolPath && new Map(schematic.parts.map((part2) => [relativePath(schematic.symbolPath(part2.id)), part2]));
   const footprints = children(root, "footprint").map((n, fi) => {
@@ -10353,10 +10353,10 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
     const versions = children(n, "version");
     if (versions.length > 1 || versions[0] && (versions[0].length !== 2 || typeof versions[0][1] !== "string" || !/^\d{8}$/.test(versions[0][1]) || versions[0][1] > KICAD_PCB_VERSION))
       fail3("Invalid or unsupported native embedded footprint format version.");
-    for (const key2 of ["generator", "generator_version"]) {
-      const fields5 = children(n, key2);
-      if (fields5.length > 1 || fields5.some((field) => field.length !== 2 || typeof field[1] !== "string" || !val(field)))
-        fail3(`Invalid native embedded footprint ${key2}.`);
+    for (const key4 of ["generator", "generator_version"]) {
+      const fields6 = children(n, key4);
+      if (fields6.length > 1 || fields6.some((field) => field.length !== 2 || typeof field[1] !== "string" || !val(field)))
+        fail3(`Invalid native embedded footprint ${key4}.`);
     }
     const placed = children(n, "placed");
     if (placed.length > 1 || placed[0] && (placed[0].length !== 2 || !["yes", "no"].includes(val(placed[0]))))
@@ -10388,7 +10388,7 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
     }
     const referenceField = children(n, "property").find((p) => val(p) === "Reference");
     const valueField = children(n, "property").find((p) => val(p) === "Value");
-    if ([referenceField, valueField].some((record3) => record3 && typeof record3[2] !== "string"))
+    if ([referenceField, valueField].some((record4) => record4 && typeof record4[2] !== "string"))
       fail3("Invalid native footprint caption.");
     const reference = val(referenceField, 2), value = val(valueField, 2);
     const originalReference = reverseReferences.get(reference) ?? reference;
@@ -10447,10 +10447,10 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
         ],
         "pad"
       );
-      for (const key2 of ["pinfunction", "pintype"]) {
-        const fields5 = children(p, key2);
-        if (fields5.length > 1 || fields5.some((field) => field.length !== 2 || typeof field[1] !== "string"))
-          fail3(`Pad has invalid ${key2} metadata.`);
+      for (const key4 of ["pinfunction", "pintype"]) {
+        const fields6 = children(p, key4);
+        if (fields6.length > 1 || fields6.some((field) => field.length !== 2 || typeof field[1] !== "string"))
+          fail3(`Pad has invalid ${key4} metadata.`);
       }
       const drills = children(p, "drill");
       if (drills.length > 1) fail3("A pad repeats its drill.");
@@ -10500,7 +10500,7 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
         layers: child(p, "layers").slice(1).map((_, i) => val(child(p, "layers"), i + 1))
       };
       validatePCBPadTrapezoid(result, fail3);
-      for (const [key2, native] of [
+      for (const [key4, native] of [
         ["dieLength", "die_length"],
         ["dieDelay", "die_delay"],
         ["chamferRatio", "chamfer_ratio"],
@@ -10509,10 +10509,10 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
         ["solderPasteMarginRatio", "solder_paste_margin_ratio"],
         ["thermalBridgeAngle", "thermal_bridge_angle"]
       ]) {
-        const fields5 = children(p, native);
-        if (!fields5.length) continue;
-        if (fields5.length !== 1 || fields5[0].length !== 2) fail3(`Invalid native pad ${native}.`);
-        result[key2] = number2(fields5[0]);
+        const fields6 = children(p, native);
+        if (!fields6.length) continue;
+        if (fields6.length !== 1 || fields6[0].length !== 2) fail3(`Invalid native pad ${native}.`);
+        result[key4] = number2(fields6[0]);
       }
       if (child(p, "chamfer"))
         result.chamfer = child(p, "chamfer").slice(1).map((_, i) => val(child(p, "chamfer"), i + 1));
@@ -10540,12 +10540,12 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
       if (g.text?.property === "Reference") g.text.value = "${REFERENCE}";
       if (g.text?.property === "Value") g.text.value = "${VALUE}";
     }
-    const referencePoints = children(n, "point").map((record3) => {
-      const position2 = child(record3, "at");
-      const size = child(record3, "size");
-      const layer = child(record3, "layer");
-      const uuid2 = child(record3, "uuid");
-      if (record3.length !== 5 || position2?.length !== 3 || size?.length !== 2 || layer?.length !== 2 || uuid2?.length !== 2)
+    const referencePoints = children(n, "point").map((record4) => {
+      const position2 = child(record4, "at");
+      const size = child(record4, "size");
+      const layer = child(record4, "layer");
+      const uuid2 = child(record4, "uuid");
+      if (record4.length !== 5 || position2?.length !== 3 || size?.length !== 2 || layer?.length !== 2 || uuid2?.length !== 2)
         fail3("Invalid footprint reference point.");
       const layerName = pcbBoardLayers.find((name) => name === val(layer));
       if (!layerName) return fail3("Unsupported footprint reference point layer.");
@@ -10742,7 +10742,7 @@ function parseKiCadPCBTree(tree, schematic, stableIdSeed, referenceMapping = {})
   };
   return {
     board,
-    normalized,
+    normalized: normalized2,
     nativeRectangleIds,
     audit: {
       footprints: footprints.length,
@@ -10843,7 +10843,7 @@ var pcbDesignRuleLimitKeys = Object.keys(pcbDesignRuleLimits);
 var pcbDesignRuleScopeKeys = Object.keys(pcbDesignRuleScopes);
 var defaultPCBDesignRules = {
   ...Object.fromEntries(
-    pcbDesignRuleLimitKeys.map((key2) => [key2, pcbDesignRuleLimits[key2][0]])
+    pcbDesignRuleLimitKeys.map((key4) => [key4, pcbDesignRuleLimits[key4][0]])
   ),
   scopes: pcbDesignRuleScopeKeys,
   useZoneClearance: false,
@@ -10872,14 +10872,14 @@ function readKiCadPCBDesignRuleLimits(project, defaults) {
   const design = nativeRuleObject(board.design_settings);
   const rules = nativeRuleObject(design.rules);
   return Object.fromEntries(
-    pcbDesignRuleLimitKeys.map((key2) => {
-      const [, defaultValue, nativeKey] = pcbDesignRuleLimits[key2];
-      const value = Object.hasOwn(rules, nativeKey) ? rules[nativeKey] : defaults?.[key2] ?? defaultValue;
+    pcbDesignRuleLimitKeys.map((key4) => {
+      const [, defaultValue, nativeKey] = pcbDesignRuleLimits[key4];
+      const value = Object.hasOwn(rules, nativeKey) ? rules[nativeKey] : defaults?.[key4] ?? defaultValue;
       if (!validPCBDesignRuleLimit(value))
         throw new Error(
           `KiCad constraint ${nativeKey} is outside the supported 0 to 1000 mm range.`
         );
-      return [key2, value];
+      return [key4, value];
     })
   );
 }
@@ -10941,10 +10941,10 @@ function groupCircuit(circuit, joinNames = true, includeInterfaces = false) {
     const positions = pinPositions(part2, library);
     definitions.forEach((pin, i) => {
       const index = add2(positions[i]), number6 = val(child(pin, "number"));
-      const key2 = JSON.stringify([part2.ref, number6]);
-      const previous = physical.get(key2);
+      const key4 = JSON.stringify([part2.ref, number6]);
+      const previous = physical.get(key4);
       if (previous !== void 0) join(index, previous);
-      physical.set(key2, index);
+      physical.set(key4, index);
       pins.push(
         { key: documentPinKey(part2.id, number6), index },
         { key: documentPhysicalPinKey(part2.ref, number6), index }
@@ -10978,21 +10978,21 @@ function groupCircuit(circuit, joinNames = true, includeInterfaces = false) {
     }
     for (let x = minX; x <= maxX; x++)
       for (let y = minY; y <= maxY; y++) {
-        const key2 = bucketKey(x, y), list2 = buckets.get(key2) ?? [];
+        const key4 = bucketKey(x, y), list2 = buckets.get(key4) ?? [];
         list2.push(i);
-        buckets.set(key2, list2);
+        buckets.set(key4, list2);
       }
   });
   const coordinates = /* @__PURE__ */ new Map();
   let comparisons = 0;
   points2.forEach((p, i) => {
-    const key2 = `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
-    const previous = coordinates.get(key2);
+    const key4 = `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
+    const previous = coordinates.get(key4);
     if (previous !== void 0) {
       join(i, previous);
       return;
     }
-    coordinates.set(key2, i);
+    coordinates.set(key4, i);
     const candidates = [
       ...buckets.get(bucketKey(Math.floor(p.x / cell), Math.floor(p.y / cell))) ?? [],
       ...long
@@ -11018,9 +11018,9 @@ function groupCircuit(circuit, joinNames = true, includeInterfaces = false) {
   }
   const groups = /* @__PURE__ */ new Map();
   const group = (index) => {
-    const key2 = root(index);
-    if (!groups.has(key2)) groups.set(key2, { wires: [], junctions: [], labels: [], pins: [] });
-    return groups.get(key2);
+    const key4 = root(index);
+    if (!groups.has(key4)) groups.set(key4, { wires: [], junctions: [], labels: [], pins: [] });
+    return groups.get(key4);
   };
   wires.forEach((index, i) => group(index).wires.push(i));
   junctions.forEach((index, i) => group(index).junctions.push(i));
@@ -11062,8 +11062,8 @@ function retainNetworkDrawing(drawing) {
   const first = drawing.wires?.[0] ?? drawing.labels?.[0] ?? drawing.junctions?.[0];
   if (!first || !isOwnedProjectNode(first)) return drawing;
   const cached2 = ownedNetworkDrawings.get(first);
-  if (cached2 && ["wires", "junctions", "labels"].every((key2) => {
-    const before = cached2[key2] ?? [], after = drawing[key2] ?? [];
+  if (cached2 && ["wires", "junctions", "labels"].every((key4) => {
+    const before = cached2[key4] ?? [], after = drawing[key4] ?? [];
     return before.length === after.length && before.every((item, index) => item === after[index]);
   }))
     return cached2;
@@ -11126,8 +11126,8 @@ function unlinkedCopper(items) {
 }
 function retainNetPacket(net, packet) {
   const cached2 = ownedNetPackets.get(net);
-  if (cached2?.order === packet.order && ["tracks", "arcTracks", "vias", "zones"].every((key2) => {
-    const previous = cached2[key2] ?? [], next = packet[key2] ?? [];
+  if (cached2?.order === packet.order && ["tracks", "arcTracks", "vias", "zones"].every((key4) => {
+    const previous = cached2[key4] ?? [], next = packet[key4] ?? [];
     return previous.length === next.length && previous.every((item, index) => item === next[index]);
   }))
     return cached2;
@@ -11137,9 +11137,9 @@ function retainNetPacket(net, packet) {
 }
 var ownedBoardDocuments = /* @__PURE__ */ new WeakMap();
 var nativeNames = new Map(
-  Object.entries(simulationFieldNames).map(([key2, name]) => [
+  Object.entries(simulationFieldNames).map(([key4, name]) => [
     name,
-    key2
+    key4
   ])
 );
 function packComponent(component) {
@@ -11148,12 +11148,12 @@ function packComponent(component) {
   if (cached2) return cached2;
   const copy = { ...component };
   const simulation = { ...copy.simulation };
-  const fields5 = {};
-  for (const [key2, value] of Object.entries(copy.fields ?? {})) {
-    const native = nativeNames.get(key2);
+  const fields6 = {};
+  for (const [key4, value] of Object.entries(copy.fields ?? {})) {
+    const native = nativeNames.get(key4);
     if (native) simulation[native] = value;
-    else if (key2.startsWith("Sim.")) (simulation.fields ??= {})[key2] = value;
-    else fields5[key2] = value;
+    else if (key4.startsWith("Sim.")) (simulation.fields ??= {})[key4] = value;
+    else fields6[key4] = value;
   }
   const flags = copy.kicad?.filter((node) => node[0] === "exclude_from_sim") ?? [];
   if (flags.length > 1)
@@ -11169,7 +11169,7 @@ function packComponent(component) {
   delete copy.simulation;
   const result = {
     ...copy,
-    ...Object.keys(fields5).length ? { fields: fields5 } : {},
+    ...Object.keys(fields6).length ? { fields: fields6 } : {},
     ...Object.keys(simulation).length ? { simulation } : {}
   };
   if (result.simulation && component.fields) {
@@ -11197,24 +11197,24 @@ function attachFootprints(source, footprints) {
 }
 function unpackFields(component) {
   const { simulation } = component;
-  const fields5 = { ...component.fields };
-  if (!simulation) return fields5;
-  for (const [name, key2] of nativeNames) {
-    const value = simulation[key2];
+  const fields6 = { ...component.fields };
+  if (!simulation) return fields6;
+  for (const [name, key4] of nativeNames) {
+    const value = simulation[key4];
     if (value !== void 0) {
-      if (Object.hasOwn(fields5, name))
+      if (Object.hasOwn(fields6, name))
         invalid2(`${component.reference}: duplicate simulation field ${name}.`);
-      fields5[name] = value;
+      fields6[name] = value;
     }
   }
   for (const [name, value] of Object.entries(simulation.fields ?? {})) {
-    if (nativeNames.has(name) || !name.startsWith("Sim.") || Object.hasOwn(fields5, name))
+    if (nativeNames.has(name) || !name.startsWith("Sim.") || Object.hasOwn(fields6, name))
       invalid2(`${component.reference}: invalid simulation field ${name}.`);
-    fields5[name] = value;
+    fields6[name] = value;
   }
-  if (simulation.valueFormat && Object.hasOwn(fields5, "Sim.Params"))
+  if (simulation.valueFormat && Object.hasOwn(fields6, "Sim.Params"))
     invalid2(`${component.reference}: simulation.valueFormat replaces Sim.Params; edit value only.`);
-  return fields5;
+  return fields6;
 }
 function groupProjectDocument(document2, project, shared = false) {
   const shareGeometry = !!project.pcb && isOwnedPCB(project.pcb);
@@ -11264,11 +11264,11 @@ function groupProjectDocument(document2, project, shared = false) {
     for (const [index, group] of groups.entries()) {
       let drawing = {};
       let first;
-      for (const key2 of ["wires", "junctions", "labels"]) {
-        if (group[key2].length)
-          drawing[key2] = group[key2].map((index2) => {
-            const order = positions[key2].get(circuit[key2][index2].id);
-            const item = sheet[key2][order];
+      for (const key4 of ["wires", "junctions", "labels"]) {
+        if (group[key4].length)
+          drawing[key4] = group[key4].map((index2) => {
+            const order = positions[key4].get(circuit[key4][index2].id);
+            const item = sheet[key4][order];
             if (first === void 0 || item.id < first) first = item.id;
             return packDrawing(item, order);
           });
@@ -11283,11 +11283,11 @@ function groupProjectDocument(document2, project, shared = false) {
     }
     if (board2) {
       if (!cachedNetworks)
-        for (const key2 of ["tracks", "arcTracks", "vias", "zones"])
-          board2[key2]?.forEach((item, order) => {
+        for (const key4 of ["tracks", "arcTracks", "vias", "zones"])
+          board2[key4]?.forEach((item, order) => {
             if (!item.netId) return;
             const net = byId.get(item.netId);
-            (net.pcb[key2] ??= []).push(packCopper(item, order));
+            (net.pcb[key4] ??= []).push(packCopper(item, order));
           });
       if (shareGeometry && !cachedNetworks) {
         const packets = /* @__PURE__ */ new Map();
@@ -11388,12 +11388,12 @@ function omitNativeDefaults(nodes, defaults) {
   if (!nodes?.length) return [];
   const counts = /* @__PURE__ */ new Map();
   for (const node of nodes) {
-    const key2 = String(node[0]);
-    if (defaults.has(key2)) counts.set(key2, (counts.get(key2) ?? 0) + 1);
+    const key4 = String(node[0]);
+    if (defaults.has(key4)) counts.set(key4, (counts.get(key4) ?? 0) + 1);
   }
   return nodes.filter((node) => {
-    const key2 = String(node[0]);
-    return counts.get(key2) !== 1 || defaults.get(key2) !== JSON.stringify(node);
+    const key4 = String(node[0]);
+    return counts.get(key4) !== 1 || defaults.get(key4) !== JSON.stringify(node);
   });
 }
 var defaultFieldLayout = (p) => [
@@ -11461,7 +11461,7 @@ function documentComponent(node) {
   const {
     Reference = "",
     Value = "",
-    ...fields5
+    ...fields6
   } = Object.fromEntries(Array.from(properties2, ([name, property2]) => [name, val(property2, 2)]));
   const libraryName = child(node, "lib_name");
   const libraryId = val(child(node, "lib_id"));
@@ -11480,17 +11480,17 @@ function documentComponent(node) {
   };
   component.kicad = omitNativeDefaults(component.kicad, componentDefaults);
   if (!component.kicad.length) delete component.kicad;
-  const params = fields5["Sim.Params"];
+  const params = fields6["Sim.Params"];
   if (Value === "${SIM.PARAMS}" && params) {
     const parameter = singleSimulationParameter(params);
     component.value = parameter?.value ?? params;
     component.simulation = {
       valueFormat: parameter ? `${parameter.prefix}\${VALUE}${parameter.suffix}` : "${VALUE}"
     };
-    delete fields5["Sim.Params"];
+    delete fields6["Sim.Params"];
   }
-  const names = Object.keys(fields5);
-  if (names.length) component.fields = fields5;
+  const names = Object.keys(fields6);
+  if (names.length) component.fields = fields6;
   if (component.simulation) names.push("Sim.Params");
   const layouts = [];
   for (const name of ["Reference", "Value", ...names]) {
@@ -11595,7 +11595,7 @@ function toEditorDocument(project) {
     libraries: { symbols: project.schematic.libraries }
   });
   const schematic = document2.schematic;
-  for (const key2 of [
+  for (const key4 of [
     "components",
     "wires",
     "junctions",
@@ -11604,7 +11604,7 @@ function toEditorDocument(project) {
     "texts",
     "kicad"
   ])
-    if (!schematic[key2]?.length) delete schematic[key2];
+    if (!schematic[key4]?.length) delete schematic[key4];
   if (!Object.keys(document2.libraries?.symbols ?? {}).length) delete document2.libraries;
   if (reusable) {
     freezeSheetDocument(document2.schematic);
@@ -11761,12 +11761,12 @@ function materializedPCBTree(board, schematic) {
 }
 function serializePCBContent(board, schematic, parts) {
   const reusable = isOwnedPCB(board);
-  const retain = (record3, context, create, nets) => {
-    const owned = reusable && isOwnedProjectNode(record3);
-    const cached2 = owned ? ownedBoardChunks.get(record3) : void 0;
+  const retain = (record4, context, create, nets) => {
+    const owned = reusable && isOwnedProjectNode(record4);
+    const cached2 = owned ? ownedBoardChunks.get(record4) : void 0;
     if (cached2?.context === context && cached2.nets === nets) return cached2.chunk;
     const chunk = { source: create() };
-    if (owned) ownedBoardChunks.set(record3, { context, nets, chunk });
+    if (owned) ownedBoardChunks.set(record4, { context, nets, chunk });
     return chunk;
   };
   const xy2 = (p) => `${fmt2(p.x)} ${fmt2(p.y)}`;
@@ -11825,11 +11825,11 @@ function serializePCBContent(board, schematic, parts) {
     return `(${prefix}_line (start ${xy2(g.start)}) (end ${xy2(g.end)}) ${stroke} ${tail}`;
   };
   const zone = (z, transform = (p) => p) => {
-    const attribute = z.teardrop ? ` (attr (teardrop (type ${z.teardrop})))` : z.keepout ? ` (keepout ${Object.entries(z.keepout).map(([key2, disabled]) => `(${key2} ${disabled ? "not_allowed" : "allowed"})`).join(" ")})${z.nativePlacement ? ` (placement (enabled yes) (${z.nativePlacement.sourceKind} ${quote(z.nativePlacement.sourceName)}))` : ' (placement (enabled no) (sheetname ""))'}` : "";
+    const attribute = z.teardrop ? ` (attr (teardrop (type ${z.teardrop})))` : z.keepout ? ` (keepout ${Object.entries(z.keepout).map(([key4, disabled]) => `(${key4} ${disabled ? "not_allowed" : "allowed"})`).join(" ")})${z.nativePlacement ? ` (placement (enabled yes) (${z.nativePlacement.sourceKind} ${quote(z.nativePlacement.sourceName)}))` : ' (placement (enabled no) (sheetname ""))'}` : "";
     const thermalGap = !z.teardrop || z.thermalGap !== defaultPCBTeardropThermal ? ` (thermal_gap ${fmt2(z.thermalGap)})` : "";
     const thermalBridge = !z.teardrop || z.thermalBridge !== defaultPCBTeardropThermal ? ` (thermal_bridge_width ${fmt2(z.thermalBridge)})` : "";
     const smoothing = z.cornerSmoothing ? ` (smoothing ${z.cornerSmoothing.style})${z.cornerSmoothing.radius === void 0 ? "" : ` (radius ${fmt2(z.cornerSmoothing.radius)})`}` : "";
-    const hatch = z.hatchFill && ` (mode hatch) (hatch_border_algorithm ${z.hatchFill.borderAlgorithm})${pcbZoneHatchNumericFields.flatMap(([field, key2]) => z.hatchFill?.[key2] === void 0 ? [] : [` (${field} ${fmt2(z.hatchFill[key2])})`]).join("")}`;
+    const hatch = z.hatchFill && ` (mode hatch) (hatch_border_algorithm ${z.hatchFill.borderAlgorithm})${pcbZoneHatchNumericFields.flatMap(([field, key4]) => z.hatchFill?.[key4] === void 0 ? [] : [` (${field} ${fmt2(z.hatchFill[key4])})`]).join("")}`;
     const fill = `(fill${z.fillEnabled === false ? "" : " yes"}${thermalGap}${thermalBridge}${smoothing}${hatch ?? ""}${z.islandRemovalMode === void 0 ? "" : ` (island_removal_mode ${z.islandRemovalMode})`}${z.islandAreaMin === void 0 ? "" : ` (island_area_min ${fmt2(z.islandAreaMin)})`})`;
     const points2 = (list2) => list2.map((p) => `(xy ${xy2(transform(p))})`).join(" ");
     const outlines = z.nativeCircularOutline ? `(polygon (pts (arc (start ${xy2(transform(z.outline[0]))}) (mid ${xy2(transform(z.outline[1]))}) (end ${xy2(transform(z.outline[0]))}))))` : z.outline.length ? [z.outline, ...z.holes ?? []].map(
@@ -11899,9 +11899,9 @@ function serializePCBContent(board, schematic, parts) {
             ["solderMaskMargin", "solder_mask_margin"],
             ["solderPasteMargin", "solder_paste_margin"],
             ["solderPasteMarginRatio", "solder_paste_margin_ratio"],
-            ...pcbFootprintZoneOverrideFields.map(([native, key2]) => [key2, native])
+            ...pcbFootprintZoneOverrideFields.map(([native, key4]) => [key4, native])
           ].flatMap(
-            ([key2, native]) => f[key2] === void 0 ? [] : [`    (${native} ${fmt2(f[key2])})`]
+            ([key4, native]) => f[key4] === void 0 ? [] : [`    (${native} ${fmt2(f[key4])})`]
           ),
           ...path ? [`    (path ${quote(path)})`] : [],
           `    (attr ${f.pads.some((pad) => pad.type === "thru_hole") ? "through_hole" : "smd"})`,
@@ -11944,13 +11944,13 @@ function serializePCBContent(board, schematic, parts) {
           if (pad.chamferRatio !== void 0) extras.push(`(chamfer_ratio ${pad.chamferRatio})`);
           if (pad.solderPasteMarginRatio !== void 0)
             extras.push(`(solder_paste_margin_ratio ${pad.solderPasteMarginRatio})`);
-          for (const [key2, native] of [
+          for (const [key4, native] of [
             ["solderMaskMargin", "solder_mask_margin"],
             ["solderPasteMargin", "solder_paste_margin"],
             ["thermalBridgeAngle", "thermal_bridge_angle"],
-            ...pcbPadZoneOverrideFields.map(([native2, key3]) => [key3, native2])
+            ...pcbPadZoneOverrideFields.map(([native2, key5]) => [key5, native2])
           ])
-            if (pad[key2] !== void 0) extras.push(`(${native} ${fmt2(pad[key2])})`);
+            if (pad[key4] !== void 0) extras.push(`(${native} ${fmt2(pad[key4])})`);
           if (pad.chamfer) extras.push(`(chamfer ${pad.chamfer.join(" ")})`);
           if (pad.nativeCustomPad)
             extras.push(
@@ -12179,7 +12179,7 @@ var types = {
 var canonical = (value) => value && typeof value === "object" ? JSON.stringify(
   value,
   (_key, item) => plain(item) ? Object.fromEntries(
-    Object.keys(item).sort().map((key2) => [key2, item[key2]])
+    Object.keys(item).sort().map((key4) => [key4, item[key4]])
   ) : item
 ) : JSON.stringify(value);
 function validLength(value, min, max) {
@@ -12196,8 +12196,8 @@ function compileCapabilitySchema(schema) {
     if (raw === false) return (_value, path) => `${path} is not accepted`;
     if (!plain(raw)) throw new Error("Capability schemas must be JSON objects or booleans.");
     const s = raw;
-    for (const key2 of Object.keys(s))
-      if (!keywords.has(key2)) throw new Error(`Unsupported capability schema keyword: ${key2}.`);
+    for (const key4 of Object.keys(s))
+      if (!keywords.has(key4)) throw new Error(`Unsupported capability schema keyword: ${key4}.`);
     const accepted = s.type === void 0 ? [] : Array.isArray(s.type) ? s.type : [s.type];
     const typeChecks = Array.from(accepted, (type) => {
       if (typeof type !== "string" || !Object.hasOwn(types, type))
@@ -12205,7 +12205,7 @@ function compileCapabilitySchema(schema) {
       return types[type];
     });
     const isType = typeChecks.length > 1 ? (value) => typeChecks.some((check3) => check3(value)) : typeChecks[0];
-    for (const key2 of [
+    for (const key4 of [
       "minItems",
       "maxItems",
       "minProperties",
@@ -12213,16 +12213,16 @@ function compileCapabilitySchema(schema) {
       "minLength",
       "maxLength"
     ]) {
-      if (s[key2] !== void 0 && (!Number.isSafeInteger(s[key2]) || s[key2] < 0))
-        throw new Error(`Invalid schema ${key2}.`);
+      if (s[key4] !== void 0 && (!Number.isSafeInteger(s[key4]) || s[key4] < 0))
+        throw new Error(`Invalid schema ${key4}.`);
     }
-    for (const key2 of ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"]) {
-      if (s[key2] !== void 0 && (typeof s[key2] !== "number" || !Number.isFinite(s[key2])))
-        throw new Error(`Invalid schema ${key2}.`);
+    for (const key4 of ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"]) {
+      if (s[key4] !== void 0 && (typeof s[key4] !== "number" || !Number.isFinite(s[key4])))
+        throw new Error(`Invalid schema ${key4}.`);
     }
     if (s.multipleOf !== void 0 && (typeof s.multipleOf !== "number" || !Number.isFinite(s.multipleOf) || s.multipleOf <= 0))
       throw new Error("Invalid schema multipleOf.");
-    if (s.required !== void 0 && (!Array.isArray(s.required) || s.required.some((key2) => typeof key2 !== "string")))
+    if (s.required !== void 0 && (!Array.isArray(s.required) || s.required.some((key4) => typeof key4 !== "string")))
       throw new Error("Invalid schema required fields.");
     if (s.properties !== void 0 && !plain(s.properties))
       throw new Error("Invalid schema properties.");
@@ -12231,14 +12231,14 @@ function compileCapabilitySchema(schema) {
     if (s.uniqueItems !== void 0 && typeof s.uniqueItems !== "boolean")
       throw new Error("Invalid schema uniqueItems.");
     const properties2 = new Map(
-      Object.entries(s.properties ?? {}).map(([key2, value]) => [key2, compile(value, depth + 1)])
+      Object.entries(s.properties ?? {}).map(([key4, value]) => [key4, compile(value, depth + 1)])
     );
     const additional = s.additionalProperties === void 0 ? null : compile(s.additionalProperties, depth + 1);
     const items = s.items === void 0 ? null : compile(s.items, depth + 1);
-    const alternatives = (key2) => {
-      if (s[key2] === void 0) return [];
-      if (!Array.isArray(s[key2]) || !s[key2].length) throw new Error(`Invalid schema ${key2}.`);
-      return s[key2].map((value) => compile(value, depth + 1));
+    const alternatives = (key4) => {
+      if (s[key4] === void 0) return [];
+      if (!Array.isArray(s[key4]) || !s[key4].length) throw new Error(`Invalid schema ${key4}.`);
+      return s[key4].map((value) => compile(value, depth + 1));
     };
     const any = alternatives("anyOf"), one = alternatives("oneOf"), all = alternatives("allOf");
     const not = s.not === void 0 ? null : compile(s.not, depth + 1);
@@ -12292,9 +12292,9 @@ function compileCapabilitySchema(schema) {
           for (let index = 0; index < value.length; index++) {
             if (!(index in value)) return `${path} must not contain sparse items`;
             if (unique) {
-              const key2 = canonical(value[index]);
-              if (unique.has(key2)) return `${path} must contain unique items`;
-              unique.add(key2);
+              const key4 = canonical(value[index]);
+              if (unique.has(key4)) return `${path} must contain unique items`;
+              unique.add(key4);
             }
             if (items) {
               const result = items(value[index], `${path}/${index}`, budget);
@@ -12305,17 +12305,17 @@ function compileCapabilitySchema(schema) {
           const keys3 = Object.keys(value);
           if (s.minProperties !== void 0 && keys3.length < s.minProperties || s.maxProperties !== void 0 && keys3.length > s.maxProperties)
             return `${path} has an unsupported property count`;
-          for (const key2 of required)
-            if (!Object.hasOwn(value, key2)) return `${path} requires ${key2}`;
-          for (const key2 of keys3) {
-            if (key2 === "__proto__" || key2 === "prototype" || key2 === "constructor")
+          for (const key4 of required)
+            if (!Object.hasOwn(value, key4)) return `${path} requires ${key4}`;
+          for (const key4 of keys3) {
+            if (key4 === "__proto__" || key4 === "prototype" || key4 === "constructor")
               return `${path} contains a reserved field`;
-            const property2 = properties2.get(key2);
+            const property2 = properties2.get(key4);
             if (!property2 && s.additionalProperties === false)
               return `${path} must not contain additional properties`;
             const check3 = property2 ?? additional;
             if (check3) {
-              const result = check3(value[key2], `${path}/${key2.slice(0, 160)}`, budget);
+              const result = check3(value[key4], `${path}/${key4.slice(0, 160)}`, budget);
               if (result) return result;
             }
           }
@@ -12341,7 +12341,7 @@ function compileCapabilitySchema(schema) {
 var object = (properties2, optional = []) => ({
   type: "object",
   properties: properties2,
-  required: Object.keys(properties2).filter((key2) => !optional.includes(key2)),
+  required: Object.keys(properties2).filter((key4) => !optional.includes(key4)),
   additionalProperties: false
 });
 var number3 = (minimum, maximum) => ({ type: "number", minimum, maximum });
@@ -12703,11 +12703,11 @@ function modelCadOperandBounds(operand) {
   const radians = (n) => n * Math.PI / 180, [rx, ry, rz] = [operand.rotation.x, operand.rotation.y, operand.rotation.z].map(radians), [sx, sy, sz] = [rx, ry, rz].map(Math.sin), [cx, cy, cz] = [rx, ry, rz].map(Math.cos);
   if (operand.shape.kind === "cone") {
     const axis = { x: sy, y: -sx * cy, z: cx * cy };
-    for (const key2 of ["x", "y", "z"]) {
-      const dz = axis[key2] * operand.shape.size.z / 2;
-      const span = operand.shape.size.x / 2 * Math.sqrt(Math.max(0, 1 - axis[key2] ** 2));
-      min[key2] = operand.position[key2] + Math.min(dz, -dz - span);
-      max[key2] = operand.position[key2] + Math.max(dz, -dz + span);
+    for (const key4 of ["x", "y", "z"]) {
+      const dz = axis[key4] * operand.shape.size.z / 2;
+      const span = operand.shape.size.x / 2 * Math.sqrt(Math.max(0, 1 - axis[key4] ** 2));
+      min[key4] = operand.position[key4] + Math.min(dz, -dz - span);
+      max[key4] = operand.position[key4] + Math.max(dz, -dz + span);
     }
     return { min, max };
   }
@@ -12791,7 +12791,7 @@ function modelCadFromProject(project) {
 var record2 = (properties2, optional = []) => ({
   type: "object",
   properties: properties2,
-  required: Object.keys(properties2).filter((key2) => !optional.includes(key2)),
+  required: Object.keys(properties2).filter((key4) => !optional.includes(key4)),
   additionalProperties: false
 });
 var fields4 = modelCadObjectSchema.properties;
@@ -13433,7 +13433,7 @@ var MAX_COMPONENT_TAGS = 128;
 var MAX_TAG_MEMBERSHIPS = 4096;
 var MAX_TAG_NAME = 64;
 function tagRecord(input, keys3) {
-  if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some((key2) => !keys3.includes(key2)))
+  if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some((key4) => !keys3.includes(key4)))
     throw new Error("Invalid component tag settings.");
   return input;
 }
@@ -13458,11 +13458,11 @@ function readComponentTags(input) {
     ids.add(id);
     if (!validText(name, MAX_TAG_NAME))
       throw new Error("Enter a tag name of 1\u201364 characters without leading or trailing spaces.");
-    const key2 = name.normalize().toLowerCase();
-    if (id === SPICE_TAG || key2 === "spice" || (id === PULSIM_TAG ? name !== "Pulsim" || color !== pulsimTag().color : key2 === "pulsim"))
+    const key4 = name.normalize().toLowerCase();
+    if (id === SPICE_TAG || key4 === "spice" || (id === PULSIM_TAG ? name !== "Pulsim" || color !== pulsimTag().color : key4 === "pulsim"))
       throw new Error("SPICE and Pulsim are reserved system tags.");
-    if (names.has(key2)) throw new Error("Use a different name for each tag.");
-    names.add(key2);
+    if (names.has(key4)) throw new Error("Use a different name for each tag.");
+    names.add(key4);
     if (typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color))
       throw new Error("Choose a six-digit HEX color for each tag.");
     if (!Array.isArray(componentIds) || (total += componentIds.length) > MAX_TAG_MEMBERSHIPS)
@@ -13482,7 +13482,7 @@ var placementDistanceDirections = [
 ];
 var placementDistanceKeys = placementDistanceDirections.flat();
 function hasConflictingPlacementDistances(rule) {
-  return placementDistanceDirections.some((keys3) => keys3.every((key2) => Object.hasOwn(rule, key2)));
+  return placementDistanceDirections.some((keys3) => keys3.every((key4) => Object.hasOwn(rule, key4)));
 }
 
 // lib/component-rules.ts
@@ -13518,9 +13518,9 @@ function joinPageGeometry(circuit, points2, firstPoint, wires, join, spend, trac
     else
       for (let x = minX; x <= maxX; x++)
         for (let y = minY; y <= maxY; y++) {
-          const key2 = bucketKey(x, y), candidates = buckets.get(key2) ?? [];
+          const key4 = bucketKey(x, y), candidates = buckets.get(key4) ?? [];
           candidates.push(index);
-          buckets.set(key2, candidates);
+          buckets.set(key4, candidates);
         }
     return segment;
   });
@@ -13645,15 +13645,15 @@ function schematicConnectivity(pages, conflictingReferences, trace) {
     for (const part2 of circuit.parts) {
       const conflicted = conflictingReferences?.has(part2.ref.toUpperCase());
       if (hierarchical && !conflicted) {
-        const key2 = part2.ref.toUpperCase();
+        const key4 = part2.ref.toUpperCase();
         const unit = part2.unit || 1;
-        const known = references.get(key2);
+        const known = references.get(key4);
         if (known && (known.libId !== part2.libId || known.ref !== part2.ref || known.units.has(unit)))
           fail5(
             part2.ref + ": duplicate references must identify distinct units of the same symbol."
           );
         if (known) known.units.add(unit);
-        else references.set(key2, { ref: part2.ref, libId: part2.libId, units: /* @__PURE__ */ new Set([unit]) });
+        else references.set(key4, { ref: part2.ref, libId: part2.libId, units: /* @__PURE__ */ new Set([unit]) });
       }
       const library = circuit.libraries[part2.libId];
       const definitions = unitGraphics(library, part2.unit || 1).flatMap((s) => children(s, "pin"));
@@ -13743,7 +13743,7 @@ function isComponentDistance(value) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= MAX_COMPONENT_DISTANCE_MM;
 }
 function ruleObject(value, keys3) {
-  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((key2) => !keys3.includes(key2)))
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((key4) => !keys3.includes(key4)))
     throw new Error("Invalid component rule settings.");
   return value;
 }
@@ -13766,8 +13766,8 @@ function effectiveComponentPairs(document2, routed) {
     const maximum = routed ? rule.maximumRoutedMm ?? void 0 : rule.maximumMm;
     if (minimum === void 0 && maximum === void 0) continue;
     const [componentId, targetId] = [rule.componentId, rule.targetId].sort();
-    const key2 = JSON.stringify([componentId, targetId]);
-    const pair = pairs.get(key2) ?? {
+    const key4 = JSON.stringify([componentId, targetId]);
+    const pair = pairs.get(key4) ?? {
       componentId,
       targetId,
       unquantifiedMaximum: false
@@ -13776,7 +13776,7 @@ function effectiveComponentPairs(document2, routed) {
       pair.minimumMm = Math.max(pair.minimumMm ?? 0, minimum ?? inheritedClearance);
     if (typeof maximum === "number") pair.maximumMm = Math.min(pair.maximumMm ?? Infinity, maximum);
     pair.unquantifiedMaximum ||= maximum === null;
-    pairs.set(key2, pair);
+    pairs.set(key4, pair);
   }
   return Array.from(pairs.values(), (pair) => ({
     ...pair,
@@ -13793,10 +13793,10 @@ function validateIntervals(document2) {
   const clearance = componentClearance(document2.bounds);
   const directed = /* @__PURE__ */ new Set();
   for (const rule of document2.rules) {
-    const key2 = JSON.stringify([rule.componentId, rule.targetKind ?? null, rule.targetId]);
-    if (directed.has(key2) || rule.targetKind !== "pad" && rule.componentId === rule.targetId)
+    const key4 = JSON.stringify([rule.componentId, rule.targetKind ?? null, rule.targetId]);
+    if (directed.has(key4) || rule.targetKind !== "pad" && rule.componentId === rule.targetId)
       throw new Error("Choose each other placement target only once.");
-    directed.add(key2);
+    directed.add(key4);
     if (rule.targetKind === "pad") {
       if ((rule.minimumMm ?? 0) > (rule.maximumMm ?? Infinity) || (rule.minimumRoutedMm ?? 0) > (rule.maximumRoutedMm ?? Infinity))
         throw new Error("The minimum and maximum distances for a component and pad conflict.");
@@ -13833,12 +13833,12 @@ function validateComponentRuleDocument(input) {
       componentId: ruleIdentity(row.componentId),
       targetId: ruleIdentity(row.targetId)
     };
-    if (!placementDistanceKeys.some((key2) => Object.hasOwn(row, key2)))
+    if (!placementDistanceKeys.some((key4) => Object.hasOwn(row, key4)))
       throw new Error("Choose a minimum or maximum component distance.");
     if (hasConflictingPlacementDistances(row))
       throw new Error("Choose one distance type for each component rule direction.");
-    for (const key2 of placementDistanceKeys)
-      if (Object.hasOwn(row, key2)) rule[key2] = row[key2] === null ? null : readDistance(row[key2]);
+    for (const key4 of placementDistanceKeys)
+      if (Object.hasOwn(row, key4)) rule[key4] = row[key4] === null ? null : readDistance(row[key4]);
     return row.targetKind === "pad" ? { ...rule, targetKind: "pad" } : rule;
   });
   const document2 = { version: 1, bounds, rules };
@@ -13880,12 +13880,12 @@ function effectivePadPlacementPairs(document2, routed) {
     const reciprocal = targetKind === "pad" && rule.padId > rule.targetId;
     const padId = reciprocal ? rule.targetId : rule.padId;
     const targetId = reciprocal ? rule.padId : rule.targetId;
-    const key2 = JSON.stringify([padId, targetKind, targetId]);
-    const pair = pairs.get(key2) ?? { padId, targetId, targetKind };
+    const key4 = JSON.stringify([padId, targetKind, targetId]);
+    const pair = pairs.get(key4) ?? { padId, targetId, targetKind };
     if (typeof minimumMm === "number") pair.minimumMm = Math.max(pair.minimumMm ?? 0, minimumMm);
     if (typeof maximumMm === "number")
       pair.maximumMm = Math.min(pair.maximumMm ?? Infinity, maximumMm);
-    pairs.set(key2, pair);
+    pairs.set(key4, pair);
   }
   return [...pairs.values()];
 }
@@ -13896,7 +13896,7 @@ function effectivePadRoutedPlacementRulePairs(document2) {
   return effectivePadPlacementPairs(document2, true);
 }
 function ruleObject2(value, keys3) {
-  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((key2) => !keys3.includes(key2)))
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((key4) => !keys3.includes(key4)))
     throw new Error("Invalid pad placement rule settings.");
   return value;
 }
@@ -13921,9 +13921,9 @@ function validatePadPlacementRuleDocument(input) {
     };
     if (rule.padId === rule.targetId)
       throw new Error("Choose a different object from the rule\u2019s pad.");
-    const key2 = JSON.stringify([rule.padId, rule.targetKind, rule.targetId]);
-    if (directed.has(key2)) throw new Error("Choose each pad placement rule target once.");
-    directed.add(key2);
+    const key4 = JSON.stringify([rule.padId, rule.targetKind, rule.targetId]);
+    if (directed.has(key4)) throw new Error("Choose each pad placement rule target once.");
+    directed.add(key4);
     if (!placementDistanceKeys.some((field) => Object.hasOwn(row, field)))
       throw new Error("Choose a minimum or maximum pad distance.");
     if (hasConflictingPlacementDistances(row))
@@ -13949,6 +13949,695 @@ function validatePadPlacementRuleDocument(input) {
   return result;
 }
 
+// lib/altium-query.ts
+var key2 = (value) => value.toLowerCase();
+function lex(input) {
+  if (input.length > 4096) throw new Error("AD scope exceeds 4096 characters.");
+  const tokens = [];
+  const token = /\s+|'(?:''|[^'])*'|"(?:[^"]|"")*"|(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:\s*(?:mils?|mm|inch|um)\b)?|[a-z_][a-z_0-9]*|<>|!=|==|<=|>=|&&|\|\||[(),=<>!+*/\-]/giy;
+  let pos = 0;
+  while (pos < input.length) {
+    const m = token.exec(input);
+    if (!m) throw new Error("Unknown AD token at column " + (pos + 1) + ".");
+    const raw = m[0], position2 = pos + 1;
+    pos = token.lastIndex;
+    if (!raw.trim()) continue;
+    const char = raw[0];
+    if (char === "'" || char === '"')
+      tokens.push({
+        kind: "text",
+        value: raw.slice(1, -1).replaceAll(char + char, char),
+        position: position2
+      });
+    else
+      tokens.push({
+        kind: /^[a-z_]/i.test(raw) ? "word" : /^[.\d]/.test(raw) ? "number" : "operator",
+        value: key2(raw),
+        position: position2
+      });
+    if (tokens.length > 512) throw new Error("AD scope exceeds 512 tokens.");
+  }
+  return tokens;
+}
+function wildcard(value, pattern) {
+  const s = key2(value), p = key2(pattern);
+  if (!/[?*]/.test(p)) return s === p;
+  let i = 0, j = 0, star = -1, retry = 0;
+  for (let work = 0; i < s.length; work++) {
+    if (work > 32768) throw new Error("AD wildcard exceeds the matching limit.");
+    if (p[j] === "*") {
+      star = j++;
+      retry = i;
+    } else if (p[j] === "?" || p[j] === s[i]) {
+      i++;
+      j++;
+    } else if (star >= 0) {
+      i = ++retry;
+      j = star + 1;
+    } else return false;
+  }
+  while (p[j] === "*") j++;
+  return j === p.length;
+}
+var normalized = (s) => key2(s).replace(/[\s._-]/g, "");
+function onLayer(m, layer, name) {
+  if (!layer) return false;
+  const code = m.layerNames[layer] || layer;
+  const aliases = [layer, code, m.layerLabels?.[layer] ?? ""];
+  if (layer === "F.Cu") aliases.push("Top", "Top Layer");
+  if (layer === "B.Cu") aliases.push("Bottom", "Bottom Layer");
+  if (/^mid\d+$/i.test(code)) aliases.push("Mid Layer " + code.slice(3));
+  if (/^plane\d+$/i.test(code)) aliases.push("Internal Plane " + code.slice(5));
+  const side = layer[0] === "F" ? "Top" : "Bottom";
+  if (layer.endsWith(".SilkS")) aliases.push(side + " Overlay");
+  if (layer.endsWith(".Mask")) aliases.push(side + " Solder");
+  if (layer.endsWith(".Paste")) aliases.push(side + " Paste");
+  return aliases.some((s) => s && wildcard(normalized(s), normalized(name)));
+}
+var bool = (v) => v === void 0 ? void 0 : typeof v === "boolean" ? v : typeof v === "number" ? v !== 0 : void 0;
+var neg = (v) => bool(v) === void 0 ? void 0 : !v;
+var types2 = {
+  ispad: "pad",
+  isvia: "via",
+  istrack: "track",
+  isarc: "arc",
+  iscomponent: "component",
+  istext: "text",
+  isstring: "text",
+  ispolygon: "polygon",
+  ispolygonpour: "polygon",
+  isregion: "region",
+  isfill: "fill",
+  isnet: "net",
+  isline: "track"
+};
+var fields5 = {
+  net: "net",
+  netname: "net",
+  component: "ref",
+  componentname: "ref",
+  componentdesignator: "ref",
+  compdesignator: "ref",
+  footprint: "footprint",
+  footprintname: "footprint",
+  componentfootprint: "footprint",
+  pattern: "footprint",
+  padname: "pad",
+  padnumber: "pad",
+  paddesignator: "pad",
+  padshape: "shape",
+  polygonname: "polygon",
+  name: "name",
+  objectkind: "type",
+  objecttype: "type",
+  comppincount: "pins",
+  pincount: "pins",
+  rotation: "rotation",
+  startlayer: "startLayer",
+  stoplayer: "stopLayer",
+  endlayer: "stopLayer",
+  layer: "layer",
+  layername: "layer",
+  width: "width",
+  trackwidth: "width",
+  tracelength: "length",
+  length: "length",
+  arcradius: "radius",
+  padradius: "radius",
+  height: "height",
+  componentheight: "height",
+  viaholesize: "hole",
+  holesize: "hole",
+  holediameter: "hole",
+  viadiameter: "diameter",
+  viadimension: "diameter",
+  diameter: "diameter",
+  padxsize: "xSize",
+  padysize: "ySize",
+  xsize: "xSize",
+  ysize: "ySize",
+  x: "x",
+  y: "y",
+  x1: "x",
+  y1: "y",
+  x2: "x2",
+  y2: "y2"
+};
+var dimensional = /* @__PURE__ */ new Set([
+  "width",
+  "length",
+  "radius",
+  "height",
+  "hole",
+  "diameter",
+  "xSize",
+  "ySize",
+  "x",
+  "y",
+  "x2",
+  "y2"
+]);
+function identifier(name) {
+  if (name === "all" || name === "true") return () => true;
+  if (name === "false" || name === "none") return () => false;
+  if (Object.hasOwn(types2, name)) return ({ target: t }) => t.type === types2[name];
+  if (Object.hasOwn(fields5, name)) {
+    const field = fields5[name];
+    return ({ target: t, unit }) => {
+      const value = t[field];
+      if (typeof value === "number") return dimensional.has(field) ? value / unit : value;
+      if (typeof value === "string") return value;
+      if (field === "name") return t.pad ?? t.ref ?? t.net;
+      return void 0;
+    };
+  }
+  switch (name) {
+    case "isbga":
+    case "islcc":
+    case "issoic":
+    case "isqfp":
+    case "isqfn":
+    case "issop":
+      return ({ target: t }) => key2(t.family ?? "") === name.slice(2);
+    case "inpolygon":
+      return ({ target: t }) => t.polygon !== void 0;
+    case "issmdpad":
+      return ({ target: t }) => t.type === "pad" && t.smd === true;
+    case "isthrupad":
+    case "isthroughholepad":
+      return ({ target: t }) => t.type === "pad" && t.smd === false;
+    case "issmdcomponent":
+      return ({ target: t }) => t.type === "component" && t.smd === true;
+    case "isplated":
+    case "plated":
+      return ({ target: t }) => t.plated;
+    case "islocked":
+    case "locked":
+      return ({ target: t }) => t.locked;
+    case "isconnected":
+    case "hasnet":
+      return ({ target: t }) => !!t.net;
+    case "isfreepad":
+      return ({ target: t }) => t.type === "pad" && !t.ref;
+    case "isroutingvia":
+      return ({ target: t }) => t.type === "via" && !t.free;
+    case "isblindvia":
+    case "isburiedvia":
+    case "ismicrovia":
+    case "isthroughvia":
+      return ({ target: t }) => t.type === "via" && name === "is" + (t.viaKind ?? "through") + "via";
+    case "ismultilayer":
+      return ({ target: t }) => !!t.layers && t.layers.length > 1;
+    case "issignallayer":
+      return ({ target: t, metadata: m }) => !!t.layer && t.layer.endsWith(".Cu") && !/^plane/i.test(m.layerNames[t.layer] ?? "");
+    case "isplanelayer":
+      return ({ target: t, metadata: m }) => !!t.layer && /^plane/i.test(m.layerNames[t.layer] ?? "");
+    case "istoplayer":
+    case "ontoplayer":
+      return ({ target: t }) => t.layer === "F.Cu";
+    case "isbottomlayer":
+    case "onbottomlayer":
+      return ({ target: t }) => t.layer === "B.Cu";
+    case "iscomponentprimitive":
+      return ({ target: t }) => !!t.ref && t.type !== "component";
+    case "isdifferentialpair":
+      return ({ target: t }) => !!t.pair;
+    default:
+      throw new Error("Unsupported AD field or predicate: " + name);
+  }
+}
+function call(name, args) {
+  function count(n) {
+    if (args.length !== n) throw new Error("Invalid argument count for " + name + ".");
+  }
+  if (name === "hasparameter" && args.length === 2) {
+    return (env) => {
+      const k = args[0](env), v = args[1](env);
+      if (typeof k !== "string" || typeof v !== "string") return void 0;
+      const value = env.target.params?.[key2(k)];
+      return typeof value === "string" && wildcard(value, v);
+    };
+  }
+  if (name === "insidearea" || name === "withinarea") {
+    count(4);
+    return (env) => {
+      const [a, b, c, d] = args.map((f) => f(env)), { x, y } = env.target;
+      if (x === void 0 || y === void 0 || typeof a !== "number" || typeof b !== "number" || typeof c !== "number" || typeof d !== "number")
+        return void 0;
+      return x / env.unit >= Math.min(a, c) && x / env.unit <= Math.max(a, c) && y / env.unit >= Math.min(b, d) && y / env.unit <= Math.max(b, d);
+    };
+  }
+  count(1);
+  const fn = args[0];
+  if (["asmm", "asmils", "asmil", "abs", "round", "sqrt", "trunc"].includes(name)) {
+    return (env) => {
+      const v = fn(env);
+      if (typeof v !== "number") return void 0;
+      switch (name) {
+        case "asmm":
+          return v * env.unit;
+        case "asmil":
+        case "asmils":
+          return v * env.unit / 0.0254;
+        case "abs":
+          return Math.abs(v);
+        case "round":
+          return Math.round(v);
+        case "trunc":
+          return Math.trunc(v);
+        case "sqrt":
+          return v >= 0 ? Math.sqrt(v) : void 0;
+      }
+    };
+  }
+  const fields6 = [
+    "innet",
+    "innetclass",
+    "incomponent",
+    "incomponentclass",
+    "onlayer",
+    "existsonlayer",
+    "innamedpolygon",
+    "hasfootprint",
+    "haspad",
+    "inpadclass",
+    "indifferentialpair",
+    "indifferentialpairclass",
+    "hasparameter",
+    "getparameter",
+    "parameter",
+    "lowercase",
+    "uppercase",
+    "length",
+    "inlayerclass"
+  ];
+  if (!fields6.includes(name)) throw new Error("Unsupported AD query function: " + name);
+  return (env) => {
+    const a = fn(env);
+    if (typeof a !== "string") return void 0;
+    const t = env.target, m = env.metadata;
+    const matches = (v) => v != null && wildcard(v, a);
+    const member = (type, v) => v !== void 0 && !!m.classes[type + ":" + key2(a)]?.includes(key2(v));
+    switch (name) {
+      case "innet":
+        return matches(t.net);
+      case "innetclass":
+        return member("net", t.net);
+      case "incomponent":
+        return matches(t.ref);
+      case "incomponentclass":
+        return member("component", t.ref);
+      case "inpadclass":
+        return member("pad", t.pad) || member("pad", t.ref + "-" + t.pad);
+      case "inlayerclass":
+        return member("layer", t.layer) || member("layer", m.layerNames[t.layer ?? ""]);
+      case "indifferentialpair":
+        return matches(t.pair);
+      case "indifferentialpairclass":
+        return member("pair", t.pair);
+      case "onlayer":
+        return onLayer(m, t.layer, a);
+      case "existsonlayer":
+        return (t.layers ?? [t.layer]).some((l) => onLayer(m, l, a));
+      case "innamedpolygon":
+        return matches(t.polygon);
+      case "hasfootprint":
+        return matches(t.footprint);
+      case "haspad":
+        return matches(t.pad) || !!t.pads?.some(matches);
+      case "hasparameter":
+        return typeof t.params?.[key2(a)] === "string";
+      case "getparameter":
+      case "parameter": {
+        const v = t.params?.[key2(a)];
+        return typeof v === "string" ? v : void 0;
+      }
+      case "uppercase":
+        return a.toUpperCase();
+      case "lowercase":
+        return a.toLowerCase();
+      case "length":
+        return a.length;
+    }
+  };
+}
+function compare(a, b, op) {
+  if (a === void 0 || b === void 0) return void 0;
+  if (op === "like")
+    return typeof a === "string" && typeof b === "string" ? wildcard(a, b) : void 0;
+  let delta;
+  if (typeof a === "number" && typeof b === "number") delta = Math.abs(a - b) < 1e-8 ? 0 : a - b;
+  else if (typeof a === "string" && typeof b === "string")
+    delta = key2(a) === key2(b) ? 0 : key2(a) < key2(b) ? -1 : 1;
+  else if (typeof a === "boolean" && typeof b === "boolean") delta = Number(a) - Number(b);
+  else return void 0;
+  switch (op) {
+    case "=":
+    case "==":
+      return delta === 0;
+    case "!=":
+    case "<>":
+      return delta !== 0;
+    case "<":
+      return delta < 0;
+    case "<=":
+      return delta <= 0;
+    case ">":
+      return delta > 0;
+    case ">=":
+      return delta >= 0;
+  }
+}
+function compileADQuery(input) {
+  const tokens = lex(input);
+  let i = 0, depth = 0;
+  const err = () => new Error("Invalid AD expression at column " + (tokens[i]?.position ?? input.length + 1) + ".");
+  const peek = (...list3) => tokens[i] && tokens[i].kind !== "text" && list3.includes(tokens[i].value);
+  const take = (...list3) => peek(...list3) ? tokens[i++].value : "";
+  const expect = (s) => {
+    if (!take(s)) throw err();
+  };
+  function list2() {
+    const parts = [];
+    if (!take(")")) {
+      do {
+        parts.push(expression());
+      } while (take(","));
+      expect(")");
+    }
+    return parts;
+  }
+  function primary() {
+    if (take("(")) {
+      const node2 = expression();
+      expect(")");
+      return node2;
+    }
+    const v = tokens[i++];
+    if (!v) throw err();
+    if (v.kind === "text") return () => v.value;
+    if (v.kind === "number") {
+      const value = parseFloat(v.value), suffix = /[a-z]+$/.exec(v.value)?.[0];
+      if (!Number.isFinite(value) || value > 1e12) throw err();
+      const scale2 = suffix === "mm" ? 1 : suffix === "um" ? 1e-3 : suffix?.startsWith("in") ? 25.4 : 0.0254;
+      return (env) => suffix ? value * scale2 / env.unit : value;
+    }
+    if (v.kind !== "word") throw err();
+    if (take("(")) return call(v.value, list2());
+    return identifier(v.value);
+  }
+  function unary() {
+    const sign = take("+", "-");
+    const node2 = primary();
+    if (!sign) return node2;
+    return (env) => {
+      const v = node2(env);
+      return typeof v === "number" ? sign === "-" ? -v : v : void 0;
+    };
+  }
+  function arithmetic(level) {
+    if (!level) return unary();
+    const ops = level === 1 ? ["*", "/", "div", "mod"] : ["+", "-"];
+    let left = arithmetic(level - 1);
+    while (peek(...ops)) {
+      const op = take(...ops), a = left, b = arithmetic(level - 1);
+      left = (env) => {
+        const x = a(env), y = b(env);
+        if (typeof x !== "number" || typeof y !== "number" || y === 0 && ["/", "div", "mod"].includes(op))
+          return void 0;
+        const v = op === "*" ? x * y : op === "/" ? x / y : op === "div" ? Math.trunc(x / y) : op === "mod" ? x % y : op === "+" ? x + y : x - y;
+        return Number.isFinite(v) ? v : void 0;
+      };
+    }
+    return left;
+  }
+  function predicate() {
+    let inverse = false;
+    while (take("not", "!")) inverse = !inverse;
+    const start = i, lhs = arithmetic(2);
+    const field = tokens[start]?.value;
+    if (take("not")) {
+      inverse = !inverse;
+      if (!peek("between", "in", "like")) throw err();
+    }
+    const op = take("=", "==", "<>", "!=", "<", ">", "<=", ">=", "like", "between", "in");
+    let evalNode = lhs;
+    if (op === "in") {
+      expect("(");
+      const options = list2();
+      if (!options.length) throw err();
+      evalNode = (env) => {
+        const v = lhs(env);
+        if (v === void 0) return void 0;
+        return options.some((f) => compare(v, f(env), "="));
+      };
+    } else if (op === "between") {
+      const lo = arithmetic(2);
+      expect("and");
+      const hi = arithmetic(2);
+      evalNode = (env) => {
+        const v = lhs(env);
+        return compare(v, lo(env), ">=") && compare(v, hi(env), "<=");
+      };
+    } else if (op) {
+      const rhs = arithmetic(2);
+      evalNode = (env) => {
+        const a = lhs(env), b = rhs(env);
+        if (["layer", "layername", "startlayer", "stoplayer", "endlayer"].includes(field) && typeof a === "string" && typeof b === "string" && ["=", "==", "!=", "<>", "like"].includes(op))
+          return onLayer(env.metadata, a, b) !== ["!=", "<>"].includes(op);
+        return compare(a, b, op);
+      };
+    }
+    return inverse ? (env) => neg(evalNode(env)) : evalNode;
+  }
+  function expression(level = 3) {
+    if (!level) return predicate();
+    if (++depth > 96) throw new Error("AD query nesting limit exceeded.");
+    const ops = level === 1 ? ["and", "&&"] : level === 2 ? ["xor"] : ["or", "||"];
+    let result = expression(level - 1);
+    while (take(...ops)) {
+      const l = result, r = expression(level - 1);
+      result = (env) => {
+        const a = bool(l(env));
+        if (level === 1 && a === false || level === 3 && a === true) return a;
+        const b = bool(r(env));
+        if (level === 1 && b === false || level === 3 && b === true) return b;
+        if (a === void 0 || b === void 0) return void 0;
+        return level === 1 ? a && b : level === 2 ? a !== b : a || b;
+      };
+    }
+    depth--;
+    return result;
+  }
+  if (!tokens.length) throw err();
+  const node = expression();
+  if (i !== tokens.length) throw err();
+  return (target, metadata) => node({ target, metadata, unit: metadata.units === "mm" ? 1 : 0.0254 }) === true;
+}
+
+// lib/altium-rules.ts
+var AD_KEY = "OPENPE_ALTIUM_RULES";
+var key3 = (s) => s.trim().toLowerCase();
+var yesAD = (s) => /^(true|yes|1|t)$/i.test(s || "");
+function adMM(text2, fallback = 0) {
+  if (!text2) return fallback;
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?\s*(?:mil|mm)?$/i.test(text2))
+    throw new Error("Invalid AD dimension.");
+  const v = parseFloat(text2) * (/mm$/i.test(text2) ? 1 : 0.0254);
+  if (!Number.isFinite(v) || Math.abs(v) > 1e5)
+    throw new Error("AD dimension outside the supported range.");
+  return Number(v.toFixed(6));
+}
+var handlers = {
+  unpouredpolygon: "Zone fill DRC",
+  netantennae: "Open-end DRC",
+  silktoboardregionclearance: "Silkscreen boundary DRC",
+  silktosoldermaskclearance: "Silkscreen aperture DRC",
+  fanoutcontrol: "Fanout tool",
+  layerpairs: "Drill span DRC",
+  height: "Package height DRC",
+  assemblytestpoint: "Assembly probe site checks",
+  assemblytestpointusage: "Assembly probe coverage",
+  fabricationtestpoint: "Fabrication probe site checks",
+  fabricationtestpointusage: "Fabrication probe coverage",
+  routingtopology: "Connection order",
+  routingcorners: "Route construction",
+  routinglayers: "Routing restrictions",
+  routingpriority: "Routing queue",
+  planeconnect: "Plane connections in fill",
+  planeclearance: "Plane clearance in fill",
+  polygonconnect: "Pad connections in fill",
+  unroutednet: "Connectivity DRC",
+  shortcircuit: "Copper short DRC",
+  clearance: "Pair clearance in routing, fill and DRC",
+  width: "Trace width limits and preferred width",
+  routingvias: "Via dimensions and drill limits",
+  holesize: "Drill size limits",
+  holetoholeclearance: "Drill pair distance",
+  componentclearance: "Package pair clearance",
+  boardoutlineclearance: "Copper to board edge",
+  silktosilkclearance: "Silkscreen spacing"
+};
+function validateRule(r) {
+  if (!r || typeof r !== "object" || typeof r.RULEKIND !== "string" || typeof r.NAME !== "string" || !r.NAME.trim() || r.NAME.length > 160 || !Object.hasOwn(handlers, key3(r.RULEKIND)))
+    throw new Error("Invalid AD rule.");
+  if (Object.keys(r).length > 512 || Object.values(r).some((v) => typeof v !== "string" || v.length > 4096))
+    throw new Error("Invalid AD rule parameters.");
+  if (r.PRIORITY !== void 0 && !/^\d{1,6}$/.test(r.PRIORITY))
+    throw new Error("Invalid AD rule precedence.");
+  if (r.ROUTINGPRIORITY !== void 0 && (!/^\d+$/.test(r.ROUTINGPRIORITY) || +r.ROUTINGPRIORITY > 100))
+    throw new Error("AD routing priority must be between 0 and 100.");
+  const type = key3(r.RULEKIND);
+  if (type === "routingtopology" && !/^(shortest|horizontal|vertical)$/i.test(r.TOPOLOGY))
+    throw new Error("Unsupported AD routing topology.");
+  if (type === "routingcorners" && !/^(45|90)(?:[ -]?degrees?)?$/i.test(r.CORNERSTYLE))
+    throw new Error("Unsupported AD corner style.");
+  if (type === "fanoutcontrol" && (!/^(auto|inline(?: rows)?|staggered(?: rows)?|towards? ?center)$/i.test(
+    r.FANOUTSTYLE || "Auto"
+  ) || !/^(in|out|inthenout|outthenin|alternating)$/i.test(r.FANOUTDIRECTION || "OutThenIn")))
+    throw new Error("Unsupported AD fanout policy.");
+  if (type === "clearance" && !r.GAP) throw new Error("Missing AD polygon clearance.");
+  if (type === "planeclearance" && !r.CLEARANCE) throw new Error("Missing AD plane clearance.");
+  if (type === "planeconnect" && (!/^(relief|direct(?:connect)?|no ?connect|none)$/i.test(r.PLANECONNECTSTYLE) || !["2", "4"].includes(r.RELIEFENTRIES || "4")))
+    throw new Error("Unsupported plane connection style.");
+  if (type === "polygonconnect" && (!/^(relief|direct(?:connect)?|no ?connect|none)$/i.test(r.CONNECTSTYLE) || !["2", "4"].includes(r.RELIEFENTRIES || "4")))
+    throw new Error("Unsupported polygon connection style.");
+  if (type.endsWith("testpointusage") && r.VALID != null && !/^(0|1|2|required|prohibited|invalid|ignore|dontcare)$/i.test(r.VALID))
+    throw new Error("Unsupported AD testpoint usage.");
+  for (const field of [
+    "CLEARANCE",
+    "RELIEFAIRGAP",
+    "MINHEIGHT",
+    "MAXHEIGHT",
+    "PREFHEIGHT",
+    "MAXSIZE",
+    "MINSIZE",
+    "PREFEREDSIZE",
+    "PREFEREDHOLESIZE",
+    "MAXHOLESIZE",
+    "MINHOLESIZE",
+    "NETANTENNAETOLERANCE",
+    "GAP",
+    "MINSILKSCREENTOMASKGAP",
+    "RELIEFCONDUCTORWIDTH",
+    "AIRGAPWIDTH",
+    "TESTPOINTGRID",
+    "GRIDTOLERANCE",
+    "MINSETBACK",
+    "MAXSETBACK",
+    "VIAGRID"
+  ])
+    if (r[field] != null && adMM(r[field]) < 0) throw new Error("Negative AD rule limit.");
+  if (type === "polygonconnect" && r.POLYGONRELIEFANGLE && !/^(45|90)(?: angle)?$/i.test(r.POLYGONRELIEFANGLE))
+    throw new Error("Unsupported relief angle.");
+  if (type === "width" && !r.MINLIMIT && !r.MAXLIMIT && !r.PREFEREDWIDTH && !r.PREFERREDWIDTH)
+    throw new Error("Missing track width limits.");
+  if (type === "routingvias" && r.VIASTYLE && !/^through[ -]?hole$/i.test(r.VIASTYLE))
+    throw new Error("Only through vias can be routed automatically.");
+  if (type === "clearance" && r.NETSCOPE && !/^(anynet|differentnets|samenet)$/i.test(r.NETSCOPE))
+    throw new Error("Unsupported clearance net relationship.");
+  for (const field of [
+    "MINLIMIT",
+    "MAXLIMIT",
+    "PREFEREDWIDTH",
+    "PREFERREDWIDTH",
+    "WIDTH",
+    "HOLEWIDTH",
+    "MINWIDTH",
+    "MAXWIDTH",
+    "MINHOLEWIDTH",
+    "MAXHOLEWIDTH"
+  ])
+    if (r[field] != null && adMM(r[field]) < 0) throw new Error("Negative AD dimension.");
+  const first = compileADQuery(r.SCOPE1EXPRESSION || "All"), second = compileADQuery(r.SCOPE2EXPRESSION || "All");
+  return { r, first, second };
+}
+function encodeAD(doc) {
+  const text2 = JSON.stringify(doc);
+  if (text2.length > 1e6) throw new Error("Altium rule metadata exceeds 1 MB.");
+  return text2;
+}
+function record3(v) {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+function decodeAD(bytes) {
+  if (typeof bytes !== "string" || bytes.length > 1e6)
+    throw new Error("Invalid AD rule metadata.");
+  const doc = JSON.parse(bytes);
+  const invalid4 = () => {
+    throw new Error("Malformed OpenPE Altium rules in project settings.");
+  };
+  if (!doc || doc.version !== 1 || !Array.isArray(doc.rules) || doc.rules.length > 512 || ![
+    doc.components,
+    doc.testpoints,
+    doc.polygons,
+    doc.layerNames,
+    doc.classes,
+    doc.origin,
+    doc.via
+  ].every(record3) || !Array.isArray(doc.pairs) || doc.pairs.some(
+    (pair) => !Array.isArray(pair) || pair.length !== 2 || pair.some((k) => typeof k !== "string")
+  ) || ![doc.origin.x, doc.origin.y].every(Number.isFinite) || ![doc.via.width, doc.via.diameter, doc.via.drill, doc.via.gap].every(
+    (v) => Number.isFinite(v) && v >= 0 && v <= 1e3
+  ))
+    invalid4();
+  if (doc.units != null && !["mil", "mm"].includes(doc.units)) invalid4();
+  if (doc.routingBlocks != null && (!Array.isArray(doc.routingBlocks) || doc.routingBlocks.some((v) => typeof v !== "string")))
+    invalid4();
+  const strings = (map) => record3(map) && Object.values(map).every((s) => typeof s === "string");
+  if (doc.layerLabels != null && !strings(doc.layerLabels) || doc.differentialPairs != null && !strings(doc.differentialPairs) || doc.parameters != null && (!record3(doc.parameters) || !Object.values(doc.parameters).every(strings)))
+    invalid4();
+  for (const m of Object.values(doc.components))
+    if (!m || typeof m.ref !== "string" || m.height != null && (!Number.isFinite(m.height) || m.height < 0) || !Number.isSafeInteger(m.pinCount) || m.family != null && typeof m.family !== "string")
+      invalid4();
+  for (const z of Object.values(doc.polygons))
+    if (!z || typeof z.name !== "string" || !["plane", "solid", "polygon"].includes(z.kind))
+      invalid4();
+  for (const group of Object.values(doc.classes))
+    if (!Array.isArray(group) || group.some((v) => typeof v !== "string")) invalid4();
+  for (const v of Object.values(doc.layerNames)) if (typeof v !== "string") invalid4();
+  for (const sides3 of Object.values(doc.testpoints))
+    if (!record3(sides3) || Object.entries(sides3).some(
+      ([k, v]) => !["assembly", "fabrication"].includes(k) || !Array.isArray(v) || v.some((s) => s !== "front" && s !== "back")
+    ))
+      invalid4();
+  const table = /* @__PURE__ */ new Map();
+  for (const rule of doc.rules) {
+    const parsed = validateRule(rule);
+    if (rule.ENABLED != null && !yesAD(rule.ENABLED)) continue;
+    const k = key3(rule.RULEKIND);
+    if (!table.has(k)) table.set(k, []);
+    table.get(k).push(parsed);
+  }
+  for (const items of table.values())
+    items.sort((a, b) => +(a.r.PRIORITY || 1) - +(b.r.PRIORITY || 1));
+  const enrich = (t) => {
+    const pair = t.net && doc.differentialPairs?.[key3(t.net)];
+    return pair ? { ...t, pair } : t;
+  };
+  return {
+    doc,
+    maxGap: Math.max(0, ...(table.get("clearance") ?? []).map(({ r }) => adMM(r.GAP))),
+    maximum: (kind, field = "GAP") => Math.max(0, ...(table.get(key3(kind)) ?? []).map(({ r }) => adMM(r[field]))),
+    has: (type) => table.has(key3(type)),
+    find(type, t = {}, other) {
+      const a = enrich(t), b = other ? enrich(other) : a;
+      return table.get(key3(type))?.find(({ r, first, second }) => {
+        if (other && r.NETSCOPE) {
+          if (/^differentnets$/i.test(r.NETSCOPE) && a.net && a.net === b.net) return false;
+          if (/^samenet$/i.test(r.NETSCOPE) && (!a.net || a.net !== b.net)) return false;
+        }
+        return first(a, doc) && second(b, doc) || !!other && first(b, doc) && second(a, doc);
+      })?.r;
+    }
+  };
+}
+function adRulesFor(source) {
+  if (!source || !source.includes(AD_KEY)) return void 0;
+  const data = JSON.parse(source).text_variables?.[AD_KEY];
+  return data == null ? void 0 : decodeAD(data);
+}
+
 // lib/kicad-project.ts
 var MAX_NATIVE_PROJECT_FILES = 128;
 var MAX_NATIVE_PROJECT_BYTES = 96e6;
@@ -13971,7 +14660,7 @@ function checkNativeFiles(input, snapshot) {
   if (!input || typeof input !== "object" || Array.isArray(input)) fail6("expected project files.");
   const bundle = input;
   const { entry, files: files2 } = bundle;
-  if (Object.keys(bundle).some((key2) => !["entry", "files"].includes(key2)) || !safeName(entry) || !/\.kicad_(?:pro|sch|pcb)$/i.test(entry))
+  if (Object.keys(bundle).some((key4) => !["entry", "files"].includes(key4)) || !safeName(entry) || !/\.kicad_(?:pro|sch|pcb)$/i.test(entry))
     fail6("choose a .kicad_pro, .kicad_sch or .kicad_pcb entry file.");
   const count = Array.isArray(files2) ? files2.length : 0;
   if (!Number.isSafeInteger(count) || count < 1 || count > MAX_NATIVE_PROJECT_FILES)
@@ -13983,24 +14672,24 @@ function checkNativeFiles(input, snapshot) {
   for (let i = 0; i < count; i++) {
     const raw = files2[i];
     const cachedSize = ownedNativeFileSizes.get(raw);
-    if (cachedSize === void 0 && (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some((key3) => !["name", "source", "encoding"].includes(key3))))
+    if (cachedSize === void 0 && (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some((key5) => !["name", "source", "encoding"].includes(key5))))
       fail6(invalidFile);
     const owned = isOwnedProjectNode(raw);
     const file = snapshot && !owned ? { ...raw } : raw;
     const { name, source, encoding: encoding2 } = file;
     if (cachedSize === void 0 && (!safeName(name) || !nativeName(name) || typeof source !== "string" || source.includes("\0") || encoding2 !== void 0 && encoding2 !== "latin1" && encoding2 !== "fcstd" || encoding2 === "fcstd" !== ext(name, ".fcstd") || encoding2 === "latin1" && (/[^\x00-\xff]/.test(source) || /\.kicad_(?:pro|sch|pcb)$/i.test(name))))
       fail6(invalidFile);
-    const key2 = name.toLowerCase();
-    if (encoding2 === "fcstd" && key2 !== stem(entry).toLowerCase() + ".fcstd")
+    const key4 = name.toLowerCase();
+    if (encoding2 === "fcstd" && key4 !== stem(entry).toLowerCase() + ".fcstd")
       fail6("the Assembly .FCStd must match the project entry name.");
-    if (names.has(key2)) fail6(`duplicate file ${name}.`);
-    names.add(key2);
-    if (key2.endsWith(".openpe.json"))
+    if (names.has(key4)) fail6(`duplicate file ${name}.`);
+    names.add(key4);
+    if (key4.endsWith(".openpe.json"))
       fail6("Private JSON snapshots are not native KiCad project files.");
-    const board = key2.endsWith(".kicad_pcb");
+    const board = key4.endsWith(".kicad_pcb");
     if (board) boards++;
-    else if (key2.endsWith(".kicad_pro")) projects++;
-    else if (key2.endsWith(".kicad_sch")) sheets++;
+    else if (key4.endsWith(".kicad_pro")) projects++;
+    else if (key4.endsWith(".kicad_sch")) sheets++;
     const size = cachedSize ?? (encoding2 === "latin1" ? source.length : utf8ByteLength(source));
     const fileLimit = board ? MAX_NATIVE_PCB_BYTES : MAX_PROJECT_BYTES2;
     if (size > fileLimit) fail6(`${name} exceeds ${fileLimit / 1e6} MB.`);
@@ -14040,6 +14729,7 @@ function projectSettings(source) {
       for (const item of Object.values(value)) visit(item, depth + 1);
   };
   visit(parsed, 0);
+  adRulesFor(source);
   return parsed;
 }
 function topLevelSchematic(settings) {
@@ -14150,9 +14840,9 @@ function nativeComponent(component) {
   ]);
   const fieldLayout = { ...component.fieldLayout };
   for (const [name, layout] of Object.entries(component.fieldLayout)) {
-    const normalized = nativeFieldLayout(layout);
-    if (JSON.stringify(normalized) === defaultLayout) delete fieldLayout[name];
-    else fieldLayout[name] = normalized;
+    const normalized2 = nativeFieldLayout(layout);
+    if (JSON.stringify(normalized2) === defaultLayout) delete fieldLayout[name];
+    else fieldLayout[name] = normalized2;
   }
   const result = { ...component, fieldLayout };
   if (!Object.keys(fieldLayout).length) delete result.fieldLayout;
@@ -14177,16 +14867,16 @@ function nativeSchematicFingerprint(project, circuit) {
   return fingerprint;
 }
 function mapDrawingIds(root, map) {
-  const record3 = (node) => node.map((item) => {
+  const record4 = (node) => node.map((item) => {
     if (!Array.isArray(item)) return item;
     if (item[0] === "uuid") return ["uuid", quote(map(val(item)))];
-    if (node[0] === "sheet" && item[0] === "pin") return record3(item);
+    if (node[0] === "sheet" && item[0] === "pin") return record4(item);
     return item;
   });
   return root.map((item) => {
     if (!Array.isArray(item)) return item;
     if (item[0] === "uuid") return ["uuid", quote(map(val(item)))];
-    return child(item, "uuid") ? record3(item) : item;
+    return child(item, "uuid") ? record4(item) : item;
   });
 }
 function instanceId(path, id) {
@@ -14262,7 +14952,7 @@ function parseSchematicPages(bundle, settings) {
   const pageIds = /* @__PURE__ */ new Set();
   for (const { source, name, path, parent, block } of visits) {
     const owner = parent === void 0 ? void 0 : pages[parent];
-    const shared = source.count > 1 || owner && children(source.root, "symbol").some((symbol) => children(child(symbol, "instances") ?? [], "project").some((entry) => children(entry, "path").some((record3) => val(record3).startsWith("/" + primary.id + "/") && val(record3) !== path)));
+    const shared = source.count > 1 || owner && children(source.root, "symbol").some((symbol) => children(child(symbol, "instances") ?? [], "project").some((entry) => children(entry, "path").some((record4) => val(record4).startsWith("/" + primary.id + "/") && val(record4) !== path)));
     const nativeIds = shared ? /* @__PURE__ */ new Map() : void 0;
     const drawing = nativeIds ? mapDrawingIds(source.root, (id) => {
       const projected = instanceId(path, id);
@@ -14432,10 +15122,10 @@ function schematicProjectInstances(source, original, schematic, projectName, reu
     if (!foreign.includes(owner)) foreign.push(owner);
     const byPath = /* @__PURE__ */ new Map();
     for (const path of owned.length ? structuredClone(owned) : []) {
-      const key2 = val(path).toLowerCase();
-      const matches = byPath.get(key2) ?? [];
+      const key4 = val(path).toLowerCase();
+      const matches = byPath.get(key4) ?? [];
       matches.push(path);
-      byPath.set(key2, matches);
+      byPath.set(key4, matches);
     }
     for (const view of views) {
       const instance = view.parts.get(id);
@@ -14445,13 +15135,13 @@ function schematicProjectInstances(source, original, schematic, projectName, reu
       const paths2 = byPath.get(view.path.toLowerCase()) ?? [["path", quote(view.path)]];
       for (const path of paths2) {
         path[1] = quote(view.path);
-        for (const [key2, value] of [
+        for (const [key4, value] of [
           ["reference", quote(reference)],
           ["unit", String(instance?.unit || part2.unit || 1)]
         ]) {
-          const field = child(path, key2);
+          const field = child(path, key4);
           if (field) field[1] = value;
-          else path.push([key2, value]);
+          else path.push([key4, value]);
         }
         owner.push(path);
       }
@@ -14612,10 +15302,10 @@ function mergeBoardSource(original, generated, keepLayers, schematicId, schemati
     "variants"
   ];
   if (keepLayers) retained.push("layers");
-  for (const key2 of retained) {
-    const source2 = children(before, key2);
+  for (const key4 of retained) {
+    const source2 = children(before, key4);
     if (!source2.length) continue;
-    for (const node of children(after, key2)) after.splice(after.indexOf(node), 1);
+    for (const node of children(after, key4)) after.splice(after.indexOf(node), 1);
     after.push(...source2);
   }
   const oldGeneral = child(before, "general");
@@ -14629,10 +15319,10 @@ function mergeBoardSource(original, generated, keepLayers, schematicId, schemati
   const nativeLock = (node) => node.includes("locked") || val(child(node, "locked")) === "yes";
   const inheritedGroupLocks = board.groupLocks?.length ? nativePCBGroupLocks(before) : void 0;
   const retain = (old, node, keys3, retainLocks = nativeLock(old) === nativeLock(node)) => {
-    for (const key2 of /* @__PURE__ */ new Set([...keys3, ...retainLocks ? ["locked"] : []])) {
-      const source2 = children(old, key2);
+    for (const key4 of /* @__PURE__ */ new Set([...keys3, ...retainLocks ? ["locked"] : []])) {
+      const source2 = children(old, key4);
       if (!source2.length) continue;
-      for (const item of children(node, key2)) node.splice(node.indexOf(item), 1);
+      for (const item of children(node, key4)) node.splice(node.indexOf(item), 1);
       node.push(...source2);
     }
     if (retainLocks && old.includes("locked")) {
@@ -14649,7 +15339,7 @@ function mergeBoardSource(original, generated, keepLayers, schematicId, schemati
       newLayer.splice(2, newLayer.length - 2, ...oldLayer.slice(2));
     }
   };
-  const matched = (old, generated2, key2, apply, container) => {
+  const matched = (old, generated2, key4, apply, container) => {
     let originals;
     let scanFrom = 0;
     for (const candidate of generated2) {
@@ -14666,9 +15356,9 @@ function mergeBoardSource(original, generated, keepLayers, schematicId, schemati
       const node = isOwnedProjectNode(candidate) ? [...candidate] : candidate;
       if (node !== candidate) container[position2] = node;
       originals ??= new Map(
-        old.map((record3, index) => [
-          val(child(record3, "uuid")) || nativeIdentity(schematicId + ": " + key2(index)),
-          { node: record3, index }
+        old.map((record4, index) => [
+          val(child(record4, "uuid")) || nativeIdentity(schematicId + ": " + key4(index)),
+          { node: record4, index }
         ])
       );
       const previous = originals.get(uuid2);
@@ -14760,7 +15450,7 @@ function mergeBoardSource(original, generated, keepLayers, schematicId, schemati
         2,
         0,
         ...old.filter(
-          (record3) => Array.isArray(record3) && ["version", "generator", "generator_version"].includes(String(record3[0]))
+          (record4) => Array.isArray(record4) && ["version", "generator", "generator_version"].includes(String(record4[0]))
         )
       );
       retain(old, node, [
@@ -15208,10 +15898,16 @@ function pcbFillRuleContext(project) {
   const rules = settings.board?.design_settings?.rules;
   const net = settings.net_settings;
   const limits = Object.fromEntries(
-    ["min_clearance", "min_copper_edge_clearance", "min_hole_clearance"].filter((key2) => rules && Object.hasOwn(rules, key2)).map((key2) => [key2, rules[key2]])
+    ["min_clearance", "min_copper_edge_clearance", "min_hole_clearance"].filter((key4) => rules && Object.hasOwn(rules, key4)).map((key4) => [key4, rules[key4]])
   );
-  if (net === void 0 && !Object.keys(limits).length) return { rulesSource };
+  const ad = adRulesFor(source);
+  const fillRules = ad?.doc.rules.filter(
+    (r) => /^(PolygonConnect|PlaneClearance|PlaneConnect|Clearance)$/i.test(r.RULEKIND)
+  );
+  const fillAD = ad && fillRules?.length ? encodeAD({ ...ad.doc, rules: fillRules, testpoints: {} }) : void 0;
+  if (!fillAD && net === void 0 && !Object.keys(limits).length) return { rulesSource };
   const projectSource = JSON.stringify({
+    ...fillAD ? { text_variables: { [AD_KEY]: fillAD } } : {},
     board: {
       design_settings: {
         rules: limits
@@ -15424,8 +16120,8 @@ function prepareFabricationOutline(board, format2) {
     if (!edge.kind && start.x === end.x && start.y === end.y)
       throw new Error("The board outline contains a zero-length line.");
     for (const { x, y } of [start, end]) {
-      const key2 = `${x},${y}`;
-      endpointCounts.set(key2, (endpointCounts.get(key2) ?? 0) + 1);
+      const key4 = `${x},${y}`;
+      endpointCounts.set(key4, (endpointCounts.get(key4) ?? 0) + 1);
     }
   }
   if ([...endpointCounts.values()].some((count) => count !== 2))
@@ -15723,11 +16419,11 @@ var GerberLayer = class {
   }
   aperture(diameter) {
     if (!(diameter > 0)) throw new Error("Gerber strokes require positive widths.");
-    const key2 = decimal2(diameter);
-    let id = this.apertures.get(key2);
+    const key4 = decimal2(diameter);
+    let id = this.apertures.get(key4);
     if (!id) {
       id = this.apertures.size + 10;
-      this.apertures.set(key2, id);
+      this.apertures.set(key4, id);
     }
     this.add(`D${id}*`);
   }
@@ -16173,7 +16869,7 @@ var spaces = [modelSpace, paperSpace];
 function writeDxfTables(pairs) {
   const table = (name, handle, count) => pairs.push(0, "TABLE", 2, name, 5, handle, 330, "0", 100, "AcDbSymbolTable", 70, count);
   const endTable = () => pairs.push(0, "ENDTAB");
-  const record3 = (name, handle, owner, subclass) => {
+  const record4 = (name, handle, owner, subclass) => {
     pairs.push(0, name, name === "DIMSTYLE" ? 105 : 5, handle, 330, owner);
     pairs.push(100, "AcDbSymbolTableRecord", 100, subclass);
   };
@@ -16186,7 +16882,7 @@ function writeDxfTables(pairs) {
     ["C", "ByLayer"],
     ["D", "Continuous"]
   ]) {
-    record3("LTYPE", handle, "2", "AcDbLinetypeTableRecord");
+    record4("LTYPE", handle, "2", "AcDbLinetypeTableRecord");
     pairs.push(2, name, 70, 0, 3, "", 72, 65, 73, 0, 40, 0);
   }
   endTable();
@@ -16195,12 +16891,12 @@ function writeDxfTables(pairs) {
     ["E", "0"],
     ["F", outlineLayer]
   ]) {
-    record3("LAYER", handle, "3", "AcDbLayerTableRecord");
+    record4("LAYER", handle, "3", "AcDbLayerTableRecord");
     pairs.push(2, name, 70, 0, 62, 7, 6, "Continuous", 370, -3);
   }
   endTable();
   table("STYLE", "4", 1);
-  record3("STYLE", "10", "4", "AcDbTextStyleTableRecord");
+  record4("STYLE", "10", "4", "AcDbTextStyleTableRecord");
   pairs.push(2, "Standard", 70, 0, 40, 0, 41, 1, 50, 0, 71, 0, 42, 2.5, 3, "txt", 4, "");
   endTable();
   table("VIEW", "5", 0);
@@ -16208,17 +16904,17 @@ function writeDxfTables(pairs) {
   table("UCS", "6", 0);
   endTable();
   table("APPID", "7", 1);
-  record3("APPID", "11", "7", "AcDbRegAppTableRecord");
+  record4("APPID", "11", "7", "AcDbRegAppTableRecord");
   pairs.push(2, "ACAD", 70, 0);
   endTable();
   table("DIMSTYLE", "8", 1);
   pairs.push(100, "AcDbDimStyleTable", 71, 1, 340, "12");
-  record3("DIMSTYLE", "12", "8", "AcDbDimStyleTableRecord");
+  record4("DIMSTYLE", "12", "8", "AcDbDimStyleTableRecord");
   pairs.push(2, "Standard", 70, 0, 340, "10");
   endTable();
   table("BLOCK_RECORD", "9", spaces.length);
   for (const space of spaces) {
-    record3("BLOCK_RECORD", space.record, "9", "AcDbBlockTableRecord");
+    record4("BLOCK_RECORD", space.record, "9", "AcDbBlockTableRecord");
     pairs.push(2, space.block, 340, space.layout);
   }
   endTable();
@@ -16465,12 +17161,12 @@ var assemblyFlags = [
 ];
 function componentData(part2) {
   const raw = part2.raw ?? [];
-  const fields5 = partFields(part2);
+  const fields6 = partFields(part2);
   for (const field of children(raw, "property")) {
-    if (child(field, "private") || field.includes("private")) delete fields5[val(field)];
+    if (child(field, "private") || field.includes("private")) delete fields6[val(field)];
   }
   return {
-    fields: Object.entries(fields5).sort(([a], [b]) => a.localeCompare(b, "en")),
+    fields: Object.entries(fields6).sort(([a], [b]) => a.localeCompare(b, "en")),
     flags: [
       ...assemblyFlags.filter(([native, excluded]) => val(child(raw, native)) === excluded).map(([, , exported]) => exported),
       ...participatesInSimulation(part2) ? [] : ["exclude_from_sim"]
@@ -16549,9 +17245,9 @@ function exportSchematicNetlist(project) {
     );
     write("      <title_block>");
     write(`        <title>${xml(sheet.title)}</title>`);
-    for (const key2 of ["company", "rev", "date"]) {
-      const value = val(child(titleBlock, key2));
-      if (value) write(`        <${key2}>${xml(value)}</${key2}>`);
+    for (const key4 of ["company", "rev", "date"]) {
+      const value = val(child(titleBlock, key4));
+      if (value) write(`        <${key4}>${xml(value)}</${key4}>`);
     }
     write(`        <source>${xml(pages[index].fileName ?? sourceFiles[index].name)}</source>`);
     write("      </title_block>");
@@ -16567,8 +17263,8 @@ function exportSchematicNetlist(project) {
     units.sort((a, b) => (a.unit ?? 1) - (b.unit ?? 1));
     const first = units[0];
     const { lib, name, definition } = libraries.get(first.libId);
-    const { fields: fields5, flags } = componentData(first);
-    const metadata = JSON.stringify({ fields: fields5, flags });
+    const { fields: fields6, flags } = componentData(first);
+    const metadata = JSON.stringify({ fields: fields6, flags });
     if (new Set(units.map((part2) => part2.unit ?? 1)).size !== units.length || units.slice(1).some(
       (part2) => part2.libId !== first.libId || part2.value !== first.value || JSON.stringify(componentData(part2)) !== metadata
     ))
@@ -16597,19 +17293,19 @@ function exportSchematicNetlist(project) {
     usedLibraries.add(first.libId);
     write(`    <comp ref="${xml(ref)}">`);
     write(`      <value>${xml(first.value || "~")}</value>`);
-    const byField = new Map(fields5);
+    const byField = new Map(fields6);
     for (const field of ["Footprint", "Datasheet", "Description"]) {
       const value = byField.get(field);
       if (value) write(`      <${field.toLowerCase()}>${xml(value)}</${field.toLowerCase()}>`);
     }
     write("      <fields>");
-    for (const [field, value] of fields5)
+    for (const [field, value] of fields6)
       write(`        <field name="${xml(field)}">${xml(value)}</field>`);
     write("      </fields>");
     write(
       `      <libsource lib="${xml(lib)}" part="${xml(name)}" description="${xml(byField.get("Description") ?? "")}"/>`
     );
-    for (const [name2, value] of fields5) {
+    for (const [name2, value] of fields6) {
       if (!mandatoryFields.includes(name2) && name2 !== "exclude_from_sim" && !assemblyFlags.some(([, , exported]) => exported === name2))
         write(`      <property name="${xml(name2)}" value="${xml(value)}"/>`);
     }
@@ -16647,7 +17343,7 @@ function exportSchematicNetlist(project) {
   write("  <nets>");
   let code = 0;
   for (const net of schematicPCBNets(circuit, pages)) {
-    const nodes = net.pins.flatMap((key2) => nodeElements.get(key2) ?? []);
+    const nodes = net.pins.flatMap((key4) => nodeElements.get(key4) ?? []);
     if (!nodes.length) continue;
     write(`    <net code="${++code}" name="${xml(net.name)}">`);
     nodes.forEach(write);
@@ -16716,11 +17412,11 @@ function assemblyFiles(project, board, root, stem2, format2) {
     references.add(reference.toUpperCase());
     let lcsc = "";
     if (bom) {
-      const fields5 = {
+      const fields6 = {
         ...Object.fromEntries(children(source ?? [], "property").map((p) => [val(p), val(p, 2)])),
         ...part2?.fields
       };
-      lcsc = ["LCSC Part #", "LCSC", "LCSC Part", "JLCPCB Part #"].map((key2) => fields5[key2]?.trim()).find(Boolean) ?? "";
+      lcsc = ["LCSC Part #", "LCSC", "LCSC Part", "JLCPCB Part #"].map((key4) => fields6[key4]?.trim()).find(Boolean) ?? "";
       if (lcsc && !/^C\d+$/i.test(lcsc))
         throw new Error(`Invalid LCSC part number for ${reference}.`);
     }
@@ -16739,10 +17435,10 @@ function assemblyFiles(project, board, root, stem2, format2) {
   if (includeBom) {
     const groups = /* @__PURE__ */ new Map();
     for (const row of rows.filter((row2) => row2.bom)) {
-      const key2 = JSON.stringify([row.value, row.footprint, row.lcsc]);
-      const group = groups.get(key2) ?? [];
+      const key4 = JSON.stringify([row.value, row.footprint, row.lcsc]);
+      const group = groups.get(key4) ?? [];
       group.push(row);
-      groups.set(key2, group);
+      groups.set(key4, group);
     }
     files2.push({
       name: exportFileName(stem2, "bom"),
@@ -16783,7 +17479,7 @@ function gerberFiles(project, { board, nativeRectangleIds, root }, stem2, stenci
     throw new Error("Gerber plotting of native tables on fabrication layers requires KiCad.");
   const outline = prepareFabricationOutline(board, "Gerber");
   const setup = child(root, "setup") ?? [];
-  const setting = (key2) => Number(val(child(setup, key2)) || 0);
+  const setting = (key4) => Number(val(child(setup, key4)) || 0);
   const boardMaskMargin = setting("pad_to_mask_clearance");
   if (!stencil && !Number.isFinite(boardMaskMargin))
     throw new Error("The native board solder-mask margin must be finite.");
@@ -16813,10 +17509,10 @@ function gerberFiles(project, { board, nativeRectangleIds, root }, stem2, stenci
       throw new Error(
         "Gerber plotting of native pad silkscreen with solder-mask subtraction requires KiCad."
       );
-    for (const key2 of ["covering", "plugging"])
-      if (["front", "back"].some((side) => val(child(child(setup, key2) ?? [], side)) === "yes"))
-        throw new Error(`Gerber export does not support enabled via ${key2}.`);
-    if (["capping", "filling"].some((key2) => val(child(setup, key2)) === "yes"))
+    for (const key4 of ["covering", "plugging"])
+      if (["front", "back"].some((side) => val(child(child(setup, key4) ?? [], side)) === "yes"))
+        throw new Error(`Gerber export does not support enabled via ${key4}.`);
+    if (["capping", "filling"].some((key4) => val(child(setup, key4)) === "yes"))
       throw new Error("Gerber export does not support capped or filled vias.");
     if (setting("solder_mask_min_width"))
       throw new Error("Gerber export does not support a nonzero minimum solder-mask web.");
