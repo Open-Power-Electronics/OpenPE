@@ -269,6 +269,7 @@ export default function ProjectNavigation({
               data-active={project.id === activeId || undefined}
               data-pinned={project.pinned}
               data-project-id={project.id}
+              data-agent-private={project.id !== activeId || undefined}
               onContextMenu={(event) => {
                 event.preventDefault();
                 show(
