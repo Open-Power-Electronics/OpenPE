@@ -104,7 +104,10 @@ closing releases only the owning project's grant. Reopening an open destination
 selects its editor; saving cannot overwrite another open project's source.
 Recovery stores no host destinations, grants or history records. Only clean current
 examples reconnect their original catalog destinations; dirty ones keep
-source/drafts/sessions without a destination. Retired or unknown example
+source/drafts/sessions without a destination. Other saved projects regain
+[read access to their folder](API.md#project-identity-and-conversations) if its project
+files are unchanged, and need Save before version history. A project without unsaved
+edits whose files changed opens them with their destination. Retired or unknown example
 identities fail validation. Recovery replacement waits for cancellation
 to release grants, and malformed recovery is preserved; see
 [Architecture](ARCHITECTURE.md).

@@ -271,7 +271,7 @@ import WorkspaceDivider from './WorkspaceDivider';
 import type { useAppearance } from './AppearanceSettings';
 import PartsList from './PartsList';
 import PropertiesEmptyState, { propertyHints } from './PropertiesEmptyState';
-import ConfirmationDialog, { type ConfirmationKind } from './ConfirmationDialog';
+import ConfirmationDialog, { type CloseLoss, type ConfirmationKind } from './ConfirmationDialog';
 import RenameDialog from './RenameDialog';
 import type { FootprintDetail } from './LibraryChooser';
 import PartProperties from './PartProperties';
@@ -336,6 +336,7 @@ import {
   type AgentPreferences,
   type DeepSeekReasoningPreference,
   type DocumentState,
+  type SavedProject,
 } from '@/lib/workspace-state';
 import { useProjectDirectory } from './useProjectDirectory';
 import { useProjectFolder } from './useProjectFolder';
@@ -442,6 +443,7 @@ type Modal =
 type DrawingTransition = 'opening' | 'closing';
 type Confirmation = {
   kind: ConfirmationKind;
+  loss?: CloseLoss;
   documentTitle?: string;
   action: (saveFirst?: boolean) => void | Promise<void>;
 };
@@ -518,6 +520,8 @@ export default function Workbench({
   onSelectFile,
   onSelectExample,
   onAddProject,
+  onProjectSaved,
+  losesConversations,
   onCloseProject,
   onProjectAction,
   onDocumentChange,
@@ -563,8 +567,11 @@ export default function Workbench({
     fileId?: string,
     openKey?: string,
     browserAssembly?: BrowserAssembly,
+    saved?: SavedProject,
   ) => Promise<void>;
-  onCloseProject: (id: string) => Promise<boolean>;
+  onProjectSaved?: (id: string, saved: SavedProject) => void;
+  losesConversations?: (id: string) => boolean;
+  onCloseProject: (id: string, deletesConversations?: boolean) => Promise<boolean>;
   onProjectAction: (id: string, action: ProjectAction) => void;
   onDocumentChange: (id: string, state: DocumentUpdate) => void;
   registerController: (id: string, controller: DocumentController | null) => void;
@@ -1011,6 +1018,7 @@ export default function Workbench({
   const pcb3DView = useRef<PCB3DViewState | null>(null);
   const layoutAgentContext = useRef<Record<string, unknown> | null>(null);
   const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [conversationDock, setConversationDock] = useState<HTMLElement | null>(null);
   const toggleSidebar = useCallback(() => setSidebarVisible((value) => !value), []);
   const [rightSidebarVisible, setRightSidebarVisible] = useState(true);
   const showRightSidebar = useCallback(() => setRightSidebarVisible(true), []);
@@ -1679,6 +1687,24 @@ export default function Workbench({
       return next;
     });
   }, []);
+  // A project that leaves the workspace keeps the text its replies reached so far. Chat
+  // reports that text before the run ends here.
+  const [stoppingReplies, setStoppingReplies] = useState(false);
+  const repliesStopped = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (stoppingReplies && !Object.keys(runningSessions).length) repliesStopped.current?.();
+  }, [stoppingReplies, runningSessions]);
+  const stopReplies = useEditorAction(async () => {
+    if (!Object.keys(runningSessions).length) return;
+    const stopped = new Promise<void>((resolve) => {
+      repliesStopped.current = resolve;
+      // A reply that cannot end must not keep the project from closing.
+      setTimeout(resolve, 3000);
+    });
+    setStoppingReplies(true);
+    await stopped;
+    setStoppingReplies(false);
+  });
   const [filename, setFilename] = useState(initialState?.filename ?? DEFAULT_PROJECT_FILENAME);
   const [localExample, setLocalExample] = useState(initialState?.localExample);
   const [cleanSource, setCleanSource] = useState(() => core.getSaveBaselineSource());
@@ -2145,6 +2171,7 @@ export default function Workbench({
           capabilityHost.resume();
         };
       },
+      stopReplies,
       reportError,
       fileAction: (action, fromRecent) => fileActionRef.current(action, fromRecent),
       requestClose: (done, cancel) => {
@@ -2159,6 +2186,7 @@ export default function Workbench({
         setConfirmError('');
         setConfirmation({
           kind: 'close',
+          loss: losesConversations?.(documentId) ? 'both' : 'changes',
           action: (saveFirst) => done(saveFirst ? 'save' : 'discard', readCloseSnapshot()),
         });
       },
@@ -2564,6 +2592,7 @@ export default function Workbench({
         });
         if (!result) return 'cancelled';
         wroteProject = true;
+        onProjectSaved?.(documentId, result);
         if (saveAs || renameTo) setGitDestination((current) => current + 1);
         savedName = result.name;
         setFilename(result.name);
@@ -2697,7 +2726,9 @@ export default function Workbench({
   function requestProjectClose() {
     if (confirmationRef.current || closingDocument.current) return;
     cancelPendingNavigation();
-    if (!isCloseSnapshotUnsaved(readCloseSnapshot())) {
+    const changed = isCloseSnapshotUnsaved(readCloseSnapshot());
+    const deletes = losesConversations?.(documentId) ?? false;
+    if (!changed && !deletes) {
       void closeProject().catch((e) => {
         onSelectProject(documentId);
         reportError((e as Error).message);
@@ -2706,7 +2737,11 @@ export default function Workbench({
     }
     setModal(null);
     setConfirmError('');
-    setConfirmation({ kind: 'close-project', action: closeProject });
+    setConfirmation({
+      kind: 'close-project',
+      loss: !deletes ? 'changes' : changed ? 'both' : 'conversations',
+      action: (saveFirst) => closeProject(deletes && !saveFirst),
+    });
   }
   const mayRevertProject = cleanSource !== null && unsaved && !coreSnapshot.editingBlocked;
   const revertUnavailable = coreSnapshot.editingBlocked ??
@@ -2798,7 +2833,7 @@ export default function Workbench({
     ),
     [mayRevertProject, requestProjectRevert, revertUnavailable],
   );
-  async function closeProject() {
+  async function closeProject(deletesConversations = false) {
     if (closingDocument.current) return;
     if (nativeFileBusy.current || directoryObservation.saving)
       throw new Error('Wait for the project file operation to finish before closing.');
@@ -2806,7 +2841,7 @@ export default function Workbench({
     core.setEditingBlocked('This project is closing.');
     capabilityHost.suspend('This project is closing.');
     try {
-      if (!(await onCloseProject(documentId)))
+      if (!(await onCloseProject(documentId, deletesConversations)))
         throw new Error('Another project is closing. Try again.');
     } catch (error) {
       closingDocument.current = false;
@@ -2893,7 +2928,17 @@ export default function Workbench({
           });
           await opening.ready();
           const grant = await bridge.acceptOpen(result.openId);
-          await onAddProject({ ...opening, rename }, loaded, result.name, false, '', grant);
+          await onAddProject(
+            { ...opening, rename },
+            loaded,
+            result.name,
+            false,
+            '',
+            grant,
+            undefined,
+            undefined,
+            result,
+          );
         },
       );
     } else {
@@ -6374,6 +6419,7 @@ export default function Workbench({
             onRenameRecent={(id) => newFile(id, '', true)}
             onResume={onSelectProject}
             onNewSession={onNewProjectSession}
+            onSessionAction={onProjectSessionAction}
             onSettings={() => setModal('settings')}
             onPlugins={openPlugins}
             agentPicker={{
@@ -6422,6 +6468,7 @@ export default function Workbench({
                 projects={projects}
                 active={active && screen === 'workspace'}
                 activeId={documentId}
+                dock={conversationDock}
                 onAction={onProjectAction}
                 onSessionAction={onProjectSessionAction}
                 activeSessionId={activeSessionId}
@@ -6434,11 +6481,12 @@ export default function Workbench({
               />
               {workspaceNavigationSettings}
             </nav>
+            <div ref={setConversationDock} className="conversation-dock" />
             {sessions.map((session) => (
               <ConversationSession
                 key={documentKey + ':' + session.id}
                 active={active && screen === 'workspace' && session.id === activeSessionId}
-                workbenchSuspended={rawMode}
+                workbenchSuspended={rawMode || stoppingReplies}
                 onRunningChange={onRunningChange}
                 session={session}
                 setSessions={setSessions}
@@ -7801,6 +7849,7 @@ export default function Workbench({
           <ConfirmationDialog
             key={confirmation.kind}
             kind={confirmation.kind}
+            loss={confirmation.loss}
             documentTitle={confirmation.documentTitle ?? project?.name ?? project?.schematic.title}
             pendingAction={pendingConfirmationAction}
             error={operationMessage(confirmError)}

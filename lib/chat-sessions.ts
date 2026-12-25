@@ -134,6 +134,50 @@ export function createSession(draft = ''): ChatSession {
   return { id: crypto.randomUUID(), messages: [], draft };
 }
 
+/** An untouched conversation is only a place to start. Everything else is worth keeping. */
+export function hasConversationContent(sessions: readonly ChatSession[]): boolean {
+  return sessions.some(
+    ({ messages, draft, name, annotations, files }) =>
+      messages.length > 0 ||
+      draft !== '' ||
+      name !== undefined ||
+      Boolean(annotations?.length || files?.length),
+  );
+}
+
+/**
+ * Conversations for a project that opens with recovered ones, stored sets (oldest first) or
+ * both. A set that shares a conversation with a newer one is an earlier copy of it, and
+ * recovery is newer than every stored set. Sets with nothing in common are all kept.
+ */
+export function joinConversations(
+  recovered: SessionState | undefined,
+  stored: readonly SessionState[],
+  openIds: ReadonlySet<string>,
+): SessionState | undefined {
+  const sets = recovered ? [recovered] : [];
+  const known = new Set(recovered?.sessions.map(({ id }) => id));
+  for (const set of [...stored].reverse()) {
+    if (set.sessions.some(({ id }) => known.has(id))) continue;
+    for (const { id } of set.sessions) known.add(id);
+    // IDs are unique across open projects. A copy that is open elsewhere gets its own.
+    const renewed = new Map(
+      set.sessions.map(({ id }) => [id, openIds.has(id) ? crypto.randomUUID() : id]),
+    );
+    sets.unshift({
+      sessions: set.sessions.map((session) => ({ ...session, id: renewed.get(session.id)! })),
+      activeSessionId: renewed.get(set.activeSessionId)!,
+    });
+  }
+  const latest = sets.at(-1);
+  return (
+    latest && {
+      sessions: sets.flatMap(({ sessions }) => sessions),
+      activeSessionId: latest.activeSessionId,
+    }
+  );
+}
+
 export function renameSession(state: SessionState, id: string, value: string): SessionState {
   const name = displayName(value);
   return {

@@ -10,6 +10,13 @@ export type ConfirmationKind =
   | 'discard-file'
   | 'revert-project';
 
+// Conversations of a project without a saved location have nowhere to stay.
+export type CloseLoss = 'changes' | 'conversations' | 'both';
+const closeReviews = {
+  changes: { title: 'Save changes', summary: 'Save or discard before closing.' },
+  conversations: { title: 'Save project', summary: 'Discard deletes its conversations.' },
+  both: { title: 'Save changes', summary: 'Discard also deletes its conversations.' },
+} as const;
 const draftActions = {
   'discard-source': {
     title: 'Discard Source changes?',
@@ -33,6 +40,7 @@ const draftActions = {
 
 export default function ConfirmationDialog({
   kind,
+  loss = 'changes',
   documentTitle,
   pendingAction,
   error,
@@ -40,6 +48,7 @@ export default function ConfirmationDialog({
   onConfirm,
 }: {
   kind: ConfirmationKind;
+  loss?: CloseLoss;
   documentTitle?: string;
   pendingAction: CloseChoice | null;
   error: string;
@@ -47,6 +56,7 @@ export default function ConfirmationDialog({
   onConfirm: (saveFirst?: boolean) => Promise<void>;
 }) {
   const action = kind === 'close' || kind === 'close-project' ? null : draftActions[kind];
+  const { title, summary } = action ?? closeReviews[loss];
   const Icon = action?.Icon ?? Save;
   const busy = pendingAction !== null;
   const footerActions = (
@@ -72,7 +82,7 @@ export default function ConfirmationDialog({
   return (
     <Dialog
       compact
-      title={action?.title ?? 'Save changes'}
+      title={title}
       icon={<Icon size={20} />}
       busy={busy}
       onClose={onCancel}
@@ -84,7 +94,7 @@ export default function ConfirmationDialog({
           <strong>{documentTitle}</strong>
         </span>
       </div>
-      <DialogSummary>{action?.summary ?? 'Save or discard before closing.'}</DialogSummary>
+      <DialogSummary>{summary}</DialogSummary>
       {error && (
         <p className="dialog-error" role="alert">
           {error}

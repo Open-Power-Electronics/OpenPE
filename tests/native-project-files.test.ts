@@ -3,7 +3,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { mkdtemp, mkdir, readFile, writeFile, readdir, rm, symlink } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  rename,
+  writeFile,
+  readdir,
+  rm,
+  symlink,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { homeExampleCatalog, homeExampleNativePath } from '../lib/home-examples';
 import { referenceExamples } from '../lib/reference-catalog';
@@ -13,6 +22,7 @@ import { ProjectCore } from '../core/project-core';
 
 const require = createRequire(import.meta.url);
 const {
+  projectDigest,
   readNativeProject,
   writeNativeProject,
   validateNativeFiles,
@@ -88,6 +98,35 @@ test('selecting one project file reads bounded sibling sources; schematic entry 
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('the project digest follows the names and bytes of its files only', async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'openpe-native-files-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const { entry: name, files } = bundle();
+  const library = { name: 'models/switch.lib', source: '* 10 \u00b5s\n', encoding: 'latin1' };
+  const written = { entry: name, files: [library, ...files] };
+  const entry = path.join(directory, written.entry);
+  await writeNativeProject(entry, written, atomicWrite);
+  const read = async () => projectDigest(await readNativeProject(entry));
+  const saved = await projectDigest(written);
+  assert.match(saved, /^[0-9a-f]{64}$/);
+  assert.equal(await read(), saved, 'Files read back are the ones that were written.');
+  await writeFile(path.join(directory, 'circuit.kicad_prl'), '{}');
+  await writeFile(path.join(directory, 'NOTES.md'), 'Leave probe access.');
+  assert.equal(await read(), saved, 'Local settings and notes are not project files.');
+
+  const model = path.join(directory, 'models', 'switch.lib');
+  const original = await readFile(model);
+  await writeFile(model, Buffer.from('* 20 \u00b5s\n', 'latin1'));
+  assert.notEqual(await read(), saved);
+  await writeFile(model, original);
+  assert.equal(await read(), saved);
+  await writeFile(path.join(directory, 'models', 'diode.lib'), '');
+  assert.notEqual(await read(), saved, 'A library added next to the project counts.');
+  await rm(path.join(directory, 'models', 'diode.lib'));
+  await rename(model, path.join(directory, 'models', 'renamed.lib'));
+  assert.notEqual(await read(), saved);
 });
 
 test('the native reader counts sources discovered before walking the project only once', async () => {

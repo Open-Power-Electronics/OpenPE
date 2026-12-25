@@ -203,6 +203,35 @@ function runElectron(host) {
   });
 }
 
+/** Compare packaged example files with the simulation models listed in the build configuration. */
+export function checkPackagedExamples(resources, extraResources) {
+  const directory = 'examples-native';
+  const listed = new Set(
+    extraResources
+      .filter(({ to }) => /^examples-native\/[^/]+\/models$/.test(to))
+      .flatMap(({ to, filter }) => filter.map((file) => path.join(resources, to, file))),
+  );
+  const files = readdirSync(path.join(resources, directory), {
+    recursive: true,
+    withFileTypes: true,
+  });
+  for (const entry of files) {
+    if (!entry.isFile()) continue;
+    const file = path.join(entry.parentPath, entry.name);
+    if (/\.lib$/i.test(entry.name) && listed.delete(file)) continue;
+    if (/\.(pdf|lib)$/i.test(entry.name))
+      throw new Error(
+        `Packaged examples contain a vendor reference asset: ${path.relative(resources, file)}`,
+      );
+    if (/^(?:~.*\.lck|_autosave-.*\.kicad_(?:sch|pcb))$|\.(?:kicad_prl|fcbak)$/i.test(entry.name))
+      throw new Error(`Packaged ${directory} contains a local editor file: ${entry.name}`);
+  }
+  if (listed.size)
+    throw new Error(
+      `Missing packaged example models: ${[...listed].map((file) => path.relative(resources, file)).join(', ')}`,
+    );
+}
+
 async function checkPackagedModules({ resources, host }) {
   const asarPath = path.join(resources, 'app.asar');
   const unpackedPath = `${asarPath}.unpacked`;
@@ -217,28 +246,8 @@ async function checkPackagedModules({ resources, host }) {
       powerLock.notice
   )
     throw new Error('Packaged Pulsim lock or notices changed.');
-  {
-    const directory = 'examples-native';
-    const allowed = new Set(
-      ['EMC_ES2D.lib', 'EMC_flyback_control.lib', 'EMC_IRF520N.lib', 'EMC_SS510C.lib'].map((file) =>
-        path.join(resources, directory, 'emc-flyback', 'models', file),
-      ),
-    );
-    const files = readdirSync(path.join(resources, directory), {
-      recursive: true,
-      withFileTypes: true,
-    });
-    for (const entry of files) {
-      if (!entry.isFile()) continue;
-      if (/\.lib$/i.test(entry.name) && allowed.delete(path.join(entry.parentPath, entry.name)))
-        continue;
-      if (/\.(pdf|lib)$/i.test(entry.name))
-        throw new Error(`Packaged ${directory} contains vendor reference assets.`);
-      if (/^(?:~.*\.lck|_autosave-.*\.kicad_(?:sch|pcb))$|\.(?:kicad_prl|fcbak)$/i.test(entry.name))
-        throw new Error(`Packaged ${directory} contains a local editor file: ${entry.name}`);
-    }
-    if (allowed.size) throw new Error('Missing bundled EMC model.');
-  }
+  const { build } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
+  checkPackagedExamples(resources, build.extraResources);
   const libraryModels = readdirSync(path.join(resources, 'kicad', '10.0.0', 'models'), {
     recursive: true,
     withFileTypes: true,

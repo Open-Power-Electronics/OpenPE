@@ -278,7 +278,8 @@ body:has(
   transition: background-color 180ms ease;
 }
 .project-session-group:hover,
-.project-session-group:focus-within {
+.project-session-group:focus-within,
+.project-session-group[data-list-open='true'] {
   background: color-mix(in srgb, var(--tint) 55%, transparent);
 }
 .project-session-group[data-active='true'] {
@@ -287,7 +288,12 @@ body:has(
 .project-session-group[data-pinned='true'] {
   background: color-mix(in srgb, var(--profile-accent) 8%, var(--panel));
 }
-.project-session-group[data-pinned='true']:is([data-active='true'], :hover, :focus-within) {
+.project-session-group[data-pinned='true']:is(
+    [data-active='true'],
+    [data-list-open='true'],
+    :hover,
+    :focus-within
+  ) {
   background: color-mix(in srgb, var(--profile-accent) 12%, var(--panel));
 }
 .project-session-group[data-pinned='true'] .project-session:is(:hover, :focus-visible) {
@@ -360,7 +366,7 @@ body:has(
 .project-session[aria-current='true'] {
   color: var(--text-strong);
 }
-.project-session[aria-current='true'] .project-session-dot {
+:is(.project-session, .conversation-row)[aria-current='true'] .project-session-dot {
   width: 6px;
   height: 6px;
   background: currentColor;
@@ -415,6 +421,161 @@ button.sidebar-toggle:is(:hover, :focus-visible) {
   .dock-name-popup {
     transform: translateY(-50%);
   }
+}
+
+/* A project's conversations by name. The popup lines up with its folder; the
+   pinned column shares the conversation header's height. */
+.conversation-list {
+  display: flex;
+  flex-direction: column;
+  color: var(--text);
+  font-size: var(--font-small);
+}
+.conversation-popup {
+  position: fixed;
+  z-index: 59;
+  width: 264px;
+  max-height: calc(100dvh - var(--desktop-titlebar-height, 0px) - 16px);
+  padding: 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-floating);
+  animation: conversation-popup-enter 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+/* Grow from the name popup this list replaces, out to its full shadow. A mask,
+   unlike a clip, lets the pointer reach rows that are still appearing. */
+@keyframes conversation-popup-enter {
+  from {
+    mask: linear-gradient(#000 0 0) -36px -36px / calc(55% + 36px) 90px no-repeat no-clip;
+  }
+  to {
+    mask: linear-gradient(#000 0 0) -36px -36px / calc(100% + 72px) calc(100% + 72px) no-repeat
+      no-clip;
+  }
+}
+.conversation-dock {
+  display: flex;
+  flex: none;
+  background: var(--panel);
+}
+.conversation-column {
+  width: 224px;
+  padding: 0 8px 12px 4px;
+}
+.conversation-list-header {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  height: 36px;
+  padding-left: 8px;
+  color: var(--text-strong);
+}
+.conversation-column > .conversation-list-header {
+  height: var(--workspace-header-height);
+  border-bottom: 1px solid var(--line-soft);
+}
+.conversation-list-header > h2 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-control);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.conversation-list-header > svg {
+  color: var(--muted);
+}
+.conversation-list-pin {
+  flex: none;
+}
+.conversation-list-pin:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--tint) 55%, transparent);
+  color: var(--text-strong);
+}
+.conversation-list-pin[data-pinned] {
+  color: var(--profile-accent);
+}
+/* The scrollbar uses the side padding, so rows keep the header's width. */
+.conversation-list-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  margin-right: -7px;
+  padding-right: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.conversation-column > .conversation-list-rows {
+  padding-top: 8px;
+}
+/* The cover scrolls with the rows and uncovers a rule below the popup header. */
+.conversation-popup > .conversation-list-rows {
+  background:
+    linear-gradient(var(--surface) 0 0) 0 0 / 100% 1px no-repeat local,
+    linear-gradient(var(--line-soft) 0 0) 0 0 / calc(100% - 7px) 1px no-repeat;
+}
+.conversation-row {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  color: var(--text);
+  line-height: 1.4;
+  text-align: left;
+}
+.conversation-row:is(:hover, :focus-visible, [aria-expanded='true']) {
+  background: color-mix(in srgb, var(--tint) 55%, transparent);
+  color: var(--text-strong);
+}
+.conversation-row[aria-current='true'] {
+  background: var(--tint);
+  color: var(--text-strong);
+}
+.conversation-row[aria-current='true']:focus-visible {
+  background: color-mix(in srgb, var(--text-strong) 8%, var(--tint));
+}
+.conversation-row-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  color: var(--soft);
+}
+.conversation-row-mark > .project-session-dot {
+  animation: none;
+}
+.conversation-row[aria-current='true'] > .conversation-row-mark {
+  color: var(--text-strong);
+}
+.conversation-row[data-pinned='true'] > .conversation-row-mark {
+  color: var(--profile-accent);
+}
+.conversation-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.conversation-list > hr {
+  flex: none;
+  height: 1px;
+  margin: 6px 8px;
+  border: 0;
+  background: var(--line-soft);
+}
+.conversation-list-new > svg {
+  color: var(--muted);
 }
 
 /* Keep the live status outside the inert view. Follow its actual bounds,
@@ -8401,7 +8562,7 @@ pre.tool-preview-reader,
 :root[data-translucent-sidebar='true'] :is(.workspace, .home-layout) {
   background: linear-gradient(155deg, var(--profile-accent-soft), var(--shell) 65%);
 }
-:root[data-translucent-sidebar='true'] :is(.nav-rail, .home-sidebar) {
+:root[data-translucent-sidebar='true'] :is(.nav-rail, .home-sidebar, .conversation-dock) {
   background: color-mix(in srgb, var(--panel) var(--sidebar-opacity), transparent);
   backdrop-filter: blur(12px);
 }
