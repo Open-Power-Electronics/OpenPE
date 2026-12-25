@@ -676,12 +676,15 @@ try {
       true,
     );
 
-  // Agent context never picks up conversation names from the column or the popup.
+  // Agent context names only the current project's conversations, once each, from their rings.
   await open(charger);
   const seen = await page.evaluate(() => window.captureAgentPresentation());
-  for (const text of ['C1 heating', 'Snubber values']) {
+  for (const [text, count] of [
+    ['C1 heating', 1],
+    ['Snubber values', 0],
+  ]) {
     assert.ok(!seen.text.includes(text));
-    assert.equal(seen.controls.filter(({ label }) => label === text).length, 1, 'Only the ring.');
+    assert.equal(seen.controls.filter(({ label }) => label === text).length, count, text);
   }
   // While pinned, the current folder shows its name and the others keep their lists.
   await point(folder(modem));
