@@ -1017,6 +1017,7 @@ export default function Workbench({
   const pcb3DView = useRef<PCB3DViewState | null>(null);
   const layoutAgentContext = useRef<Record<string, unknown> | null>(null);
   const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [conversationDock, setConversationDock] = useState<HTMLElement | null>(null);
   const toggleSidebar = useCallback(() => setSidebarVisible((value) => !value), []);
   const [rightSidebarVisible, setRightSidebarVisible] = useState(true);
   const showRightSidebar = useCallback(() => setRightSidebarVisible(true), []);
@@ -6404,6 +6405,7 @@ export default function Workbench({
             onRenameRecent={(id) => newFile(id, '', true)}
             onResume={onSelectProject}
             onNewSession={onNewProjectSession}
+            onSessionAction={onProjectSessionAction}
             onSettings={() => setModal('settings')}
             onPlugins={openPlugins}
             agentPicker={{
@@ -6452,6 +6454,7 @@ export default function Workbench({
                 projects={projects}
                 active={active && screen === 'workspace'}
                 activeId={documentId}
+                dock={conversationDock}
                 onAction={onProjectAction}
                 onSessionAction={onProjectSessionAction}
                 activeSessionId={activeSessionId}
@@ -6464,6 +6467,7 @@ export default function Workbench({
               />
               {workspaceNavigationSettings}
             </nav>
+            <div ref={setConversationDock} className="conversation-dock" />
             {sessions.map((session) => (
               <ConversationSession
                 key={documentKey + ':' + session.id}
