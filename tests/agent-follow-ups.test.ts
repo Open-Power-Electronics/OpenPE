@@ -230,6 +230,8 @@ test('Agent behavior settings persist separately from recovery and reject unsupp
     { followUpMode: 'queue', extra: true },
     { followUpMode: 'queue', turnNotifications: 'yes' },
     { followUpMode: 'queue', turnNotifications: false },
+    { followUpMode: 'queue', conversationListPinned: false },
+    { conversationListPinned: true },
   ])
     assert.throws(() => validateAgentSettings(value));
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'openpe-agent-settings-'));
@@ -251,6 +253,22 @@ test('Agent behavior settings persist separately from recovery and reject unsupp
     );
     assert.equal(service.agentNotificationsEnabled(), true);
     assert.deepEqual(await (await fetch(url, { headers })).json(), saved);
+    const pinned = { followUpMode: 'steer', conversationListPinned: true };
+    assert.equal(
+      (await fetch(url, { method: 'POST', headers, body: JSON.stringify(pinned) })).status,
+      200,
+    );
+    assert.equal(service.agentNotificationsEnabled(), false);
+    const restarted = await startServer({ dataDir });
+    try {
+      const response = await fetch(restarted.base + '/api/agent-settings', {
+        headers: { 'X-OpenPE-Token': restarted.token },
+      });
+      assert.notEqual(restarted.base, service.base);
+      assert.deepEqual(await response.json(), pinned);
+    } finally {
+      restarted.close();
+    }
     assert.equal(
       (await fetch(url, { method: 'POST', headers, body: '{"followUpMode":"stop"}' })).status,
       400,
