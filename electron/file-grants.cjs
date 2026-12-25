@@ -7,6 +7,7 @@ const normalize = canonicalGrantPath;
 class FileGrants {
   #files = new Map();
   #imports = new Map();
+  #recovered = new Map();
   #localExamples = new Map();
   #projectFiles = new Map();
   #nativeSources = new Map();
@@ -79,13 +80,29 @@ class FileGrants {
     if (assembly) this.#assemblies.set(id, assembly);
     else this.#assemblies.delete(id);
   }
-  createImport(file) {
+  createImport(file, recoveredDigest) {
     const existing = this.findOpen(file);
     if (existing) return existing;
     const id = this.create();
     // An import can be reselected, but its source is never a save destination.
+    // This also covers a recovered project, which has to choose where to save again.
     this.#imports.set(id, file);
+    if (recoveredDigest) this.#recovered.set(id, recoveredDigest);
     return id;
+  }
+  // Nothing keeps another editor from changing the files of a recovered project. Once they
+  // were read with another digest, it stays open without a location.
+  isRecovered(id) {
+    return this.#recovered.has(id);
+  }
+  dropChanged(files, digest) {
+    for (const [id, recovered] of this.#recovered) {
+      if (recovered === digest) continue;
+      const location = normalize(this.#imports.get(id));
+      if (!files.some((file) => normalize(file) === location)) continue;
+      this.#recovered.delete(id);
+      this.#imports.delete(id);
+    }
   }
   get(id) {
     if (typeof id !== 'string' || !this.#files.has(id))
@@ -111,6 +128,9 @@ class FileGrants {
     if (this.owners(file).some((owner) => owner !== id))
       throw new Error('This file is open in another project. Choose a different filename.');
     this.#files.set(id, file);
+    // A standalone sheet or board still leads to the project saved from it. A recovered
+    // project saved elsewhere leaves its original free to open on its own.
+    if (this.#recovered.delete(id)) this.#imports.delete(id);
     this.#projectFiles.delete(id);
     this.#nativeSources.delete(id);
     this.#assemblies.delete(id);
@@ -123,6 +143,7 @@ class FileGrants {
     this.#locks.delete(id);
     this.#files.delete(id);
     this.#imports.delete(id);
+    this.#recovered.delete(id);
     this.#localExamples.delete(id);
     this.#projectFiles.delete(id);
     this.#nativeSources.delete(id);

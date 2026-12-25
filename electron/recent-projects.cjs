@@ -243,4 +243,4 @@ class RecentProjects {
   }
 }
 
-module.exports = { RecentProjects };
+module.exports = { RecentProjects, recentKey: key };

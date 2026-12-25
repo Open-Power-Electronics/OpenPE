@@ -6,7 +6,7 @@ import homeManifest from '../resources/example-catalog/home-manifest.json' with 
 import { discoverExamples } from './example-discovery.mjs';
 import { assertContainedPath, canonicalDirectory } from './host-path.cjs';
 
-const { readNativeProject } = nativeProject;
+const { checkRecovered, readNativeProject } = nativeProject;
 const catalog = [...homeManifest.examples, ...homeManifest.references];
 const defaultExampleId = (key) => {
   const hash = createHash('sha256').update(`openpe-example-v1:${key}`).digest('hex');
@@ -135,6 +135,20 @@ export class ExampleProjects {
   async #openProject(entry, preparing) {
     const file = path.join(this.root, entry.directory, entry.filename);
     const existingGrant = this.grants.find(file);
+    // A recovered project can already show this example. Opening it again leads back there,
+    // unless the example has changed since.
+    if (!preparing && !existingGrant && this.grants.findOpen(file)) {
+      const bundle = await readNativeProject(file, this.resourceRoot);
+      await checkRecovered(this.grants, bundle);
+      const recovered = this.grants.findOpen(file);
+      if (recovered)
+        return {
+          id: entry.id,
+          source: serializeNativeProject(bundle),
+          fileId: recovered,
+          filename: entry.filename,
+        };
+    }
     let fileId;
     try {
       fileId = this.grants.create(file);
