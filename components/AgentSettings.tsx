@@ -12,6 +12,7 @@ import {
 const initial = { settings: defaultAgentSettings, ready: false, error: '' };
 let state = initial;
 let loading: Promise<void> | undefined;
+let loaded = false;
 let saves = Promise.resolve();
 let revision = 0;
 const listeners = new Set<() => void>();
@@ -34,7 +35,9 @@ function load() {
         : saved === null
           ? defaultAgentSettings
           : JSON.parse(saved);
-      publish({ settings: validateAgentSettings(raw), ready: true, error: '' });
+      const settings = validateAgentSettings(raw);
+      loaded = true;
+      publish({ settings, ready: true, error: '' });
     } catch {
       publish({
         ...state,
@@ -54,6 +57,7 @@ function update(value: AgentSettings) {
       if (window.openpe)
         await api('agent-settings', { method: 'POST', body: JSON.stringify(next) });
       else localStorage.setItem(agentSettingsKey, JSON.stringify(next));
+      loaded = true;
       if (current === revision) publish({ ...state, error: '' });
     } catch {
       if (current === revision)
@@ -63,6 +67,14 @@ function update(value: AgentSettings) {
         });
     }
   });
+}
+/** Saved settings that could not be read stay in place. The pin then lasts for this
+ * session instead of replacing them with defaults. */
+export function pinConversationList(pinned: boolean) {
+  const { conversationListPinned: _pinned, ...settings } = state.settings;
+  const next: AgentSettings = { ...settings, ...(pinned && { conversationListPinned: true }) };
+  if (loaded) update(next);
+  else publish({ ...state, settings: next });
 }
 export function useAgentSettings() {
   const snapshot = useSyncExternalStore(
