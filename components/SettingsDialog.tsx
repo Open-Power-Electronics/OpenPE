@@ -281,8 +281,9 @@ export default function SettingsDialog({
                       }
                       onChange={(enabled) => {
                         if (composing.current) return;
+                        const { turnNotifications: _enabled, ...settings } = agentSettings.settings;
                         agentSettings.update({
-                          followUpMode: agentSettings.settings.followUpMode,
+                          ...settings,
                           ...(enabled && { turnNotifications: true }),
                         });
                       }}
