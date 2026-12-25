@@ -14,6 +14,7 @@ import { createProject, serializeProject } from '../lib/project';
 import {
   addFileRead,
   placeLabel,
+  rangeLabels,
   type FileRead,
   type ProjectFolderQuery,
 } from '../lib/project-folder';
@@ -165,9 +166,17 @@ test('three queries exist only while a project has a folder, and none of them wr
 test('the evidence merges what successful reads returned, by file and place', () => {
   const read = (reads: readonly FileRead[], ...results: unknown[]) =>
     results.reduce(addFileRead, reads) as readonly FileRead[];
-  const line = (name: string, start: number, end: number) => ({ name, unit: 'line', start, end });
+  const where = { folderId: 'a', version: '1' };
+  const line = (name: string, start: number, end: number) => ({
+    name,
+    ...where,
+    unit: 'line',
+    start,
+    end,
+  });
   const row = (sheet: string, start: number, end: number) => ({
     name: 'bom.xlsx',
+    ...where,
     unit: 'row',
     sheet,
     start,
@@ -180,7 +189,7 @@ test('the evidence merges what successful reads returned, by file and place', ()
     line('docs/layout.md', 10, 12),
     line('docs/layout.md', 50, 80),
     line('docs/layout.md', 14, 14),
-    { name: 'rules.pdf', unit: 'page', start: 4, end: 4, text: '…' },
+    { name: 'rules.pdf', ...where, unit: 'page', start: 4, end: 4, text: '…' },
     row('BOM', 2, 30),
     row('Limits', 5, 5),
     row('BOM', 31, 40),
@@ -195,14 +204,35 @@ test('the evidence merges what successful reads returned, by file and place', ()
       ['empty.md', 'Empty'],
     ],
   );
+  // The same name in another folder, or after a change, is not the same place.
+  const layout = line('docs/layout.md', 1, 2);
+  const apart = read(
+    reads.slice(0, 1),
+    { ...layout, version: '2' },
+    { ...layout, folderId: 'b' },
+    { ...layout, start: 3, version: '2' },
+  );
+  assert.deepEqual(
+    apart.map(({ folderId, places }) => [
+      folderId,
+      ...places.map((place) => [place.version, placeLabel(place)]),
+    ]),
+    [
+      ['a', ['1', 'Lines 3–12, 14, 40–80'], ['2', 'Lines 1–2']],
+      ['b', ['1', 'Lines 1–2']],
+    ],
+  );
+  assert.deepEqual(rangeLabels(apart[0].places[0]), ['Lines 3–12', '14', '40–80']);
   for (const result of [
     null,
     undefined,
+    { ...layout, folderId: undefined },
+    { ...layout, version: undefined },
     'docs/layout.md',
     { matches: [] },
-    { name: 'a.md', unit: 'chapter', start: 1, end: 2 },
-    { name: 'a.md', unit: 'line', start: '1', end: 2 },
-    { unit: 'line', start: 1, end: 2 },
+    { ...layout, unit: 'chapter' },
+    { ...layout, start: '1' },
+    { ...layout, name: undefined },
   ])
     assert.equal(addFileRead(reads, result), reads);
 });

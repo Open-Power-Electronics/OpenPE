@@ -1,3 +1,4 @@
+const { createHmac, randomBytes } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -18,6 +19,7 @@ const limits = Object.freeze({
   entries: 1000,
   documents: 4,
   gitBytes: 32 * 1024 * 1024,
+  pdfBytes: 32 * 1024 * 1024,
   missingNote: 'The project folder was not found. It may have been moved, renamed or disconnected.',
 });
 const contains = (parent, child) => {
@@ -157,11 +159,26 @@ const queryFields = {
   search: ['query', 'by', 'folder'],
   read: ['name', 'sheet', 'start', 'end'],
 };
+const invalid = () => {
+  throw new Error('Invalid project folder request.');
+};
+/** A file or folder inside the project folder. */
+function nameInside(value) {
+  if (
+    typeof value !== 'string' ||
+    value.length > 1024 ||
+    /[\\:\x00-\x1f\x7f]/.test(value) ||
+    value.split('/').some((part) => !part || part === '.' || part === '..')
+  )
+    throw new Error('Use a name returned by project.folder.list, such as docs/layout.md.');
+  return value;
+}
+function sheetName(value) {
+  if (value !== undefined && (typeof value !== 'string' || !value || value.length > 100)) invalid();
+  return value;
+}
 /** Rebuild a renderer request field by field. No path outside the folder gets through. */
 function folderQuery(input) {
-  const invalid = () => {
-    throw new Error('Invalid project folder request.');
-  };
   const kind = input?.kind;
   if (
     typeof kind !== 'string' ||
@@ -169,31 +186,18 @@ function folderQuery(input) {
     Object.keys(input).some((key) => key !== 'kind' && !queryFields[kind].includes(key))
   )
     invalid();
-  const name = (value) => {
-    if (
-      typeof value !== 'string' ||
-      value.length > 1024 ||
-      /[\\:\x00-\x1f\x7f]/.test(value) ||
-      value.split('/').some((part) => !part || part === '.' || part === '..')
-    )
-      throw new Error('Use a name returned by project.folder.list, such as docs/layout.md.');
-    return value;
-  };
   const number = (value) => {
     if (value !== undefined && (!Number.isSafeInteger(value) || value < 1)) invalid();
     return value;
   };
   if (kind === 'read') {
-    const { sheet } = input;
     const [start, end] = [number(input.start), number(input.end)];
     if (end < (start ?? 1)) throw new Error('end must not be before start.');
-    if (sheet !== undefined && (typeof sheet !== 'string' || !sheet || sheet.length > 100))
-      invalid();
-    return { kind, name: name(input.name), sheet, start, end };
+    return { kind, name: nameInside(input.name), sheet: sheetName(input.sheet), start, end };
   }
   let { folder } = input;
   // Agents often close a folder name with a slash.
-  if (folder !== undefined) folder = name(folder?.replace?.(/\/$/, ''));
+  if (folder !== undefined) folder = nameInside(folder?.replace?.(/\/$/, ''));
   if (kind === 'list') return { kind, folder };
   const { query, by = 'content' } = input;
   if (
@@ -205,6 +209,23 @@ function folderQuery(input) {
   )
     throw new Error('Search for one phrase of up to 200 characters, by content or by name.');
   return { kind, folder, query, by };
+}
+
+/** Rebuild a request for a file that an answer lists. It names no location, only the folder's ID. */
+function citedFile(input, fields) {
+  if (
+    !input ||
+    typeof input !== 'object' ||
+    Object.keys(input).some((key) => !fields.includes(key)) ||
+    typeof input.folderId !== 'string' ||
+    !/^[a-f0-9]{32}$/.test(input.folderId)
+  )
+    invalid();
+  return {
+    folderId: input.folderId,
+    name: nameInside(input.name),
+    sheet: sheetName(input.sheet),
+  };
 }
 
 /** Any name that the listing of a board folder can hold. */
@@ -339,6 +360,9 @@ function registerProjectFolder({
   const running = new Map();
   const problems = new Map();
   let picking = false;
+  // Tells folders apart without telling where they are, for as long as the app runs.
+  const secret = randomBytes(32);
+  const idOf = (folder) => createHmac('sha256', secret).update(folder).digest('hex').slice(0, 32);
 
   /** Ask what a query would run into, so the conversation shows the same reason. */
   async function withheldReason(file, folder) {
@@ -381,10 +405,36 @@ function registerProjectFolder({
   function settle(file, previous) {
     for (const request of running.values())
       if (request.file === file)
-        request.control.abort(new Error('The project folder changed. Search it again.'));
+        request.control.abort(new Error('The project folder changed. Try again.'));
     if (previous) documents.drop(previous);
     problems.delete(recentKey(file));
     changed();
+  }
+
+  /** Answer one query from the project's current folder. An answer names the folder it relied on. */
+  async function ask(event, fileId, id, query, folderId) {
+    const file = grants.location(fileId);
+    const request = { file, control: new AbortController() };
+    const { signal } = request.control;
+    running.set(id, request);
+    try {
+      const folder = file && (await index.get(file));
+      const again = folderId ? ' Choose the folder again to open this file.' : '';
+      if (!folder) throw new Error(`This project has no project folder.${again}`);
+      // The same name in another folder is another file.
+      if (folderId && idOf(folder) !== folderId)
+        throw new Error(
+          'The Agent read this file in another project folder. Choose that folder again to open it.',
+        );
+      const result = await queryFolder(query, folder, { signal, hooksPath, git, documents });
+      signal.throwIfAborted();
+      authorize(event);
+      if (grants.location(fileId) !== file || (await index.get(file)) !== folder)
+        throw new Error('The project folder changed. Try again.');
+      return { folder, result };
+    } finally {
+      running.delete(id);
+    }
   }
 
   ipcMain.handle('openpe:project-folder', async (event, fileId) => {
@@ -459,22 +509,22 @@ function registerProjectFolder({
       running.has(requestId)
     )
       throw new Error('Invalid project folder request.');
-    const file = grants.location(fileId);
-    const request = { file, control: new AbortController() };
-    const { signal } = request.control;
-    running.set(requestId, request);
-    try {
-      const folder = file && (await index.get(file));
-      if (!folder) throw new Error('This project has no project folder.');
-      const result = await queryFolder(query, folder, { signal, hooksPath, git, documents });
-      signal.throwIfAborted();
-      authorize(event);
-      if (grants.location(fileId) !== file || (await index.get(file)) !== folder)
-        throw new Error('The project folder changed. Search it again.');
-      return result;
-    } finally {
-      running.delete(requestId);
-    }
+    const { folder, result } = await ask(event, fileId, requestId, query);
+    return query.kind === 'read' ? { ...result, folderId: idOf(folder) } : result;
+  });
+  // A file that an answer lists. Each request goes through the checks of a query again.
+  ipcMain.handle('openpe:open-project-folder-file', async (event, fileId, input) => {
+    authorize(event);
+    const { folderId, name, sheet } = citedFile(input, ['folderId', 'name', 'sheet']);
+    const query = { kind: 'open', name, sheet };
+    return (await ask(event, fileId, Symbol('open'), query, folderId)).result;
+  });
+  ipcMain.handle('openpe:show-project-folder-file', async (event, fileId, input) => {
+    authorize(event);
+    const { folderId, name } = citedFile(input, ['folderId', 'name']);
+    const query = { kind: 'locate', name };
+    const { folder } = await ask(event, fileId, Symbol('show'), query, folderId);
+    shell.showItemInFolder(path.join(folder, ...name.split('/')));
   });
   // The older project.files capabilities reach files in the board folder. Once a
   // project has a project folder, what Git ignores stays private there as well.
