@@ -213,7 +213,7 @@ try {
   });
   await first.click({ button: 'right' });
   await assertContextMenuGroups(menu, [
-    ['New session'],
+    ['New session', 'Show conversations'],
     ['Pin', 'Rename'],
     ['Save', 'Save as', 'Show in File Explorer'],
     ['Close project'],
@@ -232,8 +232,10 @@ try {
   const newSession = menu.getByRole('menuitem', { name: 'New session', exact: true });
   assert.equal(await newSession.evaluate((element) => element === document.activeElement), true);
   await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
   const pin = menu.getByRole('menuitem', { name: 'Pin', exact: true });
   assert.equal(await pin.evaluate((element) => element === document.activeElement), true);
+  await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
   assert.equal(await newSession.evaluate((element) => element === document.activeElement), true);
   const compositionPrevented = await newSession.evaluate(
