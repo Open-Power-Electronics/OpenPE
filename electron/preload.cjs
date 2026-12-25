@@ -104,4 +104,19 @@ contextBridge.exposeInMainWorld('openpe', {
   keepConversations: (projectKey, fileId, content) =>
     ipcRenderer.invoke('openpe:keep-conversations', projectKey, fileId, content),
   settleConversations: (fileIds) => ipcRenderer.invoke('openpe:settle-conversations', fileIds),
+  projectFolder: (fileId) => ipcRenderer.invoke('openpe:project-folder', fileId),
+  chooseProjectFolder: (fileId) => ipcRenderer.invoke('openpe:choose-project-folder', fileId),
+  showProjectFolder: (fileId) => ipcRenderer.invoke('openpe:show-project-folder', fileId),
+  clearProjectFolder: (fileId) => ipcRenderer.invoke('openpe:clear-project-folder', fileId),
+  withheldProjectFiles: (fileId, names) =>
+    ipcRenderer.invoke('openpe:withheld-project-files', fileId, names),
+  queryProjectFolder: (fileId, requestId, query) =>
+    ipcRenderer.invoke('openpe:query-project-folder', fileId, requestId, query),
+  cancelProjectFolderQuery: (requestId) =>
+    ipcRenderer.invoke('openpe:cancel-project-folder-query', requestId),
+  onProjectFolderChanged: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('openpe:project-folder-changed', listener);
+    return () => ipcRenderer.removeListener('openpe:project-folder-changed', listener);
+  },
 });

@@ -5,6 +5,7 @@ import type { Circuit } from './circuit';
 import type { AgentTurnNotice } from './agent-notifications';
 import type { SessionState } from './chat-sessions';
 import type { SavedProject } from './workspace-state';
+import type { ProjectFolderQuery, ProjectFolderState } from './project-folder';
 export type AgentNotificationStatus = 'unknown' | 'unsupported' | 'denied' | 'failed';
 export type DiscoveredExample = {
   id: string;
@@ -149,6 +150,22 @@ declare global {
       ): Promise<{ conversations: SessionState[]; warning?: string }>;
       keepConversations(projectKey: string, fileId: string, content: string | null): Promise<void>;
       settleConversations(fileIds: string[]): Promise<void>;
+      projectFolder(fileId: string): Promise<ProjectFolderState>;
+      chooseProjectFolder(fileId: string): Promise<boolean>;
+      showProjectFolder(fileId: string): Promise<void>;
+      clearProjectFolder(fileId: string): Promise<void>;
+      /** Files of the board folder that stay private while the project has a folder, with the reason. */
+      withheldProjectFiles(
+        fileId: string,
+        names: string[],
+      ): Promise<[name: string, reason: string][]>;
+      queryProjectFolder(
+        fileId: string,
+        requestId: string,
+        query: ProjectFolderQuery,
+      ): Promise<unknown>;
+      cancelProjectFolderQuery(requestId: string): Promise<void>;
+      onProjectFolderChanged(callback: () => void): () => void;
     };
   }
 }

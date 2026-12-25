@@ -63,6 +63,7 @@ import {
 export type DocumentUpdate = Omit<DocumentState, 'id' | 'pinned' | keyof SavedProject> & {
   title: string;
   unsaved: boolean;
+  folder: ProjectNavigationItem['folder'];
 };
 export type DocumentController = {
   cancelOpening: () => void;
@@ -88,6 +89,7 @@ type OpenDocument = {
   openKey?: string;
   title: string;
   unsaved: boolean;
+  folder?: ProjectNavigationItem['folder'];
   notice?: string;
 };
 
@@ -193,10 +195,11 @@ export default function DesktopWorkspace() {
   const [documents, setDocuments] = useState<OpenDocument[]>([]);
   const projects = useMemo<ProjectNavigationItem[]>(
     () =>
-      documents.map(({ state, title, unsaved }) => ({
+      documents.map(({ state, title, unsaved, folder }) => ({
         id: state.id,
         title,
         unsaved,
+        ...(folder ? { folder } : {}),
         ...(state.pinned ? { pinned: true as const } : {}),
         sessions: state.sessions.map((session) => ({
           id: session.id,
@@ -677,6 +680,7 @@ export default function DesktopWorkspace() {
                 ...item,
                 title: update.title,
                 unsaved: update.unsaved,
+                folder: update.folder,
                 openKey: update.localExample === false ? undefined : item.openKey,
                 state: {
                   ...item.state,
@@ -1024,6 +1028,27 @@ export default function DesktopWorkspace() {
             reportError(operationMessage(message));
           })
           .finally(() => revealing.current.delete(id));
+        return;
+      }
+      if (action === 'choose-folder' || action === 'show-folder' || action === 'clear-folder') {
+        const { openpe } = window;
+        const fileId = documentsRef.current.find((item) => item.state.id === id)?.fileId;
+        if (!fileId || !openpe) return;
+        const choose = async () => {
+          const chosen = await openpe.chooseProjectFolder(fileId);
+          // The conversation names the folder, so show the result there.
+          const document = documentsRef.current.find((item) => item.state.id === id);
+          if (chosen && document && !quit.current)
+            selectDocument(id, document.state.activeSessionId);
+        };
+        void (action === 'choose-folder'
+          ? choose()
+          : action === 'show-folder'
+            ? openpe.showProjectFolder(fileId)
+            : openpe.clearProjectFolder(fileId)
+        ).catch((error: Error) =>
+          controllers.current.get(activeRef.current ?? 'home')?.reportError(error.message),
+        );
         return;
       }
       const controller = controllers.current.get(id);

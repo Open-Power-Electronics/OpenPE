@@ -220,6 +220,7 @@ function desktopStartup({
     './plugin-installer.cjs': { registerPluginInstaller: () => {} },
     './agent-cli-picker.cjs': { registerAgentCliPicker: () => {} },
     './agent-notifications.cjs': requireFromTest('../electron/agent-notifications.cjs'),
+    './project-folder.cjs': { registerProjectFolder: () => ({ clear() {} }) },
     './desktop-update-install.cjs': {
       resolveUpdateInstaller: async () => ({
         assetName: (version: string) => `OpenPE-${version}-x64.exe`,
