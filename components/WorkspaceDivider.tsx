@@ -53,9 +53,15 @@ export default function WorkspaceDivider({ active = true }: { active?: boolean }
     const parent = divider?.parentElement;
     const chat = parent?.querySelector<HTMLElement>('.chat-panel:not([hidden])');
     const rail = parent?.querySelector<HTMLElement>('.nav-rail');
+    const dock = parent?.querySelector<HTMLElement>('.conversation-dock');
     // Collapsed panels have no measurable width; retain their last resize ratio.
     if (!divider || !parent || !chat || !divider.offsetWidth) return null;
-    const available = parent.clientWidth - (rail?.offsetWidth ?? 0) - divider.offsetWidth - 12;
+    const available =
+      parent.clientWidth -
+      (rail?.offsetWidth ?? 0) -
+      (dock?.offsetWidth ?? 0) -
+      divider.offsetWidth -
+      12;
     if (available <= 0) return null;
     return { parent, chat, available, min: 328, max: Math.max(328, available - 560) };
   }
@@ -81,6 +87,9 @@ export default function WorkspaceDivider({ active = true }: { active?: boolean }
     const observer = new ResizeObserver(() => update());
     observer.observe(parent);
     observer.observe(divider);
+    // The pinned conversation list appears and leaves without resizing either one.
+    const dock = parent.querySelector('.conversation-dock');
+    if (dock) observer.observe(dock);
     update();
     return () => {
       observer.disconnect();
