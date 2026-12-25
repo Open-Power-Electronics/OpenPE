@@ -96,4 +96,12 @@ contextBridge.exposeInMainWorld('openpe', {
   exportProject: (options) => ipcRenderer.invoke('openpe:export', options),
   exportImage: (options) => ipcRenderer.invoke('openpe:export-image', options),
   exportEnclosure: (options) => ipcRenderer.invoke('openpe:export-enclosure', options),
+  recoverFile: (projectKey, savedDigest, unsaved) =>
+    ipcRenderer.invoke('openpe:recover-file', projectKey, savedDigest, unsaved),
+  openConversations: (projectKey, fileId) =>
+    ipcRenderer.invoke('openpe:open-conversations', projectKey, fileId),
+  // The host checks the size. Its message tells the user how to close the project.
+  keepConversations: (projectKey, fileId, content) =>
+    ipcRenderer.invoke('openpe:keep-conversations', projectKey, fileId, content),
+  settleConversations: (fileIds) => ipcRenderer.invoke('openpe:settle-conversations', fileIds),
 });
