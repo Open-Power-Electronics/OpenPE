@@ -214,7 +214,8 @@ Chat owns mounted conversation follow-up queues and `server/agent-input.mjs`
 owns the separate run/session/Origin-bound native steering bridge. The Codex
 adapter registers same-turn input after initialization; other adapters retain
 queued submissions. `components/AgentSettings.tsx` shares behavior settings
-across mounted projects; `server/agent-settings.mjs` persists the exact settings
+and the pinned conversation list across mounted projects;
+`server/agent-settings.mjs` persists the exact settings
 envelope in `agent-settings-v1.json`, separate from workspace recovery, provider
 configuration and designs. Its pure validator is generated from
 `lib/agent-settings.ts` by the normal atomic format build. Browser development
@@ -930,6 +931,12 @@ transport, not Core or Uniform API permissions.
 
 Recovery retains optional `pinned: true` on each project and optional `pinned: true` and `archived: true` conversation flags; other flag values and an archived active conversation are rejected. DesktopWorkspace owns project pinning, while ProjectNavigation presents pinned project groups first without reordering mounted editors or selecting another project. Workbench updates preserve that workspace-owned flag. Archive retains conversation content, Delete removes only that conversation, and removing the last visible conversation creates an empty one. These GUI operations remain outside Core/undo/native dirty state.
 
+ProjectNavigation owns the [conversation list](../DESIGN.md#conversation-list)
+and `ConversationList` draws its popup and pinned column. Each Workbench keeps a
+host for the column between its rail and conversation, filled only while that
+project is on screen. WorkspaceDivider subtracts the host's width. The pin is an
+Agent setting, outside recovery.
+
 Recovery validates the full current envelope; a private LRU retains up to 24 successfully validated exact project and save-baseline strings and eight million characters. Envelope, session and draft checks still run on every write. Malformed current recovery is preserved; retired `workspace.json` is deleted without migration. Replacement waits for grant release; quit pauses ordinary writes and removes discarded revisions only after all decisions succeed.
 
 `scripts/example-native-files.ts` publishes the example converters' output to
@@ -1042,6 +1049,7 @@ include `tests/model-resource-capabilities.test.ts`,
 | Applied changes by turn, late approvals, partial batches, bound values, removed fields, footprint assignments, change links and sent references across units and sheets, Layout and Assembly drafts, Layout selection after DRC and conversation changes, pending moves, pad and text selection, rectangle edits, graphic and net framing and history isolation | `tests/agent-command-execution.test.ts`, `tests/agent-design-change.test.ts`, `node scripts/check-agent-tools-ui.mjs --changes` (also runs by default, requires headless WebGPU for Assembly) |
 | Queued messages and attachments | `check-agent-queue-preview-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-attachments-ui.mjs`, `check-agent-files-ui.mjs`, `check-annotations.mjs` |
 | Native continuation after steering and full history replay | `tests/chat-sessions.test.ts`, `tests/agent-native-continuation.test.ts`, `tests/agent-follow-ups.test.ts`, `check-agent-steer-continuation-ui.mjs` |
+| Conversation list, pinned column and project switches | `tests/agent-follow-ups.test.ts`, `scripts/check-agent-conversation-list-ui.mjs` (mocked browser), `check-project-session-menu-ui.mjs`, `check-workspace-divider-ui.mjs` |
 | Design references and conversation commands | `tests/agent-references.test.ts`, `scripts/check-agent-references-ui.mjs` (mocked browser) |
 | Component drawing | `tests/component-drawing-parity.test.ts`, `tests/component-drawing-geometry.test.ts`, `tests/symbol-drawing.test.ts`, `tests/footprint-drawing.test.ts`, `check-component-drawing-ui.mjs` |
 | Component STEP | `tests/component-cad.test.ts`, `tests/component-step-scene.test.ts`, `check-component-drawing-ui.mjs --model-cad`, `tests/model-resource-capabilities.test.ts`, `tests/component-model-service.test.ts`, opt-in `tests/model-cad-kernel-native.test.ts` |
