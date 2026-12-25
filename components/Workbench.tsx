@@ -340,6 +340,7 @@ import {
 } from '@/lib/workspace-state';
 import { useProjectDirectory } from './useProjectDirectory';
 import { useProjectFolder } from './useProjectFolder';
+import type { FileCitation } from '@/lib/project-folder';
 import { isCloseSnapshotUnsaved, type CloseChoice, type CloseSnapshot } from '@/lib/workspace-close';
 import type { DocumentController, DocumentUpdate } from './DesktopWorkspace';
 import {
@@ -354,6 +355,7 @@ import {
 } from '@/lib/design-rule-checks';
 
 const SourceEditor = lazy(() => import('./SourceEditor'));
+const ProjectFolderFile = lazy(() => import('./ProjectFolderFile'));
 const SimulationDialog = lazy(
   () => import('../plugins/spice-simulation/renderer/SimulationDialog'),
 );
@@ -392,6 +394,9 @@ type StoredRuleReport = {
   result: RuleCheckResult;
   basis: string;
 };
+
+/** Each request opens the file again, also at the same place. */
+type Opened = { file: FileCitation; request: number };
 
 type RuleTargetPickSession = {
   view: EditorView;
@@ -994,7 +999,11 @@ export default function Workbench({
   const [sourceOpened, setSourceOpened] = useState(sourceDraft !== null);
   const [gitOpened, setGitOpened] = useState(false);
   const [gitDestination, setGitDestination] = useState(0);
-  const sourceVisible = active && screen === 'workspace' && view === 'source' && !drawingOpen;
+  // A file from the evidence of an answer covers the project's own Source files.
+  const [openedCitation, setOpenedCitation] = useState<Opened | null>(null);
+  const citation = view === 'source' ? openedCitation : null;
+  const sourceVisible =
+    active && screen === 'workspace' && view === 'source' && !citation && !drawingOpen;
   const retainedNativeSource = useRef<ReturnType<ProjectCore['getNativeFiles']>>({
     entry: '',
     files: [],
@@ -1607,25 +1616,39 @@ export default function Workbench({
 
   const [navigation, setNavigation] = useState<{
     documentKey: string;
-    entries: { screen: 'home' | 'workspace' | 'plugins'; view: EditorView }[];
+    entries: {
+      screen: 'home' | 'workspace' | 'plugins';
+      view: EditorView;
+      citation: Opened | null;
+    }[];
     index: number;
-  }>({ documentKey, entries: [{ screen: 'home', view: 'canvas' }], index: 0 });
+  }>({ documentKey, entries: [{ screen: 'home', view: 'canvas', citation: null }], index: 0 });
   useEffect(() => {
     setNavigation((current) => {
-      const next = { screen, view };
+      const next = { screen, view, citation };
       if (current.documentKey !== documentKey) return { documentKey, entries: [next], index: 0 };
       const entry = current.entries[current.index];
-      if (entry.screen === screen && (screen !== 'workspace' || entry.view === view))
+      if (
+        entry.screen === screen &&
+        (screen !== 'workspace' ||
+          (entry.view === view &&
+            JSON.stringify(entry.citation?.file) === JSON.stringify(citation?.file)))
+      )
         return current;
       const entries = [...current.entries.slice(0, current.index + 1), next].slice(-40);
       return { documentKey, entries, index: entries.length - 1 };
     });
-  }, [screen, view, documentKey]);
+  }, [screen, view, citation, documentKey]);
   async function navigateHistory(delta: number) {
     cancelProjectOpen();
     const index = navigation.index + delta;
     const target = navigation.entries[index];
-    if (!target || (target.screen === 'workspace' && (!doc || !(await changeView(target.view)))))
+    if (
+      !target ||
+      (target.screen === 'workspace' &&
+        (!doc ||
+          !(await changeView(target.view, undefined, false, false, target.citation))))
+    )
       return;
     if (target.screen !== 'workspace') cancelPendingNavigation();
     setNavigation((current) => ({ ...current, index }));
@@ -2295,6 +2318,7 @@ export default function Workbench({
         // failures keep the same drafts and report the actionable host error.
         reportError((error as Error).message);
         setSourceOpened(true);
+        setOpenedCitation(null);
         setView('source');
         setScreen('workspace');
         return null;
@@ -2306,6 +2330,7 @@ export default function Workbench({
     const next = core.applySource();
     if (!next) {
       setSourceOpened(true);
+      setOpenedCitation(null);
       setView('source');
       setScreen('workspace');
       return null;
@@ -2321,6 +2346,7 @@ export default function Workbench({
     signal?: AbortSignal,
     showLoading = false,
     preserveDrawing = false,
+    opened: Opened | null = null,
   ) {
     signal?.throwIfAborted();
     if (showLoading && editComposing.current) return false;
@@ -2352,11 +2378,12 @@ export default function Workbench({
       if (next !== 'source' && !(await applySource(navigationSignal))) return false;
       navigationSignal?.throwIfAborted();
       if (intent !== navigationIntent.current) return false;
-      if (next === 'source') setSourceOpened(true);
+      if (next === 'source' && !opened) setSourceOpened(true);
       if (next === '3d') setObjectOpened(true);
       if (next === 'layout') setLayoutOpened(true);
       if (next === 'layout' || next === '3d') retryLayoutSync();
-      if (next !== view && !preserveDrawing) setModal(null);
+      if ((next !== view || opened) && !preserveDrawing) setModal(null);
+      setOpenedCitation(opened);
       setView(next);
       return true;
     } catch (error) {
@@ -3690,8 +3717,9 @@ export default function Workbench({
         tool,
         inspectedPartId,
         filename,
-        sourceFile: diskObservationSelected ? null : (observedSourceFile?.name ?? null),
+        sourceFile: citation || diskObservationSelected ? null : (observedSourceFile?.name ?? null),
         sourceReadOnly:
+          Boolean(citation) ||
           diskObservationSelected ||
           observedSourceFile?.encoding === 'fcstd' ||
           (!!observedSourceFile && 'readOnly' in observedSourceFile && observedSourceFile.readOnly),
@@ -5918,6 +5946,15 @@ export default function Workbench({
     cancelProjectOpen();
     return changeView(next, undefined, true);
   });
+  const openRequest = useRef(0);
+  const openRead = useEditorAction(async (file: FileCitation) => {
+    if (!active || screen !== 'workspace' || editComposing.current || confirmation) return;
+    if (modal && !drawingOpen) return;
+    cancelProjectOpen();
+    const opened = { file, request: ++openRequest.current };
+    if (await changeView('source', undefined, true, drawingOpen, opened))
+      if (drawingOpen) setDrawingTransition('closing');
+  });
   const closeHistory = useCallback(() => setModal(null), []);
   const saveCurrentProject = useEditorAction((saveAs?: boolean) => save(saveAs));
   const runHeaderFileAction = useEditorAction((value: string) =>
@@ -6502,6 +6539,7 @@ export default function Workbench({
                 getWorkspaceContext={readChatContext}
                 capabilities={chatCapabilities}
                 onLocateChange={locateChatChange}
+                onOpenRead={openRead}
                 readingScope={projectFolder.scope}
                 agents={agents}
                 provider={provider}
@@ -7412,7 +7450,7 @@ export default function Workbench({
                 </ComponentTagProvider>
                 <div
                   className="file-editor-surface"
-                  hidden={view !== 'source'}
+                  hidden={view !== 'source' || Boolean(citation)}
                   inert={Boolean(editorLoading)}
                 >
                   {sourceOpened && (
@@ -7459,6 +7497,19 @@ export default function Workbench({
                     </Suspense>
                   )}
                 </div>
+                {citation && fileId && (
+                  <div className="file-editor-surface" inert={Boolean(editorLoading)}>
+                    <Suspense fallback={<WorkspaceLoading panel label="Opening file" />}>
+                      <ProjectFolderFile
+                        key={citation.request}
+                        fileId={fileId}
+                        citation={citation.file}
+                        visible={active && screen === 'workspace' && !drawingOpen}
+                        reportError={reportError}
+                      />
+                    </Suspense>
+                  </div>
+                )}
                 {gitOpened && project && (
                   <Suspense fallback={null}>
                     <RetainedProjectHistory

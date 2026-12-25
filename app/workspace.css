@@ -2016,6 +2016,26 @@ body[data-workspace-resizing='true'] * {
   font-variant-numeric: tabular-nums;
 }
 
+.agent-turn-reads li button {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+}
+
+.agent-turn-reads li button:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+  color: var(--text-strong);
+  text-decoration-color: currentColor;
+}
+
 .agent-answer-part:has(> .agent-markdown:empty) {
   display: none;
 }
@@ -6340,6 +6360,47 @@ pre.tool-preview-reader,
     color-mix(in srgb, var(--source-indent-3) 55%, transparent) 6ch calc(6ch + 1px),
     transparent calc(6ch + 1px) 8ch
   );
+}
+
+/* A project folder file opened from the evidence of an answer. */
+.source-cited-title > span:first-of-type {
+  color: var(--text-strong);
+}
+
+/* The folder gives way first, so the file name stays readable. */
+.source-cited-title > span:nth-of-type(2) {
+  flex-shrink: 1000;
+  color: var(--muted);
+}
+
+.source-cited-notice {
+  flex: 0 0 auto;
+  max-height: 30%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--text-strong);
+  font-size: var(--font-small);
+  line-height: 1.5;
+  background: color-mix(in srgb, var(--rule-warning-ink) 10%, var(--surface));
+}
+
+.source-cited-failure {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--text-strong);
+  font-size: var(--font-small);
+  line-height: 1.5;
+}
+
+.source-editor-code .cm-line.source-cited-line {
+  background: var(--profile-accent-soft);
 }
 
 .source-editor-error {

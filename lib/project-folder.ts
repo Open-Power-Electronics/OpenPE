@@ -1,3 +1,5 @@
+import type { ProjectFilePdf } from './project-directory';
+
 /** Browser-safe view of the folder the user chose for a project. Its path stays in the host. */
 export type ProjectFolderState = {
   /** The project has a location on disk, so it can have a folder. */
@@ -17,10 +19,28 @@ export type ProjectFolderQuery =
 
 type Unit = 'line' | 'page' | 'row';
 type Range = readonly [start: number, end: number];
-/** Where in a file: lines of text, pages of a PDF, or rows of one sheet. */
-export type FilePlace = { unit: Unit; sheet?: string; ranges: readonly Range[] };
-/** One file the Agent received in a turn, with adjoining ranges merged. */
-export type FileRead = { name: string; places: readonly FilePlace[] };
+/** Where in one version of a file: lines of text, pages of a PDF, or rows of one sheet. */
+export type FilePlace = {
+  unit: Unit;
+  sheet?: string;
+  version: string;
+  ranges: readonly Range[];
+};
+/** One file the Agent received in a turn, with adjoining ranges merged. `folderId` is opaque. */
+export type FileRead = { name: string; folderId: string; places: readonly FilePlace[] };
+/** One place to open. An empty file has no range. */
+export type FileCitation = {
+  name: string;
+  folderId: string;
+  version: string;
+  unit: Unit;
+  sheet?: string;
+  range?: Range;
+};
+/** A listed file as it is now: a PDF, or text whose lines are the cited lines or rows. */
+export type ProjectFolderDocument = { version: string; notes: readonly string[] } & (
+  { pdf: ProjectFilePdf } | { text: string; extracted: boolean }
+);
 
 const units: readonly unknown[] = ['line', 'page', 'row'];
 
@@ -34,19 +54,36 @@ function merge(ranges: readonly Range[]): Range[] {
   return merged;
 }
 
+/** What the Agent receives of a read. Only the window needs to find the file again. */
+export function readForAgent(result: unknown): unknown {
+  const { folderId: _folderId, version: _version, ...rest } = result as Record<string, unknown>;
+  return rest;
+}
+
 /** Add a successful `project.folder.read` result. Anything else leaves the list alone. */
 export function addFileRead(reads: readonly FileRead[], result: unknown): readonly FileRead[] {
-  const { name, unit, sheet, start, end } = (result ?? {}) as Record<string, unknown>;
+  const { name, folderId, version, unit, sheet, start, end } = (result ?? {}) as Record<
+    string,
+    unknown
+  >;
   if (
     typeof name !== 'string' ||
+    typeof folderId !== 'string' ||
+    typeof version !== 'string' ||
     !units.includes(unit) ||
     typeof start !== 'number' ||
     typeof end !== 'number'
   )
     return reads;
-  const read = reads.find((item) => item.name === name) ?? { name, places: [] };
-  const place = read.places.find((item) => item.sheet === sheet) ?? {
+  // Another folder can hold the same name, and a file can change between two reads.
+  const read = reads.find((item) => item.name === name && item.folderId === folderId) ?? {
+    name,
+    folderId,
+    places: [],
+  };
+  const place = read.places.find((item) => item.sheet === sheet && item.version === version) ?? {
     unit: unit as Unit,
+    version,
     ...(typeof sheet === 'string' && { sheet }),
     ranges: [],
   };
@@ -58,16 +95,24 @@ export function addFileRead(reads: readonly FileRead[], result: unknown): readon
   const places = read.places.includes(place)
     ? read.places.map((item) => (item === place ? next : item))
     : [...read.places, next];
-  const added = { name, places };
+  const added = { name, folderId, places };
   return reads.includes(read)
     ? reads.map((item) => (item === read ? added : item))
     : [...reads, added];
 }
 
-/** For example `Lines 3–9, 14`, `Page 4` or `BOM, rows 2–30`. */
-export function placeLabel({ unit, sheet, ranges }: FilePlace): string {
+type Place = Pick<FilePlace, 'unit' | 'sheet' | 'ranges'>;
+/** One label for each range. The first also names the sheet and the unit. */
+export function rangeLabels({ unit, sheet, ranges }: Place): string[] {
   const one = ranges.length === 1 && ranges[0][0] === ranges[0][1];
-  const numbers = ranges.map(([start, end]) => (start === end ? start : `${start}–${end}`));
-  const place = ranges.length ? `${unit}${one ? '' : 's'} ${numbers.join(', ')}` : 'empty';
-  return sheet === undefined ? place[0].toUpperCase() + place.slice(1) : `${sheet}, ${place}`;
+  const [first, ...others] = ranges.map(([start, end]) =>
+    start === end ? `${start}` : `${start}–${end}`,
+  );
+  const place = first ? `${unit}${one ? '' : 's'} ${first}` : 'empty';
+  return [
+    sheet === undefined ? place[0].toUpperCase() + place.slice(1) : `${sheet}, ${place}`,
+    ...others,
+  ];
 }
+/** For example `Lines 3–9, 14`, `Page 4` or `BOM, rows 2–30`. */
+export const placeLabel = (place: Place): string => rangeLabels(place).join(', ');

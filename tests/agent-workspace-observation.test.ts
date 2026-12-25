@@ -82,6 +82,7 @@ function fixture(active: boolean, folder?: { name: string }) {
     inspectedPartId: null,
     filename: 'project.kicad_pro',
     diskObservationSelected: false,
+    citation: null,
     cleanSourceRef: { current: core.getSnapshot().source },
     filenameRef: { current: 'project.kicad_pro' },
     nativeProjectDirty: () => false,

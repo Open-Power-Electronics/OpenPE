@@ -150,6 +150,16 @@ test('desktop preload forwards every operation to a registered main channel and 
       ['opaque-project-id', 'request', { kind: 'list' }],
     ],
     ['cancelProjectFolderQuery', 'cancel-project-folder-query', ['request']],
+    [
+      'openProjectFolderFile',
+      'open-project-folder-file',
+      ['opaque-project-id', { folderId: 'opaque', name: 'notes.md' }],
+    ],
+    [
+      'showProjectFolderFile',
+      'show-project-folder-file',
+      ['opaque-project-id', { folderId: 'opaque', name: 'notes.md' }],
+    ],
     ['withheldProjectFiles', 'withheld-project-files', ['opaque-project-id', ['notes.md']]],
   ];
   for (const [method, channel, args] of operations) {

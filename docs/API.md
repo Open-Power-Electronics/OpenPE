@@ -1306,6 +1306,8 @@ Ignored files stay private even when the rules cannot be read. If Git is missing
 
 Every query ends within five seconds. A search that runs out of time or reaches 200 matches returns what it found with `complete:false` and explains it in `notes`. So does one that meets a file or folder it cannot open. Up to 64 MiB of extracted document text stays in memory until its file changes, so the same search can go on from there. Stop, another choice and **Stop using project folder** end a running query.
 
+The host adds `version` and `folderId` to a read for the window, which removes both before the result goes to the Agent. `version` changes with the size or modification time of the file. `folderId` is 32 hexadecimal characters that stand for the chosen folder until OpenPE quits and tell nothing about its path. The list of files read keeps both, so the user can open the same file from it. `openProjectFolderFile` and `showProjectFolderFile` take `folderId` and a name, and fail if the project now has another folder or none. They follow the same rules as a query, asked again on every call. The Agent cannot call either. An opened text file or document has the limits above, and a PDF may have up to 32 MiB.
+
 ## Library capabilities
 
 Owner is `host`. Queries have mutation `false`; placement/assignment are object-level commands with mutation `document` and optional review.
@@ -2383,6 +2385,8 @@ The host frames the original text with filenames and byte lengths. The mode admi
 | `queryProjectFolder(fileId, requestId, query)` | Grant ID, request ID matching `[a-zA-Z0-9-]{1,80}` and a `list`, `search` or `read` query | The result of the matching [project folder](#project-folder) query. |
 | `withheldProjectFiles(fileId, names)` | Grant ID and names from its `projectDirectory` listing | `[name, reason][]` for the files that `project.files.*` keeps private under Git's rules; empty without a project folder. |
 | `cancelProjectFolderQuery(requestId)` | Request ID | `void`; ends that query if it is still running. |
+| `openProjectFolderFile(fileId, file)` | Grant ID and `{folderId,name,sheet?}` from a `project.folder.read` result | `{version,notes}` with `{text,extracted}` or `{pdf:{base64,bytes}}`: the whole [project folder](#project-folder) file as it is now. Lines of `text` match the cited lines or rows. |
+| `showProjectFolderFile(fileId, file)` | Grant ID and `{folderId,name}` | `void`; selects the file in the system file browser after the same checks. |
 | `onProjectFolderChanged(callback)` | Callback without a payload | Unsubscribe function for `openpe:project-folder-changed`. |
 | `setDirty(value)`                           | `boolean`                                                                                | `void`; native close protection, not a design mutation.                                                                                                                                                                                                                                         |
 | `onCloseRequested(callback)`                | Callback                                                                                 | Unsubscribe function for native `openpe:close-requested` events.                                                                                                                                                                                                                                |
