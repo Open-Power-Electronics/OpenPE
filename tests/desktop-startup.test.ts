@@ -210,6 +210,9 @@ function desktopStartup({
     './native-project.cjs': {},
     './workspace-recovery.cjs': { registerWorkspaceRecovery: () => {} },
     './project-directory.cjs': { registerProjectDirectory: () => ({ clear() {} }) },
+    './project-conversations.cjs': {
+      registerProjectConversations: () => ({ projectKey: path.basename }),
+    },
     './component-model-picker.cjs': { registerComponentModelPicker: () => {} },
     '../plugins/spice-simulation/electron/spice-model-picker.cjs': {
       registerSpiceModelPicker: () => {},
@@ -371,15 +374,20 @@ test('desktop Home skips example preparation while explicit opens share its chec
     'Creating an ordinary project does not check example assets.',
   );
 
-  const open = handlers.get('openpe:open-default-example')!;
-  const first = open(event, 'first') as Promise<unknown>;
-  const second = open(event, 'second') as Promise<unknown>;
+  const handler = handlers.get('openpe:open-default-example')!;
+  const open = async (...args: unknown[]) => ({ ...((await handler(...args)) as object) });
+  const first = open(event, 'first');
+  const second = open(event, 'second');
   assert.equal(startup.preparations, 1);
   assert.deepEqual(opened, [], 'No selected example opens before the preparation barrier.');
   release();
-  assert.deepEqual(await Promise.all([first, second]), [{ key: 'first' }, { key: 'second' }]);
+  const projectKey = 'selected.kicad_pro';
+  assert.deepEqual(await Promise.all([first, second]), [
+    { key: 'first', projectKey },
+    { key: 'second', projectKey },
+  ]);
   assert.deepEqual(opened, ['first', 'second']);
-  assert.deepEqual(await open(event, 'third'), { key: 'third' });
+  assert.deepEqual(await open(event, 'third'), { key: 'third', projectKey });
   assert.equal(startup.preparations, 1, 'Later opens reuse the completed shared preparation.');
   assert.equal(modelPreparations.length, 0, 'Opening original examples never rewrites sidecars.');
   assert.equal(recent.length, 3, 'Only selected example opens enter Recent.');

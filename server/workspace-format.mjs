@@ -368,6 +368,11 @@ function compactSessionTitle(value) {
 }
 
 // lib/chat-sessions.ts
+function hasConversationContent(sessions) {
+  return sessions.some(
+    ({ messages, draft, name, annotations, files }) => messages.length > 0 || draft !== "" || name !== void 0 || Boolean(annotations?.length || files?.length)
+  );
+}
 function sessionTitle(session) {
   if (session.name !== void 0) return session.name;
   const message = session.messages.find((message2) => message2.role === "user");
@@ -726,6 +731,15 @@ function encodeWorkspaceRecovery(state, maxBytes = maxWorkspaceRecoveryBytes) {
     documents: state.documents.map(({ saveBaseline: _baseline, ...document }) => document)
   });
 }
+function encodeKeptConversations({ sessions, activeSessionId }) {
+  return hasConversationContent(sessions) ? JSON.stringify({ version: 1, sessions, activeSessionId }) : null;
+}
+function restoreKeptConversations(value) {
+  const kept = object(value);
+  if (Object.keys(kept).sort().join() !== "activeSessionId,sessions,version" || kept.version !== 1)
+    throw new Error("Unsupported conversation file.");
+  return restoreSessions(kept);
+}
 var workspaceFields = /* @__PURE__ */ new Set([
   "version",
   "documents",
@@ -748,7 +762,9 @@ var documentFields = /* @__PURE__ */ new Set([
   "sessions",
   "activeSessionId",
   "exampleKey",
-  "localExample"
+  "localExample",
+  "projectKey",
+  "savedDigest"
 ]);
 var object = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -799,6 +815,12 @@ function restoreWorkspace(value) {
     const exampleKey = doc.exampleKey;
     if (doc.localExample !== void 0 && (typeof doc.localExample !== "boolean" || doc.localExample && !exampleKey))
       throw new Error("Invalid local example state.");
+    const projectKey = doc.projectKey;
+    if (projectKey !== void 0 && (typeof projectKey !== "string" || !/^recent:[0-9a-f]{64}$/.test(projectKey)))
+      throw new Error("Invalid saved project identity.");
+    const savedDigest = doc.savedDigest;
+    if (savedDigest !== void 0 && (typeof savedDigest !== "string" || !/^[0-9a-f]{64}$/.test(savedDigest)))
+      throw new Error("Invalid saved project digest.");
     if (typeof doc.dirty !== "boolean") throw new Error("Invalid project modification state.");
     const saveBaseline = doc.saveBaseline;
     if (saveBaseline !== void 0) {
@@ -819,6 +841,8 @@ function restoreWorkspace(value) {
       ...doc.pinned === true ? { pinned: true } : {},
       ...exampleKey !== void 0 ? { exampleKey } : {},
       ...doc.localExample !== void 0 ? { localExample: doc.localExample } : {},
+      ...projectKey !== void 0 ? { projectKey } : {},
+      ...savedDigest !== void 0 ? { savedDigest } : {},
       source: doc.source,
       sourceDraft: doc.sourceDraft,
       ...saveBaseline !== void 0 ? { saveBaseline } : {},
@@ -872,9 +896,11 @@ function restoreWorkspace(value) {
 }
 export {
   defaultAgentPreferences,
+  encodeKeptConversations,
   encodeWorkspaceRecovery,
   maxOpenProjects,
   maxWorkspaceRecoveryBytes,
+  restoreKeptConversations,
   restoreWorkspace,
   selectAgentProvider,
   sessionTitle

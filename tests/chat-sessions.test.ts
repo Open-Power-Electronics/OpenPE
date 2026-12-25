@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   chatRequestHistory,
   createSession,
+  hasConversationContent,
+  joinConversations,
   openNewSession,
   renameSession,
   restoreSessions,
@@ -232,4 +234,58 @@ test('session recovery rejects retired message-only state and broken active sele
     () => restoreSessions({ sessions: [session], activeSessionId: 'missing' }),
     /active conversation/,
   );
+});
+
+test('anything beyond an untouched conversation is worth keeping', () => {
+  const empty = createSession();
+  assert.equal(hasConversationContent([]), false);
+  assert.equal(hasConversationContent([empty, { ...empty, id: 'pinned', pinned: true }]), false);
+  assert.equal(hasConversationContent([{ ...empty, annotations: [], files: [] }]), false);
+  for (const content of [
+    { draft: 'Check the load step' },
+    { name: 'Loop gain' },
+    { messages: [{ id: 'question', role: 'user' as const, text: '' }] },
+    { files: [{ kind: 'text' as const, name: 'limits.txt', text: '3 A' }] },
+    { annotations: [{} as never] },
+  ])
+    assert.equal(hasConversationContent([empty, { ...empty, ...content }]), true);
+});
+
+test('a project opens with its stored conversations, and recovery wins over an older copy', () => {
+  const state = (...ids: string[]): SessionState => ({
+    sessions: ids.map((id) => ({ id, messages: [], draft: `Draft ${id}` })),
+    activeSessionId: ids.at(-1)!,
+  });
+  const none = new Set<string>();
+  assert.equal(joinConversations(undefined, [], none), undefined);
+  assert.deepEqual(joinConversations(undefined, [state('a', 'b')], none), state('a', 'b'));
+
+  const recovered = { ...state('b', 'c'), source: 'project source', dirty: true };
+  assert.deepEqual(joinConversations(recovered, [], none), state('b', 'c'));
+  assert.deepEqual(
+    joinConversations(recovered, [state('a', 'b')], none),
+    state('b', 'c'),
+    'A copy left by an interrupted move returns neither old text nor deleted conversations.',
+  );
+  assert.deepEqual(
+    joinConversations(recovered, [state('x', 'y'), state('a', 'b')], none),
+    state('x', 'y', 'b', 'c'),
+    'Conversations from another opening are kept as well.',
+  );
+  const newer = { ...state('b', 'd'), activeSessionId: 'b' };
+  assert.deepEqual(
+    joinConversations(undefined, [state('x'), state('a', 'b'), newer], none),
+    { ...state('x', 'b', 'd'), activeSessionId: 'b' },
+    'The newest of two copies counts, and it decides the selection.',
+  );
+
+  // Two open projects can never share an ID. The copy stays complete under its own.
+  const copy = joinConversations(undefined, [state('a', 'b')], new Set(['b', 'c']))!;
+  assert.deepEqual(
+    copy.sessions.map(({ draft }) => draft),
+    ['Draft a', 'Draft b'],
+  );
+  assert.equal(copy.sessions[0].id, 'a');
+  assert.notEqual(copy.sessions[1].id, 'b');
+  assert.equal(copy.activeSessionId, copy.sessions[1].id);
 });

@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const { createHash } = require('node:crypto');
 const {
   preflightNativeProject,
+  projectDigest,
   writeNativeProject,
   savedAssembly,
   nativeName,
@@ -213,6 +214,7 @@ function createNativeSave({
         name: path.basename(file),
         path: file,
         localExample: fileGrants.isLocalExample(fileId),
+        savedDigest: await projectDigest(bundle),
       };
     } finally {
       locks.cancel();
