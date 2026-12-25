@@ -84,7 +84,10 @@ function preload(invoke: (...args: unknown[]) => Promise<unknown>) {
   // Exercise the actual guard with a bounded private test limit, without
   // allocating a 96 MiB string for each malformed preload argument.
   const reduced = source.replace(original, 'const maxRecoveryCharacters = 64;');
-  let bridge!: { writeWorkspaceRecovery(content: unknown): Promise<void> };
+  let bridge!: {
+    writeWorkspaceRecovery(content: unknown): Promise<void>;
+    keepConversations(projectKey: string, fileId: string, content: string | null): Promise<void>;
+  };
   vm.runInNewContext(reduced, {
     process: { platform: 'win32' },
     require(name: string) {
@@ -117,6 +120,10 @@ test('preload rejects nonencoded and oversized arguments before invoking its fix
     [channel, '{"version":2}'],
     [channel, null],
   ]);
+  // Closing a project with too much to store needs the advice that the host gives.
+  const oversized = 'x'.repeat(65);
+  await bridge.keepConversations('key', 'grant', oversized);
+  assert.deepEqual(calls.at(-1), ['openpe:keep-conversations', 'key', 'grant', oversized]);
 });
 
 test('preload keeps writer acknowledgement pending and forwards failures without an HTTP retry', async () => {

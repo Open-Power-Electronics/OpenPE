@@ -31,6 +31,7 @@ test('desktop preload forwards every operation to a registered main channel and 
         spicePickerSource,
         readFileSync(new URL('../electron/agent-cli-picker.cjs', import.meta.url), 'utf8'),
         readFileSync(new URL('../electron/component-model-picker.cjs', import.meta.url), 'utf8'),
+        readFileSync(new URL('../electron/project-conversations.cjs', import.meta.url), 'utf8'),
       ]
         .join('\n')
         .matchAll(/(?:ipcMain|workbenchIpc)\.handle\(\s*'([^']+)'/g),
@@ -126,6 +127,10 @@ test('desktop preload forwards every operation to a registered main channel and 
     ],
     ['projectFilePdf', 'project-file-pdf', [{ fileId: 'opaque-project-id', id: 'opaque-file-id' }]],
     ['setDirty', 'dirty', [true]],
+    ['recoverFile', 'recover-file', ['opaque-project-key', 'opaque-project-digest', true]],
+    ['openConversations', 'open-conversations', ['opaque-project-key', 'opaque-project-id']],
+    ['keepConversations', 'keep-conversations', ['opaque-project-key', 'opaque-project-id', null]],
+    ['settleConversations', 'settle-conversations', [['opaque-project-id']]],
     ['resolveClose', 'resolve-close', [false]],
     ['save', 'save', [options]],
     ['historyList', 'history-list', [options]],
@@ -284,6 +289,7 @@ test('desktop bootstrap sets its OpenPE data directory before applying the appli
             './native-project.cjs',
             './workspace-recovery.cjs',
             './project-directory.cjs',
+            './project-conversations.cjs',
             '../plugins/spice-simulation/electron/spice-model-picker.cjs',
             './component-model-picker.cjs',
             './plugin-installer.cjs',

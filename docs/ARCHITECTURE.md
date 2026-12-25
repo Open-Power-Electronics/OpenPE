@@ -266,6 +266,7 @@ Electron bridge. [Preview transport](API.md#browser-development-preview-transpor
 | Open-project selection, admission and queued recovery                                                          | DesktopWorkspace                                                                                                |
 | Capability discovery/schemas/availability/events                                                               | Per-project capability host                                                                                     |
 | Native destinations, grants, Save/export and Git storage                                                       | Electron/service host ports                                                                                     |
+| Project identity, recovered read-only locations and conversations of closed projects                           | Electron host                                                                                                   |
 | Installed/enabled workbench lifecycle and provider installation receipts                                       | Separate host stores/adapters                                                                                   |
 | Solver compilation, private execution derivatives, settings/results/probes                                     | Respective bundled simulation feature                                                                           |
 | Reviewed controller datasheets                                                                                 | Host reference adapter; internal resource catalog, outside document state                                       |
@@ -571,7 +572,7 @@ A live tool call retains its originating project/run/session. Review checks live
 
 ## Renderer and document lifecycle
 
-Up to 12 projects remain mounted with independent Core/undo/Source/sessions; inactive Workbenches live in detached DOM. Only the active editor handles global keys. Closing blocks edits and cancels/suspends capabilities before recovery and grant release; failures resume editing.
+Up to 12 projects remain mounted with independent Core/undo/Source/sessions; inactive Workbenches live in detached DOM. Only the active editor handles global keys. Closing blocks edits, cancels/suspends capabilities, stops replies and stores the conversations before the recovery write; a failure resumes editing. The grant is released after the project has left.
 
 Each mounted Workbench owns the shared [canvas mode](../DESIGN.md#annotations) through `useCanvasModes`. Schematic, Layout and editable Assembly show both mode buttons in the status bar before the check indicators, outside the drawing transform and exported artwork. The active editor owns tool handlers and availability checks. Source and read-only previews have no switch.
 
@@ -868,6 +869,14 @@ Manual file admission waits for the recovery queue. Until it settles, automatic
 writes are paused. Close and quit include validated entries still awaiting a
 grant. Failed reads leave those entries in recovery and keep other editors
 available. While Home stays active, recovery retains a valid document ID.
+A recovered project that was saved gets its location back as a read-only import if
+the native files there still have the digest of its last opening or Save. If they
+changed, a project without unsaved edits opens them instead and keeps its conversations.
+`electron/project-conversations.cjs` resolves its opaque identity through the
+Recent index and compares them. Its folder can be read, Save asks for a destination,
+and opening the same file selects its editor. Every opening reads and compares the
+files first. After a change, `FileGrants` drops the recovered location and the files
+open as another project. Example edits recovered as a separate project have no location.
 
 Save validates the complete project, resolves a grant/native picker, prepares verified model/footprint files, writes the native set by atomic per-file replacement with rollback, then updates grant/baseline. This path is independent of plugin UI. The desktop Rename dialog can request the [in-place filename change](FORMAT.md#saving-a-native-project) through the same Save port. Only the host tracks original files and transfers the Recent entry and pin to the new location.
 
@@ -877,7 +886,7 @@ Save validates the complete project, resolves a grant/native picker, prepares ve
 
 `scripts/prepare-default-examples.ts` reads and validates the original native sets and verifies pinned models, packages and notices. LM25017 and EMC custom package libraries and EMC symbols/rules are native project files, owned by Core with Source/undo/recovery/history. The native adapter renames project-bound libraries/rules and their library-table URIs together on Save as. Build asset preparation supplies pinned models without overwriting native library edits or generating project notices.
 
-`server/example-discovery.mjs` scans bounded native entries in the example root using the native filename validator. `server/example-projects.mjs` resolves bundled and opaque discovered keys to original files. Listing reads directory entries without preparing models, creating history or granting file access. Opening reads native files and grants the selected destination. Clean recovery rereads the original files, while dirty example recovery detaches its destination. A Save as copy keeps its workspace ID. Reopening its bundled source uses a distinct workspace ID if necessary and preserves it on recovery. Only a live grant or matching managed example key can reactivate an open example. [Root mapping and packaging](EXAMPLES.md#original-project-directories-and-portable-assets) · [Opening barrier and concurrency](VERSION-HISTORY.md#opening-barrier-and-concurrency)
+`server/example-discovery.mjs` scans bounded native entries in the example root using the native filename validator. `server/example-projects.mjs` resolves bundled and opaque discovered keys to original files. Listing reads directory entries without preparing models, creating history or granting file access. Opening reads native files and grants the selected destination. Clean recovery rereads the original files, while dirty example recovery detaches its destination. A Save as copy keeps its workspace ID. Reopening its bundled source uses a distinct workspace ID if necessary and preserves it on recovery. Only a live grant, a recovered read-only location or a matching managed example key can reactivate an open example. [Root mapping and packaging](EXAMPLES.md#original-project-directories-and-portable-assets) · [Opening barrier and concurrency](VERSION-HISTORY.md#opening-barrier-and-concurrency)
 
 ## Storage and build boundaries
 
@@ -905,7 +914,8 @@ keyboard/IME-safe Pin/Unpin and removal from the list.
 | Verified portable simulation models   | Separate immutable `models/<component>.lib`; available through plugin removal                                                                                                                         |
 | Completed desktop results             | Direct `schematic-spice/<native-stem>.*` / `layout-thermal/<native-stem>.*`; project-bound manifest and current success                                                                            |
 | Completed Pulsim result | `power-simulation/<native-stem>.manifest.json` with a checksummed configuration, grid and solver identity |
-| Workspace recovery                    | App data `openpe-workspace-v2.json`; no host destinations/grants/plugin results                                                                                                                       |
+| Workspace recovery                    | App data `openpe-workspace-v2.json`; an opaque identity and file digest for each saved project, no host destinations/grants/plugin results                                                            |
+| Conversations of closed projects      | App data `project-conversations-v1/<project identity>.json`; at most 64 files, 32 MiB each and 256 MiB together, removed once recovery holds the project again                                        |
 | Recent native locations and pins      | App data `recent-projects.json` and `recent-pins.json`; bounded host-only path indexes, separate from recovery and live grants                                                                        |
 | Appearance and Layout preferences     | App data `appearance-v1.json` and `layout-preferences-v1.json`; independent settings                                                                                                                  |
 | Workbench lifecycle                   | App data `workbench-plugins-v1.json`, `workbench-power-integrity-v1.json` and `workbench-power-simulation-v1.json`                                                                                                                          |
@@ -928,6 +938,29 @@ HTTP GET/POST/DELETE and IPC writes in one queue. Both write paths validate the
 complete workspace and 96 MiB UTF-8/canonical JSON bounds before atomic
 persistence; callers await completion, including quit. This changes host
 transport, not Core or Uniform API permissions.
+
+Conversations of a project live in workspace recovery while it is open and in
+`project-conversations-v1` while it is closed. `electron/project-conversations.cjs`
+owns that folder. Close stops running replies, stores the conversations, rewrites
+recovery without the project, removes it from the workspace and releases its grant, in
+that order. DesktopWorkspace compares the live conversations again in the step that
+removes the project, so a draft typed during the writes is stored too. A failure up to
+that step keeps the project open with its grant, so it can still be saved. If the KiCad
+lock cannot be released afterwards, the project stays closed, the host revokes the grant
+and a notice names the leftover `.lck` files. Another project can close while the grant
+is being released. Quit and update restart run the same steps for each discarded project
+before the final recovery write.
+
+Opening reads the stored file and leaves it in place. The next completed recovery
+write contains the project, and only then does DesktopWorkspace ask the host to
+delete the file. An interruption can therefore leave a project in both places and
+never in neither. On the next start recovery wins over a stored copy that shares a
+conversation with it. Sets with no conversation in common came from separate
+openings, and the project opens with both. The host remembers which open project
+already has the content of a file and never overwrites any other file. This also
+keeps apart a recovered project and the changed files opened beside it, which share
+an identity. Stored files are read only for a project that has its location. [API](API.md#project-identity-and-conversations)
+defines the identity, format and limits.
 
 Recovery retains optional `pinned: true` on each project and optional `pinned: true` and `archived: true` conversation flags; other flag values and an archived active conversation are rejected. DesktopWorkspace owns project pinning, while ProjectNavigation presents pinned project groups first without reordering mounted editors or selecting another project. Workbench updates preserve that workspace-owned flag. Archive retains conversation content, Delete removes only that conversation, and removing the last visible conversation creates an empty one. These GUI operations remain outside Core/undo/native dirty state.
 
@@ -1041,6 +1074,7 @@ include `tests/model-resource-capabilities.test.ts`,
 | Agent CLI discovery and selection | `tests/agent-discovery.test.ts`, `tests/agent-cli-settings.test.ts`, `scripts/check-agent-providers-ui.mjs` (mocked browser) |
 | Agent turn notifications and settings | `tests/agent-notifications.test.ts`, `tests/agent-follow-ups.test.ts`, `tests/desktop-identity.test.ts`, `tests/desktop-startup.test.ts`, `scripts/check-agent-notifications-ui.mjs` (design references across `/new` and Retry, queued turns, recovery validation, host delivery, modal drafts and project isolation with simulated streams and native notifications) |
 | Questions and answer delivery | `tests/agent-questions.test.ts`, `check-agent-questions-ui.mjs`, `check-agent-reading-ui.mjs` |
+| Conversations through project close, Save, Discard, quit, restart, files changed in another editor, interrupted writes, failures, damaged files and moved examples | `tests/project-conversations.test.ts`, `tests/chat-sessions.test.ts`, `tests/workspace-state.test.ts`, `tests/desktop-recent.test.ts`, `check-agent-project-conversations-ui.mjs` (the real main script, preload and workspace with temporary files, controlled dialogs and Agents, no Electron) |
 | Transcript reading, search, Edit, prompt history and focus | `check-agent-reading-ui.mjs`, `check-agent-follow-ups-ui.mjs`, `check-agent-stop-ui.mjs` |
 | Retry after failure or Stop, including context usage and compaction | `tests/agent-retry.test.ts`, `check-agent-retry-ui.mjs`, `check-agent-usage-ui.mjs` |
 | Markdown, user messages, code, tables and formulas | `tests/agent-markdown.test.ts`, `check-agent-message-ui.mjs`, `check-agent-code-ui.mjs`, `check-agent-table-ui.mjs`, `check-agent-math-ui.mjs` |
