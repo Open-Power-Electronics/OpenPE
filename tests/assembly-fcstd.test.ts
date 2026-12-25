@@ -1,5 +1,15 @@
 import assert from 'node:assert/strict';
-import { lstat, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  cp,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -27,7 +37,9 @@ const require = createRequire(import.meta.url);
 const { FileGrants } = require('../electron/file-grants.cjs');
 const {
   preflightNativeProject,
+  projectDigest,
   readNativeProject,
+  readProjectDigest,
   savedAssembly,
   writeNativeProject,
 } = require('../electron/native-project.cjs');
@@ -287,10 +299,11 @@ test('Save as reuses the verified companion, protects other files and removes on
   assert.equal(grant.get(fileId), original);
   assert.equal(writes.length, 0);
   await rm(copyCAD);
-  await save({ fileId, source, saveAs: true });
+  const { savedDigest } = await save({ fileId, source, saveAs: true });
   assert.equal(grant.get(fileId), copy);
   const readOwned = () => readNativeProject(copy, undefined, grant.locks(fileId));
   const loaded = await readOwned();
+  assert.equal(savedDigest, await projectDigest(loaded), 'The digest covers the archive bytes.');
   assert.deepEqual(Buffer.from(await savedAssembly(loaded).archive.arrayBuffer()), bytes);
   assert.equal(companion(loaded)?.name, 'Copy.FCStd');
   assert.deepEqual(
@@ -334,6 +347,19 @@ test('Save as reuses the verified companion, protects other files and removes on
   assert.deepEqual(companion(core.getNativeFiles()), companion(loaded));
   assert.deepEqual(await readFile(archive), bytes);
   grant.clear();
+});
+
+test('the project digest covers every byte of the Assembly archive without importing it', async (t) => {
+  const dir = await directory(t);
+  await cp(path.dirname(original), dir, { recursive: true });
+  const entry = path.join(dir, path.basename(original));
+  const digest = await readProjectDigest(entry);
+  assert.equal(digest, await projectDigest(await readNativeProject(entry)));
+  const changed = await readFile(archive);
+  changed[changed.length - 1] ^= 1;
+  await writeFile(path.join(dir, path.basename(archive)), changed);
+  await assert.rejects(readNativeProject(entry), /damaged Assembly/);
+  assert.notEqual(await readProjectDigest(entry), digest);
 });
 
 test('Rename round-trips the saved EMC hierarchy, libraries and exact Assembly archive', async (t) => {
