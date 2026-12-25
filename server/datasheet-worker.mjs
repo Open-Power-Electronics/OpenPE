@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { libraryPdfOutline, searchLibraryPdf } from './library-pdf-content.mjs';
-import { maxAgentPdfPages, maxAgentTextBytes } from './agent-file-format.mjs';
+import { attachmentPage, maxAgentPdfPages, maxAgentTextBytes } from './agent-file-format.mjs';
 
 const root = path
   .dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'))
@@ -76,12 +76,11 @@ try {
     for (let number = 1; number <= document.numPages; number++) {
       const { text } = await readPage(number);
       if (text.trim()) hasText = true;
-      const section = `[Page ${number}]\n${text}`;
-      size += Buffer.byteLength(section) + (number > 1 ? 2 : 0);
+      size += Buffer.byteLength(attachmentPage(text, number)) + (number > 1 ? 2 : 0);
       if (size > maxAgentTextBytes) return { rejected: 'size' };
-      pages.push(section);
+      pages.push(text);
     }
-    return hasText ? { text: pages.join('\n\n') } : { rejected: 'empty' };
+    return hasText ? { pages } : { rejected: 'empty' };
   }
   parentPort.postMessage(
     operation === 'attachment'

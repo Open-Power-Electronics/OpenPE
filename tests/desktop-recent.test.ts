@@ -34,6 +34,7 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
   let selected = nativePath;
   let pausePicker: (() => Promise<void>) | undefined;
   let pauseRecentWrite: (() => Promise<void>) | undefined;
+  const sent: string[] = [];
   const openProgress: Array<[string, number, string, string]> = [];
   class TestWindow extends EventEmitter {
     webContents = Object.assign(new EventEmitter(), {
@@ -43,7 +44,9 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
         },
       },
       setWindowOpenHandler() {},
-      send() {},
+      send(channel: string) {
+        sent.push(channel);
+      },
     });
     constructor() {
       super();
@@ -98,6 +101,7 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
     './plugin-installer.cjs': { registerPluginInstaller: () => {} },
     './agent-cli-picker.cjs': { registerAgentCliPicker: () => {} },
     './agent-notifications.cjs': require('../electron/agent-notifications.cjs'),
+    './project-folder.cjs': require('../electron/project-folder.cjs'),
   };
   const modules: Record<string, unknown> = {
     '../server/index.mjs': {
@@ -260,6 +264,21 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
   assert.equal(recentOpen.name, bundle.entry);
   const reopened = await call('accept-open', recentOpen.openId);
   assert.notEqual(reopened, grant);
+  // The same Save that records the new location takes the project folder along.
+  selected = path.join(dir, 'docs');
+  await mkdir(selected);
+  sent.length = 0;
+  assert.equal(await call('choose-project-folder', reopened), true);
+  assert.deepEqual(sent, ['openpe:project-folder-changed']);
+  assert.equal((await call('project-folder', reopened)).folder.name, 'docs');
+  saved = { name: 'second.kicad_pro', path: path.join(dir, 'second', 'second.kicad_pro') };
+  await call('save', { fileId: reopened });
+  assert.deepEqual(sent.slice(1), ['openpe:project-folder-changed', 'openpe:recent-changed']);
+  const { projects } = JSON.parse(readFileSync(path.join(dir, 'project-folders.json'), 'utf8'));
+  const second = (await call('list-recent')).entries[0].id;
+  assert.deepEqual(Object.keys(projects).sort(), [entry.id, second].sort());
+  await call('remove-recent', second);
+  saved = null;
   window.webContents.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false });
   window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true });
   assert.equal(nativeSessionResets, 0);

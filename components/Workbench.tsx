@@ -339,6 +339,7 @@ import {
   type SavedProject,
 } from '@/lib/workspace-state';
 import { useProjectDirectory } from './useProjectDirectory';
+import { useProjectFolder } from './useProjectFolder';
 import { isCloseSnapshotUnsaved, type CloseChoice, type CloseSnapshot } from '@/lib/workspace-close';
 import type { DocumentController, DocumentUpdate } from './DesktopWorkspace';
 import {
@@ -1747,6 +1748,14 @@ export default function Workbench({
   const unsaved = dirty || sourcePending || directoryObservation.pending || drawingPending;
   const [editorReset, setEditorReset] = useState(0);
   const [actionError, reportError] = useState(initialNotice ?? '');
+  const projectFolder = useProjectFolder({
+    fileId,
+    active,
+    host: capabilityHost,
+    // Reading changes nothing, so a turn can go on while another project is in front.
+    available: () => core.getSnapshot().editingBlocked ?? true,
+    reportError,
+  });
   const {
     status: manualOpeningStatus,
     run: runProjectOpen,
@@ -2081,6 +2090,7 @@ export default function Workbench({
         localExample,
         title: project!.name ?? project!.schematic.title,
         unsaved,
+        folder: projectFolder.menu,
       });
   }, [
     source,
@@ -2090,6 +2100,7 @@ export default function Workbench({
     filename,
     localExample,
     unsaved,
+    projectFolder.menu,
     dirty,
     cleanSource,
     core,
@@ -3662,7 +3673,10 @@ export default function Workbench({
     };
     // Scoped tools read presentation and results on demand. A bridged Send
     // needs the current overview and never captures those details.
-    if (purpose === 'progressive') return context;
+    if (purpose === 'progressive')
+      return projectFolder.scope
+        ? { ...context, projectFolder: projectFolder.scope.name }
+        : context;
     // Explicit observations read live Core files even while Source presentation
     // is hidden, retaining the selected resident filename and reference policy.
     const observedSourceFile = sourceFileFrom(core.getNativeFiles().files);
@@ -6488,6 +6502,7 @@ export default function Workbench({
                 getWorkspaceContext={readChatContext}
                 capabilities={chatCapabilities}
                 onLocateChange={locateChatChange}
+                readingScope={projectFolder.scope}
                 agents={agents}
                 provider={provider}
                 effort={effort}

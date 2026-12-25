@@ -1927,6 +1927,95 @@ body[data-workspace-resizing='true'] * {
   padding: var(--space-1) var(--space-2);
 }
 
+/* Project folder: what the Agent can read, and what it did read. */
+.agent-reading-scope {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  margin-block-end: var(--space-1);
+  padding-inline: 2px;
+  color: var(--muted);
+  font-size: var(--font-caption);
+}
+
+.agent-reading-scope > strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-reading-scope > :is(svg, small, button) {
+  flex: none;
+}
+
+.agent-reading-scope > small {
+  color: var(--error-ink);
+  font-size: inherit;
+}
+
+.agent-reading-scope > button {
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  padding: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+}
+
+.agent-reading-scope > button:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+  color: var(--text-strong);
+}
+
+.agent-turn-reads {
+  min-width: 0;
+  padding: var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: var(--font-caption);
+  overflow-wrap: anywhere;
+}
+
+.agent-turn-reads > summary {
+  min-height: 30px;
+  gap: var(--space-2);
+}
+
+.agent-turn-reads > summary > span {
+  flex: 1;
+}
+
+.agent-turn-reads > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-turn-reads li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(50%);
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-2);
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.agent-turn-reads li > :first-child {
+  color: var(--text-strong);
+}
+
+.agent-turn-reads li > :last-child {
+  display: grid;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
 .agent-answer-part:has(> .agent-markdown:empty) {
   display: none;
 }

@@ -11463,6 +11463,8 @@ function agentPromptContext(value, progressive = false, validatedProject) {
       version: workspace.version,
       capturedAt: workspace.capturedAt,
       ...workspace.references?.length ? { references: workspace.references } : {},
+      // Only a turn with live tools can search this folder.
+      ...progressive && workspace.projectFolder ? { projectFolder: workspace.projectFolder } : {},
       project: {
         id: project.id,
         name: project.name,
@@ -11575,6 +11577,8 @@ function validateAgentWorkspaceContext(value, circuitId, basis) {
   const project = parseProject2(JSON.stringify(context.project));
   if (context.references !== void 0)
     validateReferenceContext(projectSchematicPages4(project), context.references);
+  if (context.projectFolder !== void 0 && (typeof context.projectFolder !== "string" || !/^[^/\x00-\x1f]{1,255}$/.test(context.projectFolder)))
+    fail3();
   if (context.padPlacementRules !== void 0)
     validateAgentPadPlacementContext(context.padPlacementRules, project.pcb?.id);
   if (!circuitId || !findSchematic(project, circuitId) || context.ui.activeSchematicId !== circuitId)

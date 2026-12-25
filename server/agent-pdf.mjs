@@ -1,6 +1,6 @@
 import express from 'express';
 import { renderDatasheetPage } from './datasheets.mjs';
-import { maxAgentPdfBytes, maxAgentPdfPages } from './agent-file-format.mjs';
+import { attachmentPage, maxAgentPdfBytes, maxAgentPdfPages } from './agent-file-format.mjs';
 
 export function registerAgentPdf(app) {
   const lifetime = new AbortController();
@@ -36,7 +36,8 @@ export function registerAgentPdf(app) {
           };
           return res.status(422).json({ error: reasons[result.rejected] });
         }
-        res.set('Cache-Control', 'no-store').json({ text: result.text });
+        const pages = result.pages.map((text, index) => attachmentPage(text, index + 1));
+        res.set('Cache-Control', 'no-store').json({ text: pages.join('\n\n') });
       } catch {
         if (!res.destroyed)
           res

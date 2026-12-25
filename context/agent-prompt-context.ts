@@ -189,6 +189,8 @@ export function agentPromptContext(
       version: workspace.version,
       capturedAt: workspace.capturedAt,
       ...(workspace.references?.length ? { references: workspace.references } : {}),
+      // Only a turn with live tools can search this folder.
+      ...(progressive && workspace.projectFolder ? { projectFolder: workspace.projectFolder } : {}),
       project: {
         id: project.id,
         name: project.name,

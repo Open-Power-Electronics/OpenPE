@@ -7,6 +7,7 @@ import {
   type ProjectFileAccessPorts,
   type ProjectFileGuard,
 } from '@/lib/project-file-capabilities';
+import { operationMessage } from './OperationNotice';
 
 const empty: ProjectDirectoryListing = { entries: [], truncated: false };
 const message = (reason: unknown, fallback: string) =>
@@ -294,6 +295,16 @@ export function useProjectDirectory(
         if (sequence === listingSequence.current) setLoading(false);
       }
     },
+    withheld: async (names, guard) => {
+      guard.check();
+      if (!fileId || !window.openpe)
+        throw new Error('Open a desktop project before reading its files.');
+      try {
+        return new Map(await window.openpe.withheldProjectFiles(fileId, names));
+      } catch (reason) {
+        throw new Error(operationMessage((reason as Error).message));
+      }
+    },
     preview: async (id, guard) => {
       guard.check();
       if (!fileId || !window.openpe)
@@ -322,6 +333,7 @@ export function useProjectDirectory(
       draftRevision: () => accessPorts.current.draftRevision(),
       draft: (name) => accessPorts.current.draft(name),
       list: (guard) => accessPorts.current.list(guard),
+      withheld: (names, guard) => accessPorts.current.withheld(names, guard),
       preview: (id, guard) => accessPorts.current.preview(id, guard),
       change: (name, source, preview) => accessPorts.current.change(name, source, preview),
       save: (name, guard) => accessPorts.current.save(name, guard),

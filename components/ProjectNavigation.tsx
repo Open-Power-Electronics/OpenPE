@@ -13,7 +13,10 @@ import {
   ArchiveRestore,
   Pencil,
   Folder,
+  FolderOpen,
+  FolderOutput,
   FolderSearch,
+  FolderX,
   MessageSquarePlus,
   MessagesSquare,
   Pin,
@@ -106,16 +109,22 @@ export type ProjectNavigationItem = {
   title: string;
   unsaved: boolean;
   pinned?: true;
+  /** Whether a project folder is chosen. Absent until the project has a saved location. */
+  folder?: 'available' | 'chosen';
   sessions?: readonly { id: string; title: string; pinned?: true; archived?: true }[];
 };
 
 export type ProjectFileAction = 'rename' | 'save' | 'save-as' | 'reveal' | 'close';
-export type ProjectAction = ProjectFileAction | 'pin' | 'unpin';
+export type ProjectFolderAction = 'choose-folder' | 'show-folder' | 'clear-folder';
+export type ProjectAction = ProjectFileAction | ProjectFolderAction | 'pin' | 'unpin';
 const projectFileActions = [
   { id: 'rename', group: 'organize', label: 'Rename', icon: Pencil },
   { id: 'save', group: 'file', label: 'Save', icon: Save },
   { id: 'save-as', group: 'file', label: 'Save as', icon: SaveAll },
   { id: 'reveal', group: 'file', label: 'Show in File Explorer', icon: FolderSearch },
+  { id: 'choose-folder', group: 'folder', label: 'Choose project folder…', icon: FolderOpen },
+  { id: 'show-folder', group: 'folder', label: 'Show project folder', icon: FolderOutput },
+  { id: 'clear-folder', group: 'folder', label: 'Stop using project folder', icon: FolderX },
   { id: 'close', group: 'close', label: 'Close project', icon: X },
 ] as const;
 type ProjectMenuAction = {
@@ -125,6 +134,7 @@ type ProjectMenuAction = {
   icon: LucideIcon;
   destructive?: boolean;
   requiresDesktop?: boolean;
+  hint?: string;
   run: () => void;
 };
 export default function ProjectNavigation({
@@ -387,13 +397,20 @@ export default function ProjectNavigation({
           label: menuProject.pinned ? 'Unpin' : 'Pin',
           icon: menuProject.pinned ? PinOff : Pin,
         },
-        ...projectFileActions,
+        ...projectFileActions.filter(
+          ({ id }) =>
+            (id !== 'show-folder' && id !== 'clear-folder') || menuProject.folder === 'chosen',
+        ),
       ] as const;
       menuActions.push(
         ...actions.map((action) => ({
           ...action,
           destructive: action.id === 'close',
-          requiresDesktop: action.id === 'reveal',
+          requiresDesktop: action.id === 'reveal' || action.id === 'choose-folder',
+          hint:
+            action.id === 'choose-folder' && !menuProject.folder
+              ? 'Save this project first.'
+              : undefined,
           run: () => {
             if (!active || !projects.some((project) => project.id === menu.id)) return;
             if (action.id === 'new-session') onNewSession(menu.id);
@@ -643,14 +660,14 @@ export default function ProjectNavigation({
           >
             <ContextMenuGroups
               items={menuActions}
-              renderItem={({ id, label, icon: Icon, destructive, requiresDesktop, run }) => (
+              renderItem={({ id, label, icon: Icon, destructive, requiresDesktop, hint, run }) => (
                 <button
                   key={id}
                   type="button"
                   role="menuitem"
                   className="select-option"
                   data-destructive={destructive || undefined}
-                  disabled={requiresDesktop && !window.openpe}
+                  disabled={requiresDesktop && (!window.openpe || Boolean(hint))}
                   aria-description={
                     requiresDesktop && !window.openpe ? 'Requires the desktop app.' : undefined
                   }
@@ -660,7 +677,10 @@ export default function ProjectNavigation({
                   }}
                 >
                   <Icon size={16} aria-hidden="true" />
-                  <span title={label}>{label}</span>
+                  <span title={label}>
+                    {label}
+                    {hint && window.openpe && <small>{hint}</small>}
+                  </span>
                 </button>
               )}
             />
