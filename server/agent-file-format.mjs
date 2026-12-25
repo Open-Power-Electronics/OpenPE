@@ -158,6 +158,8 @@ var maxAgentFiles = 4;
 var maxAgentTextBytes = 128 * 1024;
 var maxAgentPdfBytes = 12 * 1024 * 1024;
 var maxAgentPdfPages = 64;
+var attachmentPage = (text2, number) => `[Page ${number}]
+${text2}`;
 var maxAgentImageBytes = 12 * 1024 * 1024;
 var imageExtensions = ["png", "jpg", "jpeg", "webp"];
 var textExtensions = [
@@ -232,6 +234,7 @@ function agentFileMetadata(files) {
 export {
   agentFileKind,
   agentFileMetadata,
+  attachmentPage,
   imageExtensions,
   maxAgentFiles,
   maxAgentImageBytes,

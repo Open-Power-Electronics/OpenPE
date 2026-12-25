@@ -5,6 +5,8 @@ export const maxAgentFiles = 4;
 export const maxAgentTextBytes = 128 * 1024;
 export const maxAgentPdfBytes = 12 * 1024 * 1024;
 export const maxAgentPdfPages = 64;
+/** One page of extracted PDF text, as attached to a message. */
+export const attachmentPage = (text: string, number: number) => `[Page ${number}]\n${text}`;
 export const maxAgentImageBytes = 12 * 1024 * 1024;
 export const imageExtensions = ['png', 'jpg', 'jpeg', 'webp'];
 export const textExtensions = [
