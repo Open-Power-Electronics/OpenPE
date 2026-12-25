@@ -31,6 +31,7 @@ test('desktop preload forwards every operation to a registered main channel and 
         spicePickerSource,
         readFileSync(new URL('../electron/agent-cli-picker.cjs', import.meta.url), 'utf8'),
         readFileSync(new URL('../electron/component-model-picker.cjs', import.meta.url), 'utf8'),
+        readFileSync(new URL('../electron/project-folder.cjs', import.meta.url), 'utf8'),
       ]
         .join('\n')
         .matchAll(/(?:ipcMain|workbenchIpc)\.handle\(\s*'([^']+)'/g),
@@ -134,6 +135,17 @@ test('desktop preload forwards every operation to a registered main channel and 
     ['exportProject', 'export', [options]],
     ['exportImage', 'export-image', [options]],
     ['exportEnclosure', 'export-enclosure', [options]],
+    ['projectFolder', 'project-folder', ['opaque-project-id']],
+    ['chooseProjectFolder', 'choose-project-folder', ['opaque-project-id']],
+    ['showProjectFolder', 'show-project-folder', ['opaque-project-id']],
+    ['clearProjectFolder', 'clear-project-folder', ['opaque-project-id']],
+    [
+      'queryProjectFolder',
+      'query-project-folder',
+      ['opaque-project-id', 'request', { kind: 'list' }],
+    ],
+    ['cancelProjectFolderQuery', 'cancel-project-folder-query', ['request']],
+    ['withheldProjectFiles', 'withheld-project-files', ['opaque-project-id', ['notes.md']]],
   ];
   for (const [method, channel, args] of operations) {
     assert.equal(typeof bridge[method], 'function');
@@ -155,6 +167,7 @@ test('desktop preload forwards every operation to a registered main channel and 
       'openpe:open-progress',
       'openpe:recent-changed',
       'openpe:close-requested',
+      'openpe:project-folder-changed',
     ]),
   );
   const activations: unknown[][] = [];
@@ -199,17 +212,20 @@ test('desktop preload forwards every operation to a registered main channel and 
   assert.deepEqual(updates, [[update]], 'Update events forward only the bounded release status.');
   unsubscribeUpdate();
   assert.equal(events.listenerCount(updateChannel), 0);
-  let recentCalls = 0;
-  const unsubscribeRecent = (bridge.onRecentChanged as (callback: () => void) => () => void)(
-    (...args) => {
+  for (const [method, channel] of [
+    ['onRecentChanged', 'openpe:recent-changed'],
+    ['onProjectFolderChanged', 'openpe:project-folder-changed'],
+  ]) {
+    let changes = 0;
+    const unsubscribe = (bridge[method] as (callback: () => void) => () => void)((...args) => {
       assert.equal(args.length, 0);
-      recentCalls++;
-    },
-  );
-  events.emit('openpe:recent-changed', { sender: 'privileged main process' });
-  assert.equal(recentCalls, 1);
-  unsubscribeRecent();
-  assert.equal(events.listenerCount('openpe:recent-changed'), 0);
+      changes++;
+    });
+    events.emit(channel, { sender: 'privileged main process' });
+    assert.equal(changes, 1);
+    unsubscribe();
+    assert.equal(events.listenerCount(channel), 0);
+  }
   let firstCalls = 0;
   let secondCalls = 0;
   const subscribe = bridge.onCloseRequested as (
@@ -289,6 +305,7 @@ test('desktop bootstrap sets its OpenPE data directory before applying the appli
             './plugin-installer.cjs',
             './agent-cli-picker.cjs',
             './agent-notifications.cjs',
+            './project-folder.cjs',
           ].includes(specifier),
           `Unexpected bootstrap dependency: ${specifier}`,
         );

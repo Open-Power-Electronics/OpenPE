@@ -31,6 +31,7 @@ const {
 const { registerPluginInstaller } = require('./plugin-installer.cjs');
 const { registerAgentCliPicker } = require('./agent-cli-picker.cjs');
 const { registerAgentNotifications } = require('./agent-notifications.cjs');
+const { registerProjectFolder } = require('./project-folder.cjs');
 const fileGrants = new FileGrants();
 let win,
   service,
@@ -388,6 +389,19 @@ app.whenReady().then(async () => {
     getWindow: () => win,
     readPrepared: (file) => readCachedTiImport(app.getPath('userData'), file),
   });
+  const projectFolder = registerProjectFolder({
+    ipcMain: workbenchIpc,
+    dialog,
+    shell,
+    authorize: trusted,
+    getWindow: () => win,
+    grants: fileGrants,
+    dataDir: app.getPath('userData'),
+    atomicWrite,
+    changed: () => {
+      if (!win.isDestroyed()) win.webContents.send('openpe:project-folder-changed');
+    },
+  });
   // Save destinations come from native pickers or the fixed managed-example grant.
   let pendingFile = null;
   let latestOpenId = 0;
@@ -685,7 +699,7 @@ app.whenReady().then(async () => {
   });
   workbenchIpc.handle('openpe:save', async (event, options) => {
     trusted(event);
-    const saved = await nativeSave(options);
+    const saved = await projectFolder.carry(options?.fileId, () => nativeSave(options));
     trusted(event);
     if (!saved) return null;
     const { renamedFrom, ...result } = saved;
@@ -744,6 +758,7 @@ app.whenReady().then(async () => {
     pendingFile = null;
     fileGrants.clear();
     projectDirectory.clear();
+    projectFolder.clear();
   }
   win.on('closed', revokeFiles);
   win.webContents.on('render-process-gone', revokeFiles);

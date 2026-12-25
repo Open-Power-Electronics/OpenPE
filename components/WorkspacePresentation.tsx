@@ -41,6 +41,7 @@ export function createWorkspacePresentation() {
             item.title === next[index].title &&
             item.unsaved === next[index].unsaved &&
             item.pinned === next[index].pinned &&
+            item.folder === next[index].folder &&
             JSON.stringify(item.sessions) === JSON.stringify(next[index].sessions),
         )
       )

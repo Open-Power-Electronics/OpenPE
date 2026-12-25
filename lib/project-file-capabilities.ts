@@ -1,7 +1,7 @@
 import type { CapabilityHost } from '../api/capabilities';
 import type { ProjectDirectoryListing, ProjectFilePreview } from './project-directory';
 import type { ProjectFileDraft } from './project-file-drafts';
-import { isAgentRestrictedFile } from './agent-file-policy';
+import { isAgentRestrictedFile, isNativeDesignFile } from './agent-file-policy';
 
 export type ProjectFileGuard = { signal: AbortSignal; check: () => void };
 export type ProjectFileAccessPorts = {
@@ -9,6 +9,8 @@ export type ProjectFileAccessPorts = {
   draftRevision: () => number;
   draft: (name: string) => ProjectFileDraft | undefined;
   list: (guard: ProjectFileGuard) => Promise<ProjectDirectoryListing>;
+  /** Names that the Agent may not reach, with the reason. Without a project folder there are none. */
+  withheld: (names: string[], guard: ProjectFileGuard) => Promise<ReadonlyMap<string, string>>;
   preview: (id: string, guard: ProjectFileGuard) => Promise<ProjectFilePreview>;
   change: (name: string, source: string, preview: ProjectFilePreview) => void;
   save: (name: string, guard: ProjectFileGuard) => Promise<void>;
@@ -21,7 +23,6 @@ export type ProjectFileRead = ProjectFilePreview & {
 };
 
 const textBytes = 1024 * 1024;
-const nativeFile = /(?:\.kicad_[^/.]+|(?:^|\/)(?:fp|sym)-lib-table)$/i;
 
 /** Explicit Agent file access preserves the GUI's separate model/log boundary. */
 function projectFileRestriction(name: string): string | undefined {
@@ -32,7 +33,7 @@ function projectFileRestriction(name: string): string | undefined {
     name.split('/').some((part) => !part || part === '.' || part === '..')
   )
     return 'Choose a relative filename returned by project.files.list.';
-  if (nativeFile.test(name))
+  if (isNativeDesignFile(name))
     return 'Use source.files and source.updateFile for native project files.';
   if (isAgentRestrictedFile(name)) return 'Agent access to model contents and logs is unavailable.';
   return undefined;
@@ -67,6 +68,14 @@ export function createProjectFileAccess(ports: ProjectFileAccessPorts) {
   function allow(name: string) {
     const reason = projectFileRestriction(name);
     if (reason) throw new Error(reason);
+  }
+  /** Git's rules can change after a read, so every step asks again. */
+  async function permit(name: string, guard: ProjectFileGuard) {
+    guard.check();
+    allow(name);
+    const reason = (await ports.withheld([name], guard)).get(name);
+    if (reason) throw new Error(reason);
+    guard.check();
   }
   function view(name: string, preview: ProjectFilePreview): ProjectFileRead {
     const draft = ports.draft(name);
@@ -115,8 +124,12 @@ export function createProjectFileAccess(ports: ProjectFileAccessPorts) {
       current.check();
       const result = await ports.list(current);
       current.check();
+      const names = result.entries.map(({ name }) => name);
+      const withheld = await ports.withheld(names, current);
+      current.check();
+      const entries = result.entries.filter(({ name }) => !withheld.has(name));
       return {
-        entries: result.entries.map(({ name, kind, bytes }) => {
+        entries: entries.map(({ name, kind, bytes }) => {
           const reason = kind === 'file' ? projectFileRestriction(name) : undefined;
           const draft = ports.draft(name);
           return {
@@ -139,12 +152,14 @@ export function createProjectFileAccess(ports: ProjectFileAccessPorts) {
       const entry = listing.entries.find((item) => item.kind === 'file' && item.name === name);
       if (!entry?.id)
         throw new Error('The project file is unavailable. Refresh project.files.list.');
+      await permit(name, current);
       const preview = await ports.preview(entry.id, current);
       current.check();
       return view(name, preview);
     },
-    update(name: string, source: string, fileRevision: string, guard: ProjectFileGuard) {
+    async update(name: string, source: string, fileRevision: string, guard: ProjectFileGuard) {
       const current = checked(guard);
+      await permit(name, current);
       const value = observation(name, fileRevision, current);
       const encoded = new TextEncoder().encode(source);
       if (
@@ -162,6 +177,7 @@ export function createProjectFileAccess(ports: ProjectFileAccessPorts) {
     },
     async save(name: string, fileRevision: string, guard: ProjectFileGuard) {
       const current = checked(guard);
+      await permit(name, current);
       observation(name, fileRevision, current);
       await ports.save(name, {
         signal: current.signal,
@@ -172,8 +188,9 @@ export function createProjectFileAccess(ports: ProjectFileAccessPorts) {
       current.check();
       return { name, status: 'saved' as const, pending: !!ports.draft(name) };
     },
-    discard(name: string, fileRevision: string, guard: ProjectFileGuard) {
+    async discard(name: string, fileRevision: string, guard: ProjectFileGuard) {
       const current = checked(guard);
+      await permit(name, current);
       observation(name, fileRevision, current);
       ports.discard(name);
       return { name, status: 'discarded' as const };

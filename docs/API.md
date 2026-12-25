@@ -20,6 +20,7 @@ GUI/Agent parity covers design, simulation and project-file operations through s
 | Layout parasitic analysis and EMC review/report export                                            | `parasitics.*`, `emc.*`                                                              | Evidence from accepted board data and shared plugin validation                                        |
 | Native Source, Save/Save as, export and local history                                             | `workbench.sourceFile`, `source.*`, `project.save`, `project.export`, `workbench.export*Image`, `versions.*` | Same Source/revision gates, native grants and history restoration                      |
 | New/open/example/close/Explorer and ordinary project text                                         | `project.new/open/openExample/close/reveal`, `project.examples`, `project.files.*`   | Origin-bound workspace actions and existing file drafts/native pickers                               |
+| Search and reading in the chosen project folder | `project.folder.*` | Read-only host queries over the folder from the project context menu |
 
 Model contents and logs remain unavailable to Agents, including explicit project-file reads/writes. Ordinary files are never added automatically to Agent context. Credentials, unrelated projects and arbitrary host paths remain outside these interfaces. Display settings and provider/plugin management are separate from this parity scope. Compatible runtimes for all Workbench Agents use the same scoped tools. See [Agent tools](#agent-tools) for provider transport limits.
 
@@ -1275,6 +1276,36 @@ These host capabilities share `useProjectDirectory` drafts and existing native p
 
 Mutations require a fresh read token and fully loaded editable text. Native files use `source.*`; binary/truncated previews stay read-only. Model/log formats and model/circuit/solver/log directories reject Agent content operations. Host credential/link/path restrictions still apply. The bounded observation cache rechecks origin, Core revision, destination, draft revision and cancellation. The writer checks disk bytes before replacement and retains a newer GUI edit if an earlier save completes. Pending native Source blocks ordinary-file mutations through these capabilities. Ordinary drafts participate in project Save/close while remaining outside Core, design undo, recovery and automatic Agent context. Agent `project.save` rejects while a protected ordinary draft is pending.
 
+While the project has a [project folder](#project-folder), files that Git ignores stay private here too, by the rules around the board folder. They are missing from the list, and the other four capabilities fail with the reason. If those rules cannot be read, that holds for every file they could cover. The Source page is not affected.
+
+### Project folder
+
+A project has at most one folder that its Agent can search and read. The user chooses it in the native dialog. These queries are registered only while the project has a folder. Their owner is `host` and their mutation is `false`. No capability or bridge call writes to the folder. Raw KiCad and browser development have no project folder.
+
+<!-- prettier-ignore -->
+| ID | Input | Result |
+| --- | --- | --- |
+| `project.folder.list` | `{folder?}` | `{entries:[{name,kind:'directory'/'file',bytes?,reason?}],complete,notes}` for one level, at most 1,000 entries. `reason` marks an entry whose content stays private. |
+| `project.folder.search` | `{query,by?:'content'/'name',folder?}` | `{matches:[{name,line?,page?,sheet?,row?,text?}],complete,notes}`, at most 200 matches with up to 300 characters of text each. |
+| `project.folder.read` | `{name,sheet?,start?,end?}` | `{name,unit:'line'/'page'/'row',sheet?,start,end,total,text,truncated,sheets?:[{name,rows}],notes}`, at most 400 lines or rows and 64 KiB. |
+
+Names are relative to the folder, use `/` and have at most 1,024 characters. Absolute paths, `..`, backslashes and alternative spellings fail. No result or error contains a host path.
+
+A search takes one literal phrase of 1–200 characters. It ignores case, repeated spaces and equivalent character codes, such as the two for Ω. It reads the files on disk, including changes that Git has not recorded. Four kinds of file have readable content:
+
+- UTF-8 text up to 1 MiB, by line.
+- PDF text layers up to 12 MiB, 64 pages and 128 KiB of text, by page. There is no OCR.
+- `.docx` up to 32 MiB, by line. A paragraph or table row is one line.
+- `.xlsx` up to 32 MiB, by sheet and row, with displayed values and saved formula results. Hidden sheets are left out.
+
+An Office file may expand to 128 MiB and supplies its first 8 MiB of text. Other files show their name and size only.
+
+Hidden, key, cache and backup files are left out, and links are not followed. KiCad files, model contents, logs and solver data stay private, as they do for ordinary project files. Inside a Git repository, files that Git ignores are left out too, including by the user's own ignore file. A nested repository applies its own rules, and a folder outside any repository has none.
+
+Ignored files stay private even when the rules cannot be read. If Git is missing, or cannot read the repository around the folder or one of its rule files, all three queries fail with the reason and what to do. They also fail if Git ignores the folder itself. A repository inside the folder keeps only its own files back, with `complete:false` and an entry in `notes`. Each query asks Git again, so access returns as soon as Git works.
+
+Every query ends within five seconds. A search that runs out of time or reaches 200 matches returns what it found with `complete:false` and explains it in `notes`. So does one that meets a file or folder it cannot open. Up to 64 MiB of extracted document text stays in memory until its file changes, so the same search can go on from there. Stop, another choice and **Stop using project folder** end a running query.
+
 ## Library capabilities
 
 Owner is `host`. Queries have mutation `false`; placement/assignment are object-level commands with mutation `document` and optional review.
@@ -2052,6 +2083,8 @@ A net must match exactly one network by sheet, display name and the originally s
 
 The service checks every field against the submitted project before including these records in either provider overview. Extra fields, mismatched records and stale targets fail admission. References grant no tool access. A full history replay retains earlier literal message text without resubmitting these records.
 
+`context.workspace.projectFolder` holds the name of the chosen [project folder](#project-folder), up to 255 characters and never a path. A turn with live tools then receives guidance to search the folder when a written requirement could constrain a change, and to cite the file and place it relied on. Without a folder, the field is absent and the prompt contains nothing about it.
+
 Exactly one of `history` and `continuation` is required. A full submission includes the entire eligible history in order. The 32 MiB HTTP body and 1,048,576-character assembled text limits apply before model execution. A continuation submits only the current message, explicit attachments and bounded project context. The Workbench transcript stays complete while the original runtime manages and compacts the context it has already received.
 
 Workbench offers native continuation when the runtime meets the provider-specific requirements below. A successful qualifying turn returns an opaque `continuation` scoped to the Origin, mounted owner, conversation, project or submitted schematic identity, provider, model, reasoning effort and capability availability. The credential is single-use and renewed on each successful qualifying turn. The service retains at most eight idle native sessions for up to 30 minutes each. Native provider session identifiers stay in the service. Every admitted turn issues its own capability, question and steering credentials. A full submission replaces the prior idle session for that owner. The renderer releases idle sessions on unmount or Workbench suspension. Renderer replacement, mode changes, plugin changes and service shutdown invalidate retained state. Desktop quit waits for pending native session disposal. A failed or stopped turn cannot issue a continuation. Raw KiCad keeps its separate one-shot transport.
@@ -2335,6 +2368,14 @@ The host frames the original text with filenames and byte lengths. The mode admi
 | `projectFilePreview(options)`               | `{fileId,id}` from that grant's latest directory listing                                 | `{source,bytes,binary,truncated,readOnly,encoding?:'latin1',pdf?:true}`; bounded text, PDF marker or binary metadata.                                                                                                                                                                           |
 | `projectFileWrite(options)`                 | `{fileId,id,source,expectedSource,encoding?:'latin1'}`                                   | Updated `ProjectFilePreview` after an atomic ordinary-text write; checks original bytes, encoding, grant and frame. Native files use Core Source editing.                                                                                                                                       |
 | `projectFilePdf(options)`                   | `{fileId,id}`                                                                            | `{base64,bytes}` for a verified local PDF up to 32 MiB, read through the same current grant and opaque observation.                                                                                                                                                                             |
+| `projectFolder(fileId)` | Opaque live project grant ID | `{located:boolean, folder:{name,missing,withheld?:'no-git'/'unreadable'/'ignored'}/null, problem?:string}`. `withheld` says why Git keeps the files private. The path stays in the host. |
+| `chooseProjectFolder(fileId)` | Opaque live project grant ID | Native folder dialog for a saved project; `true` after a choice, `false` on cancellation. |
+| `showProjectFolder(fileId)` | Opaque live project grant ID | `void`; opens the recorded folder in the system file browser, or fails if it is missing. |
+| `clearProjectFolder(fileId)` | Opaque live project grant ID | `void`; ends running queries and forgets the folder without touching it. |
+| `queryProjectFolder(fileId, requestId, query)` | Grant ID, request ID matching `[a-zA-Z0-9-]{1,80}` and a `list`, `search` or `read` query | The result of the matching [project folder](#project-folder) query. |
+| `withheldProjectFiles(fileId, names)` | Grant ID and names from its `projectDirectory` listing | `[name, reason][]` for the files that `project.files.*` keeps private under Git's rules; empty without a project folder. |
+| `cancelProjectFolderQuery(requestId)` | Request ID | `void`; ends that query if it is still running. |
+| `onProjectFolderChanged(callback)` | Callback without a payload | Unsubscribe function for `openpe:project-folder-changed`. |
 | `setDirty(value)`                           | `boolean`                                                                                | `void`; native close protection, not a design mutation.                                                                                                                                                                                                                                         |
 | `onCloseRequested(callback)`                | Callback                                                                                 | Unsubscribe function for native `openpe:close-requested` events.                                                                                                                                                                                                                                |
 | `resolveClose(allow)`                       | `boolean`                                                                                | `void`; answers an already-pending native close request.                                                                                                                                                                                                                                        |
@@ -2473,6 +2514,16 @@ from workspace recovery, Core/undo, Agent context and project dirty state.
 listed unpinned native ID. Pinned entries reject removal until unpinned. Removal touches only the private index, never
 native files, grants, open editors or Git history. Errors preserve the list;
 success emits `openpe:recent-changed`.
+
+`electron/project-folder.cjs` stores `{version:1,projects:{[id]:path}}` at the
+fixed app-data `project-folders.json` path, with a 1 MiB bound. Each `id` is the
+`recent:<64 lowercase hex>` ID of a saved project, and each path comes from the
+native dialog. The host refuses links, whole drives, the home folder and those
+above it, and hidden, cache or backup folders. It can be the board folder, one
+inside it or one around it. Save as gives the copy the same folder, since the
+documents stay where they are, and a rename moves the entry. Writes are
+serialized and atomic. A damaged index is preserved and reported. The index
+stays apart from project files, recovery, grants and Agent context.
 
 `previewRecent(id)` invokes `openpe:preview-recent` with a listed Recent ID.
 `previewExample(id)` invokes `openpe:preview-example` with a listed
