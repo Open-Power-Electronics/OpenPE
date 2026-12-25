@@ -144,6 +144,7 @@ export type AgentComposerProps = CompletionProps & {
   submitLabel?: string;
   maxLength?: number;
   attachments?: ReactNode;
+  scope?: ReactNode;
   onFiles?: (files: File[]) => void;
   readingFiles?: boolean;
   hasAttachments?: boolean;
@@ -257,6 +258,7 @@ export function AgentComposerControls({
   submitLabel,
   maxLength,
   attachments,
+  scope,
   onFiles,
   readingFiles = false,
   hasAttachments = false,
@@ -459,6 +461,7 @@ export function AgentComposerControls({
       {attachments}
       <div className="composer" data-draft-expanded={draftExpanded || undefined}>
         {completions.popup}
+        {scope}
         <textarea
           ref={field}
           {...completions.attributes}

@@ -50,6 +50,7 @@ function fixture() {
     ],
   ]);
   const drafts = new Map<string, ProjectFileDraft>();
+  const withheld = new Map<string, string>();
   let reads = 0,
     writes = 0;
   let duringRead: (() => void) | undefined, beforeWrite: (() => void) | undefined;
@@ -83,6 +84,7 @@ function fixture() {
         truncated: false,
       };
     },
+    withheld: async (names) => new Map([...withheld].filter(([name]) => names.includes(name))),
     preview: async (id, guard) => {
       reads++;
       duringRead?.();
@@ -152,6 +154,7 @@ function fixture() {
     remove,
     disk,
     drafts,
+    withheld,
     read,
     update,
     save,
@@ -221,6 +224,39 @@ test('ordinary file capabilities share drafts, selective save/discard and metada
   assert.equal(f.disk.get('other.md')?.source, 'other');
   f.remove();
   assert.equal(f.host.catalog().filter((entry) => entry.id.startsWith('project.files.')).length, 0);
+});
+
+test('a file that becomes private is out of reach at once, also after an earlier read', async () => {
+  const f = fixture();
+  const listed = async () => {
+    const { entries } = (await f.host.query('project.files.list')) as {
+      entries: { name: string }[];
+    };
+    return entries.map(({ name }) => name);
+  };
+  const all = await listed();
+  assert.ok(all.includes('notes.txt'));
+  const staged = await f.update(await f.read(), 'agent edit');
+  const before = f.counts();
+  const reason = '"notes.txt" is excluded by Git ignore rules.';
+  f.withheld.set('notes.txt', reason);
+  assert.deepEqual(
+    await listed(),
+    all.filter((name) => name !== 'notes.txt'),
+  );
+  const { name, fileRevision } = staged;
+  for (const attempt of [
+    () => f.read(),
+    () => f.update(staged, 'another edit'),
+    () => f.save(staged),
+    () => f.host.execute('project.files.discard', { name, fileRevision }),
+  ])
+    await assert.rejects(attempt, { message: reason });
+  assert.deepEqual(f.counts(), before, 'Nothing was read or written.');
+  assert.equal(f.drafts.get('notes.txt')?.source, 'agent edit');
+  f.withheld.clear();
+  await f.save(staged);
+  assert.equal(f.disk.get('notes.txt')?.source, 'agent edit');
 });
 
 test('stale GUI drafts, wrong files and replaced destinations cannot overwrite current work', async () => {
