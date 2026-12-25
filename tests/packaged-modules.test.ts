@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  checkPackagedExamples,
   collectRuntimeSpecifiers,
   optionalDependencyApplies,
   packagedHost,
@@ -75,5 +77,46 @@ test('service specifier scan detects literal dependencies and ignores bundled aj
       specifier.startsWith('ajv'),
     ),
     false,
+  );
+});
+
+test('packaged examples carry every listed simulation model and no vendor or editor files', (t) => {
+  const { extraResources } = JSON.parse(
+    readFileSync(path.join(root, 'package.json'), 'utf8'),
+  ).build;
+  const resources = mkdtempSync(path.join(tmpdir(), 'openpe-packaged-examples-'));
+  t.after(() => rmSync(resources, { recursive: true, force: true }));
+  const write = (file: string) => {
+    mkdirSync(path.dirname(path.join(resources, file)), { recursive: true });
+    writeFileSync(path.join(resources, file), '');
+  };
+  const models = [
+    'emc-flyback/models/EMC_ES2D.lib',
+    'emc-flyback/models/EMC_flyback_control.lib',
+    'emc-flyback/models/EMC_IRF520N.lib',
+    'emc-flyback/models/EMC_SS510C.lib',
+    'emc-flyback/models/EMC_board.lib',
+    'pfc-boost-stm32/models/OpenPE_PFC.lib',
+    'usb-c-buck-boost/models/OpenPE_USB.lib',
+    'bldc-inverter/models/OpenPE_BLDC.lib',
+    'battery-balancer/models/OpenPE_BMS.lib',
+    'llc-converter/models/OpenPE_LLC.lib',
+  ].map((file) => `examples-native/${file}`);
+  for (const file of [...models, 'examples-native/emc-flyback/emc-flyback.kicad_pro']) write(file);
+  checkPackagedExamples(resources, extraResources);
+  for (const [file, error] of [
+    ['lm2596-to220-5-buck/models/LM2596-5.lib', /vendor reference asset: .*LM2596-5\.lib/],
+    ['battery-balancer/OpenPE_BMS.lib', /vendor reference asset: .*OpenPE_BMS\.lib/],
+    ['emc-flyback/datasheets/controller.pdf', /vendor reference asset: .*controller\.pdf/],
+    ['emc-flyback/~emc-flyback.kicad_pro.lck', /local editor file: ~emc-flyback\.kicad_pro\.lck/],
+  ] as const) {
+    write(`examples-native/${file}`);
+    assert.throws(() => checkPackagedExamples(resources, extraResources), error);
+    rmSync(path.join(resources, 'examples-native', file));
+  }
+  rmSync(path.join(resources, models.at(-1)!));
+  assert.throws(
+    () => checkPackagedExamples(resources, extraResources),
+    /Missing packaged example models: .*OpenPE_LLC\.lib$/,
   );
 });
