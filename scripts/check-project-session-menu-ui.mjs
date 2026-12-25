@@ -15,6 +15,8 @@ const bundle = await build({
       import {createPortal} from 'react-dom';
       import Navigation from './components/ProjectNavigation';
       import {WorkspacePresentationContext, createWorkspacePresentation} from './components/WorkspacePresentation';
+      import {captureAgentPresentation} from './context/agent-presentation';
+      window.sharedWithAgent=()=>JSON.stringify(captureAgentPresentation());
       const projects=[{id:'a',title:'Project A',unsaved:true,sessions:[
         {id:'session-a',title:'Existing conversation',pinned:true},
         {id:'session-a-latest',title:'Latest conversation'},
@@ -77,6 +79,10 @@ try {
   const rings = await page.locator('.project-session').count();
   const rail = page.locator('.nav-rail');
   await first.waitFor();
+  // The Agent gets the names on screen, except those of other open projects.
+  const shared = () => page.evaluate(() => window.sharedWithAgent());
+  assert.match(await shared(), /Project A, Project 1.*Latest conversation/);
+  assert.doesNotMatch(await shared(), /Project B|Other project conversation|Empty navigation/);
   await rail.evaluate((node) => (node.style.height = '150px'));
   const list = rail.locator('.project-navigation');
   assert.ok(await list.evaluate((node) => node.scrollHeight > node.clientHeight));
@@ -156,6 +162,8 @@ try {
   });
   await second.click();
   await expectOpenFolder(second);
+  assert.match(await shared(), /Project B, Project 2.*Other project conversation/);
+  assert.doesNotMatch(await shared(), /Project A|Latest conversation|Empty navigation/);
   const frames = await rail.locator('.project-folder path').evaluateAll((paths) =>
     paths.flatMap((path) =>
       path.getAnimations().map((animation) => {
