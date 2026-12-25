@@ -90,6 +90,7 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
     './enclosure-export.cjs': { createEnclosureExport() {} },
     './workspace-recovery.cjs': { registerWorkspaceRecovery() {} },
     './project-directory.cjs': { registerProjectDirectory: () => ({ clear() {}, release() {} }) },
+    './project-conversations.cjs': require('../electron/project-conversations.cjs'),
     './component-model-picker.cjs': { registerComponentModelPicker() {} },
     '../plugins/spice-simulation/electron/spice-model-picker.cjs': {
       registerSpiceModelPicker() {},
@@ -194,6 +195,7 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
   );
   const [entry] = (await call('list-recent')).entries;
   assert.equal(entry.description, nativePath);
+  assert.equal(replacement.projectKey, entry.id, 'Opening reports the opaque Recent identity.');
   await call('pin-recent', entry.id, true);
   assert.equal((await call('list-recent')).entries[0].pinned, true);
   await assert.rejects(call('remove-recent', entry.id), /Unpin/);
@@ -263,6 +265,74 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
   assert.equal(nativeSessionResets, 0);
   window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
   assert.equal(nativeSessionResets, 1);
+  // The replaced page recovers this project by identity. Recent and Open lead back to it
+  // while its files are the ones it was opened from.
+  const { savedDigest } = recentOpen;
+  const { fileId: recovered } = await call('recover-file', entry.id, savedDigest, false);
+  assert.notEqual(recovered, reopened);
+  assert.equal((await call('open-recent', entry.id)).fileId, recovered);
+  selected = path.join(projectDir, 'design.kicad_sch');
+  assert.equal((await call('open')).fileId, recovered);
+  await call('release-file', recovered);
+  // Another editor can change the files at any time. Every way in then reads them again.
+  const schematic = readFileSync(selected, 'utf8');
+  const status = async (id: string) => (await call('reveal-file', id)).status;
+  for (const [from, open] of [
+    ['Recent', () => call('open-recent', entry.id)],
+    ['Open', () => call('open')],
+  ] as const) {
+    await writeFile(selected, schematic);
+    const { fileId: copy } = await call('recover-file', entry.id, savedDigest, false);
+    assert.equal((await open()).fileId, copy, from);
+    await writeFile(selected, `${schematic}\n`);
+    const changed = await open();
+    assert.equal(changed.fileId, undefined, from);
+    assert.notEqual(changed.savedDigest, savedDigest, from);
+    assert.equal(changed.projectKey, entry.id, from);
+    const opened = await call('accept-open', changed.openId);
+    assert.notEqual(opened, copy, from);
+    assert.equal((await open()).fileId, opened, from);
+    assert.equal(await status(copy), 'needs-save', 'The older copy has no location any more.');
+    const third = await call('recover-file', entry.id, changed.savedDigest, true);
+    assert.deepEqual([await status(third.fileId), third.warning], ['needs-save', undefined], from);
+    const fourth = await call('recover-file', entry.id, savedDigest, false);
+    assert.equal(await status(fourth.fileId), 'needs-save', from);
+    assert.match(fourth.warning, /They are already open\.$/, from);
+    for (const id of [copy, opened, third.fileId, fourth.fileId]) await call('release-file', id);
+  }
+  // The files changed before the restart. They replace a project without unsaved edits, as
+  // opening it from Recent would, unless another editor has them.
+  const outdated = await call('recover-file', entry.id, savedDigest, true);
+  assert.equal(await status(outdated.fileId), 'needs-save');
+  assert.match(outdated.warning, /changed on disk.*your unsaved changes.*Recent/);
+  await call('release-file', outdated.fileId);
+  const marker = path.join(projectDir, '~design.kicad_sch.lck');
+  await writeFile(marker, 'KiCad');
+  const locked = await call('recover-file', entry.id, savedDigest, false);
+  assert.equal(await status(locked.fileId), 'needs-save');
+  assert.match(locked.warning, /last session.*"design\.kicad_sch" is in use/);
+  assert.equal(readFileSync(marker, 'utf8'), 'KiCad');
+  await call('release-file', locked.fileId);
+  await unlink(marker);
+  const current = await call('open-recent', entry.id);
+  const renewed = await call('recover-file', entry.id, savedDigest, false);
+  for (const field of ['source', 'projectKey', 'savedDigest'])
+    assert.equal(renewed[field], current[field], field);
+  assert.equal(renewed.filename, current.name);
+  assert.equal((await call('open-recent', entry.id)).fileId, renewed.fileId);
+  await call('release-file', renewed.fileId);
+  await writeFile(selected, schematic);
+  await assert.rejects(call('recover-file', nativePath, savedDigest), /Unknown project identity/);
+  await assert.rejects(
+    handlers.get('openpe:recover-file')!({ ...event, senderFrame: {} }, entry.id),
+    /Unauthorized/,
+  );
+  for (const digest of [savedDigest, '0'.repeat(64)]) {
+    const replaced = call('recover-file', entry.id, digest, false);
+    window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+    await assert.rejects(replaced, /window changed/, 'A replaced page leaves no grant behind.');
+  }
+  assert.equal((await call('open-recent', entry.id)).name, bundle.entry);
   await unlink(nativePath);
   await assert.rejects(call('open-recent', entry.id), /missing|ENOENT/i);
   assert.equal(
@@ -274,8 +344,9 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
   assert.equal(await call('save', {}), null);
   assert.equal((await call('list-recent')).entries.length, 1);
   saved = { name: 'copy.kicad_pro', path: path.join(dir, 'copy.kicad_pro') };
-  await call('save', {});
+  const { projectKey: savedKey } = await call('save', {});
   assert.equal((await call('list-recent')).entries[0].description, saved.path);
+  assert.equal(savedKey, (await call('list-recent')).entries[0].id);
   await call('remove-recent', entry.id);
   await assert.rejects(call('open-recent', entry.id), /no longer listed/);
   await assert.rejects(call('preview-recent', entry.id), /no longer listed/);
