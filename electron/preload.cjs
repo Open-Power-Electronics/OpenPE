@@ -114,6 +114,10 @@ contextBridge.exposeInMainWorld('openpe', {
     ipcRenderer.invoke('openpe:query-project-folder', fileId, requestId, query),
   cancelProjectFolderQuery: (requestId) =>
     ipcRenderer.invoke('openpe:cancel-project-folder-query', requestId),
+  openProjectFolderFile: (fileId, file) =>
+    ipcRenderer.invoke('openpe:open-project-folder-file', fileId, file),
+  showProjectFolderFile: (fileId, file) =>
+    ipcRenderer.invoke('openpe:show-project-folder-file', fileId, file),
   onProjectFolderChanged: (callback) => {
     const listener = () => callback();
     ipcRenderer.on('openpe:project-folder-changed', listener);

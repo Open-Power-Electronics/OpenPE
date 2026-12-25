@@ -233,7 +233,9 @@ function repositoryAround(directory) {
 async function rootRules(root) {
   const repository = repositoryAround(root);
   if (!repository) {
-    notes.add('The project folder is not in a Git repository, so no ignore rules apply.');
+    // Said to the Agent. A person who opens a file did not ask about the rules.
+    if (query.kind !== 'open')
+      notes.add('The project folder is not in a Git repository, so no ignore rules apply.');
     return false;
   }
   // Any name shows whether Git reads this repository and its rules.
@@ -298,7 +300,11 @@ async function locate(name, kind) {
   // Some disks accept other spellings. A citation needs the file's real name.
   const actual = parts.length ? fs.realpathSync.native(file) : file;
   if (actual.normalize('NFC') !== file.normalize('NFC'))
-    refuse(`Use the exact name of "${name}" returned by project.folder.list.`);
+    refuse(
+      ['open', 'locate'].includes(query.kind)
+        ? `"${name}" was not found in the project folder.`
+        : `Use the exact name of "${name}" returned by project.folder.list.`,
+    );
   // Git may tell apart spellings that the disk takes for the same.
   const stored = path.relative(root, actual).split(path.sep).join('/');
   const reason = stored && (await privateNames(root, [stored], inRepository)).get(stored);
@@ -307,30 +313,45 @@ async function locate(name, kind) {
   return { root, parts, file, info, rules: inRepository || parts.some(nested) };
 }
 
-const buffer = Buffer.allocUnsafeSlow(limits.fileBytes);
-/** Returns the text of a UTF-8 file, or why it has none to share. */
-function readText(file, info) {
+/** Tells whether a file is still the one that was read. */
+const versionOf = ({ size, mtimeMs }) => `${size}-${mtimeMs}`;
+
+/** Open exactly the file that was found, never a link or a later version of it. */
+function withFile(file, info, use) {
   const flags =
     fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
   const descriptor = fs.openSync(file, flags);
-  let length = 0;
-  let large;
   try {
     const opened = fs.fstatSync(descriptor);
-    if (!opened.isFile() || opened.dev !== info.dev || opened.ino !== info.ino)
-      return { skipped: 'changed' };
-    // The start of a large file tells whether it would be text at all.
-    large = opened.size > limits.fileBytes;
-    const wanted = large ? 4096 : opened.size;
-    while (length < wanted) {
-      const count = fs.readSync(descriptor, buffer, length, wanted - length, null);
-      if (!count) break;
-      length += count;
-    }
+    const same =
+      opened.isFile() &&
+      opened.dev === info.dev &&
+      opened.ino === info.ino &&
+      versionOf(opened) === versionOf(info);
+    return same ? use(descriptor) : null;
   } finally {
     fs.closeSync(descriptor);
   }
-  const bytes = buffer.subarray(0, length);
+}
+function fill(descriptor, target) {
+  let length = 0;
+  while (length < target.length) {
+    const count = fs.readSync(descriptor, target, length, target.length - length, null);
+    if (!count) break;
+    length += count;
+  }
+  return target.subarray(0, length);
+}
+
+const buffer = Buffer.allocUnsafeSlow(limits.fileBytes);
+/** Returns the text of a UTF-8 file, or why it has none to share. */
+function readText(file, info) {
+  // The start of a large file tells whether it would be text at all.
+  const large = info.size > limits.fileBytes;
+  const bytes = withFile(file, info, (descriptor) =>
+    fill(descriptor, buffer.subarray(0, large ? 4096 : info.size)),
+  );
+  if (!bytes) return { skipped: 'changed' };
   if (bytes.includes(0)) return { skipped: 'binary' };
   if (large) return { skipped: 'large' };
   if (!isUtf8(bytes)) return { skipped: 'binary' };
@@ -578,22 +599,27 @@ async function search() {
   return { complete: !unreadable && !full && !interrupted && !repositories.length };
 }
 
+/** The sheet a query names, or the first one. */
+function sheetOf(sheets, name) {
+  const wanted = query.sheet?.toLowerCase();
+  const sheet = wanted ? sheets.find((item) => item.name.toLowerCase() === wanted) : sheets[0];
+  if (!sheet)
+    refuse(
+      sheets.length
+        ? `"${name}" has no sheet named "${query.sheet}". It has ${sheets.map((item) => `"${item.name}"`).join(', ')}.`
+        : `"${name}" has no visible sheet.`,
+    );
+  return sheet;
+}
+
 /** Pick numbered lines, pages or rows until one of the limits is reached. */
 function select(content, name) {
   const { unit, parts, sheets } = content;
-  const names = sheets?.map((sheet) => sheet.name);
   let units = parts?.map((text, index) => [index + 1, text]);
   let where = `"${name}"`;
   let sheet;
   if (sheets) {
-    const wanted = query.sheet?.toLowerCase();
-    sheet = wanted ? sheets.find((item) => item.name.toLowerCase() === wanted) : sheets[0];
-    if (!sheet)
-      refuse(
-        names.length
-          ? `"${name}" has no sheet named "${query.sheet}". It has ${names.map((item) => `"${item}"`).join(', ')}.`
-          : `"${name}" has no visible sheet.`,
-      );
+    sheet = sheetOf(sheets, name);
     units = sheet.rows;
     where = `Sheet "${sheet.name}"`;
   } else if (query.sheet !== undefined)
@@ -639,9 +665,8 @@ function select(content, name) {
   };
 }
 
-async function read() {
-  const { name } = query;
-  const { file, info } = await locate(name, 'file');
+/** The numbered parts of a file that has already been located. */
+async function contentOf(name, { file, info }) {
   let content;
   if (documentType(name)) {
     const text =
@@ -670,7 +695,42 @@ async function read() {
       );
     content = { unit: 'line', parts: splitLines(text) };
   }
-  return select(content, name);
+  return content;
+}
+
+async function read() {
+  const { name } = query;
+  const found = await locate(name, 'file');
+  return { ...select(await contentOf(name, found), name), version: versionOf(found.info) };
+}
+
+/** The whole file, for a person who checks what the Agent read. */
+async function open() {
+  const { name } = query;
+  const found = await locate(name, 'file');
+  const { file, info } = found;
+  const version = versionOf(info);
+  if (documentType(name) === 'pdf') {
+    if (info.size > limits.pdfBytes)
+      refuse(`"${name}" is larger than 32 MiB, the limit for showing a PDF.`);
+    const bytes = withFile(file, info, (descriptor) =>
+      fill(descriptor, Buffer.allocUnsafeSlow(info.size)),
+    );
+    if (bytes?.length !== info.size)
+      refuse(`"${name}" changed while it was being read. Try again.`);
+    return { version, pdf: { base64: bytes.toString('base64'), bytes: bytes.length } };
+  }
+  const { parts, sheets } = await contentOf(name, found);
+  const lines = parts ?? [];
+  // A line of the text is a row of the sheet, so empty rows count too.
+  if (sheets) for (const [row, text] of sheetOf(sheets, name).rows) lines[row - 1] = text;
+  return { version, text: lines.join('\n'), extracted: Boolean(documentType(name)) };
+}
+
+/** Only checks the file. The main process knows where the folder is. */
+async function locateFile() {
+  await locate(query.name, 'file');
+  return {};
 }
 
 async function list() {
@@ -725,7 +785,7 @@ parentPort.on('message', (message) => {
     gitProcess.kill();
   } else process.exit();
 });
-({ list, search, read, status, board })[query.kind]().then(
+({ list, search, read, open, locate: locateFile, status, board })[query.kind]().then(
   (result) => parentPort.postMessage({ result: { ...result, notes: [...notes] } }),
   (error) =>
     parentPort.postMessage({

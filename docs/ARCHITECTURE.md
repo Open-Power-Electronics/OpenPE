@@ -1088,6 +1088,7 @@ include `tests/model-resource-capabilities.test.ts`,
 | Conversation list, pinned column and project switches | `tests/agent-follow-ups.test.ts`, `scripts/check-agent-conversation-list-ui.mjs` (mocked browser), `check-project-session-menu-ui.mjs`, `check-workspace-divider-ui.mjs` |
 | Design references and conversation commands | `tests/agent-references.test.ts`, `scripts/check-agent-references-ui.mjs` (mocked browser) |
 | Project folder access, document text, composer row and files read by turn | `tests/project-folder.test.ts`, `tests/project-folder-queries.test.ts`, `tests/project-folder-agent.test.ts`, `tests/document-text.test.ts`, `check-agent-project-folder-ui.mjs` |
+| Opening a file listed under an answer: lines, rows and pages, Back, Source drafts, changed or refused files | `tests/project-folder.test.ts`, `tests/project-folder-queries.test.ts`, `check-agent-open-source-ui.mjs` |
 | Component drawing | `tests/component-drawing-parity.test.ts`, `tests/component-drawing-geometry.test.ts`, `tests/symbol-drawing.test.ts`, `tests/footprint-drawing.test.ts`, `check-component-drawing-ui.mjs` |
 | Component STEP | `tests/component-cad.test.ts`, `tests/component-step-scene.test.ts`, `check-component-drawing-ui.mjs --model-cad`, `tests/model-resource-capabilities.test.ts`, `tests/component-model-service.test.ts`, opt-in `tests/model-cad-kernel-native.test.ts` |
 | [Panel Find](../DESIGN.md#panel-find) | `tests/panel-find.test.ts`, `check-panel-find-ui.mjs`, `check-model-checks-ui.mjs` |

@@ -46,7 +46,7 @@ import type { AgentDesignChange } from '@/lib/agent-design-change';
 import AgentTurnReads from './AgentTurnReads';
 import AgentReadingScope from './AgentReadingScope';
 import type { ReadingScope } from './useProjectFolder';
-import { addFileRead, type FileRead } from '@/lib/project-folder';
+import { addFileRead, readForAgent, type FileCitation, type FileRead } from '@/lib/project-folder';
 import AgentResponse from './AgentResponse';
 import AgentDiagnostic from './AgentDiagnostic';
 import type { ActivityAnchor } from './agent-turn-timeline';
@@ -144,7 +144,7 @@ const readingScrollAreas = [
 
 const attentionActions = [
   '.agent-turn-changes :is(summary, button)',
-  '.agent-turn-reads > summary',
+  '.agent-turn-reads :is(summary, button)',
   '.agent-attention-navigation button',
   '.agent-message-retry',
   '.chat-jump-latest',
@@ -256,6 +256,7 @@ export default function Chat({
   getWorkspaceContext,
   capabilities,
   onLocateChange,
+  onOpenRead,
   readingScope,
 }: CompletionProps & {
   doc: Circuit;
@@ -297,6 +298,7 @@ export default function Chat({
   ) => AgentWorkspaceContext | Promise<AgentWorkspaceContext>;
   capabilities?: AgentCapabilities;
   onLocateChange?: LocateChange;
+  onOpenRead?: (citation: FileCitation) => void;
   readingScope?: ReadingScope;
 }) {
   const [busy, setBusy] = useState(false);
@@ -1232,6 +1234,9 @@ export default function Chat({
         requestId: event.requestId,
         token: event.token,
       };
+      const read =
+        event.tool === 'openpe_query' && event.arguments.name === 'project.folder.read';
+      let fileRead: unknown;
       let payload: typeof response & { result?: unknown; error?: string };
       let acknowledge = (_delivered: boolean) => {};
       const resultDelivery = new Promise<boolean>((resolve) => {
@@ -1239,7 +1244,7 @@ export default function Chat({
       });
       try {
         if (!runtime) throw new Error('The originating workbench capability host is unavailable.');
-        const result = await resolveAgentCapability(
+        const answer = await resolveAgentCapability(
           event,
           {
             query: (...args) => runtime.query(...args),
@@ -1283,6 +1288,8 @@ export default function Chat({
           },
           control.signal,
         );
+        if (read) fileRead = answer;
+        const result = read ? readForAgent(answer) : answer;
         if (exceedsUtf8ByteLimit(JSON.stringify(result), 32 * 1024 * 1024 - 4096))
           throw new Error(
             'Capability result exceeds the response budget. Use a narrower query or page.',
@@ -1311,8 +1318,6 @@ export default function Chat({
           body: JSON.stringify(payload),
           signal: control.signal,
         });
-        const read =
-          event.tool === 'openpe_query' && event.arguments.name === 'project.folder.read';
         if (read) readDeliveries.push(delivery);
         await delivery;
         acknowledge(!control.signal.aborted);
@@ -1320,7 +1325,7 @@ export default function Chat({
         if (read)
           setTurnReads((turns) => {
             const reads = turns.get(id) ?? [];
-            const next = addFileRead(reads, payload.result);
+            const next = addFileRead(reads, fileRead);
             return next === reads ? turns : new Map(turns).set(id, next);
           });
       } catch (error) {
@@ -2016,12 +2021,14 @@ export default function Chat({
                       }}
                       // A change can be applied while its turn still runs.
                       evidence={
+                        onOpenRead &&
                         turnReads.has(m.id) &&
                         (m.id !== activeId ||
                           commandReviews.some((item) => item.messageId === m.id)) && (
                           <AgentTurnReads
                             reads={turnReads.get(m.id)!}
                             active={presentationActive && !workbenchSuspended}
+                            onOpen={onOpenRead}
                           />
                         )
                       }
