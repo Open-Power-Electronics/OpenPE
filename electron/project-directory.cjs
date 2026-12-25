@@ -373,4 +373,9 @@ function registerProjectDirectory({ ipcMain, authorize, grants }) {
   });
   return reader;
 }
-module.exports = { createProjectDirectoryReader, registerProjectDirectory };
+module.exports = {
+  createProjectDirectoryReader,
+  registerProjectDirectory,
+  maxEntries,
+  privateEntry,
+};

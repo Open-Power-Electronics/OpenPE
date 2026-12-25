@@ -30,7 +30,7 @@ const compiled = ts.transpileModule(`(${declaration.getText(file)})`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-function fixture(active: boolean) {
+function fixture(active: boolean, folder?: { name: string }) {
   const core = new ProjectCore(createProject());
   const schematicId = core.getSnapshot().project!.schematic.id;
   let ready!: () => void;
@@ -101,6 +101,7 @@ function fixture(active: boolean) {
       return presentation;
     },
     projectSchematicFingerprint,
+    projectFolder: { scope: folder },
   }) as (
     signal?: AbortSignal,
     purpose?: 'query' | 'submission' | 'progressive',
@@ -112,6 +113,7 @@ function fixture(active: boolean) {
     };
     simulation: { status: string; result: { sampleCount: number } | null };
     thermal: { status: string; result: { hottest: number } | null };
+    projectFolder?: string;
   }>;
   return { core, read, ready, contextActive, captures: () => captures, presentation, resultReads };
 }
@@ -167,6 +169,13 @@ test('bridged Send leaves detailed presentation and solver reads to explicit obs
   }
   assert.equal(state.captures(), 2);
   assert.deepEqual(state.resultReads, [false, false, true, true, true, true]);
+});
+
+test('only a bridged Send names the chosen project folder', async () => {
+  const state = fixture(true, { name: 'modem-tracker' });
+  assert.equal((await state.read(undefined, 'progressive')).projectFolder, 'modem-tracker');
+  assert.equal('projectFolder' in (await state.read(undefined, 'submission')), false);
+  assert.equal('projectFolder' in (await fixture(true).read(undefined, 'progressive')), false);
 });
 
 test('workspace observation rejects a Source draft change while references load', async () => {

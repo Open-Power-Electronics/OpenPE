@@ -1,4 +1,10 @@
 import { isPluginProjectData } from '../plugins/runtime/project-data.mjs';
+
+/** Native KiCad files are edited through validated Source, never as ordinary text. */
+export function isNativeDesignFile(name: string): boolean {
+  return /(?:\.kicad_[^/.]+|(?:^|\/)(?:fp|sym)-lib-table)$/i.test(name);
+}
+
 /** Model resources and execution logs are never Agent-readable project text. */
 export function isAgentRestrictedFile(name: string): boolean {
   return (

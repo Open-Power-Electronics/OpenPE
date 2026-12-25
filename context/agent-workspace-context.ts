@@ -34,6 +34,8 @@ export type AgentWorkspaceContext = {
   source: ReturnType<typeof agentSource>;
   ui: Record<string, unknown>;
   references?: ReferenceContext[];
+  /** Name of the chosen project folder. A project without one omits the field. */
+  projectFolder?: string;
   padPlacementRules?: AgentPadPlacementContext;
   icDatasheet?: ProjectDatasheetContext;
   simulation: AgentSimulationContext | { status: 'disabled' | 'not-opened' };
@@ -91,6 +93,12 @@ export function validateAgentWorkspaceContext(value: unknown, circuitId?: string
   const project = parseProject(JSON.stringify(context.project));
   if (context.references !== undefined)
     validateReferenceContext(projectSchematicPages(project), context.references);
+  if (
+    context.projectFolder !== undefined &&
+    (typeof context.projectFolder !== 'string' ||
+      !/^[^/\x00-\x1f]{1,255}$/.test(context.projectFolder))
+  )
+    fail();
   if (context.padPlacementRules !== undefined)
     validateAgentPadPlacementContext(context.padPlacementRules, project.pcb?.id);
   if (

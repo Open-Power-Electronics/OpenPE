@@ -19,7 +19,7 @@ const bundle = await build({
         {id:'session-a',title:'Existing conversation',pinned:true},
         {id:'session-a-latest',title:'Latest conversation'},
         {id:'session-a-archived',title:'Archived conversation',archived:true}]},
-        {id:'b',title:'Project B',unsaved:false,sessions:[{id:'session-b',title:'Other project conversation'}]},
+        {id:'b',title:'Project B',unsaved:false,folder:'chosen',sessions:[{id:'session-b',title:'Other project conversation'}]},
         {id:'empty',title:'Empty navigation',unsaved:false}];
       window.menuEvents=[];
       const presentation=createWorkspacePresentation();
@@ -216,12 +216,20 @@ try {
     ['New session'],
     ['Pin', 'Rename'],
     ['Save', 'Save as', 'Show in File Explorer'],
+    ['Choose project folder…'],
     ['Close project'],
     ['Restore Archived conversation'],
   ]);
   await menu.getByRole('menuitem', { name: 'New session', exact: true }).click();
   assert.deepEqual(await page.evaluate(() => window.menuEvents), [{ kind: 'session', id: 'a' }]);
   await second.click({ button: 'right' });
+  await assertContextMenuGroups(menu, [
+    ['New session'],
+    ['Pin', 'Rename'],
+    ['Save', 'Save as', 'Show in File Explorer'],
+    ['Choose project folder…', 'Show project folder', 'Stop using project folder'],
+    ['Close project'],
+  ]);
   await menu.getByRole('menuitem', { name: 'New session', exact: true }).click();
   assert.deepEqual(await page.evaluate(() => window.menuEvents), [
     { kind: 'session', id: 'a' },
