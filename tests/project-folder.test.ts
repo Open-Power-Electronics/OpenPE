@@ -215,7 +215,7 @@ async function desktop(t: TestContext, git?: string) {
   const handlers = new Map<string, (...args: any[]) => any>();
   const event = {};
   const dialog = { selected: null as string | null, opened: [] as any[], changes: 0 };
-  const shell = { shown: [] as string[], failure: '' };
+  const shell = { shown: [] as string[], revealed: [] as string[], failure: '' };
   let whileOpen = async () => {};
   const host = registerProjectFolder({
     ipcMain: { handle: (id: string, handler: any) => handlers.set(id, handler) },
@@ -233,6 +233,7 @@ async function desktop(t: TestContext, git?: string) {
         shell.shown.push(folder);
         return shell.failure;
       },
+      showItemInFolder: (file: string) => void shell.revealed.push(file),
     },
     authorize: (source: unknown) => {
       if (source !== event) throw new Error('Unauthorized window.');
@@ -520,4 +521,88 @@ test('a query is bound to its project, its request and the open window', async (
   const moving = f.query({ kind: 'read', name: 'note.md' });
   f.grants.assign(f.fileId, f.at('work', 'moved.kicad_pro'));
   await assert.rejects(moving, /project folder changed/);
+});
+
+test('a file from the evidence opens only from the folder it was read in, by the same rules', async (t) => {
+  const f = await desktop(t);
+  const [docs, plans] = [await f.folder('work', 'docs'), await f.folder('work', 'plans')];
+  for (const folder of [docs, plans])
+    await writeFile(path.join(folder, 'note.md'), `Probe area in ${path.basename(folder)}.\n`);
+  await f.choose(docs);
+  const { folderId } = await f.query({ kind: 'read', name: 'note.md' });
+  assert.match(folderId, /^[a-f0-9]{32}$/);
+  const file = { folderId, name: 'note.md' };
+  const open = (input: object = file, id = f.fileId) =>
+    f.call('open-project-folder-file', id, input);
+  const show = (input: object = file, id = f.fileId) =>
+    f.call('show-project-folder-file', id, input);
+  const refused = async (reason: RegExp) => {
+    const { length } = f.shell.revealed;
+    await assert.rejects(open(), (error: Error) => {
+      assert.match(error.message, reason);
+      assert.ok(!error.message.includes(f.at()), 'No error names a path.');
+      return true;
+    });
+    await assert.rejects(show(), reason);
+    assert.equal(f.shell.revealed.length, length);
+  };
+  const { version, ...opened } = await open();
+  assert.deepEqual(opened, { text: 'Probe area in docs.', extracted: false, notes: [] });
+  assert.equal(await show(), undefined, 'The window gets no path back.');
+  assert.deepEqual(f.shell.revealed, [path.join(docs, 'note.md')]);
+
+  // The window can name a file inside the folder and nothing else.
+  for (const request of [open, show]) {
+    for (const input of [
+      null as unknown as object,
+      { name: 'note.md' },
+      { ...file, folderId: docs },
+      { ...file, path: docs },
+      { ...file, kind: 'read' },
+    ])
+      await assert.rejects(request(input), /Invalid project folder request/);
+    for (const name of [path.join(docs, 'note.md'), '../plans/note.md', './note.md', '', 7])
+      await assert.rejects(request({ ...file, name }), /Use a name returned/);
+    const other = f.grants.create(f.at('work', 'other.kicad_pro')) as string;
+    await assert.rejects(request(file, other), /has no project folder/);
+    await assert.rejects(request(file, 'foreign'), /no file access grant/);
+  }
+
+  // The same name in another folder is not that file. The first folder can come back.
+  await f.choose(plans);
+  await refused(/read this file in another project folder\. Choose that folder again/);
+  await f.call('clear-project-folder', f.fileId);
+  await refused(/has no project folder\. Choose the folder again to open this file\./);
+  await f.choose(docs);
+  assert.equal((await open()).version, version);
+
+  // The rules and the file are looked at each time.
+  await writeFile(path.join(docs, 'note.md'), 'The probe area moved.\n');
+  const later = await open();
+  assert.equal(later.text, 'The probe area moved.');
+  assert.notEqual(later.version, version);
+  execFileSync('git', ['init', '-q'], { cwd: docs });
+  assert.equal((await open()).text, later.text);
+  await writeFile(path.join(docs, '.gitignore'), 'note.md\n');
+  await refused(/"note\.md" is excluded by Git ignore rules/);
+  await rm(path.join(docs, '.gitignore'));
+  await rm(path.join(docs, 'note.md'));
+  await refused(/"note\.md" was not found in the project folder/);
+  if (!windows) {
+    await symlink(path.join(plans, 'note.md'), path.join(docs, 'note.md'));
+    await refused(/goes through a link/);
+  }
+  await rename(docs, f.at('work', 'moved'));
+  await refused(/project folder was not found/);
+  await rename(f.at('work', 'moved'), docs);
+  await writeFile(path.join(docs, 'other.md'), 'Later.\n');
+
+  // Giving the folder up also ends a request that is already on its way.
+  for (const request of [open, show]) {
+    await f.choose(docs);
+    const late = assert.rejects(request({ ...file, name: 'other.md' }), /project folder/);
+    await f.call('clear-project-folder', f.fileId);
+    await late;
+  }
+  assert.equal(f.shell.revealed.length, 1);
 });

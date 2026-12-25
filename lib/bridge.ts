@@ -5,7 +5,11 @@ import type { Circuit } from './circuit';
 import type { AgentTurnNotice } from './agent-notifications';
 import type { SessionState } from './chat-sessions';
 import type { SavedProject } from './workspace-state';
-import type { ProjectFolderQuery, ProjectFolderState } from './project-folder';
+import type {
+  ProjectFolderDocument,
+  ProjectFolderQuery,
+  ProjectFolderState,
+} from './project-folder';
 export type AgentNotificationStatus = 'unknown' | 'unsupported' | 'denied' | 'failed';
 export type DiscoveredExample = {
   id: string;
@@ -165,6 +169,15 @@ declare global {
         query: ProjectFolderQuery,
       ): Promise<unknown>;
       cancelProjectFolderQuery(requestId: string): Promise<void>;
+      /** A file the Agent read, checked again on every call. `folderId` comes from that read. */
+      openProjectFolderFile(
+        fileId: string,
+        file: { folderId: string; name: string; sheet?: string },
+      ): Promise<ProjectFolderDocument>;
+      showProjectFolderFile(
+        fileId: string,
+        file: { folderId: string; name: string },
+      ): Promise<void>;
       onProjectFolderChanged(callback: () => void): () => void;
     };
   }

@@ -218,7 +218,9 @@ test('text is found by line, whatever its line ends, case or variant of Ω', asy
   assert.match(cut.text!, /^…x+ Probe pad y+…$/);
   for (const text of ['10 kΩ', '4.7 μF']) assert.deepEqual(found(await search(text)), ['units.md']);
   assert.equal((await search('PRÜF.MD', { by: 'name' })).matches.length, 1);
-  assert.deepEqual(await query({ kind: 'read', name: 'windows.md', start: 3 }), {
+  const { version, ...last } = await query({ kind: 'read', name: 'windows.md', start: 3 });
+  assert.equal(typeof version, 'string');
+  assert.deepEqual(last, {
     name: 'windows.md',
     unit: 'line',
     start: 3,
@@ -772,6 +774,40 @@ test('a search that waits for Git too long returns what it has', { skip: windows
     ask('docs/repo', { kind: 'read', name: 'notes.md' }, options),
     /did not answer in 0\.6 seconds/,
   );
+});
+
+test('a whole file opens with its lines, rows or pages where the Agent counted them', async (t) => {
+  const { at, write, query } = await workspace(t);
+  const lone = 'one\r\ntwo\rstill two\r\nthree\r\n';
+  write({ ...documents, 'docs/lone.md': lone, 'docs/large.txt': 'x'.repeat(1024 * 1024 + 1) });
+  const texts = createDocumentTexts();
+  /** Opening is for the window alone. An Agent query cannot ask for it. */
+  const open = (name: string, sheet?: string) =>
+    queryFolder({ kind: 'open', name, sheet }, at('docs'), {
+      signal: new AbortController().signal,
+      hooksPath: at('no-hooks'),
+      documents: texts,
+    });
+  assert.throws(() => folderQuery({ kind: 'open', name: 'notes.md' }), /Invalid project folder/);
+  const text = await open('lone.md');
+  assert.equal(text.text, 'one\ntwo\rstill two\nthree');
+  assert.deepEqual([text.extracted, text.notes], [false, []]);
+  const word = await open('review.docx');
+  assert.equal(word.text.split('\n')[1], 'The bring-up probe needs 6 mm.');
+  assert.equal(word.extracted, true);
+  const sheet = await open('parts.xlsx', 'Limits');
+  assert.equal(sheet.text, '\n\n\nB: Bring-up probe | C: 6\n\n\n\n\nB: Last');
+  assert.deepEqual(sheet.notes, ['1 hidden sheet left out.']);
+  await assert.rejects(open('parts.xlsx', 'Old'), /no sheet named "Old"/);
+  await assert.rejects(open('large.txt'), /larger than 1 MiB/);
+  const { pdf, version } = await open('rules.pdf');
+  assert.deepEqual(Buffer.from(pdf.base64, 'base64'), readFileSync(at('docs/rules.pdf')));
+
+  const read = () => query({ kind: 'read', name: 'rules.pdf' }, { documents: texts });
+  assert.equal((await read()).version, version, 'Reading and opening agree on the version.');
+  writeFileSync(at('docs/rules.pdf'), pdfDocument(['Scope', 'Another page']));
+  assert.notEqual((await open('rules.pdf')).version, version);
+  assert.equal((await read()).version, (await open('rules.pdf')).version);
 });
 
 test('no answer or error names a path on this computer', { skip: windows }, async (t) => {
