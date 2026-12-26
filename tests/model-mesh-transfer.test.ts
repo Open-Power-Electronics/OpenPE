@@ -3,7 +3,7 @@ import test from 'node:test';
 import type * as THREE from 'three';
 import { disposeModelGroup, modelMeshGroup, type MeshData } from '../lib/model-mesh';
 import { decodeModelBuffers, type MeshReply } from '../lib/model-mesh-transfer';
-import { readPreviewMeshes } from '../lib/pcb-preview-cache';
+import { readPreviewMeshes, sceneStepTemplates } from '../lib/pcb-preview-cache';
 
 const geometry: MeshData = {
   color: [0.18, 0.22, 0.3],
@@ -139,4 +139,28 @@ test('Cancelling a component decode terminates exactly once and cannot publish a
     readPreviewMeshes(response(), control.signal, () => assert.fail('stale worker')),
     /cancelled/,
   );
+});
+
+test('completed hash-addressed STEP templates stay local to one live scene', async () => {
+  const control = new AbortController();
+  const load = sceneStepTemplates<{ id: number }>(control.signal);
+  const path = '${KIPRJMOD}/models/' + 'a'.repeat(64) + '.step';
+  let id = 0;
+  const build = async () => ({ id: ++id });
+  await assert.rejects(
+    load(path, async () => {
+      throw new Error('invalid STEP');
+    }),
+    /invalid STEP/,
+  );
+  const first = await load(path, build);
+  assert.equal(await load(path, build), first);
+  assert.equal(id, 1);
+  assert.notEqual(await load(path.replace('aaaa', 'bbbb'), build), first);
+  const mutable = '${KIPRJMOD}/models/user.step';
+  assert.notEqual(await load(mutable, build), await load(mutable, build));
+  const other = sceneStepTemplates(new AbortController().signal);
+  assert.notEqual(await other(path, build), first);
+  control.abort();
+  await assert.rejects(load(path, build), /cancelled/);
 });
