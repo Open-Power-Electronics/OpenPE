@@ -24,6 +24,7 @@ async function inputs() {
   // The same module ships on all three hosts. Normalise checkout line endings
   // and directory separators when identifying the Rust inputs.
   const source = async (path) => (await readFile(path, 'utf8')).replaceAll('\r\n', '\n');
+  hash.update(await source('rust-toolchain.toml')).update('\0');
   const files = (await readdir(crate + '/src', { recursive: true }))
     .filter((name) => name.endsWith('.rs'))
     .map((name) => name.replaceAll('\\', '/'))
@@ -57,7 +58,7 @@ export function cargoGeometry(commands) {
   } catch (error) {
     if (error.code === 'ENOENT')
       throw new Error(
-        'Building PCB geometry requires Rust 1.92 or newer with Cargo and the wasm32-unknown-unknown target. See docs/DEVELOPMENT.md.',
+        'Building PCB geometry requires Cargo and the toolchain in rust-toolchain.toml. See docs/DEVELOPMENT.md.',
       );
     throw error;
   }

@@ -4,6 +4,7 @@ import { PHASE_DEVELOPMENT_SERVER } from 'next/constants.js';
 /** @type {import('next').NextConfig} */
 const config = {
   output: 'export',
+  turbopack: { root: import.meta.dirname },
   compiler: {
     define: { 'globalThis.OPENPE_DESKTOP_PACKAGE': process.env.OPENPE_DESKTOP_PACKAGE === '1' },
   },

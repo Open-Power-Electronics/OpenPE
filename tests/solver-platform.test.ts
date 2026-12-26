@@ -33,13 +33,18 @@ test('solver source verification checks every decompressed byte and rejects dama
     await writeFile(packed, zstdCompressSync(bytes));
     await assert.rejects(compareSourceTars(original, packed), /source differs/);
   }
-  for (const corrupt of [Buffer.from('invalid'), exact.subarray(0, -1)]) {
-    await writeFile(packed, corrupt);
-    await assert.rejects(compareSourceTars(original, packed));
-  }
+  await writeFile(packed, Buffer.from('invalid'));
+  await assert.rejects(compareSourceTars(original, packed), { code: /^ZSTD_/ });
+  await writeFile(packed, exact.subarray(0, -1));
+  await assert.rejects(compareSourceTars(original, packed), /source differs|unexpected end/i);
   await writeFile(packed, exact);
   await writeFile(original, Buffer.from('invalid gzip'));
-  await assert.rejects(compareSourceTars(original, packed));
+  await assert.rejects(compareSourceTars(original, packed), { code: 'Z_DATA_ERROR' });
+  await writeFile(original, gzipSync(tar));
+  const missing = path.join(folder, 'missing');
+  await assert.rejects(compareSourceTars(missing, packed), { code: 'ENOENT', path: missing });
+  await assert.rejects(compareSourceTars(original, missing), { code: 'ENOENT', path: missing });
+  assert.deepEqual(await compareSourceTars(original, packed), expected);
 });
 
 test('thermal package allowlist retains runtime, notices and uncompressed build files', async () => {

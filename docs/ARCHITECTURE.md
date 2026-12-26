@@ -1044,6 +1044,10 @@ the Home catalog's explicit root, directories and filenames. [Examples](EXAMPLES
 owns generation, required KiCad versions and portable assets.
 [Test fixtures](../tests/fixtures/README.md) documents the retained regression inputs.
 
+`next.config.mjs` sets the checkout as the Turbopack root. This keeps module
+resolution and build traces inside the project even when a parent directory
+has its own lockfile.
+
 `scripts/dev.mjs` shares format and [Home preparation](EXAMPLES.md#regeneration-and-resource-preparation)
 between development and production builds. This includes the [bundled component display
 meshes](LIBRARIES.md#assembly-lifetime-and-caches). The library STEP worker checks
@@ -1065,6 +1069,8 @@ larger, long-distance matching uses a 64 MiB window, rising to 128 MiB
 from 32 MiB of input. The ignored cache key includes the upstream hash,
 codec version, level and window profile. Even a cache hit must match
 every byte of the original TAR after decompression at the destination.
+If either stream fails or the bytes differ, verification stops both
+pipelines and waits for cleanup before reporting the original error.
 See [solver sources](DEVELOPMENT.md#installed-solver-sources) for extraction.
 
 The package includes runtime dependencies and matching optional dependencies.

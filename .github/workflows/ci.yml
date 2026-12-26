@@ -22,12 +22,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
-      - run: npm run check:docs
-      - run: npx next typegen
-      - run: npm run typecheck
+      - run: npm run ci -- checks
 
   test:
     name: Tests on ${{ matrix.host }}
@@ -41,22 +38,12 @@ jobs:
             runner: windows-2022
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
-    env:
-      RUSTUP_TOOLCHAIN: '1.92.0'
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
-      - uses: ./.github/actions/windows-test-host
-        if: runner.os == 'Windows'
-      - run: npm ci
-      - run: rustup toolchain install 1.92.0 --profile minimal --target wasm32-unknown-unknown
-      - run: cargo test --locked --offline --manifest-path rust/pcb-geometry/Cargo.toml
-      - run: npm run ci:prepare
-      - run: npm test -- --test-concurrency=3
-        env:
-          NODE_COMPILE_CACHE: ${{ runner.temp }}/openpe-test-compile
+      - run: npm run ci -- test
