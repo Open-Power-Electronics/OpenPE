@@ -107,6 +107,10 @@ try {
   assert.deepEqual(await rail.locator('.project-folder').allTextContents(), ['', '', '']);
   await expectOpenFolder(first);
   const sessions = rail.locator('.project-session');
+  const folderBox = await first.boundingBox();
+  const sessionBox = await sessions.first().boundingBox();
+  assert.equal(sessionBox.height, 24);
+  assert.equal(sessionBox.y + sessionBox.height / 2 - (folderBox.y + folderBox.height / 2), 26);
   for (const item of [first, sessions.first(), second]) {
     const box = await item.boundingBox();
     assert.equal(box.width, 36);
@@ -121,16 +125,16 @@ try {
       }),
     ),
     [
-      ['1px', '-10px', true],
+      ['1px', '-4px', true],
       ['1px', '0px', false],
-      ['1px', '-10px', false],
+      ['1px', '-4px', false],
     ],
   );
   for (const session of await sessions.all()) {
     const current = (await session.getAttribute('aria-current')) === 'true';
     const dot = session.locator('.project-session-dot');
     const box = await dot.boundingBox();
-    assert.equal(box.width, current ? 6 : 8);
+    assert.equal(box.width, current ? 4 : 6);
     assert.equal(box.x + box.width / 2, railBounds.x + railBounds.width / 2);
     assert.equal(
       await dot.evaluate((node) => {

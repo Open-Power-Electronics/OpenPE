@@ -312,12 +312,14 @@ body:has(
     transform: translateY(0);
   }
 }
+.project-session-group:has(.project-session) .project-folder .rail-button {
+  height: 28px;
+  min-height: 28px;
+}
 .project-session-list {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0;
-  padding-top: 2px;
 }
 .project-session {
   position: relative;
@@ -343,20 +345,20 @@ body:has(
 }
 .project-session::before {
   top: 0;
-  bottom: calc(50% + 7px);
+  bottom: calc(50% + 6px);
 }
 .project-session:first-child::before {
-  top: -10px;
+  top: -4px;
 }
 .project-session:not(:last-child)::after {
-  top: calc(50% + 7px);
+  top: calc(50% + 6px);
   bottom: 0;
 }
 .project-session-dot {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  border: 1.5px solid currentColor;
+  border: 1px solid currentColor;
   animation: session-ring-enter 180ms ease-out;
 }
 .project-session:is(:hover, :focus-visible) {
@@ -367,8 +369,8 @@ body:has(
   color: var(--text-strong);
 }
 :is(.project-session, .conversation-row)[aria-current='true'] .project-session-dot {
-  width: 6px;
-  height: 6px;
+  width: 4px;
+  height: 4px;
   background: currentColor;
   outline: 1px solid currentColor;
   outline-offset: 1px;
