@@ -100,35 +100,86 @@ Prepare missing CAD/thermal resources with `npm run thermal:prepare`, ngspice wi
 
 ## Checks and generation
 
-Run `npm run ci` in a **fresh checkout** on Windows x64 or macOS arm64
-to run both [push workflow](../.github/workflows/ci.yml) jobs on that host.
-The [CI script](../scripts/ci.mjs) verifies Node.js and npm before running
-`npm ci`, which replaces `node_modules`. Use a separate checkout while
-developing. This command can download resources and build native tools.
+Use a **fresh checkout** for [CI](../.github/workflows/ci.yml).
+[The same driver](../scripts/ci.mjs) checks the pinned Node.js and npm versions
+locally and on GitHub. Code checks and full runs use `npm ci`, which replaces
+`node_modules`. Keep your development checkout separate.
 
-- `npm run ci -- checks` runs documentation checks, Next.js type generation,
-  architecture checks and TypeScript. GitHub runs this job on Ubuntu.
-- `npm run ci -- test` runs the locked Rust tests, resource preparation and
-  the full Node suite. GitHub runs it on macOS arm64 and Windows Server 2022
-  x64. On Windows the script selects a canonical NTFS temporary directory
-  and verifies native project write protection before installing dependencies.
-- The default command installs once and runs both groups in order. A native
-  release uses the tested module from its geometry job. Real solver and
-  optional CAD integration tests remain separate from the push workflow.
+### Fast checks
 
-Test and packaging jobs run `npm run ci:prepare` after installing dependencies. Pulsim
-compilation and library preparation can overlap with ngspice and thermal setup.
-The latter two run in order because they share source archives. Home preparation
-waits for the libraries and both solvers. All tasks must succeed before testing.
-On Linux this command requires the two local archives from `npm run solvers:build-linux`.
+Pushes to `main` and pull requests run **one Windows x64 job**. Run the same
+command locally with `npm run ci`. Fast installation skips package lifecycle
+scripts including the Electron binary download. Every affected test file
+runs, including resource-dependent and long-running suites.
 
-The Windows and macOS jobs run up to three test files concurrently after the
-[isolated checks](ARCHITECTURE.md#verification). Only the test step sets
-`NODE_COMPILE_CACHE` to `.openpe/ci-compile` in the checkout. Start with
-a clean tree to avoid local preparation caches and previous test timings.
-Compare skips as well as failures. Windows sessions without permission
-to create file symlinks skip the file-link cases in the development cache
-and SPICE model picker tests. Check those cases in the hosted Windows log.
+- `npm run ci -- plan` previews the selection using installed dependencies.
+  The log and GitHub step summary name the base commit, required resources,
+  selected suites and the change responsible for each selection.
+- GitHub compares the whole push against the previous tip, or the pull request
+  merge against its base. Each push runs independently so a later push cannot
+  cancel checks for an earlier range. A new run for the same pull request
+  replaces the previous one. To replay a comparison in a clean checkout of the
+  same revision, run `npm run ci -- fast <base-sha>` with the full commit SHA.
+  Use `npm run ci -- plan <base-sha>` to inspect the same comparison.
+- Locally, CI includes commits since the common ancestor with `origin/main`,
+  staged and unstaged edits and new non-ignored files. Without a local
+  `origin/main` reference it compares the working tree with `HEAD`. With
+  no differences it checks the last commit against its first parent. When
+  the old tip is unavailable, CI selects every test on the current host.
+- Changes confined to the root README files, AGENTS, CONTRIBUTING, DESIGN
+  and Markdown in `docs/` or `docs/releases/` run documentation checks only.
+  CI installs the Markdown parser and its dependencies from the repository
+  lockfile in a temporary directory, leaving project dependencies untouched.
+  Other changes also run Next.js type generation, architecture checks and
+  TypeScript. [Test selection](ARCHITECTURE.md#verification) then adds all
+  affected tests. Rust source, toolchain and geometry build changes run
+  locked Rust unit tests and the WebAssembly boundary tests.
+- Model tests can fetch the pinned simulation files alone. Tests that need
+  the official KiCad libraries request them separately. Home tests that need
+  prepared examples use the bundled Gmsh and include the model preparation.
+  Linux builds the local solver archives before preparing Gmsh. Preparation
+  errors fail CI. The isolated 50,000-file search runs before other selected
+  tests. These checks can take longer when a change has many dependents.
+
+### Full checks
+
+Run `npm run ci -- full` locally to install once and run the complete checks,
+Rust tests, resource preparation and Node suite on your host.
+For the cross-platform run, choose **Actions → CI → Run workflow** on the
+reviewed ref. Automatic checks cannot cancel a manual run.
+
+- `npm run ci -- checks` runs documentation, route types, architecture and
+  TypeScript on Ubuntu.
+- On both Windows Server 2022 x64 and macOS arm64, GitHub runs
+  `npm run ci -- test 1/2` and `npm run ci -- test 2/2` independently.
+  The first runs Rust tests and prepares all external resources. The second
+  runs self-contained tests, including the isolated search test. Both verify
+  the Rust compiler and build WebAssembly. Each host check requires both
+  shards to pass. Use `npm run ci -- test` to run the pair together locally.
+- The manual Linux x64 job uses the same pinned Debian 13 container,
+  shared Rust module, solver build and unsharded checks as the release
+  workflow. It skips installer production and upload.
+- [Release builds](#release-candidates) run all Node tests without sharding
+  on Windows, macOS and Debian 13 x64 before packaging. The shared job tests
+  Rust and supplies the same module to all hosts. Real solver and optional
+  CAD integration checks still require separate opt-in.
+
+`npm run ci:prepare` overlaps Pulsim compilation and library preparation with
+ngspice and thermal setup. The latter two run in order because they share
+source archives. Home waits for libraries and both solvers. All tasks must
+succeed before testing. On Linux, preparation requires both archives from
+`npm run solvers:build-linux`. Linux CI builds them automatically for full
+runs and releases. Use the [pinned build tools](#maintainer-solver-builds).
+
+Node tests use three concurrent files after any [isolated checks](ARCHITECTURE.md#verification).
+Only the test step sets `NODE_COMPILE_CACHE` to `.openpe/ci-compile`.
+On Windows, CI verifies native project write protection in a canonical NTFS
+temporary directory. Compare skips as well as failures. Windows sessions
+without permission to create file symlinks skip the file-link cases in the
+development cache and SPICE model picker tests. Verify those cases in the
+hosted Windows full run.
+
+### Commands
 
 | Command                    | Purpose                                                           |
 | -------------------------- | ----------------------------------------------------------------- |
@@ -203,7 +254,9 @@ Tagging and publication are separate maintainer actions.
    and the version in `package.json`, `package-lock.json` and the workflow
    default. Use the numeric version without the leading `v` for `expected_version`.
 2. Select **Actions → Release build (no publication) → Run workflow** on the
-   reviewed ref. Record the run's commit SHA. The workflow shares one Rust
+   reviewed ref. Record the run's commit SHA. The shared job checks the requested
+   version against both npm manifests before compiling Rust or starting the
+   platform jobs. The workflow shares one Rust
    geometry build across Windows x64, macOS arm64 and the pinned Debian 13
    x64 container. Each host checks the version, documentation, types and
    full test suite before packaging. Before installing dependencies, the

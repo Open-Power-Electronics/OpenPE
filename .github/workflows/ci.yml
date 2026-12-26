@@ -4,46 +4,90 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Each push covers only its own range. A newer PR run covers the whole PR.
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   checks:
     name: Documentation and types
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm run ci -- checks
-
-  test:
-    name: Tests on ${{ matrix.host }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - host: macOS arm64
-            runner: macos-26
-          - host: Windows x64
-            runner: windows-2022
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && 'ubuntu-24.04' || 'windows-2022' }}
+    # A shared dependency change can affect every suite on this host.
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
+          # Compare the entire push, including deletions and multi-commit pushes.
+          # The comparison uses trees and names, without historical file bodies.
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm run ci -- test
+      - name: Run fast checks and affected tests
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          OPENPE_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: npm run ci
+      - name: Check documentation, architecture and types
+        if: github.event_name == 'workflow_dispatch'
+        run: npm run ci -- checks
+
+  windows:
+    name: Windows x64 shard ${{ matrix.shard }}
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-2022
+    strategy: &shards
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
+    timeout-minutes: 90
+    steps: &test-steps
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm run ci -- test ${{ matrix.shard }}
+
+  macos:
+    name: macOS arm64 shard ${{ matrix.shard }}
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    strategy: *shards
+    timeout-minutes: 90
+    steps: *test-steps
+
+  linux:
+    name: Tests on Linux x64
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/release-build.yml
+    with:
+      linux_tests_only: true
+
+  # Keep the original host check names. Each manual check requires both shards.
+  windows-result:
+    name: Tests on Windows x64
+    needs: windows
+    if: always() && !cancelled() && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - run: test "${{ needs.windows.result }}" = success
+
+  macos-result:
+    name: Tests on macOS arm64
+    needs: macos
+    if: always() && !cancelled() && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - run: test "${{ needs.macos.result }}" = success

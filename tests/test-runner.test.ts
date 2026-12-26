@@ -74,6 +74,41 @@ test('test arguments bound default concurrency and reject unsupported or invalid
     assert.throws(() => parseTestArguments(args));
 });
 
+test('CI shards cover every file once even with different timing caches', async (t) => {
+  const root = await fixture(t, {
+    'tests/a.test.ts': passing,
+    'tests/pcb-layout.test.ts': passing,
+    'tests/pcb-track-chain-drag.test.ts': passing,
+    'tests/search.serial.test.ts': passing,
+    [timingFile]: JSON.stringify({ version: 1, durations: { 'tests/pcb-layout.test.ts': 900 } }),
+  });
+  const first = await planTests(['--test-shard=1/2'], root);
+  await rm(path.join(root, timingFile));
+  const second = await planTests(['--test-shard=2/2'], root);
+  assert.equal(first.full, false);
+  assert.equal(second.full, false);
+  assert.deepEqual(first.files, ['tests/pcb-layout.test.ts', 'tests/a.test.ts']);
+  assert.deepEqual(second.files, [
+    'tests/pcb-track-chain-drag.test.ts',
+    'tests/search.serial.test.ts',
+  ]);
+  assert.deepEqual(
+    [...first.files, ...second.files].sort(),
+    (await planTests([], root)).files.sort(),
+  );
+  await writeFile(path.join(root, 'tests/added.test.ts'), passing);
+  assert.deepEqual((await planTests(['--test-shard=2/2'], root)).files, second.files);
+  for (const arg of [
+    '--test-shard=2/2',
+    '--test-only',
+    'tests/*.test.ts',
+    '--test-name-pattern=passes',
+    '--test-skip-pattern=other',
+  ])
+    await assert.rejects(planTests(['--test-shard=1/2', arg], root));
+  assert.throws(() => parseTestArguments(['--test-shard=1/3']));
+});
+
 test('timings change scheduling while discovery includes new files and exact/glob selection deduplicates', async (t) => {
   const root = await fixture(t, {
     'tests/a.test.ts': passing,

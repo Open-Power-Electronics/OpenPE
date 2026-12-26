@@ -7,8 +7,19 @@ import { finished } from 'node:stream/promises';
 import { run } from 'node:test';
 import { spec } from 'node:test/reporters';
 import { fileURLToPath } from 'node:url';
+import { resourceTests } from './ci-impact.mjs';
 
 const timingFile = '.openpe/test-timings-v1.json';
+
+// Group CPU-intensive suites on the runner that skips resource preparation.
+function standaloneTest(file) {
+  return (
+    !resourceTests.has(file) &&
+    (file.endsWith('.serial.test.ts') ||
+      file === 'tests/emc-flyback-parasitics.test.ts' ||
+      /^tests\/(agent|layout|native|owned|pcb|project)-/.test(file))
+  );
+}
 
 export function parseTestArguments(args, cpus = availableParallelism()) {
   const options = {
@@ -31,6 +42,12 @@ export function parseTestArguments(args, cpus = availableParallelism()) {
     }
     if (arg === '--test-only') {
       options.only = true;
+      continue;
+    }
+    if (arg.startsWith('--test-shard=')) {
+      if (options.shard || !/^--test-shard=[12]\/2$/.test(arg))
+        throw new Error('Specify one test shard: 1/2 or 2/2.');
+      options.shard = arg.split('=')[1];
       continue;
     }
     const [flag, ...inline] = arg.split('=');
@@ -72,26 +89,45 @@ async function readTimings(root) {
   return {};
 }
 
-export async function planTests(args = [], root = process.cwd()) {
-  const options = parseTestArguments(args);
-  const allFiles = (await readdir(path.join(root, 'tests'), { withFileTypes: true }))
+export async function discoverTests(root) {
+  return (await readdir(path.join(root, 'tests'), { withFileTypes: true }))
     .filter((entry) => entry.isFile() && entry.name.endsWith('.test.ts'))
     .map((entry) => `tests/${entry.name}`)
     .sort();
+}
+
+export async function planTests(args = [], root = process.cwd()) {
+  const options = parseTestArguments(args);
+  const allFiles = await discoverTests(root);
   const selected = new Set();
   for (const selector of options.files) {
     const pattern = (path.isAbsolute(selector) ? path.relative(root, selector) : selector)
       .replaceAll('\\', '/')
       .replace(/^\.\//, '');
-    const matches = allFiles.filter((file) => path.matchesGlob(file, pattern));
+    const matches = allFiles.includes(pattern)
+      ? [pattern]
+      : allFiles.filter((file) => path.matchesGlob(file, pattern));
     if (!matches.length) throw new Error(`No test files match: ${selector}`);
     for (const file of matches) selected.add(file);
   }
   const durations = await readTimings(root);
-  const files = options.files.length ? [...selected] : allFiles;
+  let files = options.files.length ? [...selected] : allFiles;
+  if (options.shard) {
+    if (
+      options.files.length ||
+      options.testNamePatterns.length ||
+      options.testSkipPatterns.length ||
+      options.only
+    )
+      throw new Error('Test shards cannot be combined with filters.');
+    // Keep assignments stable when unrelated files or local timings change.
+    const standalone = options.shard === '2/2';
+    files = files.filter((file) => standaloneTest(file) === standalone);
+  }
   if (!files.length) throw new Error('No test files found in tests/*.test.ts.');
   files.sort((a, b) => (durations[b] ?? 0) - (durations[a] ?? 0) || a.localeCompare(b));
   const full =
+    !options.shard &&
     !options.files.length &&
     !options.testNamePatterns.length &&
     !options.testSkipPatterns.length &&

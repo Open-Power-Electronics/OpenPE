@@ -1163,6 +1163,27 @@ group fails the run. Only complete successful runs update
 `.openpe/test-timings-v1.json`, which schedules slower files first on later runs.
 The runner executes every selected file on each run.
 
+[Fast CI](DEVELOPMENT.md#fast-checks) uses the same inventory. Its
+[selection rules](../scripts/ci-impact.mjs) follow runtime dependencies from
+esbuild in reverse, including re-exports, aliases and literal dynamic imports.
+They index CommonJS and worker entry points, connect literal worker URLs
+and paths to their callers, and inspect literal paths in test fixtures.
+Explicit inputs include workflows, native projects, resource preparation
+scripts and Rust sources. A rename contributes both
+paths. Dependency manifests, shared JavaScript configuration and an
+unavailable base select every Node suite on the current host. Every affected
+suite runs regardless of duration. The checked-in resource map controls
+preparation and full-run shard placement only. Local timings and downloaded
+files never determine membership. An empty selection runs no Node tests.
+Computed reads and generated artifacts can escape static analysis.
+Add explicit rules for such inputs and verify coverage with a full run.
+
+For [manual CI](DEVELOPMENT.md#full-checks), `--test-shard=2/2` takes
+self-contained test families and isolated tests. `--test-shard=1/2`
+takes all remaining files including every suite requiring prepared resources.
+Partitioning precedes timing-based scheduling. Neither shard accepts additional
+filters or updates the full-suite timing cache.
+
 The search test samples elapsed time and main-thread CPU time every 5 ms
 and once more at completion. It allows one gap of 100 to under 150 ms only
 when the main thread used less than 100 ms of CPU during that gap. A second
