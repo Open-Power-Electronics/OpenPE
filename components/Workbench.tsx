@@ -2922,7 +2922,11 @@ export default function Workbench({
       .flatMap<{ id: string; title: string }>(({ examples }) => examples)
       .find((entry) => entry.id === id)?.title;
   }
-  async function openDocument(recentId?: string, rename = false) {
+  async function openDocument({
+    recentId,
+    rename = false,
+    format,
+  }: { recentId?: string; rename?: boolean; format?: 'altium' } = {}) {
     const bridge = window.openpe;
     if (bridge) {
       const recentName = recentId ? openingProjectName(recentId) : undefined;
@@ -2937,11 +2941,14 @@ export default function Workbench({
           const { report } = opening;
           const result = recentId
             ? await bridge.openRecent(recentId)
-            : await bridge.open(({ stage, name }) =>
-                report({
-                  label: stage === 'reading' ? 'Reading project files' : 'Validating project files',
-                  detail: projectDisplayName(name),
-                }),
+            : await bridge.open(
+                ({ stage, name }) =>
+                  report({
+                    label:
+                      stage === 'reading' ? 'Reading project files' : 'Validating project files',
+                    detail: projectDisplayName(name),
+                  }),
+                format,
               );
           if (!result || opening.signal.aborted) return;
           if ('fileId' in result) {
@@ -2981,7 +2988,7 @@ export default function Workbench({
   }
   function newFile(example?: ExampleId, brief = '', rename = false) {
     if (example?.startsWith('recent:')) {
-      void openDocument(example, rename);
+      void openDocument({ recentId: example, rename });
       return;
     }
     const exampleTitle = example && homeExampleCatalog.find((entry) => entry.id === example)?.title;
@@ -4253,6 +4260,14 @@ export default function Workbench({
             void open();
           },
         },
+        ...(hasNativeTitlebar
+          ? [
+              {
+                label: 'Import Altium Designer…',
+                run: () => void openDocument({ format: 'altium' }),
+              },
+            ]
+          : []),
         ...exampleList.sections
           .filter((section) => section.examples.length > 0)
           .map((section, index) => ({
@@ -6033,6 +6048,7 @@ export default function Workbench({
   const headerFileOptions = useMemo(
     () => titlebarMenuOptions(titlebarMenus[0].items),
     [
+      hasNativeTitlebar,
       hasDocument,
       projectOpening,
       savingProject,

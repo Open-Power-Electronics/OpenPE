@@ -46,8 +46,8 @@ prior.length)&&Object.getPrototypeOf(prior)===prototype;let result=comparable?nu
 "__proto__"||key==="prototype"||key==="constructor")throw new Error(`Invalid OpenPE project: reserved key ${key}.`);const child2=copy(value2[key],prior?.[key],depth+
 1);if(!result){if(key===oldKeys[index]&&Object.is(child2,prior[key]))continue;result=create();for(let i=0;i<index;i++)result[keys3[i]]=prior[keys3[i]]}result[key]=
 child2}if(!result)return prior;Object.freeze(result);recordOwnedProjectNode(result);return result}return copy(value,previous,0)}var sheetPinShapes=["input","output","bidirectional","tri_state","passive"];function schematicSymbols(pages){const root=pages[0].circuit;if(pages.length===1)return root;
-const paths=new Map;const symbolPaths=new Map;const symbolLibraries=new Map;const ids=new Set;const parts=[];for(const{circuit,parentId,blockId,instancePath,nativeIds}of pages){
-const path=instancePath??(parentId?`${paths.get(parentId)}/${blockId}`:`/${root.id}`);paths.set(circuit.id,path);for(const part2 of circuit.parts){const id=part2.
+const paths2=new Map;const symbolPaths=new Map;const symbolLibraries=new Map;const ids=new Set;const parts=[];for(const{circuit,parentId,blockId,instancePath,nativeIds}of pages){
+const path=instancePath??(parentId?`${paths2.get(parentId)}/${blockId}`:`/${root.id}`);paths2.set(circuit.id,path);for(const part2 of circuit.parts){const id=part2.
 id.toLowerCase();if(ids.has(id))invalid(`duplicate symbol UUID ${part2.id} across sheets.`);ids.add(id);parts.push(part2);symbolPaths.set(part2.id,`${path}/${nativeIds?.
 get(part2.id)??part2.id}`);symbolLibraries.set(part2.id,circuit.libraries[part2.libId])}}Object.freeze(parts);return Object.freeze({...root,parts,symbolPath:id=>symbolPaths.
 get(id),symbolLibrary:id=>symbolLibraries.get(id)})}var maxSchematicFiles=96;var maxSchematicPages=256;var maxSheetDepth=32;var maxSheetPins=256;var maxSheetPorts=1024;var sheetIdPattern=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;var angles=[0,90,180,270];var invalid=message=>{throw new Error("Invalid schematic hierarchy\
@@ -62,15 +62,15 @@ original??[],"sheet").map(node=>{const id=uuid(node);const[x,y]=geometry(child(n
 "sheetname");const files2=properties2.filter(property2=>val(property2).toLowerCase()==="sheetfile");if(names.length!==1||files2.length!==1)invalid("sheet blocks\
  require one Sheetname and one Sheetfile.");const nameAt=child(names[0],"at");const nameCoordinates=nameAt&&geometry(nameAt,3);const nameEffects=child(names[0],
 "effects");const nameJustify=nameEffects&&child(nameEffects,"justify");const nameAlignment=nameJustify?.find(item=>item==="left"||item==="right");const nodes=children(
-node,"pin");if(nodes.length>maxSheetPins)invalid(`a sheet block supports up to ${maxSheetPins} pins.`);const pins=nodes.map(pin=>{const[px,py,angle2]=geometry(child(
-pin,"at"),3);if(!angles.includes(angle2))invalid("sheet pins must use orthogonal directions.");const withinX=px>=x-1e-5&&px<=x+width+1e-5;const withinY=py>=y-1e-5&&
+node,"pin");if(nodes.length>maxSheetPins)invalid(`a sheet block supports up to ${maxSheetPins} pins.`);const pins=nodes.map(pin=>{const[px,py,angle3]=geometry(child(
+pin,"at"),3);if(!angles.includes(angle3))invalid("sheet pins must use orthogonal directions.");const withinX=px>=x-1e-5&&px<=x+width+1e-5;const withinY=py>=y-1e-5&&
 py<=y+height+1e-5;if(!withinX||!withinY||![px-x,px-x-width,py-y,py-y-height].some(d=>Math.abs(d)<=1e-5))invalid("sheet pins must meet a block edge.");return{id:uuid(
-pin),name:labelName(val(pin)),shape:shapeOf(val(pin,2)),x:px,y:py,angle:angle2}});if(new Set(pins.map(({name})=>name)).size!==pins.length)invalid("sheet pin nam\
+pin),name:labelName(val(pin)),shape:shapeOf(val(pin,2)),x:px,y:py,angle:angle3}});if(new Set(pins.map(({name})=>name)).size!==pins.length)invalid("sheet pin nam\
 es must be distinct.");return{id,name:labelName(val(names[0],2)),...nameCoordinates&&{namePosition:{x:nameCoordinates[0],y:nameCoordinates[1]}},...nameAlignment&&
 {nameAlignment},file:val(files2[0],2),x,y,width,height,pins}});if(isOwnedCircuit(circuit)){for(const block of blocks){for(const pin of block.pins)Object.freeze(
 pin);Object.freeze(block.pins);if(block.namePosition)Object.freeze(block.namePosition);Object.freeze(block)}ownedBlocks.set(circuit,Object.freeze(blocks))}return blocks}function schematicSheetPorts(circuit){const cached2=ownedPorts.get(circuit);if(cached2)return cached2;const ports=children(circuit.original??[],"hierarchical_la\
-bel").map(node=>{const[x,y,angle2]=geometry(child(node,"at"),3);if(!angles.includes(angle2))invalid("hierarchical ports must use orthogonal directions.");return{
-id:uuid(node),x,y,angle:angle2,name:labelName(val(node)),shape:shapeOf(val(child(node,"shape")))}});if(ports.length>maxSheetPorts)invalid(`a schematic supports \
+bel").map(node=>{const[x,y,angle3]=geometry(child(node,"at"),3);if(!angles.includes(angle3))invalid("hierarchical ports must use orthogonal directions.");return{
+id:uuid(node),x,y,angle:angle3,name:labelName(val(node)),shape:shapeOf(val(child(node,"shape")))}});if(ports.length>maxSheetPorts)invalid(`a schematic supports \
 up to ${maxSheetPorts} hierarchical labels.`);if(isOwnedCircuit(circuit)){for(const port of ports)Object.freeze(port);ownedPorts.set(circuit,Object.freeze(ports))}
 return ports}function hasSchematicHierarchy(circuit){return Boolean(child(circuit.original??[],"sheet")||child(circuit.original??[],"hierarchical_label"))}function schematicInterfaceAnchors(circuit){
 return[...schematicSheetBlocks(circuit).flatMap(({pins})=>pins),...schematicSheetPorts(circuit)]}function schematicBranch(pages,parentId,blockIds){const branch=new Set;
@@ -218,16 +218,16 @@ p,2)])),...part2.fields};if(owned){ownedPartFields.set(part2,fields5);return{...
 "").trim()}function singleSimulationParameter(params){const match=/^(\s*[a-zA-Z][\w.]*\s*=\s*)([^\s=]+)(\s*)$/.exec(params);return match?{prefix:match[1],value:match[2],
 suffix:match[3]}:null}function symbolAnnotation(part2,library,field){const property2=children(part2.raw||library,"property").find(p=>val(p)===field);const at=property2&&child(property2,
 "at");if(!at)return null;if(part2.raw){const original=child(part2.raw,"at");const justify=child(child(property2,"effects")||[],"justify");return{x:num(at)+part2.
-x-num(original),y:num(at,2)+part2.y-num(original,2),anchor:justify?.includes("left")?"start":justify?.includes("right")?"end":"middle"}}const angle2=-part2.rotation*
+x-num(original),y:num(at,2)+part2.y-num(original,2),anchor:justify?.includes("left")?"start":justify?.includes("right")?"end":"middle"}}const angle3=-part2.rotation*
 Math.PI/180,x=num(at),y=-num(at,2);if(val(child(property2,"do_not_autoplace"))!=="yes"){const points2=[];const add3=(px,py)=>points2.push({x:part2.x+(part2.mirror===
-"y"?-1:1)*(px*Math.cos(angle2)+py*Math.sin(angle2)),y:part2.y+(part2.mirror==="x"?-1:1)*(px*Math.sin(angle2)-py*Math.cos(angle2))});for(const unit of unitGraphics(
+"y"?-1:1)*(px*Math.cos(angle3)+py*Math.sin(angle3)),y:part2.y+(part2.mirror==="x"?-1:1)*(px*Math.sin(angle3)-py*Math.cos(angle3))});for(const unit of unitGraphics(
 library,part2.unit||1)){for(const primitive2 of unit.filter(n=>Array.isArray(n))){if(primitive2[0]==="pin"){const pin=child(primitive2,"at");add3(num(pin),num(pin,
 2))}else if(primitive2[0]==="circle"){const c=child(primitive2,"center"),radius=num(child(primitive2,"radius"));for(const dx of[-radius,radius])for(const dy of[
 -radius,radius])add3(num(c)+dx,num(c,2)+dy)}else{for(const name of["start","mid","end"]){const point3=child(primitive2,name);if(point3)add3(num(point3),num(point3,
 2))}for(const point3 of children(child(primitive2,"pts")||[],"xy"))add3(num(point3),num(point3,2))}}}if(points2.length){const left=Math.min(...points2.map(p=>p.
 x)),right=Math.max(...points2.map(p=>p.x));const top=Math.min(...points2.map(p=>p.y)),bottom=Math.max(...points2.map(p=>p.y));if(child(library,"power"))return{x:part2.
 x,y:bottom+2.54,anchor:"middle"};if(right-left>(bottom-top)*1.1)return{x:(left+right)/2,y:top-(field==="Reference"?4:1.4),anchor:"middle"};return{x:right+1.27,y:(top+
-bottom)/2+(field==="Reference"?-1.2:1.4),anchor:"start"}}}return{x:part2.x+x*Math.cos(angle2)-y*Math.sin(angle2),y:part2.y+x*Math.sin(angle2)+y*Math.cos(angle2),
+bottom)/2+(field==="Reference"?-1.2:1.4),anchor:"start"}}}return{x:part2.x+x*Math.cos(angle3)-y*Math.sin(angle3),y:part2.y+x*Math.sin(angle3)+y*Math.cos(angle3),
 anchor:"middle"}}var schematicNoteStrokeTypes=["default","solid","dash","dot","dash_dot","dash_dot_dot"];function isSchematicNoteStrokeType(value){return schematicNoteStrokeTypes.
 some(type=>type===value)}function readNote(node,geometry2){const effects=child(node,"effects")||[];const font=child(effects,"font")||[];const at=child(node,"at");const size=child(font,"\
 size");const thickness=child(font,"thickness");const color=child(font,"color");const justify=child(effects,"justify")?.slice(1)||[];const known=(n,keys3)=>n.slice(
@@ -264,17 +264,17 @@ Math.abs(v)<=1e5))||!Number.isFinite(width)||width<0||width>100||!isSchematicNot
 a,{x:b.x,y:a.y},b,{x:a.x,y:b.y},a],width,type}}return{id,points:points2,width,type}})}function pngGeometry(data,reject){if(!data||data.length>1e6||data.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(data))return reject();const bytes=atob(data);if(bytes.
 length<45||!bytes.startsWith("\x89PNG\r\n\n"))return reject();const uint32=i=>bytes.charCodeAt(i)*16777216+bytes.charCodeAt(i+1)*65536+bytes.charCodeAt(i+2)*256+
 bytes.charCodeAt(i+3);if(uint32(8)!==13||bytes.slice(12,16)!=="IHDR")return reject();const width=uint32(16);const height=uint32(20);if(!width||!height||width>4096||
-height>4096)return reject();let widthPPI=300;let imageData=false;let density=false;for(let offset=33;offset+12<=bytes.length;){const length=uint32(offset);const kind=bytes.
-slice(offset+4,offset+8);const end=offset+length+12;if(end>bytes.length)return reject();if(kind==="IEND"&&!length&&end===bytes.length&&imageData)return{width,height,
-widthPPI};if(kind==="IDAT")imageData||=length>0;if(kind==="pHYs"){if(density||imageData||length!==9||bytes.charCodeAt(offset+16)>1)return reject();density=true;
-const ppi=Math.round(uint32(offset+8)*.0254);if(bytes.charCodeAt(offset+16)===1&&ppi>1)widthPPI=ppi}offset=end}return reject()}function readKiCadEmbeddedPng(node,reject){
+height>4096)return reject();let widthPPI=300;let imageData=false;let density=false;for(let offset2=33;offset2+12<=bytes.length;){const length=uint32(offset2);const kind=bytes.
+slice(offset2+4,offset2+8);const end=offset2+length+12;if(end>bytes.length)return reject();if(kind==="IEND"&&!length&&end===bytes.length&&imageData)return{width,
+height,widthPPI};if(kind==="IDAT")imageData||=length>0;if(kind==="pHYs"){if(density||imageData||length!==9||bytes.charCodeAt(offset2+16)>1)return reject();density=
+true;const ppi=Math.round(uint32(offset2+8)*.0254);if(bytes.charCodeAt(offset2+16)===1&&ppi>1)widthPPI=ppi}offset2=end}return reject()}function readKiCadEmbeddedPng(node,reject){
 const at=child(node,"at");const scaleRecord=child(node,"scale");const data=child(node,"data");if(at?.length!==3||!val(at)||!val(at,2)||scaleRecord&&(scaleRecord.
-length!==2||!val(scaleRecord))||!data||!data.slice(1).every(value=>typeof value==="string"))return reject();const x=num(at);const y=num(at,2);const scale=scaleRecord?
-num(scaleRecord):1;if(![x,y,scale].every(Number.isFinite)||scale<=0)return reject();const encoded=data.slice(1).map((_,i)=>val(data,i+1)).join("");const png=pngGeometry(
-encoded,reject);const mmPerPixel=scale*25.4/png.widthPPI;const width=png.width*mmPerPixel;const height=png.height*mmPerPixel;if(width<1e-6||height<1e-6||Math.abs(
+length!==2||!val(scaleRecord))||!data||!data.slice(1).every(value=>typeof value==="string"))return reject();const x=num(at);const y=num(at,2);const scale2=scaleRecord?
+num(scaleRecord):1;if(![x,y,scale2].every(Number.isFinite)||scale2<=0)return reject();const encoded=data.slice(1).map((_,i)=>val(data,i+1)).join("");const png=pngGeometry(
+encoded,reject);const mmPerPixel=scale2*25.4/png.widthPPI;const width=png.width*mmPerPixel;const height=png.height*mmPerPixel;if(width<1e-6||height<1e-6||Math.abs(
 x)+width/2>1e5||Math.abs(y)+height/2>1e5)return reject();return{x:x-width/2,y:y-height/2,width,height,pixels:png.width*png.height,href:`data:image/png;base64,${encoded}`}}var cachedImages=new WeakMap;var invalidImage=()=>{throw new Error("Unsupported schematic image. Use bounded embedded PNG artwork. The original file was not mod\
-ified.")};function readImage(node){const cached2=cachedImages.get(node);if(cached2)return cached2;const scale=child(node,"scale");const uuid2=child(node,"uuid");
-if(node.length!==(scale?5:4)||uuid2?.length!==2)return invalidImage();const id=val(uuid2);if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))return invalidImage();
+ified.")};function readImage(node){const cached2=cachedImages.get(node);if(cached2)return cached2;const scale2=child(node,"scale");const uuid2=child(node,"uuid");
+if(node.length!==(scale2?5:4)||uuid2?.length!==2)return invalidImage();const id=val(uuid2);if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))return invalidImage();
 const image={id,...readKiCadEmbeddedPng(node,invalidImage)};if(isOwnedProjectNode(node))cachedImages.set(node,Object.freeze(image));return image}function schematicImages(original){
 const records2=children(original??[],"image");if(records2.length>16)return invalidImage();const images=records2.map(readImage);if(images.reduce((pixels,image)=>pixels+
 image.pixels,0)>16e6)return invalidImage();return images}var labelShapes=["input","output","bidirectional","tri_state","passive"];function localLabelFacesLeft({rotation=0,scope}){return scope!=="global"&&Math.abs(rotation%
@@ -361,7 +361,13 @@ User.${index}`);var pcbBoardLayers=[...pcbCopperLayers,"F.SilkS","B.SilkS","F.Fa
 "F.Adhes","B.Adhes","Dwgs.User","Cmts.User","Eco1.User","Eco2.User","Margin",...pcbUserLayers];var pcbCopperStacks=Array.from({length:pcbCopperLayers.length/2},
 (_,index)=>["F.Cu",...pcbCopperLayers.slice(1,index*2+1),"B.Cu"]);function isPCBCopperStack(value){if(!Array.isArray(value)||value.length%2!==0)return false;const expected=pcbCopperStacks[value.
 length/2-1];return expected!==void 0&&expected.every((layer,index)=>value[index]===layer)}function pcbNativeCopperLayerId(layer){if(layer==="F.Cu")return 0;if(layer===
-"B.Cu")return 2;return 2+2*pcbCopperLayers.indexOf(layer)}var squaredDistance=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2;function pointSegmentDistance(p,a,b){const length=squaredDistance(a,b);const t=length?Math.max(0,Math.min(1,
+"B.Cu")return 2;return 2+2*pcbCopperLayers.indexOf(layer)}function makeBoundsIndex(items,spend){const bounds={minX:Infinity,minY:Infinity,maxX:-Infinity,maxY:-Infinity};for(const item of items){spend?.();bounds.minX=Math.
+min(bounds.minX,item.minX);bounds.maxX=Math.max(bounds.maxX,item.maxX);bounds.minY=Math.min(bounds.minY,item.minY);bounds.maxY=Math.max(bounds.maxY,item.maxY)}if(items.
+length<=8)return{...bounds,items};const horizontal=bounds.maxX-bounds.minX>=bounds.maxY-bounds.minY;items.sort((a,b)=>{spend?.();return horizontal?a.minX+a.maxX-
+b.minX-b.maxX:a.minY+a.maxY-b.minY-b.maxY});const middle=Math.floor(items.length/2);return{...bounds,left:makeBoundsIndex(items.slice(0,middle),spend),right:makeBoundsIndex(
+items.slice(middle),spend)}}function makeContourIndex(items,spend){if(items.length<=512)return makeBoundsIndex(items,spend);const build=(from,to)=>{spend();if(to-
+from<=8)return makeBoundsIndex(items.slice(from,to),spend);const mid=from+to>>>1;const left=build(from,mid),right=build(mid,to);return{minX:Math.min(left.minX,right.
+minX),minY:Math.min(left.minY,right.minY),maxX:Math.max(left.maxX,right.maxX),maxY:Math.max(left.maxY,right.maxY),left,right}};return build(0,items.length)}var squaredDistance=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2;function pointSegmentDistance(p,a,b){const length=squaredDistance(a,b);const t=length?Math.max(0,Math.min(1,
 ((p.x-a.x)*(b.x-a.x)+(p.y-a.y)*(b.y-a.y))/length)):0;const x=a.x+t*(b.x-a.x),y=a.y+t*(b.y-a.y);return(p.x-x)**2+(p.y-y)**2}var cross=(p,q,r)=>(q.x-p.x)*(r.y-p.y)-
 (q.y-p.y)*(r.x-p.x);function segmentDistance(a,b,c,d){if(cross(a,b,c)*cross(a,b,d)<0&&cross(c,d,a)*cross(c,d,b)<0)return 0;return Math.min(pointSegmentDistance(
 a,c,d),pointSegmentDistance(b,c,d),pointSegmentDistance(c,a,b),pointSegmentDistance(d,a,b))}function insideRing(p,ring,spend=()=>{}){let result=false;for(let i=0,
@@ -392,54 +398,84 @@ fail9("Invalid footprint text orientation flag.");return{at:inPosition?at.slice(
 1,inPosition}}var nativePCBPadRoundRectRatio=.25;function readPCBPadRoundRectRatio(node,fail9){const[record3,duplicate]=children(node,"roundrect_rratio");if(!record3)return val(
 node,3)==="roundrect"?nativePCBPadRoundRectRatio:void 0;if(val(node,3)!=="roundrect")fail9("Only rounded rectangular pads accept a corner ratio.");const raw=record3[1];
 const ratio=Number(raw);if(duplicate||record3.length!==2||typeof raw!=="string"||!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw)||!(ratio>=0&&ratio<=
-.5))fail9("Pad corner ratio must be between 0 and 0.5.");return ratio||0}function pcbZoneCircle(zone){if(!zone.nativeCircularOutline)return void 0;const[start,mid]=zone.outline;return{center:{x:(start.x+mid.x)/2,y:(start.y+mid.y)/2},
-radius:Math.hypot(start.x-mid.x,start.y-mid.y)/2}}function pcbZoneOutlineBoundsPoints(zone){const circle=pcbZoneCircle(zone);if(circle){const{center,radius}=circle;
-return[{x:center.x-radius,y:center.y-radius},{x:center.x+radius,y:center.y+radius}]}return zone.nativeOutlineArcs?[...zone.outline,...zone.nativeOutlineArcs.flatMap(
-({vertex,mid})=>pcbArcBoundsPoints({start:zone.outline[vertex],mid,end:zone.outline[vertex+1]}))]:zone.outline}function pcbZoneSelectionVertices(zone){if(!zone.
+.5))fail9("Pad corner ratio must be between 0 and 0.5.");return ratio||0}function transformPCBGraphic(g,point3,angle3=n=>n){return{...g,start:point3(g.start),end:point3(
+g.end),...g.mid?{mid:point3(g.mid)}:{},...g.points?{points:g.points.map(point3)}:{},...g.polygonArcs?{polygonArcs:g.polygonArcs.map(arc=>({...arc,mid:point3(arc.
+mid)}))}:{},...g.text?{text:{...g.text,rotation:angle3(g.text.rotation)}}:{},...g.textBox?.outline?{textBox:{...g.textBox,outline:g.textBox.outline.map(point3)}}:
+{},...g.dimension?.caption?{dimension:{...g.dimension,caption:{...g.dimension.caption,...point3(g.dimension.caption),rotation:angle3(g.dimension.caption.rotation)}}}:
+{}}}function transformPCBZone(z,point3){return{...z,outline:z.outline.map(point3),...z.nativeOutlineArcs?{nativeOutlineArcs:z.nativeOutlineArcs.map(arc=>({...arc,
+mid:point3(arc.mid)}))}:{},...z.holes?{holes:z.holes.map(h=>h.map(point3))}:{},...z.filledPolygons?{filledPolygons:z.filledPolygons.map(p=>({...p,points:p.points.
+map(point3)}))}:{}}}function pcbZoneCircle(zone){if(!zone.nativeCircularOutline)return void 0;const[start,mid]=zone.outline;return{center:{x:(start.x+mid.x)/2,y:(start.
+y+mid.y)/2},radius:Math.hypot(start.x-mid.x,start.y-mid.y)/2}}function pcbZoneOutlineBoundsPoints(zone){const circle=pcbZoneCircle(zone);if(circle){const{center,
+radius}=circle;return[{x:center.x-radius,y:center.y-radius},{x:center.x+radius,y:center.y+radius}]}return zone.nativeOutlineArcs?[...zone.outline,...zone.nativeOutlineArcs.
+flatMap(({vertex,mid})=>pcbArcBoundsPoints({start:zone.outline[vertex],mid,end:zone.outline[vertex+1]}))]:zone.outline}function pcbZoneSelectionVertices(zone){if(!zone.
 nativeOutlineArcs)return zone.outline;const arcs=new Map(zone.nativeOutlineArcs.map(({vertex,mid})=>[vertex,mid]));return zone.outline.flatMap((start,vertex)=>{
 const mid=arcs.get(vertex);if(!mid)return[start];const arc=pcbArc({start,mid,end:zone.outline[vertex+1]});const divisions=Math.ceil(Math.abs(arc.delta)/(Math.PI/
-24));return Array.from({length:divisions},(_,i)=>{if(!i)return start;const angle2=arc.start+arc.delta*i/divisions;return{x:arc.center.x+arc.radius*Math.cos(angle2),
-y:arc.center.y+arc.radius*Math.sin(angle2)}})})}function pcbArc(g){const a=g.start,b=g.mid,c=g.end;if(!b)return null;const ux=b.x-a.x,uy=b.y-a.y,vx=c.x-a.x,vy=c.y-a.y;const d=2*(ux*vy-uy*vx);if(Math.abs(d)<1e-12)
-return null;const u2=ux*ux+uy*uy,v2=vx*vx+vy*vy;const center={x:a.x+(u2*vy-v2*uy)/d,y:a.y+(ux*v2-vx*u2)/d};const start=Math.atan2(a.y-center.y,a.x-center.x),mid=Math.
-atan2(b.y-center.y,b.x-center.x),end=Math.atan2(c.y-center.y,c.x-center.x);const positive=v=>(v+Math.PI*4)%(Math.PI*2);const delta=positive(mid-start)<=positive(
-end-start)?positive(end-start):positive(end-start)-Math.PI*2;return{center,radius:Math.hypot(a.x-center.x,a.y-center.y),delta,start}}function pcbArcBoundsPoints(g){
-const points2=[g.start,g.end];const arc=pcbArc(g);if(!arc)return points2;const tau=Math.PI*2;const direction=Math.sign(arc.delta);for(const angle2 of[0,Math.PI/
-2,Math.PI,3*Math.PI/2]){if((direction*(angle2-arc.start)+tau*2)%tau>Math.abs(arc.delta))continue;points2.push({x:arc.center.x+arc.radius*Math.cos(angle2),y:arc.
-center.y+arc.radius*Math.sin(angle2)})}return points2}var halfPCBUnit=value=>Math.trunc(Math.round(value*1e6)/2);var isNativePadDelta=value=>Number.isFinite(value)&&Math.abs(value)<=1e5&&Math.abs(value-Number(value.
-toFixed(6)))<=1e-9;function pcbPadTrapezoid({size,trapezoidDelta}){const x=halfPCBUnit(size.x),y=halfPCBUnit(size.y);const dx=halfPCBUnit(trapezoidDelta?.x??0),
-dy=halfPCBUnit(trapezoidDelta?.y??0);return[{x:-x+dy,y:-y-dx},{x:x-dy,y:-y+dx},{x:x+dy,y:y-dx},{x:-x-dy,y:y+dx}].map(point3=>({x:point3.x/1e6,y:point3.y/1e6}))}
-function validatePCBPadTrapezoid(pad,fail9){if(pad.shape!=="trapezoid"){if(pad.trapezoidDelta)fail9("A rect_delta requires a trapezoid pad.");return}if(pad.trapezoidDelta&&
-![pad.trapezoidDelta.x,pad.trapezoidDelta.y].every(isNativePadDelta))fail9("The trapezoid pad delta must use native coordinate precision.");const x=halfPCBUnit(
-pad.size.x),y=halfPCBUnit(pad.size.y);const dx=halfPCBUnit(pad.trapezoidDelta?.x??0),dy=halfPCBUnit(pad.trapezoidDelta?.y??0);if(!(x>0&&y>0&&Math.abs(dx)/y+Math.
-abs(dy)/x<1))fail9("The trapezoid pad delta must retain a convex four-corner shape.")}function readPCBPadTrapezoidDelta(record3,fail9){const records2=children(record3,
-"rect_delta");if(!records2.length)return;const delta=records2[0].slice(1);if(records2.length!==1||delta.length!==2||!delta.every(item=>typeof item==="string"&&/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.
-test(item)))fail9("Invalid native pad rect_delta.");const[x,y]=delta.map(Number);if(![x,y].every(isNativePadDelta))fail9("The native pad rect_delta must use nat\
-ive coordinate precision.");return{x,y}}function readPCBPadPostMachining(pad,fail9){const machining={};for(const side of["front","back"]){const fields5=children(pad,`${side}_post_machining`);const[node]=fields5;
+24));return Array.from({length:divisions},(_,i)=>{if(!i)return start;const angle3=arc.start+arc.delta*i/divisions;return{x:arc.center.x+arc.radius*Math.cos(angle3),
+y:arc.center.y+arc.radius*Math.sin(angle3)}})})}function pcbCenterMarkStrokes({start,end}){const dx=end.x-start.x;const dy=end.y-start.y;return[[{x:start.x-dx,y:start.
+y-dy},{...end}],[{x:start.x+dy,y:start.y-dx},{x:start.x-dy,y:start.y+dx}]]}function pcbArc(g){const a=g.start,b=g.mid,c=g.end;if(!b)return null;const ux=b.x-a.x,
+uy=b.y-a.y,vx=c.x-a.x,vy=c.y-a.y;const d=2*(ux*vy-uy*vx);if(Math.abs(d)<1e-12)return null;const u2=ux*ux+uy*uy,v2=vx*vx+vy*vy;const center={x:a.x+(u2*vy-v2*uy)/
+d,y:a.y+(ux*v2-vx*u2)/d};const start=Math.atan2(a.y-center.y,a.x-center.x),mid=Math.atan2(b.y-center.y,b.x-center.x),end=Math.atan2(c.y-center.y,c.x-center.x);const positive=v=>(v+
+Math.PI*4)%(Math.PI*2);const delta=positive(mid-start)<=positive(end-start)?positive(end-start):positive(end-start)-Math.PI*2;return{center,radius:Math.hypot(a.
+x-center.x,a.y-center.y),delta,start}}function pcbArcBoundsPoints(g){const points2=[g.start,g.end];const arc=pcbArc(g);if(!arc)return points2;const tau=Math.PI*
+2;const direction=Math.sign(arc.delta);for(const angle3 of[0,Math.PI/2,Math.PI,3*Math.PI/2]){if((direction*(angle3-arc.start)+tau*2)%tau>Math.abs(arc.delta))continue;
+points2.push({x:arc.center.x+arc.radius*Math.cos(angle3),y:arc.center.y+arc.radius*Math.sin(angle3)})}return points2}function pcbRoundedRectArcs(g){const radius=g.
+roundedRectRadius;const vertices=[g.start,...g.points,g.end];return vertices.map((vertex,i)=>{const offset2=neighbor=>{const dx=neighbor.x-vertex.x,dy=neighbor.
+y-vertex.y;const length=Math.hypot(dx,dy);return{x:dx*radius/length,y:dy*radius/length}};const before=offset2(vertices[(i+3)%4]);const after=offset2(vertices[(i+
+1)%4]);return{start:{x:vertex.x+before.x,y:vertex.y+before.y},center:{x:vertex.x+before.x+after.x,y:vertex.y+before.y+after.y},clockwise:before.x*after.y-before.
+y*after.x<0,end:{x:vertex.x+after.x,y:vertex.y+after.y}}})}function pcbBezierIsStationary(g){const{start,end}=g;return[end,...g.points].every(point3=>point3.x===start.x&&point3.y===start.y)}function pcbBezierVertices(g,tolerance=.005){
+if(pcbBezierIsStationary(g))return[g.start,g.end];const maxDepth2=16;const vertices=[g.start];const half=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});const subdivide=(start,first2,second2,end,depth)=>{
+const flat=Math.max(pointSegmentDistance(first2,start,end),pointSegmentDistance(second2,start,end))<=tolerance**2;if(flat&&(depth<maxDepth2||start.x!==end.x||start.
+y!==end.y)){if(vertices.length>=16384)throw new Error("B\xE9zier subdivision exceeds the vertex limit.");vertices.push(end);return}if(!depth)throw new Error("B\xE9\
+zier subdivision cannot meet the requested geometry tolerance.");const a=half(start,first2),b=half(first2,second2),c=half(second2,end);const d=half(a,b),e=half(
+b,c);const middle=half(d,e);subdivide(start,a,d,middle,depth-1);subdivide(middle,e,c,end,depth-1)};const[first,second]=g.points;subdivide(g.start,first,second,g.
+end,maxDepth2);return vertices}function pcbBezierBoundsPoints(g){const[first,second]=g.points;const parameters=new Set;for(const axis of["x","y"]){const c=first[axis]-
+g.start[axis];const d=second[axis]-first[axis];const e=g.end[axis]-second[axis];const a=c-2*d+e;const b=2*(d-c);const discriminant=b*b-4*a*c;if(a===0){if(b!==0)
+parameters.add(-c/b)}else if(discriminant>=0){const root=Math.sqrt(discriminant);parameters.add((-b+root)/(2*a));parameters.add((-b-root)/(2*a))}}const extrema=[
+...parameters].filter(t=>t>0&&t<1).map(t=>{const s=1-t;const at=axis=>s**3*g.start[axis]+3*s**2*t*first[axis]+3*s*t**2*second[axis]+t**3*g.end[axis];return{x:at(
+"x"),y:at("y")}});return[g.start,...extrema,g.end]}function pcbGraphicPoints(g){if(g.text?.hidden)return[];if(g.dimension?.type==="center")return pcbCenterMarkStrokes(g).flat();if(g.kind==="point"){const{x,y}=g.
+start;const r=g.width/2;return[{x:x-r,y:y-r},{x:x+r,y:y+r}]}if(g.kind==="curve")return pcbBezierBoundsPoints(g);if(g.kind==="circle"||g.kind==="arc"){const arc=g.
+kind==="arc"?pcbArc(g):null,center=arc?.center??g.start,r=arc?.radius??Math.hypot(g.end.x-g.start.x,g.end.y-g.start.y);return[{x:center.x-r,y:center.y-r},{x:center.
+x+r,y:center.y+r}]}const points2=[g.start,g.end,...g.points??[],...g.mid?[g.mid]:[]];if(g.polygonArcs){const vertices=[g.start,...g.points??[],g.end];for(const{
+vertex,mid}of g.polygonArcs)points2.push(...pcbArcBoundsPoints({start:vertices[vertex],mid,end:vertices[vertex+1]}))}const t=g.text??g.dimension?.caption;if(t){
+const lines=pcbTextDisplayValue(t).split("\n");const at=g.dimension?.caption??g.start,w=Math.max(...lines.map(s=>s.length))*t.size.x*.7,h=t.size.y+(lines.length-
+1)*pcbTextLineAdvance(t);const r=Math.hypot(w,h);points2.push({x:at.x-r,y:at.y-r},{x:at.x+r,y:at.y+r})}return points2}var pcbPadCorners=[{x:-1,y:-1,name:"top_le\
+ft"},{x:1,y:-1,name:"top_right"},{x:1,y:1,name:"bottom_right"},{x:-1,y:1,name:"bottom_left"}];function pcbPadChamferEndpoints({x,y},size,cut){const horizontal={
+x:x*(size.x/2-cut),y:y*size.y/2};const vertical={x:x*size.x/2,y:y*(size.y/2-cut)};return x===y?[vertical,horizontal]:[horizontal,vertical]}var halfPCBUnit=value=>Math.
+trunc(Math.round(value*1e6)/2);var isNativePadDelta=value=>Number.isFinite(value)&&Math.abs(value)<=1e5&&Math.abs(value-Number(value.toFixed(6)))<=1e-9;function pcbPadTrapezoid({
+size,trapezoidDelta}){const x=halfPCBUnit(size.x),y=halfPCBUnit(size.y);const dx=halfPCBUnit(trapezoidDelta?.x??0),dy=halfPCBUnit(trapezoidDelta?.y??0);return[{
+x:-x+dy,y:-y-dx},{x:x-dy,y:-y+dx},{x:x+dy,y:y-dx},{x:-x-dy,y:y+dx}].map(point3=>({x:point3.x/1e6,y:point3.y/1e6}))}function validatePCBPadTrapezoid(pad,fail9){if(pad.
+shape!=="trapezoid"){if(pad.trapezoidDelta)fail9("A rect_delta requires a trapezoid pad.");return}if(pad.trapezoidDelta&&![pad.trapezoidDelta.x,pad.trapezoidDelta.
+y].every(isNativePadDelta))fail9("The trapezoid pad delta must use native coordinate precision.");const x=halfPCBUnit(pad.size.x),y=halfPCBUnit(pad.size.y);const dx=halfPCBUnit(
+pad.trapezoidDelta?.x??0),dy=halfPCBUnit(pad.trapezoidDelta?.y??0);if(!(x>0&&y>0&&Math.abs(dx)/y+Math.abs(dy)/x<1))fail9("The trapezoid pad delta must retain a \
+convex four-corner shape.")}function readPCBPadTrapezoidDelta(record3,fail9){const records2=children(record3,"rect_delta");if(!records2.length)return;const delta=records2[0].
+slice(1);if(records2.length!==1||delta.length!==2||!delta.every(item=>typeof item==="string"&&/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(item)))fail9("I\
+nvalid native pad rect_delta.");const[x,y]=delta.map(Number);if(![x,y].every(isNativePadDelta))fail9("The native pad rect_delta must use native coordinate preci\
+sion.");return{x,y}}function readPCBPadPostMachining(pad,fail9){const machining={};for(const side of["front","back"]){const fields5=children(pad,`${side}_post_machining`);const[node]=fields5;
 if(!node)continue;const mode=node[1];if(fields5.length!==1||mode!=="counterbore"&&mode!=="countersink")return fail9("Invalid native pad post-machining mode.");const result={
 mode};for(const field of node.slice(2)){if(!Array.isArray(field)||field.length!==2)return fail9("Invalid native pad post-machining parameter.");const[key,raw]=field;
 if(key!=="size"&&key!=="depth"&&key!=="angle"||Object.hasOwn(result,key)||typeof raw!=="string"||!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw))return fail9("Inval\
 id native pad post-machining parameter.");const value=Number(raw);if(!(value>0&&value<=(key==="angle"?180:1e3))||Math.abs(value-Number(value.toFixed(key==="angl\
 e"?1:6)))>1e-9)return fail9("Native pad post-machining needs positive values at native precision.");result[key]=value}machining[side]=result}return machining.front||
-machining.back?machining:void 0}function writePCBPadPostMachining(machining){const records2=[];for(const side of["front","back"]){const operation=machining[side];
-if(!operation)continue;const values=["size","depth","angle"].flatMap(key=>operation[key]===void 0?[]:[` (${key} ${operation[key]})`]);records2.push(`(${side}_po\
-st_machining ${operation.mode}${values.join("")})`)}return records2}function padDrillSize({drill=0,drillSlot}){return{x:drillSlot?.axis==="x"?drillSlot.length:drill,y:drillSlot?.axis==="y"?drillSlot.length:drill}}function localPadDrillLine({
+machining.back?machining:void 0}function writePCBPadPostMachining(machining){const records2=[];for(const side of["front","back"]){const operation2=machining[side];
+if(!operation2)continue;const values=["size","depth","angle"].flatMap(key=>operation2[key]===void 0?[]:[` (${key} ${operation2[key]})`]);records2.push(`(${side}\
+_post_machining ${operation2.mode}${values.join("")})`)}return records2}function padDrillSize({drill=0,drillSlot}){return{x:drillSlot?.axis==="x"?drillSlot.length:drill,y:drillSlot?.axis==="y"?drillSlot.length:drill}}function localPadDrillLine({
 drill=0,drillSlot,drillOffset}){const center=drillOffset??{x:0,y:0};const halfTravel=drillSlot?(drillSlot.length-drill)/2:0;const dx=drillSlot?.axis==="x"?halfTravel:
 0;const dy=drillSlot?.axis==="y"?halfTravel:0;return[{x:center.x-dx,y:center.y-dy},{x:center.x+dx,y:center.y+dy}]}function readPadDrill(node,fail9=message=>{throw new Error(
-message)},surfaceMount=false){if(!node)return{};const oval=val(node)==="oval";const offset=child(node,"offset");const dimensions=node.slice(1,offset?-1:void 0);
-const validDimensions=surfaceMount?dimensions.length===0&&offset:oval?dimensions.length===3:dimensions.length===1||dimensions.length===2;const offsetValue=(n,i)=>{
+message)},surfaceMount=false){if(!node)return{};const oval=val(node)==="oval";const offset2=child(node,"offset");const dimensions=node.slice(1,offset2?-1:void 0);
+const validDimensions=surfaceMount?dimensions.length===0&&offset2:oval?dimensions.length===3:dimensions.length===1||dimensions.length===2;const offsetValue=(n,i)=>{
 const raw=val(n,i),value=Number(raw);if(!raw||!Number.isFinite(value)||Math.abs(value)>1e5||Math.abs(value-Number(value.toFixed(6)))>1e-9)fail9("Pad drill needs\
- finite dimensions at 0.000001 mm precision.");return value};if(!validDimensions||dimensions.some(Array.isArray)||offset&&(node.at(-1)!==offset||offset.length!==
-3||offset.slice(1).some(Array.isArray)))fail9("Use a round or oval drill with at most one XY offset.");const drillOffset=offset&&{x:-offsetValue(offset,1)||0,y:-offsetValue(
-offset,2)||0};if(surfaceMount)return{drillOffset};const x=offsetValue(node,oval?2:1);const y=dimensions.length>1?offsetValue(node,dimensions.length):x;if(Math.min(
-x,y)<1e-6||Math.max(x,y)>1e3||oval&&x===y)fail9("Pad drill dimensions must be between 0.000001 and 1000 mm, with distinct oval axes.");return{drill:oval?Math.min(
-x,y):x,...oval?{drillSlot:{length:Math.max(x,y),axis:x>y?"x":"y"}}:{},...!oval&&dimensions.length===2?{nativeRoundDrillY:y}:{},...drillOffset?{drillOffset}:{}}}
-function padDrillClearance(pad){const[start,end]=localPadDrillLine(pad);const drillRadius=pad.drill/2;const outline=pad.shape==="trapezoid"?pcbPadTrapezoid(pad):
-pad.outline;if(outline){const land={outer:outline,holes:[]};if(!insidePolygon(start,land)||!insidePolygon(end,land))return-drillRadius;return Math.sqrt(Math.min(
-...polygonEdges(land).map(([a,b])=>segmentDistance(start,end,a,b))))-drillRadius}const halfWidth=pad.size.x/2,halfHeight=pad.size.y/2;const halfSide=Math.min(halfWidth,
-halfHeight);const radius=halfSide*(pad.shape==="circle"||pad.shape==="oval"?1:2*(pad.roundrectRatio??0));const clearanceAt=({x,y})=>{const sx=Math.abs(x)-(halfWidth-
-radius);const sy=Math.abs(y)-(halfHeight-radius);let edge=radius-Math.hypot(Math.max(0,sx),Math.max(0,sy))-Math.min(0,Math.max(sx,sy));for(const corner of pad.chamfer??
-[]){const cx=corner.endsWith("left")?-x:x;const cy=corner.startsWith("top")?-y:y;const cut=2*halfSide*(pad.chamferRatio??0);edge=Math.min(edge,(halfWidth+halfHeight-
-cut-cx-cy)/Math.SQRT2)}return edge-drillRadius};return Math.min(clearanceAt(start),clearanceAt(end))}function footprintModels(root){const models3=children(root,"model");if(models3.length>32)throw new Error("A footprint supports at most 32 3D model links.");return models3.
+ finite dimensions at 0.000001 mm precision.");return value};if(!validDimensions||dimensions.some(Array.isArray)||offset2&&(node.at(-1)!==offset2||offset2.length!==
+3||offset2.slice(1).some(Array.isArray)))fail9("Use a round or oval drill with at most one XY offset.");const drillOffset=offset2&&{x:-offsetValue(offset2,1)||0,
+y:-offsetValue(offset2,2)||0};if(surfaceMount)return{drillOffset};const x=offsetValue(node,oval?2:1);const y=dimensions.length>1?offsetValue(node,dimensions.length):
+x;if(Math.min(x,y)<1e-6||Math.max(x,y)>1e3||oval&&x===y)fail9("Pad drill dimensions must be between 0.000001 and 1000 mm, with distinct oval axes.");return{drill:oval?
+Math.min(x,y):x,...oval?{drillSlot:{length:Math.max(x,y),axis:x>y?"x":"y"}}:{},...!oval&&dimensions.length===2?{nativeRoundDrillY:y}:{},...drillOffset?{drillOffset}:
+{}}}function padDrillClearance(pad){const[start,end]=localPadDrillLine(pad);const drillRadius=pad.drill/2;const outline=pad.shape==="trapezoid"?pcbPadTrapezoid(
+pad):pad.outline;if(outline){const land={outer:outline,holes:[]};if(!insidePolygon(start,land)||!insidePolygon(end,land))return-drillRadius;return Math.sqrt(Math.
+min(...polygonEdges(land).map(([a,b])=>segmentDistance(start,end,a,b))))-drillRadius}const halfWidth=pad.size.x/2,halfHeight=pad.size.y/2;const halfSide=Math.min(
+halfWidth,halfHeight);const radius=halfSide*(pad.shape==="circle"||pad.shape==="oval"?1:2*(pad.roundrectRatio??0));const clearanceAt=({x,y})=>{const sx=Math.abs(
+x)-(halfWidth-radius);const sy=Math.abs(y)-(halfHeight-radius);let edge=radius-Math.hypot(Math.max(0,sx),Math.max(0,sy))-Math.min(0,Math.max(sx,sy));for(const corner of pad.
+chamfer??[]){const cx=corner.endsWith("left")?-x:x;const cy=corner.startsWith("top")?-y:y;const cut=2*halfSide*(pad.chamferRatio??0);edge=Math.min(edge,(halfWidth+
+halfHeight-cut-cx-cy)/Math.SQRT2)}return edge-drillRadius};return Math.min(clearanceAt(start),clearanceAt(end))}function footprintModels(root){const models3=children(root,"model");if(models3.length>32)throw new Error("A footprint supports at most 32 3D model links.");return models3.
 map(node=>{const names=node.filter(Array.isArray).map(n=>String(n[0]));if(new Set(names).size!==names.length||node.slice(2).some(n=>!Array.isArray(n)&&n!=="hide"))
 throw new Error("Repeated or unsupported 3D model settings.");const path=val(node);if(!path||path.length>4096||/[\u0000-\u001f]/.test(path))throw new Error("Inv\
 alid 3D model reference.");const vector3=(name,fallback)=>{const item=child(node,name);const xyz2=item&&child(item,"xyz");if(item&&(!xyz2||item.length!==2||xyz2.
@@ -479,9 +515,10 @@ map(layer=>` ${quote(layer)}`).join("")})`]:[]];return fields5.length?` ${fields
 node,key);const[record3]=records2;if(!record3)continue;if(records2.length!==1||record3.length<2||record3.length>3)return fail9(`Invalid native via ${key} settin\
 gs.`);const values={};for(const flag2 of record3.slice(1)){if(!Array.isArray(flag2)||flag2.length!==2||flag2[0]!=="front"&&flag2[0]!=="back"||flag2[1]!=="yes"&&
 flag2[1]!=="no"||Object.hasOwn(values,flag2[0]))return fail9(`Invalid native via ${key} settings.`);values[flag2[0]]=flag2[1]==="yes"}treatment[key]=values}return Object.
-keys(treatment).length?treatment:void 0}function writePCBViaTreatment(treatment){const flag2=value=>value?"yes":"no";return["capping","covering","plugging","filling"].flatMap(key=>{const value=treatment[key];
-if(value===void 0)return[];if(typeof value==="boolean")return[`(${key} ${flag2(value)})`];const records2=sides.flatMap(side=>value[side]===void 0?[]:[`(${side} ${flag2(
-value[side])})`]);return[`(${key} ${records2.join(" ")})`]}).join(" ")}var pcbPadstackShapes=["circle","rect","oval"];var maxPCBPadstackSize=1e3;function readLayerStack(records2,readLayer,fail9){const[record3]=records2;if(!record3)return;const modes=children(record3,"mode");const layers=children(record3,
+keys(treatment).length?treatment:void 0}function pcbViaHasTreatment(treatment){return Boolean(treatment?.capping||treatment?.filling||sides.some(side=>treatment?.
+covering?.[side]||treatment?.plugging?.[side]))}function writePCBViaTreatment(treatment){const flag2=value=>value?"yes":"no";return["capping","covering","pluggi\
+ng","filling"].flatMap(key=>{const value=treatment[key];if(value===void 0)return[];if(typeof value==="boolean")return[`(${key} ${flag2(value)})`];const records2=sides.
+flatMap(side=>value[side]===void 0?[]:[`(${side} ${flag2(value[side])})`]);return[`(${key} ${records2.join(" ")})`]}).join(" ")}var pcbPadstackShapes=["circle","rect","oval"];var maxPCBPadstackSize=1e3;function readLayerStack(records2,readLayer,fail9){const[record3]=records2;if(!record3)return;const modes=children(record3,"mode");const layers=children(record3,
 "layer");const inner=layers.find(layer=>val(layer)==="Inner");const back=layers.find(layer=>val(layer)==="B.Cu");if(records2.length!==1||record3.length!==4||modes.
 length!==1||modes[0].length!==2||modes[0][1]!=="front_inner_back"||layers.length!==2||!inner||!back)return fail9("Only native front_inner_back padstacks with In\
 ner and B.Cu records are supported.");return{inner:readLayer(inner),back:readLayer(back)}}function readNumericAtoms(node,count,fail9){const atoms=node.slice(1);
@@ -492,8 +529,8 @@ layer,"size");const zones=children(layer,"zone_connect");const offsets=children(
 if(layer.length!==4+zones.length+offsets.length||shapes.length!==1||shapes[0].length!==2||!shape2||sizes.length!==1||zones.length>1||offsets.length>1)return fail9(
 "Unsupported through-pad layer shape in native padstack.");const[x,y]=readNumericAtoms(sizes[0],2,fail9);if(x<1e-6||y<1e-6||shape2==="circle"&&x!==y)return fail9(
 "Invalid native padstack layer size.");const zoneConnect=zones.length?readNumericAtoms(zones[0],1,fail9)[0]:void 0;if(zoneConnect!==void 0&&(!Number.isInteger(zoneConnect)||
-zoneConnect<-1||zoneConnect>3))return fail9("Invalid native padstack zone connection.");const offset=offsets[0]?readNumericAtoms(offsets[0],2,fail9):void 0;return{
-shape:shape2,size:{x,y},...zoneConnect!==void 0?{zoneConnect}:{},...offset?{offset:{x:offset[0],y:offset[1]}}:{}}};const records2=children(node,"padstack");const[
+zoneConnect<-1||zoneConnect>3))return fail9("Invalid native padstack zone connection.");const offset2=offsets[0]?readNumericAtoms(offsets[0],2,fail9):void 0;return{
+shape:shape2,size:{x,y},...zoneConnect!==void 0?{zoneConnect}:{},...offset2?{offset:{x:offset2[0],y:offset2[1]}}:{}}};const records2=children(node,"padstack");const[
 record3,duplicate]=records2;const mode=record3&&child(record3,"mode");if(mode?.[1]!=="custom")return readLayerStack(records2,readShape,fail9);const layers=children(
 record3,"layer");if(duplicate||mode.length!==2||record3.length!==layers.length+2||!layers.length||layers.length>32)return fail9("Invalid native custom padstack.");
 const seen=new Set;return{mode:"custom",layers:layers.map(item=>{const layer=pcbCopperLayers.find(name=>name===val(item));if(!layer||seen.has(layer))return fail9(
@@ -506,9 +543,9 @@ tom"||shapes.some(({shape:shape2,size})=>shape2==="circle"&&size.x!==size.y))fai
 apes.");if(custom&&(new Set(stack.layers.map(({layer})=>layer)).size!==stack.layers.length||stack.layers.some(({layer})=>!boardLayers.includes(layer))))fail9("N\
 ative custom padstack layers must be unique board copper layers.")}var format=n=>String(Number(n.toFixed(12)));function writeLayerStack(data,writeLayer){return`\
 (padstack (mode front_inner_back) (layer ${quote("Inner")} ${writeLayer(data.inner)}) (layer ${quote("B.Cu")} ${writeLayer(data.back)}))`}function writePCBPadstack(stack){
-const writeShape=({shape:shape2,size,zoneConnect,offset})=>`(shape ${shape2}) (size ${format(size.x)} ${format(size.y)})${offset?` (offset ${format(offset.x)} ${format(
-offset.y)})`:""}${zoneConnect===void 0?"":` (zone_connect ${zoneConnect})`}`;return"mode"in stack?`(padstack (mode custom) ${stack.layers.map(geometry2=>`(layer\
- ${quote(geometry2.layer)} ${writeShape(geometry2)})`).join(" ")})`:writeLayerStack(stack,writeShape)}function writePCBViaPadstack(stack){return writeLayerStack(
+const writeShape=({shape:shape2,size,zoneConnect,offset:offset2})=>`(shape ${shape2}) (size ${format(size.x)} ${format(size.y)})${offset2?` (offset ${format(offset2.
+x)} ${format(offset2.y)})`:""}${zoneConnect===void 0?"":` (zone_connect ${zoneConnect})`}`;return"mode"in stack?`(padstack (mode custom) ${stack.layers.map(geometry2=>`\
+(layer ${quote(geometry2.layer)} ${writeShape(geometry2)})`).join(" ")})`:writeLayerStack(stack,writeShape)}function writePCBViaPadstack(stack){return writeLayerStack(
 stack,size=>`(size ${format(size)})`)}import Clipper from"./clipper-format.mjs";var customPadVertexLimit=128;var customPadWorkLimit=4e6;var maxPrimitives=64;var maxPolygonVertices=512;function nativeCustomPadPoint(node,reject){if(node?.length!==3)return reject("Invalid native custom pad point.");
 return{x:nativeCoordinate(node[1],reject),y:nativeCoordinate(node[2],reject)}}function nativeCoordinate(value,reject){if(typeof value!=="string"||!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.
 test(value))return reject("Invalid native custom pad coordinate or width.");const n=Number(value);if(!Number.isFinite(n)||Math.abs(n)>1e5||Math.abs(n*1e6-Math.round(
@@ -540,12 +577,12 @@ be filled and unstroked with 3\u2013${customPadVertexLimit} vertices.`);return p
 length!==3||!val(point3)||!val(point3,2))reject("Invalid custom pad vertex.");return{x:Number(val(point3)),y:Number(val(point3,2))}})}function rectanglePath(left,top,right,bottom){
 return[{X:left,Y:top},{X:right,Y:top},{X:right,Y:bottom},{X:left,Y:bottom}]}function mergePadRectangles(pad,polygons,reject){const size=child(pad,"size");const width=nativeNanometres(
 Number(val(size)),reject);const height=nativeNanometres(Number(val(size,2)),reject);if(size?.length!==3||width<=0||height<=0||width%2||height%2)reject("Compound\
- custom pads require a rectangular anchor on the native grid.");const paths=polygons.map(polygon=>{const points2=polygon.map(({x,y})=>({x:nativeNanometres(x,reject),
+ custom pads require a rectangular anchor on the native grid.");const paths2=polygons.map(polygon=>{const points2=polygon.map(({x,y})=>({x:nativeNanometres(x,reject),
 y:nativeNanometres(y,reject)}));const xs=[...new Set(points2.map(({x})=>x))].sort((a,b)=>a-b);const ys=[...new Set(points2.map(({y})=>y))].sort((a,b)=>a-b);if(points2.
 length!==4||xs.length!==2||ys.length!==2||points2.some((point3,i)=>{const next=points2[(i+1)%points2.length];return point3.x===next.x===(point3.y===next.y)})||new Set(
 points2.map(({x,y})=>`${x},${y}`)).size!==4)reject("Compound custom pad primitives must be axis-aligned rectangles.");return rectanglePath(xs[0],ys[0],xs[1],ys[1])});
-paths.unshift(rectanglePath(-width/2,-height/2,width/2,height/2));const clipper=new Clipper.Clipper;clipper.StrictlySimple=true;const tree=new Clipper.PolyTree;
-clipper.AddPaths(paths,Clipper.PolyType.ptSubject,true);clipper.Execute(Clipper.ClipType.ctUnion,tree,Clipper.PolyFillType.pftNonZero,Clipper.PolyFillType.pftNonZero);
+paths2.unshift(rectanglePath(-width/2,-height/2,width/2,height/2));const clipper=new Clipper.Clipper;clipper.StrictlySimple=true;const tree=new Clipper.PolyTree;
+clipper.AddPaths(paths2,Clipper.PolyType.ptSubject,true);clipper.Execute(Clipper.ClipType.ctUnion,tree,Clipper.PolyFillType.pftNonZero,Clipper.PolyFillType.pftNonZero);
 const regions=Clipper.JS.PolyTreeToExPolygons(tree);if(regions.length!==1||regions[0].holes.length)reject("Compound custom pads require a single outline without\
  holes.");return regions[0].outer.map(({X,Y})=>({x:X/nmPerMm,y:Y/nmPerMm}))}function readCustomPad(pad,reject){const options=children(pad,"options");const primitives=children(
 pad,"primitives");if(val(pad,3)!=="custom"){if(options.length)reject("The pad uses unsupported options.");if(primitives.length)reject("The pad uses unsupported \
@@ -564,7 +601,13 @@ clearance,primitives:records2};if(!records2.length)return{nativeCustomPad,...cir
 {...geometry2,...simple},reject);return simple}catch{}nativeCustomPadShapes(nativeCustomPad,reject);return{nativeCustomPad,...circular?{customAnchor:"circle"}:{}}}
 function entersAnchor(a,b,half){let start=0;let end=1;for(const axis of["x","y"]){const delta=b[axis]-a[axis];if(delta===0){if(Math.abs(a[axis])>=half[axis])return false;
 continue}const first=(-half[axis]-a[axis])/delta;const last=(half[axis]-a[axis])/delta;start=Math.max(start,Math.min(first,last));end=Math.min(end,Math.max(first,
-last))}return start<end}function validateCustomPad({shape:shape2,type,size,outline,customAnchor,drillOffset,nativeCustomPad},reject){if(shape2!=="custom"){if(outline!==void 0||customAnchor!==
+last))}return start<end}function padBoundPoints(pad){const{size,outline,nativeCustomPad}=pad;if(pad.shape==="trapezoid")return pcbPadTrapezoid(pad);if(nativeCustomPad){
+const shapes=nativeCustomPadShapes(nativeCustomPad,message=>{throw new Error(message)});const points2=[{x:-size.x/2,y:-size.y/2},{x:size.x/2,y:size.y/2},...shapes.
+flatMap(shape2=>pcbGraphicPoints({...shape2,id:"",layer:"F.Cu"}).flatMap(({x,y})=>[{x:x-shape2.width/2,y:y-shape2.width/2},{x:x+shape2.width/2,y:y+shape2.width/
+2}]))];const minX=Math.min(...points2.map(({x})=>x)),maxX=Math.max(...points2.map(({x})=>x));const minY=Math.min(...points2.map(({y})=>y)),maxY=Math.max(...points2.
+map(({y})=>y));return[{x:minX,y:minY},{x:minX,y:maxY},{x:maxX,y:minY},{x:maxX,y:maxY}]}return outline??[{x:-size.x/2,y:-size.y/2},{x:size.x/2,y:-size.y/2},{x:size.
+x/2,y:size.y/2},{x:-size.x/2,y:size.y/2}]}function padReach(pad){const{size,outline,nativeCustomPad}=pad;if(nativeCustomPad||pad.shape==="trapezoid")return Math.
+max(...padBoundPoints(pad).map(({x,y})=>Math.hypot(x,y)));return outline?Math.max(...outline.map(({x,y})=>Math.hypot(x,y))):Math.hypot(size.x,size.y)/2}function validateCustomPad({shape:shape2,type,size,outline,customAnchor,drillOffset,nativeCustomPad},reject){if(shape2!=="custom"){if(outline!==void 0||customAnchor!==
 void 0||nativeCustomPad!==void 0)reject("Custom pad fields require a custom pad.");return}if(nativeCustomPad){if(outline||type!=="smd"&&type!=="thru_hole"||![size.
 x,size.y].every(dimension2=>Number.isFinite(dimension2)&&dimension2>0))reject("Invalid retained native custom pad.");nativeCustomPadShapes(nativeCustomPad,reject);
 return}if(type!=="smd"&&type!=="thru_hole"||drillOffset)reject("Custom pads require surface mounting or a centred plated drill.");if(!outline||outline.length<3||
@@ -603,10 +646,18 @@ re distinct existing electrical pad numbers.");claimed.add(number4)}}}function r
 ty");if(!properties2.length)return{};const[property2]=properties2;const kind=property2[1];if(properties2.length!==1||property2.length!==2)fail9("Unsupported pad\
  fabrication property.");if(kind==="pad_prop_heatsink")return{heatsink:true};if(kind==="pad_prop_bga"||kind==="pad_prop_mechanical"||kind==="pad_prop_pressfit"||
 kind==="pad_prop_fiducial_glob"||kind==="pad_prop_fiducial_loc"||kind==="pad_prop_castellated"||kind==="pad_prop_testpoint")return{fabricationProperty:kind};return fail9(
-"Unsupported pad fabrication property.")}var round=n=>Number(n.toFixed(6))+0;function footprintPoint(footprint,local){const radians=-footprint.rotation*Math.PI/180;return{x:round(footprint.x+local.x*Math.cos(radians)-local.y*Math.sin(radians)),
-y:round(footprint.y+local.x*Math.sin(radians)+local.y*Math.cos(radians))}}var pcbFootprintZoneOverrideFields=[["clearance","copperClearance"],["zone_connect","zoneConnect"]];var pcbPadZoneOverrideFields=[...pcbFootprintZoneOverrideFields,
-["thermal_gap","thermalGap"],["thermal_bridge_width","thermalBridge"]];var maxPCBZonePriority=2147483647;var pcbPlacementSourceKinds=["sheetname","component_class","group"];var pcbZoneHatchNumericFields=[["hatch_thickness","thickness"],["hatch_gap","gap"],["hatch_orientation","orientation"],["hatch_min_hole_area","minHoleArea"],["h\
-atch_smoothing_level","smoothingLevel"],["hatch_smoothing_value","smoothingValue"]];var pcbZoneHatchBorderAlgorithms=["hatch_thickness","min_thickness"];var pcbTeardropDimensionFields={bestLengthRatio:"best_length_ratio",maxLength:"max_length",bestWidthRatio:"best_width_ratio",maxWidth:"max_width",filterRatio:"f\
+"Unsupported pad fabrication property.")}var round=n=>Number(n.toFixed(6))+0;var angle=n=>round((n%360+360)%360);function footprintPoint(footprint,local){const radians=-footprint.rotation*Math.PI/180;return{x:round(footprint.x+local.x*Math.cos(radians)-local.y*Math.sin(radians)),
+y:round(footprint.y+local.x*Math.sin(radians)+local.y*Math.cos(radians))}}var padPosition=(footprint,pad)=>footprintPoint(footprint,pad);var padRotation=(footprint,pad)=>angle(
+footprint.rotation+pad.rotation);function padDrillPosition(footprint,pad){return footprintPoint(footprint,pad.drillOffset?footprintPoint(pad,pad.drillOffset):pad)}
+function padDrillLine(footprint,pad){const at={...padDrillPosition(footprint,pad),rotation:padRotation(footprint,pad)};const[start,end]=localPadDrillLine({drill:pad.
+drill,drillSlot:pad.drillSlot});return[footprintPoint(at,start),footprintPoint(at,end)]}var pcbFootprintZoneOverrideFields=[["clearance","copperClearance"],["zone_connect","zoneConnect"]];var pcbPadZoneOverrideFields=[...pcbFootprintZoneOverrideFields,
+["thermal_gap","thermalGap"],["thermal_bridge_width","thermalBridge"]];var defaultPCBIslandAreaMin=10;var maxPCBZonePriority=2147483647;var pcbPlacementSourceKinds=[
+"sheetname","component_class","group"];var pcbZoneLayerActive=(board,layer)=>!layer.endsWith(".Cu")||board.layers.some(copper=>copper===layer);var pcbZoneHatchNumericFields=[
+["hatch_thickness","thickness"],["hatch_gap","gap"],["hatch_orientation","orientation"],["hatch_min_hole_area","minHoleArea"],["hatch_smoothing_level","smoothin\
+gLevel"],["hatch_smoothing_value","smoothingValue"]];var pcbZoneHatchBorderAlgorithms=["hatch_thickness","min_thickness"];var pcbPadCopperClearance=(footprint,pad)=>pad.
+copperClearance??footprint.copperClearance;function pcbPadZoneConnection(footprint,pad,zone){const override=pad.zoneConnect??-1;const connection=override===-1?footprint.
+zoneConnect??-1:override;if(connection===0)return"none";if(connection===1)return"thermal";if(connection===2)return"solid";if(connection===3||zone.padConnection===
+"thru_hole_only")return pad.type==="thru_hole"?"thermal":"solid";if(zone.padConnection==="no")return"none";return zone.padConnection==="yes"?"solid":"thermal"}var pcbTeardropDimensionFields={bestLengthRatio:"best_length_ratio",maxLength:"max_length",bestWidthRatio:"best_width_ratio",maxWidth:"max_width",filterRatio:"f\
 ilter_ratio"};var pcbTeardropOptionFields={curvedEdges:"curved_edges",enabled:"enabled",allowTwoSegments:"allow_two_segments",preferZoneConnections:"prefer_zone\
 _connections"};var maxPCBTeardropParameter=1e3;var defaultPCBTeardropThermal=.5;function readPCBTeardropSettings(owner,fail9){const records2=children(owner,"teardrops");if(!records2.length)return void 0;const[record3]=records2;if(records2.length!==
 1||record3.length<2)return fail9("Invalid teardrop settings.");const settings={};const remaining=new Set(record3.slice(1));for(const key of Object.keys(pcbTeardropDimensionFields)){
@@ -639,58 +690,103 @@ node,"locked"));if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)||l
 id,layer,x,y,rotation,width,height,value,textHeight,showText:hide!=="yes",knockout:knockout==="yes",marginX,marginY};let barcode;if(kind==="qr"&&(ecc==="L"||ecc===
 "M"||ecc==="Q"||ecc==="H"))barcode={...placement2,kind,ecc};else if(kind==="datamatrix"&&!seen.has("ecc_level"))barcode={...placement2,kind};else return unsupported();
 if(isOwnedProjectNode(node))cached.set(node,Object.freeze(barcode));return barcode}function pcbBarcodes(records2){if(!records2)return[];if(records2.length>32)return unsupported();
-return records2.map(readBarcode)}function fmt2(n){const text2=String(n);return text2.length<=14&&!text2.includes("e")?text2:String(Number(n.toFixed(12)))}function cachedSome(matches){const results=new WeakMap;return items=>{const cached2=results.get(items);if(cached2!==void 0)return cached2;const present=items.some(
-matches);if(isOwnedProjectNode(items))results.set(items,present);return present}}function copperGraphicTest(matches){const onGraphics=cachedSome(matches);const onFootprints=cachedSome(
-footprint=>onGraphics(footprint.graphics));return board=>onGraphics(board.graphics)||onFootprints(board.footprints)}function footprintPadTest(matches){const onPads=cachedSome(
-matches);return cachedSome(footprint=>onPads(footprint.pads))}function copperZoneTest(matches){const onZones=cachedSome(matches);const onFootprints=cachedSome(footprint=>footprint.
-zones&&onZones(footprint.zones));return board=>onZones(board.zones)||onFootprints(board.footprints)}var hasAssignedGraphic=cachedSome(graphic=>graphic.netId!==void 0);function isUnassignedSavedCopperZone(zone){return zone.nativeUnassignedFill===true}var hasUnassignedSavedCopperZones=copperZoneTest(isUnassignedSavedCopperZone);var hasEnabledZoneSmoothing=copperZoneTest(zone=>zone.fillEnabled!==false&&(zone.cornerSmoothing?.
-radius??0)>0);var hasNativePCBCurvedCopper=copperGraphicTest(graphic=>(graphic.polygonArcs||graphic.kind==="curve")&&(graphic.layer==="Edge.Cuts"||graphic.layer.endsWith(".Cu")));
-var hasNativePCBCurvedRuleAreas=copperZoneTest(zone=>zone.nativeCircularOutline||zone.nativeOutlineArcs);var hasPadstacks=footprintPadTest(pad=>pad.padstack);var hasMachining=footprintPadTest(pad=>pad.postMachining||pad.fabricationProperty==="pad_prop_pressfit");var hasCustomPads=footprintPadTest(
-pad=>pad.nativeCustomPad);var hasPadPruning=footprintPadTest(pad=>pad.removeUnusedLayers);var hasPadTeardrops=footprintPadTest(pad=>pad.teardrops?.enabled===true);var hasPCBGraphicMask=copperGraphicTest(graphic=>graphic.maskLayer);var hasNetTies=cachedSome(footprint=>footprint.netTiePadGroups?.length);var hasJumpers=cachedSome(
-footprint=>footprint.jumperPadGroups?.length);var hasNativeCopperText=copperGraphicTest(graphic=>{const text2=graphic.text??graphic.dimension?.caption;return graphic.layer.endsWith(".Cu")&&!text2?.hidden&&Boolean(
-graphic.textBox||text2?.fontFace||text2?.knockout)});function resolvePCBGraphic(g,reference,value){if(!g.text)return g;const text2=g.text.property==="Reference"?reference:g.text.property==="Value"?value:g.text.value.
-replaceAll("${REFERENCE}",reference).replaceAll("${VALUE}",value);return text2===g.text.value?g:{...g,text:{...g.text,value:text2}}}var ownedBoardSources=new WeakMap;
-var ownedBoardChunks=new WeakMap;function boardSource(board,schematic){const owned=isOwnedPCB(board);const parts=new Map(schematic.parts.map(part2=>[part2.id,part2]));
-const symbols=owned?JSON.stringify([schematic.id,schematic.title,board.footprints.map(footprint=>{const part2=footprint.symbolId?parts.get(footprint.symbolId):void 0;
-return part2?[part2.id,part2.ref,part2.value,schematic.symbolPath?.(part2.id)]:null})]):"";const cached2=owned?ownedBoardSources.get(board):void 0;if(cached2?.symbols===
-symbols)return cached2;const chunks=serializePCBContent(board,schematic,parts);const result={symbols,source:chunks.reduce((text2,chunk)=>text2+chunk.source+"\n",
-"")+")\n",chunks};if(owned)ownedBoardSources.set(board,result);return result}function serializePCB(board,schematic){return boardSource(board,schematic).source}function materializedPCBTree(board,schematic){
-const snapshot=boardSource(board,schematic);if(snapshot.tree)return snapshot.tree;const owned=isOwnedPCB(board);const tree=[];for(const[index,chunk]of snapshot.
-chunks.entries()){let node=chunk.tree;if(!node){const source=chunk.source+(index?"":")");const parse=owned?parseOwnedSExpr:parseSExpr;node=parse(source,MAX_NATIVE_PCB_BYTES,
-MAX_NATIVE_PCB_NODES);if(owned)chunk.tree=node}if(index)tree.push(node);else tree.push(...node)}if(owned)snapshot.tree=ownProjectData(tree,void 0,MAX_NATIVE_PCB_NODES);
-return snapshot.tree??tree}function serializePCBContent(board,schematic,parts){const reusable=isOwnedPCB(board);const retain=(record3,context,create,nets)=>{const owned=reusable&&
-isOwnedProjectNode(record3);const cached2=owned?ownedBoardChunks.get(record3):void 0;if(cached2?.context===context&&cached2.nets===nets)return cached2.chunk;const chunk={
-source:create()};if(owned)ownedBoardChunks.set(record3,{context,nets,chunk});return chunk};const xy=p=>`${fmt2(p.x)} ${fmt2(p.y)}`;const nativePolygonPoints=(vertices,arcEdges,transform=p=>p)=>{
-const arcs=new Map(arcEdges?.map(({vertex,mid})=>[vertex,mid]));const points2=[];for(let i=0;i<vertices.length;i++){const mid=arcs.get(i);const start=xy(transform(
-vertices[i]));points2.push(mid?`(arc (start ${start}) (mid ${xy(transform(mid))}) (end ${xy(transform(vertices[++i]))}))`:`(xy ${start})`)}return points2.join("\
- ")};const trackLayers=track=>track.maskLayer?`(layers ${quote(track.layer)} ${quote(track.maskLayer)})${track.solderMaskMargin===void 0?"":` (solder_mask_margi\
-n ${fmt2(track.solderMaskMargin)})`}`:`(layer ${quote(track.layer)})`;const netName=new Map(board.nets.map(n=>[n.id,n.name]));const effects=t=>`(effects (font${t.
-fontFace?` (face ${quote(t.fontFace)})`:""} (size ${xy(t.size)}) (thickness ${fmt2(t.thickness)})${t.lineSpacing===void 0?"":` (line_spacing ${t.lineSpacing})`}${t.
-italic?" (italic yes)":""}${t.bold?" (bold yes)":""})${t.justify?.length?` (justify ${t.justify.join(" ")})`:""})`;const graphic=(g,prefix,footprintRotation=0)=>{
-const nativeLayers=g.maskLayer?`(layers ${quote(g.layer)} ${quote(g.maskLayer)})`:`(layer ${quote(g.layer)}${g.text?.knockout?" knockout":""})`;const tail=`${nativeLayers}${g.
-netId?` (net ${quote(netName.get(g.netId))})`:""}${g.solderMaskMargin===void 0?"":` (solder_mask_margin ${fmt2(g.solderMaskMargin)})`} (uuid ${quote(g.id)})${g.
-locked?" (locked yes)":""})`;if(g.kind==="point")return`(point (at ${xy(g.start)}) (size ${fmt2(g.width)}) ${tail}`;const stroke=`(stroke (width ${g.nativeNoStroke?
-"-0.000001":fmt2(g.width)}) (type ${g.stroke??"default"}))`;if(g.textBox){const box=g.textBox;const t=g.text;const boundary=box.outline?`(pts ${box.outline.map(
-point3=>`(xy ${xy(point3)})`).join(" ")})`:`(start ${xy(g.start)}) (end ${xy(g.end)})`;const angle2=t.rotation?` (angle ${fmt2(t.rotation)})`:"";return`(${prefix}\
-_text_box ${quote(t.value)}${g.locked?" (locked yes)":""} ${boundary} (margins ${box.margins.map(fmt2).join(" ")})${angle2} (layer ${quote(g.layer)}) (uuid ${quote(
-g.id)}) ${effects(t)} (border ${box.border?"yes":"no"}) (stroke (width ${fmt2(box.strokeWidth)}) (type ${g.stroke??"default"})) (knockout ${t.knockout?"yes":"no"}\
-)${writePCBTextRenderCache(t.renderCache)})`}if(g.kind==="text"){const t=g.text;const unlocked=prefix==="fp"&&g.keepUpright===false?"(unlocked yes) ":"";return`\
-(${prefix==="fp"&&t.property?`property ${quote(t.property)}`:`${prefix}_text${prefix==="fp"?" user":""}`} ${quote(t.value)} (at ${xy(g.start)} ${fmt2(t.rotation+
-footprintRotation)}) ${unlocked}${t.hidden?"(hide yes) ":""}${effects(t)}${writePCBTextRenderCache(t.renderCache)} ${tail}`}if(g.kind==="dimension"){const d=g.dimension,
-f=d.format,s=d.style,t=d.caption;const orientation=d.orientation===void 0?"":` (orientation ${d.orientation})`;const suppressZeroes=f?.suppressZeroes===void 0?"":
-` (suppress_zeroes ${f.suppressZeroes?"yes":"no"})`;const format2=f?` (format (prefix ${quote(f.prefix)}) (suffix ${quote(f.suffix)}) (units ${f.units}) (units_\
-format ${f.unitsFormat}) (precision ${f.precision})${suppressZeroes}${f.overrideValue===void 0?"":` (override_value ${quote(f.overrideValue)})`})`:"";const caption=t?
-` (gr_text ${quote(t.value)} (at ${xy(t)} ${fmt2(t.rotation)}) (layer ${quote(g.layer)}${t.knockout?" knockout":""}) ${effects(t)}${writePCBTextRenderCache(t.renderCache)}\
-)`:"";return`(dimension (type ${d.type}) (layer ${quote(g.layer)}) (uuid ${quote(g.id)})${g.locked?" (locked yes)":""} (pts (xy ${xy(g.start)}) (xy ${xy(g.end)}\
-))${d.height===void 0?"":` (height ${fmt2(d.height)})`}${d.leaderLength===void 0?"":` (leader_length ${fmt2(d.leaderLength)})`}${orientation}${format2} (style (\
-thickness ${fmt2(g.width)}) (arrow_length ${fmt2(s.arrowLength)}) (text_position_mode ${s.textPositionMode})${s.arrowDirection?` (arrow_direction ${s.arrowDirection}\
-)`:""}${s.extensionHeight===void 0?"":` (extension_height ${fmt2(s.extensionHeight)})`} (extension_offset ${fmt2(s.extensionOffset)})${s.keepTextAligned===void 0?
-"":` (keep_text_aligned ${s.keepTextAligned?"yes":"no"})`}${s.textFrame===void 0?"":` (text_frame ${s.textFrame})`})${caption})`}if(g.kind==="arc")return`(${prefix}\
-_arc (start ${xy(g.start)}) (mid ${xy(g.mid)}) (end ${xy(g.end)}) ${stroke} ${tail}`;if(g.kind==="curve")return`(${prefix}_curve (pts ${[g.start,...g.points,g.end].
-map(p=>`(xy ${xy(p)})`).join(" ")}) ${stroke} ${tail}`;if(g.kind==="circle")return`(${prefix}_circle (center ${xy(g.start)}) (end ${xy(g.end)}) ${stroke} (fill ${g.
-fill?"yes":"no"}) ${tail}`;if(g.roundedRectRadius!==void 0)return`(${prefix}_rect (start ${xy(g.start)}) (end ${xy(g.points[1])}) (radius ${fmt2(g.roundedRectRadius)}\
-) ${stroke} (fill ${g.fill?"yes":"no"}) ${tail}`;if(g.kind==="polygon"){const vertices=[g.start,...g.points??[],g.end];return`(${prefix}_poly (pts ${nativePolygonPoints(
-vertices,g.polygonArcs)}) ${stroke} (fill ${g.fill?"yes":"no"}) ${tail}`}return`(${prefix}_line (start ${xy(g.start)}) (end ${xy(g.end)}) ${stroke} ${tail}`};const zone=(z,transform=p=>p)=>{
+return records2.map(readBarcode)}function hasPCBPhysicalBarcode(records2){return pcbBarcodes(records2).some(({layer})=>layer.endsWith(".Cu")||layer==="Edge.Cuts")}function fmt2(n){const text2=String(n);return text2.length<=14&&!text2.includes("e")?text2:String(Number(n.toFixed(12)))}function samePCBTrackCopper(a,b){return a.
+id===b.id&&a.netId===b.netId&&a.layer===b.layer&&a.maskLayer===b.maskLayer&&a.solderMaskMargin===b.solderMaskMargin&&a.width===b.width&&a.start.x===b.start.x&&a.
+start.y===b.start.y&&a.end.x===b.end.x&&a.end.y===b.end.y}function pcbFillInputsChanged(previous,next){if(previous===next)return false;if(previous.tracks!==next.
+tracks&&(previous.tracks.length!==next.tracks.length||previous.tracks.some((track,index)=>!samePCBTrackCopper(track,next.tracks[index]))))return true;if(previous.
+arcTracks!==next.arcTracks){const before=previous.arcTracks??[];const after=next.arcTracks??[];if(before.length!==after.length||before.some((arc,index)=>!samePCBTrackCopper(
+arc,after[index])||arc.mid.x!==after[index].mid.x||arc.mid.y!==after[index].mid.y))return true}if(previous.footprints!==next.footprints&&(previous.footprints.length!==
+next.footprints.length||previous.footprints.some((f,index)=>{const other=next.footprints[index];return f.x!==other.x||f.y!==other.y||f.rotation!==other.rotation||
+f.side!==other.side})))return true;const zoneInput=({filledPolygons:_filled,...zone})=>zone;const zoneInputs=zones=>zones.filter(zone=>zone.outline.length&&(zone.
+keepout||zone.fillEnabled!==false)).map(zoneInput);const copperGraphics=graphics=>graphics.filter(g=>g.layer==="Edge.Cuts"||g.layer.endsWith(".Cu"));const inputs=board=>JSON.
+stringify([board.layers,board.tuningPatterns,board.vias,copperGraphics(board.graphics),zoneInputs(board.zones),board.footprints.map(f=>[f.x,f.y,f.rotation,f.side,
+f.copperClearance,f.zoneConnect,f.netTiePadGroups,f.jumperPadGroups,f.pads,copperGraphics(f.graphics),zoneInputs(f.zones??[])])],(key,value)=>key==="locked"?void 0:
+value);return inputs(previous)!==inputs(next)}function requireSupportedPCBCopper(board,operation2,mode){const inspection=mode==="inspection";if(!inspection&&hasUnassignedSavedCopperZones(
+board))throw new Error(`${operation2} is unavailable on boards with unassigned native copper fills.`);if(!inspection&&hasPCBTrackMask(board))throw new Error(`${operation2}\
+ is unavailable on boards with native solder-mask track openings.`);if(!inspection&&board.arcTracks?.length)throw new Error(`${operation2} is unavailable on boa\
+rds with imported arc tracks.`);if(!inspection&&board.tracks.some(track=>!track.netId))throw new Error(`${operation2} is unavailable on boards with unassigned n\
+ative tracks.`);if(!inspection&&hasNativeCustomPads(board))throw new Error(`${operation2} is unavailable on boards with imported native custom pad primitives.`);
+if(!inspection&&hasNativePCBPadPruning(board))throw new Error(`${operation2} is unavailable on boards with connection-dependent pad copper layers.`);if(hasNativePCBPadMachining(
+board))throw new Error(`${operation2} is unavailable on boards with native pad machining or press-fit settings.`);if(!inspection&&hasNativePCBPadstacks(board))throw new Error(
+`${operation2} is unavailable on boards with native layer-specific padstacks.`);if(!inspection&&hasNativeCopperText(board))throw new Error(`${operation2} is una\
+vailable on boards with native copper text boxes, named fonts, or knockout text.`);const footprintConnections=inspection?hasJumpers(board.footprints)&&"jumper g\
+roups":nativePCBFootprintConnections(board);if(footprintConnections)throw new Error(`${operation2} is unavailable on boards with native footprint ${footprintConnections}\
+.`);if(!inspection&&hasNativePCBGraphicCopper(board))throw new Error(`${operation2} is unavailable on boards with native net or mask copper graphics.`);if(!inspection&&
+hasNativePCBCurvedCopper(board))throw new Error(`${operation2} is unavailable with native curved polygons or B\xE9zier graphics on copper or Edge.Cuts.`);if(!inspection&&
+hasNativePCBCurvedRuleAreas(board))throw new Error(`${operation2} is unavailable with native curved rule areas.`);if(hasNativePCBTableOutput(board))throw new Error(
+`${operation2} is unavailable with native tables on a fabrication layer.`);if(hasPCBPhysicalBarcode(board.barcodes))throw new Error(`${operation2} is unavailabl\
+e with native barcodes on copper or Edge.Cuts.`);if(!inspection&&board.vias.some(via=>via.removeUnusedLayers))throw new Error(`${operation2} is unavailable on b\
+oards with connection-dependent via copper layers.`);if(inspection?board.vias.some(via=>via.span?.kind==="micro"||pcbViaHasTreatment(via.treatment)):hasNativePCBViaAuthority(
+board))throw new Error(`${operation2} is unavailable on boards with native non-through, treated, or unassigned vias.`);if(!inspection&&hasEnabledZoneSmoothing(board))
+throw new Error(`${operation2} is unavailable on boards with enabled native zone corner smoothing.`)}function hasNativePCBTableOutput(board){return(board.nativeTables??
+[]).some(table=>{const layer=val(child(table,"layer"));return layer==="Edge.Cuts"||/\.(?:Cu|SilkS|Mask|Paste)$/.test(layer)})}function cachedSome(matches){const results=new WeakMap;
+return items=>{const cached2=results.get(items);if(cached2!==void 0)return cached2;const present=items.some(matches);if(isOwnedProjectNode(items))results.set(items,
+present);return present}}function copperGraphicTest(matches){const onGraphics=cachedSome(matches);const onFootprints=cachedSome(footprint=>onGraphics(footprint.
+graphics));return board=>onGraphics(board.graphics)||onFootprints(board.footprints)}function footprintPadTest(matches){const onPads=cachedSome(matches);return cachedSome(
+footprint=>onPads(footprint.pads))}function copperZoneTest(matches){const onZones=cachedSome(matches);const onFootprints=cachedSome(footprint=>footprint.zones&&
+onZones(footprint.zones));return board=>onZones(board.zones)||onFootprints(board.footprints)}var hasAssignedGraphic=cachedSome(graphic=>graphic.netId!==void 0);
+function hasNativePCBGraphicCopper(board){return hasAssignedGraphic(board.graphics)||hasPCBGraphicMask(board)}function hasPCBTrackMask(board){return board.tracks.
+some(track=>track.maskLayer)||Boolean(board.arcTracks?.some(track=>track.maskLayer))}function isUnassignedSavedCopperZone(zone){return zone.nativeUnassignedFill===
+true}function isNativePCBEdgeCutFill(zone){return zone.layer==="Edge.Cuts"&&Boolean(zone.filledPolygons?.length)}var hasUnassignedSavedCopperZones=copperZoneTest(
+isUnassignedSavedCopperZone);var hasEnabledZoneSmoothing=copperZoneTest(zone=>zone.fillEnabled!==false&&(zone.cornerSmoothing?.radius??0)>0);var hasNativePCBCurvedCopper=copperGraphicTest(graphic=>(graphic.polygonArcs||graphic.kind==="curve")&&(graphic.layer==="Edge.Cuts"||graphic.layer.endsWith(".Cu")));
+var hasNativePCBCurvedRuleAreas=copperZoneTest(zone=>zone.nativeCircularOutline||zone.nativeOutlineArcs);function hasNativePCBViaGeometry(board){return board.vias.
+some(via=>via.span!==void 0||via.backdrills||via.startEndOnly||pcbViaHasTreatment(via.treatment))}function hasNativePCBViaAuthority(board){return hasNativePCBViaGeometry(
+board)||board.vias.some(via=>!via.netId||via.removeUnusedLayers)}var hasPadstacks=footprintPadTest(pad=>pad.padstack);var hasMachining=footprintPadTest(pad=>pad.
+postMachining||pad.fabricationProperty==="pad_prop_pressfit");var hasCustomPads=footprintPadTest(pad=>pad.nativeCustomPad);var hasPadPruning=footprintPadTest(pad=>pad.
+removeUnusedLayers);var hasPadTeardrops=footprintPadTest(pad=>pad.teardrops?.enabled===true);function hasNativePCBPadstacks(board){return board.vias.some(via=>via.
+padstack)||hasPadstacks(board.footprints)}function hasNativePCBPadMachining(board){return hasMachining(board.footprints)}var hasPCBGraphicMask=copperGraphicTest(
+graphic=>graphic.maskLayer);var hasNetTies=cachedSome(footprint=>footprint.netTiePadGroups?.length);var hasJumpers=cachedSome(footprint=>footprint.jumperPadGroups?.
+length);function nativePCBFootprintConnections(board){return hasNetTies(board.footprints)?"net ties":hasJumpers(board.footprints)?"jumper groups":null}function hasNativeCustomPads(board){
+return hasCustomPads(board.footprints)}function hasNativePCBPadPruning(board){return hasPadPruning(board.footprints)}var hasNativeCopperText=copperGraphicTest(graphic=>{
+const text2=graphic.text??graphic.dimension?.caption;return graphic.layer.endsWith(".Cu")&&!text2?.hidden&&Boolean(graphic.textBox||text2?.fontFace||text2?.knockout)});
+function hasNativePCBTeardrops(board){return board.zones.some(zone=>zone.teardrop!==void 0)||board.vias.some(via=>via.teardrops?.enabled===true)||hasPadTeardrops(
+board.footprints)}function invalidatePCBFill(previous,next){if(previous===next||!next.zones.some(zone=>zone.filledPolygons!==void 0)&&!next.footprints.some(footprint=>footprint.zones?.
+some(zone=>zone.filledPolygons!==void 0))||!pcbFillInputsChanged(previous,next))return next;const clear=z=>{if(z.teardrop||z.filledPolygons===void 0||isUnassignedSavedCopperZone(
+z)||isNativePCBEdgeCutFill(z))return z;const{filledPolygons:_filled,...rest}=z;return rest};return{...next,zones:next.zones.map(clear),footprints:next.footprints.
+map(f=>f.zones?.some(z=>z.filledPolygons!==void 0)?{...f,zones:f.zones.map(clear)}:f)}}function resolvePCBGraphic(g,reference,value){if(!g.text)return g;const text2=g.
+text.property==="Reference"?reference:g.text.property==="Value"?value:g.text.value.replaceAll("${REFERENCE}",reference).replaceAll("${VALUE}",value);return text2===
+g.text.value?g:{...g,text:{...g.text,value:text2}}}var ownedBoardSources=new WeakMap;var ownedBoardChunks=new WeakMap;function boardSource(board,schematic){const owned=isOwnedPCB(
+board);const parts=new Map(schematic.parts.map(part2=>[part2.id,part2]));const symbols=owned?JSON.stringify([schematic.id,schematic.title,board.footprints.map(footprint=>{
+const part2=footprint.symbolId?parts.get(footprint.symbolId):void 0;return part2?[part2.id,part2.ref,part2.value,schematic.symbolPath?.(part2.id)]:null})]):"";const cached2=owned?
+ownedBoardSources.get(board):void 0;if(cached2?.symbols===symbols)return cached2;const chunks=serializePCBContent(board,schematic,parts);const result={symbols,source:chunks.
+reduce((text2,chunk)=>text2+chunk.source+"\n","")+")\n",chunks};if(owned)ownedBoardSources.set(board,result);return result}function serializePCB(board,schematic){
+return boardSource(board,schematic).source}function materializedPCBTree(board,schematic){const snapshot=boardSource(board,schematic);if(snapshot.tree)return snapshot.
+tree;const owned=isOwnedPCB(board);const tree=[];for(const[index,chunk]of snapshot.chunks.entries()){let node=chunk.tree;if(!node){const source=chunk.source+(index?
+"":")");const parse=owned?parseOwnedSExpr:parseSExpr;node=parse(source,MAX_NATIVE_PCB_BYTES,MAX_NATIVE_PCB_NODES);if(owned)chunk.tree=node}if(index)tree.push(node);else
+tree.push(...node)}if(owned)snapshot.tree=ownProjectData(tree,void 0,MAX_NATIVE_PCB_NODES);return snapshot.tree??tree}function serializePCBContent(board,schematic,parts){
+const reusable=isOwnedPCB(board);const retain=(record3,context,create,nets)=>{const owned=reusable&&isOwnedProjectNode(record3);const cached2=owned?ownedBoardChunks.
+get(record3):void 0;if(cached2?.context===context&&cached2.nets===nets)return cached2.chunk;const chunk={source:create()};if(owned)ownedBoardChunks.set(record3,
+{context,nets,chunk});return chunk};const xy=p=>`${fmt2(p.x)} ${fmt2(p.y)}`;const nativePolygonPoints=(vertices,arcEdges,transform=p=>p)=>{const arcs=new Map(arcEdges?.
+map(({vertex,mid})=>[vertex,mid]));const points2=[];for(let i=0;i<vertices.length;i++){const mid=arcs.get(i);const start=xy(transform(vertices[i]));points2.push(
+mid?`(arc (start ${start}) (mid ${xy(transform(mid))}) (end ${xy(transform(vertices[++i]))}))`:`(xy ${start})`)}return points2.join(" ")};const trackLayers=track=>track.
+maskLayer?`(layers ${quote(track.layer)} ${quote(track.maskLayer)})${track.solderMaskMargin===void 0?"":` (solder_mask_margin ${fmt2(track.solderMaskMargin)})`}`:
+`(layer ${quote(track.layer)})`;const netName=new Map(board.nets.map(n=>[n.id,n.name]));const effects=t=>`(effects (font${t.fontFace?` (face ${quote(t.fontFace)}\
+)`:""} (size ${xy(t.size)}) (thickness ${fmt2(t.thickness)})${t.lineSpacing===void 0?"":` (line_spacing ${t.lineSpacing})`}${t.italic?" (italic yes)":""}${t.bold?
+" (bold yes)":""})${t.justify?.length?` (justify ${t.justify.join(" ")})`:""})`;const graphic=(g,prefix,footprintRotation=0)=>{const nativeLayers=g.maskLayer?`(\
+layers ${quote(g.layer)} ${quote(g.maskLayer)})`:`(layer ${quote(g.layer)}${g.text?.knockout?" knockout":""})`;const tail=`${nativeLayers}${g.netId?` (net ${quote(
+netName.get(g.netId))})`:""}${g.solderMaskMargin===void 0?"":` (solder_mask_margin ${fmt2(g.solderMaskMargin)})`} (uuid ${quote(g.id)})${g.locked?" (locked yes)":
+""})`;if(g.kind==="point")return`(point (at ${xy(g.start)}) (size ${fmt2(g.width)}) ${tail}`;const stroke=`(stroke (width ${g.nativeNoStroke?"-0.000001":fmt2(g.
+width)}) (type ${g.stroke??"default"}))`;if(g.textBox){const box=g.textBox;const t=g.text;const boundary=box.outline?`(pts ${box.outline.map(point3=>`(xy ${xy(point3)}\
+)`).join(" ")})`:`(start ${xy(g.start)}) (end ${xy(g.end)})`;const angle3=t.rotation?` (angle ${fmt2(t.rotation)})`:"";return`(${prefix}_text_box ${quote(t.value)}${g.
+locked?" (locked yes)":""} ${boundary} (margins ${box.margins.map(fmt2).join(" ")})${angle3} (layer ${quote(g.layer)}) (uuid ${quote(g.id)}) ${effects(t)} (bord\
+er ${box.border?"yes":"no"}) (stroke (width ${fmt2(box.strokeWidth)}) (type ${g.stroke??"default"})) (knockout ${t.knockout?"yes":"no"})${writePCBTextRenderCache(
+t.renderCache)})`}if(g.kind==="text"){const t=g.text;const unlocked=prefix==="fp"&&g.keepUpright===false?"(unlocked yes) ":"";return`(${prefix==="fp"&&t.property?
+`property ${quote(t.property)}`:`${prefix}_text${prefix==="fp"?" user":""}`} ${quote(t.value)} (at ${xy(g.start)} ${fmt2(t.rotation+footprintRotation)}) ${unlocked}${t.
+hidden?"(hide yes) ":""}${effects(t)}${writePCBTextRenderCache(t.renderCache)} ${tail}`}if(g.kind==="dimension"){const d=g.dimension,f=d.format,s=d.style,t=d.caption;
+const orientation=d.orientation===void 0?"":` (orientation ${d.orientation})`;const suppressZeroes=f?.suppressZeroes===void 0?"":` (suppress_zeroes ${f.suppressZeroes?
+"yes":"no"})`;const format2=f?` (format (prefix ${quote(f.prefix)}) (suffix ${quote(f.suffix)}) (units ${f.units}) (units_format ${f.unitsFormat}) (precision ${f.
+precision})${suppressZeroes}${f.overrideValue===void 0?"":` (override_value ${quote(f.overrideValue)})`})`:"";const caption=t?` (gr_text ${quote(t.value)} (at ${xy(
+t)} ${fmt2(t.rotation)}) (layer ${quote(g.layer)}${t.knockout?" knockout":""}) ${effects(t)}${writePCBTextRenderCache(t.renderCache)})`:"";return`(dimension (ty\
+pe ${d.type}) (layer ${quote(g.layer)}) (uuid ${quote(g.id)})${g.locked?" (locked yes)":""} (pts (xy ${xy(g.start)}) (xy ${xy(g.end)}))${d.height===void 0?"":` \
+(height ${fmt2(d.height)})`}${d.leaderLength===void 0?"":` (leader_length ${fmt2(d.leaderLength)})`}${orientation}${format2} (style (thickness ${fmt2(g.width)})\
+ (arrow_length ${fmt2(s.arrowLength)}) (text_position_mode ${s.textPositionMode})${s.arrowDirection?` (arrow_direction ${s.arrowDirection})`:""}${s.extensionHeight===
+void 0?"":` (extension_height ${fmt2(s.extensionHeight)})`} (extension_offset ${fmt2(s.extensionOffset)})${s.keepTextAligned===void 0?"":` (keep_text_aligned ${s.
+keepTextAligned?"yes":"no"})`}${s.textFrame===void 0?"":` (text_frame ${s.textFrame})`})${caption})`}if(g.kind==="arc")return`(${prefix}_arc (start ${xy(g.start)}\
+) (mid ${xy(g.mid)}) (end ${xy(g.end)}) ${stroke} ${tail}`;if(g.kind==="curve")return`(${prefix}_curve (pts ${[g.start,...g.points,g.end].map(p=>`(xy ${xy(p)})`).
+join(" ")}) ${stroke} ${tail}`;if(g.kind==="circle")return`(${prefix}_circle (center ${xy(g.start)}) (end ${xy(g.end)}) ${stroke} (fill ${g.fill?"yes":"no"}) ${tail}`;
+if(g.roundedRectRadius!==void 0)return`(${prefix}_rect (start ${xy(g.start)}) (end ${xy(g.points[1])}) (radius ${fmt2(g.roundedRectRadius)}) ${stroke} (fill ${g.
+fill?"yes":"no"}) ${tail}`;if(g.kind==="polygon"){const vertices=[g.start,...g.points??[],g.end];return`(${prefix}_poly (pts ${nativePolygonPoints(vertices,g.polygonArcs)}\
+) ${stroke} (fill ${g.fill?"yes":"no"}) ${tail}`}return`(${prefix}_line (start ${xy(g.start)}) (end ${xy(g.end)}) ${stroke} ${tail}`};const zone=(z,transform=p=>p)=>{
 const attribute=z.teardrop?` (attr (teardrop (type ${z.teardrop})))`:z.keepout?` (keepout ${Object.entries(z.keepout).map(([key,disabled])=>`(${key} ${disabled?
 "not_allowed":"allowed"})`).join(" ")})${z.nativePlacement?` (placement (enabled yes) (${z.nativePlacement.sourceKind} ${quote(z.nativePlacement.sourceName)}))`:
 ' (placement (enabled no) (sheetname ""))'}`:"";const thermalGap=!z.teardrop||z.thermalGap!==defaultPCBTeardropThermal?` (thermal_gap ${fmt2(z.thermalGap)})`:"";
@@ -739,12 +835,12 @@ anchor ${pad.customAnchor??"rect"}))`,writeSExpr(["primitives",...pad.nativeCust
 ) (anchor ${pad.customAnchor??"rect"}))`,`(primitives (gr_poly (pts ${pad.outline.map(p2=>`(xy ${fmt2(p2.x)} ${fmt2(p2.y)})`).join(" ")}) (width 0) (fill yes)))`);
 if(pad.removeUnusedLayers!==void 0)extras.push(`(remove_unused_layers ${pad.removeUnusedLayers?"yes":"no"})`);if(pad.keepEndLayers!==void 0)extras.push(`(keep_e\
 nd_layers ${pad.keepEndLayers?"yes":"no"})`);if(pad.zoneLayerConnections)extras.push(`(zone_layer_connections${pad.zoneLayerConnections.map(layer=>` ${quote(layer)}`).
-join("")})`);if(pad.teardrops)extras.push(writePCBTeardropSettings(pad.teardrops));if(pad.padstack)extras.push(writePCBPadstack(pad.padstack));const offset=pad.
-drillOffset;const anchor=offset?footprintPoint(pad,offset):pad;const dimensions=pad.drill===void 0?[]:pad.drillSlot?[`oval ${xy(padDrillSize(pad))}`]:[fmt2(pad.
-drill),...pad.nativeRoundDrillY===void 0?[]:[fmt2(pad.nativeRoundDrillY)]];const drillFields=offset?[...dimensions,`(offset ${fmt2(-offset.x)} ${fmt2(-offset.y)}\
-)`]:dimensions;const drill=drillFields.length?` (drill ${drillFields.join(" ")})`:"";lines2.push(`    (pad ${quote(pad.number)} ${pad.nativeConnect?"connect":pad.
-type} ${pad.shape} (at ${xy(anchor)} ${fmt2(pad.rotation+f.rotation)}) (size ${xy(pad.size)})${drill} (layers ${layers})${pad.netId?` (net ${quote(netName.get(pad.
-netId))})`:""} ${extras.join(" ")} (uuid ${quote(pad.id)}))`)}const radians=-f.rotation*Math.PI/180;const absolute=p2=>({x:f.x+p2.x*Math.cos(radians)-p2.y*Math.
+join("")})`);if(pad.teardrops)extras.push(writePCBTeardropSettings(pad.teardrops));if(pad.padstack)extras.push(writePCBPadstack(pad.padstack));const offset2=pad.
+drillOffset;const anchor=offset2?footprintPoint(pad,offset2):pad;const dimensions=pad.drill===void 0?[]:pad.drillSlot?[`oval ${xy(padDrillSize(pad))}`]:[fmt2(pad.
+drill),...pad.nativeRoundDrillY===void 0?[]:[fmt2(pad.nativeRoundDrillY)]];const drillFields=offset2?[...dimensions,`(offset ${fmt2(-offset2.x)} ${fmt2(-offset2.
+y)})`]:dimensions;const drill=drillFields.length?` (drill ${drillFields.join(" ")})`:"";lines2.push(`    (pad ${quote(pad.number)} ${pad.nativeConnect?"connect":
+pad.type} ${pad.shape} (at ${xy(anchor)} ${fmt2(pad.rotation+f.rotation)}) (size ${xy(pad.size)})${drill} (layers ${layers})${pad.netId?` (net ${quote(netName.get(
+pad.netId))})`:""} ${extras.join(" ")} (uuid ${quote(pad.id)}))`)}const radians=-f.rotation*Math.PI/180;const absolute=p2=>({x:f.x+p2.x*Math.cos(radians)-p2.y*Math.
 sin(radians),y:f.y+p2.x*Math.sin(radians)+p2.y*Math.cos(radians)});lines2.push(...(f.referencePoints??[]).map(p2=>`    (point (at ${xy(footprintPoint(f,p2))}) (\
 size ${fmt2(p2.size)}) (layer ${quote(p2.layer)}) (uuid ${quote(p2.id)}))`),...(f.zones??[]).map(z=>"    "+zone(z,absolute)),"  )");return lines2.join("\n")}))}
 chunks.push(...board.graphics.map(g=>retain(g,netName.get(g.netId??"")??"",()=>"  "+graphic(g,"gr"))));for(const t of board.tracks)chunks.push(retain(t,netName.
@@ -7578,7 +7674,7 @@ add(val(members,i).toLowerCase())}}const changed=new Map;for(const[id,zones]of z
 child(zone,"name")));if(names.some(name=>!name)||new Set(names).size!==zones.length)continue;for(let i=1;i<zones.length;i++){const zone=zones[i];if(children(zone,
 "uuid").length!==1)continue;const uuid2=child(zone,"uuid");changed.set(zone,zone.map(field=>field===uuid2?["uuid",quote(nativeIdentity(`KiCad PCB named zone UUI\
 D: ${id}: ${names[i]}`))]:field))}}return changed.size?board.map(record3=>Array.isArray(record3)?changed.get(record3)??record3:record3):board}var strokeTypes=["default","solid","dash","dot","dash_dot","dash_dot_dot"];var fail2=()=>{throw new Error("KiCad PCB: Unsupported native PCB table geometry or c\
-ell fields.")};function fields3(record3,offset,names){const result=new Map;for(const entry of record3.slice(offset)){if(!Array.isArray(entry)||typeof entry[0]!==
+ell fields.")};function fields3(record3,offset2,names){const result=new Map;for(const entry of record3.slice(offset2)){if(!Array.isArray(entry)||typeof entry[0]!==
 "string"||!names.includes(entry[0])||result.has(entry[0]))return fail2();result.set(entry[0],entry)}return result}function number(record3,index=1){const atom2=val(
 record3,index);const value=Number(atom2);return!atom2||!Number.isFinite(value)||Math.abs(value)>1e5?fail2():value}function point(record3){return record3?.length===
 3?{x:number(record3),y:number(record3,2)}:fail2()}function flag(record3){return record3?.length===2&&(record3[1]==="yes"||record3[1]==="no")?record3[1]==="yes":
@@ -7599,7 +7695,7 @@ effects","render_cache","locked"]);const span=cellFields.get("span");const nativ
 get("pts");if(span?.length!==3||span[1]!=="1"||span[2]!=="1"||nativeLayer?.length!==2||val(nativeLayer)!==layer||uuid2?.length!==2||!uuidPattern2.test(val(uuid2)))
 return fail2();let corners;if(outline){if(outline.length!==5||cellFields.has("start")||cellFields.has("end"))return fail2();corners=outline.slice(1).map(item=>Array.
 isArray(item)&&item[0]==="xy"?point(item):fail2())}else{const start=point(cellFields.get("start"));const end=point(cellFields.get("end"));corners=[start,{x:end.
-x,y:start.y},end,{x:start.x,y:end.y}]}const angle2=cellFields.has("angle")?number(cellFields.get("angle")):0;const rad=angle2*Math.PI/180;const[topLeft,topRight,
+x,y:start.y},end,{x:start.x,y:end.y}]}const angle3=cellFields.has("angle")?number(cellFields.get("angle")):0;const rad=angle3*Math.PI/180;const[topLeft,topRight,
 bottomRight,bottomLeft]=corners;const w=widths[index%columns];const h=heights[Math.floor(index/columns)];const corner=(dx,dy)=>({x:topLeft.x+dx*Math.cos(rad)+dy*
 Math.sin(rad),y:topLeft.y-dx*Math.sin(rad)+dy*Math.cos(rad)});if(!sameSize(Math.hypot(topRight.x-topLeft.x,topRight.y-topLeft.y),w)||!samePoint2(topRight,corner(
 w,0))||!samePoint2(bottomRight,corner(w,h))||!samePoint2(bottomLeft,corner(0,h)))return fail2();const text2=["gr_text_box",cell[1],...cell.slice(2).filter(entry=>entry!==
@@ -7612,7 +7708,7 @@ for(let col=0;col<columns-1;col++)for(let row=0;row<rows;row++){const style2=row
 col].corners;if(style2)line(start,end,style2)}for(let row=0;row<rows-1;row++)for(let col=0;col<columns;col++){const style2=row===0&&header?border:drawRows?separators:
 null;const[,,start,end]=cells[row*columns+col].corners;if(style2)line(start,end,style2)}if(external){const first=cells[0].corners[0];const right=cells[columns-1].
 corners[1];const bottom=cells.at(-1).corners[2];const left=cells[(rows-1)*columns].corners[3];line(first,right,border);line(right,bottom,border);line(bottom,left,
-border);line(left,first,border)}return{id,layer,cells:cells.map(cell=>cell.text),borders}}var round2=n=>Number(n.toFixed(6));var angle=n=>round2((n%360+360)%360);var fail3=message=>{throw new Error(`KiCad PCB: ${message}`)};function allow(node,names,context){
+border);line(left,first,border)}return{id,layer,cells:cells.map(cell=>cell.text),borders}}var round2=n=>Number(n.toFixed(6));var angle2=n=>round2((n%360+360)%360);var fail3=message=>{throw new Error(`KiCad PCB: ${message}`)};function allow(node,names,context){
 for(const n of node.filter(Array.isArray))if(!names.includes(String(n[0])))fail3(`${context} contains unsupported ${n[0]}.`)}function number2(n,index=1,fallback){
 if(!n||!val(n,index)){if(fallback!==void 0)return fallback;return fail3("Missing numeric field.")}const v=Number(val(n,index));if(!Number.isFinite(v)||Math.abs(
 v)>1e5)fail3(`Invalid precision or number ${val(n,index)}.`);return v}var footprintZoneOverrideNames=pcbFootprintZoneOverrideFields.map(([native])=>native);var padZoneOverrideNames=pcbPadZoneOverrideFields.
@@ -7688,7 +7784,7 @@ erence point");const anchor=child(n,"at");const size=child(n,"size");if(anchor?.
 "Invalid board reference point.");const start=point2(anchor);return{...common,kind,start,end:start,width:number2(size)}}if(kind==="text_box")return readBoardTextBox(
 n,common,readText);if(kind==="text"||kind==="property"){const inFootprint=footprintRotation!==void 0;allow(n,["at","layer","uuid","effects","hide","locked","ren\
 der_cache",...inFootprint?["unlocked"]:[]],"text");const placement2=inFootprint?footprintTextPlacement(n,fail3):{at:child(n,"at")};const at=point2(placement2.at);
-const t=readText(n,val(n,kind==="property"||n[0]==="fp_text"?2:1),placement2.at);t.rotation=angle(t.rotation-(footprintRotation??0));if(kind==="property")t.property=
+const t=readText(n,val(n,kind==="property"||n[0]==="fp_text"?2:1),placement2.at);t.rotation=angle2(t.rotation-(footprintRotation??0));if(kind==="property")t.property=
 val(n);return{...common,kind:"text",start:at,end:{...at},text:t,..."unlocked"in placement2&&placement2.unlocked?{keepUpright:false}:{}}}if(kind==="dimension"){allow(
 n,["type","layer","uuid","pts","height","orientation","leader_length","format","style","gr_text","locked"],"dimension");const pts=points(child(n,"pts"));if(pts.
 length!==2)fail3("Only two-anchor dimensions are supported.");const f=child(n,"format"),s=child(n,"style"),t=child(n,"gr_text");const dimensionType=val(child(n,
@@ -7805,11 +7901,11 @@ elta","chamfer_ratio","chamfer","options","primitives",...padZoneOverrideNames,"
 etadata.`)}const drills=children(p,"drill");if(drills.length>1)fail3("A pad repeats its drill.");const type=val(p,2)==="connect"?"smd":val(p,2);const drill=readPadDrill(
 drills[0],fail3,type==="smd");const shape2=val(p,3);const nativeSize=point2(child(p,"size"));if(nativeSize.x<1e-6||nativeSize.y<1e-6)fail3("Pad dimensions must \
 be positive.");const size=shape2==="circle"?{x:nativeSize.x,y:nativeSize.x}:nativeSize;const customPad=readBoardCustomPad(p,{type,shape:shape2,size,drillOffset:drill.
-drillOffset},fail3);const padRotation=angle(number2(child(p,"at"),3,0)-rotation);const anchor=point2(child(p,"at"));const offset=drill.drillOffset;const copper=offset?
-footprintPoint({...anchor,rotation:padRotation},{x:-offset.x,y:-offset.y}):anchor;const teardrops=readPCBTeardropSettings(p,fail3);const padId=id(p,`fp:${fi}:pa\
-d:${pi}`);const roundrectRatio=readPCBPadRoundRectRatio(p,fail3);const trapezoidDelta=readPCBPadTrapezoidDelta(p,fail3);const postMachining=readPCBPadPostMachining(
+drillOffset},fail3);const padRotation2=angle2(number2(child(p,"at"),3,0)-rotation);const anchor=point2(child(p,"at"));const offset2=drill.drillOffset;const copper=offset2?
+footprintPoint({...anchor,rotation:padRotation2},{x:-offset2.x,y:-offset2.y}):anchor;const teardrops=readPCBTeardropSettings(p,fail3);const padId=id(p,`fp:${fi}\
+:pad:${pi}`);const roundrectRatio=readPCBPadRoundRectRatio(p,fail3);const trapezoidDelta=readPCBPadTrapezoidDelta(p,fail3);const postMachining=readPCBPadPostMachining(
 p,fail3);const padstack=readPCBPadstack(p,fail3);const result={id:padId,...lock(p,padId),number:val(p),type,...val(p,2)==="connect"?{nativeConnect:true}:{},shape:shape2,
-...copper,rotation:padRotation,...drill,size,...roundrectRatio===void 0?{}:{roundrectRatio},...trapezoidDelta?{trapezoidDelta}:{},...postMachining?{postMachining}:
+...copper,rotation:padRotation2,...drill,size,...roundrectRatio===void 0?{}:{roundrectRatio},...trapezoidDelta?{trapezoidDelta}:{},...postMachining?{postMachining}:
 {},...padstack?{padstack}:{},...customPad,...readPCBPadFabricationProperty(p,fail3),...readPCBPadPruning(p,fail3),...teardrops?{teardrops}:{},...readZoneOverrides(
 p),netId:net(p),layers:child(p,"layers").slice(1).map((_,i)=>val(child(p,"layers"),i+1))};validatePCBPadTrapezoid(result,fail3);for(const[key,native]of[["dieLen\
 gth","die_length"],["dieDelay","die_delay"],["chamferRatio","chamfer_ratio"],["solderMaskMargin","solder_mask_margin"],["solderPasteMargin","solder_paste_margin"],
@@ -7897,10 +7993,10 @@ return owned}function invalid2(message){throw new Error(`Invalid OpenPE project:
 if(seen.has(item.order))invalid2(`duplicate ${name} order ${item.order}.`);seen.add(item.order)}return items.sort((a,b)=>a.order-b.order).map(({order:_order,...item})=>item)}
 var vector=(value,n)=>value.x===n&&value.y===n&&value.z===n;var ownedPackedFootprints=new WeakMap;function packFootprint(footprint,order){const reusable=isOwnedProjectNode(
 footprint);const cached2=reusable?ownedPackedFootprints.get(footprint):void 0;if(cached2?.order===order)return cached2;const{symbolId:_symbolId,models:models3,...body}=footprint;
-const result={...body,order,...models3?{models:models3.map(model=>{const{offset,scale,rotation,...rest}=model;return{...rest,...!vector(offset,0)?{offset}:{},...!vector(
-scale,1)?{scale}:{},...!vector(rotation,0)?{rotation}:{}}})}:{}};if(reusable){const owned=ownProjectData(result);ownedPackedFootprints.set(footprint,owned);return owned}
-return result}function unpackFootprint(footprint,symbolId){const{models:models3,...body}=footprint;return{...body,symbolId,...models3?{models:models3.map(model=>({
-...model,offset:model.offset??{x:0,y:0,z:0},scale:model.scale??{x:1,y:1,z:1},rotation:model.rotation??{x:0,y:0,z:0}}))}:{}}}var ownedPackedComponents=new WeakMap;
+const result={...body,order,...models3?{models:models3.map(model=>{const{offset:offset2,scale:scale2,rotation,...rest}=model;return{...rest,...!vector(offset2,0)?
+{offset:offset2}:{},...!vector(scale2,1)?{scale:scale2}:{},...!vector(rotation,0)?{rotation}:{}}})}:{}};if(reusable){const owned=ownProjectData(result);ownedPackedFootprints.
+set(footprint,owned);return owned}return result}function unpackFootprint(footprint,symbolId){const{models:models3,...body}=footprint;return{...body,symbolId,...models3?
+{models:models3.map(model=>({...model,offset:model.offset??{x:0,y:0,z:0},scale:model.scale??{x:1,y:1,z:1},rotation:model.rotation??{x:0,y:0,z:0}}))}:{}}}var ownedPackedComponents=new WeakMap;
 var ownedAttachedComponents=new WeakMap;var ownedBoardNetworks=new WeakMap;var ownedCopperRecords=new WeakMap;var ownedNetPackets=new WeakMap;function packCopper(item,order){
 const cached2=ownedCopperRecords.get(item);if(cached2?.order===order)return cached2.packet;const{netId:_netId,...data}=item;if(!isOwnedProjectNode(item))return{
 ...data,order};const packet=ownProjectData({...data,order});ownedCopperRecords.set(item,{order,packet});return packet}function unlinkedCopper(items){const result=[];
@@ -7978,9 +8074,9 @@ layers:pcb.layers,nets,footprints:ordered(footprints,"footprint"),graphics:pcb.g
 nativeTables}:{},...pcb.groupLocks?.length?{groupLocks:pcb.groupLocks}:{},tracks:[],vias:[],zones:[]};for(const key of["tracks","arcTracks","vias","zones"]){const items=[];
 for(const net of boardNets)for(const item of net.pcb[key]??[])items.push({...item,netId:net.id});if(key==="zones"){for(const zone of pcb.zones??[])items.push({...zone,
 netId:null})}else{for(const item of pcb[key]??[])items.push({...item,netId:""})}if(key!=="arcTracks"||items.length)board[key]=ordered(items,`PCB ${key}`)}}return{
-...rest,version:1,schematic:sheet,...board?{pcb:board}:{}}}var details=(node,excluded)=>{const offset=node[0]==="property"?3:["label","global_label"].includes(String(node[0]))?2:1;return node.slice(offset).flatMap(v=>{if(Array.
-isArray(v))return excluded.includes(String(v[0]))?[]:[v];if(node[0]==="property"&&v==="hide")return[["hide","yes"]];throw new Error(`Unsupported KiCad metadata \
-atom in ${node[0]}. Remove the unsupported attribute before importing.`)})};var position=node=>({x:num(child(node,"at")),y:num(child(node,"at"),2)});var located=(node,excluded=[])=>({
+...rest,version:1,schematic:sheet,...board?{pcb:board}:{}}}var details=(node,excluded)=>{const offset2=node[0]==="property"?3:["label","global_label"].includes(String(node[0]))?2:1;return node.slice(offset2).flatMap(v=>{
+if(Array.isArray(v))return excluded.includes(String(v[0]))?[]:[v];if(node[0]==="property"&&v==="hide")return[["hide","yes"]];throw new Error(`Unsupported KiCad \
+metadata atom in ${node[0]}. Remove the unsupported attribute before importing.`)})};var position=node=>({x:num(child(node,"at")),y:num(child(node,"at"),2)});var located=(node,excluded=[])=>({
 id:val(child(node,"uuid")),position:position(node),kicad:details(node,["uuid","at",...excluded])});var nativeDefaults=nodes=>new Map(nodes.map(node=>[String(node[0]),
 JSON.stringify(node)]));var componentDefaults=nativeDefaults([["body_style","1"],["exclude_from_sim","no"],["in_bom","yes"],["on_board","yes"],["in_pos_files","\
 yes"],["dnp","no"]]);var fieldDefaults=nativeDefaults([["show_name","no"],["do_not_autoplace","no"]]);var wireDefaults=nativeDefaults([["stroke",["width","0"],[
@@ -8161,10 +8257,11 @@ assigned":["No model assigned","warning"]};var assemblyRuleIds=Object.keys(assem
 useKiCadClearance:false,clearanceOverrides:[],severities:{}};var workbenchPCBDesignRules={...defaultPCBDesignRules,useKiCadClearance:true,holeToHole:pcbDesignRuleLimits.
 holeToHole[1],minTextHeight:pcbDesignRuleLimits.minTextHeight[1],minTextThickness:pcbDesignRuleLimits.minTextThickness[1]};function validPCBDesignRuleLimit(value){
 return typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=1e3}function nativeRuleObject(value){if(value===void 0)return{};if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("KiCad board settings and c\
-onstraints must be JSON objects.");return value}function readKiCadPCBDesignRuleLimits(project,defaults){const board=nativeRuleObject(project.board);const design=nativeRuleObject(board.design_settings);const rules=nativeRuleObject(
-design.rules);return Object.fromEntries(pcbDesignRuleLimitKeys.map(key=>{const[,defaultValue,nativeKey]=pcbDesignRuleLimits[key];const value=Object.hasOwn(rules,
-nativeKey)?rules[nativeKey]:defaults?.[key]??defaultValue;if(!validPCBDesignRuleLimit(value))throw new Error(`KiCad constraint ${nativeKey} is outside the suppo\
-rted 0 to 1000 mm range.`);return[key,value]}))}function exportAssemblyZip(files2){return storedZip(files2,false,512)}function storedZip(files2,native,limit=128){if(files2.length>limit)throw new Error("Too ma\
+onstraints must be JSON objects.");return value}function loadKiCadPCBDesignRuleLimits(source,defaults){const project=nativeRuleObject(source===void 0?void 0:JSON.
+parse(source));return readKiCadPCBDesignRuleLimits(project,defaults)}function readKiCadPCBDesignRuleLimits(project,defaults){const board=nativeRuleObject(project.
+board);const design=nativeRuleObject(board.design_settings);const rules=nativeRuleObject(design.rules);return Object.fromEntries(pcbDesignRuleLimitKeys.map(key=>{
+const[,defaultValue,nativeKey]=pcbDesignRuleLimits[key];const value=Object.hasOwn(rules,nativeKey)?rules[nativeKey]:defaults?.[key]??defaultValue;if(!validPCBDesignRuleLimit(
+value))throw new Error(`KiCad constraint ${nativeKey} is outside the supported 0 to 1000 mm range.`);return[key,value]}))}function exportAssemblyZip(files2){return storedZip(files2,false,512)}function storedZip(files2,native,limit=128){if(files2.length>limit)throw new Error("Too ma\
 ny export files.");const encoder=new TextEncoder,names=new Set;let length=22;const entries=files2.map(file=>{const valid=native?safeName(file.name)&&nativeName(
 file.name)&&!/\.fcstd$/i.test(file.name):file.name&&file.name.length<=200&&!/[\\/\x00-\x1f]/.test(file.name)&&![".",".."].includes(file.name);if(!valid||names.has(
 file.name.toLowerCase()))throw new Error("Invalid export archive filename.");names.add(file.name.toLowerCase());const name=encoder.encode(file.name),bytes="byte\
@@ -8424,22 +8521,22 @@ PMTMVN","J\\XTQT RNZP[T[VZWYXWXQWOVNTMPMNN","G\\LFL[ RLKTKVLWMXOXRWTVUTVLV","H[M
 [VZXXYVZRZOYKXIVGSFQFNGMH RROQPRQSPRORQ"];function pcbStrokeText(text2,origin){if(text2.fontFace||text2.knockout)return{unsupported:"native font faces or knockout text"};const value=pcbTextDisplayValue(
 text2);if(/\$\{|[~^_]\{/.test(value))return{unsupported:"unresolved or formatted text"};const lines=[];for(const line of value.split("\n")){const encoded=[];for(const char of line){
 const code=char.codePointAt(0);const glyph=manufacturing_font_default[code-32];if(!glyph||glyph===manufacturing_font_default[127-32])return{unsupported:`text ch\
-aracter U+${code.toString(16).toUpperCase()}`};encoded.push(glyph)}lines.push(encoded)}const angle2=-text2.rotation*Math.PI/180;const cos=Math.cos(angle2);const sin=Math.
-sin(angle2);const mirror=text2.justify?.includes("mirror")?-1:1;const spacing=pcbTextLineAdvance(text2);const top=text2.justify?.includes("top")?text2.size.y:text2.
+aracter U+${code.toString(16).toUpperCase()}`};encoded.push(glyph)}lines.push(encoded)}const angle3=-text2.rotation*Math.PI/180;const cos=Math.cos(angle3);const sin=Math.
+sin(angle3);const mirror=text2.justify?.includes("mirror")?-1:1;const spacing=pcbTextLineAdvance(text2);const top=text2.justify?.includes("top")?text2.size.y:text2.
 justify?.includes("bottom")?-(lines.length-1)*spacing:text2.size.y/2-(lines.length-1)*spacing/2;const advance=glyph=>(glyph.charCodeAt(1)-glyph.charCodeAt(0))*text2.
-size.x/21;const paths=[];for(const[index,line]of lines.entries()){const lineWidth=line.reduce((width,glyph)=>width+advance(glyph),0);let cursor=text2.justify?.includes(
-"left")?0:text2.justify?.includes("right")?-lineWidth:-lineWidth/2;for(const glyph of line){let path=[];const left=glyph.charCodeAt(0);for(let i=2;i<glyph.length;i+=
-2){if(glyph.slice(i,i+2)===" R"){if(path.length>1)paths.push(path);path=[];continue}const y=(glyph.charCodeAt(i+1)-82-8)*text2.size.y/21;const x=(cursor+(glyph.
-charCodeAt(i)-left)*text2.size.x/21-(text2.italic?y/8:0))*mirror;const yy=y+top+index*spacing;path.push({x:origin.x+x*cos-yy*sin,y:origin.y+x*sin+yy*cos})}if(path.
-length>1)paths.push(path);cursor+=advance(glyph)}}return{paths,width:text2.thickness||Math.min(text2.size.x,text2.size.y)/(text2.bold?5:8)}}function supportsPanelLabels(shape2){while(shape2.boolean?.operation==="difference"){const target=shape2.boolean.operands[0];if(Object.values(target.rotation).some(
+size.x/21;const paths2=[];for(const[index,line]of lines.entries()){const lineWidth=line.reduce((width,glyph)=>width+advance(glyph),0);let cursor=text2.justify?.
+includes("left")?0:text2.justify?.includes("right")?-lineWidth:-lineWidth/2;for(const glyph of line){let path=[];const left=glyph.charCodeAt(0);for(let i=2;i<glyph.
+length;i+=2){if(glyph.slice(i,i+2)===" R"){if(path.length>1)paths2.push(path);path=[];continue}const y=(glyph.charCodeAt(i+1)-82-8)*text2.size.y/21;const x=(cursor+
+(glyph.charCodeAt(i)-left)*text2.size.x/21-(text2.italic?y/8:0))*mirror;const yy=y+top+index*spacing;path.push({x:origin.x+x*cos-yy*sin,y:origin.y+x*sin+yy*cos})}
+if(path.length>1)paths2.push(path);cursor+=advance(glyph)}}return{paths:paths2,width:text2.thickness||Math.min(text2.size.x,text2.size.y)/(text2.bold?5:8)}}function supportsPanelLabels(shape2){while(shape2.boolean?.operation==="difference"){const target=shape2.boolean.operands[0];if(Object.values(target.rotation).some(
 Boolean)||Object.values(target.position).some(n=>Math.abs(n)>1e-6))return false;shape2=target.shape}return shape2.kind==="box"||shape2.profile?.kind==="rectangl\
 e"}function panelLegend(label){const h=label.heightMm;const lines=pcbStrokeText({value:label.text,size:{x:h*.88,y:h},thickness:h*.16,rotation:label.rotation},{x:0,
 y:0});if("unsupported"in lines)throw new Error("Unsupported panel label "+lines.unsupported+".");if(!lines.paths.length)throw new Error("Enter a terminal name.");
 const points2=lines.paths.flat();function axis(key,padding){const values=points2.map(p=>p[key]);const min=Math.min(...values),max=Math.max(...values);return{center:(min+
 max)/2,span:max-min+padding*h}}const vertical=label.rotation===90||label.rotation===270;const x=axis("x",vertical?1:1.5);const y=axis("y",vertical?1.5:1);return{
 x:label.x,y:label.y,width:x.span,height:y.span,stroke:lines.width,paths:lines.paths.map(path=>path.map(p=>({x:p.x-x.center+label.x,y:p.y-y.center+label.y})))}}function printObstacles(body,boundsOf){
-const top=body.size.z/2;const obstacles=[];function tool(operand,offset={x:0,y:0,z:0}){const{position:position2,rotation,shape:shape2}=operand;const at={x:position2.
-x+offset.x,y:position2.y+offset.y,z:position2.z+offset.z};if(shape2.boolean?.operation==="union"&&!Object.values(rotation).some(Boolean)){for(const child2 of shape2.
+const top=body.size.z/2;const obstacles=[];function tool(operand,offset2={x:0,y:0,z:0}){const{position:position2,rotation,shape:shape2}=operand;const at={x:position2.
+x+offset2.x,y:position2.y+offset2.y,z:position2.z+offset2.z};if(shape2.boolean?.operation==="union"&&!Object.values(rotation).some(Boolean)){for(const child2 of shape2.
 boolean.operands)tool(child2,at);return}const{min,max}=boundsOf({...operand,position:at});if(max.z>=top-1e-6&&min.z<=top+1e-6)obstacles.push({x:(min.x+max.x)/2,
 y:(min.y+max.y)/2,width:max.x-min.x,height:max.y-min.y})}let stock=body;for(;;){for(const{edges,distanceMm:d}of stock.finishes??[])for(const{min,max}of edges)if(max.
 z+d>=top)obstacles.push({x:(min.x+max.x)/2,y:(min.y+max.y)/2,width:max.x-min.x+2*d,height:max.y-min.y+2*d});if(!stock.boolean)break;tool(stock.boolean.operands[1]);
@@ -8504,20 +8601,20 @@ cone"){const axis={x:sy,y:-sx*cy,z:cx*cy};for(const key of["x","y","z"]){const d
 max(0,1-axis[key]**2));min[key]=operand.position[key]+Math.min(dz,-dz-span);max[key]=operand.position[key]+Math.max(dz,-dz+span)}return{min,max}}for(const x of[
 -operand.shape.size.x/2,operand.shape.size.x/2])for(const y of[-operand.shape.size.y/2,operand.shape.size.y/2])for(const z of[-operand.shape.size.z/2,operand.shape.
 size.z/2]){const zx=cz*x-sz*y,zy=sz*x+cz*y,yx=cy*zx+sy*z,yz=-sy*zx+cy*z,point3={x:yx+operand.position.x,y:cx*zy-sx*yz+operand.position.y,z:sx*zy+cx*yz+operand.position.
-z};for(const axis of["x","y","z"]){min[axis]=Math.min(min[axis],point3[axis]);max[axis]=Math.max(max[axis],point3[axis])}}return{min,max}}function booleanBounds(operation){
-const[target,tool]=operation.operands.map(modelCadOperandBounds);if(operation.operation==="difference")return target;const min={...target.min},max={...target.max};
-for(const axis of["x","y","z"]){min[axis]=operation.operation==="union"?Math.min(min[axis],tool.min[axis]):Math.max(min[axis],tool.min[axis]);max[axis]=operation.
-operation==="union"?Math.max(max[axis],tool.max[axis]):Math.min(max[axis],tool.max[axis])}return{min,max}}function modelCadBooleanOperand(target,tool,operation){
-const operands=[{...target,position:{...target.position}},{...tool,position:{...tool.position}}];const bounds=booleanBounds({operation,operands});const position2={
+z};for(const axis of["x","y","z"]){min[axis]=Math.min(min[axis],point3[axis]);max[axis]=Math.max(max[axis],point3[axis])}}return{min,max}}function booleanBounds(operation2){
+const[target,tool]=operation2.operands.map(modelCadOperandBounds);if(operation2.operation==="difference")return target;const min={...target.min},max={...target.
+max};for(const axis of["x","y","z"]){min[axis]=operation2.operation==="union"?Math.min(min[axis],tool.min[axis]):Math.max(min[axis],tool.min[axis]);max[axis]=operation2.
+operation==="union"?Math.max(max[axis],tool.max[axis]):Math.min(max[axis],tool.max[axis])}return{min,max}}function modelCadBooleanOperand(target,tool,operation2){
+const operands=[{...target,position:{...target.position}},{...tool,position:{...tool.position}}];const bounds=booleanBounds({operation:operation2,operands});const position2={
 x:(bounds.min.x+bounds.max.x)/2,y:(bounds.min.y+bounds.max.y)/2,z:(bounds.min.z+bounds.max.z)/2};const size={x:bounds.max.x-bounds.min.x,y:bounds.max.y-bounds.min.
 y,z:bounds.max.z-bounds.min.z};for(const operand of operands)for(const axis of["x","y","z"])operand.position[axis]-=position2[axis];return{shape:{kind:"boolean",
-size,boolean:{operation,operands}},position:position2,rotation:{x:0,y:0,z:0}}}function newModelCadBooleanObject(target,tool,operation,resultId=uid()){validateModelCadObject(
-target);validateModelCadObject(tool);if(target.id===tool.id)return fail4("Choose two different bodies for a Boolean operation.");if(tool.labels||target.labels&&
-operation!=="difference")return fail4("Remove panel labels before changing their supporting face.");const operand=body=>({shape:modelCadShape(body),position:{...body.
-position},rotation:{...body.rotation}});const result=modelCadBooleanOperand(operand(target),operand(tool),operation);return validateModelCadObject({id:resultId,
-name:`${target.name.slice(0,65)} ${operation}`,...result.shape,position:result.position,rotation:result.rotation,material:target.material,opacity:target.opacity,
-...target.footprintId&&{footprintId:target.footprintId},...target.labels&&{labels:structuredClone(target.labels)},...target.color===void 0?{}:{color:target.color}})}
-function validateModelCadObject(input){const result=checkObject(input);if(!result.valid)return fail4(`Invalid object: ${result.error}.`);return validateObjectParameters(
+size,boolean:{operation:operation2,operands}},position:position2,rotation:{x:0,y:0,z:0}}}function newModelCadBooleanObject(target,tool,operation2,resultId=uid()){
+validateModelCadObject(target);validateModelCadObject(tool);if(target.id===tool.id)return fail4("Choose two different bodies for a Boolean operation.");if(tool.
+labels||target.labels&&operation2!=="difference")return fail4("Remove panel labels before changing their supporting face.");const operand=body=>({shape:modelCadShape(
+body),position:{...body.position},rotation:{...body.rotation}});const result=modelCadBooleanOperand(operand(target),operand(tool),operation2);return validateModelCadObject(
+{id:resultId,name:`${target.name.slice(0,65)} ${operation2}`,...result.shape,position:result.position,rotation:result.rotation,material:target.material,opacity:target.
+opacity,...target.footprintId&&{footprintId:target.footprintId},...target.labels&&{labels:structuredClone(target.labels)},...target.color===void 0?{}:{color:target.
+color}})}function validateModelCadObject(input){const result=checkObject(input);if(!result.valid)return fail4(`Invalid object: ${result.error}.`);return validateObjectParameters(
 input)}function validateObjectParameters(body){if(!body.name.trim())return fail4("An object name is required.");validateModelCadShape(modelCadShape(body));if(body.
 labels)validatePanelLabels(body,modelCadOperandBounds);return body}var validatedModels=new WeakSet;function validateModelCad(input){const model=input;if(validatedModels.
 has(model))return model;const result=checkModel(input);if(!result.valid)return fail4(`Invalid model: ${result.error}.`);if(JSON.stringify(model).length>256e3)return fail4(
@@ -8542,36 +8639,36 @@ cuts,origin,rotation,id,name,material,opacity,color,footprintId,labels}=input;co
 position:body.center,rotation:angles2});const base=place(stock,zero());const stockProfile=original?.profile;if(stockProfile?.kind==="rectangle"&&base.shape.kind===
 "box"||stockProfile?.kind==="circle"&&base.shape.kind==="cylinder"&&base.shape.topDiameterMm===void 0){base.shape=validateModelCadShape({...base.shape,kind:"ext\
 rusion",profile:{kind:stockProfile.kind}})}let part2=base;const tools=cuts.map(cut=>place(cut,cut.rotation));const groups=[];if(original&&unrotated(stock.center)&&
-cuts.length===original.part.cuts.length){let revise2=function(tool){const operation=tool.shape.boolean;if(!operation){const previous=original.part.cuts[index];const member=tools[index++];
-const position3={...tool.position};for(const axis of["x","y","z"])if(member.position[axis]!==previous.center[axis])position3[axis]+=member.position[axis]-previous.
-center[axis];return{...member,position:position3}}const operands=[revise2(operation.operands[0]),revise2(operation.operands[1])];const size={...tool.shape.size};
-for(const operand of operands){const{min,max}=modelCadOperandBounds(operand);for(const axis of["x","y","z"]){const extent=2*Math.max(Math.abs(min[axis]),Math.abs(
-max[axis]));if(extent>size[axis]+1e-9)size[axis]=extent}}return{...tool,shape:{...tool.shape,size,boolean:{...operation,operands}}}};var revise=revise2;let index=0;
-for(const tool of original.groups)groups.push(revise2(tool))}else{for(let n=1;n<=tools.length;n*=2)groups.push(unionMachiningTools(tools.slice(n-1,2*n-1)))}for(const tool of groups){
-const position3={x:tool.position.x-stock.center.x,y:tool.position.y-stock.center.y,z:tool.position.z-stock.center.z};part2={...base,shape:{kind:"boolean",size:base.
-shape.size,boolean:{operation:"difference",operands:[{...part2,position:zero()},{...tool,position:position3}]}}}}const position2=add(origin,stock.center);for(const axis of[
-"x","y","z"])if(origin[axis]&&stock.center[axis])position2[axis]=Number(position2[axis].toFixed(9));return validateModelCadObject({id,name,...part2.shape,position:position2,
-rotation,material,opacity,...color===void 0?{}:{color},...footprintId&&{footprintId},...labels&&{labels:structuredClone(labels)}})}function editableShape(shape2){
-const edge=shape2.edgeTreatment?{edgeTreatment:shape2.edgeTreatment}:{};if(shape2.kind==="box")return{kind:"box",size:shape2.size,...edge};if(shape2.kind==="cyl\
-inder")return{kind:"cylinder",diameterMm:shape2.size.x,heightMm:shape2.size.z,...shape2.topDiameterMm===void 0?{}:{topDiameterMm:shape2.topDiameterMm},...edge};
-if(shape2.kind!=="extrusion")return null;const hex={kind:"hexagon",acrossFlatsMm:shape2.size.y,heightMm:shape2.size.z,...edge};return JSON.stringify(modelCadShape(
-shape2))===JSON.stringify(modelCadShape(machiningShape(hex)))?hex:null}function modelCadMachining(body){const definition=machiningDefinition(body);return definition?
-structuredClone(definition.part):null}function machiningDefinition(body){const{id,name,material,color,opacity,position:position2,rotation}=body;const cuts=[];function collect(tool,offset){
-if(tool.shape.finishes)return false;const center=add(offset,tool.position);if(tool.shape.boolean)return unrotated(tool.rotation)&&tool.shape.boolean.operation===
-"union"&&tool.shape.boolean.operands.every(child2=>collect(child2,center));const shape3=editableShape(tool.shape);if(!shape3)return false;cuts.push({shape:shape3,
-center,rotation:tool.rotation});return true}let base=modelCadShape(body);const groups=[];while(base.boolean){const[target,tool]=base.boolean.operands;if(base.boolean.
-operation!=="difference"||!unrotated(target.rotation)||!unrotated(target.position))return null;groups.push(tool);if(target.shape.finishes)return null;base=target.
-shape}const profile=base.kind==="extrusion"?base.profile:void 0;const edge=base.edgeTreatment?{edgeTreatment:base.edgeTreatment}:{};const shape2=profile?.kind===
-"rectangle"?{kind:"box",size:base.size,...edge}:profile?.kind==="circle"?{kind:"cylinder",diameterMm:base.size.x,heightMm:base.size.z,...edge}:editableShape(base);
-if(!shape2)return null;groups.reverse();for(const tool of groups)if(!collect(tool,zero()))return null;const part2={id,name,material,opacity,...color===void 0?{}:
-{color},...body.footprintId&&{footprintId:body.footprintId},...body.labels&&{labels:structuredClone(body.labels)},origin:position2,rotation,stock:{shape:shape2,
-center:zero()},cuts};if(!check(part2).valid)return null;return{part:part2,profile,groups}}function updateMachinedSolid(existing,input){const original=machiningDefinition(
-existing);if(!original)throw new Error("This solid cannot be edited as stock and cutters.");const next=buildMachinedSolid(input,original);if(next.id!==existing.
-id)throw new Error("The solid identity changed.");if(modelCadGeometryKey(next)!==modelCadGeometryKey(buildMachinedSolid(original.part,original)))return existing.
-finishes?validateModelCadObject({...next,finishes:structuredClone(existing.finishes)}):next;const result=structuredClone(existing);result.name=next.name;result.
-position=next.position;result.rotation=next.rotation;result.material=next.material;result.opacity=next.opacity;if(next.color===void 0)delete result.color;else result.
-color=next.color;if(next.footprintId===void 0)delete result.footprintId;else result.footprintId=next.footprintId;if(next.labels===void 0)delete result.labels;else
-result.labels=next.labels;return result}var zero2=()=>({x:0,y:0,z:0});var add2=(a,b)=>({x:a.x+b.x,y:a.y+b.y,z:a.z+b.z});var minus=(a,b)=>({x:a.x-b.x,y:a.y-b.y,z:a.z-b.z});var similar=(a,b)=>Math.hypot(
+cuts.length===original.part.cuts.length){let revise2=function(tool){const operation2=tool.shape.boolean;if(!operation2){const previous=original.part.cuts[index];
+const member=tools[index++];const position3={...tool.position};for(const axis of["x","y","z"])if(member.position[axis]!==previous.center[axis])position3[axis]+=
+member.position[axis]-previous.center[axis];return{...member,position:position3}}const operands=[revise2(operation2.operands[0]),revise2(operation2.operands[1])];
+const size={...tool.shape.size};for(const operand of operands){const{min,max}=modelCadOperandBounds(operand);for(const axis of["x","y","z"]){const extent=2*Math.
+max(Math.abs(min[axis]),Math.abs(max[axis]));if(extent>size[axis]+1e-9)size[axis]=extent}}return{...tool,shape:{...tool.shape,size,boolean:{...operation2,operands}}}};
+var revise=revise2;let index=0;for(const tool of original.groups)groups.push(revise2(tool))}else{for(let n=1;n<=tools.length;n*=2)groups.push(unionMachiningTools(
+tools.slice(n-1,2*n-1)))}for(const tool of groups){const position3={x:tool.position.x-stock.center.x,y:tool.position.y-stock.center.y,z:tool.position.z-stock.center.
+z};part2={...base,shape:{kind:"boolean",size:base.shape.size,boolean:{operation:"difference",operands:[{...part2,position:zero()},{...tool,position:position3}]}}}}
+const position2=add(origin,stock.center);for(const axis of["x","y","z"])if(origin[axis]&&stock.center[axis])position2[axis]=Number(position2[axis].toFixed(9));return validateModelCadObject(
+{id,name,...part2.shape,position:position2,rotation,material,opacity,...color===void 0?{}:{color},...footprintId&&{footprintId},...labels&&{labels:structuredClone(
+labels)}})}function editableShape(shape2){const edge=shape2.edgeTreatment?{edgeTreatment:shape2.edgeTreatment}:{};if(shape2.kind==="box")return{kind:"box",size:shape2.
+size,...edge};if(shape2.kind==="cylinder")return{kind:"cylinder",diameterMm:shape2.size.x,heightMm:shape2.size.z,...shape2.topDiameterMm===void 0?{}:{topDiameterMm:shape2.
+topDiameterMm},...edge};if(shape2.kind!=="extrusion")return null;const hex={kind:"hexagon",acrossFlatsMm:shape2.size.y,heightMm:shape2.size.z,...edge};return JSON.
+stringify(modelCadShape(shape2))===JSON.stringify(modelCadShape(machiningShape(hex)))?hex:null}function modelCadMachining(body){const definition=machiningDefinition(
+body);return definition?structuredClone(definition.part):null}function machiningDefinition(body){const{id,name,material,color,opacity,position:position2,rotation}=body;
+const cuts=[];function collect(tool,offset2){if(tool.shape.finishes)return false;const center=add(offset2,tool.position);if(tool.shape.boolean)return unrotated(
+tool.rotation)&&tool.shape.boolean.operation==="union"&&tool.shape.boolean.operands.every(child2=>collect(child2,center));const shape3=editableShape(tool.shape);
+if(!shape3)return false;cuts.push({shape:shape3,center,rotation:tool.rotation});return true}let base=modelCadShape(body);const groups=[];while(base.boolean){const[
+target,tool]=base.boolean.operands;if(base.boolean.operation!=="difference"||!unrotated(target.rotation)||!unrotated(target.position))return null;groups.push(tool);
+if(target.shape.finishes)return null;base=target.shape}const profile=base.kind==="extrusion"?base.profile:void 0;const edge=base.edgeTreatment?{edgeTreatment:base.
+edgeTreatment}:{};const shape2=profile?.kind==="rectangle"?{kind:"box",size:base.size,...edge}:profile?.kind==="circle"?{kind:"cylinder",diameterMm:base.size.x,
+heightMm:base.size.z,...edge}:editableShape(base);if(!shape2)return null;groups.reverse();for(const tool of groups)if(!collect(tool,zero()))return null;const part2={
+id,name,material,opacity,...color===void 0?{}:{color},...body.footprintId&&{footprintId:body.footprintId},...body.labels&&{labels:structuredClone(body.labels)},
+origin:position2,rotation,stock:{shape:shape2,center:zero()},cuts};if(!check(part2).valid)return null;return{part:part2,profile,groups}}function updateMachinedSolid(existing,input){
+const original=machiningDefinition(existing);if(!original)throw new Error("This solid cannot be edited as stock and cutters.");const next=buildMachinedSolid(input,
+original);if(next.id!==existing.id)throw new Error("The solid identity changed.");if(modelCadGeometryKey(next)!==modelCadGeometryKey(buildMachinedSolid(original.
+part,original)))return existing.finishes?validateModelCadObject({...next,finishes:structuredClone(existing.finishes)}):next;const result=structuredClone(existing);
+result.name=next.name;result.position=next.position;result.rotation=next.rotation;result.material=next.material;result.opacity=next.opacity;if(next.color===void 0)
+delete result.color;else result.color=next.color;if(next.footprintId===void 0)delete result.footprintId;else result.footprintId=next.footprintId;if(next.labels===
+void 0)delete result.labels;else result.labels=next.labels;return result}var zero2=()=>({x:0,y:0,z:0});var add2=(a,b)=>({x:a.x+b.x,y:a.y+b.y,z:a.z+b.z});var minus=(a,b)=>({x:a.x-b.x,y:a.y-b.y,z:a.z-b.z});var similar=(a,b)=>Math.hypot(
 a.x-b.x,a.y-b.y,a.z-b.z)<1e-9;function quaternion({rotation}){const half=[rotation.x,rotation.y,rotation.z].map(a=>a*Math.PI/360);const[sx,sy,sz]=half.map(Math.
 sin);const[cx,cy,cz]=half.map(Math.cos);const x=sx*cy*cz+cx*sy*sz;const y=cx*sy*cz-sx*cy*sz;const z=cx*cy*sz+sx*sy*cz;const w=cx*cy*cz-sx*sy*sz;return{x,y,z,w}}
 function rotationMatrix({x,y,z,w}){return[[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w)],[2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w)],[2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)]]}
@@ -8586,13 +8683,13 @@ minus(local.position,parent.position),parent.rotation,true):add2(parent.position
 p.z*q.y,y:p.w*q.y-p.x*q.z+p.y*q.w+p.z*q.x,z:p.w*q.z+p.x*q.y-p.y*q.x+p.z*q.w,w:p.w*q.w-p.x*q.x-p.y*q.y-p.z*q.z})}}function primitiveOffset({kind,size}){return{x:kind==="box"?size.x/2:0,y:kind==="box"?size.y/2:0,z:kind==="sphere"?0:size.z/2}}var freeCadBoxEdges=["side:0","pr\
 ofile:top:3","side:3","profile:bottom:3","side:1","profile:top:1","side:2","profile:bottom:1","profile:bottom:0","profile:top:0","profile:bottom:2","profile:top\
 :2"];var identity2=()=>({position:zero2(),rotation:zero2()});var plain2=shape2=>!shape2.finishes&&(shape2.kind==="box"||!shape2.edgeTreatment&&["sphere","cone",
-"cylinder"].includes(shape2.kind));function primitive(name,label,shape2,pose){const offset=primitiveOffset(shape2);const type=shape2.kind==="box"?"Part::Box":shape2.
+"cylinder"].includes(shape2.kind));function primitive(name,label,shape2,pose){const offset2=primitiveOffset(shape2);const type=shape2.kind==="box"?"Part::Box":shape2.
 kind==="sphere"?"Part::Sphere":shape2.kind==="cone"||shape2.topDiameterMm!==void 0?"Part::Cone":"Part::Cylinder";const geometry2={...shape2};delete geometry2.edgeTreatment;
-const feature={name,label,type,shape:geometry2,offset,pose:{position:minus(pose.position,rotate(offset,pose.rotation)),rotation:pose.rotation}};if(!shape2.edgeTreatment)
-return[feature];const treatment=shape2.edgeTreatment;const base=name+"Box";return[{...feature,name:base,label:label+" block"},{type:treatment.kind==="fillet"?"P\
-art::Fillet":"Part::Chamfer",base,edges:treatment.edges.map(id=>freeCadBoxEdges.indexOf(id)+1),distance:treatment.distanceMm,name,label,shape:shape2,pose:identity2(),
-offset:pose.position}]}function part(body,i,available){const shape2=modelCadShape(body),pose={position:body.position,rotation:body.rotation};const name="Solid"+
-(i+1),label=body.name;const fixed={name,label,body,pose,shape:shape2,type:"Part::Feature",offset:zero2()};if(!body.boolean&&!body.finishes){const simple=shape2.
+const feature={name,label,type,shape:geometry2,offset:offset2,pose:{position:minus(pose.position,rotate(offset2,pose.rotation)),rotation:pose.rotation}};if(!shape2.
+edgeTreatment)return[feature];const treatment=shape2.edgeTreatment;const base=name+"Box";return[{...feature,name:base,label:label+" block"},{type:treatment.kind===
+"fillet"?"Part::Fillet":"Part::Chamfer",base,edges:treatment.edges.map(id=>freeCadBoxEdges.indexOf(id)+1),distance:treatment.distanceMm,name,label,shape:shape2,
+pose:identity2(),offset:pose.position}]}function part(body,i,available){const shape2=modelCadShape(body),pose={position:body.position,rotation:body.rotation};const name="\
+Solid"+(i+1),label=body.name;const fixed={name,label,body,pose,shape:shape2,type:"Part::Feature",offset:zero2()};if(!body.boolean&&!body.finishes){const simple=shape2.
 profile?.kind==="rectangle"||shape2.profile?.kind==="circle"?{kind:shape2.profile.kind==="rectangle"?"box":"cylinder",size:shape2.size,...shape2.edgeTreatment&&
 {edgeTreatment:shape2.edgeTreatment}}:shape2;if(!plain2(simple))return[fixed];if(!simple.edgeTreatment)return[{...primitive(name,label,simple,pose)[0],body}];if(!available)
 return[fixed];const[base2,finish]=primitive(name,label,simple,identity2());return[base2,{...finish,pose,body}]}if(!body.boolean||body.finishes)return[fixed];const machining=modelCadMachining(
@@ -8661,13 +8758,13 @@ model);if(features.length!==shapes.length)invalid3();let length=source.length;co
 /[^\n\r\t -~]/.test(shape2))invalid3();const edges=freeCadEdges(features[i]);return[{name:features[i].name+".brp",source:shape2},...edges?[edges]:[]]});const result=exportAssemblyZip(
 [{name:"Document.xml",source},...parts,{name:"GuiDocument.xml",source:viewDocument(model)}]);if(result.length>maxAssemblyBytes)throw new Error("Assembly .FCStd \
 exceeds 32 MB.");return result}function readAssemblyArchive(bytes){if(bytes.length>maxAssemblyBytes)invalid3();const view=new DataView(bytes.buffer,bytes.byteOffset,
-bytes.byteLength);const decoder=new TextDecoder("utf-8",{fatal:true});let offset=0;function read(name,limit,binary=false){if(offset+30>bytes.length||view.getUint32(
-offset,true)!==67324752||view.getUint16(offset+8,true)!==0||view.getUint16(offset+26,true)!==name.length||view.getUint16(offset+28,true)!==0)return invalid3();const length=view.
-getUint32(offset+18,true);const start=offset+30+name.length;if(!length||length>limit||start+length>bytes.length)return invalid3();try{if(decoder.decode(bytes.subarray(
-offset+30,start))!==name)return invalid3();offset=start+length;return binary?"":decoder.decode(bytes.subarray(start,offset))}catch{return invalid3()}}const source=read(
-"Document.xml",maxDocumentBytes);const model=assemblyModel(source);const shapes=assemblyFeatures(model).map(feature=>{const shape2=read(feature.name+".brp",maxAssemblyBytes);
-const edges=freeCadEdges(feature);if(edges)read(edges.name,edges.bytes.length,true);return shape2});read("GuiDocument.xml",maxDocumentBytes);const canonical2=assemblyArchive(
-model,shapes);if(canonical2.length!==bytes.length||!canonical2.every((byte,i)=>bytes[i]===byte))invalid3();return source}var reference_models_lock_default={version:1,models:[{id:"reference-lm2735y",chip:"LM2735",productUrl:"https://www.ti.com/product/LM2735",archive:"snvm840",file:"\
+bytes.byteLength);const decoder=new TextDecoder("utf-8",{fatal:true});let offset2=0;function read(name,limit,binary=false){if(offset2+30>bytes.length||view.getUint32(
+offset2,true)!==67324752||view.getUint16(offset2+8,true)!==0||view.getUint16(offset2+26,true)!==name.length||view.getUint16(offset2+28,true)!==0)return invalid3();
+const length=view.getUint32(offset2+18,true);const start=offset2+30+name.length;if(!length||length>limit||start+length>bytes.length)return invalid3();try{if(decoder.
+decode(bytes.subarray(offset2+30,start))!==name)return invalid3();offset2=start+length;return binary?"":decoder.decode(bytes.subarray(start,offset2))}catch{return invalid3()}}
+const source=read("Document.xml",maxDocumentBytes);const model=assemblyModel(source);const shapes=assemblyFeatures(model).map(feature=>{const shape2=read(feature.
+name+".brp",maxAssemblyBytes);const edges=freeCadEdges(feature);if(edges)read(edges.name,edges.bytes.length,true);return shape2});read("GuiDocument.xml",maxDocumentBytes);
+const canonical2=assemblyArchive(model,shapes);if(canonical2.length!==bytes.length||!canonical2.every((byte,i)=>bytes[i]===byte))invalid3();return source}var reference_models_lock_default={version:1,models:[{id:"reference-lm2735y",chip:"LM2735",productUrl:"https://www.ti.com/product/LM2735",archive:"snvm840",file:"\
 LM2735Y_PSPICE_TRANS/LM2735Y_trans.lib",subcircuit:"LM2735Y_TRANS",sha256:"b936996452a687f656940ad01f1d36a330fcd0d033a9731db5ddf96006edd150",modelSha256:"dbb268\
 1f47a37a5c5559028262af5d6701c3199440134f45b8ae45da10009cf1"},{id:"reference-lm5001",chip:"LM5001",productUrl:"https://www.ti.com/product/LM5001",archive:"snvm92\
 1",file:"LM5001_PSPICE_TRANS/LM5001_TRANS.LIB",subcircuit:"LM5001_TRANS",sha256:"06a7ce94ce58312a5077c7e1d738858c61d4d3c97445da3025b8904621fc63db",modelSha256:"\
@@ -8930,17 +9027,17 @@ child(previous??[],"instances")??[],"project")){owned.push(...children(block,"pa
 "path"||!owns(node));if(retained.length>2)foreign.push(copySExpr(retained))}const owner=foreign.find(block=>val(block)===projectName)??["project",quote(projectName)];
 if(!foreign.includes(owner))foreign.push(owner);const byPath=new Map;for(const path of owned.length?structuredClone(owned):[]){const key=val(path).toLowerCase();
 const matches=byPath.get(key)??[];matches.push(path);byPath.set(key,matches)}for(const view of views){const instance=view.parts.get(id);if(!instance&&!view.refs.
-has(part2.ref))view.refs.set(part2.ref,allocate(part2.ref.replace(/[0-9?]+$/,"")));const reference=instance?.ref??view.refs.get(part2.ref);const paths=byPath.get(
-view.path.toLowerCase())??[["path",quote(view.path)]];for(const path of paths){path[1]=quote(view.path);for(const[key,value]of[["reference",quote(reference)],["\
-unit",String(instance?.unit||part2.unit||1)]]){const field=child(path,key);if(field)field[1]=value;else path.push([key,value])}owner.push(path)}}const existing=children(
+has(part2.ref))view.refs.set(part2.ref,allocate(part2.ref.replace(/[0-9?]+$/,"")));const reference=instance?.ref??view.refs.get(part2.ref);const paths2=byPath.get(
+view.path.toLowerCase())??[["path",quote(view.path)]];for(const path of paths2){path[1]=quote(view.path);for(const[key,value]of[["reference",quote(reference)],[
+"unit",String(instance?.unit||part2.unit||1)]]){const field=child(path,key);if(field)field[1]=value;else path.push([key,value])}owner.push(path)}}const existing=children(
 symbol,"instances");const index=existing.length?symbol.indexOf(existing[0]):symbol.length;for(const node of existing)symbol.splice(symbol.indexOf(node),1);symbol.
 splice(index,0,["instances",...foreign]);if(input){const owned2=ownProjectData(symbol);const variants=destinations??new Map;variants.set(projectName,{original,schematicId:schematic.
 id,input,symbol:owned2});while(variants.size>3)variants.delete(variants.keys().next().value);ownedSchematicInstanceSymbols.set(part2,variants);root[i]=owned2}}for(const sheet of children(
 root,"sheet")){const instances2=child(sheet,"instances");if(!instances2)continue;const matches=entry=>{const path=val(entry).toLowerCase();return owners.has(path)||
-path.endsWith("/"+val(child(sheet,"uuid")).toLowerCase())&&owners.has(path.slice(0,path.lastIndexOf("/")))};const projects=children(instances2,"project");const paths=projects.
-flatMap(block=>children(block,"path").filter(matches));if(!paths.length||projects.some(block=>val(block)===projectName&&children(block,"path").some(matches)))continue;
+path.endsWith("/"+val(child(sheet,"uuid")).toLowerCase())&&owners.has(path.slice(0,path.lastIndexOf("/")))};const projects=children(instances2,"project");const paths2=projects.
+flatMap(block=>children(block,"path").filter(matches));if(!paths2.length||projects.some(block=>val(block)===projectName&&children(block,"path").some(matches)))continue;
 const retained=projects.map(block=>block.filter(item=>!Array.isArray(item)||item[0]!=="path"||!matches(item))).filter(block=>block.length>2);const replacement=sheet.
-map(item=>item===instances2?["instances",...retained,["project",quote(projectName),...paths]]:item);root[root.indexOf(sheet)]=replacement}return typeof source===
+map(item=>item===instances2?["instances",...retained,["project",quote(projectName),...paths2]]:item);root[root.indexOf(sheet)]=replacement}return typeof source===
 "string"&&JSON.stringify(root)===before?source:writeSExpr(root)+"\n"}var ownedCleanSchematicSeeds=new WeakMap;function seedCleanSchematicSource(project,schematic,original,originalRoot,projectName){
 if(!isOwnedProject(project)||!isOwnedCircuit(schematic)||!isOwnedProjectNode(original))return;const previous=ownedCleanSchematicSeeds.get(schematic);if(previous?.
 original===original&&previous.destinations.has(projectName))return;try{schematicProjectInstances(exportKiCadSchematicTree(project,schematic.id),originalRoot,schematic,
@@ -9023,9 +9120,9 @@ entry);if(sameDestination)return sameDestination}const targetStem=stem(entry);co
 suffix).toLowerCase())return targetStem+suffix;if(name2.toLowerCase()===`symbols/${oldStem}.kicad_sym`.toLowerCase())return`symbols/${targetStem}.kicad_sym`;for(const directory of[
 "","footprints/"]){const libraryPrefix=directory+oldStem+".pretty/";if(name2.toLowerCase().startsWith(libraryPrefix.toLowerCase()))return directory+targetStem+"\
 .pretty/"+name2.slice(libraryPrefix.length)}return name2};const renameLibraryTable=file=>{if(!projectRenamed||!["fp-lib-table","sym-lib-table"].includes(file.name))
-return file.source;const paths=new Map([["",".pretty"],["",".kicad_sym"],["footprints/",".pretty"],["symbols/",".kicad_sym"]].flatMap(([directory,suffix])=>{const before="\
+return file.source;const paths2=new Map([["",".pretty"],["",".kicad_sym"],["footprints/",".pretty"],["symbols/",".kicad_sym"]].flatMap(([directory,suffix])=>{const before="\
 ${KIPRJMOD}/"+directory+oldStem+suffix;const after=quote("${KIPRJMOD}/"+directory+targetStem+suffix);return[[quote(before),after],[before,after]]}));return file.
-source.replace(/(\(uri\s+)("(?:[^"\\]|\\.)*"|[^\s()]+)/g,(match,prefix,uri)=>paths.has(uri)?prefix+paths.get(uri):match)};const files2=(retained?.files??[]).filter(
+source.replace(/(\(uri\s+)("(?:[^"\\]|\\.)*"|[^\s()]+)/g,(match,prefix,uri)=>paths2.has(uri)?prefix+paths2.get(uri):match)};const files2=(retained?.files??[]).filter(
 file=>file.encoding!=="fcstd"&&!ext(file.name,".kicad_sch")&&!ext(file.name,".kicad_pcb")&&!ext(file.name,".kicad_pro")).map(file=>({...file,name:rename(file.name),
 source:renameLibraryTable(file)}));let settings=oldProject?.source??newSettings(entry.split("/").at(-1));const data=projectSettings(settings);let settingsChanged=false;
 const declaredRoot=topLevelSchematic(data);if(declaredRoot&&rename(declaredRoot.filename)!==declaredRoot.filename){declaredRoot.filename=rename(declaredRoot.filename);
@@ -9108,13 +9205,290 @@ val(footprint)!==id.slice(library.length+1))fail6(library,"the native package do
 if(!portableModel.test(model.path))fail6(library,"prepare the package 3D models as project-relative STEP assets before placement.")}function projectFootprintSource(project,id){const library=onlineFootprintLibrary(id);if(!library)return void 0;const name=packageName(library,id);const files2=project.
 nativeFiles?.files??[];const{entry}=libraryTable(library,files2);if(!entry)return void 0;const file=files2.find(item=>item.name.toLowerCase()===name.toLowerCase());
 if(!file)return void 0;if(file.name!==name)fail6(library,`the native filename does not match ${id}.`);const footprint=parseSExpr(file.source);packageTree(library,
-id,footprint);return{id,footprint,projectAssets:true}}function projectPackageModelPaths(project){const paths=new Set;for(const file of project.nativeFiles?.files??
+id,footprint);return{id,footprint,projectAssets:true}}function projectPackageModelPaths(project){const paths2=new Set;for(const file of project.nativeFiles?.files??
 []){if(!onlinePackageFile.test(file.name))continue;for(const model of children(parseSExpr(file.source),"model")){const path=val(model);if(portableModel.test(path))
-paths.add(path)}}return[...paths]}function modelCadBoundary(edge){const clean=n2=>Math.round(n2*1e7)/1e7;const min={x:0,y:0,z:0},max={...min};const axes=["x","y","z"];if(edge.kind==="line"){for(const k of axes){
+paths2.add(path)}}return[...paths2]}import Clipper3 from"./clipper-format.mjs";var layerBits=new Map(pcbCopperLayers.map((layer,i)=>[layer,2**i]));var pcbGeometry;function pcbSegmentDistance(a,b,c,d){return pcbGeometry?pcbGeometry.segmentDistance(a.x,a.y,b.x,b.y,c.x,c.y,d.x,d.y):segmentDistance(a,b,c,d)}import Clipper2 from"./clipper-format.mjs";var{TopX}=Clipper2.Clipper;function sweepCopper(engine,tree,kind,fill){const kernel=pcbGeometry;if(!kernel){engine.Execute(kind,tree,fill,fill);return}const sweep=engine;
+const ordinary=sweep.BuildIntersectList;const edges=[];const x=[];const ordinaryTop=sweep.ProcessEdgesAtTopOfScanbeam;const simple=!sweep.StrictlySimple&&!Clipper2.
+use_xyz;let active=0;let ending=null;let failed=false;sweep.BuildIntersectList=topY=>{if(failed)throw new Error("Copper clipping did not complete.");let count=0;
+let unique=simple;ending=null;let previous=-Infinity;let inverted=false;for(let edge=sweep.m_ActiveEdges;edge;edge=edge.NextInAEL){if(edge.Top.Y===topY){if(ending||
+!edge.NextInLML||edge.NextInLML.Delta.Y===0)unique=false;ending=edge}const at=TopX(edge,topY);if(at<previous)inverted=true;previous=at;edge.Curr.X=at;x[count]=at;
+edges[count++]=edge}active=unique?count:0;if(!inverted)return;failed=true;const complete=kernel.crossings(x,count,(a,b)=>{const left=edges[a],right=edges[b];const at={
+X:0,Y:0};sweep.IntersectPoint(left,right,at);if(at.Y<topY){at.X=x[a];at.Y=topY}sweep.m_IntersectList.push({Edge1:left,Edge2:right,Pt:at})});if(!complete){active=
+0;ordinary.call(sweep,topY)}failed=false};sweep.ProcessEdgesAtTopOfScanbeam=topY=>{const count=active;active=0;if(!count||sweep.m_SortedEdges)return ordinaryTop.
+call(sweep,topY);for(let i=0;i<count;i++)edges[i].Curr.Y=topY;if(ending){if(ending.OutIdx>=0)sweep.AddOutPt(ending,ending.Top);sweep.UpdateEdgeIntoAEL(ending)}};
+if(!sweep.Execute(kind,tree,fill,fill)||failed)throw new Error("Copper clipping did not complete.")}function expandClearance(engine,tree,delta){const offset2=engine;
+offset2.FixOrientations();offset2.DoOffset(delta);const clipper=new Clipper2.Clipper;if(!clipper.AddPaths(offset2.m_destPolys,Clipper2.PolyType.ptSubject,true))
+return;sweepCopper(clipper,tree,Clipper2.ClipType.ctUnion,Clipper2.PolyFillType.pftPositive)}var ownedContours=new WeakMap;var canRetain=(footprint,pad)=>isOwnedProjectNode(footprint)&&isOwnedProjectNode(pad)&&footprint.pads.includes(pad);function freezeContour(polygon){
+for(const ring of[polygon.outer,...polygon.holes]){for(const point3 of ring)Object.freeze(point3);Object.freeze(ring)}Object.freeze(polygon.holes);Object.freeze(
+polygon)}function padContours(footprint,pad){const owned=canRetain(footprint,pad);const contours=owned?ownedContours.get(footprint):void 0;const saved=contours?.
+get(pad);if(saved)return saved;const result={outline:padPolygon(footprint,pad),retained:owned};if(owned){freezeContour(result.outline);const next=contours??new Map;
+next.set(pad,result);if(!contours)ownedContours.set(footprint,next)}return result}function borrowPCBPadCopperContour(footprint,pad){const contours=padContours(footprint,pad);if(contours.copper)return contours.copper;const polygon=pad.drill?{outer:contours.
+outline.outer,holes:[...contours.outline.holes,padDrillPolygon(footprint,pad)]}:contours.outline;if(contours.retained&&pad.drill)freezeContour(polygon);contours.
+copper=polygon;return polygon}var epsilon2=1e-6;function bodyEdges(points2,polygon){if(polygon)return polygonEdges(polygon);return points2.length===1?[[points2[0],points2[0]]]:points2.slice(1).map((point3,index)=>[
+points2[index],point3])}function padCopperLayers(board,footprint,pad){if(pad.type==="np_thru_hole")return[];const layers=pad.layers;if(layers&&!layers.includes("*.Cu"))return board.layers.
+filter(layer=>layers.includes(layer));if(layers||pad.type==="thru_hole")return[...board.layers];return[footprint.side==="front"?"F.Cu":"B.Cu"]}function edgeTree(body,spend){
+if(body.edgeTree)return body.edgeTree;const shared=body.sharedContour;if(shared?.tree){spend(shared.tree.workUnits);return body.edgeTree=shared.tree.value}let workUnits=0;
+const charge=shared?()=>{spend();workUnits++}:spend;const lengths=body.polygon?[body.polygon.outer,...body.polygon.holes].map(ring2=>ring2.length):[body.edges.length];
+let ring=0;let ringEnd=lengths[0];const tree=makeContourIndex(body.edges.map((points2,index)=>{charge();while(index>=ringEnd&&ring<lengths.length-1)ringEnd+=lengths[++ring];
+return{points:points2,ring,minX:Math.min(points2[0].x,points2[1].x),minY:Math.min(points2[0].y,points2[1].y),maxX:Math.max(points2[0].x,points2[1].x),maxY:Math.
+max(points2[0].y,points2[1].y)}}),charge);if(shared)shared.tree={value:tree,workUnits};return body.edgeTree=tree}function boundaryTouches(a,b,spend){const[query,indexed]=a.edges.length<=b.edges.length?[a,b]:[b,a];const tree=edgeTree(indexed,spend);const radius=a.radius+b.radius+
+epsilon2;for(const[p,q]of query.edges){spend();const minX=Math.min(p.x,q.x)-radius,minY=Math.min(p.y,q.y)-radius,maxX=Math.max(p.x,q.x)+radius,maxY=Math.max(p.y,
+q.y)+radius;const visit=node=>{spend();if(maxX<node.minX||node.maxX<minX||maxY<node.minY||node.maxY<minY)return false;if(!node.items)return visit(node.left)||visit(
+node.right);for(const edge of node.items){spend();if(maxX<edge.minX||edge.maxX<minX||maxY<edge.minY||edge.maxY<minY)continue;spend();const[c,d]=edge.points;if(pcbSegmentDistance(
+p,q,c,d)<=radius**2)return true}return false};if(visit(tree))return true}return false}function containsRepresentative(body,point3,spend){const{x,y}=point3;if(x<
+body.minX||x>body.maxX||y<body.minY||y>body.maxY)return false;const crossings=new Set;const visit=node=>{spend();if(x>node.maxX||y<node.minY||y>node.maxY)return;
+if(!node.items){visit(node.left);visit(node.right);return}for(const{points:[a,b],ring,maxX}of node.items){spend();if(x>maxX||a.y>y===b.y>y)continue;if(x<(a.x-b.
+x)*(y-b.y)/(a.y-b.y)+b.x){if(!crossings.delete(ring))crossings.add(ring)}}};visit(edgeTree(body,spend));return crossings.size===1&&crossings.has(0)}function touches(a,b,spend){
+if(a.maxY+epsilon2<b.minY||b.maxY+epsilon2<a.minY||!a.layers.some(layer=>b.layers.includes(layer)))return false;if(a.polygon&&containsRepresentative(a,b.points[0],
+spend))return true;if(b.polygon&&containsRepresentative(b,a.points[0],spend))return true;return boundaryTouches(a,b,spend)}function copperGroups(items,spend){const parents=items.
+map((_,i)=>i);const find=i=>{while(parents[i]!==i){parents[i]=parents[parents[i]];i=parents[i]}return i};const barrels=new Map;for(const[i,item]of items.entries()){
+if(!item.barrel)continue;spend();const anchor=barrels.get(item.barrel);if(anchor===void 0)barrels.set(item.barrel,i);else parents[i]=anchor}const sorted=items.map(
+(body,i)=>({body,i})).sort((a,b)=>a.body.minX-b.body.minX);for(let i=0;i<sorted.length;i++)for(let j=i+1;j<sorted.length&&sorted[j].body.minX<=sorted[i].body.maxX+
+epsilon2;j++){spend();const a=sorted[i],b=sorted[j];if(find(a.i)!==find(b.i)&&touches(a.body,b.body,spend))parents[find(b.i)]=find(a.i)}return find}function routingNetBodies(tracks,anchors,spend){
+const nets=new Map;const add3=(id,netId,points2,radius,layers,polygon)=>{spend(points2.length);const items=nets.get(netId)??[];items.push({id,points:points2,radius,
+layers,polygon,edges:bodyEdges(points2,polygon),minX:Math.min(...points2.map(point3=>point3.x))-radius,maxX:Math.max(...points2.map(point3=>point3.x))+radius,minY:Math.
+min(...points2.map(point3=>point3.y))-radius,maxY:Math.max(...points2.map(point3=>point3.y))+radius});nets.set(netId,items)};for(const track of tracks)add3(track.
+id,track.netId,[track.start,track.end],track.width/2,[track.layer]);for(const anchor of anchors)add3(anchor.id,anchor.netId,anchor.polygon.outer,0,anchor.layers,
+anchor.polygon);return nets}function publishGroups(items,group,partition){items.forEach((item,index)=>partition.set(item.id,items[group(index)].id))}function partitionPCBRoutingCopper(tracks,anchors,spend){
+const partition=new Map;for(const items of routingNetBodies(tracks,anchors,spend).values())publishGroups(items,copperGroups(items,spend),partition);return partition}function compileCondition(source){const token=/\s*(\|\||&&|==|!=|[().]|[A-Za-z]+|'[^'\r\n]*')/gy;const tokens=[];const invalid4=()=>new Error("Unsupported clear\
+ance condition.");source=source.trim();while(token.lastIndex<source.length){const match=token.exec(source);if(!match||tokens.length>=192)throw invalid4();tokens.
+push(match[1])}let i=0;function take(value){if(tokens[i]!==value)return false;i++;return true}function expect(value){if(!take(value))throw invalid4()}function literal(){
+const value=tokens[i++];if(!value?.startsWith("'")||/[*?\\]/.test(value))throw invalid4();return value.slice(1,-1)}function predicate(){if(take("(")){const nested=expression();
+expect(")");return nested}const side=tokens[i++];if(side!=="A"&&side!=="B")throw invalid4();const operand=(a,b)=>side==="A"?a:b;expect(".");const member=tokens[i++];
+if(member==="intersectsCourtyard"){expect("(");const reference=literal();expect(")");return(a,b)=>operand(a,b).intersectsCourtyard(reference)}if(member!=="NetCl\
+ass"&&member!=="Type")throw invalid4();const equal=take("==");if(!equal)expect("!=");const value=literal();const key=member==="NetClass"?"netClass":"type";return(a,b)=>operand(
+a,b)[key]===value===equal}function conjunction(){const terms=[predicate()];while(take("&&"))terms.push(predicate());return(a,b)=>terms.every(term=>term(a,b))}function expression(){
+const terms=[conjunction()];while(take("||"))terms.push(conjunction());return(a,b)=>terms.some(term=>term(a,b))}const matches=expression();if(i!==tokens.length)
+throw invalid4();return matches}function netPatternMatcher(){let remaining=8e6;return(pattern,name)=>{remaining-=name.length+pattern.length+1;if(remaining<0)throw new Error("Net-class pattern \
+work limit exceeded.");const text2=Array.from(name);let token=0,index=0,star=-1,restart=0;while(index<text2.length){if(--remaining<0)throw new Error("Net-class \
+pattern work limit exceeded.");if(pattern[token]==="*"){star=token++;restart=index}else if(pattern[token]==="?"||pattern[token]===text2[index]){token++;index++}else if(star>=
+0){token=star+1;index=++restart}else return false}while(pattern[token]==="*")token++;return token===pattern.length}}function readPCBDesignRuleSourceTexts(pcb,projectSource,rulesSource){
+const netNames=new Map(pcb?.nets.map(({id,name})=>[id,name]));const zones=[];for(const zone of[...pcb?.zones??[],...pcb?.footprints.flatMap(f=>f.zones??[])??[]]){
+if(zone.keepout||zone.fillEnabled===false)continue;const net=zone.netId&&netNames.get(zone.netId);zones.push({key:`zone:${zone.id}`,label:`${net||"Zone"} \xB7 ${zone.
+layer}`,clearance:zone.clearance})}const notes=[];const classes=new Map;const assignments=new Map;const rules=[];try{const projectSettings2=projectSource===void 0?
+void 0:JSON.parse(projectSource);const settings=projectSettings2?.net_settings;if(settings){const entries=settings.classes??[];if(!Array.isArray(entries)||entries.
+length>128)throw new Error;for(const entry of entries){const{name,clearance}=entry??{};if(typeof name!=="string"||!name||name.length>190||classes.has(name)||!validPCBDesignRuleLimit(
+clearance))throw new Error;classes.set(name,{key:`class:${name}`,label:name,clearance})}const patterns=settings.netclass_patterns??[];if(!Array.isArray(patterns)||
+patterns.length>4096)throw new Error;const matches=netPatternMatcher();const assign=(name,netclass)=>{if(assignments.has(name)&&assignments.get(name)!==netclass){
+notes.push("Multiple KiCad net classes assign the same net.");return}assignments.set(name,netclass)};for(const entry of patterns){const{pattern,netclass}=entry??
+{};if(typeof pattern!=="string"||!classes.has(netclass)||pattern.includes("\\")){notes.push("KiCad net-class assignment requires an unsupported pattern or class\
+.");continue}if(!/[*?]/.test(pattern))assign(pattern,netclass);else{const tokens=Array.from(pattern);for(const name of netNames.values())if(matches(tokens,name))
+assign(name,netclass)}}if(settings.netclass_assignments&&Object.keys(settings.netclass_assignments).length)notes.push("KiCad explicit net-class assignments are \
+outside the supported pattern format.")}}catch{classes.clear();assignments.clear();notes.push("KiCad net-class clearances could not be read.")}if(projectSource!==
+void 0&&!classes.has("Default"))classes.set("Default",{key:"class:Default",label:"Default",clearance:.2});if(rulesSource!==void 0){try{const nodes=parseSExpr(`(${rulesSource.
+replace(/^\s*#[^\r\n]*/gm,"")})`,131072);const[version,...entries]=nodes;if(!Array.isArray(version)||version[0]!=="version"||version[1]!=="1"||version.length!==
+2||entries.length>64)throw new Error;for(const node of entries){const label=Array.isArray(node)?val(node):"";try{if(!Array.isArray(node)||node[0]!=="rule"||!label||
+label.length>190||rules.some(rule=>rule.label===label))throw new Error;const clauses=node.slice(2);if(clauses.some(clause=>!Array.isArray(clause)||clause[0]!=="\
+condition"&&clause[0]!=="constraint"))throw new Error;const conditions=clauses.filter(clause=>Array.isArray(clause)&&clause[0]==="condition");const constraints=clauses.
+filter(clause=>Array.isArray(clause)&&clause[0]==="constraint");if(conditions.length>1||constraints.length!==1)throw new Error;const[,type,minimum,...rest]=constraints[0];
+if(type!=="clearance"||rest.length||!Array.isArray(minimum)||minimum[0]!=="min"||minimum.length!==2)throw new Error;const value=/^(\d+(?:\.\d*)?|\.\d+)(mm|mil)?$/.
+exec(val(minimum));const clearance=value?Number(value[1])*(value[2]==="mil"?.0254:1):NaN;if(!validPCBDesignRuleLimit(clearance)||conditions[0]&&conditions[0].length!==
+2)throw new Error;const condition=conditions[0]?val(conditions[0]):"";const matches=conditions[0]?compileCondition(condition):()=>true;rules.push({key:`rule:${label}`,
+label,clearance,condition,matches})}catch{notes.push(label?`Unsupported KiCad rule \u201C${label}\u201D.`:"Unsupported KiCad rule entry.")}}}catch{notes.push("K\
+iCad custom rules could not be read as a bounded version 1 rule file.")}}return{zones,classes,assignments,netNames,rules,notes:[...new Set(notes)]}}function pcbRuleNetClass(sources,netId){const name=netId?sources?.netNames.get(netId):void 0;return name&&sources?.assignments.get(name)||"Default"}function matchingPCBClearanceRule(rules,a,b,visit=()=>{}){
+for(const rule of rules){visit();if(rule.matches(a,b)||rule.matches(b,a))return rule}}var polygonResolution=1e-4;var scale=1/polygonResolution;var maxContourVertices=2e4;var integer=points2=>points2.map(p=>({X:Math.round(p.x*scale),Y:Math.round(p.
+y*scale)}));var decimal=points2=>points2.map(p=>({x:p.X/scale,y:p.Y/scale}));function oriented(points2,positive=true){const path=integer(points2);return Clipper3.
+Clipper.Orientation(path)===positive?path:path.reverse()}var paths=polygons=>polygons.flatMap(p=>[oriented(p.outer),...p.holes.map(h=>oriented(h,false))]);var fromTree=tree=>Clipper3.
+JS.PolyTreeToExPolygons(tree).map(p=>({outer:decimal(p.outer),holes:p.holes.map(decimal)}));function operation(subject,clip,type,{strictlySimple=false,pour=false}={}){
+if(!subject.length)return[];return clipPaths(paths(subject),paths(clip),type,strictlySimple,pour)}function clipPaths(subject,clip,type,strictlySimple=false,pour=false){
+const engine=new Clipper3.Clipper,tree=new Clipper3.PolyTree;engine.StrictlySimple=strictlySimple;engine.AddPaths(subject,Clipper3.PolyType.ptSubject,true);engine.
+AddPaths(clip,Clipper3.PolyType.ptClip,true);if(pour)sweepCopper(engine,tree,type,Clipper3.PolyFillType.pftNonZero);else engine.Execute(type,tree,Clipper3.PolyFillType.
+pftNonZero,Clipper3.PolyFillType.pftNonZero);return fromTree(tree)}var subtractPolygons=(a,b)=>operation(a,b,Clipper3.ClipType.ctDifference);var intersectPolygons=(a,b,strictlySimple=false)=>operation(
+a,b,Clipper3.ClipType.ctIntersection,{strictlySimple});function prepareOffset(polygons,arcTolerance){const engine=new Clipper3.ClipperOffset(2,arcTolerance*scale);engine.AddPaths(paths(polygons),Clipper3.JoinType.jtRound,
+Clipper3.EndType.etClosedPolygon);return engine}function offset(polygons,amount,arcTolerance=.01){if(!amount)return polygons;const tree=new Clipper3.PolyTree;prepareOffset(
+polygons,arcTolerance).Execute(tree,amount*scale);return fromTree(tree)}function circleSideCount(radius){return Math.min(128,Math.max(24,Math.ceil(Math.PI*Math.sqrt(Math.max(radius,.01)/.01))))}var circleDirections=new Map;function unitCircle(count){
+let directions=circleDirections.get(count);if(!directions){directions=Array.from({length:count},(_,i)=>({x:Math.cos(i*Math.PI*2/count),y:Math.sin(i*Math.PI*2/count)}));
+circleDirections.set(count,directions)}return directions}function boundedArcSegments(sweep,radius,tolerance){if(!(radius>0))throw new Error("A circular contour \
+has a degenerate radius.");const segmentAngle=4*Math.asin(Math.sqrt(Math.min(.5,tolerance/(2*radius))));const count=Math.ceil(Math.abs(sweep)/segmentAngle);if(!Number.
+isSafeInteger(count)||count>=maxContourVertices)throw new Error("Arc subdivision exceeds the contour vertex limit.");return Math.max(1,count)}function circlePolygon(at,radius,tolerance){
+const count=tolerance===void 0?circleSideCount(radius):Math.max(3,boundedArcSegments(2*Math.PI,radius,tolerance));if(count<=128)return unitCircle(count).map(direction=>({
+x:at.x+radius*direction.x,y:at.y+radius*direction.y}));return Array.from({length:count},(_,i)=>({x:at.x+radius*Math.cos(i*Math.PI*2/count),y:at.y+radius*Math.sin(
+i*Math.PI*2/count)}))}function padDrillPolygon(footprint,pad){const radius=pad.drill/2;if(!pad.drillSlot)return circlePolygon(padDrillPosition(footprint,pad),radius);
+const[start,end]=padDrillLine(footprint,pad);const angle3=Math.atan2(end.y-start.y,end.x-start.x);const steps=Math.ceil(circleSideCount(radius)/2);return[end,start].
+flatMap((point3,i)=>Array.from({length:steps+1},(_,j)=>{const theta=angle3+(i-.5+j/steps)*Math.PI;return{x:point3.x+radius*Math.cos(theta),y:point3.y+radius*Math.
+sin(theta)}}))}function strokedPath(points2,width,closed,arcTolerance=.01){if(points2.length<2||width<=0)return[];const engine=new Clipper3.ClipperOffset(2,arcTolerance*
+scale),tree=new Clipper3.PolyTree;engine.AddPath(integer(points2),Clipper3.JoinType.jtRound,closed?Clipper3.EndType.etClosedLine:Clipper3.EndType.etOpenRound);engine.
+Execute(tree,width*scale/2);return Clipper3.JS.PolyTreeToExPolygons(tree).map(p=>({outer:decimal(p.outer),holes:p.holes.map(decimal)}))}function strokePolygon(points2,width){
+return strokedPath(points2,width,false)}function graphicVertices(g,curveTolerance){if(g.roundedRectRadius!==void 0){const radius=g.roundedRectRadius;const count=curveTolerance===
+void 0?Math.min(512,Math.max(8,Math.ceil(Math.PI/2*Math.sqrt(radius/.01)))):boundedArcSegments(Math.PI/2,radius,curveTolerance);if(count*4+4>maxContourVertices)
+throw new Error("Rounded rectangle subdivision exceeds the contour vertex limit.");return pcbRoundedRectArcs(g).flatMap(arc=>{const angle3=Math.atan2(arc.start.
+y-arc.center.y,arc.start.x-arc.center.x);const step=(arc.clockwise?1:-1)*Math.PI/(2*count);return[arc.start,...Array.from({length:count-1},(_,index)=>({x:arc.center.
+x+radius*Math.cos(angle3+step*(index+1)),y:arc.center.y+radius*Math.sin(angle3+step*(index+1))})),arc.end]})}if(g.kind==="circle")return circlePolygon(g.start,Math.
+hypot(g.end.x-g.start.x,g.end.y-g.start.y),curveTolerance);const arcVertices=segment=>{const arc=pcbArc(segment);if(!arc)throw new Error("The board outline cont\
+ains a degenerate arc.");const count=curveTolerance===void 0?Math.min(512,Math.max(8,Math.ceil(Math.abs(arc.delta)*Math.sqrt(arc.radius/.01)))):boundedArcSegments(
+arc.delta,arc.radius,curveTolerance);return[segment.start,...Array.from({length:count-1},(_,i)=>({x:arc.center.x+arc.radius*Math.cos(arc.start+arc.delta*(i+1)/count),
+y:arc.center.y+arc.radius*Math.sin(arc.start+arc.delta*(i+1)/count)})),segment.end]};if(g.kind==="arc")return arcVertices(g);if(g.kind==="curve")return pcbBezierVertices(
+g,curveTolerance);if(g.polygonArcs){const vertices=[g.start,...g.points??[],g.end];const arcs=new Map(g.polygonArcs.map(({vertex,mid})=>[vertex,mid]));const points2=[];
+for(let vertex=0;vertex<vertices.length;vertex++){const start=vertices[vertex];const mid=arcs.get(vertex);points2.push(...mid?arcVertices({start,mid,end:vertices[vertex+
+1]}).slice(0,-1):[start]);if(curveTolerance!==void 0&&points2.length>maxContourVertices)throw new Error("Arc subdivision exceeds the contour vertex limit.")}return points2}
+return[g.start,...g.points??[],g.end]}function boardPolygons(board){return prepareBoardOutline(board).polygons}function pcbOutlineGraphics(board){return[...board.graphics.filter(graphic=>graphic.layer===
+"Edge.Cuts"),...board.footprints.flatMap(footprint=>footprint.graphics.filter(graphic=>graphic.layer==="Edge.Cuts").map(graphic=>transformPCBGraphic(graphic,point3=>footprintPoint(
+footprint,point3))))]}function prepareBoardOutline(board,curveTolerance){const edges=pcbOutlineGraphics(board);if(!edges.length)throw new Error("Draw a closed b\
+oard outline before previewing copper or 3D.");const contours=closedGraphicContours(edges,"board outline",curveTolerance);const polygons=polygonsFromContours(contours);
+if(!polygons.length)throw new Error("The board outline does not enclose a positive area.");return{edges,polygons,contours}}function closedGraphicContours(edges,context,curveTolerance){if(edges.length>5e3)throw new Error(`The ${context} exceeds the graphic limit.`);const loops=[],segments=[];
+let vertexCount=0;for(const g of edges){if(g.kind==="text"||g.kind==="dimension")throw new Error(`Unsupported ${context} geometry.`);const pts=graphicVertices(g,
+curveTolerance);if(g.kind==="curve"&&pts.length===2&&squaredDistance(pts[0],pts[1])===0)continue;vertexCount+=pts.length;if(vertexCount>maxContourVertices)throw new Error(
+`The ${context} exceeds the geometry limit.`);if(g.kind==="circle"||g.kind==="polygon")loops.push(pts);else segments.push(pts)}const same=(a,b)=>Math.hypot(a.x-
+b.x,a.y-b.y)<11e-5;while(segments.length){const loop=segments.shift();while(!same(loop[0],loop[loop.length-1])){const end=loop[loop.length-1];const matching=segments.
+map((s,i)=>same(s[0],end)||same(s[s.length-1],end)?i:-1).filter(i=>i>=0);if(matching.length!==1)throw new Error(`The ${context} is open or ambiguous. Join its e\
+ndpoints.`);const next=segments.splice(matching[0],1)[0];loop.push(...(same(next[0],end)?next:next.reverse()).slice(1))}loops.push(loop.slice(0,-1))}return loops}
+function polygonsFromContours(loops){const engine=new Clipper3.Clipper,tree=new Clipper3.PolyTree;engine.AddPaths(loops.map(integer),Clipper3.PolyType.ptSubject,
+true);engine.Execute(Clipper3.ClipType.ctUnion,tree,Clipper3.PolyFillType.pftEvenOdd,Clipper3.PolyFillType.pftEvenOdd);return Clipper3.JS.PolyTreeToExPolygons(tree).
+map(p=>({outer:decimal(p.outer),holes:p.holes.map(decimal)}))}var padCornerSegments=8;var padCornerStep=Math.PI/2/padCornerSegments;var padCornerDirections=pcbPadCorners.
+map((_,i)=>{const start=Math.PI+i*Math.PI/2;return Array.from({length:padCornerSegments+1},(_2,j)=>({x:Math.cos(start+j*padCornerStep),y:Math.sin(start+j*padCornerStep)}))});
+function padCornerRadius(p){const side=Math.min(p.size.x,p.size.y);if(p.shape==="oval")return side/2;if(p.shape==="roundrect")return side*(p.roundrectRatio??0);
+return 0}function padPolygon(f,p){const w=p.size.x,h=p.size.y;let local;if(p.outline)local=p.outline;else if(p.shape==="trapezoid")local=pcbPadTrapezoid(p);else if(p.shape===
+"circle")local=circlePolygon({x:0,y:0},w/2);else{const radius=padCornerRadius(p);local=pcbPadCorners.flatMap((c,i)=>{const cut=p.chamfer?.includes(c.name)?Math.
+min(w,h)*(p.chamferRatio??0):0;if(p.chamfer?.includes(c.name))return cut?pcbPadChamferEndpoints(c,p.size,cut):[{x:c.x*w/2,y:c.y*h/2}];if(!radius)return[{x:c.x*w/
+2,y:c.y*h/2}];return padCornerDirections[i].map(direction=>({x:c.x*(w/2-radius)+radius*direction.x,y:c.y*(h/2-radius)+radius*direction.y}))});if(p.chamfer?.length)
+local=local.filter((point3,i)=>{const previous=local[(i+local.length-1)%local.length];return point3.x!==previous.x||point3.y!==previous.y})}const at=padPosition(
+f,p),radians=-padRotation(f,p)*Math.PI/180,cos=Math.cos(radians),sin=Math.sin(radians);return{outer:local.map(v=>({x:at.x+v.x*cos-v.y*sin,y:at.y+v.x*sin+v.y*cos})),
+holes:[]}}var nativePadChordTolerance=5e-4;var nativeCustomPadCopperTolerance=2*(nativePadChordTolerance+polygonResolution);function worldZones(board){return[...board.zones.filter(zone=>zone.outline.length),...board.footprints.flatMap(f=>(f.zones??[]).filter(zone=>zone.outline.length&&
+pcbZoneLayerActive(board,zone.layer)).map(z=>transformPCBZone(z,p=>footprintPoint(f,p))))]}var zonePolygon=z=>({outer:z.outline,holes:z.holes??[]});var pourKeepoutPolygons=zone=>offset([zonePolygon(zone)],zone.clearance);var defaultCopperFillClearance=.25;var fillRuleSources=new WeakMap;function compileFillSources(board,context){const{nets,zones,footprints}=board;const reusable=isOwnedProjectNode(
+nets)&&isOwnedProjectNode(zones)&&isOwnedProjectNode(footprints);const saved=reusable?fillRuleSources.get(nets):void 0;if(saved&&saved.zones.deref()===zones&&saved.
+footprints.deref()===footprints&&saved.projectSource===context?.projectSource&&saved.rulesSource===context?.rulesSource)return saved.sources;const sources=readPCBDesignRuleSourceTexts(
+board,context?.projectSource,context?.rulesSource);if(sources.notes.length)throw new Error(`Cannot refill unsupported KiCad clearance rules: ${sources.notes.join(
+" ")}`);if(reusable)fillRuleSources.set(nets,{zones:new WeakRef(zones),footprints:new WeakRef(footprints),sources,projectSource:context?.projectSource,rulesSource:context?.
+rulesSource});return sources}function preparePCBFillRules(board,context){const sources=compileFillSources(board,context);const limits=context?loadKiCadPCBDesignRuleLimits(
+context.projectSource,workbenchPCBDesignRules):{clearance:0,copperToEdge:0,copperToHole:0};const rules=sources.rules.toReversed();let work=0;const spend=(amount=1)=>{
+work+=amount;if(work>2e6)throw new Error("Copper fill clearance rules exceed the geometry work limit.")};const courtyards=new Map;const operand=(type,netId,geometry2)=>{
+const hits=new Map;return{type,netClass:pcbRuleNetClass(sources,netId),intersectsCourtyard(reference){if(!geometry2)throw new Error("Copper fill does not suppor\
+t courtyard conditions on Zone operands.");if(hits.has(reference))return hits.get(reference);let target=courtyards.get(reference);if(!target){spend(board.footprints.
+length);const footprint=board.footprints.find(item=>item.reference===reference);target=footprint?["F.CrtYd","B.CrtYd"].flatMap(layer=>{const graphics=footprint.
+graphics.filter(graphic=>graphic.layer===layer&&graphic.kind!=="text"&&graphic.kind!=="dimension");spend(graphics.length**2);return graphics.length?polygonsFromContours(
+closedGraphicContours(graphics.map(graphic=>transformPCBGraphic(graphic,point3=>footprintPoint(footprint,point3))),"courtyard")):[]}):[];courtyards.set(reference,
+target)}const hit=geometry2().some(shape2=>target.some(boundary=>{spend();if(shape2.outer.some(point3=>insidePolygon(point3,boundary,spend))||boundary.outer.some(
+point3=>insidePolygon(point3,shape2,spend)))return true;return polygonEdges(shape2).some(([a,b])=>polygonEdges(boundary).some(([c,d])=>{spend();return segmentDistance(
+a,b,c,d)<=1e-10}))}));hits.set(reference,hit);return hit}}};const gap=(a,b,minimum)=>{const local=Math.max(a.localClearance??0,b.localClearance??0);if(local>0)return Math.
+max(minimum,limits.clearance,local);const custom=matchingPCBClearanceRule(rules,a,b,spend);return Math.max(minimum,limits.clearance,custom?custom.clearance:Math.
+max(sources.classes.get(a.netClass)?.clearance??0,sources.classes.get(b.netClass)?.clearance??0))};return{edge:limits.copperToEdge,hole:limits.copperToHole,zone:zone=>operand(
+"Zone",zone.netId),track:track=>operand("Track",track.netId,()=>strokedPath([track.start,track.end],track.width,false)),via:via=>operand("Via",via.netId,()=>[{outer:circlePolygon(
+via,via.diameter/2),holes:[]}]),pad:(footprint,pad)=>({...operand("Pad",pad.netId,()=>[padPolygon(footprint,pad)]),localClearance:pcbPadCopperClearance(footprint,
+pad)}),gap}}function planCopperFill(board,zoneId,clearance=defaultCopperFillClearance,rules){if(zoneId===void 0){requireFillNets(board);return{board,minimumClearance:clearance,
+rules}}const zone=board.zones.find(item=>item.id===zoneId);if(!zone||zone.keepout||!zone.layer.endsWith(".Cu"))throw new Error("Select an existing board copper \
+zone to fill.");if(!zone.outline.length)throw new Error("A zone needs an outline before it can be filled.");const enabled=invalidatePCBFill(board,{...board,zones:board.
+zones.map(item=>item.id===zoneId?{...item,fillEnabled:true,clearance:Math.max(item.clearance,clearance)}:item)});requireFillNets(enabled);const changed=pcbFillInputsChanged(
+board,enabled);const targets=new Set([zoneId,...worldZones(board).filter(item=>!item.keepout&&item.fillEnabled!==false&&item.filledPolygons!==void 0&&(changed||
+item.layer===zone.layer)).map(item=>item.id)]);return{board:enabled,minimumClearance:clearance,affectedLayers:changed?void 0:new Set([zone.layer]),targets,rules}}var strokedTrackObstacles=new WeakMap;function foreignTrackObstacle(track,clearance){const key=String(clearance);if(isOwnedProjectNode(track)){const saved=strokedTrackObstacles.
+get(track)?.get(key);if(saved)return saved}const polygons=strokedPath([track.start,track.end],track.width+2*(clearance+clearanceArcGuard),false,clearanceArcTolerance);
+if(isOwnedProjectNode(track)){const bucket=strokedTrackObstacles.get(track)??new Map;if(bucket.size>=64)bucket.delete(bucket.keys().next().value);bucket.set(key,
+polygons);strokedTrackObstacles.set(track,bucket)}return polygons}var zoneFillMemory=new WeakMap;function fillNumber(value){if(!Number.isFinite(value))throw new Error(
+"Copper fill input is not finite.");return Object.is(value,-0)?0:value}var fillPoint=point3=>[fillNumber(point3.x),fillNumber(point3.y)];function fillEdge(graphic){
+if(graphic.layer!=="Edge.Cuts")return[];return[{kind:graphic.kind??"line",start:fillPoint(graphic.start),end:fillPoint(graphic.end),mid:graphic.mid?fillPoint(graphic.
+mid):null,points:graphic.points?graphic.points.map(fillPoint):null,roundedRectRadius:graphic.roundedRectRadius??null,polygonArcs:graphic.polygonArcs?.map(({vertex,
+mid})=>[vertex,fillPoint(mid)])}]}function fillZone(zone){return{id:zone.id,netId:zone.netId,layer:zone.layer,outline:zone.outline.map(fillPoint),holes:(zone.holes??
+[]).map(hole=>hole.map(fillPoint)),clearance:fillNumber(zone.clearance),minThickness:fillNumber(zone.minThickness),thermalGap:fillNumber(zone.thermalGap),thermalBridge:fillNumber(
+zone.thermalBridge),priority:zone.priority??0,padConnection:zone.padConnection??null,islandRemovalMode:zone.islandRemovalMode??0,islandAreaMin:zone.islandAreaMin??
+defaultPCBIslandAreaMin,fillEnabled:zone.fillEnabled!==false,keepout:zone.keepout?{copperpour:zone.keepout.copperpour}:null}}function fillPad(pad){const offset2=pad.
+drillOffset??{x:0,y:0};return{x:fillNumber(pad.x),y:fillNumber(pad.y),rotation:fillNumber(pad.rotation),type:pad.type,shape:pad.shape,size:fillPoint(pad.size),outline:pad.
+outline?.map(fillPoint),trapezoidDelta:pad.trapezoidDelta&&fillPoint(pad.trapezoidDelta),drill:pad.drill===void 0?null:fillNumber(pad.drill),drillSlot:pad.drillSlot?
+[pad.drillSlot.axis,fillNumber(pad.drillSlot.length)]:null,netId:pad.netId,layers:pad.layers??null,drillOffset:[fillNumber(offset2.x),fillNumber(offset2.y)],roundrectRatio:pad.
+shape==="roundrect"?pad.roundrectRatio??0:null,chamferRatio:pad.chamferRatio===void 0?null:fillNumber(pad.chamferRatio),chamfer:pad.chamfer??null,thermalBridgeAngle:pad.
+thermalBridgeAngle??90,zoneConnect:pad.zoneConnect===void 0?null:pad.zoneConnect,copperClearance:pad.copperClearance,thermalGap:pad.thermalGap,thermalBridge:pad.
+thermalBridge}}function copperFillFingerprint(board,minimumClearance,rules){return JSON.stringify({clearance:fillNumber(minimumClearance),rules,nets:board.nets,
+layers:board.layers,edges:board.graphics.flatMap(fillEdge),zones:board.zones.map(fillZone),footprints:board.footprints.map(footprint=>({reference:footprint.reference,
+x:fillNumber(footprint.x),y:fillNumber(footprint.y),rotation:fillNumber(footprint.rotation),side:footprint.side,zoneConnect:footprint.zoneConnect,copperClearance:footprint.
+copperClearance,edges:footprint.graphics.flatMap(fillEdge),pads:footprint.pads.map(fillPad),zones:(footprint.zones??[]).map(fillZone)})),tracks:board.tracks.map(
+track=>({netId:track.netId,layer:track.layer,width:fillNumber(track.width),start:fillPoint(track.start),end:fillPoint(track.end)})),vias:board.vias.map(via=>({netId:via.
+netId,x:fillNumber(via.x),y:fillNumber(via.y),diameter:fillNumber(via.diameter),drill:fillNumber(via.drill)}))})}function fillAnchors(board){return[board.tracks,
+board.vias,board.graphics,board.zones,board.footprints,board.layers]}function recallFill(board,fingerprint){for(const anchor of fillAnchors(board)){const memory=zoneFillMemory.
+get(anchor);if(memory?.fingerprint===fingerprint)return memory}return void 0}function retainFill(board,memory){for(const anchor of fillAnchors(board))zoneFillMemory.
+set(anchor,memory)}var clearanceArcTolerance=.001;var clearanceArcGuard=3*clearanceArcTolerance+4*polygonResolution;function clearanceOffset(polygons,gap){const amount=gap+
+clearanceArcGuard;if(!pcbGeometry||!polygons.some(p=>p.outer.length>=512||p.holes.length))return offset(polygons,amount,clearanceArcTolerance);const tree=new Clipper3.
+PolyTree;expandClearance(prepareOffset(polygons,clearanceArcTolerance),tree,amount*scale);return fromTree(tree)}function ringBounds(points2){let minX=Infinity,minY=Infinity,
+maxX=-Infinity,maxY=-Infinity;for(const{x,y}of points2){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y)}return{minX,minY,
+maxX,maxY}}var sweepMargin=8*polygonResolution;function pourObstacles(region,obstacles){if(!region.length)return[];let minY=Infinity,maxY=-Infinity;for(const{outer}of region){const bounds=ringBounds(outer);minY=
+Math.min(minY,bounds.minY-sweepMargin);maxY=Math.max(maxY,bounds.maxY+sweepMargin)}if(pcbGeometry)return pcbGeometry.filter(obstacles,minY,maxY,0);return obstacles.
+filter(({outer})=>{const bounds=ringBounds(outer);return bounds.maxY>=minY&&bounds.minY<=maxY})}function pruneCopperCores(cores,thickness){if(pcbGeometry)return pcbGeometry.
+filter(cores,-Number.MAX_VALUE,Number.MAX_VALUE,thickness);return cores.filter(({outer})=>{const{minX,minY,maxX,maxY}=ringBounds(outer);return Math.max(maxX-minX,
+maxY-minY)+polygonResolution>=thickness})}function circularClearance(at,radius){const enclosingRadius=radius/Math.cos(Math.PI/circleSideCount(radius));return{outer:circlePolygon(
+at,enclosingRadius+4*polygonResolution),holes:[]}}function polygonArea(polygon){const area=ring=>Math.abs(Clipper3.Clipper.Area(integer(ring)))/scale**2;return area(
+polygon.outer)-polygon.holes.reduce((total,hole)=>total+area(hole),0)}function applyCopperIslandPolicy(board,zones,fills,selected){const targets=zones.filter(zone=>(!selected||
+selected.has(zone.id))&&fills.get(zone.id)?.length);if(!targets.length)return;const nets=new Set(targets.map(zone=>zone.netId));const pads=board.footprints.flatMap(
+footprint=>footprint.pads.flatMap(pad=>{if(!pad.netId||!nets.has(pad.netId))return[];const layers=padCopperLayers(board,footprint,pad);return layers.length?[{id:pad.
+id,netId:pad.netId,layers,polygon:borrowPCBPadCopperContour(footprint,pad)}]:[]}));if(!pads.length)return;const vias=board.vias.flatMap(via=>via.netId&&nets.has(
+via.netId)?[{id:via.id,netId:via.netId,layers:board.layers,polygon:{outer:circlePolygon(via,via.diameter/2),holes:[circlePolygon(via,via.drill/2)]}}]:[]);const saved=selected?
+filledCopperPolygons(board):void 0;const piecesByZone=new Map(zones.flatMap(zone=>{const netId=zone.netId;if(!netId||!nets.has(netId))return[];const polygons=!selected||
+selected.has(zone.id)?fills.get(zone.id)??saved?.get(zone.id):saved?.get(zone.id);return[[zone.id,(polygons??[]).map((polygon,index)=>({id:`fill:${zone.id}:${index}`,
+netId,layers:[zone.layer],polygon}))]]}));let work=0;const partition=partitionPCBRoutingCopper(board.tracks.filter(track=>nets.has(track.netId)),[...pads,...vias,
+...[...piecesByZone.values()].flat()],(units=1)=>{work+=units;if(work>2e6)throw new Error("Copper island detection exceeds the geometry limit.")});const connected=new Set(
+pads.map(pad=>partition.get(pad.id)));for(const zone of targets){const pieces=piecesByZone.get(zone.id);if(!pieces.some(piece=>connected.has(partition.get(piece.
+id))))continue;fills.set(zone.id,pieces.flatMap(piece=>{if(connected.has(partition.get(piece.id)))return[piece.polygon];const retain=zone.islandRemovalMode===1||
+zone.islandRemovalMode===2&&polygonArea(piece.polygon)>=(zone.islandAreaMin??defaultPCBIslandAreaMin);return retain?[{...piece.polygon,island:true}]:[]}))}}function clipCopperZone({
+region,priority,obstacles,thickness}){const blocked=[];for(const source of priority)blocked.push(...Array.isArray(source)?source:clearanceOffset(source.polygons,
+source.gap));region=operation(region,pourObstacles(region,blocked.concat(obstacles)),Clipper3.ClipType.ctDifference,{pour:true});const radius=thickness/2;const cores=pruneCopperCores(
+offset(region,-radius),thickness);return intersectPolygons(offset(cores,radius),region)}function priorityClipWeight(job){const count=polygons=>polygons.reduce((n,p)=>n+
+p.outer.length+p.holes.reduce((s,h)=>s+h.length,0),0);let total=0;let largest=0;for(const source of job.priority){const points2=count(Array.isArray(source)?source:
+source.polygons);if(!Array.isArray(source))largest=Math.max(largest,points2);total+=points2}return largest>=2048&&total+count(job.region)+count(job.obstacles)<=
+1e5?largest:0}function prepareCopperPolygons(board,minimumClearance,affectedLayers,targets,reuse=false,rules,parallel=false){if(hasNativePCBTeardrops(board))throw new Error(
+"Copper refill on boards with native teardrops requires KiCad.");requireSupportedPCBCopper(board,"Copper refill");const nativeHatch=zone=>zone.outline.length&&zone.
+fillEnabled!==false&&(zone.hatchPosition||zone.hatchFill);if(board.zones.some(nativeHatch)||board.footprints.some(footprint=>footprint.zones?.some(nativeHatch)))
+throw new Error("Copper refill for native hatch settings requires KiCad.");if(board.tuningPatterns?.length)throw new Error("Copper refill on boards with native \
+tuning patterns requires KiCad.");const empty={polygons:new Map,reusedContours:new Map};if(!Number.isFinite(minimumClearance)||minimumClearance<1e-4||minimumClearance>
+1e3)throw new Error("Copper fill clearance must be from 0.0001 to 1000 mm.");const zones=worldZones(board).filter(z=>z.layer.endsWith(".Cu"));const fills=zones.
+filter(z=>!z.keepout&&z.fillEnabled!==false);const result=new Map;const reusedContours=new Map;const independent=[];const fresh=new Set;const active=zone=>!affectedLayers||
+affectedLayers.has(zone.layer);const ordered2=fills.filter(active).sort((a,b)=>(b.priority??0)-(a.priority??0));if(!ordered2.length)return{finish:()=>empty};const fingerprint=reuse?
+copperFillFingerprint(board,minimumClearance,rules):void 0;const remembered=fingerprint?recallFill(board,fingerprint):void 0;const reusable=remembered&&ordered2.
+every(zone=>{const record3=remembered.zones.get(zone.id);const restores=!targets||targets.has(zone.id);return!!record3&&(!restores||!!record3.contours)})?remembered:
+void 0;if(reusable){for(const zone of ordered2){if(targets&&!targets.has(zone.id))continue;const record3=reusable.zones.get(zone.id);if(!record3?.contours)throw new Error(
+"Copper fill reuse is missing its saved contours.");reusedContours.set(zone.id,record3.contours)}return{finish:()=>({polygons:result,reusedContours})}}const layers=new Map;
+const zoneWork=new Map;for(const zone of zones){if(!active(zone))continue;const layer=zone.layer;const layerZones=layers.get(layer)??[];layerZones.push(zone);layers.
+set(layer,layerZones);zoneWork.set(layer,(zoneWork.get(layer)??0)+zone.outline.length+(zone.holes??[]).reduce((count,hole)=>count+hole.length,0))}const preparation=board.
+tracks.length*8+board.vias.length*24+board.footprints.reduce((n,f)=>n+f.pads.length*36,0);const work=ordered2.reduce((total,zone)=>total+preparation+(zoneWork.get(
+zone.layer)??0),0);if(work>15e5)throw new Error("Copper fill exceeds its geometry work limit. Refill the board in KiCad.");const priorityOrder=new Map(ordered2.
+map((zone,index)=>[zone,index]));const lastByLayer=parallel?new Map(ordered2.map(zone=>[zone.layer,zone])):void 0;const boundary=boardPolygons(board);const ruleLimits=preparePCBFillRules(
+board,rules);const tracks=board.tracks.map(track=>({track,operand:ruleLimits.track(track)}));const vias=board.vias.map(via=>({via,operand:ruleLimits.via(via)}));
+const pads=board.footprints.flatMap(f=>f.pads.map(p=>({f,p,shape:padPolygon(f,p),operand:ruleLimits.pad(f,p)})));const drills=[...board.vias.map(v=>({netId:v.netId,
+polygon:{outer:circlePolygon(v,v.drill/2),holes:[]}})),...pads.filter(({p})=>p.drill).map(({f,p})=>({netId:p.type==="thru_hole"?p.netId:null,polygon:{outer:padDrillPolygon(
+f,p),holes:[]}}))];const inflated=new Map;const obstacle=(shape2,gap)=>{const saved=inflated.get(shape2);if(saved?.gap===gap)return saved.polygons;const polygons=clearanceOffset(
+[shape2],gap);inflated.set(shape2,{gap,polygons});return polygons};const stored=fingerprint?{fingerprint,zones:new Map}:void 0;for(const z of ordered2){if(fingerprint&&
+(!targets||targets.has(z.id)))fresh.add(z.id);const clearance=Math.max(z.clearance,minimumClearance);const zoneOperand=ruleLimits.zone(z);const region=intersectPolygons(
+[zonePolygon(z)],offset(boundary,-Math.max(clearance,ruleLimits.edge)));const priority=[];for(const other of layers.get(z.layer)??[]){if(other.id===z.id)continue;
+if(other.keepout?.copperpour)priority.push(pourKeepoutPolygons(other));else if(!other.keepout&&other.fillEnabled!==false&&other.netId!==z.netId&&priorityOrder.get(
+other)<priorityOrder.get(z)){const polygons2=result.get(other.id);const gap=ruleLimits.gap(zoneOperand,ruleLimits.zone(other),Math.max(clearance,other.clearance));
+priority.push({polygons:polygons2,gap})}}const blocked=[];for(const{track,operand}of tracks)if(track.layer===z.layer&&track.netId!==z.netId)blocked.push(...foreignTrackObstacle(
+track,ruleLimits.gap(zoneOperand,operand,clearance)));for(const{via,operand}of vias)if(via.netId!==z.netId)blocked.push(circularClearance(via,via.diameter/2+ruleLimits.
+gap(zoneOperand,operand,clearance)));const thermal=[];for(const{f,p,shape:shape2,operand}of pads){const present=p.type!=="smd"||(p.layers?p.layers.includes("*.C\
+u")||p.layers.includes(z.layer):z.layer===(f.side==="front"?"F.Cu":"B.Cu"));if(!present)continue;const connection=pcbPadZoneConnection(f,p,z);if(!p.netId||p.netId!==
+z.netId||connection==="none"||p.type==="np_thru_hole"){const padClearance=p.netId===z.netId&&p.type!=="np_thru_hole"?Math.max(clearance,pcbPadCopperClearance(f,
+p)??0):ruleLimits.gap(zoneOperand,operand,clearance);if(p.shape==="circle")blocked.push(circularClearance(padPosition(f,p),p.size.x/2+padClearance));else{const chordLoss=padCornerRadius(
+p)*(1-Math.cos(padCornerStep/2));blocked.push(...obstacle(shape2,padClearance+chordLoss))}}else if(connection==="thermal"){const thermalGap=p.thermalGap||z.thermalGap;
+const thermalBridge=Math.max(p.thermalBridge||z.thermalBridge,z.minThickness);const gap=offset([shape2],thermalGap);const at=padPosition(f,p),r=padReach(p)+thermalGap+
+thermalBridge;const spokes=Array.from({length:2},(_,i)=>{const a=((p.thermalBridgeAngle??90)-padRotation(f,p)+i*90)*Math.PI/180;return strokePolygon([{x:at.x-r*
+Math.cos(a),y:at.y-r*Math.sin(a)},{x:at.x+r*Math.cos(a),y:at.y+r*Math.sin(a)}],thermalBridge)}).flat();thermal.push(...subtractPolygons(gap,spokes))}}const holes=drills.
+filter(({netId})=>!netId||netId!==z.netId).flatMap(({polygon})=>ruleLimits.hole>0?obstacle(polygon,ruleLimits.hole):[polygon]);const job={region,priority,obstacles:[
+...blocked,...thermal,...holes],thickness:z.minThickness};if(lastByLayer?.get(z.layer)===z&&independent.length<2){const weight=priorityClipWeight(job);if(weight){
+independent.push({id:z.id,job,weight});result.set(z.id,[]);continue}}const polygons=clipCopperZone(job);result.set(z.id,polygons);stored?.zones.set(z.id,{polygons})}
+const[local,remote]=independent.sort((a,b)=>b.weight-a.weight);if(local&&!remote)result.set(local.id,clipCopperZone(local.job));return{pair:remote?[local.job,remote.
+job]:void 0,finish(reply){if(remote){if(!reply?.[0]||!reply[1])throw new Error("Missing copper zone calculation.");result.set(local.id,reply[0]);result.set(remote.
+id,reply[1])}applyCopperIslandPolicy(board,fills,result,reuse?fresh:targets);const polygons=reuse?new Map([...fresh].map(id=>[id,result.get(id)])):result;if(stored)
+retainFill(board,stored);return{polygons,reusedContours,stored:stored?.zones}}}}function decodeSavedCopper(contours){const subject=contours.map(p=>({outer:p.points,
+holes:[]}));return operation(subject,[],Clipper3.ClipType.ctUnion)}function readSavedCopper(board,decode,netId){const result=new Map;let vertices=0;for(const z of worldZones(
+board)){const contours=z.filledPolygons;if(netId!==void 0&&z.netId!==netId||!z.layer.endsWith(".Cu")||z.keepout||z.fillEnabled===false||contours===void 0)continue;
+vertices+=contours.reduce((n,p)=>n+p.points.length,0);if(vertices>MAX_SAVED_PCB_FILL_VERTICES)throw new Error("Saved copper fills exceed the 400,000-vertex boar\
+d limit.");result.set(z.id,decode(contours))}return result}function filledCopperPolygons(board,netId){return readSavedCopper(board,decodeSavedCopper,netId)}function copperFillContour(polygon){if(pcbGeometry)return pcbGeometry.contour(polygon);const positive=points2=>Clipper3.Clipper.Orientation(integer(points2));let contour=positive(
+polygon.outer)?[...polygon.outer]:[...polygon.outer].reverse();const holes=polygon.holes.map(ring=>{const points2=positive(ring)?[...ring].reverse():[...ring];let first=0;
+for(let i=1;i<points2.length;i++)if(points2[i].x<points2[first].x||points2[i].x===points2[first].x&&points2[i].y<points2[first].y)first=i;return[...points2.slice(
+first),...points2.slice(0,first)]}).sort((a,b)=>a[0].x-b[0].x||a[0].y-b[0].y);let work=0;for(const hole of holes){const h=hole[0];let bridge=-1,x=-Infinity;for(let i=0;i<
+contour.length;i++){if(++work>3e6)throw new Error("Copper holes exceed the fill complexity limit.");const a=contour[i],b=contour[(i+1)%contour.length];if(a.y>h.
+y===b.y>h.y)continue;const hit=a.x+(h.y-a.y)*(b.x-a.x)/(b.y-a.y);if(hit<=h.x&&hit>x){x=hit;bridge=i}}if(bridge<0)throw new Error("Copper hole could not be joine\
+d to its boundary.");const at={x:Number(x.toFixed(6)),y:h.y};const same=p=>p.x===at.x&&p.y===at.y;if(same(contour[bridge])){}else if(same(contour[(bridge+1)%contour.
+length]))bridge=(bridge+1)%contour.length;else{contour.splice(bridge+1,0,at);bridge++}contour=[...contour.slice(0,bridge+1),...hole,h,contour[bridge],...contour.
+slice(bridge+1)]}return contour}function requireFillNets(board){const zones=worldZones(board).filter(z=>z.layer.endsWith(".Cu")&&!z.keepout&&z.fillEnabled!==false);
+if(zones.some(isUnassignedSavedCopperZone))throw new Error("Copper refill on boards with unassigned native copper fills requires KiCad.");if(zones.some(z=>!z.netId))
+throw new Error("Assign a net to each copper zone before filling.")}function fillCopperZones(board,minimumClearance=defaultCopperFillClearance,rules){return solveCopperFill(
+planCopperFill(board,void 0,minimumClearance,rules))}function prepareCopperFill({board,minimumClearance,affectedLayers,targets,rules},parallel=false){const{pair,
+finish}=prepareCopperPolygons(board,minimumClearance,affectedLayers,targets,false,rules,parallel&&!targets&&!affectedLayers&&isOwnedPCB(board));return{pair,finish:reply=>withCopperFills(
+board,finish(reply).polygons,minimumClearance,targets)}}function solveCopperFill(plan){return prepareCopperFill(plan).finish()}function withCopperFills(board,calculated,minimumClearance,targets){
+let vertices=0;const fill=(z,local=p=>p)=>{const polygons=!targets||targets.has(z.id)?calculated.get(z.id):void 0;const result=polygons?{...z,clearance:Math.max(
+z.clearance,minimumClearance),filledPolygons:polygons.map(p=>({points:copperFillContour(p).map(local),...p.island?{island:true}:{}}))}:z;vertices+=(result.filledPolygons??
+[]).reduce((n,p)=>n+p.points.length,0);if(vertices>MAX_SAVED_PCB_FILL_VERTICES)throw new Error("Copper fill exceeds the 400,000-vertex board limit.");return result};
+return{...board,zones:board.zones.map(z=>fill(z)),footprints:board.footprints.map(f=>{if(!f.zones)return f;const zones=f.zones.map(z=>fill(z,p=>footprintPoint({
+...f,x:0,y:0,rotation:-f.rotation},{x:p.x-f.x,y:p.y-f.y})));return zones.every((zone,index)=>zone===f.zones[index])?f:{...f,zones}})}}function modelCadBoundary(edge){const clean=n2=>Math.round(n2*1e7)/1e7;const min={x:0,y:0,z:0},max={...min};const axes=["x","y","z"];if(edge.kind==="line"){for(const k of axes){
 min[k]=clean(Math.min(edge.start[k],edge.end[k]));max[k]=clean(Math.max(edge.start[k],edge.end[k]))}return{min,max,lengthMm:clean(Math.hypot(edge.start.x-edge.end.
 x,edge.start.y-edge.end.y,edge.start.z-edge.end.z))}}const u={x:edge.start.x-edge.center.x,y:edge.start.y-edge.center.y,z:edge.start.z-edge.center.z};const n=edge.
 axis;const v={x:n.y*u.z-n.z*u.y,y:n.z*u.x-n.x*u.z,z:n.x*u.y-n.y*u.x};for(const k of axes){const value=t=>edge.center[k]+u[k]*Math.cos(t)+v[k]*Math.sin(t);const samples=[
-value(0),value(edge.sweep)];const phase=Math.atan2(v[k],u[k]);for(const angle2 of[phase,phase+Math.PI]){const t=(angle2+2*Math.PI)%(2*Math.PI);if(t<=edge.sweep)
+value(0),value(edge.sweep)];const phase=Math.atan2(v[k],u[k]);for(const angle3 of[phase,phase+Math.PI]){const t=(angle3+2*Math.PI)%(2*Math.PI);if(t<=edge.sweep)
 samples.push(value(t))}min[k]=clean(Math.min(...samples));max[k]=clean(Math.max(...samples))}return{min,max,lengthMm:clean(edge.radiusMm*edge.sweep)}}var fail7=text2=>{throw new Error(text2)};var snap2=(v,original)=>original&&similar(v,original)?original:{x:Number(v.x.toFixed(12)),y:Number(v.y.toFixed(12)),z:Number(
 v.z.toFixed(12))};var poseOf=node=>({position:node.position,rotation:xyz(node.quaternion,node.original?.rotation)});function style(node,body){const next={...body,
 name:node.label};if(node.color!==void 0&&node.color!==modelCadColor(body))next.color="#"+node.color.toString(16).padStart(6,"0").toUpperCase();if(node.transparency!==
@@ -9724,8 +10098,8 @@ set(symbolId,libraryId);for(const part2 of circuit.parts)if(part2.fields&&Object
 length;i++){const node=root[i];if(!Array.isArray(node)||node[0]!=="symbol")continue;const s=owned?[...node]:node;root[i]=s;if(!footprints.size)continue;const footprint=footprints.
 get(val(child(s,"uuid")));if(footprint===void 0)continue;const property2=children(s,"property").find(p=>val(p)==="Footprint");if(property2){const replacement=[...property2];
 replacement[2]=quote(footprint);s[s.indexOf(property2)]=replacement}else s.push(["property",'"Footprint"',quote(footprint),["at","0","0","0"],["effects",["font",
-["size","1.27","1.27"]]],["hide","yes"]])}return root}export{MAX_NATIVE_PCB_SNAPSHOT_BYTES,MAX_PROJECT_BYTES,MAX_PROJECT_REQUEST_BYTES,assemblyArchive,assemblyDocument,assemblyFeatures,assemblyModel,createProject,exportKiCad,
-exportKiCadSchematicTree,findSchematic,footprintModels,freeCadModel,importDocument,isAssemblyArchive,maxAssemblyBytes,parseProject,placeAssemblyShape,prepareProjectSource,
-projectBoundTiModels,projectComponentTags,projectDocumentFootprints,projectFilename,projectFootprintSource,projectFromNativeFiles,projectNativeFiles,projectPackageModelPaths,
-projectSchematicFingerprint,projectSchematicPages,projectSchematicSymbols,readAssemblyArchive,readKiCadProjectRoot,replaceNativeProjectFile,replaceSchematic,sameProjectSource,
-schematicDocumentItems,serializeNativeProject,serializeProject,validateProject};
+["size","1.27","1.27"]]],["hide","yes"]])}return root}export{MAX_NATIVE_PCB_SNAPSHOT_BYTES,MAX_PROJECT_BYTES,MAX_PROJECT_REQUEST_BYTES,assemblyArchive,assemblyDocument,assemblyFeatures,assemblyModel,copperFillContour,
+createProject,exportKiCad,exportKiCadSchematicTree,fillCopperZones,findSchematic,footprintModels,freeCadModel,importDocument,isAssemblyArchive,maxAssemblyBytes,
+onWire,parseProject,placeAssemblyShape,prepareProjectSource,projectBoundTiModels,projectComponentTags,projectDocumentFootprints,projectFilename,projectFootprintSource,
+projectFromNativeFiles,projectNativeFiles,projectPackageModelPaths,projectSchematicFingerprint,projectSchematicPages,projectSchematicSymbols,readAssemblyArchive,
+readKiCadProjectRoot,replaceNativeProjectFile,replaceSchematic,sameProjectSource,schematicDocumentItems,serializeNativeProject,serializeProject,validateProject};

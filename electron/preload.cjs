@@ -41,8 +41,13 @@ contextBridge.exposeInMainWorld('openpe', {
       return Promise.reject(new Error('Invalid encoded recovery data.'));
     return ipcRenderer.invoke('openpe:workspace-recovery-write', content);
   },
-  open: (onProgress) => {
-    if (onProgress === undefined) return ipcRenderer.invoke('openpe:open');
+  open: (onProgress, format) => {
+    if (format !== undefined && format !== 'altium') throw new TypeError('Invalid import format.');
+    const options = format === 'altium' ? ['altium'] : [];
+    if (onProgress === undefined)
+      return format
+        ? ipcRenderer.invoke('openpe:open', undefined, format)
+        : ipcRenderer.invoke('openpe:open');
     if (typeof onProgress !== 'function') throw new TypeError('Invalid opening progress callback.');
     const requestId = ++nextOpenProgressRequest;
     const listener = (_event, reportedId, progress) => {
@@ -50,7 +55,7 @@ contextBridge.exposeInMainWorld('openpe', {
     };
     ipcRenderer.on('openpe:open-progress', listener);
     return ipcRenderer
-      .invoke('openpe:open', requestId)
+      .invoke('openpe:open', requestId, ...options)
       .finally(() => ipcRenderer.removeListener('openpe:open-progress', listener));
   },
   openRecent: (id) => ipcRenderer.invoke('openpe:open-recent', id),

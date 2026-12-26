@@ -74,6 +74,7 @@ declare global {
       writeWorkspaceRecovery(content: string | null): Promise<void>;
       open(
         onProgress?: (progress: NativeProjectOpenProgress) => void,
+        format?: 'altium',
       ): Promise<StagedProject | { fileId: string } | null>;
       openRecent(id: string): Promise<StagedProject | { fileId: string }>;
       listRecent(): Promise<{ initialized: boolean; entries: RecentProject[]; warnings: string[] }>;
