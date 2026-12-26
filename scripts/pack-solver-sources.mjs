@@ -83,37 +83,50 @@ async function directory(root, name) {
 // Compare the entire TAR stream, including its headers, file modes, metadata,
 // ordering and padding. No entry is extracted, interpreted or executed.
 export async function compareSourceTars(original, packed) {
-  const expected = createReadStream(original).compose(createGunzip());
-  const actual = createReadStream(packed).compose(
-    createZstdDecompress({ params: { [constants.ZSTD_d_windowLogMax]: 27 } }),
-  );
+  const expected = createGunzip();
+  const actual = createZstdDecompress({ params: { [constants.ZSTD_d_windowLogMax]: 27 } });
+  const tasks = [
+    compareTarBytes(original, expected, actual),
+    pipeline(createReadStream(original), expected),
+    pipeline(createReadStream(packed), actual),
+  ];
+  try {
+    const [result] = await Promise.all(tasks);
+    return result;
+  } catch (error) {
+    // Stop both producers and await their teardown before the caller can
+    // remove the files. An iterator's abort must not replace the first error.
+    expected.destroy();
+    actual.destroy();
+    await Promise.allSettled(tasks);
+    throw error;
+  }
+}
+
+async function compareTarBytes(original, expected, actual) {
   const iterator = actual[Symbol.asyncIterator]();
   const hash = createHash('sha256');
   const mismatch = () => new Error('Repacked solver source differs: ' + path.basename(original));
   let remaining = Buffer.alloc(0);
   let size = 0;
-  try {
-    for await (const chunk of expected) {
-      hash.update(chunk);
-      size += chunk.length;
-      for (let offset = 0; offset < chunk.length;) {
-        if (!remaining.length) {
-          const next = await iterator.next();
-          if (next.done) throw mismatch();
-          remaining = next.value;
-        }
-        const bytes = Math.min(chunk.length - offset, remaining.length);
-        if (!remaining.subarray(0, bytes).equals(chunk.subarray(offset, offset + bytes)))
-          throw mismatch();
-        offset += bytes;
-        remaining = remaining.subarray(bytes);
+  for await (const chunk of expected.iterator({ destroyOnReturn: false })) {
+    hash.update(chunk);
+    size += chunk.length;
+    for (let offset = 0; offset < chunk.length;) {
+      if (!remaining.length) {
+        const next = await iterator.next();
+        if (next.done) throw mismatch();
+        remaining = next.value;
       }
+      const bytes = Math.min(chunk.length - offset, remaining.length);
+      if (!remaining.subarray(0, bytes).equals(chunk.subarray(offset, offset + bytes)))
+        throw mismatch();
+      offset += bytes;
+      remaining = remaining.subarray(bytes);
     }
-    if (!size || remaining.length || !(await iterator.next()).done) throw mismatch();
-    return { size, sha256: hash.digest('hex') };
-  } finally {
-    await iterator.return();
   }
+  if (!size || remaining.length || !(await iterator.next()).done) throw mismatch();
+  return { size, sha256: hash.digest('hex') };
 }
 
 async function encode(source, target, windowLog) {
@@ -168,10 +181,7 @@ export async function packSolverSources(resources) {
       throw new Error('Unverified upstream solver source: ' + original);
     const windowLog = sourceWindowLog(input.size);
     const profile = windowLog ? `${level}-long${windowLog}` : level;
-    const encoded = path.join(
-      cache,
-      `${sha256}-${process.versions.zstd}-${profile}.tar.zst`,
-    );
+    const encoded = path.join(cache, `${sha256}-${process.versions.zstd}-${profile}.tar.zst`);
     await assertContainedPath(root, encoded, { message, kind: 'file', allowMissing: true });
     const found = await lstat(encoded).catch((error) => {
       if (error.code !== 'ENOENT') throw error;

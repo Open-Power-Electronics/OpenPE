@@ -20,16 +20,13 @@ jobs:
   geometry:
     name: Build the shared PCB geometry module
     runs-on: ubuntu-24.04
-    env:
-      RUSTUP_TOOLCHAIN: '1.92.0'
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
-      - run: rustup toolchain install 1.92.0 --profile minimal --target wasm32-unknown-unknown
+          node-version-file: .nvmrc
       - run: cargo test --locked --offline --manifest-path rust/pcb-geometry/Cargo.toml
       - run: npm run build:geometry
       - uses: actions/upload-artifact@v7
@@ -67,22 +64,13 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
       - run: node scripts/release-artifacts.mjs --check
-      - uses: ./.github/actions/windows-test-host
-        if: runner.os == 'Windows'
       - uses: actions/download-artifact@v7
         with:
           name: pcb-geometry
-      - run: npm ci
-      - run: npm run ci:prepare
-      - run: npm run check:docs
-      - run: npx next typegen
-      - run: npm run typecheck
-      - run: npm test -- --test-concurrency=3
-        env:
-          NODE_COMPILE_CACHE: ${{ runner.temp }}/openpe-test-compile
+      - run: npm run ci -- native-release
       - name: Package the native installer
         run: |
           if [[ "$RUNNER_OS" == macOS ]]; then
@@ -149,7 +137,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
       - run: node scripts/release-artifacts.mjs --check
       - uses: actions/download-artifact@v7
@@ -161,9 +149,7 @@ jobs:
         # A file/archive hash mismatch fails the job; release builds never repin.
         run: npm run solvers:build-linux
       - run: npm run ci:prepare
-      - run: npm run check:docs
-      - run: npx next typegen
-      - run: npm run typecheck
+      - run: npm run ci:checks
       - run: npm test
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/openpe-test-compile

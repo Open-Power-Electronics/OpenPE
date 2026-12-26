@@ -54,10 +54,11 @@ link to its GitHub release notes.
 
 ## Run from source
 
-Install Node.js 24 and Git, then clone [Open-Power-Electronics/OpenPE](https://github.com/Open-Power-Electronics/OpenPE) and open the checkout. On macOS, install Xcode Command Line Tools with `xcode-select --install`.
+Install Git, then clone [Open-Power-Electronics/OpenPE](https://github.com/Open-Power-Electronics/OpenPE) and open the checkout. Use the exact Node.js version in [`.nvmrc`](../.nvmrc) and the npm version in [`package.json`](../package.json) (`packageManager`). On macOS, install Xcode Command Line Tools with `xcode-select --install`.
 
-Install Rust 1.92 or newer with Cargo and the `wasm32-unknown-unknown` target.
-With rustup and a current default toolchain, run `rustup target add wasm32-unknown-unknown`.
+Install rustup. In the checkout, run `rustup show active-toolchain`.
+[`rust-toolchain.toml`](../rust-toolchain.toml) selects the compiler, Cargo
+and the `wasm32-unknown-unknown` target for this project.
 Desktop installers already contain the compiled module. Source builds also
 require the [Pulsim build tools](#pulsim-build).
 
@@ -99,21 +100,35 @@ Prepare missing CAD/thermal resources with `npm run thermal:prepare`, ngspice wi
 
 ## Checks and generation
 
-Pull requests and pushes to `main` run the full Node test suite and Rust geometry
-tests on macOS arm64 and Windows Server 2022 x64. Both jobs report independently.
-The Windows job uses the same [NTFS and project lock checks](../.github/actions/windows-test-host/action.yml)
-as release builds. Documentation and type checks run on Ubuntu.
+Run `npm run ci` in a **fresh checkout** on Windows x64 or macOS arm64
+to run both [push workflow](../.github/workflows/ci.yml) jobs on that host.
+The [CI script](../scripts/ci.mjs) verifies Node.js and npm before running
+`npm ci`, which replaces `node_modules`. Use a separate checkout while
+developing. This command can download resources and build native tools.
 
-CI and release jobs run `npm run ci:prepare` after installing dependencies. Pulsim
+- `npm run ci -- checks` runs documentation checks, Next.js type generation,
+  architecture checks and TypeScript. GitHub runs this job on Ubuntu.
+- `npm run ci -- test` runs the locked Rust tests, resource preparation and
+  the full Node suite. GitHub runs it on macOS arm64 and Windows Server 2022
+  x64. On Windows the script selects a canonical NTFS temporary directory
+  and verifies native project write protection before installing dependencies.
+- The default command installs once and runs both groups in order. A native
+  release uses the tested module from its geometry job. Real solver and
+  optional CAD integration tests remain separate from the push workflow.
+
+Test and packaging jobs run `npm run ci:prepare` after installing dependencies. Pulsim
 compilation and library preparation can overlap with ngspice and thermal setup.
 The latter two run in order because they share source archives. Home preparation
 waits for the libraries and both solvers. All tasks must succeed before testing.
 On Linux this command requires the two local archives from `npm run solvers:build-linux`.
 
 The Windows and macOS jobs run up to three test files concurrently after the
-[isolated checks](ARCHITECTURE.md#verification). The Node compile cache is limited
-to the test step in each runner's temporary directory. No test results or compiled
-code are restored from other runs.
+[isolated checks](ARCHITECTURE.md#verification). Only the test step sets
+`NODE_COMPILE_CACHE` to `.openpe/ci-compile` in the checkout. Start with
+a clean tree to avoid local preparation caches and previous test timings.
+Compare skips as well as failures. Windows sessions without permission
+to create file symlinks skip the file-link cases in the development cache
+and SPICE model picker tests. Check those cases in the hosted Windows log.
 
 | Command                    | Purpose                                                           |
 | -------------------------- | ----------------------------------------------------------------- |
@@ -136,10 +151,10 @@ sources, Cargo manifest, lockfile, build script and generated module before
 reusing it. A cache miss runs Cargo offline with the lockfile. Only the
 generated `public/pcb-geometry.wasm` ships alongside the compiler worker.
 After a Rust change during development, run `npm run build:geometry` and
-reload the renderer after saving. Use `npm run build:geometry -- --force`
-after a toolchain change. Run the native unit tests with
+reload the renderer after saving. Changing the toolchain file also
+invalidates the cached module. Run the native unit tests with
 `cargo test --locked --offline --manifest-path rust/pcb-geometry/Cargo.toml`.
-Release builds compile once with Rust 1.92.0 and each host checks the same
+Release builds compile once with the pinned Rust compiler and each host checks the same
 module and source receipt before testing and packaging.
 [Example regeneration](EXAMPLES.md#regeneration-and-resource-preparation) covers
 the native projects and pinned KiCad versions.

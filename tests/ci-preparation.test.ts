@@ -1,6 +1,29 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { checkToolchain, ciPlan } from '../scripts/ci.mjs';
 import { prepareCI } from '../scripts/prepare-ci.mjs';
+
+test('local CI combines both push jobs with one clean install', () => {
+  const checks = ciPlan('checks');
+  const tests = ciPlan('test');
+  assert.deepEqual(checks, ['install', 'checks']);
+  assert.deepEqual(tests, ['install', 'rust', 'prepare', 'test']);
+  assert.deepEqual(ciPlan('all'), [...checks, ...tests.slice(1)]);
+  assert.deepEqual(ciPlan('native-release'), ['install', 'prepare', 'checks', 'test']);
+  assert.throws(() => ciPlan('unknown'), /npm run ci/);
+});
+
+test('CI rejects different Node and npm versions before installation', async () => {
+  const node = (await readFile('.nvmrc', 'utf8')).trim();
+  const { packageManager } = JSON.parse(await readFile('package.json', 'utf8'));
+  assert.match(node, /^\d+\.\d+\.\d+$/);
+  assert.match(packageManager, /^npm@\d+\.\d+\.\d+$/);
+  const npm = packageManager.slice(4);
+  checkToolchain(node, npm);
+  assert.throws(() => checkToolchain(node + '-rc', npm), /CI requires Node.js/);
+  assert.throws(() => checkToolchain(node, npm + '-rc'), /CI requires Node.js/);
+});
 
 test('CI overlaps independent resources and waits for libraries and Gmsh before Home', async () => {
   const started: string[] = [];
