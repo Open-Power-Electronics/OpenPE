@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   appendFileSync,
   copyFileSync,
@@ -19,8 +19,9 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ProjectLocks } from '../electron/project-locks.cjs';
 import pkg from '../package.json' with { type: 'json' };
-import { affectedTests, changesSince, docsOnly } from './ci-impact.mjs';
-import { prepareCI } from './prepare-ci.mjs';
+import { dependencyKey, fastInstall } from './ci-dependencies.mjs';
+import { affectedTests, changesSince, docsOnly, needsFormat } from './ci-impact.mjs';
+import { prepareCI, runNode, together } from './prepare-ci.mjs';
 import { discoverTests } from './test.mjs';
 import { assertWindowsWriteBlocked } from './native-file-test-helpers.mjs';
 
@@ -28,14 +29,6 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const read = (file) => readFileSync(path.join(root, file), 'utf8').trim();
 const nodeVersion = read('.nvmrc');
 const rustVersion = read('rust-toolchain.toml').match(/^channel = "([^"]+)"$/m)[1];
-const fastInstall = [
-  'ci',
-  '--include=dev',
-  '--ignore-scripts',
-  '--no-audit',
-  '--no-fund',
-  '--prefer-offline',
-];
 
 // Keep the full lockfile and let npm select just the Markdown dependency tree.
 // The checker resolves packages beside its temporary copy and reads the real checkout.
@@ -162,6 +155,39 @@ export function quickSteps(impact, platform = process.platform) {
   return steps;
 }
 
+// Route declarations and Home packs must exist before tsc. Planning reads
+// neither output. Format generation already verifies and writes the packs.
+export async function prepareFastChecks(files, run) {
+  const [impact] = await together(
+    run('plan'),
+    run('docs'),
+    run('routes'),
+    ...(!needsFormat(files) ? [run('home')] : []),
+  );
+  return impact;
+}
+
+// Only ordinary Node tests can share the machine with the read-only compiler.
+// Resource preparation, Rust, WASM and the serial latency probe stay ordered.
+export async function runFastChecks(impact, run, platform = process.platform) {
+  const steps = quickSteps(impact, platform);
+  const checks = steps.indexOf('checks');
+  for (const step of steps.slice(0, checks)) await run(step);
+  const remaining = steps.slice(checks + 1);
+  const overlap =
+    remaining[0] === 'selected' &&
+    !impact.resources.size &&
+    !impact.run.some(({ file }) => file.endsWith('.serial.test.ts'));
+  async function verify() {
+    const tasks = [run('architecture')];
+    if (impact.run.length && platform === 'win32') tasks.push(run('host'));
+    await together(...tasks);
+    if (overlap) await run('selected');
+  }
+  await together(run('types'), verify());
+  if (!overlap) for (const step of remaining) await run(step);
+}
+
 function reportChanges(changes, impact) {
   const quoted = (name) =>
     '`' + JSON.stringify(name).slice(1, -1).replaceAll('<', '&lt;').replaceAll('`', '&#96;') + '`';
@@ -182,10 +208,27 @@ function reportChanges(changes, impact) {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
 }
 
+// Only cache identifiers cross the step boundary. The actual run always
+// recomputes its selection from Git, even after both caches hit.
+export function cacheKeys(directory, files) {
+  if (docsOnly(files)) return '';
+  const dependencies = dependencyKey(directory);
+  if (!dependencies) return '';
+  const types = createHash('sha256').update(dependencies);
+  for (const file of ['tsconfig.json', 'next.config.mjs'])
+    types.update(readFileSync(path.join(directory, file)));
+  return 'dependencies=npm-ci-' + dependencies + '\ntypes=tsc-' + types.digest('hex') + '\n';
+}
+
 async function runCI(job = 'fast', argument) {
+  if (job === 'cache-keys') {
+    const { files } = changesSince(root, process.env.OPENPE_CI_BASE);
+    appendFileSync(process.env.GITHUB_OUTPUT, cacheKeys(root, files));
+    return;
+  }
   const quick = job === 'fast' || job === 'plan';
   const changes = quick ? changesSince(root, argument ?? process.env.OPENPE_CI_BASE) : null;
-  let steps = quick ? [] : ciPlan(job, argument);
+  const steps = quick ? [] : ciPlan(job, argument);
   const npm = process.env.npm_execpath;
   if (!npm) throw new Error('Use npm run ci.');
   const version = execFileSync(process.execPath, [npm, '--version'], {
@@ -198,34 +241,42 @@ async function runCI(job = 'fast', argument) {
   for (const name of ['MODEL_CAD', 'NGSPICE', 'PULSIM', 'THERMAL'])
     delete process.env['OPENPE_TEST_' + name];
 
-  function execute(bin, args, env = process.env) {
-    execFileSync(bin, args, { cwd: root, stdio: 'inherit', windowsHide: true, env });
+  function execute(bin, args) {
+    execFileSync(bin, args, { cwd: root, stdio: 'inherit', windowsHide: true });
   }
   const node = (...args) => execute(process.execPath, args);
   const test = (...args) =>
-    execute(process.execPath, [...args, '--test-concurrency=3'], {
+    runNode('Node tests', [...args, '--test-concurrency=3'], {
       ...process.env,
       NODE_COMPILE_CACHE: path.join(root, '.openpe', 'ci-compile'),
     });
 
+  const plan = async () => affectedTests(root, await discoverTests(root), changes.files);
   let impact;
   if (quick) {
-    // The fast path never launches Electron or packages an installer.
-    const documentation = docsOnly(changes.files);
-    if (job === 'fast' && !documentation) node(npm, ...fastInstall);
-    impact = documentation
-      ? null
-      : await affectedTests(root, await discoverTests(root), changes.files);
+    if (docsOnly(changes.files)) {
+      reportChanges(changes, null);
+      if (job === 'fast') await checkDocs(npm);
+      return;
+    }
+    if (job === 'plan') return reportChanges(changes, await plan());
+    await runNode('Dependencies', ['scripts/ci-dependencies.mjs'], {
+      ...process.env,
+      UV_THREADPOOL_SIZE: '8',
+    });
+    const prepare = {
+      plan,
+      docs: () => runNode('Documentation', ['scripts/check-docs.mjs']),
+      routes: () => runNode('Next.js typegen', ['node_modules/next/dist/bin/next', 'typegen']),
+      home: () => runNode('Home', ['scripts/build-home-previews.mjs']),
+    };
+    impact = await prepareFastChecks(changes.files, (name) => prepare[name]());
     reportChanges(changes, impact);
-    if (job === 'plan') return;
-    steps = quickSteps(impact);
   }
 
   // Both full shards build WebAssembly in pretest. Release jobs download it.
-  if (job === 'full' || job === 'test' || steps.includes('geometry') || steps.includes('rust'))
-    checkRust();
-  if ((steps.includes('test') || steps.includes('selected')) && process.platform === 'win32')
-    await windowsTestHost();
+  if (job === 'full' || job === 'test' || impact?.geometry || impact?.rust) checkRust();
+  if (steps.includes('test') && process.platform === 'win32') await windowsTestHost();
 
   const commands = {
     install: () => node(npm, 'ci'),
@@ -240,15 +291,17 @@ async function runCI(job = 'fast', argument) {
       ]),
     prepare: () => node(npm, 'run', 'ci:prepare'),
     resources: () => prepareCI(process.platform, undefined, impact.resources),
-    docs: () => checkDocs(npm),
+    host: windowsTestHost,
+    types: () => runNode('tsc --noEmit', ['node_modules/typescript/bin/tsc', '--noEmit']),
+    architecture: () => runNode('Architecture', ['scripts/check-architecture.mjs']),
     checks: () => node(npm, 'run', 'ci:checks'),
     geometry: () => node('scripts/build-pcb-geometry.mjs'),
     format: () => node('scripts/build-format.mjs'),
-    // ci:checks has already checked the architecture. A zero-length selection
-    // must never reach the test runner, where it means the complete suite.
+    // A zero-length selection means the complete suite to the test runner.
     selected: () => test('scripts/test.mjs', ...impact.run.map(({ file }) => file)),
     test: () => test(npm, 'test', '--', ...(argument ? ['--test-shard=' + argument] : [])),
   };
+  if (impact) return runFastChecks(impact, (name) => commands[name]());
   for (const step of steps) {
     console.log('::group::OpenPE CI ' + step);
     try {

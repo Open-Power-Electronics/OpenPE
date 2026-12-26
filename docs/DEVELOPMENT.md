@@ -102,8 +102,8 @@ Prepare missing CAD/thermal resources with `npm run thermal:prepare`, ngspice wi
 
 Use a **fresh checkout** for [CI](../.github/workflows/ci.yml).
 [The same driver](../scripts/ci.mjs) checks the pinned Node.js and npm versions
-locally and on GitHub. Code checks and full runs use `npm ci`, which replaces
-`node_modules`. Keep your development checkout separate.
+locally and on GitHub. Keep your development checkout separate. Both fast
+and full checks can replace `node_modules` with `npm ci`.
 
 ### Fast checks
 
@@ -111,6 +111,15 @@ Pushes to `main` and pull requests run **one Windows x64 job**. Run the same
 command locally with `npm run ci`. Fast installation skips package lifecycle
 scripts including the Electron binary download. Every affected test file
 runs, including resource-dependent and long-running suites.
+
+On Windows, the first code check installs the complete locked tree and keeps
+one compressed copy in `.openpe/ci-dependencies.bin`. Later runs verify the
+installed files or restore them in a fresh checkout. A changed installation,
+unusable cache or changed dependency inputs trigger a clean install. TypeScript
+uses its own incremental record in `tsconfig.tsbuildinfo`. For a cold comparison,
+use a fresh checkout without either file. The log times dependency setup,
+the compiler and tests separately. GitHub also spends time provisioning the
+runner, checking out the repository and transferring caches.
 
 - `npm run ci -- plan` previews the selection using installed dependencies.
   The log and GitHub step summary name the base commit, required resources,
@@ -143,7 +152,7 @@ runs, including resource-dependent and long-running suites.
 
 ### Full checks
 
-Run `npm run ci -- full` locally to install once and run the complete checks,
+Run `npm run ci -- full` locally to install from scratch and run the complete checks,
 Rust tests, resource preparation and Node suite on your host.
 For the cross-platform run, choose **Actions → CI → Run workflow** on the
 reviewed ref. Automatic checks cannot cancel a manual run.

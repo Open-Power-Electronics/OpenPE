@@ -2,10 +2,11 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-function run(name, ...args) {
+export function runNode(name, args, env = process.env) {
   const start = performance.now();
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [process.env.npm_execpath, 'run', name, ...args], {
+    const child = spawn(process.execPath, args, {
+      env,
       stdio: 'inherit',
       windowsHide: true,
     });
@@ -14,20 +15,25 @@ function run(name, ...args) {
       const seconds = ((performance.now() - start) / 1000).toFixed(1);
       if (code !== 0) reject(new Error(`${name} exited with ${signal ?? code} after ${seconds}s`));
       else {
-        console.log(`Prepared ${name} in ${seconds}s`);
+        console.log(`${name} passed in ${seconds}s`);
         resolve();
       }
     });
   });
 }
 
+function run(name, ...args) {
+  return runNode(name, [process.env.npm_execpath, 'run', name, ...args]);
+}
+
 // Wait for every started writer even on failure. No child is left changing the
 // workspace when the workflow reports the failed step.
-async function together(...tasks) {
+export async function together(...tasks) {
   const results = await Promise.allSettled(tasks);
   const errors = results.flatMap((result) => (result.status === 'rejected' ? [result.reason] : []));
   if (errors.length === 1) throw errors[0];
-  if (errors.length) throw new AggregateError(errors, 'Resource preparation failed.');
+  if (errors.length) throw new AggregateError(errors, 'Concurrent CI tasks failed.');
+  return results.map((result) => result.value);
 }
 
 /** @param {string} platform

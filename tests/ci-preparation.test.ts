@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { checkToolchain, ciPlan } from '../scripts/ci.mjs';
+import { checkToolchain, ciPlan, prepareFastChecks, runFastChecks } from '../scripts/ci.mjs';
 import { prepareCI } from '../scripts/prepare-ci.mjs';
 
 test('local full CI combines the manual checks with one clean install', () => {
@@ -41,6 +41,91 @@ test('CI rejects different Node and npm versions before installation', async () 
   checkToolchain(node, npm);
   assert.throws(() => checkToolchain(node + '-rc', npm), /CI requires Node.js/);
   assert.throws(() => checkToolchain(node, npm + '-rc'), /CI requires Node.js/);
+});
+
+test('fast CI prepares route types, docs and the test plan before checking generated inputs', async () => {
+  for (const files of [['components/view.tsx'], ['lib/project.ts'], ['package.json'], null]) {
+    const calls: string[] = [];
+    const result = await prepareFastChecks(files, async (name: string) => {
+      calls.push(name);
+      return name === 'plan' ? 'selection' : undefined;
+    });
+    assert.equal(result, 'selection');
+    const home = files?.[0] === 'components/view.tsx' ? ['home'] : [];
+    assert.deepEqual(calls, ['plan', 'docs', 'routes', ...home]);
+  }
+});
+
+test('ordinary tests wait for architecture and the Windows host while TypeScript runs', async () => {
+  const calls: string[] = [];
+  const types = Promise.withResolvers<void>();
+  const host = Promise.withResolvers<void>();
+  const pending = runFastChecks(
+    { resources: new Set(), run: [{ file: 'tests/view.test.ts' }] },
+    async (name: string) => {
+      calls.push(name);
+      if (name === 'types') await types.promise;
+      if (name === 'host') await host.promise;
+    },
+    'win32',
+  );
+  assert.deepEqual(calls, ['types', 'architecture', 'host']);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(!calls.includes('selected'));
+  host.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.at(-1), 'selected');
+  types.reject(new Error('type error'));
+  await assert.rejects(pending, /type error/);
+  assert.equal(calls.length, 4);
+});
+
+test('fast CI finishes typing before serial, resource or Rust tests and never runs an empty selection', async () => {
+  const suite = [{ file: 'tests/pcb.test.ts' }];
+  const plain = { resources: new Set<string>(), run: suite };
+  for (const impact of [
+    { ...plain, run: [] },
+    { ...plain, run: [...suite, { file: 'tests/search.serial.test.ts' }] },
+    { ...plain, resources: new Set(['examples']) },
+    { ...plain, rust: true, geometry: true },
+  ]) {
+    const calls: string[] = [];
+    await runFastChecks(
+      impact,
+      async (name: string) => {
+        if (name === 'types') await new Promise((resolve) => setImmediate(resolve));
+        calls.push(name);
+      },
+      'darwin',
+    );
+    assert.deepEqual(calls, [
+      ...(impact.resources.size ? ['resources'] : []),
+      'architecture',
+      'types',
+      ...('rust' in impact ? ['rust', 'geometry'] : []),
+      ...(impact.run.length ? ['selected'] : []),
+    ]);
+  }
+});
+
+test('a failed fast check blocks dependent tests and still waits for the compiler', async () => {
+  let finished = false;
+  const calls: string[] = [];
+  await assert.rejects(
+    runFastChecks(
+      { resources: new Set(), run: [{ file: 'tests/view.test.ts' }] },
+      async (name: string) => {
+        calls.push(name);
+        if (name === 'architecture') throw new Error('bad import');
+        await new Promise((resolve) => setImmediate(resolve));
+        finished = true;
+      },
+      'darwin',
+    ),
+    /bad import/,
+  );
+  assert.ok(finished);
+  assert.deepEqual(calls, ['types', 'architecture']);
 });
 
 test('CI overlaps independent resources and waits for libraries and Gmsh before Home', async () => {
