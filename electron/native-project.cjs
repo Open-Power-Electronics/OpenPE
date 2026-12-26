@@ -44,6 +44,30 @@ function acceptNativeProject(grants, id, bundle) {
   }
 }
 
+/** Identifies the exact files a project was read from or last written to. */
+async function projectDigest(bundle) {
+  const hash = createHash('sha256');
+  const files = [...bundle.files].sort((a, b) => (a.name < b.name ? -1 : 1));
+  for (const { name, source, encoding } of files) {
+    const bytes = isAssembly(name)
+      ? new Uint8Array(await savedAssembly(bundle).archive.arrayBuffer())
+      : Buffer.from(source, encoding ?? 'utf8');
+    hash.update(`${name}\0${bytes.length}\0`).update(bytes);
+  }
+  return hash.digest('hex');
+}
+// The bytes are enough to compare files. Importing an Assembly from FreeCAD can take seconds.
+async function readProjectDigest(file, locks) {
+  return projectDigest(await readNativeProject(file, undefined, locks, async () => ''));
+}
+// A recovered project leads back to its files only while their digest is the same.
+async function checkRecovered(grants, bundle, checkOrigin) {
+  const savedDigest = await projectDigest(bundle);
+  checkOrigin?.();
+  grants.dropChanged(observations.get(bundle).files, savedDigest);
+  return savedDigest;
+}
+
 const maxFiles = 128;
 const maxFileBytes = 8_000_000;
 const maxPCBBytes = 20_000_000;
@@ -162,9 +186,14 @@ function validateNativeFiles(bundle) {
   return bundle;
 }
 
+async function importAssembly(content, resourceRoot) {
+  const { importAssemblyArchive } = await import('../server/freecad-reader.mjs');
+  return importAssemblyArchive(content, undefined, resourceRoot);
+}
+
 // A native picker grants the chosen project folder's bounded KiCad source files.
 // Names come from disk, never a renderer-provided directory or absolute path.
-async function readNativeProject(file, resourceRoot, locks) {
+async function readNativeProject(file, resourceRoot, locks, assemblySource = importAssembly) {
   const directory = path.dirname(file);
   let entry = path.basename(file);
   if (!nativeName(entry) || !/\.kicad_(?:pro|sch|pcb)$/i.test(entry))
@@ -230,11 +259,7 @@ async function readNativeProject(file, resourceRoot, locks) {
     if (designFile(name)) designs.set(path.resolve(location), { info, hash: digest(content) });
     if (isAssembly(name)) {
       if (content.length !== info.size) throw new Error('The Assembly .FCStd changed during open.');
-      const { importAssemblyArchive } = await import('../server/freecad-reader.mjs');
-      const file = {
-        source: await importAssemblyArchive(content, undefined, resourceRoot),
-        encoding: 'fcstd',
-      };
+      const file = { source: await assemblySource(content, resourceRoot), encoding: 'fcstd' };
       assemblyBytes = content;
       sources.set(name, file);
       return file;
@@ -588,6 +613,9 @@ async function writeNativeProject(file, bundle, atomicWrite, checkGrant = () => 
 module.exports = {
   nativeSources,
   acceptNativeProject,
+  projectDigest,
+  readProjectDigest,
+  checkRecovered,
   readNativeProject,
   savedAssembly,
   writeNativeProject,

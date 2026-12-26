@@ -15,11 +15,13 @@ const bundle = await build({
       import {createPortal} from 'react-dom';
       import Navigation from './components/ProjectNavigation';
       import {WorkspacePresentationContext, createWorkspacePresentation} from './components/WorkspacePresentation';
+      import {captureAgentPresentation} from './context/agent-presentation';
+      window.sharedWithAgent=()=>JSON.stringify(captureAgentPresentation());
       const projects=[{id:'a',title:'Project A',unsaved:true,sessions:[
         {id:'session-a',title:'Existing conversation',pinned:true},
         {id:'session-a-latest',title:'Latest conversation'},
         {id:'session-a-archived',title:'Archived conversation',archived:true}]},
-        {id:'b',title:'Project B',unsaved:false,sessions:[{id:'session-b',title:'Other project conversation'}]},
+        {id:'b',title:'Project B',unsaved:false,folder:'chosen',sessions:[{id:'session-b',title:'Other project conversation'}]},
         {id:'empty',title:'Empty navigation',unsaved:false}];
       window.menuEvents=[];
       const presentation=createWorkspacePresentation();
@@ -77,6 +79,10 @@ try {
   const rings = await page.locator('.project-session').count();
   const rail = page.locator('.nav-rail');
   await first.waitFor();
+  // The Agent gets the names on screen, except those of other open projects.
+  const shared = () => page.evaluate(() => window.sharedWithAgent());
+  assert.match(await shared(), /Project A, Project 1.*Latest conversation/);
+  assert.doesNotMatch(await shared(), /Project B|Other project conversation|Empty navigation/);
   await rail.evaluate((node) => (node.style.height = '150px'));
   const list = rail.locator('.project-navigation');
   assert.ok(await list.evaluate((node) => node.scrollHeight > node.clientHeight));
@@ -156,6 +162,8 @@ try {
   });
   await second.click();
   await expectOpenFolder(second);
+  assert.match(await shared(), /Project B, Project 2.*Other project conversation/);
+  assert.doesNotMatch(await shared(), /Project A|Latest conversation|Empty navigation/);
   const frames = await rail.locator('.project-folder path').evaluateAll((paths) =>
     paths.flatMap((path) =>
       path.getAnimations().map((animation) => {
@@ -213,15 +221,23 @@ try {
   });
   await first.click({ button: 'right' });
   await assertContextMenuGroups(menu, [
-    ['New session'],
+    ['New session', 'Show conversations'],
     ['Pin', 'Rename'],
     ['Save', 'Save as', 'Show in File Explorer'],
+    ['Choose project folder…'],
     ['Close project'],
     ['Restore Archived conversation'],
   ]);
   await menu.getByRole('menuitem', { name: 'New session', exact: true }).click();
   assert.deepEqual(await page.evaluate(() => window.menuEvents), [{ kind: 'session', id: 'a' }]);
   await second.click({ button: 'right' });
+  await assertContextMenuGroups(menu, [
+    ['New session', 'Show conversations'],
+    ['Pin', 'Rename'],
+    ['Save', 'Save as', 'Show in File Explorer'],
+    ['Choose project folder…', 'Show project folder', 'Stop using project folder'],
+    ['Close project'],
+  ]);
   await menu.getByRole('menuitem', { name: 'New session', exact: true }).click();
   assert.deepEqual(await page.evaluate(() => window.menuEvents), [
     { kind: 'session', id: 'a' },
@@ -232,8 +248,10 @@ try {
   const newSession = menu.getByRole('menuitem', { name: 'New session', exact: true });
   assert.equal(await newSession.evaluate((element) => element === document.activeElement), true);
   await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
   const pin = menu.getByRole('menuitem', { name: 'Pin', exact: true });
   assert.equal(await pin.evaluate((element) => element === document.activeElement), true);
+  await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
   assert.equal(await newSession.evaluate((element) => element === document.activeElement), true);
   const compositionPrevented = await newSession.evaluate(

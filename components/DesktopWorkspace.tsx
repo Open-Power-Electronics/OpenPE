@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import Workbench from './Workbench';
 import type { ProjectOpening } from './useProjectOpening';
 import { operationMessage } from './OperationNotice';
@@ -33,7 +33,13 @@ import { api, writeWorkspaceRecovery } from '@/lib/bridge';
 import { notificationProjectId } from '@/lib/agent-notifications';
 import { importDocument, projectFilename, type Project } from '@/lib/project';
 import { createProjectAdmissions } from '@/lib/project-admission';
-import { createSession, sessionTitle, type SessionAction } from '@/lib/chat-sessions';
+import {
+  createSession,
+  hasConversationContent,
+  joinConversations,
+  sessionTitle,
+  type SessionAction,
+} from '@/lib/chat-sessions';
 import { validExampleKey } from '@/lib/workspace-example';
 import { homeExampleCatalog } from '@/lib/home-examples';
 import {
@@ -44,17 +50,20 @@ import {
 } from '@/lib/workspace-close';
 import {
   defaultAgentPreferences,
+  encodeKeptConversations,
   encodeWorkspaceRecovery,
   maxOpenProjects,
   restoreWorkspace,
   type AgentPreferences,
   type DocumentState,
+  type SavedProject,
   type WorkspaceState,
 } from '@/lib/workspace-state';
 
-export type DocumentUpdate = Omit<DocumentState, 'id' | 'pinned'> & {
+export type DocumentUpdate = Omit<DocumentState, 'id' | 'pinned' | keyof SavedProject> & {
   title: string;
   unsaved: boolean;
+  folder: ProjectNavigationItem['folder'];
 };
 export type DocumentController = {
   cancelOpening: () => void;
@@ -65,6 +74,7 @@ export type DocumentController = {
   fileAction: (action: Exclude<ProjectFileAction, 'reveal'>, fromRecent?: boolean) => Promise<boolean>;
   reportError: (message: string) => void;
   suspendForWorkspace: (reason: string) => () => void;
+  stopReplies: () => Promise<void>;
   requestClose: (
     done: (choice: CloseChoice, snapshot: CloseSnapshot) => Promise<void>,
     cancel: () => void,
@@ -79,6 +89,7 @@ type OpenDocument = {
   openKey?: string;
   title: string;
   unsaved: boolean;
+  folder?: ProjectNavigationItem['folder'];
   notice?: string;
 };
 
@@ -94,7 +105,9 @@ function recoveryEntry(state: DocumentState) {
   const managed = state.localExample !== false && state.exampleKey;
   const unsaved = state.dirty || (state.sourceDraft !== null && state.sourceDraft !== state.source);
   const key = managed && !unsaved ? managed : undefined;
-  return { state, key, detached: Boolean(managed && unsaved), unsaved };
+  // Without unsaved edits, any copy of a saved project stands for the files on disk.
+  const saved = managed || unsaved ? undefined : state.projectKey;
+  return { state, key, saved, detached: Boolean(managed && unsaved), unsaved };
 }
 
 function recoveryPlan(workspace: WorkspaceState) {
@@ -104,12 +117,34 @@ function recoveryPlan(workspace: WorkspaceState) {
     // Two clean references to one managed original must not reopen it again
     // after the user has already started editing (or closed) its first mount.
     const duplicate = entry.key && entries.find((other) => other.key === entry.key);
+    const copy = entry.saved && entries.find((other) => other.saved === entry.saved);
     if (duplicate) {
       if (state.id === workspace.activeDocumentId) duplicate.state = state;
+    } else if (copy) {
+      // They continue as one project with the conversations of each.
+      const earlier = copy.state;
+      const { id, activeSessionId } = earlier.id === workspace.activeDocumentId ? earlier : state;
+      copy.state = {
+        ...state,
+        ...joinConversations(state, [earlier], new Set()),
+        id,
+        activeSessionId,
+        ...(earlier.pinned && { pinned: true }),
+      };
     } else entries.push(entry);
   }
   return entries;
 }
+
+const openSessionIds = (documents: OpenDocument[], pending: ReadonlyMap<string, DocumentState>) =>
+  new Set(
+    [...documents.map(({ state }) => state), ...pending.values()].flatMap(({ sessions }) =>
+      sessions.map(({ id }) => id),
+    ),
+  );
+
+const joinNotices = (...notices: (string | undefined)[]) =>
+  notices.filter(Boolean).join(' ') || undefined;
 
 // Static shell for server rendering only. Recovery runs in the live Home
 // workbench as soon as the client can mount its project portals.
@@ -160,10 +195,11 @@ export default function DesktopWorkspace() {
   const [documents, setDocuments] = useState<OpenDocument[]>([]);
   const projects = useMemo<ProjectNavigationItem[]>(
     () =>
-      documents.map(({ state, title, unsaved }) => ({
+      documents.map(({ state, title, unsaved, folder }) => ({
         id: state.id,
         title,
         unsaved,
+        ...(folder ? { folder } : {}),
         ...(state.pinned ? { pinned: true as const } : {}),
         sessions: state.sessions.map((session) => ({
           id: session.id,
@@ -349,9 +385,16 @@ export default function DesktopWorkspace() {
         : (documents[0]?.id ?? null),
       ...preferencesRef.current,
     };
+    const located = items.flatMap((item) =>
+      item.fileId && item.state.projectKey ? [item.fileId] : [],
+    );
     writes.current = writes.current
       .catch(() => {})
-      .then(() => writeWorkspaceRecovery(documents.length ? encodeWorkspaceRecovery(state) : null));
+      .then(() => writeWorkspaceRecovery(documents.length ? encodeWorkspaceRecovery(state) : null))
+      // Recovery now has these conversations. A stored copy that stays behind is retired next time.
+      .then(() =>
+        located.length ? window.openpe?.settleConversations(located).catch(() => {}) : undefined,
+      );
     return writes.current;
   }, []);
   const { settings } = useAgentSettings();
@@ -481,9 +524,22 @@ export default function DesktopWorkspace() {
             });
             showProgress();
             await paintLoading(signal);
-            const local = key ? await desktop.openDefaultExample(key) : undefined;
-            const fileId = local?.fileId ?? (await desktop.newFile());
+            // Edits recovered from an example become a separate project without its location.
+            const saved: SavedProject = detached ? {} : state;
+            const opened = key
+              ? await desktop.openDefaultExample(key)
+              : saved.projectKey
+                ? await desktop.recoverFile(saved.projectKey, saved.savedDigest, unsaved)
+                : { fileId: await desktop.newFile() };
+            const { fileId, warning }: { fileId: string; warning?: string } = opened;
+            // Files on disk continue a project without unsaved edits.
+            const local = 'source' in opened ? opened : undefined;
+            const { projectKey, savedDigest }: SavedProject = local ?? saved;
             unclaimed.add(fileId);
+            signal.throwIfAborted();
+            const stored = projectKey
+              ? await desktop.openConversations(projectKey, fileId)
+              : undefined;
             signal.throwIfAborted();
 
             // Always merge into the live list. Earlier editors may already
@@ -492,34 +548,47 @@ export default function DesktopWorkspace() {
             const existing = current.find((item) => item.fileId === fileId);
             if (existing) {
               unclaimed.delete(fileId);
+              if (hasConversationContent(state.sessions))
+                throw new Error(`${title} is already open. Its other conversations are kept.`);
               pending.delete(state.id);
               if (recoveredSelection.current === state.id)
                 recoveredSelection.current = existing.state.id;
               return;
             }
-            const recoveredState: DocumentState = local
-              ? {
-                  ...state,
-                  source: local.source,
-                  sourceDraft: null,
-                  dirty: false,
-                  localExample: true,
-                  filename: local.filename,
-                }
-              : detached
-                ? { ...state, id: crypto.randomUUID(), localExample: false, exampleKey: null }
-                : state;
+            const recoveredState: DocumentState = {
+              ...(local
+                ? {
+                    ...state,
+                    source: local.source,
+                    sourceDraft: null,
+                    dirty: false,
+                    localExample: key ? true : state.localExample,
+                    filename: local.filename,
+                  }
+                : detached
+                  ? { ...state, id: crypto.randomUUID(), localExample: false, exampleKey: null }
+                  : state),
+              projectKey,
+              savedDigest,
+              ...joinConversations(
+                state,
+                stored?.conversations ?? [],
+                openSessionIds(current, pending),
+              ),
+            };
             const item: OpenDocument = {
               state: recoveredState,
               initiallyDirty: recoveredState.dirty,
               fileId,
               title: local ? projectDisplayName(local.filename, importDocument(local.source)) : title,
               unsaved,
-              notice:
-                local?.warning ??
-                (detached
-                  ? 'Recovered your example edits as a separate project. Save to choose a location.'
-                  : undefined),
+              notice: joinNotices(
+                warning ??
+                  (detached
+                    ? 'Recovered your example edits as a separate project. Save to choose a location.'
+                    : undefined),
+                stored?.warning,
+              ),
             };
             pending.delete(state.id);
             unclaimed.delete(fileId);
@@ -611,6 +680,7 @@ export default function DesktopWorkspace() {
                 ...item,
                 title: update.title,
                 unsaved: update.unsaved,
+                folder: update.folder,
                 openKey: update.localExample === false ? undefined : item.openKey,
                 state: {
                   ...item.state,
@@ -658,6 +728,7 @@ export default function DesktopWorkspace() {
       fileId?: string,
       openKey?: string,
       browserAssembly?: BrowserAssembly,
+      { projectKey, savedDigest }: SavedProject = {},
     ) => {
       const { signal } = opening;
       const exampleKey = !fileId && openKey && validExampleKey(openKey) ? openKey : undefined;
@@ -707,6 +778,7 @@ export default function DesktopWorkspace() {
           ownsExample = true;
           local = await result;
           grant = local.fileId;
+          projectKey = local.projectKey;
           if (!canAdmit()) return;
           opening.report({ label: 'Validating project' });
           await opening.ready();
@@ -719,6 +791,10 @@ export default function DesktopWorkspace() {
           signal.throwIfAborted();
           grant ??= await bridge?.newFile();
         }
+        const stored =
+          bridge && grant && projectKey
+            ? await bridge.openConversations(projectKey, grant)
+            : undefined;
         await opening.ready();
         if (!canAdmit()) return;
         // A Save as copy may still own the bundled project's original ID.
@@ -731,6 +807,11 @@ export default function DesktopWorkspace() {
             : crypto.randomUUID()
         );
         const session = createSession(brief);
+        const conversations = joinConversations(
+          retry,
+          stored?.conversations ?? [],
+          openSessionIds(documentsRef.current, pendingRecovery.current),
+        );
         // Keep staging, publication and selection together after the last
         // cancellation check. No pending project enters recovery.
         const source = initialProjects.stage(id, project);
@@ -742,9 +823,11 @@ export default function DesktopWorkspace() {
           sourceDraft: null,
           dirty: unsaved,
           filename: local?.filename ?? projectFilename(filename),
-          sessions: retry?.sessions ?? [session],
-          activeSessionId: retry?.activeSessionId ?? session.id,
+          sessions: conversations?.sessions ?? [session],
+          activeSessionId: conversations?.activeSessionId ?? session.id,
           ...(retry?.pinned && { pinned: true }),
+          projectKey,
+          savedDigest,
         };
         if (retry) pendingRecovery.current.delete(id);
         ready.current = true;
@@ -760,7 +843,7 @@ export default function DesktopWorkspace() {
             openKey,
             title: project.name ?? project.schematic.title,
             unsaved,
-            notice: local?.warning,
+            notice: joinNotices(local?.warning, stored?.warning),
           },
         ]);
         selectDocument(id);
@@ -776,13 +859,57 @@ export default function DesktopWorkspace() {
     },
     [findExample, selectDocument, updateDocuments, initialProjects],
   );
+  const projectSaved = useCallback(
+    (id: string, { projectKey, savedDigest }: SavedProject) =>
+      updateDocuments(
+        documentsRef.current.map((item) =>
+          item.state.id === id
+            ? { ...item, state: { ...item.state, projectKey, savedDigest } }
+            : item,
+        ),
+      ),
+    [updateDocuments],
+  );
+  // The host stores the conversations of a project that leaves the workspace under its
+  // saved location. Drafts can still change during a write, so repeat until none did.
+  const keepConversations = useCallback(
+    async (id: string, reviewed: boolean, kept?: DocumentState) => {
+      while (true) {
+        const item = documentsRef.current.find((entry) => entry.state.id === id);
+        if (!item?.fileId || !window.openpe) return kept;
+        const { state, fileId } = item;
+        if (kept?.sessions === state.sessions && kept.activeSessionId === state.activeSessionId)
+          return kept;
+        const content = encodeKeptConversations(state);
+        if (state.projectKey)
+          await window.openpe.keepConversations(state.projectKey, fileId, content);
+        else if (content !== null && !reviewed)
+          throw new Error(
+            'This project has a new message or draft. Close it again to choose what to keep.',
+          );
+        kept = state;
+      }
+    },
+    [],
+  );
+  const losesConversations = useCallback((id: string) => {
+    const state = documentsRef.current.find((item) => item.state.id === id)?.state;
+    return Boolean(
+      window.openpe && state && !state.projectKey && hasConversationContent(state.sessions),
+    );
+  }, []);
   const closeDocument = useCallback(
-    async (id: string) => {
+    async (id: string, deletesConversations = false) => {
       if (closing.current || finalizingUpdate.current) return false;
       closing.current = true;
       setProjectClosing(true);
       if (timer.current) clearTimeout(timer.current);
+      let closedFile: string | undefined;
       try {
+        // A recovery write in progress still lists this project and would retire the new copy.
+        await writes.current.catch(() => {});
+        await controllers.current.get(id)?.stopReplies();
+        const kept = await keepConversations(id, deletesConversations);
         const items = documentsRef.current;
         const item = items.find((entry) => entry.state.id === id);
         const next = items.filter((entry) => entry.state.id !== id);
@@ -792,16 +919,35 @@ export default function DesktopWorkspace() {
               null)
             : activeRef.current;
         await persist(next, selected);
-        if (item?.fileId) await window.openpe?.releaseFile(item.fileId);
+        await keepConversations(id, deletesConversations, kept);
         activeRef.current = selected;
-        setActiveId(selected);
-        // Other projects may finish an Agent response while this write is pending.
-        updateDocuments(documentsRef.current.filter((entry) => entry.state.id !== id));
-        return true;
+        closing.current = false;
+        // The composer goes in the same step, so nothing can be typed after the last comparison.
+        flushSync(() => {
+          setActiveId(selected);
+          setProjectClosing(false);
+          // Other projects may finish an Agent response while this write is pending.
+          updateDocuments(documentsRef.current.filter((entry) => entry.state.id !== id));
+        });
+        closedFile = item?.fileId;
+      } catch (error) {
+        // The project stays open, so recovery has to hold its latest drafts again.
+        updateDocuments([...documentsRef.current]);
+        throw error;
       } finally {
         closing.current = false;
         setProjectClosing(false);
       }
+      // The project has left, and another one can already be closing. Its state is not touched here.
+      if (closedFile)
+        await window.openpe?.releaseFile(closedFile).catch(() => {
+          controllers.current
+            .get(activeRef.current ?? 'home')
+            ?.reportError(
+              'The project closed, but a KiCad lock file could not be removed. If its files are reported as in use, close the project in KiCad, then delete the .lck files in the project folder.',
+            );
+        });
+      return true;
     },
     [persist, updateDocuments],
   );
@@ -884,12 +1030,38 @@ export default function DesktopWorkspace() {
           .finally(() => revealing.current.delete(id));
         return;
       }
+      if (action === 'choose-folder' || action === 'show-folder' || action === 'clear-folder') {
+        const { openpe } = window;
+        const fileId = documentsRef.current.find((item) => item.state.id === id)?.fileId;
+        if (!fileId || !openpe) return;
+        const choose = async () => {
+          const chosen = await openpe.chooseProjectFolder(fileId);
+          // The conversation names the folder, so show the result there.
+          const document = documentsRef.current.find((item) => item.state.id === id);
+          if (chosen && document && !quit.current)
+            selectDocument(id, document.state.activeSessionId);
+        };
+        void (action === 'choose-folder'
+          ? choose()
+          : action === 'show-folder'
+            ? openpe.showProjectFolder(fileId)
+            : openpe.clearProjectFolder(fileId)
+        ).catch((error: Error) =>
+          controllers.current.get(activeRef.current ?? 'home')?.reportError(error.message),
+        );
+        return;
+      }
       const controller = controllers.current.get(id);
       if (!controller) return;
-      if (action !== 'close' || isCloseSnapshotUnsaved(controller.snapshot())) selectDocument(id);
+      if (
+        action !== 'close' ||
+        isCloseSnapshotUnsaved(controller.snapshot()) ||
+        losesConversations(id)
+      )
+        selectDocument(id);
       controller.fileAction(action);
     },
-    [selectDocument, updateDocuments],
+    [selectDocument, updateDocuments, losesConversations],
   );
   const changeRawMode = useCallback(async (value: boolean) => {
     const bridge = window.openpe;
@@ -961,7 +1133,14 @@ export default function DesktopWorkspace() {
           setQuitting(false);
           void window.openpe?.resolveClose(false);
         };
-        const persistReviewed = (retainedIds: Set<string>) => {
+        const persistReviewed = async (retainedIds: Set<string>) => {
+          await writes.current.catch(() => {});
+          // Discard drops design edits only. The review has named the conversations that go too.
+          for (const { state } of documentsRef.current) {
+            if (retainedIds.has(state.id)) continue;
+            await controllers.current.get(state.id)?.stopReplies();
+            await keepConversations(state.id, true);
+          }
           const items = documentsRef.current
             .filter((item) => retainedIds.has(item.state.id))
             .map((item) => ({
@@ -1059,6 +1238,8 @@ export default function DesktopWorkspace() {
               onSelectExample={selectExample}
               onSelectFile={selectFile}
               onAddProject={addDocument}
+              onProjectSaved={projectSaved}
+              losesConversations={losesConversations}
               onCloseProject={closeDocument}
               onProjectAction={requestDocumentAction}
               onDocumentChange={reportDocument}

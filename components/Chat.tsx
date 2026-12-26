@@ -43,6 +43,10 @@ import AgentToolCall from './AgentToolCall';
 import AgentTurn from './AgentTurn';
 import AgentTurnChanges, { type LocateChange } from './AgentTurnChanges';
 import type { AgentDesignChange } from '@/lib/agent-design-change';
+import AgentTurnReads from './AgentTurnReads';
+import AgentReadingScope from './AgentReadingScope';
+import type { ReadingScope } from './useProjectFolder';
+import { addFileRead, readForAgent, type FileCitation, type FileRead } from '@/lib/project-folder';
 import AgentResponse from './AgentResponse';
 import AgentDiagnostic from './AgentDiagnostic';
 import type { ActivityAnchor } from './agent-turn-timeline';
@@ -140,6 +144,7 @@ const readingScrollAreas = [
 
 const attentionActions = [
   '.agent-turn-changes :is(summary, button)',
+  '.agent-turn-reads :is(summary, button)',
   '.agent-attention-navigation button',
   '.agent-message-retry',
   '.chat-jump-latest',
@@ -251,6 +256,8 @@ export default function Chat({
   getWorkspaceContext,
   capabilities,
   onLocateChange,
+  onOpenRead,
+  readingScope,
 }: CompletionProps & {
   doc: Circuit;
   pcb?: PCB | null;
@@ -291,6 +298,8 @@ export default function Chat({
   ) => AgentWorkspaceContext | Promise<AgentWorkspaceContext>;
   capabilities?: AgentCapabilities;
   onLocateChange?: LocateChange;
+  onOpenRead?: (citation: FileCitation) => void;
+  readingScope?: ReadingScope;
 }) {
   const [busy, setBusy] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -349,6 +358,7 @@ export default function Chat({
       new Map(turns).set(messageId, [...(turns.get(messageId) ?? []), change]),
     );
   }
+  const [turnReads, setTurnReads] = useState(new Map<string, readonly FileRead[]>());
   const [processEntries, setProcessEntries] = useState<AgentProcessEntry[]>([]);
   const [activityAnchors, setActivityAnchors] = useState<ActivityAnchor[]>([]);
   useEffect(() => {
@@ -563,6 +573,9 @@ export default function Chat({
     return () => container.removeEventListener(panelFindRevealEvent, pause);
   }, [presentationActive, pauseFollowing]);
   const retainLatestControl = useRetiringConversationControl(presentationActive, () => {
+    composerInput.current?.focus({ preventScroll: true });
+  });
+  const retainScopeControl = useRetiringConversationControl(presentationActive, () => {
     composerInput.current?.focus({ preventScroll: true });
   });
   function revealAttention(container: HTMLElement, card: HTMLElement, target: HTMLElement) {
@@ -798,6 +811,10 @@ export default function Chat({
     );
     setToolCalls((items) => items.filter((item) => ids.has(item.messageId)));
     setTurnChanges((turns) => {
+      if (Array.from(turns.keys()).every((id) => ids.has(id))) return turns;
+      return new Map([...turns].filter(([id]) => ids.has(id)));
+    });
+    setTurnReads((turns) => {
       if (Array.from(turns.keys()).every((id) => ids.has(id))) return turns;
       return new Map([...turns].filter(([id]) => ids.has(id)));
     });
@@ -1182,6 +1199,7 @@ export default function Chat({
     };
     let reviewCount = 0;
     const pendingLifecycleActions = new Set<Promise<void>>();
+    const readDeliveries: Promise<unknown>[] = [];
     const capabilityRequest = async (event: AgentCapabilityRequest) => {
       if (
         event.sessionId !== sessionId ||
@@ -1216,6 +1234,9 @@ export default function Chat({
         requestId: event.requestId,
         token: event.token,
       };
+      const read =
+        event.tool === 'openpe_query' && event.arguments.name === 'project.folder.read';
+      let fileRead: unknown;
       let payload: typeof response & { result?: unknown; error?: string };
       let acknowledge = (_delivered: boolean) => {};
       const resultDelivery = new Promise<boolean>((resolve) => {
@@ -1223,7 +1244,7 @@ export default function Chat({
       });
       try {
         if (!runtime) throw new Error('The originating workbench capability host is unavailable.');
-        const result = await resolveAgentCapability(
+        const answer = await resolveAgentCapability(
           event,
           {
             query: (...args) => runtime.query(...args),
@@ -1267,6 +1288,8 @@ export default function Chat({
           },
           control.signal,
         );
+        if (read) fileRead = answer;
+        const result = read ? readForAgent(answer) : answer;
         if (exceedsUtf8ByteLimit(JSON.stringify(result), 32 * 1024 * 1024 - 4096))
           throw new Error(
             'Capability result exceeds the response budget. Use a narrower query or page.',
@@ -1290,12 +1313,21 @@ export default function Chat({
         return;
       }
       try {
-        await api('chat/tool-result', {
+        const delivery = api('chat/tool-result', {
           method: 'POST',
           body: JSON.stringify(payload),
           signal: control.signal,
         });
+        if (read) readDeliveries.push(delivery);
+        await delivery;
         acknowledge(!control.signal.aborted);
+        // Only lines that reached the Agent count, never what its reply claims.
+        if (read)
+          setTurnReads((turns) => {
+            const reads = turns.get(id) ?? [];
+            const next = addFileRead(reads, fileRead);
+            return next === reads ? turns : new Map(turns).set(id, next);
+          });
       } catch (error) {
         acknowledge(false);
         updateTool({ deliveryError: `Result delivery failed: ${(error as Error).message}` });
@@ -1512,6 +1544,8 @@ export default function Chat({
       // only serialized lifecycle requests; unresolved commands still cancel.
       if (outcome === 'completed' && !control.signal.aborted)
         await Promise.allSettled([...pendingLifecycleActions]);
+      // For the same reason, the receipt for a file it read can still be on its way.
+      if (done && !control.signal.aborted) await Promise.allSettled(readDeliveries);
       if (control.signal.aborted) {
         outcome = 'cancelled';
         failure = generationStoppedMessage;
@@ -1736,7 +1770,7 @@ export default function Chat({
           draftComposing.current &&
           event.target instanceof Element &&
           event.target.closest(
-            '.agent-message-edit, .annotation-attachments-pending button, .agent-message-queue button, .chat-new-session, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
+            '.agent-message-edit, .annotation-attachments-pending button, .agent-reading-scope button, .agent-message-queue button, .chat-new-session, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
           )
         )
           event.preventDefault();
@@ -1747,7 +1781,7 @@ export default function Chat({
           ((attentionComposing() && event.target.closest(attentionActions)) ||
             (draftComposing.current &&
               event.target.closest(
-                '.annotation-attachments-pending button, .agent-message-queue button, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
+                '.annotation-attachments-pending button, .agent-reading-scope button, .agent-message-queue button, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
               )))
         ) {
           event.preventDefault();
@@ -1774,7 +1808,7 @@ export default function Chat({
           (draftComposing.current || event.nativeEvent.isComposing || event.keyCode === 229) &&
           event.target instanceof Element &&
           event.target.closest(
-            '.agent-message-queue button, .chat-new-session, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
+            '.agent-reading-scope button, .agent-message-queue button, .chat-new-session, .agent-code-go-to-line, .agent-code-disclosure, .agent-live-work-toggle, .agent-response-diagnostic > summary',
           )
         ) {
           event.preventDefault();
@@ -1985,6 +2019,19 @@ export default function Chat({
                           />
                         );
                       }}
+                      // A change can be applied while its turn still runs.
+                      evidence={
+                        onOpenRead &&
+                        turnReads.has(m.id) &&
+                        (m.id !== activeId ||
+                          commandReviews.some((item) => item.messageId === m.id)) && (
+                          <AgentTurnReads
+                            reads={turnReads.get(m.id)!}
+                            active={presentationActive && !workbenchSuspended}
+                            onOpen={onOpenRead}
+                          />
+                        )
+                      }
                       hasQuestionHistory={questions.some(
                         (question) =>
                           question.messageId === m.id &&
@@ -2137,6 +2184,15 @@ export default function Chat({
         <AgentComposerControls
           selection={composerModel}
           active={presentationActive}
+          scope={
+            readingScope && (
+              <AgentReadingScope
+                scope={readingScope}
+                active={presentationActive && !workbenchSuspended}
+                clearControl={retainScopeControl}
+              />
+            )
+          }
           contextUsage={contextUsage}
           inputRef={composerInput}
           expandableDraft={presentationActive}

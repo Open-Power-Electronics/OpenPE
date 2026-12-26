@@ -1,5 +1,10 @@
 import { importDocument, projectFilename } from './project';
-import { restoreSessions, type ChatSession } from './chat-sessions';
+import {
+  hasConversationContent,
+  restoreSessions,
+  type ChatSession,
+  type SessionState,
+} from './chat-sessions';
 export { sessionTitle } from './chat-sessions';
 import type { ReasoningEffort } from './chat-stream';
 import { validExampleKey } from './workspace-example';
@@ -71,7 +76,12 @@ export type DocumentState = {
   activeSessionId: string;
   exampleKey?: string | null;
   localExample?: boolean;
+  // Opaque host identity of the saved location. It never contains the path.
+  projectKey?: string;
+  // Digest of the files there when the project was last opened or saved.
+  savedDigest?: string;
 };
+export type SavedProject = Pick<DocumentState, 'projectKey' | 'savedDigest'>;
 export type WorkspaceState = AgentPreferences & {
   version: 2;
   documents: DocumentState[];
@@ -97,6 +107,20 @@ export function encodeWorkspaceRecovery(
   });
 }
 
+/** The conversations of a closed project, stored apart from recovery. Null when none has content. */
+export function encodeKeptConversations({ sessions, activeSessionId }: SessionState) {
+  return hasConversationContent(sessions)
+    ? JSON.stringify({ version: 1, sessions, activeSessionId })
+    : null;
+}
+
+export function restoreKeptConversations(value: unknown): SessionState {
+  const kept = object(value);
+  if (Object.keys(kept).sort().join() !== 'activeSessionId,sessions,version' || kept.version !== 1)
+    throw new Error('Unsupported conversation file.');
+  return restoreSessions(kept as Parameters<typeof restoreSessions>[0]);
+}
+
 const workspaceFields = new Set<keyof WorkspaceState>([
   'version',
   'documents',
@@ -120,6 +144,8 @@ const documentFields = new Set<keyof DocumentState>([
   'activeSessionId',
   'exampleKey',
   'localExample',
+  'projectKey',
+  'savedDigest',
 ]);
 const object = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -187,6 +213,18 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
       (typeof doc.localExample !== 'boolean' || (doc.localExample && !exampleKey))
     )
       throw new Error('Invalid local example state.');
+    const projectKey = doc.projectKey;
+    if (
+      projectKey !== undefined &&
+      (typeof projectKey !== 'string' || !/^recent:[0-9a-f]{64}$/.test(projectKey))
+    )
+      throw new Error('Invalid saved project identity.');
+    const savedDigest = doc.savedDigest;
+    if (
+      savedDigest !== undefined &&
+      (typeof savedDigest !== 'string' || !/^[0-9a-f]{64}$/.test(savedDigest))
+    )
+      throw new Error('Invalid saved project digest.');
     if (typeof doc.dirty !== 'boolean') throw new Error('Invalid project modification state.');
     const saveBaseline = doc.saveBaseline;
     if (saveBaseline !== undefined) {
@@ -207,6 +245,8 @@ export function restoreWorkspace(value: unknown): WorkspaceState {
       ...(doc.pinned === true ? { pinned: true as const } : {}),
       ...(exampleKey !== undefined ? { exampleKey: exampleKey as string | null } : {}),
       ...(doc.localExample !== undefined ? { localExample: doc.localExample as boolean } : {}),
+      ...(projectKey !== undefined ? { projectKey } : {}),
+      ...(savedDigest !== undefined ? { savedDigest } : {}),
       source: doc.source,
       sourceDraft: doc.sourceDraft as string | null,
       ...(saveBaseline !== undefined ? { saveBaseline } : {}),

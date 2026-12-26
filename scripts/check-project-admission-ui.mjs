@@ -451,6 +451,11 @@ try {
 
   const closedEarly = await earlyEditor();
   await closedEarly.locator('.header-project-close').click();
+  // This recovered project has a draft and no saved location to keep it with.
+  await closedEarly
+    .getByRole('dialog', { name: 'Save project', exact: true })
+    .getByRole('button', { name: 'Discard', exact: true })
+    .click();
   await closedEarly.waitForFunction(() => window.releasedFiles.length === 1);
   assert.deepEqual(
     await closedEarly.evaluate(() => window.lastRecovery.documents.map((doc) => doc.id)),

@@ -21,6 +21,7 @@ import {
   agentExecutionGuidance,
   agentDiscoveryGuidance,
   agentSimulationGuidance,
+  agentProjectFolderGuidance,
   agentCapabilityContent,
 } from './agent-capabilities.mjs';
 import { validateAnnotations, annotationContext } from './annotation-format.mjs';
@@ -282,13 +283,14 @@ export function makePrompt(
   pcbDesignInstructions = '',
   promptContext,
 ) {
+  const overview = promptContext ?? agentPromptContext(context, capabilities);
   const text = `You are the OpenPE electrical engineering assistant. Reply in the user's language, with English as the default. ${toolBoundary}
 ${
   capabilities
     ? `Use openpe_query for current state, openpe_execute for workbench commands and openpe_observe for bounded events. The workbench can expose Schematic, Layout and Assembly edits, project files and history, ERC/DRC, SPICE and thermal analysis, and reviewed datasheets. ${agentDiscoveryGuidance}
 The initial overview can become stale. Query only the detail the task needs. Use core.state for a compact state summary, schematic.get for a sheet, layout.get or modelCad.get for geometry, and workbench.state for UI or analysis. Fetch full project or native data only when needed, including before a whole-project replacement. Use project.datasheet for reviewed parameters and project.datasheet.page with image:false for text or with an image for diagrams and equations.
 Before planning or changing PCB placement that involves pads, use pad.rules.list to refresh pad-owned rules and page through relevant results. Use part.rules.get for rules owned by the affected components, including any with targetKind: "pad".
-${agentExecutionGuidance} Report applied actions only from host results. Use commands for edits and keep pending reviews out of fenced proposals. ${agentSimulationGuidance}`
+${agentExecutionGuidance} Report applied actions only from host results. Use commands for edits and keep pending reviews out of fenced proposals. ${agentSimulationGuidance}${overview?.workspace?.projectFolder ? `\n${agentProjectFolderGuidance}` : ''}`
     : `Use only the supplied context and history and the user's input for design evidence. The context includes bounded active-sheet components, pins and connections, relevant view and analysis observations, and any reviewed controller parameters. Explain missing evidence when it matters. Live workbench tools are unavailable.
 You can propose schematic changes in one fenced openpe JSON array of up to 100 operations. Use only {"type":"setValue","ref":"C1","value":"100uF"}, {"type":"addPart","kind":"R","x":50.8,"y":101.6,"value":"10k"} or {"type":"removePart","ref":"R1"}. addPart uses coordinates in millimetres within ±1000, an optional value and one of R, C, L, D, NMOS, GND or Port. OpenPE validates proposals against the originating sheet. Review requires Apply and Auto can apply after successful completion. When no edits are proposed, answer normally without a proposal code block.`
 }
@@ -301,7 +303,7 @@ Use PCB placement rules when advising on layout. The minimumMm and maximumMm fie
 Use accepted design data, separate from pending Source. Report checks only from actual results. Live samples are provisional. Use seconds and each trace's V/A unit. A transient result alone cannot establish ERC, DRC, thermal performance or hardware qualification. Explain limits from incomplete collections or reduced curves. For datasheets, verify controller binding, units, min/typ/max and test conditions. Cite revision and one-based PDF page. Separate operating values from stress ratings. Peak switch-current limits are not output-current ratings.
 ${requestTitle ? 'Begin the reply with one fenced openpe_session block containing only JSON {"title":"short descriptive title"}. Give the topic in the language of the user request, with 2–4 words or 6–12 characters for Chinese and at most 24 characters total. Preserve essential part numbers and electrical terms. Then answer normally.' : ''}
 <circuit>
-${JSON.stringify(promptContext ?? agentPromptContext(context, capabilities))}
+${JSON.stringify(overview)}
 </circuit>
 <history>
 ${JSON.stringify(history)}

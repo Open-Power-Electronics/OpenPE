@@ -16,16 +16,19 @@ offset2+3);let offset=8,data=false,end=false;while(offset+12<=bytes.length){cons
 height))throw new Error("Invalid PNG dimensions.");if(type==="IDAT")data=true;offset+=length+12;if(type==="IEND"){end=length===0&&offset===bytes.length;break}}if(!data||
 !end)throw new Error("Incomplete annotation PNG.")}var encoding;function countBytes(source,limit){if(!/[^\x00-\x7f]/.test(source))return source.length;const{encoder,scratch}=encoding??={encoder:new TextEncoder,scratch:new Uint8Array(
 65536)};let read=0;let bytes=0;while(read<source.length){const next=encoder.encodeInto(source.slice(read),scratch);read+=next.read;bytes+=next.written;if(bytes>
-limit)break}return bytes}function utf8ByteLength(source){return countBytes(source,Infinity)}var maxAgentFiles=4;var maxAgentTextBytes=128*1024;var maxAgentPdfBytes=12*1024*1024;var maxAgentPdfPages=64;var maxAgentImageBytes=12*1024*1024;var imageExtensions=[
-"png","jpg","jpeg","webp"];var textExtensions=["txt","md","csv","tsv","log","json","yaml","yml","toml","xml","ini","c","h","cpp","hpp","py","js","ts","m","v","v\
-hd","sv","ino","cir","sp","spi","spice","net","asc","sub","kicad_pro","kicad_sch","kicad_pcb","kicad_mod","kicad_sym"];function agentFileKind(name){if(typeof name!==
-"string"||name.length>200||name.trim()!==name||/[/\\:\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(name)||name.startsWith(".")||!name.includes("."))throw new Error(
-"Choose a file with a valid display name and extension.");const ext=name.slice(name.lastIndexOf(".")+1).toLowerCase();if(ext==="pdf")return"pdf-text";if(imageExtensions.
-includes(ext))return"image";if(textExtensions.includes(ext))return"text";throw new Error("Unsupported file. Choose a PNG, JPEG, WebP, PDF or UTF-8 text file.")}
-function validateAgentFiles(value){if(value===void 0)return;if(!Array.isArray(value)||value.length>maxAgentFiles)throw new Error("Attach up to four files per me\
-ssage.");let bytes=0;for(const item of value){if(!item||typeof item!=="object"||Array.isArray(item)||!Object.hasOwn(item,"name")||!Object.hasOwn(item,"kind")||Object.
-keys(item).length!==3||item.kind!==agentFileKind(item.name)||!Object.hasOwn(item,item.kind==="image"?"image":"text"))throw new Error("Invalid file attachment.");
-if(item.kind==="image"){validateAnnotationImage(item.image)}else{if(typeof item.text!=="string"||!item.text.length||item.text.length>maxAgentTextBytes||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]/u.
-test(item.text))throw new Error("Choose nonempty UTF-8 text files up to 128 KiB without binary data.");bytes+=utf8ByteLength(item.text);if(bytes>maxAgentTextBytes)
-throw new Error("Text attachments exceed 128 KiB in total.")}}}function agentFileMetadata(files){return files.map(file=>file.kind!=="image"?{name:file.name,kind:file.
-kind}:{name:file.name,kind:file.kind,width:file.image.width,height:file.image.height})}export{agentFileKind,agentFileMetadata,imageExtensions,maxAgentFiles,maxAgentImageBytes,maxAgentPdfBytes,maxAgentPdfPages,maxAgentTextBytes,textExtensions,validateAgentFiles};
+limit)break}return bytes}function utf8ByteLength(source){return countBytes(source,Infinity)}var maxAgentFiles=4;var maxAgentTextBytes=128*1024;var maxAgentPdfBytes=12*1024*1024;var maxAgentPdfPages=64;var attachmentPage=(text2,number)=>`[Page ${number}\
+]
+${text2}`;var maxAgentImageBytes=12*1024*1024;var imageExtensions=["png","jpg","jpeg","webp"];var textExtensions=["txt","md","csv","tsv","log","json","yaml","ym\
+l","toml","xml","ini","c","h","cpp","hpp","py","js","ts","m","v","vhd","sv","ino","cir","sp","spi","spice","net","asc","sub","kicad_pro","kicad_sch","kicad_pcb",
+"kicad_mod","kicad_sym"];function agentFileKind(name){if(typeof name!=="string"||name.length>200||name.trim()!==name||/[/\\:\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.
+test(name)||name.startsWith(".")||!name.includes("."))throw new Error("Choose a file with a valid display name and extension.");const ext=name.slice(name.lastIndexOf(
+".")+1).toLowerCase();if(ext==="pdf")return"pdf-text";if(imageExtensions.includes(ext))return"image";if(textExtensions.includes(ext))return"text";throw new Error(
+"Unsupported file. Choose a PNG, JPEG, WebP, PDF or UTF-8 text file.")}function validateAgentFiles(value){if(value===void 0)return;if(!Array.isArray(value)||value.
+length>maxAgentFiles)throw new Error("Attach up to four files per message.");let bytes=0;for(const item of value){if(!item||typeof item!=="object"||Array.isArray(
+item)||!Object.hasOwn(item,"name")||!Object.hasOwn(item,"kind")||Object.keys(item).length!==3||item.kind!==agentFileKind(item.name)||!Object.hasOwn(item,item.kind===
+"image"?"image":"text"))throw new Error("Invalid file attachment.");if(item.kind==="image"){validateAnnotationImage(item.image)}else{if(typeof item.text!=="stri\
+ng"||!item.text.length||item.text.length>maxAgentTextBytes||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]/u.test(item.text))throw new Error("Choose nonemp\
+ty UTF-8 text files up to 128 KiB without binary data.");bytes+=utf8ByteLength(item.text);if(bytes>maxAgentTextBytes)throw new Error("Text attachments exceed 12\
+8 KiB in total.")}}}function agentFileMetadata(files){return files.map(file=>file.kind!=="image"?{name:file.name,kind:file.kind}:{name:file.name,kind:file.kind,
+width:file.image.width,height:file.image.height})}export{agentFileKind,agentFileMetadata,attachmentPage,imageExtensions,maxAgentFiles,maxAgentImageBytes,maxAgentPdfBytes,maxAgentPdfPages,maxAgentTextBytes,textExtensions,
+validateAgentFiles};

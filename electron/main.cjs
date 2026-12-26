@@ -21,9 +21,10 @@ const { createNativeSave } = require('./native-save.cjs');
 const { createNativeExport } = require('./native-export.cjs');
 const { createImageExport } = require('./image-export.cjs');
 const { createEnclosureExport } = require('./enclosure-export.cjs');
-const { readNativeProject, acceptNativeProject } = require('./native-project.cjs');
+const { readNativeProject, acceptNativeProject, checkRecovered } = require('./native-project.cjs');
 const { registerWorkspaceRecovery } = require('./workspace-recovery.cjs');
 const { registerProjectDirectory } = require('./project-directory.cjs');
+const { registerProjectConversations } = require('./project-conversations.cjs');
 const { registerComponentModelPicker } = require('./component-model-picker.cjs');
 const {
   registerSpiceModelPicker,
@@ -31,6 +32,7 @@ const {
 const { registerPluginInstaller } = require('./plugin-installer.cjs');
 const { registerAgentCliPicker } = require('./agent-cli-picker.cjs');
 const { registerAgentNotifications } = require('./agent-notifications.cjs');
+const { registerProjectFolder } = require('./project-folder.cjs');
 const fileGrants = new FileGrants();
 let win,
   service,
@@ -378,6 +380,34 @@ app.whenReady().then(async () => {
     authorize: trusted,
     grants: fileGrants,
   });
+  const { projectKey } = registerProjectConversations({
+    ipcMain: workbenchIpc,
+    authorize: trusted,
+    generation: () => rendererOrigin,
+    dataDir: app.getPath('userData'),
+    atomicWrite,
+    grants: fileGrants,
+    recentProjects,
+    examplesRoot,
+    // Files that changed since the last session open as if they were chosen in Recent.
+    openChanged: async (file, checkOrigin) => {
+      const owner = fileGrants.findOpen(file);
+      if (owner && !fileGrants.isRecovered(owner)) throw new Error('They are already open.');
+      const files = await readNativeProject(file, cadResources);
+      const savedDigest = await checkRecovered(fileGrants, files, checkOrigin);
+      const source = serializeNativeProject(files);
+      const entryFile = path.join(path.dirname(file), files.entry);
+      checkOrigin();
+      if (fileGrants.findOpen(entryFile)) throw new Error('They are already open.');
+      return {
+        fileId: grantNativeFile(entryFile, files),
+        source,
+        filename: files.entry,
+        projectKey: projectKey(entryFile),
+        savedDigest,
+      };
+    },
+  });
   registerComponentModelPicker({
     ipcMain: workbenchIpc,
     dialog,
@@ -394,8 +424,34 @@ app.whenReady().then(async () => {
     getWindow: () => win,
     readPrepared: (file) => readCachedTiImport(app.getPath('userData'), file),
   });
+  const projectFolder = registerProjectFolder({
+    ipcMain: workbenchIpc,
+    dialog,
+    shell,
+    authorize: trusted,
+    getWindow: () => win,
+    grants: fileGrants,
+    dataDir: app.getPath('userData'),
+    atomicWrite,
+    changed: () => {
+      if (!win.isDestroyed()) win.webContents.send('openpe:project-folder-changed');
+    },
+  });
   // Save destinations come from native pickers or the fixed managed-example grant.
   let pendingFile = null;
+  // Only a KiCad project can be saved where it was opened.
+  const grantNativeFile = (file, files) => {
+    const fileId = /\.kicad_pro$/i.test(file)
+      ? fileGrants.create(file)
+      : fileGrants.createImport(file);
+    try {
+      acceptNativeProject(fileGrants, fileId, files);
+      return fileId;
+    } catch (error) {
+      fileGrants.release(fileId, true);
+      throw error;
+    }
+  };
   let latestOpenId = 0;
   const openChangedMessage = 'The file opening request changed. Open the intended project again.';
   const rememberRecent = async (file, renamedFrom) => {
@@ -417,7 +473,8 @@ app.whenReady().then(async () => {
   const openNativeFile = async (event, file, { openId, checkOrigin }, progressRequestId) => {
     checkOrigin();
     const existing = fileGrants.findOpen(file);
-    if (existing) {
+    // A recovered project may have been changed elsewhere, so its files are read first.
+    if (existing && !fileGrants.isRecovered(existing)) {
       await rememberRecent(fileGrants.location(existing));
       checkOrigin();
       // Closing can release the editor while Recent is being written.
@@ -433,6 +490,7 @@ app.whenReady().then(async () => {
     };
     reportProgress('reading', file);
     const files = await readNativeProject(file, cadResources);
+    const savedDigest = await checkRecovered(fileGrants, files, checkOrigin);
     reportProgress('validating', files.entry);
     const source = serializeNativeProject(files);
     const entryFile = path.join(path.dirname(file), files.entry);
@@ -445,11 +503,17 @@ app.whenReady().then(async () => {
     }
     pendingFile = {
       openId,
-      path: /\.kicad_pro$/i.test(entryFile) ? entryFile : null,
       source: entryFile,
       files,
     };
-    return { source, name: files.entry, native: true, openId: pendingFile.openId };
+    return {
+      source,
+      name: files.entry,
+      native: true,
+      openId: pendingFile.openId,
+      projectKey: projectKey(entryFile),
+      savedDigest,
+    };
   };
   workbenchIpc.handle('openpe:open', async (event, progressRequestId) => {
     trusted(event);
@@ -548,18 +612,9 @@ app.whenReady().then(async () => {
       pendingFile = null;
       throw new Error(openChangedMessage);
     }
-    const fileId = pendingFile.path
-      ? fileGrants.create(pendingFile.path)
-      : fileGrants.createImport(pendingFile.source);
-    try {
-      acceptNativeProject(fileGrants, fileId, pendingFile.files);
-    } catch (error) {
-      fileGrants.release(fileId, true);
-      pendingFile = null;
-      throw error;
-    }
-    const file = pendingFile.source;
+    const { source: file, files } = pendingFile;
     pendingFile = null;
+    const fileId = grantNativeFile(file, files);
     await rememberRecent(file);
     trusted(event);
     return fileId;
@@ -576,9 +631,10 @@ app.whenReady().then(async () => {
     };
     const opened = await exampleProjects.openDefault(key, { generation: origin, checkOrigin });
     checkOrigin();
-    await rememberRecent(fileGrants.location(opened.fileId));
+    const file = fileGrants.location(opened.fileId);
+    await rememberRecent(file);
     checkOrigin();
-    return opened;
+    return { ...opened, projectKey: projectKey(file) };
   });
   workbenchIpc.handle('openpe:list-examples', async (event) => {
     trusted(event);
@@ -588,8 +644,15 @@ app.whenReady().then(async () => {
   });
   workbenchIpc.handle('openpe:release-file', (event, fileId) => {
     trusted(event);
-    fileGrants.release(fileId);
-    projectDirectory.release(fileId);
+    try {
+      fileGrants.release(fileId);
+    } catch (error) {
+      // No editor uses this grant any more. Keeping it would block its files until a restart.
+      fileGrants.release(fileId, true);
+      throw error;
+    } finally {
+      projectDirectory.release(fileId);
+    }
   });
   workbenchIpc.handle('openpe:reveal-file', async (event, fileId) => {
     trusted(event);
@@ -693,13 +756,13 @@ app.whenReady().then(async () => {
   });
   workbenchIpc.handle('openpe:save', async (event, options) => {
     trusted(event);
-    const saved = await nativeSave(options);
+    const saved = await projectFolder.carry(options?.fileId, () => nativeSave(options));
     trusted(event);
     if (!saved) return null;
     const { renamedFrom, ...result } = saved;
     await rememberRecent(saved.path, renamedFrom);
     trusted(event);
-    return result;
+    return { ...result, projectKey: projectKey(saved.path) };
   });
   const nativeExport = createNativeExport({
     parseProject,
@@ -753,6 +816,7 @@ app.whenReady().then(async () => {
     pendingFile = null;
     fileGrants.clear();
     projectDirectory.clear();
+    projectFolder.clear();
   }
   win.on('closed', revokeFiles);
   win.webContents.on('render-process-gone', revokeFiles);

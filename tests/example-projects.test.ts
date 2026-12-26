@@ -29,7 +29,9 @@ import { buildSpiceDeck, defaultTransient } from '../plugins/spice-simulation/do
 import { validExampleKey } from '../lib/workspace-example';
 import { homeExampleCatalog, homeExampleNativePath, homeExamples } from '../lib/home-examples';
 const { FileGrants } = createRequire(import.meta.url)('../electron/file-grants.cjs');
-const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
+const { projectDigest, readNativeProject } = createRequire(import.meta.url)(
+  '../electron/native-project.cjs',
+);
 const { createProjectDirectoryReader } = createRequire(import.meta.url)(
   '../electron/project-directory.cjs',
 );
@@ -267,6 +269,39 @@ test('a replacement renderer reopens the same example after the revoked read set
   assert.equal(fileId, ids[1]);
   assert.equal(grants.get(fileId), files.get(recentKey));
   assert.equal(examples.busy.size, 0);
+});
+
+test('an example held by a recovered project leads back to it without a second grant', async (t) => {
+  const { root, files, grants } = await fixture(t);
+  const file = files.get(recentKey)!;
+  const examples = new ExampleProjects(root, grants, noHistory());
+  const digest = await projectDigest(await readNativeProject(file));
+  const recovered = grants.createImport(file, digest);
+  await examples.list();
+  assert.equal(grants.findOpen(file), recovered, 'Listing examples leaves the project alone.');
+  const opened = await examples.openDefault(recentKey);
+  assert.equal(opened.fileId, recovered);
+  assert.equal(grants.get(recovered), null, 'The recovered location stays read-only.');
+  assert.equal(grants.isLocalExample(recovered), false);
+  parseProject(opened.source);
+  grants.release(recovered);
+  const fresh = await examples.openDefault(recentKey);
+  assert.equal(grants.get(fresh.fileId), file);
+});
+
+test('an example changed since its project was recovered opens from disk', async (t) => {
+  const { root, files, grants } = await fixture(t);
+  const file = files.get(recentKey)!;
+  const examples = new ExampleProjects(root, grants, noHistory());
+  const recovered = grants.createImport(file, await projectDigest(await readNativeProject(file)));
+  await writeFile(file, `${await readFile(file, 'utf8')}\n`);
+  await examples.list();
+  assert.equal(grants.location(recovered), file);
+  const opened = await examples.openDefault(recentKey);
+  assert.notEqual(opened.fileId, recovered);
+  assert.equal(grants.get(opened.fileId), file);
+  assert.equal(grants.isLocalExample(opened.fileId), true);
+  assert.equal(grants.location(recovered), null, 'The older copy stays open without a location.');
 });
 
 test('Source lists original example names, nested documents, PDF, SCAD and empty folders', async (t) => {
