@@ -181,7 +181,9 @@ Tagging and publication are separate maintainer actions.
    a separate request for write access. Windows tests use the canonical
    local NTFS temp directory.
    The runner workspace and `RUNNER_TEMP` can be on [ReFS](https://github.com/actions/runner-images/issues/15315).
-3. Check the shared geometry job and all three packaging jobs. Download one
+3. Check the shared geometry job, all three packaging jobs and the verification
+   job. The latter downloads each artifact separately and compares the SHA-256
+   sums of all four installers with the uploaded manifests. For local review, download one
    `OpenPE-<version>-<platform>` artifact per platform. Each includes
    `SHA256SUMS`. Verify the four installers against their respective checksum
    files and job summaries. Extract each artifact into its own directory so

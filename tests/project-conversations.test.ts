@@ -522,7 +522,8 @@ test('a recovered project reads its folder again and still asks where to save', 
 test('two open copies of a project keep apart and both come back', async (t) => {
   const { directory, dataDir, grants, call } = await host(t);
   const file = path.join(directory, 'supply.kicad_pro');
-  const names = () => readdir(path.join(dataDir, 'project-conversations-v1'));
+  const folder = path.join(dataDir, 'project-conversations-v1');
+  const names = () => readdir(folder);
   const [older, current] = [conversations('older design'), conversations('current design')];
   const open = (fileId: string) => call('open-conversations', a, fileId);
   for (const olderFirst of [true, false]) {
@@ -541,7 +542,10 @@ test('two open copies of a project keep apart and both come back', async (t) => 
     grants.release(first);
     if (second === recovered)
       assert.deepEqual(await open(recovered), { conversations: [] }, 'They wait for the project.');
-    assert.equal((await names()).length, 1);
+    const saved = await names();
+    assert.equal(saved.length, 1);
+    // The store reads oldest first. Two rapid writes can share an NTFS timestamp.
+    await utimes(path.join(folder, saved[0]), new Date(), new Date(Date.now() - 60000));
     await call('keep-conversations', a, second, encode(secondState));
     await call('settle-conversations', []);
     grants.release(second);

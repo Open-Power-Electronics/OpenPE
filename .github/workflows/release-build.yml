@@ -228,3 +228,29 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
+
+  verify:
+    name: Verify the four uploaded installers
+    needs: [native, linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: OpenPE-${{ inputs.expected_version }}-*
+          path: installers
+      - name: Compare downloaded files with the build checksums
+        shell: bash
+        env:
+          VERSION: ${{ inputs.expected_version }}
+        run: |
+          verify() (
+            cd "installers/OpenPE-$VERSION-$1"
+            shift
+            # Match the two-space separator in the installer manifests.
+            sha256sum --binary -- "$@" | sed 's/ \*/  /' > verified.txt
+            diff -u SHA256SUMS verified.txt
+            cat verified.txt
+          )
+          verify windows-x64 "OpenPE-$VERSION-x64.exe"
+          verify macos-arm64 "OpenPE-$VERSION-arm64.dmg"
+          verify linux-x64 "OpenPE-$VERSION.AppImage" "openpe_${VERSION}_amd64.deb"
