@@ -156,6 +156,16 @@ async function closeCurrentProject(page) {
   await fileMenuAction(page, 'Close project');
   const dialog = page.getByRole('dialog', { name: 'Save changes', exact: true });
   if (unsaved) await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  // A project without a saved location asks about its conversations, such as a Home brief.
+  const conversations = page.getByRole('dialog', { name: 'Save project', exact: true });
+  await page.waitForFunction(
+    ({ selector, expected }) =>
+      document.querySelectorAll(selector).length === expected ||
+      document.querySelector('dialog[open]'),
+    { selector: projectButtonSelector, expected: count - 1 },
+  );
+  if (await conversations.isVisible())
+    await conversations.getByRole('button', { name: 'Discard', exact: true }).click();
   await page.waitForFunction(
     ({ selector, expected }) => document.querySelectorAll(selector).length === expected,
     { selector: projectButtonSelector, expected: count - 1 },

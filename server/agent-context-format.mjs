@@ -1164,17 +1164,17 @@ padPlacementRules;const padPlacementRules=board&&padPlacement?.boardId===board.i
 projectSchematicSymbols3(project)).map(({padReference,targetReference,...rule})=>({...rule,padReference:padReference?.slice(0,96)??null,targetReference:targetReference?.
 slice(0,96)??null})),...padPlacement.total>padPlacement.items.length?{truncated:true}:{}}:void 0;const model=modelCadFromProject(project);const layout=context.layout;
 const{projects:_projects,...observedUI}=workspace.ui;return{id:context.id,basis:context.basis,...layout?{layout:{id:layout.id,circuitId:layout.circuitId,basis:layout.
-basis}}:{},workspace:{version:workspace.version,capturedAt:workspace.capturedAt,...workspace.references?.length?{references:workspace.references}:{},project:{id:project.
-id,name:project.name,units:project.units,schematics:projectSchematicPages3(project).map(({circuit,name,parentId,blockId})=>({...summarizeSheet(circuit),...parentId&&
-{name,parentId,blockId}})),nativeFileNames:project.nativeFiles?.files.map(({name})=>name),pcb:board?{id:board.id,layers:board.layers,thickness:board.thickness,counts:Object.
-fromEntries(["nets","footprints","tracks","vias","zones","graphics"].map(key2=>[key2,board[key2].length])),...padPlacementRules?{padPlacementRules}:{},...!progressive&&
-workspace.ui.view==="layout"?{footprints:bounded3(board.footprints.map(({id,reference,libraryId,x,y,rotation,side,pads})=>({id,reference,libraryId,x,y,rotation,
-side,padCount:pads.length})))}:{}}:null,modelCad:model?{objectCount:model.objects.length,...!progressive&&workspace.ui.view==="3d"?{objects:model.objects.map(({
-id,name,kind,position,rotation,size})=>({id,name,kind,position,rotation,size}))}:{}}:null},source:{pending:workspace.source.pending,error:workspace.source.error,
-draftCharacters:workspace.source.draftCharacters},ui:progressive?{active:workspace.ui.active,view:workspace.ui.view,activeSchematicId:workspace.ui.activeSchematicId,
-selection:bounded3([...selected])}:observedUI,icDatasheet:progressive?{status:datasheet.status,bindings:bounded3(datasheet.bindings),document:datasheet.record?.
-datasheet}:datasheet,simulation:progressive?{status:workspace.simulation?.status}:workspace.simulation,thermal:progressive&&workspace.thermal?{status:workspace.
-thermal.status}:workspace.thermal}}}var sourceError="Source edits are invalid. Review them in Source.";function agentSource(draft,error){return{pending:draft!==null,draft:null,error:error?sourceError:
+basis}}:{},workspace:{version:workspace.version,capturedAt:workspace.capturedAt,...workspace.references?.length?{references:workspace.references}:{},...progressive&&
+workspace.projectFolder?{projectFolder:workspace.projectFolder}:{},project:{id:project.id,name:project.name,units:project.units,schematics:projectSchematicPages3(
+project).map(({circuit,name,parentId,blockId})=>({...summarizeSheet(circuit),...parentId&&{name,parentId,blockId}})),nativeFileNames:project.nativeFiles?.files.
+map(({name})=>name),pcb:board?{id:board.id,layers:board.layers,thickness:board.thickness,counts:Object.fromEntries(["nets","footprints","tracks","vias","zones",
+"graphics"].map(key2=>[key2,board[key2].length])),...padPlacementRules?{padPlacementRules}:{},...!progressive&&workspace.ui.view==="layout"?{footprints:bounded3(
+board.footprints.map(({id,reference,libraryId,x,y,rotation,side,pads})=>({id,reference,libraryId,x,y,rotation,side,padCount:pads.length})))}:{}}:null,modelCad:model?
+{objectCount:model.objects.length,...!progressive&&workspace.ui.view==="3d"?{objects:model.objects.map(({id,name,kind,position,rotation,size})=>({id,name,kind,position,
+rotation,size}))}:{}}:null},source:{pending:workspace.source.pending,error:workspace.source.error,draftCharacters:workspace.source.draftCharacters},ui:progressive?
+{active:workspace.ui.active,view:workspace.ui.view,activeSchematicId:workspace.ui.activeSchematicId,selection:bounded3([...selected])}:observedUI,icDatasheet:progressive?
+{status:datasheet.status,bindings:bounded3(datasheet.bindings),document:datasheet.record?.datasheet}:datasheet,simulation:progressive?{status:workspace.simulation?.
+status}:workspace.simulation,thermal:progressive&&workspace.thermal?{status:workspace.thermal.status}:workspace.thermal}}}var sourceError="Source edits are invalid. Review them in Source.";function agentSource(draft,error){return{pending:draft!==null,draft:null,error:error?sourceError:
 "",draftCharacters:draft?.length??0}}function validateAgentWorkspaceContext(value,circuitId,basis){if(value===void 0)return;const context=value;const fail3=()=>{
 throw new Error("Invalid Agent workspace context.")};let nodes=0;function finiteJSON(item,depth=0){if(++nodes>1e6||depth>64)fail3();if(typeof item==="number"&&!Number.
 isFinite(item))fail3();else if(Array.isArray(item))item.forEach(entry=>finiteJSON(entry,depth+1));else if(item&&typeof item==="object")Object.values(item).forEach(
@@ -1185,10 +1185,11 @@ draftCharacters>8*1024*1024||!context.source.pending&&context.source.draftCharac
 aftCharacters"].includes(key2))||!context.ui||Array.isArray(context.ui)||!context.simulation)fail3();if(context.project&&typeof context.project==="object"&&"nat\
 iveFiles"in context.project){const files2=context.project.nativeFiles?.files;if(!Array.isArray(files2)||files2.some(file=>!file||typeof file.name!=="string"||!isAgentWorkspaceDesignFile(
 file.name)))fail3()}const project=parseProject2(JSON.stringify(context.project));if(context.references!==void 0)validateReferenceContext(projectSchematicPages4(
-project),context.references);if(context.padPlacementRules!==void 0)validateAgentPadPlacementContext(context.padPlacementRules,project.pcb?.id);if(!circuitId||!findSchematic(
-project,circuitId)||context.ui.activeSchematicId!==circuitId)fail3();if(context.icDatasheet!==void 0){const canonical2=item=>{if(Array.isArray(item))return"["+item.
-map(canonical2).join(",")+"]";if(item&&typeof item==="object")return"{"+Object.keys(item).sort().map(key2=>JSON.stringify(key2)+":"+canonical2(item[key2])).join(
-",")+"}";return JSON.stringify(item)};if(canonical2(context.icDatasheet)!==canonical2(projectDatasheetContext(project)))fail3()}if(context.thermal!==void 0){validateAgentThermalContext(
+project),context.references);if(context.projectFolder!==void 0&&(typeof context.projectFolder!=="string"||!/^[^/\x00-\x1f]{1,255}$/.test(context.projectFolder)))
+fail3();if(context.padPlacementRules!==void 0)validateAgentPadPlacementContext(context.padPlacementRules,project.pcb?.id);if(!circuitId||!findSchematic(project,
+circuitId)||context.ui.activeSchematicId!==circuitId)fail3();if(context.icDatasheet!==void 0){const canonical2=item=>{if(Array.isArray(item))return"["+item.map(
+canonical2).join(",")+"]";if(item&&typeof item==="object")return"{"+Object.keys(item).sort().map(key2=>JSON.stringify(key2)+":"+canonical2(item[key2])).join(",")+
+"}";return JSON.stringify(item)};if(canonical2(context.icDatasheet)!==canonical2(projectDatasheetContext(project)))fail3()}if(context.thermal!==void 0){validateAgentThermalContext(
 context.thermal,project.pcb?.id,context.source.pending);if(!project.pcb&&"boardId"in context.thermal&&context.thermal.boardId!==null)fail3()}const simulation=context.
 simulation;if(["disabled","not-opened"].includes(simulation.status)){if("result"in simulation||"circuitId"in simulation)fail3();return project}if(!("circuitId"in
 simulation)||!["idle","detecting","unavailable","blocked","running","completed","stopped","failed"].includes(simulation.status))fail3();if("circuitId"in simulation&&

@@ -23,6 +23,7 @@ export default function AgentTurn({
   outcome,
   renderText,
   renderTool,
+  evidence,
   hasQuestionHistory = false,
   renderQuestions,
 }: {
@@ -40,6 +41,8 @@ export default function AgentTurn({
   outcome?: ChatOutcome;
   renderText: (text: string) => ReactNode;
   renderTool: (tool: AgentToolActivity, animateEntry?: boolean) => ReactNode;
+  /** Sits above the review cards, to be read before Apply. */
+  evidence?: ReactNode;
   hasQuestionHistory?: boolean;
   renderQuestions?: (historyTarget: HTMLDivElement | null) => ReactNode;
 }) {
@@ -170,6 +173,7 @@ export default function AgentTurn({
           {renderText(answer.text)}
         </div>
       )}
+      {evidence}
       {reviews.map((entry) => renderTool(entry))}
       {renderQuestions?.(questionHistoryTarget)}
     </>

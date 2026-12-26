@@ -220,6 +220,9 @@ function desktopStartup({
     './native-project.cjs': {},
     './workspace-recovery.cjs': { registerWorkspaceRecovery: () => {} },
     './project-directory.cjs': { registerProjectDirectory: () => ({ clear() {} }) },
+    './project-conversations.cjs': {
+      registerProjectConversations: () => ({ projectKey: path.basename }),
+    },
     './component-model-picker.cjs': { registerComponentModelPicker: () => {} },
     '../plugins/spice-simulation/electron/spice-model-picker.cjs': {
       registerSpiceModelPicker: () => {},
@@ -227,6 +230,7 @@ function desktopStartup({
     './plugin-installer.cjs': { registerPluginInstaller: () => {} },
     './agent-cli-picker.cjs': { registerAgentCliPicker: () => {} },
     './agent-notifications.cjs': requireFromTest('../electron/agent-notifications.cjs'),
+    './project-folder.cjs': { registerProjectFolder: () => ({ clear() {} }) },
     './desktop-update-install.cjs': {
       resolveUpdateInstaller: async () => ({
         assetName: (version: string) => `OpenPE-${version}-x64.exe`,
@@ -398,16 +402,18 @@ test('desktop Home grants no examples and separate opens do not wait for each ot
   assert.equal(await handlers.get('openpe:new')!(event), 'grant-1');
   assert.deepEqual(opened, [], 'Creating an ordinary project does not open examples.');
 
-  const open = handlers.get('openpe:open-default-example')!;
-  const first = open(event, 'first') as Promise<unknown>;
-  const second = open(event, 'second') as Promise<unknown>;
+  const handler = handlers.get('openpe:open-default-example')!;
+  const open = async (...args: unknown[]) => ({ ...((await handler(...args)) as object) });
+  const first = open(event, 'first');
+  const second = open(event, 'second');
+  const projectKey = 'selected.kicad_pro';
   event.sender.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false });
   event.sender.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true });
-  assert.deepEqual(await second, { key: 'second' });
+  assert.deepEqual(await second, { key: 'second', projectKey });
   assert.equal(recent.length, 1);
   release();
-  assert.deepEqual(await first, { key: 'first' });
-  assert.deepEqual(await open(event, 'third'), { key: 'third' });
+  assert.deepEqual(await first, { key: 'first', projectKey });
+  assert.deepEqual(await open(event, 'third'), { key: 'third', projectKey });
   assert.deepEqual(opened, ['first', 'second', 'third']);
   assert.equal(modelPreparations.length, 0, 'Opening original examples never rewrites sidecars.');
   assert.equal(recent.length, 3, 'Only selected example opens enter Recent.');

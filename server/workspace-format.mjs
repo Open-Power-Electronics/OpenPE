@@ -59,7 +59,8 @@ test(next))return false;if(next==="."||next===":")return/^[\p{L}\p{N}_]/u.test(t
 return;let end=0;if(!Array.isArray(refs)||refs.length>maxAgentReferences||refs.some(ref=>{if(!validReference(ref)||Object.keys(ref).some(key=>!["kind","sheetId",
 "id","label","start"].includes(key))||!Number.isSafeInteger(ref.start)||ref.start<end||!matchesToken(text2,ref))return true;end=ref.start+1+ref.label.length;return false}))
 throw new Error("Invalid design references in the message.")}function compactSessionTitle(value){const characters=Array.from(value);if(characters.length<=24)return value;let prefix=characters.slice(0,23).join("");const boundary=prefix.
-lastIndexOf(" ");if(characters[23]!==" "&&!prefix.endsWith(" ")&&boundary>=12)prefix=prefix.slice(0,boundary);return prefix.trimEnd()+"\u2026"}function sessionTitle(session){if(session.name!==void 0)return session.name;const message=session.messages.find(message2=>message2.role==="user");const prompt=message?.
+lastIndexOf(" ");if(characters[23]!==" "&&!prefix.endsWith(" ")&&boundary>=12)prefix=prefix.slice(0,boundary);return prefix.trimEnd()+"\u2026"}function hasConversationContent(sessions){return sessions.some(({messages,draft,name,annotations,files})=>messages.length>0||draft!==""||name!==void 0||Boolean(
+annotations?.length||files?.length))}function sessionTitle(session){if(session.name!==void 0)return session.name;const message=session.messages.find(message2=>message2.role==="user");const prompt=message?.
 text||message?.annotations?.[0]?.comment||message?.files?.[0]?.name;return compactSessionTitle(prompt?.trim().replace(/\s+/g," ")||"New session")}function restoreSessions(state){const sessions=state.sessions;const ids=new Set;if(!Array.isArray(sessions)||!sessions.length)throw new Error("Invalid saved ses\
 sions.");for(const session of sessions){if(!session||typeof session.id!=="string"||!session.id||ids.has(session.id)||typeof session.draft!=="string"||!Array.isArray(
 session.messages)||session.pinned!==void 0&&session.pinned!==true||session.archived!==void 0&&session.archived!==true||session.messages.some(message=>!message||
@@ -110,35 +111,42 @@ provider!=="deepseek"&&isProviderReasoningEffort(current.provider,current.effort
 void 0:remembered[provider];if(provider!=="deepseek")delete remembered[provider];return{...current,provider,effort:saved??defaultReasoningEffort(provider),...Object.
 keys(remembered).length>0&&{agentEfforts:remembered}}}function encodeWorkspaceRecovery(state,maxBytes=maxWorkspaceRecoveryBytes){const content=JSON.stringify(state);
 if(!state.documents.some(({saveBaseline})=>saveBaseline!==void 0)||!exceedsUtf8ByteLimit(content,maxBytes))return content;return JSON.stringify({...state,documents:state.
-documents.map(({saveBaseline:_baseline,...document})=>document)})}var workspaceFields=new Set(["version","documents","activeDocumentId","provider","effort","age\
-ntEfforts","deepseekReasoning","approvalMode","models"]);var documentFields=new Set(["id","pinned","source","sourceDraft","saveBaseline","dirty","filename","ses\
-sions","activeSessionId","exampleKey","localExample"]);var object=value=>{if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("Invalid work\
-space state.");return value};var validatedRecoverySources=new Set;var maxValidatedRecoverySources=maxOpenProjects*2;var maxRecoverySourceCharacters=8e6;var recoverySourceCharacters=0;
-function validateRecoveryProject(source){if(validatedRecoverySources.delete(source)){validatedRecoverySources.add(source);return}importDocument(source);if(source.
-length>maxRecoverySourceCharacters)return;validatedRecoverySources.add(source);recoverySourceCharacters+=source.length;while(validatedRecoverySources.size>maxValidatedRecoverySources||
-recoverySourceCharacters>maxRecoverySourceCharacters){const oldest=validatedRecoverySources.values().next().value;validatedRecoverySources.delete(oldest);recoverySourceCharacters-=
-oldest.length}}function restoreWorkspace(value){const state=object(value);if(state.version!==2)throw new Error("Unsupported workspace version.");if(Object.keys(
-state).some(key=>!workspaceFields.has(key)))throw new Error("Unsupported workspace recovery field.");const entries=state.documents;if(!Array.isArray(entries)||entries.
-length>maxOpenProjects)throw new Error("Invalid open project list.");const ids=new Set,sessionIds=new Set;const documents=entries.map(entry=>{const doc=object(entry);
-if(Object.keys(doc).some(key=>!documentFields.has(key)))throw new Error("Unsupported project recovery field.");if(typeof doc.id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.
-test(doc.id)||ids.has(doc.id))throw new Error("Invalid or duplicate project ID.");ids.add(doc.id);if(doc.pinned!==void 0&&doc.pinned!==true)throw new Error("Inv\
-alid saved project pin state.");if(typeof doc.source!=="string")throw new Error("Invalid project source.");validateRecoveryProject(doc.source);if(doc.exampleKey!==
-void 0&&doc.exampleKey!==null&&!validExampleKey(doc.exampleKey))throw new Error("Invalid example opening identity.");const exampleKey=doc.exampleKey;if(doc.localExample!==
-void 0&&(typeof doc.localExample!=="boolean"||doc.localExample&&!exampleKey))throw new Error("Invalid local example state.");if(typeof doc.dirty!=="boolean")throw new Error(
+documents.map(({saveBaseline:_baseline,...document})=>document)})}function encodeKeptConversations({sessions,activeSessionId}){return hasConversationContent(sessions)?
+JSON.stringify({version:1,sessions,activeSessionId}):null}function restoreKeptConversations(value){const kept=object(value);if(Object.keys(kept).sort().join()!==
+"activeSessionId,sessions,version"||kept.version!==1)throw new Error("Unsupported conversation file.");return restoreSessions(kept)}var workspaceFields=new Set(
+["version","documents","activeDocumentId","provider","effort","agentEfforts","deepseekReasoning","approvalMode","models"]);var documentFields=new Set(["id","pin\
+ned","source","sourceDraft","saveBaseline","dirty","filename","sessions","activeSessionId","exampleKey","localExample","projectKey","savedDigest"]);var object=value=>{
+if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("Invalid workspace state.");return value};var validatedRecoverySources=new Set;var maxValidatedRecoverySources=maxOpenProjects*
+2;var maxRecoverySourceCharacters=8e6;var recoverySourceCharacters=0;function validateRecoveryProject(source){if(validatedRecoverySources.delete(source)){validatedRecoverySources.
+add(source);return}importDocument(source);if(source.length>maxRecoverySourceCharacters)return;validatedRecoverySources.add(source);recoverySourceCharacters+=source.
+length;while(validatedRecoverySources.size>maxValidatedRecoverySources||recoverySourceCharacters>maxRecoverySourceCharacters){const oldest=validatedRecoverySources.
+values().next().value;validatedRecoverySources.delete(oldest);recoverySourceCharacters-=oldest.length}}function restoreWorkspace(value){const state=object(value);
+if(state.version!==2)throw new Error("Unsupported workspace version.");if(Object.keys(state).some(key=>!workspaceFields.has(key)))throw new Error("Unsupported w\
+orkspace recovery field.");const entries=state.documents;if(!Array.isArray(entries)||entries.length>maxOpenProjects)throw new Error("Invalid open project list.");
+const ids=new Set,sessionIds=new Set;const documents=entries.map(entry=>{const doc=object(entry);if(Object.keys(doc).some(key=>!documentFields.has(key)))throw new Error(
+"Unsupported project recovery field.");if(typeof doc.id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(doc.id)||ids.has(doc.
+id))throw new Error("Invalid or duplicate project ID.");ids.add(doc.id);if(doc.pinned!==void 0&&doc.pinned!==true)throw new Error("Invalid saved project pin sta\
+te.");if(typeof doc.source!=="string")throw new Error("Invalid project source.");validateRecoveryProject(doc.source);if(doc.exampleKey!==void 0&&doc.exampleKey!==
+null&&!validExampleKey(doc.exampleKey))throw new Error("Invalid example opening identity.");const exampleKey=doc.exampleKey;if(doc.localExample!==void 0&&(typeof doc.
+localExample!=="boolean"||doc.localExample&&!exampleKey))throw new Error("Invalid local example state.");const projectKey=doc.projectKey;if(projectKey!==void 0&&
+(typeof projectKey!=="string"||!/^recent:[0-9a-f]{64}$/.test(projectKey)))throw new Error("Invalid saved project identity.");const savedDigest=doc.savedDigest;if(savedDigest!==
+void 0&&(typeof savedDigest!=="string"||!/^[0-9a-f]{64}$/.test(savedDigest)))throw new Error("Invalid saved project digest.");if(typeof doc.dirty!=="boolean")throw new Error(
 "Invalid project modification state.");const saveBaseline=doc.saveBaseline;if(saveBaseline!==void 0){if(!doc.dirty||typeof saveBaseline!=="string"||!saveBaseline.
 trimStart().startsWith("{"))throw new Error("Invalid project save baseline.");validateRecoveryProject(saveBaseline)}if(typeof doc.filename!=="string"||!doc.filename)
 throw new Error("Invalid project filename.");assertSourceDraft(doc.sourceDraft);const restored=restoreSessions(doc);for(const session of restored.sessions){if(sessionIds.
 has(session.id))throw new Error("Duplicate conversation ID across projects.");sessionIds.add(session.id)}return{id:doc.id,...doc.pinned===true?{pinned:true}:{},
-...exampleKey!==void 0?{exampleKey}:{},...doc.localExample!==void 0?{localExample:doc.localExample}:{},source:doc.source,sourceDraft:doc.sourceDraft,...saveBaseline!==
-void 0?{saveBaseline}:{},dirty:doc.dirty,filename:projectFilename(doc.filename),...restored}});if(documents.length&&!ids.has(String(state.activeDocumentId))||!documents.
-length&&state.activeDocumentId!==null)throw new Error("The active project is missing from the workspace.");if(!isAgentProvider(state.provider))throw new Error("\
-Invalid saved Agent provider.");if(!isReasoningEffort(state.effort))throw new Error("Invalid saved Agent reasoning effort.");let agentEfforts;if(state.agentEfforts!==
-void 0){agentEfforts={};for(const[provider,effort]of Object.entries(object(state.agentEfforts))){if(!isAgentProvider(provider)||provider==="deepseek"||provider===
-state.provider||!isProviderReasoningEffort(provider,effort))throw new Error("Invalid saved per-Agent reasoning effort.");agentEfforts[provider]=effort}}let deepseekReasoning;
-if(state.deepseekReasoning!==void 0){const choice=object(state.deepseekReasoning);if(Object.keys(choice).length!==2||!validAgentModelId("deepseek",choice.model)||
-!validDeepSeekReasoningEffort(choice.value))throw new Error("Invalid saved DeepSeek reasoning effort.");deepseekReasoning={model:choice.model,value:choice.value}}
-if(state.approvalMode!=="review"&&state.approvalMode!=="auto")throw new Error("Invalid saved Agent approval mode.");const models=object(state.models);const modelKeys=Object.
-keys(models);if(modelKeys.some(key=>!isAgentProvider(key)))throw new Error("Invalid saved Agent model list.");for(const id of agentProviderIds){if(id==="antigra\
-vity"&&!Object.hasOwn(models,id))continue;if(typeof models[id]!=="string"||models[id]!==""&&!validAgentModelId(id,models[id]))throw new Error("Invalid saved Age\
-nt model.")}return{version:2,documents,activeDocumentId:state.activeDocumentId,provider:state.provider,effort:state.effort,...agentEfforts&&{agentEfforts},...deepseekReasoning&&
-{deepseekReasoning},approvalMode:state.approvalMode,models:Object.fromEntries(modelKeys.map(id=>[id,models[id]]))}}export{defaultAgentPreferences,encodeWorkspaceRecovery,maxOpenProjects,maxWorkspaceRecoveryBytes,restoreWorkspace,selectAgentProvider,sessionTitle};
+...exampleKey!==void 0?{exampleKey}:{},...doc.localExample!==void 0?{localExample:doc.localExample}:{},...projectKey!==void 0?{projectKey}:{},...savedDigest!==void 0?
+{savedDigest}:{},source:doc.source,sourceDraft:doc.sourceDraft,...saveBaseline!==void 0?{saveBaseline}:{},dirty:doc.dirty,filename:projectFilename(doc.filename),
+...restored}});if(documents.length&&!ids.has(String(state.activeDocumentId))||!documents.length&&state.activeDocumentId!==null)throw new Error("The active proje\
+ct is missing from the workspace.");if(!isAgentProvider(state.provider))throw new Error("Invalid saved Agent provider.");if(!isReasoningEffort(state.effort))throw new Error(
+"Invalid saved Agent reasoning effort.");let agentEfforts;if(state.agentEfforts!==void 0){agentEfforts={};for(const[provider,effort]of Object.entries(object(state.
+agentEfforts))){if(!isAgentProvider(provider)||provider==="deepseek"||provider===state.provider||!isProviderReasoningEffort(provider,effort))throw new Error("In\
+valid saved per-Agent reasoning effort.");agentEfforts[provider]=effort}}let deepseekReasoning;if(state.deepseekReasoning!==void 0){const choice=object(state.deepseekReasoning);
+if(Object.keys(choice).length!==2||!validAgentModelId("deepseek",choice.model)||!validDeepSeekReasoningEffort(choice.value))throw new Error("Invalid saved DeepS\
+eek reasoning effort.");deepseekReasoning={model:choice.model,value:choice.value}}if(state.approvalMode!=="review"&&state.approvalMode!=="auto")throw new Error(
+"Invalid saved Agent approval mode.");const models=object(state.models);const modelKeys=Object.keys(models);if(modelKeys.some(key=>!isAgentProvider(key)))throw new Error(
+"Invalid saved Agent model list.");for(const id of agentProviderIds){if(id==="antigravity"&&!Object.hasOwn(models,id))continue;if(typeof models[id]!=="string"||
+models[id]!==""&&!validAgentModelId(id,models[id]))throw new Error("Invalid saved Agent model.")}return{version:2,documents,activeDocumentId:state.activeDocumentId,
+provider:state.provider,effort:state.effort,...agentEfforts&&{agentEfforts},...deepseekReasoning&&{deepseekReasoning},approvalMode:state.approvalMode,models:Object.
+fromEntries(modelKeys.map(id=>[id,models[id]]))}}export{defaultAgentPreferences,encodeKeptConversations,encodeWorkspaceRecovery,maxOpenProjects,maxWorkspaceRecoveryBytes,restoreKeptConversations,restoreWorkspace,
+selectAgentProvider,sessionTitle};

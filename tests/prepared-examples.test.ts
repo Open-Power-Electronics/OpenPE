@@ -141,10 +141,19 @@ test('packaged libraries match the ten project locks and reject extra or altered
   for (const { file } of emcModels.models) await stage('emc-flyback', file);
   for (const [stem, { file }] of Object.entries(powerModels.projects)) await stage(stem, file);
   checkPackagedExamples(directory);
-  const extra = path.join(directory, 'other.LIB');
-  await writeFile(extra, 'unapproved');
-  assert.throws(() => checkPackagedExamples(directory), /Unexpected packaged reference asset/);
-  await rm(extra);
+  for (const [file, error] of [
+    ['other.LIB', /Unexpected packaged reference asset/],
+    ['lm2596-to220-5-buck/models/LM2596-5.lib', /Unexpected packaged reference asset/],
+    ['battery-balancer/OpenPE_BMS.lib', /Unexpected packaged reference asset/],
+    ['emc-flyback/datasheets/controller.pdf', /Unexpected packaged reference asset/],
+    ['emc-flyback/~emc-flyback.kicad_pro.lck', /local editor file/],
+  ] as const) {
+    const extra = path.join(directory, file);
+    await mkdir(path.dirname(extra), { recursive: true });
+    await writeFile(extra, 'unapproved');
+    assert.throws(() => checkPackagedExamples(directory), error);
+    await rm(extra);
+  }
   const board = path.join(directory, 'emc-flyback/models/EMC_board.lib');
   await writeFile(board, 'altered');
   assert.throws(() => checkPackagedExamples(directory), /does not match its lock/);

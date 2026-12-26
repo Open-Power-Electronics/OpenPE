@@ -59,6 +59,7 @@ const defaultOutputs = [
   'lib/project-validator.mjs',
   'server/example-models-lock.mjs',
   'server/plugin-project-format.cjs',
+  'server/agent-file-policy-format.cjs',
   ...[
     'spice-simulation/host/spice',
     'layout-thermal/host/thermal',

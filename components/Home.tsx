@@ -14,6 +14,7 @@ import ProjectNavigation, {
   type ProjectNavigationItem,
   type ProjectAction,
 } from './ProjectNavigation';
+import type { SessionAction } from '@/lib/chat-sessions';
 import type { useExampleList } from './useExampleList';
 
 const circuitBriefs = [
@@ -95,6 +96,7 @@ export default function Home({
   onRenameRecent,
   onResume,
   onNewSession,
+  onSessionAction,
   onProjectAction,
   onSettings,
   onPlugins,
@@ -115,6 +117,7 @@ export default function Home({
   onRenameRecent: (id: ExampleId) => void;
   onResume: (id: string, sessionId?: string) => void;
   onNewSession: (id: string) => void;
+  onSessionAction: (projectId: string, sessionId: string, action: SessionAction) => void;
   onProjectAction: (id: string, action: ProjectAction) => void;
   onSettings: () => void;
   onPlugins: () => void;
@@ -172,6 +175,7 @@ export default function Home({
           projects={projects}
           onSelect={onResume}
           onNewSession={onNewSession}
+          onSessionAction={onSessionAction}
           onAction={onProjectAction}
         />
         <div className="rail-spacer" />

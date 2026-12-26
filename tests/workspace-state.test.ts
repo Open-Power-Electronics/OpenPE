@@ -6,11 +6,16 @@ import path from 'node:path';
 import os from 'node:os';
 import { createProject, parseProject, serializeProject } from '../lib/project';
 import { createPart, emptyCircuit } from '../lib/circuit';
-import { restoreWorkspace as restoreServiceWorkspace } from '../server/workspace-format.mjs';
+import {
+  restoreKeptConversations as restoreServiceConversations,
+  restoreWorkspace as restoreServiceWorkspace,
+} from '../server/workspace-format.mjs';
 import { createSession } from '../lib/chat-sessions';
 import {
   defaultAgentPreferences,
+  encodeKeptConversations,
   encodeWorkspaceRecovery,
+  restoreKeptConversations,
   restoreWorkspace,
   type DocumentState,
 } from '../lib/workspace-state';
@@ -223,6 +228,79 @@ test('recovery validates local example flags without storing native paths', () =
   assert.throws(() => restoreWorkspace({ ...state, documents: [{ ...a, localExample: 'true' }] }));
   assert.throws(() => restoreWorkspace({ ...state, documents: [{ ...a, exampleKey: null }] }));
   assert.equal('path' in restoreWorkspace(state).documents[0], false);
+});
+
+test('recovery keeps an opaque project identity and refuses anything else in its place', () => {
+  const located = {
+    ...document('Located'),
+    projectKey: `recent:${'0a'.repeat(32)}`,
+    savedDigest: '1b'.repeat(32),
+  };
+  const unlocated = document('Unlocated');
+  const state = {
+    version: 2,
+    documents: [located, unlocated],
+    activeDocumentId: located.id,
+    ...defaultAgentPreferences,
+  };
+  for (const restore of [restoreWorkspace, restoreServiceWorkspace]) {
+    const restored = restore(JSON.parse(JSON.stringify(state)));
+    assert.deepEqual(restored, state);
+    assert.equal(Object.hasOwn(restored.documents[1], 'projectKey'), false);
+    assert.equal(Object.hasOwn(restored.documents[1], 'savedDigest'), false);
+    for (const projectKey of [
+      null,
+      '',
+      'recent:',
+      `recent:${'0a'.repeat(31)}`,
+      `recent:${'0A'.repeat(32)}`,
+      `example:${'0a'.repeat(32)}`,
+      `recent:${'0a'.repeat(32)}\n`,
+      path.resolve('design.kicad_pro'),
+      [located.projectKey],
+    ]) {
+      const invalid = { ...state, documents: [{ ...located, projectKey }, unlocated] };
+      const before = structuredClone(invalid);
+      assert.throws(() => restore(invalid), /Invalid saved project identity/);
+      assert.deepEqual(invalid, before);
+    }
+    for (const savedDigest of [
+      null,
+      '',
+      '1b'.repeat(31),
+      '1B'.repeat(32),
+      `${'1b'.repeat(32)}\n`,
+      [located.savedDigest],
+    ]) {
+      const invalid = { ...state, documents: [{ ...located, savedDigest }, unlocated] };
+      assert.throws(() => restore(invalid), /Invalid saved project digest/);
+    }
+  }
+});
+
+test('kept conversations use the recovery session rules and skip untouched projects', () => {
+  const session = { ...createSession('Draft'), name: 'Loop gain', pinned: true as const };
+  const state = { sessions: [createSession(), session], activeSessionId: session.id };
+  const content = encodeKeptConversations(state)!;
+  for (const restore of [restoreKeptConversations, restoreServiceConversations])
+    assert.deepEqual(restore(JSON.parse(content)), state);
+  assert.equal(
+    encodeKeptConversations({ ...state, sessions: [state.sessions[0]] }),
+    null,
+    'An untouched conversation is not worth a file.',
+  );
+  const kept = JSON.parse(content);
+  for (const invalid of [
+    null,
+    [],
+    { ...kept, version: 2 },
+    { ...kept, path: '/design/supply.kicad_pro' },
+    { version: 1, sessions: kept.sessions },
+    { ...kept, sessions: [] },
+    { ...kept, activeSessionId: 'missing' },
+    { ...kept, sessions: [{ ...session, messages: [{ id: 'bad', role: 'other', text: '' }] }] },
+  ])
+    assert.throws(() => restoreKeptConversations(invalid));
 });
 
 test('workspace restoration rejects retired schematic tab fields without rewriting them', () => {
@@ -456,6 +534,60 @@ test('reveal locations use live grants and follow Save as without granting impor
   const reopened = grants.createImport(original);
   grants.clear();
   assert.throws(() => grants.location(reopened), /no file access grant/);
+});
+
+test('a recovered project saved elsewhere leaves its original free to open', () => {
+  const grants = new FileGrants();
+  const original = path.resolve('original.kicad_pro');
+  const id = grants.createImport(original, 'digest');
+  assert.equal(grants.location(id), original);
+  assert.equal(grants.get(id), null);
+  assert.equal(grants.isRecovered(id), true);
+  grants.assign(id, original);
+  assert.equal(grants.get(id), original, 'Choosing the original again is a normal destination.');
+  assert.equal(grants.isRecovered(id), false);
+  grants.dropChanged([original], 'another digest');
+  assert.equal(grants.findOpen(original), id, 'A saved project keeps its file.');
+  const copy = path.resolve('copy.kicad_pro');
+  grants.assign(id, copy);
+  assert.equal(grants.location(id), copy);
+  assert.equal(grants.findOpen(copy), id);
+  assert.equal(grants.findOpen(original), undefined);
+  assert.notEqual(grants.create(original), id);
+});
+
+test('a recovered project lets go of its files once they have another digest', () => {
+  const grants = new FileGrants();
+  const project = path.resolve('supply.kicad_pro');
+  const board = path.resolve('board.kicad_pcb');
+  const sheet = path.resolve('sheet.kicad_sch');
+  const recovered = grants.createImport(project, 'first');
+  const standalone = grants.createImport(board, 'second');
+  const imported = grants.createImport(sheet);
+  grants.dropChanged([project], 'first');
+  grants.dropChanged([path.resolve('other.kicad_pro')], 'changed');
+  assert.equal(grants.findOpen(project), recovered, 'Unchanged or unrelated files change nothing.');
+  assert.equal(grants.isRecovered(recovered), true);
+
+  // The board can be part of a project created next to it since.
+  grants.dropChanged([project, board, sheet], 'changed');
+  for (const [id, file] of [
+    [recovered, project],
+    [standalone, board],
+  ]) {
+    assert.equal(grants.findOpen(file), undefined);
+    assert.equal(grants.location(id), null);
+    assert.equal(grants.get(id), null, 'The project itself stays open.');
+    assert.equal(grants.isRecovered(id), false);
+  }
+  assert.equal(grants.findOpen(sheet), imported, 'An ordinary import keeps its source.');
+  const opened = grants.create(project);
+  assert.notEqual(opened, recovered);
+  grants.setProjectFiles(opened, [project, board]);
+
+  const again = grants.createImport(path.resolve('again.kicad_pro'), 'digest');
+  grants.release(again);
+  assert.equal(grants.isRecovered(again), false);
 });
 
 test('grant cleanup tolerates retries and revoked IDs without weakening save authorization', () => {

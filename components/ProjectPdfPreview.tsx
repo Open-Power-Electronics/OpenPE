@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import type { ProjectFilePdf } from '@/lib/project-directory';
 import WorkspaceLoading from './WorkspaceLoading';
 
 const maximumPdfBytes = 32 * 1024 * 1024;
@@ -10,11 +11,16 @@ export default function ProjectPdfPreview({
   id,
   visible,
   name,
+  pdf: loaded,
+  page,
 }: {
   fileId: string;
   id: string;
   visible: boolean;
   name: string;
+  /** A document the host has already delivered under this `id`. */
+  pdf?: ProjectFilePdf;
+  page?: number;
 }) {
   const [document, setDocument] = useState<{ key: string; url: string }>();
   const [failure, setFailure] = useState<{ key: string; message: string }>();
@@ -29,7 +35,7 @@ export default function ProjectPdfPreview({
     void (async () => {
       try {
         if (!window.openpe) throw new Error('Use the desktop app to preview project PDFs.');
-        const pdf = await window.openpe.projectFilePdf({ fileId, id });
+        const pdf = loaded ?? (await window.openpe.projectFilePdf({ fileId, id }));
         if (cancelled) return;
         if (
           !Number.isInteger(pdf.bytes) ||
@@ -57,7 +63,7 @@ export default function ProjectPdfPreview({
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [fileId, id, key, visible]);
+  }, [fileId, id, key, visible, loaded]);
 
   if (!visible) return null;
   if (failure?.key === key)
@@ -75,7 +81,7 @@ export default function ProjectPdfPreview({
   return (
     <iframe
       title={name}
-      src={document.url}
+      src={page ? `${document.url}#page=${page}` : document.url}
       referrerPolicy="no-referrer"
       className="source-editor-pdf"
       style={{ flex: '1 1 0', width: '100%', height: '100%', minWidth: 0, minHeight: 0, border: 0 }}

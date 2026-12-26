@@ -20,6 +20,7 @@ GUI/Agent parity covers design, simulation and project-file operations through s
 | Layout parasitic analysis and EMC review/report export                                            | `parasitics.*`, `emc.*`                                                              | Evidence from accepted board data and shared plugin validation                                        |
 | Native Source, Save/Save as, export and local history                                             | `workbench.sourceFile`, `source.*`, `project.save`, `project.export`, `workbench.export*Image`, `versions.*` | Same Source/revision gates, native grants and history restoration                      |
 | New/open/example/close/Explorer and ordinary project text                                         | `project.new/open/openExample/close/reveal`, `project.examples`, `project.files.*`   | Origin-bound workspace actions and existing file drafts/native pickers                               |
+| Search and reading in the chosen project folder | `project.folder.*` | Read-only host queries over the folder from the project context menu |
 
 Model contents and logs remain unavailable to Agents, including explicit project-file reads/writes. Ordinary files are never added automatically to Agent context. Credentials, unrelated projects and arbitrary host paths remain outside these interfaces. Display settings and provider/plugin management are separate from this parity scope. Compatible runtimes for all Workbench Agents use the same scoped tools. See [Agent tools](#agent-tools) for provider transport limits.
 
@@ -1275,6 +1276,38 @@ These host capabilities share `useProjectDirectory` drafts and existing native p
 
 Mutations require a fresh read token and fully loaded editable text. Native files use `source.*`; binary/truncated previews stay read-only. Model/log formats and model/circuit/solver/log directories reject Agent content operations. Host credential/link/path restrictions still apply. The bounded observation cache rechecks origin, Core revision, destination, draft revision and cancellation. The writer checks disk bytes before replacement and retains a newer GUI edit if an earlier save completes. Pending native Source blocks ordinary-file mutations through these capabilities. Ordinary drafts participate in project Save/close while remaining outside Core, design undo, recovery and automatic Agent context. Agent `project.save` rejects while a protected ordinary draft is pending.
 
+While the project has a [project folder](#project-folder), files that Git ignores stay private here too, by the rules around the board folder. They are missing from the list, and the other four capabilities fail with the reason. If those rules cannot be read, that holds for every file they could cover. The Source page is not affected.
+
+### Project folder
+
+A project has at most one folder that its Agent can search and read. The user chooses it in the native dialog. These queries are registered only while the project has a folder. Their owner is `host` and their mutation is `false`. No capability or bridge call writes to the folder. Raw KiCad and browser development have no project folder.
+
+<!-- prettier-ignore -->
+| ID | Input | Result |
+| --- | --- | --- |
+| `project.folder.list` | `{folder?}` | `{entries:[{name,kind:'directory'/'file',bytes?,reason?}],complete,notes}` for one level, at most 1,000 entries. `reason` marks an entry whose content stays private. |
+| `project.folder.search` | `{query,by?:'content'/'name',folder?}` | `{matches:[{name,line?,page?,sheet?,row?,text?}],complete,notes}`, at most 200 matches with up to 300 characters of text each. |
+| `project.folder.read` | `{name,sheet?,start?,end?}` | `{name,unit:'line'/'page'/'row',sheet?,start,end,total,text,truncated,sheets?:[{name,rows}],notes}`, at most 400 lines or rows and 64 KiB. |
+
+Names are relative to the folder, use `/` and have at most 1,024 characters. Absolute paths, `..`, backslashes and alternative spellings fail. No result or error contains a host path.
+
+A search takes one literal phrase of 1–200 characters. It ignores case, repeated spaces and equivalent character codes, such as the two for Ω. It reads the files on disk, including changes that Git has not recorded. Four kinds of file have readable content:
+
+- UTF-8 text up to 1 MiB, by line.
+- PDF text layers up to 12 MiB, 64 pages and 128 KiB of text, by page. There is no OCR.
+- `.docx` up to 32 MiB, by line. A paragraph or table row is one line.
+- `.xlsx` up to 32 MiB, by sheet and row, with displayed values and saved formula results. Hidden sheets are left out.
+
+An Office file may expand to 128 MiB and supplies its first 8 MiB of text. Other files show their name and size only.
+
+Hidden, key, cache and backup files are left out, and links are not followed. KiCad files, model contents, logs and solver data stay private, as they do for ordinary project files. Inside a Git repository, files that Git ignores are left out too, including by the user's own ignore file. A nested repository applies its own rules, and a folder outside any repository has none.
+
+Ignored files stay private even when the rules cannot be read. If Git is missing, or cannot read the repository around the folder or one of its rule files, all three queries fail with the reason and what to do. They also fail if Git ignores the folder itself. A repository inside the folder keeps only its own files back, with `complete:false` and an entry in `notes`. Each query asks Git again, so access returns as soon as Git works.
+
+Every query ends within five seconds. A search that runs out of time or reaches 200 matches returns what it found with `complete:false` and explains it in `notes`. So does one that meets a file or folder it cannot open. Up to 64 MiB of extracted document text stays in memory until its file changes, so the same search can go on from there. Stop, another choice and **Stop using project folder** end a running query.
+
+The host adds `version` and `folderId` to a read for the window, which removes both before the result goes to the Agent. `version` changes with the size or modification time of the file. `folderId` is 32 hexadecimal characters that stand for the chosen folder until OpenPE quits and tell nothing about its path. The list of files read keeps both, so the user can open the same file from it. `openProjectFolderFile` and `showProjectFolderFile` take `folderId` and a name, and fail if the project now has another folder or none. They follow the same rules as a query, asked again on every call. The Agent cannot call either. An opened text file or document has the limits above, and a PDF may have up to 32 MiB.
+
 ## Library capabilities
 
 Owner is `host`. Queries have mutation `false`; placement/assignment are object-level commands with mutation `document` and optional review.
@@ -1866,7 +1899,7 @@ The registered method/path pairs are listed below. Inputs listed in braces are J
 | `POST /api/chat`                                       | `ChatRequest`                                                                                                                                                                | Chat SSE stream. One request/session, at most four active sessions.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `POST /api/chat/continuation/close`                    | `{sessionId,nativeSessionOwner,continuation}`                                                                                                                                | `{ok:true}`. Releases a matching idle native session for the authenticated originating Origin.                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `POST /api/chat/steer`                                 | `{runId,sessionId,requestId,token,prompt}`                                                                                                                                   | `{ok:true}` after native same-turn acknowledgment. Requires process authentication and the active input bridge's originating Origin/session/token; invalid, expired or unsupported input returns 409.                                                                                                                                                                                                                                                                                                                                                                       |
-| `GET /api/agent-settings` / `POST /api/agent-settings` | No body / `{followUpMode,turnNotifications?:true}` with mode `queue` or `steer`                                                                                                                      | Read or atomically save shared Agent behavior in `agent-settings-v1.json`, outside recovery/design/provider configuration. Omit the notification flag to turn alerts off. Missing files default to Queue with alerts off. Malformed files are preserved with an error.                                                                                                                                                                                                                                                                                                                                                                     |
+| `GET /api/agent-settings` / `POST /api/agent-settings` | No body / `{followUpMode,turnNotifications?:true,conversationListPinned?:true}` with mode `queue` or `steer`                                                                                         | Read or atomically save shared Agent behavior and the pinned conversation list in `agent-settings-v1.json`, outside recovery/design/provider configuration. Omit a flag to turn alerts off or unpin the list. Missing files default to Queue with both off. Malformed files are preserved with an error. After a failed load, pinning the list lasts for the session and leaves the file alone.                                                                                                                                                                                                                                                                                                                                                                     |
 | `POST /api/chat/answer`                                | `{runId,sessionId,requestId,token,answers:Record<string,string[]>}`                                                                                                          | `{ok:true}`; process authentication, originating Origin/session and a single-use question token. Invalid, duplicate or expired answers return 409.                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `POST /api/agent-questions/:bridgeId`                  | `{questions}`                                                                                                                                                                | `{answers:Record<string,string[]>}`; only the originating per-turn `X-OpenPE-Agent-Token`, never the process token. Normalizes against the originating provider, waits for explicit input and returns 422 on rejection/cancellation.                                                                                                                                                                                                                                                                                                                                        |
 | `POST /api/chat/tool-result`                           | `{runId,sessionId,requestId,token,result}` or the same identity fields with `error` instead of `result`                                                                      | `{ok:true}`; exactly one result/error, correct originating session/Origin and a single-use response token required.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -1930,7 +1963,11 @@ and shared Agent preferences. A dirty project may include a validated canonical
 `saveBaseline` snapshot from its last accepted open or Save. Clean projects
 use their existing Source as the baseline. If adding baselines would exceed the
 workspace envelope, DesktopWorkspace omits them and retains the project edits
-and drafts. The model preference map requires Codex, Claude Code, DeepSeek and Pi keys.
+and drafts. A project with a saved location can include `projectKey`, the opaque
+[project identity](#project-identity-and-conversations) `recent:<64 lowercase hex>`, and
+`savedDigest`, 64 lowercase hex characters for the files it last opened or saved.
+Any other value fails validation, and a file without these fields stays valid.
+The model preference map requires Codex, Claude Code, DeepSeek and Pi keys.
 The `antigravity` key is optional. Recovery preserves its absence. The required `effort` value stores the active Agent's
 generic preference. Optional `agentEfforts` stores supported effort values for
 inactive Codex, Claude Code, Pi and Antigravity entries. Optional `deepseekReasoning:{model,value}`
@@ -2051,6 +2088,8 @@ Workbench can include up to eight explicit design references in `context.workspa
 A net must match exactly one network by sheet, display name and the originally selected member ID. Adding a label preserves the binding only if the displayed name stays the same and the original member remains on that net. Preserve the chosen ID and refresh the wire count at submission. If connectivity cannot be indexed, reject net references while still accepting valid component and sheet references.
 
 The service checks every field against the submitted project before including these records in either provider overview. Extra fields, mismatched records and stale targets fail admission. References grant no tool access. A full history replay retains earlier literal message text without resubmitting these records.
+
+`context.workspace.projectFolder` holds the name of the chosen [project folder](#project-folder), up to 255 characters and never a path. A turn with live tools then receives guidance to search the folder when a written requirement could constrain a change, and to cite the file and place it relied on. Without a folder, the field is absent and the prompt contains nothing about it.
 
 Exactly one of `history` and `continuation` is required. A full submission includes the entire eligible history in order. The 32 MiB HTTP body and 1,048,576-character assembled text limits apply before model execution. A continuation submits only the current message, explicit attachments and bounded project context. The Workbench transcript stays complete while the original runtime manages and compacts the context it has already received.
 
@@ -2323,11 +2362,15 @@ The host frames the original text with filenames and byte lengths. The mode admi
 | `notifyAgentTurn(id, state)` | Chat session ID and `completed`, `failed`, `question`, `review` or `completed-review` | `void`. Electron looks up the current title and selects the fixed body. |
 | `onAgentNotification(callback)` | Callback receiving a session ID | Unsubscribe function for `openpe:agent-notification` clicks. |
 | `writeWorkspaceRecovery(content)`           | Serialized `WorkspaceState` v2 string, or `null` to clear                                | `void` after validated, queued atomic recovery persistence.                                                                                                                                                                                                                                     |
-| `open(onProgress?)`                         | Optional project opening progress callback                                               | Native file picker; `{source,name,native:true,openId}`, an already-open `{fileId}`, or cancellation `null`.                                                                                                                                                                                     |
+| `open(onProgress?)`                         | Optional project opening progress callback                                               | Native file picker; `{source,name,native:true,openId,projectKey,savedDigest}`, an already-open `{fileId}`, or cancellation `null`.                                                                                                                                                              |
 | `acceptOpen(openId)`                        | The numeric request ID returned by `open()` or `openRecent()`                            | Creates an opaque grant only for the matching verified pending open; stale or missing request IDs fail; returns `fileId:string`.                                                                                                                                                                |
 | `newFile()`                                 | None                                                                                     | `fileId:string` for a new project without a native destination.                                                                                                                                                                                                                                 |
-| `openDefaultExample(key)`                   | Bundled or discovered opaque example key                                                 | `{id,source,fileId,filename,warning?}` from the original native example directory, retaining actual filenames.                                                                                                                                                                                  |
-| `releaseFile(fileId)`                       | Opaque grant ID                                                                          | `void`; releases only that grant.                                                                                                                                                                                                                                                               |
+| `recoverFile(projectKey, digest, unsaved)`  | Project identity and `savedDigest` from recovery, and whether it has unsaved edits       | `{fileId,warning?}` for the recovered project, or `{fileId,source,filename,projectKey,savedDigest}` when changed files on disk replace one without unsaved edits.                                                                                                                               |
+| `openDefaultExample(key)`                   | Bundled or discovered opaque example key                                                 | `{id,source,fileId,filename,projectKey,warning?}` from the original native example directory, retaining actual filenames.                                                                                                                                                                       |
+| `releaseFile(fileId)`                       | Opaque grant ID                                                                          | `void`; releases only that grant. Rejects if a KiCad lock file remains, with the grant revoked.                                                                                                                                                                                                 |
+| `openConversations(projectKey, fileId)`     | Project identity and the opaque grant ID that opens it                                   | `{conversations:{sessions,activeSessionId}[],warning?}`; stored sets, oldest first, or none for a grant without a location. Reading keeps their files.                                                                                                                                          |
+| `keepConversations(projectKey, fileId, content)` | Project identity, grant ID and encoded conversations, or `null` when none has content    | `void` once the file is on disk. Fails without changing the earlier file.                                                                                                                                                                                                                       |
+| `settleConversations(fileIds)`              | Up to 12 grant IDs of projects in the last completed recovery write                      | `void`; deletes the stored files these projects opened or wrote.                                                                                                                                                                                                                                |
 | `revealFile(fileId)`                        | Opaque grant ID                                                                          | `{status:'revealed'/'needs-save'}`.                                                                                                                                                                                                                                                             |
 | `projectDirectory(fileId)`                  | Opaque live project grant ID                                                             | `{entries:[{name,kind:'directory'/'file',id?,bytes?}],truncated:boolean}`; relative names, empty folders and opaque file-observation IDs.                                                                                                                                                       |
 | `chooseSpiceModel(fileId, currentLibrary?)` | Opaque live project grant ID and optional current library path for native-dialog display | `{path:string, models:SpiceModelDeclaration[], issues:string[]}` or cancellation `null`; selects one local model library and returns bounded declaration metadata, never model bodies or execution permission. Direct project `models/` paths stay relative; other selected paths are absolute. |
@@ -2335,10 +2378,20 @@ The host frames the original text with filenames and byte lengths. The mode admi
 | `projectFilePreview(options)`               | `{fileId,id}` from that grant's latest directory listing                                 | `{source,bytes,binary,truncated,readOnly,encoding?:'latin1',pdf?:true}`; bounded text, PDF marker or binary metadata.                                                                                                                                                                           |
 | `projectFileWrite(options)`                 | `{fileId,id,source,expectedSource,encoding?:'latin1'}`                                   | Updated `ProjectFilePreview` after an atomic ordinary-text write; checks original bytes, encoding, grant and frame. Native files use Core Source editing.                                                                                                                                       |
 | `projectFilePdf(options)`                   | `{fileId,id}`                                                                            | `{base64,bytes}` for a verified local PDF up to 32 MiB, read through the same current grant and opaque observation.                                                                                                                                                                             |
+| `projectFolder(fileId)` | Opaque live project grant ID | `{located:boolean, folder:{name,missing,withheld?:'no-git'/'unreadable'/'ignored'}/null, problem?:string}`. `withheld` says why Git keeps the files private. The path stays in the host. |
+| `chooseProjectFolder(fileId)` | Opaque live project grant ID | Native folder dialog for a saved project; `true` after a choice, `false` on cancellation. |
+| `showProjectFolder(fileId)` | Opaque live project grant ID | `void`; opens the recorded folder in the system file browser, or fails if it is missing. |
+| `clearProjectFolder(fileId)` | Opaque live project grant ID | `void`; ends running queries and forgets the folder without touching it. |
+| `queryProjectFolder(fileId, requestId, query)` | Grant ID, request ID matching `[a-zA-Z0-9-]{1,80}` and a `list`, `search` or `read` query | The result of the matching [project folder](#project-folder) query. |
+| `withheldProjectFiles(fileId, names)` | Grant ID and names from its `projectDirectory` listing | `[name, reason][]` for the files that `project.files.*` keeps private under Git's rules; empty without a project folder. |
+| `cancelProjectFolderQuery(requestId)` | Request ID | `void`; ends that query if it is still running. |
+| `openProjectFolderFile(fileId, file)` | Grant ID and `{folderId,name,sheet?}` from a `project.folder.read` result | `{version,notes}` with `{text,extracted}` or `{pdf:{base64,bytes}}`: the whole [project folder](#project-folder) file as it is now. Lines of `text` match the cited lines or rows. |
+| `showProjectFolderFile(fileId, file)` | Grant ID and `{folderId,name}` | `void`; selects the file in the system file browser after the same checks. |
+| `onProjectFolderChanged(callback)` | Callback without a payload | Unsubscribe function for `openpe:project-folder-changed`. |
 | `setDirty(value)`                           | `boolean`                                                                                | `void`; native close protection, not a design mutation.                                                                                                                                                                                                                                         |
 | `onCloseRequested(callback)`                | Callback                                                                                 | Unsubscribe function for native `openpe:close-requested` events.                                                                                                                                                                                                                                |
 | `resolveClose(allow)`                       | `boolean`                                                                                | `void`; answers an already-pending native close request.                                                                                                                                                                                                                                        |
-| `save(options)`                             | `{fileId,source,name,saveAs?:boolean,renameFiles?:boolean}`                              | `{name,path,localExample?}` or cancellation `null`.                                                                                                                                                                                                                                             |
+| `save(options)`                             | `{fileId,source,name,saveAs?:boolean,renameFiles?:boolean}`                              | `{name,path,projectKey,savedDigest,localExample?}` or cancellation `null`.                                                                                                                                                                                                                      |
 | `historyList(options)`                      | `{fileId,offset?:number}`                                                                | `HistoryPage`.                                                                                                                                                                                                                                                                                  |
 | `historyRead(options)`                      | `{fileId,id}`                                                                            | Validated complete private snapshot string.                                                                                                                                                                                                                                                     |
 | `historyCreate(options)`                    | `{fileId,source,message}`                                                                | `{id:string}`.                                                                                                                                                                                                                                                                                  |
@@ -2418,7 +2471,7 @@ KiCad project or PCB file through the [native reader](FORMAT.md). A standalone
 PCB receives a live source grant and chooses its project destination on first
 Save.
 
-`listExamples()` invokes `openpe:list-examples` with no path arguments and returns `{entries:[{id,title,description,section}],warnings:string[]}`. The single resource root reports `section: "examples"`. Home lists discovered catalog IDs in a single [Examples grid](EXAMPLES.md#catalog) in manifest order. Discovered local projects appear separately. Local IDs are `local-` followed by a 64-character lowercase SHA-256 digest. Listing creates no grants or histories. `openDefaultExample` resolves local keys against a fresh scan. Unknown, removed and linked entries cannot grant access. Home refreshes on activation and window focus. [Source and packaged root mapping](EXAMPLES.md#original-project-directories-and-portable-assets)
+`listExamples()` invokes `openpe:list-examples` with no path arguments and returns `{entries:[{id,title,description,section}],warnings:string[]}`. The single resource root reports `section: "examples"`. Home lists discovered catalog IDs in a single [Examples grid](EXAMPLES.md#catalog) in manifest order. Discovered local projects appear separately. Local IDs are `local-` followed by a 64-character lowercase SHA-256 digest. Listing creates no grants or histories. `openDefaultExample` resolves local keys against a fresh scan. When a recovered project already shows the example and its files have not changed, it returns the `fileId` of that project. Unknown, removed and linked entries cannot grant access. Home refreshes on activation and window focus. [Source and packaged root mapping](EXAMPLES.md#original-project-directories-and-portable-assets)
 
 The desktop Rename dialog alone sets `renameFiles: true` on `save`. It is
 mutually exclusive with `saveAs`. The host derives the filename from the
@@ -2471,8 +2524,18 @@ from workspace recovery, Core/undo, Agent context and project dirty state.
 
 `removeRecent(id)` invokes `openpe:remove-recent` and atomically removes one
 listed unpinned native ID. Pinned entries reject removal until unpinned. Removal touches only the private index, never
-native files, grants, open editors or Git history. Errors preserve the list;
+native files, grants, open editors, stored conversations or Git history. Errors preserve the list;
 success emits `openpe:recent-changed`.
+
+`electron/project-folder.cjs` stores `{version:1,projects:{[id]:path}}` at the
+fixed app-data `project-folders.json` path, with a 1 MiB bound. Each `id` is the
+`recent:<64 lowercase hex>` ID of a saved project, and each path comes from the
+native dialog. The host refuses links, whole drives, the home folder and those
+above it, and hidden, cache or backup folders. It can be the board folder, one
+inside it or one around it. Save as gives the copy the same folder, since the
+documents stay where they are, and a rename moves the entry. Writes are
+serialized and atomic. A damaged index is preserved and reported. The index
+stays apart from project files, recovery, grants and Agent context.
 
 `previewRecent(id)` invokes `openpe:preview-recent` with a listed Recent ID.
 `previewExample(id)` invokes `openpe:preview-example` with a listed
@@ -2540,6 +2603,51 @@ Project export uses `openpe:export` with `{source:string,name:string,format:Proj
 Image export accepts a verified PNG data URL, at most 48,000,000 characters, with integer dimensions from 1 to 4,096 pixels. It opens a native picker and does not change project dirty state or destination grants.
 
 STEP export from Assembly retains the `exportEnclosure` bridge method and `enclosure.exportStep` capability as current protocol identifiers. It accepts validated source containing CAD bodies within the Core snapshot limits. The host reuses the preview kernel's fixed OpenCASCADE construction with verified packaged Gmsh, a 60-second geometry bound and completed-artifact validation, then opens the native STEP/STP picker and writes atomically to that selection. Renderer input supplies no path, executable or script. Overlapping independent bodies remain separate unless explicitly combined. STEP contains analytical profiles, selected-edge treatments and Boolean cutouts with their XYZ poses, excluding PCB/package shapes and material/color/opacity properties. Export is independent of Layout Thermal plugin state and does not run a solve, edit the project or grant a native project destination.
+
+### Project identity and conversations
+
+`projectKey` identifies a saved project without naming its location. It uses the
+`recent:<SHA-256>` form of a Recent entry, which the host derives from the normalized
+path of the opened or saved file. Files inside the bundled example folder use their
+place in that folder instead, so an example keeps its identity when an update installs
+it elsewhere. New projects have no identity until the first Save. Moving a project
+outside OpenPE gives it a new one. The renderer treats the value as opaque. The host
+accepts no path in its place.
+
+[`electron/project-conversations.cjs`](../electron/project-conversations.cjs) stores
+`{version:1,sessions,activeSessionId}` for a closed project in the app-data folder
+`project-conversations-v1`, in a file named after the identity. It validates the content
+with the recovery session rules when writing and reading. The file contains no path,
+design or grant. A project without messages, drafts, attachments, annotations or named
+conversations stores nothing and removes the copy it had opened.
+
+One file holds up to 32 MiB of UTF-8. A larger set is refused, so the project stays open.
+The folder keeps at most 64 files and 256 MiB, and a new file replaces the ones written
+longest ago. Requests are serialized, and each write replaces its file atomically and
+reaches the disk before the call returns. A file that cannot be read, or that belongs to
+a project saved over by this one, is never replaced. New content then uses a second file
+for the same identity, and the next opening reads both.
+
+`openConversations` reports unreadable files in `warning`. It omits a file whose content
+another open project already has. Recovery is newer than a stored set that shares a
+conversation with it. [Storage](ARCHITECTURE.md#storage-and-build-boundaries) defines the
+order of the two writes.
+
+`savedDigest` is a SHA-256 digest of the names and bytes of all native files the project
+was opened from or last saved to. `recoverFile` looks the identity up in Recent, reads the
+files there and compares their digest. If it is the same, it grants the read-only location
+of an import and never a Save destination. If it differs and `unsaved` is false, it opens
+the files like `openRecent`, with the same Save destination, and returns their `source`.
+Every other case returns a grant without a location. `warning` explains changed files
+beside unsaved edits and files that cannot be read or opened. A missing digest or file, a
+location that is already open and an identity that Recent no longer lists return no warning.
+
+`open`, `openRecent` and `openDefaultExample` compare the files again before they return
+the `fileId` of a recovered project. If they changed, that project loses its location and
+the files open as another project with the same identity. Each of the two stores its own
+conversations when it closes and never replaces the file of the other. Stored
+conversations go to the project that has the location. A recovered project without one
+keeps those it already has.
 
 ## Examples
 
