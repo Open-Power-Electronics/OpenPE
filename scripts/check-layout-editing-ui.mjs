@@ -1,11 +1,7 @@
-import {
-  toggleLayoutVisualization,
-  selectLayoutLayer,
-  setLayoutVisibility,
-} from './visualization-test-helpers.mjs';
+import { toggleLayoutVisualization, selectLayoutLayer } from './visualization-test-helpers.mjs';
 import assert from 'node:assert/strict';
-import { mkdir, readFile } from 'node:fs/promises';
-import { build } from 'esbuild';
+import { mkdir } from 'node:fs/promises';
+import { buildRendererFixture } from './renderer-fixture-helpers.mjs';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 
@@ -16,13 +12,12 @@ const { createEmptyPCB, createPCBFootprint, flipPCBFootprint, padPosition } = aw
 );
 const { parseSExpr } = await tsImport('../lib/sexpr.ts', import.meta.url);
 const { serializePCB } = await tsImport('../lib/pcb.ts', import.meta.url);
-const { boardPolygons } = await tsImport('../lib/pcb-polygons.ts', import.meta.url);
 
 // A fresh renderer for each case keeps this check away from Electron, providers and user files.
 // Every hit uses a board coordinate and real mouse dispatch; SVG targets are never clicked by ID.
-const bundle = await build({
-  stdin: {
-    contents: `import React,{useState,useRef,useLayoutEffect} from 'react';import {createRoot} from 'react-dom/client';
+const mountFixture = await buildRendererFixture({
+  frameCss: 'html,body,#root{height:100%;margin:0}#root{display:flex;flex-direction:column}',
+  entry: `import React,{useState,useRef,useLayoutEffect} from 'react';import {createRoot} from 'react-dom/client';
       import LayoutEditor from './components/LayoutEditor';
       import {useCanvasModes} from './components/CanvasModeSwitch';
       import SidebarToggle from './components/SidebarToggle';
@@ -53,14 +48,6 @@ const bundle = await build({
             <Select label="Dialog layer" value="F.Cu" options={[{value:'F.Cu',label:'F.Cu'},{value:'B.Cu',label:'B.Cu'}]}
               onChange={()=>window.dialogSelectChanges++}/></Dialog>}</>}
       createRoot(document.getElementById('root')).render(<Test/>);`,
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  outdir: 'test-results/layout-editing-bundle',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
 });
 
 const footprint = (id, x, y) => ({
@@ -151,11 +138,6 @@ const placementLibrary = {
   pads: ['1'],
   models: [],
 };
-const styles = await Promise.all(
-  ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'].map((file) =>
-    readFile(file, 'utf8'),
-  ),
-);
 const browser = await chromium.launch({
   channel: process.platform === 'win32' ? 'msedge' : undefined,
   headless: true,
@@ -212,15 +194,7 @@ async function run(
       deferredCommit,
     },
   );
-  for (const content of styles) await page.addStyleTag({ content });
-  await page.addStyleTag({
-    content: 'html,body,#root{height:100%;margin:0}#root{display:flex;flex-direction:column}',
-  });
-  for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
-    await page.addStyleTag({ content: file.text });
-  await page.addScriptTag({
-    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
-  });
+  await mountFixture(page);
   const canvas = page.getByTestId('layout-canvas');
   await canvas.waitFor();
   await canvas.focus();

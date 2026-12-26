@@ -341,7 +341,7 @@ Dismissal clears it for the current launch.
 
 Home refreshes its host-discovered examples and desktop Recent history on activation and window focus, and after accepted native opens/saves. Recent shows up to 32 entries: pinned projects in pin order first, then unique native locations in most-recent-use order, with the filename minus its `.kicad_pro` suffix in cards and File menus, and the full path for disambiguation. Pins and history survive application restarts; missing or unsupported files report an opening error without replacing live work. A new profile starts with an empty Recent list. Explicit pins for EMC Flyback and Boost PFC appear first, once each, in catalog order. Unpin removes that shortcut and leaves any accepted native opening in ordinary history. Unpinning another project returns it to the front of ordinary history. Browser development uses the bundled Home catalog. Newly added native project directories appear in desktop Home without catalog editing or a rebuild. Discovery errors remain visible and retryable; opening uses the ordinary native project flow.
 
-Home is document-free unless valid recovery restores projects. Home performs no runtime example preflight or aggregate asset-error display. Example opening and clean recovery initiate preparation when needed. Preserve malformed-recovery errors without idle overwrite. Navigation keeps live work, and new/open/example appends without applying another project's drafts. Reopening an open destination/example selects its editor.
+Home is document-free unless valid recovery restores projects. Example opening and clean recovery show progress and errors for the selected project only. Preserve malformed-recovery errors without idle overwrite. Navigation keeps live work, and new/open/example appends without applying another project's drafts. Reopening an open destination/example selects its editor.
 
 Opening a project shows the [shared loading screen](#brand-signal-e) in the content area.
 Close project, Back and Escape cancel the pending open and return to the previous
@@ -482,7 +482,7 @@ replaces the draft. The original messages stay in place.
 
 Workbench shows Attach files beside Agent permissions. Accept a multiple selection, a file drop on the composer or pasted images in the message field. Preserve ordinary text paste. A selection succeeds together or leaves the draft unchanged. Block submission while reading and keep Stop available. Place files in the attachment tray with a thumbnail or document icon, filename, image dimensions or text length, Preview and Remove. Label extracted PDF text explicitly. File previews use the shared wide compact Dialog to display the actual outgoing image or literal text. Sending files without a typed prompt is allowed. Files use Queue during a run and survive Edit, history recall and session changes. The queue count includes both files and annotations. See [Chat attachments](docs/API.md#chat-attachments).
 
-Pending annotations stack as compact rows in a subtle rounded tray above the composer input, with the input surface in front below. Each row shows a 40 px screenshot, a single-line comment and a right-aligned Remove action. Stale rows show Earlier capture with a detailed accessible description. Open a row for its full comment and capture details; sent-message attachments retain readable thumbnail-and-text rows. Removing through a focused pending-attachment Remove control moves focus to the following item, or the previous item when removing the last row. Removing the final capture returns focus to the surviving composer before the tray unmounts, preserving its literal draft, caret and selection. Reveal surviving controls only within the attachment tray. Background changes, newer focus choices and hidden conversations cannot restore or replay this focus. Composition and key code 229 cannot open/remove pending captures; pointer attempts while composing retain composer focus. The annotation dialog retains its own comment-composition and cancellation gates.
+Pending annotations stack as compact rows in a subtle rounded tray above the composer input, with the input surface in front below. Each row shows a 28 px screenshot, a single-line comment and a right-aligned Remove action. Stale rows show Earlier capture with a detailed accessible description. Open a row for its full comment and capture details; sent-message attachments retain readable thumbnail-and-text rows. Removing through a focused pending-attachment Remove control moves focus to the following item, or the previous item when removing the last row. Removing the final capture returns focus to the surviving composer before the tray unmounts, preserving its literal draft, caret and selection. Reveal surviving controls only within the attachment tray. Background changes, newer focus choices and hidden conversations cannot restore or replay this focus. Composition and key code 229 cannot open/remove pending captures; pointer attempts while composing retain composer focus. The annotation dialog retains its own comment-composition and cancellation gates.
 
 Send starts with the current project context and explicit user attachments. Scoped Workbench tools can read reviewed controller parameters and individual PDF pages as needed. A Workbench turn without a capability bridge receives the reviewed parameter excerpt with source locators. [Datasheets](docs/DATASHEETS.md#submission-and-on-demand-context) owns reference access.
 
@@ -581,6 +581,11 @@ transform, with its grid, hit areas and scale readout on the current pose.
 Restore native SVG scale after 120 ms of rest or before picking, keyboard
 edits, measuring for Fit or Find, and capturing a drawing. Active drags,
 placement and wire tools use native camera updates throughout.
+
+Fit frames visible schematic content, including rotated text and sheet
+frames. A placement preview at the pointer, a highlight copy or a clipped
+child thumbnail cannot enlarge the parent view. Space during label
+placement recenters the drawing and keeps the placement tool active.
 
 After a drag or arrow-key move, keep the exact submitted pose visible while
 Core checks the candidate. A following ordinary click or key finishes that
@@ -1188,15 +1193,11 @@ Worktree compares the latest version to the current validated project. Selecting
 
 Entry validates pending Source and retains the board, clean state, camera, selection and tools. On first entry, Layout fits the drawing to the measured viewport and reads existing copper for display. Viewing does not synchronize packages or refill zones. [Layout](docs/LAYOUT.md) owns board authority, schematic synchronization, connectivity and collision rules.
 
-Pending or failed footprint synchronization remains visible in Layout and Assembly.
-Entering either view retries a failed preparation. Assembly shows the current error
-with Retry above its retained preview; status changes preserve the scene and
-camera. Retry obeys Source/close gates and keyboard composition handling.
-
-Layout and Assembly show pending or failed synchronization after a schematic edit.
-Entering either retries a failed preparation. Assembly's error includes a Retry
-button; Source/close gates disable it and IME composition cannot activate it.
-Status changes retain the mounted preview and camera.
+Layout and Assembly show pending or failed footprint synchronization after a
+schematic edit. Entering either view retries a failed preparation. Assembly
+shows the error and Retry above the preview, keeping the scene mounted and
+the camera in place. Source and close gates disable Retry. IME composition
+cannot activate it.
 
 ### Visualization and selection
 
@@ -1275,12 +1276,15 @@ from the other at the same width. Close or the active plugin action closes
 the panel and returns the dock to its ordinary layout.
 
 The Layout, Pulsim and SPICE footers use a surface background, a soft top divider,
-2 px vertical and 12 px horizontal insets and an 8 px gap. Their 40 px
-minimum height matches the dock title row. They can grow with text and
+2 px vertical and 12 px horizontal insets and an 8 px gap. Their minimum
+height follows the editor status row and dock title (35 px at the default
+text size). They can grow with text and
 feedback. Status sits to the left of the right-aligned actions.
 Use quiet 30 × 30 px icon buttons with accessible names and hover labels for
 Run and Check (a shared rounded, filled play triangle), Stop (Square),
-and Recheck and Retry (circular arrow).
+and Recheck and Retry (circular arrow). When Check needs an assignment,
+put the requirement in its accessible description and keep the action name
+as its hover label.
 During a pending EMC check the status row shows the Signal E scan. Parasitics runs
 automatically and exposes its Retry analysis icon after a failed calculation.
 

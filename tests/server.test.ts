@@ -1,3 +1,5 @@
+import { createHomeExample } from '../scripts/read-example-project';
+import { referenceExamples } from '../lib/reference-catalog';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -7,7 +9,6 @@ import { startServer } from '../server/index.mjs';
 import { makePrompt, resolveAgent } from '../server/agents.mjs';
 import { exampleProject } from '../lib/project-example';
 import { serializeProject } from '../lib/project';
-import { createReferenceExample, referenceExamples } from '../lib/reference-examples';
 import { pinPositions } from '../lib/circuit';
 import { schematicTexts } from '../lib/schematic-text';
 import { commitWireRoute } from '../lib/wiring';
@@ -48,7 +49,7 @@ test('wiring Home projects with added free text survives native validation and d
   const headers = { 'X-OpenPE-Token': service.token, 'Content-Type': 'application/json' };
   try {
     for (const { id } of referenceExamples) {
-      const project = createReferenceExample(id);
+      const project = createHomeExample(id);
       const d = saveAnnotation(project.schematic, 'Native annotation test\nSecond line', {
         x: 200,
         y: 200,

@@ -7,9 +7,14 @@ import type { LabelBand, LabelBounds } from './labels';
 /** Private display coordinates in mm, never inputs to picking, editing or Save.
  * One instance packs three vec4s in paint order. A round box also represents
  * a disk, ring or a round-ended segment.
- * Negative stroke codes select triangles, the procedural grid, arcs and labels. */
+ * Negative stroke codes select triangles, the grid, arcs, labels and zone dashes. */
 export const instanceFloats = 12;
 export const maskRows = 128;
+export const zoneOutlineWidth = 0.08;
+export const zoneDashLength = 0.5;
+const zoneGap = 0.35;
+export const zoneDashPeriod = zoneDashLength + zoneGap;
+export const zoneDashArray = `${zoneDashLength} ${zoneGap}`;
 const framePixelBudget = 24_000_000;
 export type Ink = readonly [number, number, number, number];
 export type Palette = (css: string) => Ink;
@@ -28,6 +33,7 @@ export const drawingArcFits = (radius: number, width: number) =>
 
 export type DrawingData = {
   instances: Float32Array<ArrayBuffer>;
+  verticesPerInstance: 3 | 4;
   origin: Point;
   grid?: { spacing: number; layout: boolean };
   bounds?: CameraFrame & { regions?: Float64Array };

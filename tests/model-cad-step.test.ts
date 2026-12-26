@@ -1,14 +1,12 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { uid } from '../lib/circuit';
 import { withModelCad, type ModelCadObject } from '../lib/model-cad';
-import { parseProject } from '../lib/project';
 import { extrudeModelCadSketch } from '../lib/model-cad-sketch';
 import { enclosureStepGeometry } from '../server/enclosure-step.mjs';
 
-const fixture = () =>
-  withModelCad(parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8')), null);
+const fixture = () => withModelCad(readExampleProject('emc-flyback-demo'), null);
 const body = (kind: ModelCadObject['kind'] = 'box'): ModelCadObject => ({
   id: uid(),
   name: 'Body',

@@ -1,3 +1,4 @@
+import { exampleWorkspaceSource } from './format-test-project.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -17,7 +18,7 @@ import {
 
 // Real development Strict Mode workspace/Core with in-memory native/service
 // adapters. No desktop profile, provider, solver or project file is touched.
-const source = await readFile('lib/emc-flyback-example.json', 'utf8');
+const source = exampleWorkspaceSource('emc-flyback-demo');
 const project = parseProject(source);
 const projectName = project.name ?? project.schematic.title;
 const native = projectNativeFiles(project, 'project.kicad_pro');

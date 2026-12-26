@@ -1,10 +1,10 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createHomeExample } from '../lib/create-home-example';
 import { homeExampleCatalog, homeExampleNativePath } from '../lib/home-examples';
 import {
   projectFromNativeFiles,
@@ -83,7 +83,7 @@ test('Home libraries are native Source files with project-bound names and stable
 });
 
 test('Save as preserves unrelated library names and table descriptions and rejects collisions', () => {
-  const project = structuredClone(createHomeExample('emc-flyback-demo', (id) => id));
+  const project = structuredClone(readExampleProject('emc-flyback-demo'));
   const files = project.nativeFiles!.files;
   const symbols = files.find((file) => file.name.endsWith('.kicad_sym'))!;
   files.push({ ...symbols, name: 'vendor.kicad_sym' });
@@ -114,7 +114,7 @@ test('Save as preserves unrelated library names and table descriptions and rejec
 test('custom footprint Source edits survive native Save as and host asset preparation', async (t) => {
   const directory = await mkdtemp(path.join(tmpdir(), 'openpe-native-custom-package-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const project = createHomeExample('reference-lm25017-wson8-flybuck', (id) => id);
+  const project = readExampleProject('reference-lm25017-wson8-flybuck');
   const source = projectNativeFiles(project);
   const custom = source.files.find((file) => file.name.endsWith('.kicad_mod'))!;
   assert.ok(custom);

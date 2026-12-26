@@ -1,3 +1,4 @@
+import { createHomeExample } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCapabilityHost } from '../api/capabilities';
@@ -15,7 +16,6 @@ import { partFields, partFootprint } from '../lib/library';
 import { registerLibraryCapabilities } from '../lib/library-capabilities';
 import { newModelCadObject } from '../lib/model-cad';
 import { createProject, projectSchematicPages } from '../lib/project';
-import { createReferenceExample } from '../lib/reference-examples';
 import { fieldId, objectPosition } from '../lib/schematic-edit';
 import { schematicSheetBlocks } from '../lib/schematic-hierarchy';
 import { parameterizedHomeProject } from './fixtures/model-parameters';
@@ -105,7 +105,7 @@ test('parent sheet navigation distinguishes a new block from a moved pin', async
 
 test('component operations count changed parameters and literal values by symbol ID', async (t) => {
   const { project, core, host, changes, execute, locate } = fixture(
-    createReferenceExample('reference-lm2596-to220-5-buck'),
+    createHomeExample('reference-lm2596-to220-5-buck'),
   );
   t.after(() => host.dispose());
   const schematicId = project.schematic.id;

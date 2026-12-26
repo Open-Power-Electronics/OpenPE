@@ -9,14 +9,14 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import ts from 'typescript';
 import { tsImport } from 'tsx/esm/api';
-const { parseProject } = await tsImport('../lib/project.ts', import.meta.url);
+import { readExampleProject } from './format-test-project.mjs';
 const { projectNetGroups } = await tsImport('../lib/project-net-groups.ts', import.meta.url);
 const topology = (doc) =>
   projectNetGroups(doc)
     .map((group) => [...group.pins].sort())
     .filter((pins) => pins.length)
     .sort();
-const project = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+const project = readExampleProject('emc-flyback-demo');
 const { defaultSchematicLayers } = await tsImport('../lib/schematic-layers.ts', import.meta.url);
 const renderMode = process.env.OPENPE_RENDER_MODE === 'development' ? 'development' : 'production';
 const bundle = await build({

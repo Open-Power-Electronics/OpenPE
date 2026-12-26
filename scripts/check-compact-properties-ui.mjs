@@ -1,10 +1,11 @@
+import { exampleWorkspaceSource } from './format-test-project.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 
 // Real inspector controls in an isolated browser; no Electron, service or solver.
-const source = await readFile('lib/emc-flyback-example.json', 'utf8');
+const source = exampleWorkspaceSource('emc-flyback-demo');
 const bundle = await build({
   entryPoints: ['scripts/fixtures/properties-ui.jsx'],
   bundle: true,

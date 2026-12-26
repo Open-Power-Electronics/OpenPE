@@ -1,9 +1,9 @@
+import { createHomeExample } from '../scripts/read-example-project';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCapabilityHost } from '../api/capabilities';
 import { ProjectCore } from '../core/project-core';
 import { createPart, uid } from '../lib/circuit';
-import { createReferenceExample } from '../lib/reference-examples';
 import { displayPartValue, partFields } from '../lib/library';
 import {
   registerLibraryCapabilities,
@@ -499,7 +499,7 @@ test('the SPICE binding capability selects a passive model and clears it without
 });
 
 test('source waveform capability matches GUI parameter-row conversion in native files and undo', async (t) => {
-  const project = createReferenceExample('reference-lm2598-to220-7-buck'),
+  const project = createHomeExample('reference-lm2598-to220-7-buck'),
     part = project.schematic.parts.find((item) => item.ref === 'V1')!;
   const gui = new ProjectCore(project),
     h = harness(project);
@@ -526,7 +526,7 @@ test('host resource command results never expose retained native model bodies to
   for (const command of ['part.spiceModel.bind', 'part.footprint', 'part.sourceType']) {
     const initial =
       command === 'part.sourceType'
-        ? createReferenceExample('reference-lm2598-to220-7-buck')
+        ? createHomeExample('reference-lm2598-to220-7-buck')
         : fixture();
     const native = projectNativeFiles(initial);
     native.files.push({ name: 'models/private-resource.lib', source: secret });

@@ -1,3 +1,4 @@
+import { readExampleProject } from './read-example-project';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -13,7 +14,7 @@ import {
   type ModelCadObject,
   type ModelCadVector,
 } from '../lib/model-cad';
-import { parseProject, projectFromNativeFiles } from '../lib/project';
+import { projectFromNativeFiles } from '../lib/project';
 import { createEnclosureStep } from '../server/enclosure-step.mjs';
 
 // Explicit offline OpenCASCADE export/import verification. No Electron or solver.
@@ -24,7 +25,7 @@ const nativeFiles = await readNativeProject(nativePath);
 const example = projectFromNativeFiles(nativeFiles);
 assert.deepEqual(
   modelCadFromProject(example),
-  modelCadFromProject(parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'))),
+  modelCadFromProject(readExampleProject('emc-flyback-demo')),
   'The actual native EMC settings must agree with the generated CAD fixture.',
 );
 const project = withModelCad(example, null);

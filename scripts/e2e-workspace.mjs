@@ -5,8 +5,7 @@ import {
   nativeFilterFiles,
 } from './native-file-test-helpers.mjs';
 // Explicit opt-in desktop coverage; never part of npm test.
-import { _electron as electron } from 'playwright';
-import { electronTestLaunch } from './electron-test-launch.mjs';
+import { desktopTestPage, launchDesktopTest } from './electron-test-launch.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -62,20 +61,11 @@ const original = await diskProject('A');
 const projectState = (name) =>
   nativeFileState(path.dirname(files[name]), Object.keys(nativeFiles[name]));
 const initialA = await projectState('A');
-const app = await electron.launch({
-  ...electronTestLaunch(),
-  env: {
-    ...process.env,
-    OPENPE_TEST: '1',
-    OPENPE_DEV_URL: '',
-    OPENPE_DATA_DIR: path.join(dir, 'profile'),
-  },
-});
+const app = await launchDesktopTest(path.join(dir, 'profile'));
 let closedNormally = false;
 let recoveryObserver;
 try {
-  const page = await app.firstWindow();
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show());
+  const page = await desktopTestPage(app);
   page.setDefaultTimeout(30_000);
   await page.waitForURL(/^http:\/\/127\.0\.0\.1:/);
   await page.waitForLoadState('domcontentloaded');
@@ -339,8 +329,9 @@ try {
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Renamed project');
   await button('Rename').click();
   await page
+    .getByRole('dialog', { name: 'Rename project', exact: true })
     .getByRole('alert')
-    .getByText('Apply the Source edits before changing the project.')
+    .filter({ hasText: 'Apply the Source edits before renaming.' })
     .waitFor();
   await button('Cancel').click();
   assert.equal(await readSource(page), draftText);

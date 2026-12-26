@@ -5,13 +5,13 @@ import path from 'node:path';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
+import { readExampleProject } from './format-test-project.mjs';
 
 const { emptyCircuit, createPart, pinPositions, snap, uid } = await tsImport(
   '../lib/circuit.ts',
   import.meta.url,
 );
 const { defaultSchematicLayers } = await tsImport('../lib/schematic-layers.ts', import.meta.url);
-const { parseProject } = await tsImport('../lib/project.ts', import.meta.url);
 const { schematicTexts } = await tsImport('../lib/schematic-text.ts', import.meta.url);
 const doc = emptyCircuit();
 for (let index = 0; index < 40; index++)
@@ -27,7 +27,7 @@ doc.wires.push({
   a: { x: firstPins[0].x + 0.00005, y: firstPins[0].y },
   b: { x: firstPins[0].x + 5.08, y: firstPins[0].y },
 });
-const emc = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8')).schematic;
+const emc = readExampleProject('emc-flyback-demo').schematic;
 const fixtures = [
   { name: '40-part fixture', doc, first },
   { name: 'EMC Flyback', doc: emc, first: emc.parts.find((part) => part.ref === 'R1') },

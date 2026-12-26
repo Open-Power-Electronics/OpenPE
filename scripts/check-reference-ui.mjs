@@ -1,10 +1,15 @@
 import { parseProject, projectNativeFiles } from '../server/project-format.mjs';
 import assert from 'node:assert/strict';
-import { mkdir, readFile } from 'node:fs/promises';
-import { build } from 'esbuild';
+import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { buildRendererFixture, fixtureResponse } from './renderer-fixture-helpers.mjs';
+import { defaultAgentPreferences } from '../server/workspace-format.mjs';
+import manifest from '../resources/example-catalog/manifest.json' with { type: 'json' };
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
+import { exampleWorkspaceSource } from './format-test-project.mjs';
 import { readSource, selectSourceFile } from './source-editor-test-helpers.mjs';
+import { runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
+import { openExampleLayout } from './home-example-test-helpers.mjs';
 
 const { pinPositions } = await tsImport('../lib/circuit.ts', import.meta.url);
 const { parseKiCadPCB } = await tsImport('../lib/kicad-pcb.ts', import.meta.url);
@@ -63,23 +68,10 @@ function assertNativeZoneBoundaries(board, expected, title) {
 }
 
 // One recovered source project per page: no Electron, user data, library or provider requests.
-const manifest = JSON.parse(await readFile('resources/example-catalog/manifest.json', 'utf8'));
-const sources = JSON.parse(await readFile('lib/reference-examples.json', 'utf8'));
 assert.equal(manifest.examples.length, 9);
-const bundle = await build({
-  stdin: {
-    contents:
-      "import React from 'react'; import {createRoot} from 'react-dom/client'; import Workspace from './components/DesktopWorkspace'; createRoot(document.getElementById('root')).render(<Workspace/>);",
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  outfile: 'openpe-example-ui.js',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
-});
+const mountFixture = await buildRendererFixture();
 await mkdir('test-results', { recursive: true });
+const evidence = await mkdtemp('test-results/reference-ui-');
 const browser = await chromium.launch({
   channel:
     process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
@@ -91,7 +83,15 @@ try {
   const errors = [];
   let recovery,
     footprintRequests = 0;
-  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('pageerror', (error) => {
+    errors.push(error.message);
+    console.error(error.message);
+  });
+  await page.exposeFunction('openReference', (key) => {
+    const { id, source, filename, exampleKey } = recovery.documents[0];
+    assert.equal(key, exampleKey);
+    return { id, source, filename, fileId: 'fixture-' + id };
+  });
   await page.addInitScript(() => {
     window.openpe = {
       titleBarOverlay: false,
@@ -104,7 +104,12 @@ try {
       },
       connection: async () => ({ base: 'http://localhost', token: 'test' }),
       newFile: async () => crypto.randomUUID(),
+      openDefaultExample: (key) => window.openReference(key),
       releaseFile: async () => {},
+      listExamples: async () => ({ entries: [], warnings: [] }),
+      listRecent: async () => ({ initialized: true, entries: [], warnings: [] }),
+      onRecentChanged: () => () => {},
+      projectDirectory: async () => ({ entries: [], truncated: false }),
       setDirty: async () => {},
       onCloseRequested: () => () => {},
     };
@@ -113,12 +118,8 @@ try {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/state')
       return route.fulfill({ json: route.request().method() === 'GET' ? recovery : null });
-    if (url.pathname === '/api/agent-settings')
-      return route.fulfill({ json: { followUpMode: 'queue' } });
-    if (url.pathname === '/api/appearance') return route.fulfill({ json: null });
-    if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
-    if (url.pathname === '/api/models')
-      return route.fulfill({ json: { models: [], defaultModel: '' } });
+    const json = fixtureResponse(url.pathname);
+    if (json !== undefined) return route.fulfill({ json });
     if (url.pathname === '/api/libraries/footprints') {
       footprintRequests++;
       return route.fulfill({
@@ -141,7 +142,7 @@ try {
       `${title}: viewing Source and Layout leaves native files and the project clean.`,
     );
   for (const [index, entry] of manifest.examples.entries()) {
-    const source = sources[entry.id],
+    const source = exampleWorkspaceSource(entry.id),
       project = JSON.parse(source),
       id = crypto.randomUUID();
     const sessionId = crypto.randomUUID();
@@ -161,20 +162,13 @@ try {
         },
       ],
       activeDocumentId: id,
-      provider: 'codex',
-      effort: 'low',
-      approvalMode: 'review',
-      models: {},
+      ...defaultAgentPreferences,
     };
     await page.goto('http://localhost');
-    for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
-      await page.addStyleTag({ content: await readFile(file, 'utf8') });
-    for (const output of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
-      await page.addStyleTag({ content: output.text });
-    await page.addScriptTag({
-      content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
-    });
+    await mountFixture(page);
     await page.getByTestId('schematic-canvas').waitFor();
+    await runCanvasAction(page, 'Fit to canvas');
+    assert.equal(await page.getByText(/Could not load appearance settings/).count(), 0);
     const bench = project.extensions['org.openpe.reference-example'].simulation.testbench;
     const refs = [bench.source, ...bench.loads];
     const benchParts = project.schematic.components.filter((part) => refs.includes(part.reference));
@@ -210,6 +204,13 @@ try {
           );
           assert.equal(grounds.length, 1, `${entry.title}: ${ref} ground terminates its lead.`);
           ids.push(grounds[0].id);
+          // The source's return lead also carries the converter's GND label.
+          const returns = circuit.labels.filter((label) => samePoint(label, endpoint));
+          assert.deepEqual(
+            returns.map((label) => label.text),
+            ref === bench.source ? ['GND'] : [],
+          );
+          ids.push(...returns.map((label) => label.id));
         }
       }
       return { ref, ids };
@@ -247,17 +248,16 @@ try {
         const rectangles = (ids) =>
           [...canvas.querySelectorAll('[data-selection-id]')]
             .filter((element) => ids.has(element.dataset.selectionId))
-            .map((element) => {
-              const bounds = element.getBoundingClientRect();
-              return {
-                id: element.dataset.selectionId,
-                left: bounds.left,
-                top: bounds.top,
-                right: bounds.right,
-                bottom: bounds.bottom,
-                width: bounds.width,
-                height: bounds.height,
-              };
+            .flatMap((element) => {
+              // Reference and value can occupy different rows. The empty
+              // rectangle between them can span an entire adjacent symbol.
+              const items = element.matches('.part-annotations')
+                ? element.querySelectorAll('text')
+                : [element];
+              return Array.from(items, (item) => ({
+                id: item.dataset.selectionId,
+                ...item.getBoundingClientRect().toJSON(),
+              }));
             })
             .filter((rect) => rect.width || rect.height);
         const benchBounds = benchAssemblies.map((assembly) => {
@@ -285,34 +285,35 @@ try {
       },
       { benchAssemblies, connectorIds, mainIds },
     );
-    await page.screenshot({ path: `test-results/openpe-reference-schematic-${index + 1}.png` });
+    await page.screenshot({ path: `${evidence}/schematic-${index + 1}.png` });
     assert.ok(Number.isFinite(geometry.connectorRight), 'Connector geometry is rendered.');
-    for (const bounds of geometry.benchBounds) {
+    const separated = (a, b) =>
+      a.right < b.left || a.left > b.right || a.bottom < b.top || a.top > b.bottom;
+    for (const [i, bounds] of geometry.benchBounds.entries()) {
       assert.ok(
         [bounds.left, bounds.top, bounds.right, bounds.bottom].every(Number.isFinite),
         `${entry.title}: ${bounds.ref} assembly is rendered.`,
       );
       assert.ok(
         bounds.left > geometry.connectorRight + 4,
-        `${entry.title}: source and loads sit to the right of the connectors.`,
+        `${entry.title}: ${bounds.ref} must clear the connectors (${bounds.left - geometry.connectorRight} px).`,
       );
       // The complete assembly rectangle includes empty space below long source
       // parameters. Check its individual visible items against original artwork.
-      for (const item of bounds.items)
+      for (const item of bounds.items) {
         for (const main of geometry.mainBounds)
           assert.ok(
-            item.right < main.left ||
-              item.left > main.right ||
-              item.bottom < main.top ||
-              item.top > main.bottom,
+            separated(item, main),
             `${entry.title}: ${bounds.ref} item ${item.id} does not overlap original artwork ${main.id}: ${JSON.stringify({ assembly: item, original: main })}.`,
           );
+        for (const other of geometry.benchBounds.slice(0, i))
+          for (const previous of other.items)
+            assert.ok(
+              separated(item, previous),
+              `${entry.title}: ${item.id} of ${bounds.ref} must clear ${previous.id} of ${other.ref}.`,
+            );
+      }
     }
-    for (let i = 1; i < geometry.benchBounds.length; i++)
-      assert.ok(
-        geometry.benchBounds[i - 1].right < geometry.benchBounds[i].left,
-        `${entry.title}: source and load assemblies do not overlap.`,
-      );
     await button('Source').click();
     const native = projectNativeFiles(parsed, 'project.kicad_pro');
     const schematicSource = native.files.find((file) => file.name.endsWith('.kicad_sch'));
@@ -323,19 +324,14 @@ try {
       `${entry.title}: opening preserves native schematic bytes.`,
     );
     await assertNoNativeDirty(entry.title);
-    await button('Layout').click();
-    const canvas = page.getByTestId('layout-canvas');
-    await canvas.waitFor();
-    assert.ok(
-      (await canvas.locator('[data-selection-id]').count()) >= parsed.pcb.footprints.length,
-    );
+    const canvas = await openExampleLayout(page, parsed.pcb);
     for (const zone of parsed.pcb.zones.filter((z) => z.filledPolygons?.length))
       assert.ok(
         (await canvas.locator(`[data-copper-zone="${zone.id}"]`).getAttribute('d'))?.length > 0,
         `${entry.title}: saved native copper is rendered.`,
       );
     await assertNoNativeDirty(entry.title);
-    await page.screenshot({ path: `test-results/openpe-reference-layout-${index + 1}.png` });
+    await page.screenshot({ path: `${evidence}/layout-${index + 1}.png` });
     await button('Source').click();
     const boardSource = native.files.find((file) => file.name.endsWith('.kicad_pcb'));
     assert.ok(boardSource, `${entry.title}: native board source is present.`);
@@ -362,7 +358,7 @@ try {
   assert.equal(footprintRequests, 0, 'Loaded source boards never fetch replacement packages.');
   assert.deepEqual(errors, []);
   console.log(
-    'Reference: all nine complete projects render without mutations or footprint requests.',
+    `All nine reference projects passed without mutations or footprint requests. See ${evidence}.`,
   );
 } finally {
   await browser.close();

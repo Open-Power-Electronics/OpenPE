@@ -4,6 +4,9 @@ import { PHASE_DEVELOPMENT_SERVER } from 'next/constants.js';
 /** @type {import('next').NextConfig} */
 const config = {
   output: 'export',
+  compiler: {
+    define: { 'globalThis.OPENPE_DESKTOP_PACKAGE': process.env.OPENPE_DESKTOP_PACKAGE === '1' },
+  },
   images: { unoptimized: true },
   devIndicators: false,
   logging: {

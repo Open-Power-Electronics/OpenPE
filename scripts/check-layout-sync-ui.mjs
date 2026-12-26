@@ -19,11 +19,10 @@ const documentBoard = (project) => {
   return board;
 };
 import assert from 'node:assert/strict';
-import { build } from 'esbuild';
+import { mountLayout } from './layout-workspace-test-helpers.mjs';
 import { chromium } from 'playwright';
 import { mkdir, readFile } from 'node:fs/promises';
 import { tsImport } from 'tsx/esm/api';
-import { child, children, parseSExpr, val } from '../lib/sexpr.ts';
 import {
   fillSource,
   readSource,
@@ -33,7 +32,7 @@ import {
 } from './source-editor-test-helpers.mjs';
 
 // Isolated full workspace: no Electron, provider, solver or native file access.
-const { defaultAgentPreferences } = await tsImport('../lib/workspace-state.ts', import.meta.url);
+const { child, children, parseSExpr, val } = await tsImport('../lib/sexpr.ts', import.meta.url);
 const fixture = parseProject(formatTestProjectSource());
 // This test exercises physical package synchronization, so assign the source
 // embedded packages explicitly rather than treating virtual parts as physical.
@@ -61,138 +60,34 @@ const footprintEntry = {
 };
 let saved = source;
 let footprintGate = null;
-let state = {
-  version: 2,
-  documents: [
-    {
-      id: '00000000-0000-4000-8000-000000000001',
-      source,
-      sourceDraft: null,
-      dirty: false,
-      filename: 'layout.kicad_pro',
-      sessions: [{ id: 'layout-session', messages: [], draft: '' }],
-      activeSessionId: 'layout-session',
-    },
-  ],
-  activeDocumentId: '00000000-0000-4000-8000-000000000001',
-  provider: 'codex',
-  effort: 'low',
-  approvalMode: 'review',
-  models: { ...defaultAgentPreferences.models },
-};
-const bundle = await build({
-  stdin: {
-    contents:
-      "import React from 'react'; import {createRoot} from 'react-dom/client'; import Workspace from './components/DesktopWorkspace'; createRoot(document.getElementById('root')).render(<Workspace/>);",
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  plugins: [
-    {
-      name: 'isolated-home-data',
-      setup(plugin) {
-        // Home catalogs are outside this test; keep the workspace check independent
-        // of generated example downloads and never alter the production catalog.
-        plugin.onResolve(
-          { filter: /(?:reference-examples\.json|pebench\/manifest\.json)$/ },
-          (args) => ({ path: args.path, namespace: 'home-fixture' }),
-        );
-        plugin.onLoad({ filter: /.*/, namespace: 'home-fixture' }, (args) => ({
-          contents: JSON.stringify(args.path.includes('manifest') ? { examples: [] } : {}),
-          loader: 'json',
-        }));
-      },
-    },
-  ],
-  bundle: true,
-  write: false,
-  outdir: 'test-results/layout-sync-ui-bundle',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
-});
 const browser = await chromium.launch({
   channel: process.platform === 'win32' ? 'msedge' : undefined,
   headless: true,
 });
 try {
   const page = await browser.newPage({ viewport: { width: 1460, height: 900 } });
-  page.setDefaultTimeout(12000);
-  const errors = [];
-  page.on('pageerror', (error) => {
-    errors.push(error.message);
-    console.error(error);
-  });
-  await page.exposeFunction('writeLayoutSave', (value) => {
-    saved = value;
-  });
-  await page.addInitScript(() => {
-    window.openpe = {
-      titleBarOverlay: false,
-      writeWorkspaceRecovery: async (content) => {
-        await fetch('http://localhost/api/state', {
-          method: content === null ? 'DELETE' : 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: content ?? undefined,
-        });
-      },
-      connection: async () => ({ base: 'http://localhost', token: 'test' }),
-      newFile: async () => crypto.randomUUID(),
-      releaseFile: async () => {},
-      listExamples: async () => ({ entries: [], warnings: [] }),
-      listRecent: async () => ({ initialized: true, entries: [], warnings: [] }),
-      onRecentChanged: () => () => {},
-      projectDirectory: async () => ({ entries: [], truncated: false }),
-      setDirty: async () => {},
-      onCloseRequested: () => () => {},
-      save: async ({ source }) => {
-        await window.writeLayoutSave(source);
-        window.layoutSaveCount = (window.layoutSaveCount ?? 0) + 1;
-        return { name: 'layout.kicad_pro' };
-      },
-      historyList: async () => ({ version: '', commits: [], more: false, needsSave: true }),
-    };
-  });
-  await page.route('http://localhost/**', async (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname === '/api/state') {
-      if (route.request().method() === 'POST') state = route.request().postDataJSON();
-      return route.fulfill({ json: state });
-    }
-    if (url.pathname === '/api/agent-settings')
-      return route.fulfill({ json: { followUpMode: 'queue' } });
-    if (url.pathname === '/api/appearance') return route.fulfill({ json: null });
-    if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
-    if (url.pathname === '/api/models')
-      return route.fulfill({ json: { models: [], defaultModel: '' } });
-    if (url.pathname === '/api/libraries/footprints') {
-      if (url.searchParams.get('id') === 'Test:Unavailable')
+  const { button, canvas, errors } = await mountLayout(page, {
+    source,
+    save: (value) => {
+      saved = value;
+    },
+    library: async (route, url) => {
+      if (url.pathname === '/api/libraries/footprints') {
+        if (url.searchParams.get('id') === 'Test:Unavailable')
+          return route.fulfill({
+            status: 404,
+            json: { error: 'Assigned footprint is unavailable.' },
+          });
+        if (url.searchParams.has('id') && footprintGate) await footprintGate;
         return route.fulfill({
-          status: 404,
-          json: { error: 'Assigned footprint is unavailable.' },
+          json: url.searchParams.has('id')
+            ? { ...footprintEntry, footprint, pads: ['1', '2'], models: [] }
+            : { entries: [footprintEntry], libraries: ['Connector_PinHeader_2.54mm'], total: 1 },
         });
-      if (url.searchParams.has('id') && footprintGate) await footprintGate;
-      return route.fulfill({
-        json: url.searchParams.has('id')
-          ? { ...footprintEntry, footprint, pads: ['1', '2'], models: [] }
-          : { entries: [footprintEntry], libraries: ['Connector_PinHeader_2.54mm'], total: 1 },
-      });
-    }
-    if (/^\/(brand|agents|cursors)\/[\w.-]+\.(svg|png)$/.test(url.pathname))
-      return route.fulfill({
-        contentType: url.pathname.endsWith('.svg') ? 'image/svg+xml' : 'image/png',
-        body: await readFile('public' + url.pathname),
-      });
-    return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
+      }
+      return route.fulfill({ status: 404 });
+    },
   });
-  await page.goto('http://localhost');
-  for (const path of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
-    await page.addStyleTag({ content: await readFile(path, 'utf8') });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
-  const button = (name) => page.getByRole('button', { name, exact: true });
-  await page.getByTestId('schematic-canvas').waitFor();
-  await button('Layout').click();
-  const canvas = page.getByTestId('layout-canvas');
-  await canvas.waitFor();
   assert.equal(await button('Update PCB from schematic').count(), 0);
   await page.waitForFunction(
     () => !document.body.innerText.includes('Loading assigned footprints'),

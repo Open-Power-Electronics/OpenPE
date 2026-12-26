@@ -1,11 +1,11 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { uid, type Point } from '../lib/circuit';
 import type { PCB } from '../lib/pcb';
 import { ownProjectData } from '../lib/immutable-project';
 import { createEmptyPCB } from '../lib/pcb-layout';
-import { parseProject, serializeProject } from '../lib/project';
+import { serializeProject } from '../lib/project';
 import { createPCBTrackJointDrag } from '../lib/pcb-track-joint-drag';
 import {
   createPCBTrackDrag,
@@ -193,9 +193,7 @@ test('a far blocked cursor cannot constrain a Shove segment through a fixed via'
 });
 
 test('EMC DRV stops at its checked current-request position with two original spans and one stable reconnect', async () => {
-  const project = ownProjectData(
-    parseProject(await readFile('lib/emc-flyback-example.json', 'utf8')),
-  );
+  const project = ownProjectData(readExampleProject('emc-flyback-demo'));
   const board = project.pcb!;
   const id = 'e5b79686-7bce-4eeb-bc33-cc09e12ffe67';
   const engine = createPCBTrackDrag(board, [{ kind: 'track', id }], {
@@ -314,8 +312,7 @@ test('a blocked corner turn approaches the cursor from its last visible position
 });
 
 test('LM2596 J2 drag stops before a neighbour reverses and retains exact validated copper', async () => {
-  const sources = JSON.parse(await readFile('lib/reference-examples.json', 'utf8'));
-  const project = ownProjectData(parseProject(sources['reference-lm2596-to220-5-buck']));
+  const project = ownProjectData(readExampleProject('reference-lm2596-to220-5-buck'));
   const board = project.pcb!;
   const id = '9f4c2ebf-c1e7-410f-91a6-9f955554ce4e';
   for (const obstacleMode of ['shove', 'walk-around'] as const) {

@@ -20,6 +20,31 @@ Downloads/caches stay outside Git; locks, generators and notices remain tracked.
 and the three starter STEP models. Curated examples retain their own model assets.
 Schematic and PCB editing use these local libraries offline.
 
+Source runs use the prepared index and loose native files. The library
+worker validates relative names, the canonical resource root and read sizes.
+For desktop distribution, `scripts/pack-libraries.mjs` groups sorted symbol
+and footprint files into independent Brotli blocks of at most 1 MiB before
+compression. It records file ranges and symbol inheritance in
+`library-index.jsonl.br`, then verifies every member of `library-blocks.bin`
+against the original bytes through the production reader. The package keeps
+library notices and provenance alongside these two files. A repeat build
+can reuse compressed blocks only after decoding and comparing their entire
+contents with the current native inputs. It rebuilds the index on every run.
+
+Packaged Electron selects `server/library-pack.mjs` in the library worker.
+Catalog paths are lookup keys only. The worker decompresses and parses
+each search catalog on first use and defers the native file index until a
+request needs it. The index keeps complete ID and path pairs in library
+order. A lookup parses only the runs for that kind and library. A snapshot
+visits all runs in their original order. These three tables are separate
+from the source blocks.
+The reader opens the two fixed resource files and verifies each requested
+block's size and SHA-256 before decoding it.
+Symbol lookups follow definition names across files, including inherited
+symbols in other blocks. Up to eight recent block reads are shared in memory.
+A failed read is evicted and reported. The worker never extracts files,
+downloads replacements or switches to loose sources.
+
 Default preparation includes these STEP models:
 
 - `Resistor_SMD:R_0805_2012Metric`
@@ -752,6 +777,20 @@ authoritative.
 
 ## STEP access and previews
 
+The desktop build checks the STEP sources in the reference, EMC and portable
+catalogs and stores one lossless Brotli file per distinct SHA-256 in
+`resources/catalog-steps/`. The packager selects only files named by the
+current pins, including the two EMC enclosure sources. It checks every input
+against its pin and compares each decoded file with the source before reuse.
+Cached files from earlier catalogs stay outside the package.
+Packaged lookup, placement and Save as resolve the approved ID and reference
+first. Only the pinned digest can select a compressed source.
+`server/catalog-steps.mjs` bounds decoding at 30,000,000 bytes and checks the
+original hash and any specified byte count before returning native STEP data.
+Source builds read the matching original files. Both builds retain the same
+model names, transforms, notices and KiCad references. Editable Home files
+and [display meshes](#assembly-lifetime-and-caches) remain separate.
+
 The example catalog appends pinned instance models to the existing model choices
 by footprint ID and exact portable path. A second model on an installed socket
 does not change the default geometry of newly placed sockets. The same catalog
@@ -841,17 +880,16 @@ has no colour records and uses the neutral preview material.
 
 ### Assembly lifetime and caches
 
-The library worker validates all relative file names when it opens the
-bundled index. It resolves paths on demand and shares each result across
-entries for the same file. Each native read still checks the canonical
-resource root and file size.
-
 Home preparation builds lossless component display meshes with the bundled
 OCCT converter. `scripts/prepare-step-meshes.mjs` resolves only the component
 links in the two pinned catalogs. `server/step-preview-lock.json` binds the
 converter, STEP source lengths and SHA-256 digests to the exact decoded mesh
 bytes. The build reuses verified Brotli files in `resources/assembly-previews/`
-and generates missing ones. Damaged files fail preparation without replacement.
+and generates missing ones. Damaged files and streams with trailing data
+fail preparation without replacement. The desktop packager selects mesh
+filenames from the lock. Other files stay in the local cache. The package
+check compares the embedded lock with the source, checks the exact file list
+and decodes each selected mesh through the packaged reader.
 Run `node scripts/prepare-step-meshes.mjs --verify` to compare every prepared
 mesh, including signed coordinates, face ranges and colours, with fresh OCCT
 output. Only regenerate the lock with `--refresh-lock` after reviewing changes
@@ -941,6 +979,12 @@ Open Cascade into `occt/` and follow the included build scripts with Emscripten
 `resources/app.asar.unpacked/node_modules/occt-import-js/dist/`; the parser is
 unpacked to support replacement. Do not package missing notices/source.
 
+Local plugins use `quickjs-emscripten-core` and the synchronous release build
+`@jitl/quickjs-wasmfile-release-sync`, both pinned to 0.32.0. Their MIT notices
+are included in `public/licenses/quickjs.txt` and About OpenPE.
+[Plugin execution boundaries](PLUGINS.md#plugin-packages-and-sdk) describe
+the worker and resource limits.
+
 ## Verification
 
 The live NextPCB sweep defaults to one library service. Use `--clients 2` or
@@ -986,5 +1030,3 @@ checks follow [AGENTS.md](../AGENTS.md).
 References: [official libraries](https://www.kicad.org/libraries/download/),
 [library exception](https://www.kicad.org/libraries/license/),
 [parser source](https://github.com/kovacsv/occt-import-js/tree/0.0.23).
-
-Local plugin execution uses `quickjs-emscripten` 0.32.0 and its QuickJS WebAssembly runtime. Their MIT notices are included in `public/licenses/quickjs.txt` and About OpenPE. [Plugin execution boundaries](PLUGINS.md#plugin-packages-and-sdk)

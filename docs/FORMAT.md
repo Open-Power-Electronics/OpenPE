@@ -628,8 +628,10 @@ Desktop Save validates the complete project and preflights the native destinatio
 preparing verified model and footprint assets. Its private snapshot carries the
 native texts prepared for the selected destination. The host writes that backing,
 retaining explicit simulation flags and native order.
-Equivalent supported hidden-field defaults do not rewrite custom positions,
-styles, unknown attributes or duplicate records.
+When comparing native text to an edit, component fields and label properties
+such as `Intersheetrefs` accept equivalent placement of a single hide marker
+inside or outside `effects`. This comparison preserves custom positions,
+styles, unknown attributes, duplicate records and actual visibility changes.
 
 Save and Save as pickers choose a `.kicad_pro` destination outside the host's
 example root. An opened example can still Save to its live granted destination

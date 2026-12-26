@@ -32,19 +32,12 @@ async function save(relative, contents) {
   await mkdir(path.dirname(target), { recursive: true });
   await writeFile(target, contents);
 }
-async function snapshot(relative, optional = false, jsonOnly = false) {
+async function snapshot(relative, jsonOnly = false) {
   const source = path.join(root, relative);
-  let info;
-  try {
-    info = await lstat(source);
-  } catch (error) {
-    if (optional && error.code === 'ENOENT') return;
-    throw error;
-  }
+  const info = await lstat(source);
   assert.equal(info.isSymbolicLink(), false, `Snapshot rejects links: ${relative}`);
   if (info.isDirectory()) {
-    for (const child of await readdir(source))
-      await snapshot(path.join(relative, child), false, jsonOnly);
+    for (const child of await readdir(source)) await snapshot(path.join(relative, child), jsonOnly);
   } else if (
     info.isFile() &&
     (jsonOnly ? /\.json$/i : /\.(?:tsx?|[cm]?js|json|css|svg)$/i).test(relative)
@@ -83,14 +76,8 @@ async function stopOwned(child) {
     child.spawnargs.includes(fixtureRoot),
     'Cleanup belongs to this private fixture nonce.',
   );
-  let closed = false;
   let terminationCode;
-  const stopped = new Promise((resolve) =>
-    child.once('close', () => {
-      closed = true;
-      resolve();
-    }),
-  );
+  const stopped = new Promise((resolve) => child.once('close', resolve));
   if (process.platform === 'win32') {
     // Verify the still-running PID before terminating its complete Next worker
     // tree. The private UUID path distinguishes it from every user dev server.
@@ -151,10 +138,9 @@ async function stopOwned(child) {
 
 await mkdir(fixtureRoot, { recursive: true });
 for (const directory of ['components', 'lib', 'api', 'core', 'plugins']) await snapshot(directory);
-await snapshot('resources/example-catalog', false, true);
-for (const name of ['emc-flyback-models-lock.json', 'reference-models-lock.json'])
-  await snapshot(`resources/${name}`);
-await snapshot('resources/example-catalog/manifest.json', true);
+await snapshot('resources/example-catalog', true);
+for (const name of ['emc-flyback', 'power', 'reference'])
+  await snapshot(`resources/${name}-models-lock.json`);
 for (const name of ['globals.css', 'workspace.css', 'layout-editor.css'])
   await snapshot(`app/${name}`);
 await snapshot('public/brand');

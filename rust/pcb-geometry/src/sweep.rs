@@ -12,30 +12,39 @@ pub(super) fn crossings(x: &[f64], out: &mut Vec<i32>) -> Result<(), Failure> {
         return Err(Failure::Invalid);
     }
     let mut order: Vec<usize> = (0..x.len()).collect();
-    let mut start = 1;
-    let mut end = x.len();
-    let mut remaining = 4 * MAX_WORDS;
-    while start < end {
-        remaining = remaining.checked_sub(end - start).ok_or(Failure::Limit)?;
-        let mut first = end;
-        let mut last = 0;
-        for i in start..end {
-            let a = order[i - 1];
-            let b = order[i];
-            if x[a] > x[b] {
-                if out.len() >= MAX_WORDS {
-                    return Err(Failure::Limit);
-                }
-                out.push(a as i32);
-                out.push(b as i32);
-                order.swap(i - 1, i);
-                first = first.min(i);
-                last = i;
+    let mut compare = |i: usize, out: &mut Vec<i32>| {
+        let a = order[i - 1];
+        let b = order[i];
+        if x[a] > x[b] {
+            if out.len() >= MAX_WORDS {
+                return Err(Failure::Limit);
+            }
+            out.push(a as i32);
+            out.push(b as i32);
+            order.swap(i - 1, i);
+        }
+        Ok(())
+    };
+    for i in 1..x.len() {
+        compare(i, out)?;
+    }
+    // Each pass compares an edge to the maximum of its left prefix. It
+    // moves left once or has no larger predecessor left to cross, ever.
+    // After p passes, candidates for the next pass are therefore exactly
+    // the previous right-hand indices minus p, already in scan order.
+    // This costs at most one comparison per edge plus one per emitted pair.
+    let mut start = 0;
+    let mut pass = 1;
+    while start < out.len() {
+        let end = out.len();
+        for right in (start + 1..end).step_by(2) {
+            let i = out[right] as usize - pass;
+            if i > 0 {
+                compare(i, out)?;
             }
         }
-        // Only a neighbour of an exchange can become out of order.
-        start = first.saturating_sub(1).max(1);
-        end = last;
+        start = end;
+        pass += 1;
     }
     Ok(())
 }

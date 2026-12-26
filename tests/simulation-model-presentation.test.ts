@@ -1,3 +1,4 @@
+import { createHomeExample } from '../scripts/read-example-project';
 import { circuitFor } from './power-fixture';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -8,8 +9,6 @@ import {
   simulationLibraryDeclaration,
 } from '../lib/simulation-model-presentation';
 import { createPart, emptyCircuit } from '../lib/circuit';
-import { createHomeExample } from '../lib/create-home-example';
-import { createReferenceExample } from '../lib/reference-examples';
 import { switchingStageFixture } from './fixtures/switching-stage';
 import { buildSpiceDeck, defaultTransient } from '../plugins/spice-simulation/domain/spice';
 import { partFields } from '../lib/library';
@@ -54,7 +53,7 @@ test('implicit models identify their primitives and computed initial states with
   const stage = switchingStageFixture(),
     capacitor = stage.parts.find((p) => p.libId === 'Device:C')!;
   assert.equal(simulationComponentPresentation(capacitor, stage).initial, 'Computed');
-  const reference = createReferenceExample('reference-lm2735-msop8-sepic').schematic;
+  const reference = createHomeExample('reference-lm2735-msop8-sepic').schematic;
   const cap = reference.parts.find((p) => p.libId === 'Device:C')!;
   assert.equal(
     simulationComponentPresentation(cap, reference).initial,

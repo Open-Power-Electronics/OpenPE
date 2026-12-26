@@ -6,6 +6,9 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { build } from 'esbuild';
+import { buildRendererFixture, fixtureResponse } from './renderer-fixture-helpers.mjs';
+import { exposeSavedExample } from './original-example-test-helpers.mjs';
+import { serializeNativeProject } from '../server/project-format.mjs';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { createLibraryService } from '../server/libraries.mjs';
@@ -38,11 +41,7 @@ const { modelCadMachining } = await tsImport(
   import.meta.url,
 );
 const { padDrillPosition } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
-const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
-  '../lib/appearance.ts',
-  import.meta.url,
-);
-const { parseProject, serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
+const { parseProject } = await tsImport('../lib/project.ts', import.meta.url);
 const { defaultAgentPreferences, restoreWorkspace } = await tsImport(
   '../lib/workspace-state.ts',
   import.meta.url,
@@ -70,7 +69,7 @@ const { readNativeProject: readNativeProjectFile } = require('../electron/native
 const example = await readNativeProjectFile(
   path.resolve('examples/emc-flyback/emc-flyback.kicad_pro'),
 );
-const source = serializeProject(projectFromNativeFiles(example));
+const source = serializeNativeProject(example);
 const fileGrants = new FileGrants();
 const projectId = '00000000-0000-4000-8000-000000000024';
 let recovery = restoreWorkspace({
@@ -89,23 +88,12 @@ let recovery = restoreWorkspace({
     },
   ],
   activeDocumentId: projectId,
-  provider: 'codex',
+  ...defaultAgentPreferences,
   effort: 'low',
-  approvalMode: 'review',
-  models: defaultAgentPreferences.models,
 });
-const bundle = await build({
-  stdin: {
-    contents:
-      "import React from 'react';import{createRoot}from'react-dom/client';import Workspace from './components/DesktopWorkspace';createRoot(document.getElementById('root')).render(<Workspace/>);",
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  platform: 'browser',
-  outdir: 'test-results/emc-editing-workflow/bundle',
-  define: { 'process.env.NODE_ENV': '"production"', 'import.meta.url': 'location.href' },
+const render = await buildRendererFixture({
+  production: true,
+  serveWorkers: true,
   plugins: [
     {
       name: 'expose-workflow-capability-host',
@@ -147,9 +135,13 @@ const workerFiles = new Map(
   workers.outputFiles.map((file) => ['/' + path.basename(file.path, '.js') + '.ts', file]),
 );
 await mkdir('test-results/emc-editing-workflow', { recursive: true });
-const nativeDirectory = await mkdtemp(path.resolve('test-results/emc-editing-workflow/native-'));
+const output = await mkdtemp(path.resolve('test-results/emc-editing-workflow/run-'));
+const nativeDirectory = path.join(output, 'project');
+const dataDir = path.join(output, 'profile');
+await mkdir(nativeDirectory);
+await mkdir(dataDir);
 const nativeFile = path.join(nativeDirectory, 'emc-flyback.kicad_pro');
-const modelStore = createSimulationModelStore(nativeDirectory, async () => {
+const modelStore = createSimulationModelStore(dataDir, async () => {
   throw new Error('Native EMC Save must use pinned offline models.');
 });
 const nativeSave = createNativeSave({
@@ -169,7 +161,7 @@ const nativeSave = createNativeSave({
     );
   },
 });
-const libraries = createLibraryService({ dataDir: '.openpe/emc-editing-workflow' });
+const libraries = createLibraryService({ dataDir });
 const kernel = createModelCadPreviewService();
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async () => {
@@ -196,16 +188,7 @@ try {
     console.error(error.message);
   });
   await page.exposeFunction('workflowNewFile', () => fileGrants.create());
-  await page.exposeFunction('workflowAcceptOpen', (openId) => {
-    assert.equal(openId, 1);
-    return fileGrants.create(nativeFile);
-  });
-  await page.exposeFunction('workflowOpen', async () => ({
-    source: serializeProject(projectFromNativeFiles(await readNativeProjectFile(nativeFile))),
-    name: path.basename(nativeFile),
-    native: true,
-    openId: 1,
-  }));
+  await exposeSavedExample(page, fileGrants, nativeFile);
   await page.exposeFunction('workflowSave', async (options) => {
     const result = await nativeSave(options);
     saves++;
@@ -218,7 +201,7 @@ try {
       bytes.toString('ascii').includes('CYLINDRICAL_SURFACE('),
       'The exported plate retains analytical drilled holes.',
     );
-    await writeFile(path.join(nativeDirectory, 'emc-assembly.step'), bytes);
+    await writeFile(path.join(output, 'emc-assembly.step'), bytes);
     return { name: 'emc-assembly.step' };
   });
   await page.addInitScript(() => {
@@ -239,8 +222,8 @@ try {
       listRecent: async () => ({ initialized: true, entries: [], warnings: [] }),
       onRecentChanged: () => () => {},
       projectDirectory: async () => ({ entries: [], truncated: false }),
-      open: () => window.workflowOpen(),
-      acceptOpen: (openId) => window.workflowAcceptOpen(openId),
+      open: () => window.reopenSavedExample(),
+      acceptOpen: (openId) => window.acceptSavedExample(openId),
       save: (options) => window.workflowSave(options),
       releaseFile: async () => {},
       setDirty: async () => {},
@@ -261,11 +244,8 @@ try {
         recovery = route.request().postDataJSON();
       return route.fulfill({ json: recovery });
     }
-    if (url.pathname === '/api/agent-settings')
-      return route.fulfill({ json: { followUpMode: 'queue' } });
-    if (url.pathname === '/api/appearance') return route.fulfill({ json: defaultAppearance });
-    if (url.pathname === '/api/layout-preferences')
-      return route.fulfill({ json: defaultLayoutPreferences });
+    const response = fixtureResponse(url.pathname);
+    if (response !== undefined) return route.fulfill({ json: response });
     if (url.pathname === '/api/model-cad/preview') {
       const request = route.request();
       const control = new AbortController();
@@ -285,9 +265,6 @@ try {
         contentType: url.pathname.endsWith('.js') ? 'text/javascript' : 'application/wasm',
         body: await readFile('public' + url.pathname),
       });
-    if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
-    if (url.pathname === '/api/models')
-      return route.fulfill({ json: { models: [], defaultModel: '' } });
     if (url.pathname === '/api/workbench-plugins')
       return route.fulfill({ json: bundledWorkbenchCatalog() });
     if (url.pathname === '/api/libraries/footprints') {
@@ -320,13 +297,7 @@ try {
   });
   const mount = async () => {
     await page.goto('http://localhost');
-    for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
-      await page.addStyleTag({ content: await readFile(file, 'utf8') });
-    for (const output of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
-      await page.addStyleTag({ content: output.text });
-    await page.addScriptTag({
-      content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
-    });
+    await render(page);
   };
   await mount();
   const button = (name) => page.getByRole('button', { name, exact: true });
@@ -465,7 +436,7 @@ try {
     Math.abs(compactList.headingTop - headerBeforeScroll.y) <= 1,
     'Search and column headings remain visible while scrolling.',
   );
-  await page.screenshot({ path: 'test-results/emc-editing-workflow/parts-search-compact.png' });
+  await page.screenshot({ path: path.join(output, 'parts-search-compact.png') });
   await partsWidth.press('Home');
   await partsList.locator('.dialog-content').evaluate((node) => {
     node.scrollTop = 0;
@@ -483,7 +454,7 @@ try {
   assert.ok(matchingParts.includes('R1'));
   await partsSearch.press('Enter');
   assert.equal(await partsList.isVisible(), true, 'Ambiguous searches never locate the first row.');
-  await page.screenshot({ path: 'test-results/emc-editing-workflow/parts-search.png' });
+  await page.screenshot({ path: path.join(output, 'parts-search.png') });
   await partsList.getByRole('button', { name: 'Locate R1', exact: true }).click();
   await page.waitForFunction(() => {
     const drawing = document.querySelector('[data-testid="schematic-canvas"]');
@@ -517,7 +488,7 @@ try {
   assert.deepEqual(current.pcb.tracks, baseline.pcb.tracks);
   await openEditor('Layout');
   await showAssembly(current);
-  await page.screenshot({ path: 'test-results/emc-editing-workflow/model.png' });
+  await page.screenshot({ path: path.join(output, 'model.png') });
   await openEditor('Layout');
   await historyButton('Layout', 'Undo').click();
   assert.deepEqual(
@@ -1034,7 +1005,8 @@ try {
   await diameter.fill('3.4');
   await checkPlateTool('Sketch tools');
   assert.equal(await outline.getByText('Ø3.4 mm').count(), 0);
-  assert.equal(await button('Place box').count(), 0);
+  for (const name of ['Place box', 'Place cylinder', 'Place sphere', 'Place cone'])
+    assert.ok(await button(name).isDisabled(), name + ' cannot replace an open sketch.');
   await button('Measure sketch').click();
   await outline.getByText('Ø3.4 mm', { exact: true }).waitFor();
   await workspace.getByRole('region', { name: 'Sketch measurement' }).waitFor();
@@ -1043,7 +1015,7 @@ try {
   await outline.getByText('Ø3.4 mm', { exact: true }).waitFor();
   await checkPlateTool('Sketch tools');
   await page.screenshot({
-    path: path.join(nativeDirectory, 'restored-measurement.png'),
+    path: path.join(output, 'restored-measurement.png'),
     animations: 'disabled',
   });
   await button('Done measuring').click();
@@ -1156,9 +1128,18 @@ try {
   const disk = await readNativeProjectFile(nativeFile);
   const diskProject = projectFromNativeFiles(disk);
   assert.deepEqual(byName(disk), byName(saved));
-  // Verify the four portable model files against the pinned byte hashes too.
+  // Verify both the portable model set and each file's pinned bytes.
   const models = new Map(exported.simulationModels.map(({ file, sha256 }) => [file, sha256]));
-  assert.equal(models.size, 4);
+  assert.deepEqual(
+    new Set(models.keys()),
+    new Set([
+      'models/EMC_ES2D.lib',
+      'models/EMC_flyback_control.lib',
+      'models/EMC_IRF520N.lib',
+      'models/EMC_SS510C.lib',
+      'models/EMC_board.lib',
+    ]),
+  );
   assert.deepEqual(diskProject.simulationModels, exported.simulationModels);
   for (const [file, expected] of models) {
     assert.ok(disk.files.some((item) => item.name === file));
@@ -1182,7 +1163,7 @@ try {
     'EMC workflow: real native Save, pinned asset preparation, STEP export and fresh disk reopen retain the complete assembly.',
   );
   await page.screenshot({
-    path: path.join(nativeDirectory, 'reopened-assembly.png'),
+    path: path.join(output, 'reopened-assembly.png'),
     animations: 'disabled',
   });
   assert.ok(
@@ -1217,7 +1198,7 @@ try {
 } catch (error) {
   const page = browser?.contexts()[0]?.pages()[0];
   if (page && !page.isClosed())
-    await page.screenshot({ path: path.join(nativeDirectory, 'workflow-failure.png') });
+    await page.screenshot({ path: path.join(output, 'workflow-failure.png') });
   throw error;
 } finally {
   try {

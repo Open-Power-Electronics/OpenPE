@@ -1,6 +1,6 @@
 import { uid, type Point } from './circuit';
 import type { CopperLayer, PCB } from './pcb';
-import { createPCBRouter } from './pcb-routing';
+import { createPCBRouteBudget, createPCBRouter } from './pcb-routing';
 import { createPCBViaValidator } from './pcb-via-routing';
 
 type RouteVia = { id?: string; diameter: number; drill: number };
@@ -27,10 +27,7 @@ export function pcbRouteIssue(legs: readonly PCBRouteLeg[], validators: RouteVal
         return 'Each route layer transition needs a through via at the shared leg endpoint.';
     } else if (leg.via) return 'The final route leg cannot contain an unfinished layer transition.';
   }
-  let work = 0;
-  const spend = () => {
-    if (++work > 2_000_000) throw new Error(limitMessage);
-  };
+  const { spend } = createPCBRouteBudget(limitMessage);
   for (const { layer, points } of legs) {
     const issue = validators.track(layer, points, spend);
     if (issue) return issue;

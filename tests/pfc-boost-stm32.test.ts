@@ -1,3 +1,4 @@
+import { createHomeExample } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -27,7 +28,6 @@ import { fitPfcParts, pfcModels } from '../scripts/pfc-boost-stm32-layout';
 import { scopeNets } from '../scripts/power-overviews';
 import pfcAssets from '../resources/example-catalog/pfc-boost-stm32-assets.json';
 import { moduleName } from '../scripts/pfc-module-step';
-import { createHomeExample } from '../lib/create-home-example';
 import { schematicSheetBlocks } from '../lib/schematic-hierarchy';
 import { modelCadFromProject } from '../lib/model-cad';
 import { createEnclosureStep } from '../server/enclosure-step.mjs';

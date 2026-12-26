@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   MAX_NATIVE_PCB_SNAPSHOT_BYTES,
   parseProject,
+  serializeNativeProject,
   serializeProject,
 } from './project-format.mjs';
 
@@ -12,6 +13,15 @@ const ref = 'refs/heads/main';
 const objectId = /^[0-9a-f]{40}$/;
 const maxSource = MAX_NATIVE_PCB_SNAPSHOT_BYTES;
 const snapshotFile = 'project.openpe.json';
+
+// Only the exact native snapshot validated for this open may skip the second
+// parse. Caller-provided history and Git reads still go through canonical().
+const exampleSnapshots = new WeakSet();
+export function prepareExampleSnapshot(bundle) {
+  const snapshot = Object.freeze({ source: serializeNativeProject(bundle) });
+  exampleSnapshots.add(snapshot);
+  return snapshot;
+}
 
 function snapshotTreeEntry(blob) {
   return `100644 blob ${blob}\t${snapshotFile}`;
@@ -181,9 +191,7 @@ export class ProjectHistory {
       throw new Error(
         'Private project snapshots must be valid JSON within the project size limit.',
       );
-    const result = serializeProject(parseProject(source));
-    if (Buffer.byteLength(result) > maxSource) throw new Error('Project snapshot exceeds 8 MB.');
-    return result;
+    return serializeProject(parseProject(source));
   }
 
   async list(fileId, offset = 0) {
@@ -268,12 +276,13 @@ export class ProjectHistory {
     });
   }
 
-  // Trusted example preparation can refresh a sole automatic root commit.
-  async ensureExampleInitial(fileId, source) {
+  // Opening the original example can refresh its sole automatic root commit.
+  async ensureExampleInitial(fileId, snapshot) {
     const file = this.grants.get(fileId);
     if (!file || !this.grants.isLocalExample(fileId))
       throw new Error('Only an example may initialize its initial history.');
-    const content = this.canonical(source);
+    if (!exampleSnapshots.has(snapshot)) throw new Error('Expected a validated native example.');
+    const content = snapshot.source;
     return this.withProject(fileId, async (repo) => {
       let parent;
       if (!(await this.exists(repo))) {

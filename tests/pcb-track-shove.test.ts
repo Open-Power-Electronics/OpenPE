@@ -1,5 +1,5 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { uid, type Point } from '../lib/circuit';
 import type { Footprint, PCB } from '../lib/pcb';
@@ -169,9 +169,7 @@ test('a speculative contact limit cannot reject a valid slide or lift the real l
 });
 
 test('warm EMC shove partitions and routers preserve exact repeated poses and native Source', async () => {
-  const project = ownProjectData(
-    parseProject(await readFile('lib/emc-flyback-example.json', 'utf8')),
-  );
+  const project = ownProjectData(readExampleProject('emc-flyback-demo'));
   const board = project.pcb!;
   const selected: PCBSelection[] = [{ kind: 'track', id: '55e76c6c-a882-41a3-85b9-455b1a2d200e' }];
   const before = serializeProject(project);

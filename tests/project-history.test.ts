@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, writeFile, rm, unlink } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { ProjectHistory } from '../server/project-history.mjs';
+import { prepareExampleSnapshot, ProjectHistory } from '../server/project-history.mjs';
 import { compareProjectFiles, restoreHistoryFile } from '../lib/project-history';
 import { ProjectCore } from '../core/project-core';
 import type { KiCadProjectFiles } from '../lib/kicad-project';
@@ -37,8 +37,20 @@ test('unchanged example seeds verify in two Git processes while preserving priva
     await rm(dir, { recursive: true, force: true });
   });
   const project = exampleProject();
-  const source = serializeProject(project);
-  await history.ensureExampleInitial(id, source);
+  const native = projectNativeFiles(project, 'emc-flyback.kicad_pro');
+  const snapshot = prepareExampleSnapshot(native);
+  const { source } = snapshot;
+  assert.equal(Object.isFrozen(snapshot), true);
+  assert.equal(source, serializeProject(parseProject(source)));
+  native.files[0].source = 'invalid';
+  assert.throws(() => prepareExampleSnapshot(native));
+  await assert.rejects(
+    history.ensureExampleInitial(id, Object.freeze({ source })),
+    /validated native/,
+  );
+  await assert.rejects(history.ensureExampleInitial(id, source), /validated native/);
+  assert.deepEqual(await readdir(dir), []);
+  await history.ensureExampleInitial(id, snapshot);
   const initial = (await history.list(id)).commits[0].id;
   const commands: string[][] = [];
   const run = history.run.bind(history);
@@ -46,7 +58,7 @@ test('unchanged example seeds verify in two Git processes while preserving priva
     commands.push(args[1]);
     return run(...args);
   };
-  await history.ensureExampleInitial(id, source);
+  await history.ensureExampleInitial(id, snapshot);
   assert.deepEqual(
     commands.map((command) => command[0]),
     ['for-each-ref', 'ls-tree'],
@@ -63,13 +75,13 @@ test('unchanged example seeds verify in two Git processes while preserving priva
   const storedTree = await readFile(treeFile);
   await unlink(treeFile);
   try {
-    await assert.rejects(history.ensureExampleInitial(id, source), /Git failed/);
+    await assert.rejects(history.ensureExampleInitial(id, snapshot), /Git failed/);
   } finally {
     await writeFile(treeFile, storedTree, { flag: 'wx' });
   }
 
   project.schematic.parts[0].value = '4.7k';
-  const changed = serializeProject(project);
+  const changed = prepareExampleSnapshot(projectNativeFiles(project, 'emc-flyback.kicad_pro'));
   await run(repo, ['update-ref', 'refs/heads/keep', initial]);
   await history.ensureExampleInitial(id, changed);
   assert.equal(await history.head(repo), initial, 'Extra refs protect an existing history.');
@@ -78,7 +90,7 @@ test('unchanged example seeds verify in two Git processes while preserving priva
   const refreshed = (await history.list(id)).commits;
   assert.equal(refreshed.length, 1);
   assert.notEqual(refreshed[0].id, initial);
-  assert.equal(await history.read(id, refreshed[0].id), changed);
+  assert.equal(await history.read(id, refreshed[0].id), changed.source);
 
   await history.create(id, source, 'Personal version');
   await history.ensureExampleInitial(id, changed);
@@ -99,7 +111,7 @@ test('example opening preserves a sole version with a retired automatic subject'
   const source = serializeProject(project);
   const version = await history.create(id, source, 'Initial example');
   project.schematic.parts[0].value = '4.7k';
-  await history.ensureExampleInitial(id, serializeProject(project));
+  await history.ensureExampleInitial(id, prepareExampleSnapshot(projectNativeFiles(project)));
   const { commits } = await history.list(id);
   assert.deepEqual(
     commits.map((entry: { id: string }) => entry.id),

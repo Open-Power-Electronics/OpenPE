@@ -1,8 +1,19 @@
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire, isBuiltin } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
+import { catalogSteps } from './pack-libraries.mjs';
+import { checkInstalledExamples } from './pack-examples.mjs';
+import { stepPreviewLock, stepPreviewLockFile } from '../server/step-previews.mjs';
+import { emcFlybackModelLock, powerModelLock } from '../server/example-models-lock.mjs';
+import {
+  pulsimResources,
+  pulsimVersion,
+  sha256,
+} from '../plugins/power-simulation/host/pulsim-resources.mjs';
 
 // ELECTRON_RUN_AS_NODE resolves ESM imports by walking parent directories, which
 // can leave app.asar and hit a workspace copy. Resolution uses Electron's
@@ -20,37 +31,39 @@ const typescript = () => workspaceRequire('typescript');
 
 const hosts = {
   'linux:x64': {
-    executable: path.join(root, 'release', 'linux-unpacked', 'openpe'),
-    resources: path.join(root, 'release', 'linux-unpacked', 'resources'),
+    directory: 'linux-unpacked',
+    executable: 'openpe',
+    resources: 'resources',
     canvas: '@napi-rs/canvas-linux-x64-gnu',
   },
   'darwin:arm64': {
-    executable: path.join(
-      root,
-      'release',
-      'mac-arm64',
-      'OpenPE.app',
-      'Contents',
-      'MacOS',
-      'OpenPE',
-    ),
-    resources: path.join(root, 'release', 'mac-arm64', 'OpenPE.app', 'Contents', 'Resources'),
+    directory: 'mac-arm64/OpenPE.app/Contents',
+    executable: 'MacOS/OpenPE',
+    resources: 'Resources',
     canvas: '@napi-rs/canvas-darwin-arm64',
   },
   'win32:x64': {
-    executable: path.join(root, 'release', 'win-unpacked', 'OpenPE.exe'),
-    resources: path.join(root, 'release', 'win-unpacked', 'resources'),
+    directory: 'win-unpacked',
+    executable: 'OpenPE.exe',
+    resources: 'resources',
     canvas: '@napi-rs/canvas-win32-x64-msvc',
   },
 };
 
-export function packagedHost(platform = process.platform, arch = process.arch) {
+export function packagedHost(platform = process.platform, arch = process.arch, output = 'release') {
+  if (!/^release(?:-[a-zA-Z0-9_-]+)?$/.test(output))
+    throw new Error('Expected a local release directory name.');
   const host = hosts[`${platform}:${arch}`];
   if (!host)
     throw new Error(
       `Unsupported package host ${platform} ${arch}. OpenPE packages Windows x64, macOS arm64 and Linux x64.`,
     );
-  return host;
+  const directory = path.join(root, output, host.directory);
+  return {
+    executable: path.join(directory, host.executable),
+    resources: path.join(directory, host.resources),
+    canvas: host.canvas,
+  };
 }
 
 export function optionalDependencyApplies(
@@ -182,14 +195,9 @@ function fieldNames(pkg, field) {
   return Object.keys(value);
 }
 
-function insideDirectory(file, directory) {
-  const relative = path.relative(directory, path.resolve(file));
-  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
-}
-
-function runElectron(host) {
+function runElectron(host, output) {
   return new Promise((resolve, reject) => {
-    const child = spawn(host.executable, [fileURLToPath(import.meta.url), host.resources], {
+    const child = spawn(host.executable, [fileURLToPath(import.meta.url), output], {
       cwd: host.resources,
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
       stdio: 'inherit',
@@ -203,12 +211,126 @@ function runElectron(host) {
   });
 }
 
+export function checkPackagedExamples(directory) {
+  const expected = new Map();
+  for (const model of emcFlybackModelLock.models)
+    expected.set(path.join('emc-flyback', model.file), model.sha256);
+  for (const [stem, model] of Object.entries(powerModelLock.projects))
+    expected.set(path.join(stem, model.file), model.sha256);
+  for (const entry of readdirSync(directory, { recursive: true, withFileTypes: true })) {
+    if (entry.isDirectory()) continue;
+    if (!entry.isFile()) throw new Error(`Unexpected packaged example entry: ${entry.name}`);
+    const file = path.join(entry.parentPath, entry.name);
+    const relative = path.relative(directory, file);
+    if (expected.has(relative)) {
+      if (sha256(readFileSync(file)) !== expected.get(relative))
+        throw new Error(`Packaged model does not match its lock: ${relative}`);
+      expected.delete(relative);
+    } else if (/\.(pdf|lib)$/i.test(entry.name)) {
+      throw new Error(`Unexpected packaged reference asset: ${relative}`);
+    } else if (
+      /^(?:~.*\.lck|_autosave-.*\.kicad_(?:sch|pcb))$|\.(?:kicad_prl|fcbak)$/i.test(entry.name)
+    )
+      throw new Error(`Packaged example contains a local editor file: ${relative}`);
+  }
+  if (expected.size) throw new Error(`Missing bundled models: ${[...expected.keys()].join(', ')}`);
+}
+
+function checkStepBlocks(directory, hashes) {
+  const files = new Set(readdirSync(directory));
+  if (files.size !== hashes.size || [...hashes.keys()].some((hash) => !files.has(hash + '.br')))
+    throw new Error('Unexpected packaged STEP inventory in ' + directory);
+}
+
+async function checkPackagedLibraries(resources, asarPath) {
+  const library = path.join(resources, 'kicad', '10.0.0');
+  const prepared = path.join(root, 'resources', 'kicad', '10.0.0');
+  for (const name of [
+    'library-index.jsonl.br',
+    'library-blocks.bin',
+    'symbols/LICENSE.md',
+    'symbols/openpe-source.json',
+    'footprints/LICENSE.md',
+    'footprints/openpe-source.json',
+  ]) {
+    if (!readFileSync(path.join(library, name)).equals(readFileSync(path.join(prepared, name))))
+      throw new Error(`Packaged KiCad resource differs from the verified source: ${name}`);
+  }
+  if (
+    readdirSync(library, { recursive: true }).some(
+      (name) => name === 'library-index.json' || /\.kicad_(?:mod|sym)$/.test(name),
+    )
+  )
+    throw new Error('Loose KiCad definitions duplicate the packaged library.');
+  const module = path.join(asarPath, 'server', 'libraries.mjs');
+  const { createLibraryService } = await import(pathToFileURL(module).href);
+  const service = createLibraryService({ root: library, packed: true, allowModelDownloads: false });
+  try {
+    const symbol = await service.request({ action: 'detail', kind: 'symbols', id: 'Device:R' });
+    const footprint = await service.request({
+      action: 'detail',
+      kind: 'footprints',
+      id: 'Resistor_SMD:R_0805_2012Metric',
+    });
+    if (symbol.error || symbol.name !== 'R' || footprint.pads.length !== 2)
+      throw new Error('Packaged KiCad library failed the offline component check.');
+  } finally {
+    service.close();
+  }
+  const { readCatalogStep, catalogStepDirectory } = await import(
+    pathToFileURL(path.join(asarPath, 'server', 'catalog-steps.mjs')).href
+  );
+  const models = new Map(catalogSteps().map((entry) => [entry.sha256, entry.size]));
+  checkStepBlocks(catalogStepDirectory, models);
+  for (const [hash, size] of models) await readCatalogStep(hash, size);
+  const lock = readFileSync(path.join(asarPath, 'server', 'step-preview-lock.json'));
+  if (!lock.equals(readFileSync(stepPreviewLockFile)))
+    throw new Error('Packaged STEP preview lock differs from the reviewed lock.');
+  const { readPreparedStep, stepPreviewDirectory } = await import(
+    pathToFileURL(path.join(asarPath, 'server', 'step-previews.mjs')).href
+  );
+  const { assets } = await stepPreviewLock();
+  const meshes = new Map(Object.values(assets).map((entry) => [entry.sha256, entry]));
+  checkStepBlocks(stepPreviewDirectory, meshes);
+  for (const entry of meshes.values()) {
+    if (!(await readPreparedStep(entry)))
+      throw new Error('Invalid packaged STEP preview ' + entry.sha256);
+  }
+  if (
+    readdirSync(path.join(asarPath, 'resources/example-catalog'), { recursive: true }).some(
+      (name) => /\.ste?p$/i.test(name),
+    )
+  )
+    throw new Error('Uncompressed models duplicate the packaged STEP catalog.');
+  console.log(
+    `Verified ${models.size} distinct catalog STEP models and ${meshes.size} display meshes.`,
+  );
+}
+
+async function checkPackagedSandbox(asarPath) {
+  // The wasm loader is dynamic. Resolving the JS entry alone misses a broken
+  // runtime. Run a fixed, data-free command in the shipped isolated worker.
+  const worker = new Worker(path.join(asarPath, 'plugins/runtime/sandbox-worker.mjs'), {
+    workerData: {
+      source: 'registerPlugin({check() {return typeof process === "undefined" && 6 * 7 === 42}})',
+      handler: 'check',
+      input: null,
+      context: null,
+    },
+    resourceLimits: { maxOldGenerationSizeMb: 96, stackSizeMb: 2 },
+  });
+  try {
+    const [reply] = await once(worker, 'message', { signal: AbortSignal.timeout(5000) });
+    if (reply.output !== true) throw new Error('Packaged QuickJS worker failed its self-check.');
+  } finally {
+    await worker.terminate();
+  }
+}
+
 async function checkPackagedModules({ resources, host }) {
   const asarPath = path.join(resources, 'app.asar');
   const unpackedPath = `${asarPath}.unpacked`;
   if (!existsSync(asarPath)) throw new Error(`Packaged archive is missing: ${asarPath}`);
-  const { pulsimResources, pulsimVersion, sha256 } =
-    await import('../plugins/power-simulation/host/pulsim-resources.mjs');
   const { lock: powerLock } = await pulsimResources(resources);
   const packagedLock = path.join(asarPath, 'plugins/power-simulation/host/pulsim-build.json');
   if (
@@ -217,28 +339,19 @@ async function checkPackagedModules({ resources, host }) {
       powerLock.notice
   )
     throw new Error('Packaged Pulsim lock or notices changed.');
-  {
-    const directory = 'examples-native';
-    const allowed = new Set(
-      ['EMC_ES2D.lib', 'EMC_flyback_control.lib', 'EMC_IRF520N.lib', 'EMC_SS510C.lib'].map((file) =>
-        path.join(resources, directory, 'emc-flyback', 'models', file),
-      ),
-    );
-    const files = readdirSync(path.join(resources, directory), {
-      recursive: true,
-      withFileTypes: true,
-    });
-    for (const entry of files) {
-      if (!entry.isFile()) continue;
-      if (/\.lib$/i.test(entry.name) && allowed.delete(path.join(entry.parentPath, entry.name)))
-        continue;
-      if (/\.(pdf|lib)$/i.test(entry.name))
-        throw new Error(`Packaged ${directory} contains vendor reference assets.`);
-      if (/^(?:~.*\.lck|_autosave-.*\.kicad_(?:sch|pcb))$|\.(?:kicad_prl|fcbak)$/i.test(entry.name))
-        throw new Error(`Packaged ${directory} contains a local editor file: ${entry.name}`);
-    }
-    if (allowed.size) throw new Error('Missing bundled EMC model.');
+  checkPackagedExamples(path.join(resources, 'examples-native'));
+  checkInstalledExamples(path.join(resources, 'examples-native'));
+  if (process.platform !== 'darwin') {
+    const locales = readdirSync(path.join(resources, '..', 'locales'))
+      .filter((name) => name.endsWith('.pak'))
+      .sort();
+    if (locales.join() !== 'en-GB.pak,en-US.pak,zh-CN.pak,zh-TW.pak')
+      throw new Error('Packaged Chromium locales must cover English and both Chinese variants.');
   }
+  // PDF.js resolves these resources dynamically, outside the static import scan.
+  const pdf = path.join(asarPath, 'node_modules', 'pdfjs-dist');
+  for (const asset of ['legacy/build/pdf.worker.mjs', 'cmaps', 'standard_fonts', 'wasm', 'iccs'])
+    if (!existsSync(path.join(pdf, asset))) throw new Error(`Missing PDF.js asset: ${asset}`);
   const libraryModels = readdirSync(path.join(resources, 'kicad', '10.0.0', 'models'), {
     recursive: true,
     withFileTypes: true,
@@ -314,7 +427,7 @@ async function checkPackagedModules({ resources, host }) {
   const containedFile = (directory, relative, name) => {
     if (typeof relative !== 'string' || !relative) throw new Error(`${name} entry is invalid.`);
     const file = path.resolve(directory, relative);
-    if (!insideDirectory(file, directory))
+    if (!contained(file, directory))
       throw new Error(`${name} entry escapes the package: ${relative}`);
     if (!existsSync(file)) throw new Error(`${name} entry is missing: ${relative}`);
     if (!insideApp(file)) throw new Error(`${name} entry is outside the packaged app: ${file}`);
@@ -489,6 +602,8 @@ async function checkPackagedModules({ resources, host }) {
   requireFrom(serverEntry)(host.canvas);
   const before = new Set(Object.keys(requireFrom(serverEntry).cache));
   for (const file of importFiles) await import(pathToFileURL(file).href);
+  await checkPackagedLibraries(resources, asarPath);
+  await checkPackagedSandbox(asarPath);
   for (const file of Object.keys(requireFrom(serverEntry).cache)) {
     if (before.has(file)) continue;
     if (!insideApp(file)) throw new Error(`Packaged module loaded from outside the app: ${file}`);
@@ -501,18 +616,17 @@ async function checkPackagedModules({ resources, host }) {
 const isDirect =
   process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isDirect) {
-  const host = packagedHost();
+  const output = process.argv[2] ?? 'release';
+  const host = packagedHost(process.platform, process.arch, output);
   if (process.versions.electron) {
-    if (!process.argv[2]) throw new Error('Packaged resources path is required.');
-    const resources = path.resolve(process.argv[2]);
-    if (resources !== path.resolve(host.resources))
+    if (path.resolve(process.cwd()) !== path.resolve(host.resources))
       throw new Error(`Packaged resources path must be ${host.resources}.`);
-    await checkPackagedModules({ resources, host });
+    await checkPackagedModules({ resources: host.resources, host });
   } else {
     if (!existsSync(host.executable))
       throw new Error(`Packaged executable is missing: ${host.executable}`);
     if (!existsSync(path.join(host.resources, 'app.asar')))
       throw new Error(`Packaged archive is missing: ${path.join(host.resources, 'app.asar')}`);
-    await runElectron(host);
+    await runElectron(host, output);
   }
 }

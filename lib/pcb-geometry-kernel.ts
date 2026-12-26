@@ -3,17 +3,20 @@ import { segmentDistance } from './pcb-collision';
 import { MAX_SAVED_PCB_FILL_VERTICES } from './project-size-limits';
 import type { CopperLayer, PCB } from './pcb';
 import { pcbCopperLayers } from './pcb-layer-stack';
+import { installSExprLexer, type SExprLexer } from './sexpr-lexer';
 import type { Polygon } from './pcb-polygons';
 import type { PCBTrackAnchor } from './pcb-track-anchors';
 
 type Track = PCB['tracks'][number];
 type Anchor = Pick<PCBTrackAnchor, 'layers' | 'polygon'>;
-type Kernel = {
-  memory: WebAssembly.Memory;
+type Kernel = SExprLexer & {
   reserve(words: number): number;
   output(): number;
   coordinates(): number;
   footprint_leads(): number;
+  prepare_outline(): number;
+  check_outline(ax: number, ay: number, bx: number, by: number, margin: number): number;
+  check_outline_region(): number;
   segment_distance(
     ax: number,
     ay: number,
@@ -73,10 +76,16 @@ function createPCBGeometry(module: WebAssembly.Module) {
         'output',
         'coordinates',
         'footprint_leads',
+        'prepare_outline',
+        'check_outline',
+        'check_outline_region',
         'segment_distance',
         'filter_copper',
         'sweep_crossings',
         'join_contour',
+        'sexpr_input',
+        'sexpr_scan',
+        'sexpr_output',
       ] as const
     ).every((key) => typeof wasm[key] === 'function')
   )
@@ -155,6 +164,42 @@ function createPCBGeometry(module: WebAssembly.Module) {
     return connections;
   }
 
+  // Keep one prepared outline in this realm. Each router owns its detached
+  // numeric snapshot. Re-entering another router replaces the entire outline.
+  let activeOutline: symbol | undefined;
+  function outline(polygons: readonly Polygon[]) {
+    const size = polygons.reduce((n, polygon) => n + words(polygon), 0);
+    if (!size || size > maxWords) throw invalid();
+    const snapshot = new Float64Array(size);
+    let at = 0;
+    for (const polygon of polygons) at = writePolygon(snapshot, at, polygon);
+    if (at !== size) throw invalid();
+    const key = Symbol();
+    function activate() {
+      if (activeOutline !== key) {
+        activeOutline = undefined;
+        input(size).set(snapshot);
+        if (wasm.prepare_outline() !== 1) throw invalid();
+        activeOutline = key;
+      }
+    }
+    function segment(a: Point, b: Point, margin: number) {
+      activate();
+      const work = wasm.check_outline(a.x, a.y, b.x, b.y, margin);
+      if (!work || Math.abs(work) > 360_000) throw invalid();
+      return work;
+    }
+    function region(points: Point[]) {
+      activate();
+      const count = 1 + points.length * 2;
+      if (writeRing(input(count), 0, points) !== count) throw invalid();
+      const work = wasm.check_outline_region();
+      if (!work || Math.abs(work) > 2_000_001) throw invalid();
+      return work;
+    }
+    return { segment, region };
+  }
+
   function filter(polygons: Polygon[], minY: number, maxY: number, thickness: number) {
     const keep: Polygon[] = [];
     for (let i = 0; i < polygons.length;) {
@@ -219,7 +264,8 @@ function createPCBGeometry(module: WebAssembly.Module) {
     }
     return true;
   }
-  return { leads, filter, contour, crossings, segmentDistance: wasm.segment_distance };
+  installSExprLexer(wasm);
+  return { leads, outline, filter, contour, crossings, segmentDistance: wasm.segment_distance };
 }
 
 export let pcbGeometry: ReturnType<typeof createPCBGeometry> | undefined;

@@ -1,9 +1,11 @@
-import { createRequire } from 'node:module';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homeExampleCatalog, homeExampleNativePath } from '../lib/home-examples';
-import { projectFromNativeFiles } from '../lib/project';
+import { referenceExamples } from '../lib/reference-catalog';
+import { readExampleProject } from './read-example-project';
+import { prepareReferenceModels } from './download-example-models';
+import { verifyEmcFlybackModels } from './verify-emc-flyback-models';
 import {
   prepareExampleFootprints,
   verifyExampleFootprints,
@@ -11,11 +13,10 @@ import {
 import { readProjectModelFile } from '../server/project-model-files.mjs';
 import { prepareStepPreviews } from './prepare-step-meshes.mjs';
 
-const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
 const workspace = fileURLToPath(new URL('../', import.meta.url));
 const normalize = (file: string) => (process.platform === 'win32' ? file.toLowerCase() : file);
 
-async function prepareDefaultExamples() {
+async function prepareDefaultExamples(sidecars: boolean) {
   const footprints = await verifyExampleFootprints();
   const previews = await prepareStepPreviews();
   const notice = path.join(workspace, 'public/licenses/ti-models.txt');
@@ -31,9 +32,16 @@ async function prepareDefaultExamples() {
   await readFile(notice);
   for (const entry of homeExampleCatalog) {
     const destination = path.join(workspace, homeExampleNativePath(entry.id));
-    const bundle = await readNativeProject(destination);
-    const project = projectFromNativeFiles(bundle);
-    await prepareExampleFootprints(project, destination);
+    const project = readExampleProject(entry.id);
+    if (sidecars) await prepareExampleFootprints(project, destination);
+    if (entry.id === 'emc-flyback-demo') {
+      await verifyEmcFlybackModels(project);
+      continue;
+    }
+    if (referenceExamples.some((reference) => reference.id === entry.id)) {
+      await prepareReferenceModels(project, entry.id, sidecars);
+      if (!sidecars) continue;
+    }
     for (const model of project.simulationModels ?? [])
       if (!(await readProjectModelFile(destination, model)))
         throw new Error(
@@ -44,7 +52,10 @@ async function prepareDefaultExamples() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const result = await prepareDefaultExamples();
+  const sidecars = process.argv.length === 3 && process.argv[2] === '--sidecars';
+  if (process.argv.length > 2 && !sidecars)
+    throw new Error('Usage: node --import tsx scripts/prepare-default-examples.ts [--sidecars]');
+  const result = await prepareDefaultExamples(sidecars);
   console.log(
     `Verified ${result.examples} original native examples, ${result.footprints} pinned footprint/model assets and ${result.previews} STEP preview meshes.`,
   );

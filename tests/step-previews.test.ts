@@ -6,6 +6,7 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { brotliCompressSync } from 'node:zlib';
 import { createStepParserPool } from '../server/libraries.mjs';
+import { readCatalogStep } from '../server/catalog-steps.mjs';
 import {
   preparedStepMeshes,
   previewDigest,
@@ -35,6 +36,31 @@ test('a missing or damaged STEP index disables reuse without blocking conversion
   assert.equal(await fixture.preparedStepMeshes(source), null);
   await copyFile(new URL('../server/step-preview-lock.json', import.meta.url), index);
   assert.equal((await fixture.stepPreviewLock()).producer, (await stepPreviewLock()).producer);
+});
+
+test('packed STEP sources must match the pinned original and never return preview bytes', async (t) => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'openpe-step-source-'));
+  const source = await readFile(
+    new URL(
+      '../resources/example-catalog/footprints/emc-flyback/models/M3_8mm_StandOff_Assembly.step',
+      import.meta.url,
+    ),
+  );
+  const hash = previewDigest(source);
+  const target = path.join(folder, hash + '.br');
+  t.after(async () => {
+    await unlink(target);
+    await rmdir(folder);
+  });
+  await writeFile(target, brotliCompressSync(Buffer.from('[{}]')));
+  await assert.rejects(readCatalogStep(hash, undefined, folder), /Invalid bundled STEP/);
+  const compressed = brotliCompressSync(source);
+  await writeFile(target, Buffer.concat([compressed, Buffer.from('extra')]));
+  await assert.rejects(readCatalogStep(hash, source.length, folder), /Invalid bundled STEP/);
+  await writeFile(target, compressed);
+  await assert.rejects(readCatalogStep('../' + hash, undefined, folder), /Invalid bundled STEP/);
+  await assert.rejects(readCatalogStep(hash, source.length + 1, folder), /Invalid bundled STEP/);
+  assert.deepEqual(await readCatalogStep(hash, source.length, folder), source);
 });
 
 test('prepared STEP meshes require exact approved source and decoded content, with independent retries', async (t) => {
@@ -67,7 +93,10 @@ test('prepared STEP meshes require exact approved source and decoded content, wi
   assert.equal(await preparedStepMeshes(source, directory), null);
   await writeFile(target, brotliCompressSync(Buffer.alloc(entry.bytes + 1)));
   assert.equal(await preparedStepMeshes(source, directory), null);
-  await writeFile(target, brotliCompressSync(data));
+  const compressed = brotliCompressSync(data);
+  await writeFile(target, Buffer.concat([compressed, Buffer.from('local content')]));
+  assert.equal(await preparedStepMeshes(source, directory), null);
+  await writeFile(target, compressed);
   const changed = Buffer.from(source);
   changed[100] ^= 1;
   assert.equal(await preparedStepMeshes(changed, directory), null);
@@ -90,7 +119,10 @@ test('prepared STEP meshes require exact approved source and decoded content, wi
   const invalid = path.join(directory, sha256 + '.br');
   await writeFile(invalid, brotliCompressSync(malformed));
   try {
-    assert.equal(await readPreparedStep({ sha256, bytes: malformed.length }, directory, true), null);
+    assert.equal(
+      await readPreparedStep({ sha256, bytes: malformed.length }, directory, true),
+      null,
+    );
   } finally {
     await unlink(invalid);
   }

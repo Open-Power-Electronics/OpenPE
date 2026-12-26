@@ -1,11 +1,10 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { uid, type Point } from '../lib/circuit';
 import { createEmptyPCB, footprintPoint } from '../lib/pcb-layout';
 import { createPCBRouter } from '../lib/pcb-routing';
 import type { BoardZone, PCB } from '../lib/pcb';
-import { parseProject } from '../lib/project';
 
 const rect = (a: number, b: number, c: number, d: number) => [
   { x: a, y: b },
@@ -460,7 +459,7 @@ test('concave fallback retains coordinate bounds and the caller work budget', ()
 });
 
 test('EMC Flyback routes around real copper and returns a checked blocked head without changing native data', async () => {
-  const board = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8')).pcb!;
+  const board = readExampleProject('emc-flyback-demo').pcb!;
   const before = structuredClone(board);
   const track = board.tracks.find((value) => value.id === '33cdc88b-d74e-4100-8239-7380156abb0b')!;
   assert.ok(track);

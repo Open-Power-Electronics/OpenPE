@@ -1,3 +1,4 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -20,8 +21,6 @@ import {
 import { validateAgentWorkspaceContext as validateNativeContext } from '../server/agent-context-format.mjs';
 import { startServer } from '../server/index.mjs';
 import { makePrompt } from '../server/agents.mjs';
-import { readFile } from 'node:fs/promises';
-import { parseProject } from '../lib/project';
 import { projectDatasheetContext } from '../lib/example-datasheets';
 import { agentProject, agentWorkspaceProject } from '../lib/agent-project-access';
 import { createDatasheetService } from '../server/datasheets.mjs';
@@ -182,9 +181,7 @@ test('workspace context retains Source metadata and rejects private native files
 });
 
 test('a greeting starts every runnable Agent without preparing the reviewed PDF', async () => {
-  const project = parseProject(
-    await readFile('tests/fixtures/reference/lm2735-msop8-sepic.json', 'utf8'),
-  );
+  const project = readExampleProject('reference-lm2735-msop8-sepic');
   const circuit = project.schematic;
   const workspace: AgentWorkspaceContext = {
     version: 1,

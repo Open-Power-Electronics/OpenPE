@@ -1,7 +1,7 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ProjectCore } from '../core/project-core';
-import { createHomeExample } from '../lib/create-home-example';
 import { ownProjectData } from '../lib/immutable-project';
 import { projectNativeFiles, serializeProject } from '../lib/project';
 import { formatProjectJson, rememberNativeSourceJson } from '../lib/project-json';
@@ -101,7 +101,7 @@ test('owned file encoders are one-shot, discarded on format-cache hits and retry
 });
 
 test('EMC clean native bytes and changed Core Source remain exact through chunk encoding and rejection', () => {
-  const input = createHomeExample('emc-flyback-demo', (id) => id);
+  const input = readExampleProject('emc-flyback-demo');
   assert.ok(input.nativeFiles);
   const original = input.nativeFiles.files.find((file) => file.name.endsWith('.kicad_pcb'))!;
   original.source = original.source

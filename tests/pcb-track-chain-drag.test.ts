@@ -1,3 +1,4 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -7,7 +8,7 @@ import { registerProjectCapabilities } from '../core/register-project';
 import { createCapabilityHost } from '../api/capabilities';
 import type { Point } from '../lib/circuit';
 import type { PCB } from '../lib/pcb';
-import { parseProject, projectFromNativeFiles, projectNativeFiles } from '../lib/project';
+import { projectFromNativeFiles, projectNativeFiles } from '../lib/project';
 import { pointSegmentDistance } from '../lib/pcb-collision';
 import { previewConstrainedPCBTrackDrag } from '../lib/pcb-track-drag';
 import { createPCBInteractiveDrag } from '../lib/pcb-interactive-drag';
@@ -35,9 +36,7 @@ const reference = JSON.parse(
   cases: Case[];
 };
 const sourceBoard = await readFile(reference.reference.sourceBoard);
-const nativeFiles = projectNativeFiles(
-  parseProject(await readFile('lib/emc-flyback-example.json', 'utf8')),
-);
+const nativeFiles = projectNativeFiles(readExampleProject('emc-flyback-demo'));
 nativeFiles.files.find((file) => file.name.endsWith('.kicad_pcb'))!.source =
   sourceBoard.toString('utf8');
 const project = projectFromNativeFiles(nativeFiles);

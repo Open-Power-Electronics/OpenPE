@@ -1,10 +1,9 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFileSync } from 'node:fs';
 import manifest from '../resources/example-catalog/manifest.json';
 import { createEmptyPCB } from '../lib/pcb-layout';
 import type { BoardZone, PCB } from '../lib/pcb';
-import { parseProject } from '../lib/project';
 import { boardPolygons } from '../lib/pcb-polygons';
 import { insetReferenceZoneBoundaries } from '../scripts/reference-zone-boundaries';
 
@@ -204,9 +203,7 @@ test('missing fills and any saved copper or cutout outside the clipped owner fai
 test('all nine curated boards preserve saved fills and become idempotent inside the board inset', () => {
   assert.equal(manifest.examples.length, 9);
   for (const entry of manifest.examples) {
-    const pcb = parseProject(
-      readFileSync(`tests/fixtures/reference/${entry.file}.json`, 'utf8'),
-    ).pcb!;
+    const pcb = readExampleProject(entry.id).pcb!;
     const before = JSON.stringify(pcb);
     const result = insetReferenceZoneBoundaries(pcb);
     assert.equal(JSON.stringify(pcb), before);

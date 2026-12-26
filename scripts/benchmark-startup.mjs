@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { nativeFilterFiles } from './native-file-test-helpers.mjs';
 
-// Measure total service/example preparation in fresh Node processes, independently
-// of the desktop's concurrent renderer startup and first paint.
+// Measure service startup separately from listing and opening one native
+// example. The fixture and its private history are isolated siblings.
 // Never launch Electron, providers, a solver, or read the user's application data.
 const script = fileURLToPath(import.meta.url);
 const worker = process.argv[2] === '--worker';
@@ -18,7 +18,8 @@ if (worker) {
   const { ProjectHistory } = await import('../server/project-history.mjs');
   const { ExampleProjects } = await import('../server/example-projects.mjs');
   const imported = performance.now();
-  const dataDir = process.argv[3];
+  const root = process.argv[3];
+  const dataDir = path.join(root, 'profile');
   const grants = new FileGrants();
   const history = new ProjectHistory(dataDir, grants);
   let gitCommands = 0;
@@ -29,29 +30,31 @@ if (worker) {
   };
   let service;
   try {
-    const examples = new ExampleProjects(path.resolve('examples'), grants, history);
-    const catalogReady = performance.now();
-    const warnings = await examples.prepare();
-    assert.deepEqual(
-      warnings,
-      [],
-      'The benchmark requires working Git and valid bundled examples.',
-    );
-    const examplesReady = performance.now();
+    const examples = new ExampleProjects(path.join(root, 'examples'), grants, history);
     service = await startServer({ dataDir });
     const ready = performance.now();
+    const { entries, warnings } = await examples.list();
+    assert.deepEqual(warnings, []);
+    assert.equal(entries.length, 1);
+    assert.equal(gitCommands, 0);
+    const listed = performance.now();
+    const opened = await examples.openDefault('example:' + entries[0].id);
+    const selected = performance.now();
+    assert.equal(opened.warning, undefined);
+    assert.ok(gitCommands > 0);
     const ms = (duration) => Math.round(duration * 10) / 10;
     console.log(
       JSON.stringify({
         importsMs: ms(imported - start),
-        catalogMs: ms(catalogReady - imported),
-        examplesMs: ms(examplesReady - catalogReady),
-        serviceMs: ms(ready - examplesReady),
+        serviceMs: ms(ready - imported),
         totalMs: ms(ready - start),
+        listMs: ms(listed - ready),
+        exampleOpenMs: ms(selected - listed),
         gitCommands,
       }),
     );
   } finally {
+    grants.clear();
     history.close();
     service?.close();
   }
@@ -61,7 +64,9 @@ if (worker) {
     Number.isInteger(count) && count >= 1 && count <= 5,
     'Usage: node scripts/benchmark-startup.mjs [samples: 1-5]',
   );
-  const root = await mkdtemp(path.join(tmpdir(), 'openpe-startup-benchmark-'));
+  await mkdir('test-results', { recursive: true });
+  const root = await mkdtemp(path.resolve('test-results/startup-benchmark-'));
+  const files = await nativeFilterFiles('Filter.kicad_pro');
   const measure = (directory) =>
     new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [script, '--worker', directory], {
@@ -104,36 +109,30 @@ if (worker) {
         }
       });
     });
-  try {
-    const results = { fresh: [], existing: [] };
-    for (let sample = 0; sample < count; sample++) {
-      const directory = path.join(root, String(sample));
-      for (const mode of ['fresh', 'existing']) {
-        const result = await measure(directory);
-        results[mode].push(result);
-        console.log(JSON.stringify({ mode, sample: sample + 1, ...result }));
-      }
+  const results = { fresh: [], existing: [] };
+  for (let sample = 0; sample < count; sample++) {
+    const directory = path.join(root, String(sample));
+    const examples = path.join(directory, 'examples');
+    await mkdir(examples, { recursive: true });
+    for (const [name, source] of Object.entries(files))
+      await writeFile(path.join(examples, name), source, { flag: 'wx' });
+    for (const mode of ['fresh', 'existing']) {
+      const result = await measure(directory);
+      results[mode].push(result);
+      console.log(JSON.stringify({ mode, sample: sample + 1, ...result }));
     }
-    const median = (values) => {
-      values.sort((a, b) => a - b);
-      return (
-        (values[Math.floor((values.length - 1) / 2)] + values[Math.floor(values.length / 2)]) / 2
-      );
-    };
-    console.log(
-      JSON.stringify({
-        medianTotalMs: Object.fromEntries(
-          Object.entries(results).map(([mode, samples]) => [
-            mode,
-            median(samples.map((s) => s.totalMs)),
-          ]),
-        ),
+  }
+  const median = (key) =>
+    Object.fromEntries(
+      Object.entries(results).map(([mode, samples]) => {
+        const values = samples.map((s) => s[key]).sort((a, b) => a - b);
+        return [mode, (values[Math.floor((count - 1) / 2)] + values[Math.floor(count / 2)]) / 2];
       }),
     );
-  } finally {
-    // Only remove the exact temporary directory allocated by this invocation.
-    assert.equal(path.dirname(root), path.resolve(tmpdir()));
-    assert.ok(path.basename(root).startsWith('openpe-startup-benchmark-'));
-    await rm(root, { recursive: true, force: true });
-  }
+  console.log(
+    JSON.stringify({
+      medianTotalMs: median('totalMs'),
+      medianExampleOpenMs: median('exampleOpenMs'),
+    }),
+  );
 }

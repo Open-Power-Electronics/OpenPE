@@ -1,0 +1,9 @@
+{
+  "id": "emc-flyback-demo",
+  "repository": "https://github.com/ChengminLi/AI-PCB-layout",
+  "commit": "e1b9a64ac9ac306647fa30094932fb792d17e373",
+  "path": "examples/emc-flyback-demo",
+  "license": "CC-BY-4.0",
+  "attribution": "Chengmin Li and AI-PCB-layout contributors; KiCad library contributors",
+  "changes": "Native KiCad 7 board normalized to supported KiCad 10 records. Footprints are repositioned to clear courtyard overlaps and align local pad connections. Tracks use horizontal, vertical and 45-degree paths. Redundant local segments are removed and zones are refilled. Original nets, pad shapes, vias and retained track identities and locks are preserved. Passive Values retain only the nominal value; rating, dielectric, package and series text is preserved in Specifications fields. Instance Reference/Value text is arranged for legibility. Five power flags declare existing rails and the project symbol library carries the embedded LED, TL431DBZ and LTV-817S drawings. The drilled U-channel, vented cover and mounting hardware are 33 editable OpenPE CAD solids with slots aligned to the adjusted J1 and J3 positions. They replace the MECH1/MECH2 enclosure placeholders, which are omitted from PCB footprints and project footprint libraries. L2 and T1 use OpenPE analytical models aligned to the footprint pads. Original source files and static enclosure assets are pinned separately. Behavioural transient model and board-only thermal analysis are bounded approximations."
+}

@@ -1,9 +1,11 @@
-// Prepare portable model files beside native designs; private snapshots retain references.
+// Check every referenced model. Only explicit preparation writes project sidecars.
+import { readExampleProject } from './read-example-project';
+import { referenceExamples } from '../lib/reference-catalog';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { referenceExamples } from '../lib/reference-examples';
+import { fileURLToPath } from 'node:url';
+import type { Project } from '../lib/project';
 import { homeExampleNativePath } from '../lib/home-examples';
-import { parseProject, serializeProject } from '../lib/project';
 import { buildSpiceDeck, defaultTransient } from '../plugins/spice-simulation/domain/spice';
 import { simulationModelDefinitions } from '../lib/simulation-models';
 import { createSimulationModelStore } from '../server/example-models.mjs';
@@ -11,7 +13,6 @@ import {
   prepareProjectModelFiles,
   verifyProjectModelBytes,
 } from '../server/project-model-files.mjs';
-import { writeGeneratedFile } from './write-generated-file.mjs';
 import { verifyEmcFlybackModels } from './verify-emc-flyback-models';
 
 // Resource preparation is a build operation, separate from live desktop data.
@@ -44,22 +45,31 @@ const store = async (id: string, signal: AbortSignal) => {
   return verified;
 };
 
-if (process.argv.length > 2)
-  throw new Error('Usage: node --import tsx scripts/download-example-models.ts');
-for (const entry of referenceExamples) {
-  const file = `tests/fixtures/reference/${entry.file}.json`;
-  const project = parseProject(await readFile(file, 'utf8'));
+export async function prepareReferenceModels(
+  project: Project,
+  exampleId: string,
+  sidecars: boolean,
+) {
   const deck = buildSpiceDeck(project.schematic, defaultTransient(project.schematic));
   const ids = new Set([...(deck.modelIds ?? []), ...(deck.modelId ? [deck.modelId] : [])]);
-  if (ids.size)
-    project.simulationModels = simulationModelDefinitions
-      .filter((model) => ids.has(model.id))
-      .map((model) => ({ ...model }));
-  const nativeFile = path.resolve(homeExampleNativePath(entry.id));
+  if (
+    ids.size !== project.simulationModels?.length ||
+    project.simulationModels.some((model) => !ids.has(model.id))
+  )
+    throw new Error(`${exampleId}: the model references and compiled deck disagree.`);
   const signal = new AbortController().signal;
   for (const id of ids) await store(id, signal);
-  await prepareProjectModelFiles(project, nativeFile, nativeFile, store, signal);
-  await writeGeneratedFile(file, serializeProject(project));
-  console.log(`${file}: ${ids.size} verified separate model files.`);
+  if (sidecars) {
+    const nativeFile = path.resolve(homeExampleNativePath(exampleId));
+    await prepareProjectModelFiles(project, nativeFile, nativeFile, store, signal);
+  }
+  console.log(`${exampleId}: ${ids.size} verified separate model files.`);
 }
-await verifyEmcFlybackModels();
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.argv.length > 2)
+    throw new Error('Usage: node --import tsx scripts/download-example-models.ts');
+  for (const entry of referenceExamples)
+    await prepareReferenceModels(readExampleProject(entry.id), entry.id, true);
+  await verifyEmcFlybackModels();
+}

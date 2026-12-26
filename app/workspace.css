@@ -5153,13 +5153,18 @@ pre.tool-preview-reader,
   scrollbar-width: thin;
 }
 .annotation-attachments-pending .annotation-attachment {
+  --thumbnail-size: 28px;
   min-width: 0;
   align-items: center;
   gap: 5px;
-  padding: 7px 6px;
+  padding: 2px 6px;
   border: 0;
   border-radius: var(--radius);
   background: transparent;
+}
+.annotation-attachments-pending .agent-file-row {
+  --thumbnail-size: 40px;
+  padding-block: 7px;
 }
 :root[data-theme='dark'] .annotation-attachments-pending {
   background: color-mix(in srgb, var(--surface) 60%, var(--tint));
@@ -5168,10 +5173,13 @@ pre.tool-preview-reader,
   border-top: 1px solid var(--line);
 }
 .annotation-attachments-pending .annotation-attachment-preview {
-  gap: 9px;
+  gap: 6px;
   padding: 0;
-  font-size: var(--font-control);
   color: var(--text-strong);
+}
+.annotation-attachments-pending .agent-file-row .annotation-attachment-preview {
+  gap: 9px;
+  font-size: var(--font-control);
 }
 
 .annotation-attachments-pending .annotation-attachment-preview:is(:hover, :focus-visible) {
@@ -5180,9 +5188,9 @@ pre.tool-preview-reader,
 }
 .annotation-attachments-pending .annotation-attachment-preview > img {
   display: block;
-  flex: 0 0 40px;
-  width: 40px;
-  height: 40px;
+  flex: 0 0 var(--thumbnail-size);
+  width: var(--thumbnail-size);
+  height: var(--thumbnail-size);
   padding: 2px;
   border: 1px solid var(--line-soft);
   border-radius: var(--radius);

@@ -351,6 +351,12 @@ import {
   type SchematicRuleSeverities,
 } from '@/lib/design-rule-checks';
 
+// DesktopWorkspace opens the original through the bridge before invoking the
+// browser factory. Exclude its full project snapshots from installer builds.
+declare global {
+  var OPENPE_DESKTOP_PACKAGE: boolean | undefined;
+}
+
 const SourceEditor = lazy(() => import('./SourceEditor'));
 const SimulationDialog = lazy(
   () => import('../plugins/spice-simulation/renderer/SimulationDialog'),
@@ -2904,10 +2910,12 @@ export default function Workbench({
       },
       async (opening) => {
         if (example && !rename && onSelectExample(`example:${example}`)) return;
-        const createNext = async () =>
-          example
-            ? (await import('@/lib/create-home-example')).createHomeExample(example)
-            : createBlankProject();
+        const createNext = async () => {
+          if (!example) return createBlankProject();
+          if (!globalThis.OPENPE_DESKTOP_PACKAGE)
+            return (await import('@/lib/browser-home-example')).openBrowserExample(example);
+          throw new Error('Opening a bundled project requires the desktop bridge.');
+        };
         await onAddProject(
           { ...opening, rename },
           createNext,

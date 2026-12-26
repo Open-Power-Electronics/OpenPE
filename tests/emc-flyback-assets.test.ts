@@ -1,3 +1,4 @@
+import { createHomeExample } from '../scripts/read-example-project';
 import { exampleModelPath, resolveExampleModelRelative } from '../lib/example-model-paths';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +7,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createProject } from '../lib/project';
-import { createHomeExample } from '../lib/create-home-example';
 import { createEmptyPCB, createPCBFootprint } from '../lib/pcb-layout';
 import { createPart, emptyCircuit, uid } from '../lib/circuit';
 import { child, parseSExpr, val } from '../lib/sexpr';

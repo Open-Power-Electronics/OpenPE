@@ -78,7 +78,7 @@ for (const entry of homeExampleCatalog) {
   const report: { violations: { type: string; severity: string; items: { uuid: string }[] }[] } =
     JSON.parse(await readFile(nativeReport, 'utf8'));
   await writeFile(
-    path.join(output, `${entry.file}.openpe.json`),
+    path.join(output, `${entry.file}.openpe-drc.json`),
     JSON.stringify(openpe, null, 2) + '\n',
   );
   assert.equal(openpe.truncated, false);

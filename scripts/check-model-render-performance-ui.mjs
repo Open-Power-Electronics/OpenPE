@@ -6,16 +6,17 @@ import path from 'node:path';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
+import { readExampleProject } from './format-test-project.mjs';
 import { createLibraryService } from '../server/libraries.mjs';
 
 // Real pinned EMC geometry and STEP conversions, with isolated browser requests.
 // No Electron, providers, solver, downloads or user project files are involved.
-const { parseProject, serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
+const { serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
 const { modelMeshGroup, disposeModelGroup } = await tsImport(
   '../lib/model-mesh.ts',
   import.meta.url,
 );
-const project = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+const project = readExampleProject('emc-flyback-demo');
 const original = serializeProject(project);
 const renderMode = process.env.OPENPE_RENDER_MODE === 'development' ? 'development' : 'production';
 const key = modelReferenceKey;

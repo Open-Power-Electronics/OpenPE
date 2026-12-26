@@ -59,7 +59,7 @@ test('one Source value drives the inspector, service, recovery, netlist and nati
         source: canonical,
         dirty: false,
         sourceDraft: null,
-        filename: 'Buck.openpe.json',
+        filename: 'Buck.kicad_pro',
         sessions: [session],
         activeSessionId: session.id,
       },

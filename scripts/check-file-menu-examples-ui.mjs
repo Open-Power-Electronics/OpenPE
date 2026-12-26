@@ -1,7 +1,7 @@
 import { formatTestProjectSource } from './format-test-project.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
-import { build } from 'esbuild';
+import { buildRendererFixture, fixtureResponse } from './renderer-fixture-helpers.mjs';
 import { chromium } from 'playwright';
 import { parseProject } from '../server/project-format.mjs';
 import { readOriginalExamples } from './original-example-test-helpers.mjs';
@@ -14,26 +14,11 @@ import { fillSource, readSource, selectSourceFile } from './source-editor-test-h
 const manifest = JSON.parse(await readFile('resources/example-catalog/home-manifest.json', 'utf8'));
 const recent = manifest.examples[0];
 const example = manifest.examples[2];
-const originals = await readOriginalExamples();
-const examples = await Promise.all(
-  [recent, example].map(async (item, index) => {
-    const { source, filename } = originals.find((entry) => entry.key === `example:${item.id}`);
-    return {
-      key: `example:${item.id}`,
-      id: `00000000-0000-4000-8000-00000000020${index}`,
-      source,
-      filename,
-      title: parseProject(source).name,
-    };
-  }),
-);
+const examples = (await readOriginalExamples([recent.id, example.id])).map((item) => ({
+  ...item,
+  title: parseProject(item.source).name,
+}));
 const rcSource = formatTestProjectSource();
-const preferences = {
-  provider: 'codex',
-  effort: 'low',
-  approvalMode: 'review',
-  models: { ...defaultAgentPreferences.models },
-};
 // Host listings: catalog discovery by resource root and the pinned EMC shortcut.
 const home = {
   examples: [...manifest.examples, ...manifest.references].map(
@@ -54,19 +39,10 @@ const home = {
     })),
 };
 await mkdir('test-results', { recursive: true });
-const bundle = await build({
-  stdin: {
-    contents: `import React from 'react';import{createRoot}from'react-dom/client';
+const mountFixture = await buildRendererFixture({
+  entry: `import React from 'react';import{createRoot}from'react-dom/client';
       import Workspace from './components/DesktopWorkspace';
       createRoot(document.getElementById('root')).render(<React.StrictMode><Workspace/></React.StrictMode>);`,
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  outdir: 'test-results/file-menu-examples-ui-bundle',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
 });
 const browser = await chromium.launch({
   channel:
@@ -111,7 +87,7 @@ async function mount(titleBarOverlay, atLimit = false) {
     version: 2,
     documents,
     activeDocumentId: documents[0]?.id ?? null,
-    ...preferences,
+    ...defaultAgentPreferences,
   };
   await page.addInitScript(
     ({ titleBarOverlay, examples, home }) => {
@@ -163,12 +139,8 @@ async function mount(titleBarOverlay, atLimit = false) {
       if (route.request().method() === 'POST') recovery = route.request().postDataJSON();
       return route.fulfill({ json: recovery });
     }
-    if (url.pathname === '/api/agent-settings')
-      return route.fulfill({ json: { followUpMode: 'queue' } });
-    if (url.pathname === '/api/appearance') return route.fulfill({ json: null });
-    if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
-    if (url.pathname === '/api/models')
-      return route.fulfill({ json: { models: [], defaultModel: '' } });
+    const json = fixtureResponse(url.pathname);
+    if (json !== undefined) return route.fulfill({ json });
     if (url.pathname === '/api/workbench-plugins')
       return route.fulfill({ json: bundledWorkbenchCatalog() });
     if (url.pathname.startsWith('/api/')) return route.fulfill({ json: {} });
@@ -180,13 +152,7 @@ async function mount(titleBarOverlay, atLimit = false) {
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
   await page.goto('http://localhost');
-  for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
-    await page.addStyleTag({ content: await readFile(file, 'utf8') });
-  for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
-    await page.addStyleTag({ content: file.text });
-  await page.addScriptTag({
-    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
-  });
+  await mountFixture(page);
   const file = page.getByRole('combobox', { name: 'File', exact: true });
   await file.waitFor();
   if (atLimit) await page.getByTestId('schematic-canvas').waitFor();

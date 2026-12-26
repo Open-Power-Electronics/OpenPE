@@ -1,10 +1,10 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import { child, children, parseSExpr, quote, val, writeSExpr } from '../lib/sexpr';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import manifest from '../resources/example-catalog/manifest.json';
 import {
-  parseProject,
   serializeProject,
   projectNativeFiles,
   projectFromNativeFiles,
@@ -23,13 +23,13 @@ import { validateAgentWorkspaceContext as validateServiceContext } from '../serv
 import { circuitFingerprint } from '../lib/circuit';
 import { makePrompt } from '../server/agents.mjs';
 
-async function example(index = 0) {
+function example(index: number) {
   const entry = manifest.examples[index];
-  return parseProject(await readFile(`tests/fixtures/reference/${entry.file}.json`, 'utf8'));
+  return readExampleProject(entry.id);
 }
 
 test('EMC Flyback exposes the ST controller record and rejects changed variants and packages', async () => {
-  const project = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+  const project = readExampleProject('emc-flyback-demo');
   const before = serializeProject(project);
   const result = projectDatasheetContext(project);
   assert.equal(result.status, 'available');
@@ -53,7 +53,7 @@ test('EMC Flyback exposes the ST controller record and rejects changed variants 
 
 test('all nine controllers expose the exact reviewed JSON and sources without mutating designs or native files', async () => {
   for (let index = 0; index < manifest.examples.length; index++) {
-    const project = await example(index);
+    const project = example(index);
     const before = serializeProject(project);
     const native = projectNativeFiles(project);
     // Native files do not acquire private example provenance or reference JSON.
@@ -84,8 +84,8 @@ test('all nine controllers expose the exact reviewed JSON and sources without mu
   }
 });
 
-test('matching uses native IC variant/package without provenance; names and secondary-sheet lookalikes cannot select a record', async () => {
-  const project = await example(2);
+test('matching uses native IC variant/package without provenance; names and secondary-sheet lookalikes cannot select a record', () => {
+  const project = example(2);
   const controller = project.schematic.parts.find((part) => part.ref === 'U1')!;
   assert.equal(projectDatasheetContext(createProject()).status, 'not-example');
   assert.equal(projectDatasheetContext(null).record, null);
@@ -98,8 +98,8 @@ test('matching uses native IC variant/package without provenance; names and seco
       p.schematic.parts.find((part) => part.id === controller.id)!.value = 'LM2735X';
     },
     (p: typeof project) => {
-      p.schematic.parts.find((part) => part.id === controller.id)!.fields!.Footprint =
-        'Other:Package';
+      const part = p.schematic.parts.find((item) => item.id === controller.id)!;
+      part.fields = { ...part.fields, Footprint: 'Other:Package' };
     },
     (p: typeof project) => {
       p.schematic.parts = p.schematic.parts.filter((part) => part.id !== controller.id);
@@ -120,8 +120,8 @@ test('matching uses native IC variant/package without provenance; names and seco
   assert.equal(projectDatasheetContext(project).status, 'available');
 });
 
-test('workspace observations reject forged specifications, cross-project bindings and hidden extra fields in renderer and service', async () => {
-  const project = await example(2);
+test('workspace observations reject forged specifications, cross-project bindings and hidden extra fields in renderer and service', () => {
+  const project = example(2);
   const context = {
     version: 1,
     capturedAt: new Date().toISOString(),
@@ -173,8 +173,8 @@ test('workspace observations reject forged specifications, cross-project binding
 });
 
 test('the host exposes an origin-bound read query while pending Source stays independent', async () => {
-  const first = new ProjectCore(await example(0));
-  const second = new ProjectCore(await example(6));
+  const first = new ProjectCore(example(0));
+  const second = new ProjectCore(example(6));
   for (const core of [first, second]) {
     const host = createCapabilityHost();
     const ports = {

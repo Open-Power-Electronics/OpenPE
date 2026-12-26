@@ -1,4 +1,5 @@
-import { referenceExamples, createReferenceExample } from '../lib/reference-examples';
+import { createHomeExample } from '../scripts/read-example-project';
+import { referenceExamples } from '../lib/reference-catalog';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { switchingStageFixture } from './fixtures/switching-stage';
@@ -44,8 +45,8 @@ test('output timing stays finite, positive and bounded for short runs and overfl
 
 test('curated Home decks preserve displayed 10/50 ms timing with renderer/service parity', () => {
   for (const d of [
-    createReferenceExample('reference-lm25017-wson8-flybuck').schematic,
-    createReferenceExample('reference-lm27761-wson8-pump').schematic,
+    createHomeExample('reference-lm25017-wson8-flybuck').schematic,
+    createHomeExample('reference-lm27761-wson8-pump').schematic,
   ]) {
     for (const durationMs of [10, 50])
       for (const maximumStepUs of [0.2, 0.1]) {
@@ -70,8 +71,8 @@ test('curated Home decks preserve displayed 10/50 ms timing with renderer/servic
 
 test('renderer and service accept 10 ms / 0.5 µs for every supported example', () => {
   const circuits = [
-    ...referenceExamples.map((example) => createReferenceExample(example.id).schematic),
-    ...referenceExamples.map((example) => createReferenceExample(example.id).schematic),
+    ...referenceExamples.map((example) => createHomeExample(example.id).schematic),
+    ...referenceExamples.map((example) => createHomeExample(example.id).schematic),
     switchingStageFixture(),
   ];
   for (const d of circuits) {
@@ -85,10 +86,10 @@ test('renderer and service accept 10 ms / 0.5 µs for every supported example', 
 
 test('timing has no duration, step, interval-count, PWM-period or estimated-output limits', () => {
   const circuits = [
-    createReferenceExample('reference-lm2596-to220-5-buck').schematic,
-    createReferenceExample('reference-lm2596-to220-5-buck').schematic,
-    createReferenceExample('reference-lm2598-to220-7-buck').schematic,
-    createReferenceExample('reference-lm27761-wson8-pump').schematic,
+    createHomeExample('reference-lm2596-to220-5-buck').schematic,
+    createHomeExample('reference-lm2596-to220-5-buck').schematic,
+    createHomeExample('reference-lm2598-to220-7-buck').schematic,
+    createHomeExample('reference-lm27761-wson8-pump').schematic,
     switchingStageFixture(),
   ];
   for (const d of circuits) {
@@ -111,7 +112,7 @@ test('timing has no duration, step, interval-count, PWM-period or estimated-outp
 
 test('timing requires finite positive solver inputs, with errors in displayed units', () => {
   for (const d of [
-    createReferenceExample('reference-lm2596-to220-5-buck').schematic,
+    createHomeExample('reference-lm2596-to220-5-buck').schematic,
     switchingStageFixture(),
   ]) {
     const config = defaultTransient(d);

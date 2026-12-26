@@ -4,7 +4,7 @@ import { routePoints, type PCBSelection } from './pcb-layout';
 import { pointSegmentDistance, segmentDistance, squaredDistance } from './pcb-collision';
 import { preparePCBDragAnchors, trackTouchesAnchor } from './pcb-track-anchors';
 import { preparePCBArtworkObstacles } from './pcb-routing-artwork';
-import { createPCBRouter } from './pcb-routing';
+import { createPCBRouteBudget, createPCBRouter } from './pcb-routing';
 import type { PCBTrackDragPreview } from './pcb-track-drag';
 
 type Track = PCB['tracks'][number];
@@ -61,11 +61,7 @@ export function createPCBTrackChainDrag(
       Math.abs(Math.abs(direction.x) - Math.abs(direction.y)) > 0.00005
     )
       return;
-    let work = 0;
-    const spend = (units = 1) => {
-      work += units;
-      if (work > 2_000_000) throw new Error(limitMessage);
-    };
+    const { spend, reset } = createPCBRouteBudget(limitMessage);
     const anchors = preparePCBDragAnchors(board, {
       netId: leader.netId,
       layer: leader.layer,
@@ -180,7 +176,7 @@ export function createPCBTrackChainDrag(
       leaderId: leader.id,
       preview(delta, posture = false) {
         try {
-          work = 0;
+          reset();
           if (![delta.x, delta.y].every((n) => Number.isFinite(n) && Math.abs(n) <= 200000))
             return fail('Connected drag coordinates are outside the supported range.');
           const amount = cross(along, delta) / dot(along, along);

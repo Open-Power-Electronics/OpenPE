@@ -2466,10 +2466,9 @@ function LayoutEditor({
     };
     // Measure the shell first. Only mount the board tree with its actual
     // camera and host size, including a view first opened in a hidden tab.
-    const observer = new ResizeObserver(() => {
-      if (previous) update();
-      else flushSync(update);
-    });
+    // Keep the board and its overlay at the same screen coordinates during
+    // a dock drag. Each new viewBox must be committed before paint.
+    const observer = new ResizeObserver(() => flushSync(update));
     observer.observe(host.current);
     return () => observer.disconnect();
   }, []);

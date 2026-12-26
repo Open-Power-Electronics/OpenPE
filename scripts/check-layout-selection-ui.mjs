@@ -1,8 +1,7 @@
 import { runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
 import { closeDisplayDrawer, toggleLayoutVisualization } from './visualization-test-helpers.mjs';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { build } from 'esbuild';
+import { buildRendererFixture } from './renderer-fixture-helpers.mjs';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 
@@ -13,22 +12,14 @@ const { createEmptyPCB, flipPCBFootprint } = await tsImport(
 );
 
 // Isolated renderer: real pointer dispatch, no Electron, user data or service requests.
-const bundle = await build({
-  stdin: {
-    contents: `import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
+const mountFixture = await buildRendererFixture({
+  layoutEditor: `import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
       import LayoutEditor from './components/LayoutEditor';
       function Test(){const [board,setBoard]=useState(window.fixture.board);
         return <LayoutEditor board={board} schematic={window.fixture.schematic} active
           onCommit={next=>{window.lastBoard=next;window.commits++;setBoard(next);return true}}
           annotations={[]} annotationSessionId="selection" onAnnotationsChange={()=>{}}/>}
       createRoot(document.getElementById('root')).render(<Test/>);`,
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
 });
 const outline = (id, minX = -1, minY = -1, maxX = 1, maxY = 1) => ({
   id,
@@ -145,15 +136,9 @@ try {
       },
       { board, schematic: emptyCircuit() },
     );
-    for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
-      await page.addStyleTag({ content: await readFile(file, 'utf8') });
-    await page.addStyleTag({
-      content: 'html,body,#root{height:100%;margin:0}.layout-editor{height:100%}',
-    });
-    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    await mountFixture(page);
     const canvas = page.getByTestId('layout-canvas');
     await canvas.waitFor();
-    const button = (name) => page.getByRole('button', { name, exact: true });
     // These cases exercise footprint pickup through copper, rather than pad inspection.
     await toggleLayoutVisualization(page, 'Selection');
     await page
@@ -171,6 +156,13 @@ try {
         const at = new DOMPoint(p.x, p.y).matrixTransform(svg.getScreenCTM());
         return { x: at.x, y: at.y };
       }, point);
+    const changeView = async (name) => {
+      await closeDisplayDrawer(page, 'Properties');
+      // The canvas menu offers view actions only when the selection is empty.
+      await canvas.press('Escape');
+      assert.equal(await canvas.locator('.layout-footprint.selected').count(), 0);
+      await runCanvasAction(page, name);
+    };
     const clickA = async (point = { x: 20, y: 20 }) => {
       const at = await screenPoint(point);
       await page.mouse.click(at.x, at.y);
@@ -188,13 +180,25 @@ try {
     await clickA();
     // The interior remains selectable without requiring a click directly on copper.
     if (!test.overlap) await clickA({ x: 20.75, y: 20.75 });
-    await closeDisplayDrawer(page, 'Properties');
-    await runCanvasAction(page, 'Actual size (100%)');
+    await changeView('Actual size (100%)');
+    // Measure the presented view after the zoom, before resizing the window.
+    const actualSize = () =>
+      page.waitForFunction(() => {
+        const svg = document.querySelector('[data-testid="layout-canvas"]');
+        return Math.abs(svg.getScreenCTM().a - 96 / 25.4) < 0.001;
+      });
+    const center = () =>
+      canvas.evaluate((svg) => {
+        const { x, y, width, height } = svg.viewBox.baseVal;
+        return [x + width / 2, y + height / 2];
+      });
+    await actualSize();
+    const before = await center();
     await page.setViewportSize({ width: 900, height: 640 });
-    await page.waitForTimeout(100);
+    await actualSize();
+    assert.ok((await center()).every((n, i) => Math.abs(n - before[i]) < 0.001));
     await clickA();
-    await closeDisplayDrawer(page, 'Properties');
-    await runCanvasAction(page, 'Fit board to canvas');
+    await changeView('Fit board to canvas');
     await canvas.press('Control+Home');
     const at = await screenPoint({ x: 20, y: 20 });
     await page.mouse.move(at.x, at.y);

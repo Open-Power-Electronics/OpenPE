@@ -1,6 +1,5 @@
 import { readSource, projectHistory, selectSourceFile } from './source-editor-test-helpers.mjs';
-import { _electron as electron } from 'playwright';
-import { electronTestLaunch } from './electron-test-launch.mjs';
+import { desktopTestPage, launchDesktopTest } from './electron-test-launch.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile, copyFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -10,18 +9,9 @@ const designDirectory = path.join(runDirectory, 'design');
 await mkdir(designDirectory, { recursive: true });
 const designFile = path.join(designDirectory, 'rectifier.kicad_sch');
 await copyFile('examples/lm2596-to220-5-buck/lm2596-to220-5-buck.kicad_sch', designFile);
-const application = await electron.launch({
-  ...electronTestLaunch(),
-  env: {
-    ...process.env,
-    OPENPE_TEST: '1',
-    OPENPE_DEV_URL: '',
-    OPENPE_DATA_DIR: path.join(runDirectory, 'profile'),
-  },
-});
+const application = await launchDesktopTest(path.join(runDirectory, 'profile'));
 try {
-  const page = await application.firstWindow();
-  await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show());
+  const page = await desktopTestPage(application);
   page.setDefaultTimeout(15000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));

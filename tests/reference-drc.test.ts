@@ -1,12 +1,13 @@
+import { createHomeExample } from '../scripts/read-example-project';
+import { referenceExamples } from '../lib/reference-catalog';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { referenceExamples, createReferenceExample } from '../lib/reference-examples';
 import { runPCBDesignRules } from '../lib/pcb-drc';
 import { worldZones } from '../lib/pcb-polygons';
 
 for (const example of referenceExamples) {
   test(`${example.id}: default DRC accepts saved fills and warns only for missing fills`, () => {
-    const project = createReferenceExample(example.id);
+    const project = createHomeExample(example.id);
     const board = project.pcb!;
     const before = structuredClone(board);
     const report = runPCBDesignRules(board, {

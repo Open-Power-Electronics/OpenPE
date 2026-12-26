@@ -1,9 +1,9 @@
 // Repeatable in-memory timings; never opens Electron, providers or a solver,
 // reads application data, downloads resources or writes project files.
 // Usage: node --import tsx scripts/benchmark-project-runtime.ts [example filter | all] [samples: 1-100]
+import { readExampleProject } from './read-example-project';
 import assert from 'node:assert/strict';
 import { ProjectCore } from '../core/project-core';
-import { createHomeExample } from '../lib/create-home-example';
 import { homeExampleCatalog } from '../lib/home-examples';
 import { createNativeProjectDirtyChecker } from '../lib/native-project-dirty';
 import { projectNativeFiles } from '../lib/project';
@@ -22,7 +22,7 @@ const round = (value: number) => Math.round(value * 10000) / 10000;
 for (const entry of cases) {
   // Retain fixture identifiers so each checkout receives identical input bytes.
   const openingStart = performance.now();
-  const core = new ProjectCore(createHomeExample(entry.id, (id) => id));
+  const core = new ProjectCore(readExampleProject(entry.id));
   console.log(
     JSON.stringify({
       id: entry.id,

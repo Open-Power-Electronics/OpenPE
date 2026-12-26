@@ -11,10 +11,10 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
 import { tsImport } from 'tsx/esm/api';
+import { readExampleProject } from './format-test-project.mjs';
 
 const { emptyCircuit } = await tsImport('../lib/circuit.ts', import.meta.url);
 const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
-const { parseProject } = await tsImport('../lib/project.ts', import.meta.url);
 
 // An isolated renderer with coordinate-based pointer input and no desktop or native access.
 const bundle = await build({
@@ -592,8 +592,7 @@ try {
   assert.deepEqual(errors, [], 'No renderer errors.');
   await clean();
 
-  const sources = JSON.parse(await readFile('lib/reference-examples.json', 'utf8'));
-  const lm = parseProject(sources['reference-lm2596-to220-5-buck']).pcb;
+  const lm = readExampleProject('reference-lm2596-to220-5-buck').pcb;
   await page.evaluate((board) => window.replaceBoard(board), lm);
   await runCanvasAction(page, 'Fit board to canvas');
   await setLayoutVisibility(page, 'B.Cu', true);

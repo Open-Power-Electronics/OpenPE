@@ -1,10 +1,11 @@
 import { defaultAgentPreferences } from '../server/workspace-format.mjs';
-import { formatTestProjectSource } from './format-test-project.mjs';
+import { formatTestProjectSource, exampleWorkspaceSource } from './format-test-project.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { build } from 'esbuild';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
+import homeManifest from '../resources/example-catalog/home-manifest.json' with { type: 'json' };
 
 import { parseProject, projectNativeFiles } from '../server/project-format.mjs';
 import { fillSource, readSource } from './source-editor-test-helpers.mjs';
@@ -36,29 +37,6 @@ const options = {
   metafile: true,
   outdir: outputDirectory,
   define: { 'process.env.NODE_ENV': '"production"' },
-  plugins: [
-    {
-      name: 'count-local-example-factories',
-      setup(builder) {
-        builder.onLoad(
-          { filter: /[\\/]lib[\\/]create-home-example\.ts$/ },
-          async ({ path: file }) => {
-            const original = await readFile(file, 'utf8');
-            const marker = '  const native = powerProjects.get(id);';
-            assert.ok(
-              original.includes(marker),
-              'Instrumentation counts the real example factory.',
-            );
-            return {
-              contents: original.replace(marker, `  window.localExampleFactories++;\n${marker}`),
-              loader: 'ts',
-              resolveDir: path.dirname(file),
-            };
-          },
-        );
-      },
-    },
-  ],
 };
 const bundle = await build(options);
 const { outputs } = bundle.metafile;
@@ -91,6 +69,8 @@ const deferredEntries = [
   'components/AboutDialog.tsx',
   'components/AgentMarkdown.tsx',
 ];
+const homeCatalog = [...homeManifest.examples, ...homeManifest.references];
+const projectData = homeCatalog.map(({ id }) => `lib/home-project-data/${id}.json`);
 for (const deferred of [
   ...deferredEntries,
   '@codemirror/',
@@ -99,10 +79,8 @@ for (const deferred of [
   'components/drawing/batch.ts',
   'node_modules/katex/',
   'node_modules/react-markdown/',
-  'lib/reference-examples.json',
-  'lib/power-examples.json',
-  'lib/emc-flyback-example.json',
-  'lib/pfc-boost-stm32-example.json',
+  'lib/home-preview-sheets.json',
+  'lib/home-project-data/',
 ])
   assert.ok(
     !startupInputs.some((input) => input.includes(deferred)),
@@ -133,14 +111,29 @@ const sizes = {
   deferredMarkdownBytes: eagerMarkdownBytes - afterBytes,
   reductionPercent: +((1 - afterBytes / beforeBytes) * 100).toFixed(1),
 };
-const exampleDataChunks = new Set(
-  Object.entries(bundle.metafile.outputs)
-    .filter(([, output]) =>
-      Object.keys(output.inputs).some((input) => input.endsWith('lib/reference-examples.json')),
-    )
-    .map(([file]) => '/bundles/' + path.basename(file)),
+const previewFiles = staticClosure(entryFile('components/HomeThumbnail.tsx'));
+const previewInputs = [...previewFiles].flatMap((file) => Object.keys(outputs[file].inputs));
+assert.ok(previewInputs.includes('lib/home-preview-sheets.json'));
+const browserFactory = entryFile('lib/browser-home-example.ts');
+const factoryInputs = [...staticClosure(browserFactory)].flatMap((file) =>
+  Object.keys(outputs[file].inputs),
 );
-assert.ok(exampleDataChunks.size, 'Home example data is emitted in a deferred chunk.');
+for (const pack of projectData) {
+  for (const inputs of [previewInputs, factoryInputs])
+    assert.ok(!inputs.some((input) => input.includes(pack)), `Unexpected eager ${pack}.`);
+}
+const projectFiles = projectData.map(entryFile);
+for (const [index, file] of projectFiles.entries()) {
+  const inputs = [...staticClosure(file)].flatMap((item) => Object.keys(outputs[item].inputs));
+  assert.deepEqual(
+    projectData.filter((name) => inputs.some((input) => input.includes(name))),
+    [projectData[index]],
+  );
+}
+sizes.largestExampleBytes = Math.max(...projectFiles.map((file) => outputs[file].bytes));
+sizes.allExampleBytes = projectFiles.reduce((sum, file) => sum + outputs[file].bytes, 0);
+const previewChunk = '/bundles/' + path.basename(entryFile('components/HomeThumbnail.tsx'));
+const projectChunk = '/bundles/' + path.basename(browserFactory);
 if (bundleOnly) {
   console.log(JSON.stringify(sizes));
   process.exit(0);
@@ -148,11 +141,7 @@ if (bundleOnly) {
 
 // Code-split renderer and in-memory native/service fixtures. No Electron or user data.
 const source = formatTestProjectSource();
-const emcSource = await readFile('lib/emc-flyback-example.json', 'utf8');
-const homeManifest = JSON.parse(
-  await readFile('resources/example-catalog/home-manifest.json', 'utf8'),
-);
-const homeCatalog = [...homeManifest.examples, ...homeManifest.references];
+const emcSource = exampleWorkspaceSource('emc-flyback-demo');
 assert.equal(homeCatalog.length, 16);
 assert.equal(new Set(homeCatalog.map((entry) => entry.id)).size, 16);
 const projectId = '00000000-0000-4000-8000-000000000001';
@@ -205,7 +194,6 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   page.setDefaultTimeout(15000);
   await page.addInitScript(({ examples, references }) => {
-    window.localExampleFactories = 0;
     window.openpe = {
       titleBarOverlay: false,
       writeWorkspaceRecovery: async (content) => {
@@ -292,8 +280,12 @@ try {
       return route.fulfill({ body: await readFile('public' + url.pathname) });
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
-  const mount = async () => {
+  const mount = async (desktop = true) => {
     await page.goto('http://localhost');
+    if (!desktop)
+      await page.evaluate(() => {
+        delete window.openpe;
+      });
     for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
       await page.addStyleTag({ content: await readFile(file, 'utf8') });
     for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
@@ -319,7 +311,7 @@ try {
     );
   assert.equal(simulationChecks, 0);
   assert.equal(
-    [...requested].some((url) => exampleDataChunks.has(url)),
+    requested.has(previewChunk) || requested.has(projectChunk),
     false,
     'Recovering a project does not fetch Home example data.',
   );
@@ -467,19 +459,18 @@ try {
     homeManifest.examples.length,
   );
   assert.ok(
-    [...requested].some((url) => exampleDataChunks.has(url)),
+    requested.has(previewChunk),
     'Home loads bundled example data when idle previews need it.',
   );
   assert.equal(
-    await page.evaluate(() => window.localExampleFactories),
-    0,
-    'Thumbnails never construct editable project copies.',
+    requested.has(projectChunk),
+    false,
+    'Thumbnails never fetch the browser project factory.',
   );
   // Both desktop opens read the host's prepared project. Count the host
   // requests independently from the renderer factory and preview loader.
   const nativeId = '00000000-0000-4000-8000-000000000002';
   const buck = 'reference-lm2596-to220-5-buck';
-  const references = JSON.parse(await readFile('lib/reference-examples.json', 'utf8'));
   await page.evaluate(
     ({ buck, source, emcSource, nativeId }) => {
       window.nativeExampleOpens = [];
@@ -501,7 +492,7 @@ try {
         };
       };
     },
-    { buck, source: references[buck], emcSource, nativeId },
+    { buck, source: exampleWorkspaceSource(buck), emcSource, nativeId },
   );
   const examples = page.getByRole('region', { name: 'Examples', exact: true });
   const more = examples.getByRole('button', { name: 'Load more', exact: true });
@@ -571,9 +562,9 @@ try {
     'Opening the native example renders every component in the current schematic.',
   );
   assert.equal(
-    await page.evaluate(() => window.localExampleFactories),
-    0,
-    'Desktop opens never construct discarded renderer examples.',
+    requested.has(projectChunk),
+    false,
+    'Desktop opens never fetch the browser project factory.',
   );
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
   await button('Home').click();
@@ -585,6 +576,22 @@ try {
     'Reopening an active native example selects its retained editor.',
   );
   assert.equal(await page.locator(`[data-project-id="${nativeId}"]`).count(), 1);
+  const fetchedExamples = () =>
+    homeCatalog
+      .filter((_, i) => requested.has('/bundles/' + path.basename(projectFiles[i])))
+      .map(({ id }) => id);
+  assert.deepEqual(fetchedExamples(), [], 'Native opens never fetch browser data.');
+  recovery = { ...recovery, documents: [], activeDocumentId: null };
+  await mount(false);
+  await button('Open EMC Flyback example').click();
+  await page.getByTestId('schematic-canvas').waitFor();
+  assert.deepEqual(fetchedExamples(), ['emc-flyback-demo']);
+  assert.equal(
+    await page.getByTestId('schematic-canvas').locator('.part').count(),
+    parseProject(emcSource).schematic.parts.length,
+    'Browser open reconstructs the complete selected project.',
+  );
+  assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify(sizes));
   console.log(

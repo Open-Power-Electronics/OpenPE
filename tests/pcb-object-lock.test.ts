@@ -1,6 +1,6 @@
+import { createHomeExample } from '../scripts/read-example-project';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createHomeExample } from '../lib/create-home-example';
 import { uid } from '../lib/circuit';
 import { ProjectCore } from '../core/project-core';
 import { pcbLockObject, setPCBLocked, type PCBLockTarget } from '../lib/pcb-lock';

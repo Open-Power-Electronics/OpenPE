@@ -40,6 +40,12 @@ test('packaged module hosts are explicit for macOS arm64, Windows x64 and Linux 
   );
   assert.equal(packagedHost('linux', 'x64').canvas, '@napi-rs/canvas-linux-x64-gnu');
   assert.throws(() => packagedHost('linux', 'arm64'), /Unsupported package host/);
+  assert.equal(
+    packagedHost('win32', 'x64', 'release-size-check').resources,
+    path.join(root, 'release-size-check', 'win-unpacked', 'resources'),
+  );
+  for (const invalid of ['..', 'release-../outside', 'release-x\\other', 'release-other/path'])
+    assert.throws(() => packagedHost('win32', 'x64', invalid), /release directory/);
 });
 
 test('Linux package checks require the GNU native canvas binding', () => {

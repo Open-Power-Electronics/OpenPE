@@ -1,10 +1,11 @@
+import { readExampleProject } from './read-example-project';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { ProjectCore } from '../core/project-core';
-import { parseProject, serializeProject, projectNativeFiles } from '../lib/project';
+import { serializeProject, projectNativeFiles } from '../lib/project';
 import { startServer } from '../server/index.mjs';
 import { atomicWrite } from '../server/atomic-write.mjs';
 const root = await mkdtemp(path.join(tmpdir(), 'openpe-step-component-real-'));
@@ -14,7 +15,7 @@ const launch = startServer as unknown as (
 const grant = '00000000-0000-4000-8000-000000000001';
 let server: Awaited<ReturnType<typeof startServer>> | undefined;
 try {
-  const project = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+  const project = readExampleProject('emc-flyback-demo');
   const footprint = project.pcb!.footprints.find((f) => f.symbolId && f.models?.length)!;
   const existing = footprint.models![0];
   const modelFile = path.resolve(

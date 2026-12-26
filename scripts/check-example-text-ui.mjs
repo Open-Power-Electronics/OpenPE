@@ -14,7 +14,7 @@ const bundle = await build({
   stdin: {
     contents: `import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
       import Canvas from './components/Canvas';
-      import {createHomeExample} from './lib/create-home-example';
+      import {openBrowserExample} from './lib/browser-home-example';
       import {projectSchematicPages} from './lib/kicad-project';
       import {defaultSchematicLayers} from './lib/schematic-layers';
       import {pinPositions} from './lib/circuit';
@@ -34,10 +34,9 @@ const bundle = await build({
         }
         return {xs,owners,refs:Object.fromEntries(d.parts.filter(p=>owners[p.id]!==undefined).map(p=>[p.ref,owners[p.id]]))};
       }
-      function Fixture(){const [project,setProject]=useState(createHomeExample(window.exampleId,id=>id));
+      function Fixture({project}){
         const [sheet,setSheet]=useState(0);
         const pages=React.useMemo(()=>projectSchematicPages(project),[project]);
-        window.chooseExample=id=>{const next=createHomeExample(id,id=>id);window.expectedProjectId=next.id;setSheet(0);setProject(next);};
         window.chooseSheet=setSheet;
         window.pageNames=pages.map(item=>item.fileName);
         window.sheetIndex=sheet;
@@ -47,7 +46,12 @@ const bundle = await build({
           onSelect={()=>{}} tool="select" setTool={()=>{}} kind="R"
           annotations={[]} annotationSessionId="example-text" onAnnotationsChange={()=>{}} onCommit={()=>false} fitKey={1}
           onPosition={()=>{}} grid={false} gridSpacing={1.27} layers={defaultSchematicLayers}/>}
-      createRoot(document.getElementById('root')).render(<Fixture/>);`,
+      const root=createRoot(document.getElementById('root'));
+      window.chooseExample=async id=>{
+        const project=await openBrowserExample(id,key=>key);
+        window.expectedProjectId=project.id;
+        root.render(<Fixture key={id} project={project}/>);
+      };`,
     resolveDir: process.cwd(),
     loader: 'tsx',
   },
@@ -142,12 +146,11 @@ try {
     }),
   );
   await page.goto('http://localhost/');
-  await page.evaluate((id) => {
+  await page.evaluate(() => {
     // Inspect the complete SVG export geometry, including wires and symbol
     // strokes that the WebGPU compositor would mask after its first frame.
     Object.defineProperty(navigator, 'gpu', { value: undefined });
-    window.exampleId = id;
-  }, catalog[0].id);
+  });
   await page.addStyleTag({ content: css });
   await page.addStyleTag({
     content: 'html,body,#root,.canvas-wrap{height:100%;margin:0} body{overflow:hidden}',

@@ -955,7 +955,9 @@ export default function EmcAnalysisPanel({
           variant="quiet"
           busy={pending}
           busyLabel="Checking…"
-          title={hasIntent ? undefined : 'Assign a net, connector or decoupling pair first.'}
+          aria-description={
+            hasIntent ? undefined : 'Assign a net, connector or decoupling pair first.'
+          }
           disabled={!canCheck}
           onClick={() => void check()}
         />

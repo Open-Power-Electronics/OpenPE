@@ -5,29 +5,56 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { _electron as electron } from 'playwright';
 import nativeProject from '../electron/native-project.cjs';
-import { projectFromNativeFiles } from '../server/project-format.mjs';
+import { serializeNativeProject } from '../server/project-format.mjs';
+import manifest from '../resources/example-catalog/home-manifest.json' with { type: 'json' };
 
-// Opt-in native IPC regression: Home skips preparation; explicit opening joins it.
-// The isolated bootstrap delays work without adding test switches to production.
+// Isolate both destinations and the profile. Only native project files and
+// their declared models are needed for this desktop IPC check.
 await mkdir('test-results', { recursive: true });
 const root = await mkdtemp(path.resolve('test-results/startup-gate-'));
 const profile = path.join(root, 'profile');
+const examples = path.join(root, 'examples');
+const history = path.join(profile, 'project-history-v1');
+async function fixture(id) {
+  const entry = manifest.references.find((item) => item.id === id);
+  const filename = entry.file + '.kicad_pro';
+  const native = await nativeProject.readNativeProject(
+    path.resolve(manifest.sourceRoots.examples, entry.directory, filename),
+  );
+  const source = serializeNativeProject(native);
+  const directory = path.join(examples, entry.directory);
+  for (const file of native.files) {
+    const target = path.join(directory, file.name);
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, file.source, { encoding: file.encoding ?? 'utf8', flag: 'wx' });
+  }
+  const file = path.join(directory, filename);
+  const normalized = process.platform === 'win32' ? file.toLowerCase() : file;
+  const repo = createHash('sha256').update(normalized).digest('hex') + '.git';
+  return { key: 'example:' + id, source, repo };
+}
+const first = await fixture('reference-lm2596-to220-5-buck');
+const second = await fixture('reference-tps61046-bga6-boost');
+const head = async ({ repo }) =>
+  (await readFile(path.join(history, repo, 'refs/heads/main'), 'utf8')).trim();
+
+// Pause just the first project's real Git operation without adding test
+// switches to production. Keep the fixture root local to this Electron process.
 const bootstrap = path.join(root, 'main.cjs');
 await writeFile(
   bootstrap,
   `
 (async () => {
-  const { ExampleProjects } = await import(${JSON.stringify(pathToFileURL(path.resolve('server/example-projects.mjs')).href)});
-  const prepare = ExampleProjects.prototype.prepare;
+  require(${JSON.stringify(path.resolve('resources/example-catalog/home-manifest.json'))}).sourceRoots.examples =
+    ${JSON.stringify(path.relative(process.cwd(), examples))};
+  const { ProjectHistory } = await import(${JSON.stringify(pathToFileURL(path.resolve('server/project-history.mjs')).href)});
+  const seed = ProjectHistory.prototype.ensureExampleInitial;
   let release;
   const gate = new Promise(resolve => { release = resolve; });
-  globalThis.startupCheck = { calls: 0, release, complete: false };
-  ExampleProjects.prototype.prepare = async function () {
-    globalThis.startupCheck.calls++;
-    await gate;
-    const warnings = await prepare.call(this);
-    globalThis.startupCheck.complete = true;
-    return warnings;
+  globalThis.startupCheck = { calls: 0, release };
+  ProjectHistory.prototype.ensureExampleInitial = async function (...args) {
+    if (++globalThis.startupCheck.calls === 1) await gate;
+    return seed.apply(this, args);
   };
   require(${JSON.stringify(path.resolve('electron/main.cjs'))});
 })();
@@ -40,63 +67,40 @@ const application = await electron.launch({
 try {
   const page = await application.firstWindow();
   page.setDefaultTimeout(60_000);
+  const calls = () => application.evaluate(() => globalThis.startupCheck.calls);
+  const open = ({ key }) => page.evaluate((id) => window.openpe.openDefaultExample(id), key);
+  const verify = async (result, expected) => {
+    assert.equal(result.warning, undefined);
+    assert.ok(result.source === expected.source, 'Expected the validated native snapshot.');
+    await page.evaluate((fileId) => window.openpe.releaseFile(fileId), result.fileId);
+    const commit = await head(expected);
+    assert.match(commit, /^[a-f0-9]{40}$/);
+    return commit;
+  };
   await page.getByRole('textbox', { name: 'Describe your circuit', exact: true }).waitFor();
-  assert.equal(await application.evaluate(() => globalThis.startupCheck.calls), 0);
-  assert.equal(await application.evaluate(() => globalThis.startupCheck.complete), false);
-  await page.evaluate(() => {
+  assert.equal(await calls(), 0);
+  await assert.rejects(readdir(history), { code: 'ENOENT' });
+  await page.evaluate((id) => {
     window.openedEarly = false;
-    window.pendingExample = window.openpe
-      .openDefaultExample('example:reference-lm2596-to220-5-buck')
-      .then((result) => {
-        window.openedEarly = true;
-        return result;
-      });
-  });
+    window.pendingExample = window.openpe.openDefaultExample(id).then((result) => {
+      window.openedEarly = true;
+      return result;
+    });
+  }, first.key);
   await page.getByRole('button', { name: 'New project', exact: true }).click();
   await page.getByTestId('schematic-canvas').waitFor();
-  assert.equal(await application.evaluate(() => globalThis.startupCheck.calls), 1);
-  assert.equal(
-    await page.evaluate(() => window.openedEarly),
-    false,
-    'Example IPC waits for preparation while ordinary project creation stays interactive.',
-  );
+  assert.equal(await calls(), 1);
+  await verify(await open(second), second);
+  assert.deepEqual(await readdir(history), [second.repo]);
+  assert.equal(await page.evaluate(() => window.openedEarly), false);
   await application.evaluate(() => globalThis.startupCheck.release());
-  const result = await page.evaluate(() => window.pendingExample);
-  assert.equal(await application.evaluate(() => globalThis.startupCheck.calls), 1);
-  assert.equal(await application.evaluate(() => globalThis.startupCheck.complete), true);
-  const manifest = JSON.parse(
-    await readFile('resources/example-catalog/home-manifest.json', 'utf8'),
-  );
-  const catalog = [...manifest.examples, ...manifest.references];
-  assert.equal((await readdir(path.join(profile, 'project-history-v1'))).length, catalog.length);
+  const initial = await verify(await page.evaluate(() => window.pendingExample), first);
+  assert.equal(await verify(await open(first), first), initial);
+  assert.equal(await calls(), 3);
+  assert.deepEqual((await readdir(history)).sort(), [first.repo, second.repo].sort());
   await assert.rejects(readdir(path.join(profile, 'example-projects')), { code: 'ENOENT' });
-  for (const entry of catalog) {
-    const directory = path.resolve(manifest.sourceRoots[entry.root], entry.directory);
-    const nativePath = path.join(directory, `${entry.file}.kicad_pro`);
-    const normalized = process.platform === 'win32' ? nativePath.toLowerCase() : nativePath;
-    const repository = createHash('sha256').update(normalized).digest('hex') + '.git';
-    assert.match(
-      (
-        await readFile(
-          path.join(profile, 'project-history-v1', repository, 'refs/heads/main'),
-          'utf8',
-        )
-      ).trim(),
-      /^[a-f0-9]{40}$/,
-    );
-    const project = projectFromNativeFiles(await nativeProject.readNativeProject(nativePath));
-    for (const model of project.simulationModels ?? [])
-      assert.ok((await readFile(path.join(directory, model.file))).length);
-  }
-  assert.equal(JSON.parse(result.source).format, 'openpe');
-  await page.evaluate((fileId) => window.openpe.releaseFile(fileId), result.fileId);
-  const reopened = await page.evaluate(() =>
-    window.openpe.openDefaultExample('example:reference-lm2596-to220-5-buck'),
-  );
-  assert.equal(await application.evaluate(() => globalThis.startupCheck.calls), 1);
-  await page.evaluate((fileId) => window.openpe.releaseFile(fileId), reopened.fileId);
   console.log(
-    'Desktop startup: Home skips example checks; explicit example IPC waits for all sixteen native KiCad/model/history preparations; preparation runs once.',
+    'Desktop startup passed. Home opens no history. Selected projects initialize independently and reopen the same version.',
   );
 } finally {
   await application.close();

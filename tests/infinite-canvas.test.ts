@@ -1,3 +1,5 @@
+import { readExampleProject } from '../scripts/read-example-project';
+import { referenceExamples } from '../lib/reference-catalog';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -13,7 +15,6 @@ import {
 } from '../lib/project';
 import { child, parseSExpr, writeSExpr } from '../lib/sexpr';
 import { parseProject as parseServiceProject } from '../server/project-format.mjs';
-import referenceSnapshots from '../lib/reference-examples.json';
 
 test('infinite-canvas schematics retain off-page coordinates without paper in projects or exports', () => {
   const circuit = emptyCircuit();
@@ -62,47 +63,25 @@ test('canonical schematic paper metadata is rejected by renderer and service', (
   assert.throws(() => serializeProject(createProject(circuit)), /infinite canvas/);
 });
 
-test('all editable examples and bundled snapshots are paper-free and native exports agree', () => {
-  const files: string[] = [];
+test('all editable examples are paper-free and native exports agree', () => {
   const visit = (directory: string) => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      if (entry.name === 'upstream') continue;
       const file = path.join(directory, entry.name);
+      assert.ok(!entry.name.endsWith('.openpe.json'), file + ' must use native KiCad files.');
       if (entry.isDirectory()) visit(file);
-      else if (entry.name.endsWith('.openpe.json')) files.push(file);
       else if (entry.name.endsWith('.kicad_sch'))
         assert.equal(child(parseSExpr(readFileSync(file, 'utf8')), 'paper'), undefined, file);
     }
   };
   visit('examples');
-  assert.equal(files.length, 0, 'Home projects use native KiCad files.');
-  files.push(
-    ...readdirSync('tests/fixtures/reference')
-      .filter((name) => name.endsWith('.json'))
-      .map((name) => path.join('tests/fixtures/reference', name)),
-  );
-  assert.equal(files.length, 9, 'Private reference snapshots cover the nine reference circuits.');
-  for (const file of files) {
-    const project = parseProject(readFileSync(file, 'utf8'));
+  assert.equal(referenceExamples.length, 9);
+  for (const { id, file: stem } of referenceExamples) {
+    const project = readExampleProject(id);
+    const native = projectNativeFiles(project, stem + '.kicad_pro');
     assert.equal(
-      file.startsWith(path.join('tests', 'fixtures', 'reference'))
-        ? projectNativeFiles(project, path.basename(file, '.json') + '.kicad_pro').files.find(
-            (item) => item.name.endsWith('.kicad_sch'),
-          )!.source
-        : exportKiCad(project, 'schematic'),
-      readFileSync(
-        file.startsWith(path.join('tests', 'fixtures', 'reference'))
-          ? path.join(
-              'examples',
-              path.basename(file, '.json'),
-              path.basename(file, '.json') + '.kicad_sch',
-            )
-          : file.replace(/\.openpe\.json$/, '.kicad_sch'),
-        'utf8',
-      ),
-      file,
+      native.files.find((item) => item.name === stem + '.kicad_sch')?.source,
+      readFileSync(path.join('examples', stem, stem + '.kicad_sch'), 'utf8'),
+      id,
     );
   }
-  for (const source of Object.values(referenceSnapshots))
-    assert.doesNotThrow(() => parseProject(source));
 });

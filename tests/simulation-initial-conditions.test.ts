@@ -1,5 +1,5 @@
+import { createHomeExample } from '../scripts/read-example-project';
 import { circuitFor } from './power-fixture';
-import { createReferenceExample } from '../lib/reference-examples';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPart, emptyCircuit } from '../lib/circuit';
@@ -8,7 +8,6 @@ import { val } from '../lib/sexpr';
 import { preparePartProperties } from '../lib/part-properties';
 import { createProject, projectFromNativeFiles } from '../lib/project';
 import { ProjectCore } from '../core/project-core';
-import { createHomeExample } from '../lib/create-home-example';
 import { switchingStageFixture } from './fixtures/switching-stage';
 import {
   storagePrimitive,
@@ -79,8 +78,8 @@ test('optional capacitor and inductor initial conditions commit and undo without
 test('ideal, model Buck and curated compilers apply capacitor voltage and inductor current with UIC', () => {
   for (const circuit of [
     switchingStageFixture(),
-    createReferenceExample('reference-lm2598-to220-7-buck').schematic,
-    createReferenceExample('reference-lm2596-to220-5-buck').schematic,
+    createHomeExample('reference-lm2598-to220-7-buck').schematic,
+    createHomeExample('reference-lm2596-to220-5-buck').schematic,
   ]) {
     for (const kind of ['C', 'L'] as const) {
       const part = circuit.parts.find((part) => storagePrimitive(part) === kind)!;
@@ -147,7 +146,7 @@ test('capacitor initialization solves ground-referenced voltages without inventi
 });
 
 test('TPS61046 retains its capacitor polarities and initial voltages while computing model bias', () => {
-  const circuit = createReferenceExample('reference-tps61046-bga6-boost').schematic;
+  const circuit = createHomeExample('reference-tps61046-bga6-boost').schematic;
   circuit.id = 'renamed-circuit';
   circuit.parts.forEach((part, index) => {
     part.ref = `${part.ref.replace(/\d+$/, '')}${index + 100}`;
@@ -173,7 +172,7 @@ test('TPS61046 retains its capacitor polarities and initial voltages while compu
 test('ideal and model compilers preserve capacitor initial voltage while computing unspecified state', () => {
   for (const circuit of [
     switchingStageFixture(),
-    createReferenceExample('reference-tps61046-bga6-boost').schematic,
+    createHomeExample('reference-tps61046-bga6-boost').schematic,
   ]) {
     for (const part of circuit.parts) {
       const fields = partFields(part);

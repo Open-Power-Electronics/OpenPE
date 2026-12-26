@@ -4,11 +4,10 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
-const { parseProject } = await tsImport('../lib/project.ts', import.meta.url);
+import { readExampleProject } from './format-test-project.mjs';
 const { uid } = await tsImport('../lib/circuit.ts', import.meta.url);
 const { findPCBRectangle } = await tsImport('../lib/pcb-outline-resize.ts', import.meta.url);
 const { parseKiCadPCB } = await tsImport('../lib/kicad-pcb.ts', import.meta.url);
-const sources = JSON.parse(await readFile('lib/reference-examples.json', 'utf8'));
 // Actual LM2596 documents with ProjectCore, isolated from Electron/services/user files.
 const bundle = await build({
   stdin: {
@@ -44,7 +43,7 @@ try {
   for (const polygon of [true, false, 'zone']) {
     const isZone = polygon === 'zone';
     const handleAttribute = isZone ? 'data-zone-resize-handle' : 'data-outline-resize-handle';
-    const project = parseProject(sources['reference-lm2596-to220-5-buck']);
+    const project = readExampleProject('reference-lm2596-to220-5-buck');
     const old = project.pcb.graphics.find((g) => g.layer === 'Edge.Cuts');
     if (!polygon) {
       const points = [old.start, ...old.points, old.end];

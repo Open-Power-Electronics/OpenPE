@@ -66,6 +66,7 @@ if (isDirect) {
   process.chdir(root);
   process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
   await run(['scripts/brand-assets.mjs']);
+  process.env.OPENPE_DESKTOP_PACKAGE = '1';
   await run(['scripts/build.mjs']);
   await run(['node_modules/electron-builder/cli.js', ...target, '--publish', 'never']);
   if (platform === 'darwin') {

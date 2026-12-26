@@ -1,3 +1,4 @@
+import { exampleWorkspaceSource } from './format-test-project.mjs';
 import assert from 'node:assert/strict';
 import { readFile, mkdir } from 'node:fs/promises';
 import { build } from 'esbuild';
@@ -20,7 +21,7 @@ const server = await startServer({
     resolve: (id) => (id === grant ? null : undefined),
   },
 });
-const source = await readFile('lib/emc-flyback-example.json', 'utf8');
+const source = exampleWorkspaceSource('emc-flyback-demo');
 const originalProject = parseHostProject(source);
 const selectedFootprint = originalProject.pcb.footprints.find(
   (f) => f.symbolId && f.models?.length,

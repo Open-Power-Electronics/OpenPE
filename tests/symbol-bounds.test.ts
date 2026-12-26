@@ -1,11 +1,11 @@
+import { createHomeExample } from '../scripts/read-example-project';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createReferenceExample } from '../lib/reference-examples';
 import { symbolBodyBounds } from '../lib/symbol-bounds';
 import { parseSExpr } from '../lib/sexpr';
 
 test('adjacent Home diode/capacitor body targets remain separate in either paint order', () => {
-  const d = createReferenceExample('reference-lm2596-to220-5-buck').schematic;
+  const d = createHomeExample('reference-lm2596-to220-5-buck').schematic;
   const diode = d.parts.find((p) => p.ref === 'D1')!,
     capacitor = d.parts.find((p) => p.ref === 'C1')!;
   diode.x = 0; diode.y = 0; diode.rotation = 0;

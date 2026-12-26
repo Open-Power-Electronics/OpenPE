@@ -1,12 +1,11 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import type { Point } from '../lib/circuit';
 import type { PCB } from '../lib/pcb';
 import { ownProjectData } from '../lib/immutable-project';
 import { defaultPCBDisplay, type PCBDisplay } from '../lib/pcb-display';
 import { createEmptyPCB } from '../lib/pcb-layout';
-import { parseProject } from '../lib/project';
 import {
   choosePCBPointCandidate,
   defaultPCBSelectionFilters,
@@ -64,9 +63,7 @@ function compareTrackQueries(board: PCB, points: Point[], variants: PCBDisplay[]
 }
 
 test('EMC track-only pickups match generic candidates filtered after all-category picking', async () => {
-  const board = ownProjectData(
-    parseProject(await readFile('lib/emc-flyback-example.json', 'utf8')),
-  ).pcb!;
+  const board = ownProjectData(readExampleProject('emc-flyback-demo')).pcb!;
   const all = defaultPCBDisplay();
   const points = board.tracks
     .filter((_, index) => index % 31 === 0)

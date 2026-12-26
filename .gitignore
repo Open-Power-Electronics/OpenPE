@@ -16,6 +16,8 @@ node_modules/
 /test-results/
 /rust/pcb-geometry/target/
 /public/pcb-geometry.wasm
+/lib/home-preview-sheets.json
+/lib/home-project-data/
 /promotion/
 /tmp/
 /coverage/
@@ -32,6 +34,7 @@ node_modules/
 /plugins/power-simulation/host/pulsim-build.json
 /resources/examples/
 /resources/assembly-previews/
+/resources/catalog-steps/
 /resources/third-party-source/*
 !/resources/third-party-source/newstroke-10.0.0/
 /resources/example-catalog/simulation/models/

@@ -1,7 +1,7 @@
 import { labelHalfHeight } from './labels';
-import { maskRows } from './geometry';
+import { maskRows, zoneDashLength, zoneDashPeriod } from './geometry';
 
-// The pipeline uses premultiplied sRGB and six vertices per instance. Pixel
+// Each strip draws a triangle or a quad with premultiplied sRGB. Pixel
 // expansion is in the vertex shader so subpixel lines survive deep zoom-out.
 // Local distances and stroke widths stay in mm at every display scale.
 export const vectorWGSL = /* wgsl */ `
@@ -26,8 +26,7 @@ struct Varyings {
   @location(2) ink: vec4f
 ) -> Varyings {
   var out: Varyings;
-  let corners = array<vec2f, 6>(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),
-                                 vec2f(-1,1),vec2f(1,-1),vec2f(1,1));
+  let corners = array<vec2f, 4>(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(1,1));
   let corner = corners[vertexId];
   let view = camera.view;
   var point: vec2f;
@@ -35,6 +34,7 @@ struct Varyings {
   out.ink = ink;
   out.local = vec2f(0);
   if (params.w == -1) {
+    // In a mixed batch the fourth vertex repeats the third, ending the strip.
     let vertices = array<vec2f, 3>(bounds.xy,bounds.zw,params.xy);
     point = vertices[min(vertexId,2u)];
     out.local = point;
@@ -49,7 +49,7 @@ struct Varyings {
     out.local = abs(params.xy + offset) / vec2f(textureDimensions(labels, 0));
     out.shape.x = log2(max(camera.pixel.x,camera.pixel.y)/length(bounds.zw));
   } else {
-    var extent = bounds.zw + params.w;
+    var extent = bounds.zw + max(0.0,params.w);
     var offset = vec2f(0);
     if (params.w == -3) {
       // Bound the sweep in bisector coordinates. A shallow bend should not
@@ -96,12 +96,25 @@ fn copperMask(p: vec2f, slot: f32, aa: f32) -> f32 {
   }
   return coverage;
 }
+// Integral of the on/off pattern, including pixels spanning several dashes.
+fn dashInk(x: f32) -> f32 {
+  let cycles = floor(x / ${zoneDashPeriod});
+  return cycles * ${zoneDashLength} + min(${zoneDashLength}, x - cycles * ${zoneDashPeriod});
+}
 @fragment fn fragment(in: Varyings) -> @location(0) vec4f {
   let s = in.shape;
   let aa = max(camera.pixel.x, camera.pixel.y);
   var coverage = 1.0;
   if (s.w == -1 && s.z>0.0) {
     coverage = copperMask(in.local,s.z,aa);
+  } else if (s.w == -5) {
+    let x = in.local.x + s.x;
+    let phase = fract((x+s.z)/${zoneDashPeriod})*${zoneDashPeriod};
+    let left = phase + max(-0.5*aa,-x);
+    let right = phase + min(0.5*aa,2.0*s.x-x);
+    let along = clamp((dashInk(right)-dashInk(left))/aa,0.0,1.0);
+    let across = clamp(0.5+(s.y-abs(in.local.y))/aa,0.0,min(1.0,2.0*s.y/aa));
+    coverage = along * across;
   } else if (s.w == -4) {
     coverage = textureSampleLevel(labels, filterLabels, in.local, s.x).r;
   } else if (s.w == -2) {

@@ -797,7 +797,7 @@ try {
       'Long comments visibly truncate in the compact row.',
     );
     for (const [index, card] of geometry.cards.entries()) {
-      assert.ok(Math.abs(card.image.width - 40) < 1 && Math.abs(card.image.height - 40) < 1);
+      assert.ok(Math.abs(card.image.width - 28) < 1 && Math.abs(card.image.height - 28) < 1);
       if (index) assert.ok(card.bounds.top >= geometry.cards[index - 1].bounds.bottom - 1);
       assert.equal(card.whiteSpace, 'nowrap');
       assert.equal(card.textOverflow, 'ellipsis');

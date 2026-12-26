@@ -20,13 +20,18 @@ class FakeChild extends EventEmitter {
 function harness(exitCodes: Record<string, number> = {}) {
   const events: string[] = [];
   const pending = new Map<string, FakeChild>();
-  const launches: { step: string; options: SpawnOptions }[] = [];
+  const launches: { step: string; args: readonly string[]; options: SpawnOptions }[] = [];
   const spawnProcess = (file: string, args: readonly string[], options: SpawnOptions) => {
     assert.equal(file, process.execPath);
-    const step = path.basename(args.at(-1)!) === 'build' ? 'next' : path.basename(args.at(-1)!);
+    const script = args.find((arg) => arg.startsWith('scripts/'));
+    const step = script
+      ? path.basename(script)
+      : path.basename(args.at(-1)!) === 'build'
+        ? 'next'
+        : args.at(-1)!;
     const child = new FakeChild();
     events.push(`start ${step}`);
-    launches.push({ step, options });
+    launches.push({ step, args, options });
     pending.set(step, child);
     return child as unknown as ChildProcess;
   };
@@ -66,7 +71,6 @@ test('production build verifies solvers concurrently and checks architecture aft
   await build.finish('check-architecture.mjs');
   await build.finish('prepare-emc-analytical-models.ts');
   await build.finish('download-manufacturer-models.mjs');
-  await build.finish('download-example-models.ts');
   await build.finish('prepare-ngspice.mjs');
   await build.finish('prepare-default-examples.ts');
   await build.finish('prepare-thermal.mjs');
@@ -86,6 +90,7 @@ test('production build verifies solvers concurrently and checks architecture aft
     'Architecture inspects the generated format modules written by this build.',
   );
   assert.equal(order.at(-1), 'start next');
+  assert.ok(build.launches.every(({ args }) => !args.includes('--sidecars')));
   assert.ok(
     [
       'check-architecture.mjs',
@@ -129,7 +134,6 @@ for (const failing of [
         'check-architecture.mjs',
         'prepare-emc-analytical-models.ts',
         'download-manufacturer-models.mjs',
-        'download-example-models.ts',
         'prepare-default-examples.ts',
       ])
         await build.finish(step);
@@ -140,7 +144,7 @@ for (const failing of [
       assert.ok(!build.events.includes('start check-architecture.mjs'));
       assert.ok(!build.events.includes('start prepare-emc-analytical-models.ts'));
       assert.ok(!build.events.includes('start download-manufacturer-models.mjs'));
-      assert.ok(!build.events.includes('start download-example-models.ts'));
+      assert.ok(!build.events.includes('start prepare-default-examples.ts'));
     }
     assert.equal(build.pending.size, 0);
   });
@@ -155,16 +159,15 @@ test('example preparation runs only formats and Home projects', async () => {
   await build.finish('build-format.mjs');
   await build.finish('prepare-emc-analytical-models.ts');
   await build.finish('download-manufacturer-models.mjs');
-  await build.finish('download-example-models.ts');
   await build.finish('prepare-default-examples.ts');
   assert.equal(await result, 0);
+  assert.ok(build.launches.at(-1)?.args.includes('--sidecars'));
   assert.deepEqual(
     build.events.filter((event) => event.startsWith('start')),
     [
       'start build-format.mjs',
       'start prepare-emc-analytical-models.ts',
       'start download-manufacturer-models.mjs',
-      'start download-example-models.ts',
       'start prepare-default-examples.ts',
     ],
   );

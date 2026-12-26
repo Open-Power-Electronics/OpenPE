@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile } from 'node:fs/promises';
-import { build } from 'esbuild';
+import { mkdir, mkdtemp } from 'node:fs/promises';
+import { mountSchematicFixture } from './renderer-fixture-helpers.mjs';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { readNativeProject } from './source-editor-test-helpers.mjs';
@@ -33,7 +33,7 @@ const source = serializeProject(project);
 let baseline;
 const proposal = 'Remove R1.\n\n```openpe\n[{"type":"removePart","ref":"R1"}]\n```';
 const plugins = bundledWorkbenchCatalog();
-let state = {
+const state = {
   version: 2,
   documents: [
     {
@@ -55,20 +55,8 @@ let state = {
   activeDocumentId: '00000000-0000-4000-8000-000000000001',
   ...defaultAgentPreferences,
 };
-const bundle = await build({
-  stdin: {
-    contents:
-      "import React from 'react'; import {createRoot} from 'react-dom/client'; import Workspace from './components/DesktopWorkspace'; createRoot(document.getElementById('root')).render(<Workspace/>);",
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  outdir: 'test-results/schematic-delete-ui-bundle',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
-});
-await mkdir('test-results/schematic-delete', { recursive: true });
+await mkdir('test-results', { recursive: true });
+const shots = await mkdtemp('test-results/schematic-delete-');
 const browser = await chromium.launch({
   channel:
     process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
@@ -79,58 +67,12 @@ try {
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.stack ?? error.message));
-  await page.addInitScript(() => {
-    window.openpe = {
-      titleBarOverlay: false,
-      listExamples: async () => ({ entries: [], warnings: [] }),
-      listRecent: async () => ({ initialized: true, entries: [], warnings: [] }),
-      onRecentChanged: () => () => {},
-      writeWorkspaceRecovery: async (content) => {
-        await fetch('http://localhost/api/state', {
-          method: content === null ? 'DELETE' : 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: content ?? undefined,
-        });
-      },
-      connection: async () => ({ base: 'http://localhost', token: 'test' }),
-      newFile: async () => crypto.randomUUID(),
-      releaseFile: async () => {},
-      projectDirectory: async () => ({ entries: [], truncated: false }),
-      setDirty: async () => {},
-      onCloseRequested: () => () => {},
-    };
-  });
-  await page.route('http://localhost/**', async (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname === '/api/state') {
-      if (route.request().method() === 'GET') return route.fulfill({ json: state });
-      state = route.request().postDataJSON();
-      return route.fulfill({ json: null });
-    }
-    if (url.pathname === '/api/agent-settings')
-      return route.fulfill({ json: { followUpMode: 'queue' } });
-    if (url.pathname === '/api/appearance') return route.fulfill({ json: null });
-    if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
-    if (url.pathname === '/api/models')
-      return route.fulfill({ json: { models: [], defaultModel: '' } });
-    if (url.pathname === '/api/workbench-plugins') return route.fulfill({ json: plugins });
-    if (/^\/(brand|agents|cursors)\/[\w.-]+\.(svg|png)$/.test(url.pathname))
-      return route.fulfill({
-        contentType: url.pathname.endsWith('.svg') ? 'image/svg+xml' : 'image/png',
-        body: await readFile('public' + url.pathname),
-      });
-    if (url.pathname.startsWith('/api/')) throw new Error(`Unexpected API call: ${url.pathname}`);
-    return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
-  });
-  await page.goto('http://localhost');
-  for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
-    await page.addStyleTag({ content: await readFile(file, 'utf8') });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const recovery = await mountSchematicFixture(page, { state, plugins });
   const button = (name) => page.getByRole('button', { name, exact: true });
   const canvas = page.getByTestId('schematic-canvas');
   await canvas.waitFor().catch(async (error) => {
     console.error(errors, await page.locator('body').innerText());
-    await page.screenshot({ path: 'test-results/schematic-delete/startup-failure.png' });
+    await page.screenshot({ path: shots + '/startup-failure.png' });
     throw error;
   });
   await page.waitForFunction(
@@ -140,11 +82,11 @@ try {
     await button('Source').click();
     const current = await readNativeProject(page).catch(async (error) => {
       console.error(errors, await page.locator('body').innerText());
-      await page.screenshot({ path: 'test-results/schematic-delete/source-failure.png' });
+      await page.screenshot({ path: shots + '/source-failure.png' });
       throw error;
     });
     // Private provenance is asserted at the explicit recovery IPC boundary.
-    assert.deepEqual(parseProject(state.documents[0].source).extensions, project.extensions);
+    assert.deepEqual(parseProject(recovery().documents[0].source).extensions, project.extensions);
     await button('Schematic').click();
     await canvas.waitFor();
     return current;
@@ -178,7 +120,7 @@ try {
       before,
       'Scrolling fields retains the deletion button position.',
     );
-    await page.screenshot({ path: 'test-results/schematic-delete/' + name + '-footer.png' });
+    await page.screenshot({ path: shots + '/' + name + '-footer.png' });
   }
   await page.getByTestId('label-LEAD').click();
   await checkDeleteFooter('label');
@@ -206,7 +148,7 @@ try {
   await checkComponentDeletePlacement(
     page.getByRole('complementary', { name: 'Object properties', exact: true }),
   );
-  await page.screenshot({ path: 'test-results/schematic-delete/component-actions.png' });
+  await page.screenshot({ path: shots + '/component-actions.png' });
   await button('Delete object').click();
   assert.deepEqual(await currentProject(), manual, 'Properties deletion uses the same cleanup');
   await button('Undo').click();
@@ -226,7 +168,7 @@ try {
   );
   await button('Redo').click();
   assert.deepEqual(await currentProject(), manual);
-  await page.screenshot({ path: 'test-results/schematic-delete/agent-deletion.png' });
+  await page.screenshot({ path: shots + '/agent-deletion.png' });
   assert.deepEqual(errors, []);
   console.log(
     'Component deletion: Delete key, Properties and Agent proposal remove the same complete leads and orphan labels; native whole-project undo/redo passed.',

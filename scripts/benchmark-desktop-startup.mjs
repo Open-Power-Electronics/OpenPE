@@ -1,5 +1,7 @@
+import { exampleWorkspaceSource } from './format-test-project.mjs';
+import { defaultAgentPreferences } from '../server/workspace-format.mjs';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { _electron as electron } from 'playwright';
 
@@ -10,7 +12,7 @@ assert.ok(Number.isInteger(count) && count >= 1 && count <= 5);
 assert.match(label, /^[a-z0-9-]+$/);
 await mkdir('test-results', { recursive: true });
 const root = await mkdtemp(path.resolve('test-results/desktop-startup-'));
-const source = await readFile('tests/fixtures/reference/lm2596-to220-5-buck.json', 'utf8');
+const source = exampleWorkspaceSource('reference-lm2596-to220-5-buck');
 const results = [];
 const round = (ms) => Math.round(ms * 10) / 10;
 for (let sample = 1; sample <= count; sample++) {
@@ -26,10 +28,7 @@ for (let sample = 1; sample <= count; sample++) {
         JSON.stringify({
           version: 2,
           activeDocumentId: id,
-          provider: 'codex',
-          effort: 'low',
-          approvalMode: 'review',
-          models: {},
+          ...defaultAgentPreferences,
           documents: [
             {
               id,

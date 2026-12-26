@@ -409,8 +409,26 @@ function nativeComponent(component: NativeComponent) {
   return result;
 }
 
-/** Native export spells a single hidden field outside effects. Compare that
- * equivalent representation without changing private documents or dirty state. */
+// Global labels carry native properties such as Intersheetrefs. The writer
+// moves their single hide marker just as it does for component fields.
+function nativeNetwork(net: NonNullable<ProjectDocument['schematic']['nets']>[number]) {
+  const drawing = net.schematic;
+  if (!drawing?.labels) return net;
+  const labels = drawing.labels.map((label) => {
+    if (!label.kicad) return label;
+    const kicad = label.kicad.map((item) => {
+      if (item[0] !== 'property') return item;
+      const layout = item.slice(3);
+      if (!layout.every(Array.isArray)) return item;
+      const normalized = nativeFieldLayout(layout);
+      return normalized === layout ? item : [...item.slice(0, 3), ...normalized];
+    });
+    return { ...label, kicad };
+  });
+  return { ...net, schematic: { ...drawing, labels } };
+}
+
+/** Compare equivalent hidden layouts without changing private documents or dirty state. */
 function nativeSchematicFingerprint(project: Project, circuit: Circuit): string {
   const owned = isOwnedProject(project) && isOwnedCircuit(circuit);
   const cached = owned ? ownedNativeSchematicFingerprints.get(circuit) : undefined;
@@ -419,9 +437,12 @@ function nativeSchematicFingerprint(project: Project, circuit: Circuit): string 
     { ...project, schematic: circuit, pcb: null },
     true,
   );
-  const components = schematic.components?.map(nativeComponent);
   const fingerprint = JSON.stringify([
-    components ? { ...schematic, components } : schematic,
+    {
+      ...schematic,
+      components: schematic.components?.map(nativeComponent),
+      nets: schematic.nets?.map(nativeNetwork),
+    },
     libraries,
   ]);
   if (owned && fingerprint.length <= MAX_PROJECT_BYTES)
@@ -727,7 +748,35 @@ export function serializeNativeProject(input: KiCadProjectFiles): string {
 }
 
 export function projectFromNativeFiles(input: KiCadProjectFiles): Project {
+  return editableNativeProject(parseNativeProject(input));
+}
+
+/** Attach conversion notes before validating the complete, private parse.
+ * Only native files can supply Assembly data and model bindings. */
+export function projectFromNativeExample(
+  input: KiCadProjectFiles,
+  provenance: Record<string, unknown>,
+): Project {
+  if (!provenance || typeof provenance !== 'object' || Array.isArray(provenance))
+    throw new Error('Invalid example provenance.');
+  const entries = Object.entries(provenance);
+  if (entries.length > 1) throw new Error('Conflicting example provenance.');
   const project = parseNativeProject(input);
+  const extensions: Project['extensions'] = project.extensions;
+  for (const [key, value] of entries) {
+    if (
+      (key !== 'org.openpe.reference-example' && key !== 'org.openpe.emc-flyback-example') ||
+      !value ||
+      typeof value !== 'object' ||
+      Array.isArray(value)
+    )
+      throw new Error('Invalid example provenance.');
+    extensions[key] = structuredClone(value);
+  }
+  return editableNativeProject(project);
+}
+
+function editableNativeProject(project: ReturnType<typeof parseNativeProject>): Project {
   validateProject(project);
   // The editable schematic, board and Assembly must not escape in a cached parse.
   ownedParsedFiles.delete(project.nativeFiles);

@@ -5,12 +5,12 @@ import path from 'node:path';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
+import { readExampleProject } from './format-test-project.mjs';
 import { openVisualization, toggleLayoutVisualization } from './visualization-test-helpers.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 
-const { parseProject } = await tsImport('../lib/project.ts', import.meta.url);
 const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
-const project = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+const project = readExampleProject('emc-flyback-demo');
 const overlayBoard = {
   ...createEmptyPCB(),
   nets: [

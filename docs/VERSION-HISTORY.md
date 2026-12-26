@@ -121,29 +121,31 @@ defines native roots, catalog identities and opening. The private initial versio
 uses the current native files when opened or cleanly recovered. Save as starts
 independent history at the personal destination.
 
-### Opening barrier and concurrency
+### Per-project opening and concurrency
 
-Service/window creation and Home loading perform no runtime example preflight.
-One shared promise starts on the first example-opening IPC, including clean
-recovery. Home, new projects and ordinary recovery do not wait. The example-opening
-IPC awaits validation and private-history attempts for the bundled and discovered
-projects and rechecks its originating frame. Unrelated preparation failures do not block a usable selected
-project; missing Git remains a warning on that project's open result.
-
-Preparation uses at most three concurrent operations.
 [Build preparation](ARCHITECTURE.md#native-saving-and-example-preparation)
-verifies the original native sets and pinned assets. Runtime preparation
-reads current files and initializes private history without locking designs.
-Only the selected example acquires [desktop ownership](FORMAT.md#editing-in-one-application-at-a-time).
-Concurrent opens of the same example share their operation and grant. Later
-attempts reread and revalidate disk. Failures remain retryable. Recovery
-errors remain visible independently of example preparation.
+checks the complete bundled catalog and its pinned assets. At runtime,
+opening or cleanly recovering an example reads and validates only that
+project. Fixed keys resolve directly. A discovered key requires a fresh
+bounded directory listing. Listing alone creates no history or grants.
+
+Up to three different projects can open at once. Queued requests hold no
+locks or grants. Concurrent opens of the same key in one renderer document
+share a read, grant and history operation. A replacement document waits for
+that operation to finish and reopens with a new grant. Before taking
+[desktop ownership](FORMAT.md#editing-in-one-application-at-a-time),
+the host rechecks the requesting frame and the native project. It then
+initializes or verifies private history before returning the selected project.
+Unavailable Git produces a warning on that project. Failed opens can be
+retried, and each later open rereads the current native files.
 
 ### Initial versions
 
-A pristine example has one private automatic `init` with its validated
-snapshot. After validating the current snapshot, opening checks that the
-repository has only the main ref and that it points to an application-authored
+A pristine example has one private automatic `init`. The host validates the
+native project once and uses the same immutable snapshot for this version
+and the open response. Explicit version creation and Git reads still validate
+their own input. Opening checks that the repository has only the main ref
+and that it points to an application-authored
 root commit with the `init` subject. It then checks the stored tree. A changed
 snapshot replaces that seed with a parentless current seed and prunes the
 superseded automatic objects. Multi-commit histories, other refs and other
@@ -173,7 +175,7 @@ Shutdown terminates children. Missing Git/history never invalidates native files
 | `node scripts/check-project-history-ui.mjs`, `node scripts/check-example-refresh-ui.mjs`                                                 | Mocked isolated history/recovery UI                                                                    |
 | `node scripts/check-schematic-comparison-ui.mjs`                                                                                         | Native LM5001/TPS61046 comparisons: visible initial Fit, themes, retained camera and hidden changes    |
 | `node scripts/check-history-previews-ui.mjs`                                                                                             | Four comparison modes, native PCB/CAD snapshots, read-only navigation, retained state and missing PCBs |
-| `node scripts/benchmark-startup.mjs [samples]`                                                                                           | 1–5 separate Node samples (default 3), prepared assets and real Git; no first-paint measurement        |
+| `node scripts/benchmark-startup.mjs [samples]`                                                                                           | 1–5 Node samples (default 3) for service startup, listing and a single isolated example with real Git  |
 | `node scripts/check-desktop-startup.mjs`, `node scripts/benchmark-desktop-startup.mjs [samples] [label]`, `node scripts/e2e-history.mjs` | Opt-in isolated Electron startup/history                                                               |
 
 Documentation changes need static checks only. Desktop runs require explicit

@@ -1,12 +1,13 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { getQuickJS } from 'quickjs-emscripten';
+import releaseSync from '@jitl/quickjs-wasmfile-release-sync';
+import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core';
 
 // Only this trusted worker runs in Node. Extension source runs inside QuickJS
 // WebAssembly, with no Node objects, module loader, network or filesystem bridge.
 let runtime;
 let context;
 try {
-  const quickjs = await getQuickJS();
+  const quickjs = await newQuickJSWASMModuleFromVariant(releaseSync);
   runtime = quickjs.newRuntime();
   runtime.setMemoryLimit(32 * 1024 * 1024);
   runtime.setMaxStackSize(512 * 1024);

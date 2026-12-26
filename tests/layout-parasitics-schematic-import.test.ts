@@ -1,3 +1,4 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import { passiveValue } from '../lib/passive-value';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -7,13 +8,11 @@ import { PCBProjectSync } from '../lib/pcb-project-sync';
 import { pcbPinKey, schematicPCBNets } from '../lib/pcb-sync';
 import {
   findSchematic,
-  parseProject,
   projectSchematicPages,
   projectFromNativeFiles,
   projectNativeFiles,
   type Project,
 } from '../lib/project';
-import sources from '../lib/reference-examples.json';
 import { schematicSheetBlocks } from '../lib/schematic-hierarchy';
 import { schematicLabelPose } from '../lib/schematic-view';
 import { child, val } from '../lib/sexpr';
@@ -41,7 +40,7 @@ function expectRoundedValue(actual: string, modeled: number, kind: 'R' | 'L') {
 }
 
 test('one native child sheet holds every R/L branch and undoes with its parent block', () => {
-  const project = parseProject(sources[fixture]);
+  const project = readExampleProject(fixture);
   const sync = new PCBProjectSync(project);
   const core = new ProjectCore(project, {
     prepare: (next, previous) => sync.prepare(next, previous)?.project ?? next,
@@ -185,7 +184,7 @@ test('one native child sheet holds every R/L branch and undoes with its parent b
 });
 
 test('frequency-specific SPICE retains precision and native schematic values round to two digits', () => {
-  const project = parseProject(sources[fixture]);
+  const project = readExampleProject(fixture);
   const pcb = project.pcb!;
   const { id: netId } = pcb.nets.find(({ name }) => name === '/VOUT')!;
   const input = { boardId: pcb.id, netId, frequencyHz: 25_000_000 };
@@ -215,7 +214,7 @@ test('frequency-specific SPICE retains precision and native schematic values rou
 });
 
 test('terminal import writes the measured AC route as one virtual native R/L pair and one undo', () => {
-  const core = new ProjectCore(parseProject(sources[fixture]));
+  const core = new ProjectCore(readExampleProject(fixture));
   const before = core.getSnapshot().project!;
   const originalFiles = projectNativeFiles(before);
   const pcb = before.pcb!;
@@ -284,7 +283,7 @@ test('terminal import writes the measured AC route as one virtual native R/L pai
 });
 
 test('terminal import labels a via in board millimetres and defaults to DC', () => {
-  const project = parseProject(sources[fixture]);
+  const project = readExampleProject(fixture);
   const pcb = project.pcb!;
   const pad = nativePad(project, 'J2', '2');
   const via = pcb.vias.find(({ netId }) => netId === pad.netId)!;
@@ -306,7 +305,7 @@ test('terminal import labels a via in board millimetres and defaults to DC', () 
 });
 
 test('both import modes reject exhausted schematic capacity without changing the current project', () => {
-  const core = new ProjectCore(parseProject(sources[fixture]));
+  const core = new ProjectCore(readExampleProject(fixture));
   const before = core.getSnapshot();
   const project = before.project!;
   const pcb = project.pcb!;
@@ -339,7 +338,7 @@ test('both import modes reject exhausted schematic capacity without changing the
 });
 
 test('invalid terminal pairs reject native import without changing the schematic', () => {
-  const core = new ProjectCore(parseProject(sources[fixture]));
+  const core = new ProjectCore(readExampleProject(fixture));
   const before = core.getSnapshot();
   const project = before.project!;
   const startId = nativePad(project, 'J2', '1').id;

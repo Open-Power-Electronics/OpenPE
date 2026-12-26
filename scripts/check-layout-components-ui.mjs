@@ -1,33 +1,23 @@
 import { runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
 import { setLayoutVisibility } from './visualization-test-helpers.mjs';
 import assert from 'node:assert/strict';
-import { mkdir, readFile } from 'node:fs/promises';
-import { build } from 'esbuild';
+import { mkdir } from 'node:fs/promises';
+import { buildRendererFixture } from './renderer-fixture-helpers.mjs';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
+import { exampleWorkspaceSource } from './format-test-project.mjs';
 
 const { parseProject, serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
-const project = parseProject(
-  await readFile('tests/fixtures/reference/lm27761-wson8-pump.json', 'utf8'),
-);
-const source = serializeProject(project);
+const source = exampleWorkspaceSource('reference-lm27761-wson8-pump');
+const project = parseProject(source);
 const fixture = { board: project.pcb, schematic: project.schematic };
-const bundle = await build({
-  stdin: {
-    contents: `import React from 'react';import {createRoot} from 'react-dom/client';
+const mountFixture = await buildRendererFixture({
+  layoutEditor: `import React from 'react';import {createRoot} from 'react-dom/client';
       import LayoutEditor from './components/LayoutEditor';
       createRoot(document.getElementById('root')).render(<LayoutEditor
         board={window.fixture.board} schematic={window.fixture.schematic} active grid={false}
         onCommit={()=>{window.commits++;return false}}
         annotations={[]} annotationSessionId="components" onAnnotationsChange={()=>{}}/>);`,
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  outdir: 'test-results/layout-components-bundle',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
 });
 await mkdir('test-results', { recursive: true });
 const browser = await chromium.launch({
@@ -46,17 +36,9 @@ try {
     window.fixture = fixture;
     window.commits = 0;
   }, fixture);
-  for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
-    await page.addStyleTag({ content: await readFile(file, 'utf8') });
-  for (const output of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
-    await page.addStyleTag({ content: output.text });
-  await page.addStyleTag({ content: 'html,body,#root,.layout-editor{height:100%;margin:0}' });
-  await page.addScriptTag({
-    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
-  });
+  await mountFixture(page);
   const canvas = page.getByTestId('layout-canvas');
   await canvas.waitFor();
-  const button = (name) => page.getByRole('button', { name, exact: true });
   const pads = fixture.board.footprints.flatMap((f) => f.pads);
   const expectedNets = pads.filter((p) => p.type !== 'np_thru_hole' && p.netId).length;
   assert.equal(await canvas.locator('[data-pad-label="net"]').count(), expectedNets);

@@ -1,3 +1,4 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
@@ -304,8 +305,7 @@ for (const [name, id, deltas] of [
   });
 
 test('LM2596 VIN drag retains its existing pad lead without growing a second terminal stub', async () => {
-  const sources = JSON.parse(await readFile('lib/reference-examples.json', 'utf8'));
-  const board = parseProject(sources['reference-lm2596-to220-5-buck']).pcb!;
+  const board = readExampleProject('reference-lm2596-to220-5-buck').pcb!;
   const selectedId = 'd2d0110b-b8f6-461a-b1eb-bb8be76afcf9';
   const leadId = '8e31c3be-7184-47e5-81e5-1f02058af19e';
   const before = structuredClone(board);
@@ -387,7 +387,7 @@ test('LM2596 VIN drag retains its existing pad lead without growing a second ter
 });
 
 test('EMC VBUS drag slides its short diagonal neighbour without redundant width-contact doglegs', async () => {
-  const board = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8')).pcb!;
+  const board = readExampleProject('emc-flyback-demo').pcb!;
   const id = '55e76c6c-a882-41a3-85b9-455b1a2d200e';
   const leftId = '0745d122-aa67-56d5-a373-53f9ea8d6f7f';
   const rightId = '99584615-cbf3-4d62-834f-a3dc112a6d99';
@@ -438,7 +438,7 @@ test('EMC VBUS drag slides its short diagonal neighbour without redundant width-
 });
 
 test('EMC VIN_P diagonal drag stretches its drilled J1 lead without a backtracking corner', async () => {
-  const original = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8')).pcb!;
+  const original = readExampleProject('emc-flyback-demo').pcb!;
   const id = 'f5f58608-884a-4ddc-9afc-1ddfccfc586e';
   const leadId = '1d86d449-e059-45b0-ae66-5414983dc04d';
   const netId = original.tracks.find((item) => item.id === id)!.netId;
@@ -674,7 +674,7 @@ test('redundant width contacts use a retained neighbour cap, while interior bran
 });
 
 test('EMC reconnects never append duplicate reversed copper with identical layer, net and width', async () => {
-  const board = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8')).pcb!;
+  const board = readExampleProject('emc-flyback-demo').pcb!;
   const id = '4c12230e-3317-490c-aeea-0b1cd44a22fa';
   const originalIds = new Set(board.tracks.map((item) => item.id));
   const result = createPCBTrackDrag(board, selection(id), { clearance: 0.25 }).preview({

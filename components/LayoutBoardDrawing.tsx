@@ -8,6 +8,7 @@ import { pcbViaDiameter } from '@/lib/pcb-padstack';
 import { pcbViaOpeningDiameter } from '@/lib/pcb-native-via';
 import PCBGraphic from './PCBGraphic';
 import { acceleratedGraphic } from './drawing/artwork';
+import { zoneDashArray, zoneOutlineWidth } from './drawing/geometry';
 import { acceleratedArc } from './drawing/layout';
 import PCBSelectionPaint, { netOpacity } from './PCBSelectionPaint';
 import { useLayoutInk, useLayoutSelection, type LayoutSelection } from './LayoutSelection';
@@ -343,8 +344,8 @@ export const LayoutZoneOutlineDrawing = memo(function LayoutZoneOutlineDrawing({
           d={target}
           fill="none"
           stroke="transparent"
-          strokeWidth={0.08}
-          strokeDasharray="0.5 0.35"
+          strokeWidth={zoneOutlineWidth}
+          strokeDasharray={zoneDashArray}
           data-export-exclude
         />
       )}
@@ -355,8 +356,8 @@ export const LayoutZoneOutlineDrawing = memo(function LayoutZoneOutlineDrawing({
             fillRule="evenodd"
             fill="none"
             stroke={color}
-            strokeWidth={0.08}
-            strokeDasharray="0.5 0.35"
+            strokeWidth={zoneOutlineWidth}
+            strokeDasharray={zoneDashArray}
             pointerEvents={target ? 'none' : undefined}
           />
         )}

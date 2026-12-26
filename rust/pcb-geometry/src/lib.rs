@@ -1,11 +1,12 @@
-//! Bounded PCB contacts and copper calculations for OpenPE.
-//! Inputs are already projected into board coordinates by OpenPE. No project
-//! parsing, net/layer policy, ownership, clearance or mutation lives here.
+//! Bounded KiCad tokenization, PCB contacts and copper calculations.
+//! The domain retains document interpretation, ownership and edit policy.
 
 #![cfg(any(test, target_arch = "wasm32"))]
 
 mod drag;
 mod fill;
+mod outline;
+mod sexpr;
 mod sweep;
 
 type Point = [f64; 2];
@@ -26,22 +27,25 @@ fn charge(left: &mut u32, cost: u32) -> Result<(), Failure> {
     Ok(())
 }
 
+fn crosses_ray([x, y]: Point, a: Point, b: Point) -> bool {
+    (a[1] > y) != (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]
+}
+
+fn inside_ring(point: Point, ring: &[Point]) -> bool {
+    let mut odd = false;
+    let mut prev = ring[ring.len() - 1];
+    for &a in ring {
+        odd ^= crosses_ray(point, a, prev);
+        prev = a;
+    }
+    odd
+}
+
 fn inside(point: Point, rings: &[&[Point]], left: &mut u32) -> Result<bool, Failure> {
     // Match the exact half-open crossing rule and short-circuit order.
     for (index, &ring) in rings.iter().enumerate() {
         charge(left, ring.len() as u32)?;
-        let mut odd = false;
-        let [x, y] = point;
-        let mut prev = ring[ring.len() - 1];
-        for &a in ring {
-            if (a[1] > y) != (prev[1] > y)
-                && x < (prev[0] - a[0]) * (y - a[1]) / (prev[1] - a[1]) + a[0]
-            {
-                odd = !odd;
-            }
-            prev = a;
-        }
-        if odd != (index == 0) {
+        if inside_ring(point, ring) != (index == 0) {
             return Ok(false);
         }
     }
@@ -218,6 +222,7 @@ mod wasm {
     struct Buffer {
         input: Vec<f64>,
         results: Vec<i32>,
+        outline: Option<outline::Outline>,
     }
 
     thread_local! {
@@ -263,6 +268,38 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn footprint_leads() -> i32 {
         BUFFER.with_borrow_mut(|b| b.solve(drag::leads))
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn prepare_outline() -> i32 {
+        BUFFER.with_borrow_mut(|b| {
+            b.outline = None;
+            match outline::Outline::read(&b.input) {
+                Ok(outline) => {
+                    b.outline = Some(outline);
+                    1
+                }
+                Err(error) => error as i32,
+            }
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn check_outline(ax: f64, ay: f64, bx: f64, by: f64, margin: f64) -> i32 {
+        BUFFER.with_borrow(|b| {
+            b.outline
+                .as_ref()
+                .map_or(0, |outline| outline.check([ax, ay], [bx, by], margin))
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn check_outline_region() -> i32 {
+        BUFFER.with_borrow(|b| {
+            b.outline
+                .as_ref()
+                .map_or(0, |outline| outline.check_region(&b.input))
+        })
     }
 
     #[unsafe(no_mangle)]

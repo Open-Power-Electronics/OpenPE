@@ -1,5 +1,6 @@
 import Ajv from 'ajv';
 import { loadDatasheetCatalog, loadSupplementalDatasheets } from './example-datasheets.mjs';
+import { buildHomePreviews } from './build-home-previews.mjs';
 import standalone from 'ajv/dist/standalone/index.js';
 import { build as compile } from 'esbuild';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -35,25 +36,37 @@ import {
 await loadDatasheetCatalog();
 await loadSupplementalDatasheets();
 await import('./build-manufacturing-font.mjs');
+await buildHomePreviews();
 
-// Service bundles share the project boundary instead of embedding another copy
-// of both validators and serializers in every consumer.
+function servicePath(builder, filename) {
+  return path
+    .relative(
+      path.dirname(path.resolve(builder.initialOptions.outfile)),
+      path.resolve('server', filename),
+    )
+    .replaceAll('\\', '/')
+    .replace(/^(?![.])/, './');
+}
+
+// Service bundles share the project boundary and the polygon kernel. Keep
+// Clipper out of services whose tree-shaken entry points never use geometry.
+const sharedClipper = {
+  name: 'shared-host-clipper',
+  setup(builder) {
+    builder.onResolve({ filter: /^clipper-lib$/ }, () => ({
+      path: servicePath(builder, 'clipper-format.mjs'),
+      external: true,
+      sideEffects: false,
+    }));
+  },
+};
 const sharedProject = {
   name: 'shared-project-format',
   setup(builder) {
     builder.onResolve({ filter: /^(?:\.\/|\.\.\/).*project(?:\.ts)?$/ }, (args) => {
       const resolved = path.resolve(args.resolveDir, args.path).replace(/\.ts$/, '');
       if (resolved === path.resolve('lib/project'))
-        return {
-          path: path
-            .relative(
-              path.dirname(path.resolve(builder.initialOptions.outfile)),
-              path.resolve('server/project-format.mjs'),
-            )
-            .replaceAll('\\', '/')
-            .replace(/^(?![.])/, './'),
-          external: true,
-        };
+        return { path: servicePath(builder, 'project-format.mjs'), external: true };
     });
   },
 };
@@ -69,7 +82,14 @@ const sharedModelCad = {
 };
 
 async function build(options) {
-  const result = await compile({ ...options, write: false });
+  // Keep identifiers and line breaks for diagnostics in validators and services.
+  const compact =
+    options.outfile === 'lib/project-validator.mjs' || options.outfile.endsWith('-format.mjs');
+  const result = await compile({
+    ...options,
+    ...(compact && { minifyWhitespace: true, lineLimit: 160 }),
+    write: false,
+  });
   for (const output of result.outputFiles) await writeGeneratedFile(output.path, output.contents);
   return result;
 }
@@ -1168,7 +1188,7 @@ const service = (entry, outfile, plugins = []) =>
     platform: 'node',
     format: 'esm',
     outfile,
-    plugins,
+    plugins: [sharedClipper, ...plugins],
     banner,
   });
 const ajv = new Ajv({
@@ -1233,6 +1253,14 @@ const powerEntries = Object.entries(powerModels.projects).map(([stem, {sha256}])
 ajv.addSchema(editor).addSchema(snapshot);
 const validators = standalone(ajv, { validateEditor: editor.$id, validateDocument: snapshot.$id });
 await Promise.all([
+  build({
+    stdin: { contents: 'export { default } from "clipper-lib";', resolveDir: process.cwd() },
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    outfile: 'server/clipper-format.mjs',
+    banner,
+  }),
   writeGeneratedFile(
     'schemas/internal-project-snapshot.schema.json',
     JSON.stringify(documentSchema, null, 2) + '\n',

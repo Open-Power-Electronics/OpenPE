@@ -1,7 +1,7 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import { projectSchematicSymbols } from '../lib/kicad-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { ProjectCore } from '../core/project-core';
 import { uid } from '../lib/circuit';
 import { createEmptyPCB, padPosition } from '../lib/pcb-layout';
@@ -13,7 +13,6 @@ import { modelMeshGroup, disposeModelGroup } from '../lib/model-mesh';
 import { Mesh } from 'three';
 import { copperFillContour } from '../lib/pcb-polygons';
 import { invalidatePCBFill } from '../lib/pcb';
-import { parseProject } from '../lib/project';
 import { ownProjectData } from '../lib/immutable-project';
 
 function fixture(count = 3): PCB {
@@ -412,7 +411,7 @@ test('saved fill holes separate nested copper and boundary crossings connect out
   );
 });
 test('the complete EMC saved fills analyze within the bounded budget and expose an isolated pad', async () => {
-  const project = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+  const project = readExampleProject('emc-flyback-demo');
   const core = new ProjectCore(project);
   const board = core.getSnapshot().project!.pcb!;
   const before = structuredClone(board);

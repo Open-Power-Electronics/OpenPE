@@ -36,7 +36,7 @@
   <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-OpenPE is an open-source, AI-native desktop workbench for power electronics engineers, built on [native KiCad 10 project files](docs/FORMAT.md). Work with an Agent alongside the Schematic, Layout, Assembly and Source editors. The editors share one local project and undo history.
+OpenPE is an open-source, AI-native desktop workbench for power electronics. Schematic, Layout, Assembly and Source share a local [native KiCad 10 project](docs/FORMAT.md) and a single undo history.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/workspace-dark.webp">
@@ -45,19 +45,19 @@ OpenPE is an open-source, AI-native desktop workbench for power electronics engi
 
 ## Work with an Agent
 
-OpenPE detects local CLIs for Codex, Claude Code, DeepSeek Harness, Pi and Antigravity, including selected desktop installations. In **Settings → Agents**, check the detected path, choose a trusted CLI with the folder button or restore automatic detection. OpenPE remembers each selection on this computer. Sign in through the provider.
+OpenPE detects local CLIs for Codex, Claude Code, DeepSeek Harness, Pi and Antigravity. Use **Settings → Agents** to check paths, select a trusted CLI or restore automatic detection. Sign in through your provider.
 
-Compatible runtimes use scoped tools to inspect the open project and propose schematic, PCB and Assembly edits or run supported simulations. In Review mode you decide which proposed edits to apply. See [Agent tools](docs/API.md#agent-tools).
+Compatible Agents use [scoped tools](docs/API.md#agent-tools) to inspect the current project, propose schematic, PCB and Assembly edits, and run supported simulations. In Review mode, you choose which edits to apply.
 
-Use **Toggle sidebar** in the top-left corner of the title bar to hide or show the conversation without losing your draft.
+**Toggle sidebar** hides or shows the conversation and keeps your draft.
 
-In Workbench chat, type `@` to reference a schematic component, net or sheet. Click a sent reference to locate it on the drawing. Type `/` at the start of a line to start a new session or stop generation.
+Type `@` to reference a component, net or sheet. Click a sent reference to locate it. Type `/` at the start of a line to start a session or stop generation.
 
-Select **Attach files**, drop files into the composer or paste a screenshot. Preview images, extracted PDF text and supported UTF-8 files before sending. [Attachment limits](docs/API.md#chat-attachments) apply.
+Use **Attach files**, drag files into chat or paste a screenshot. Preview images, extracted PDF text and supported UTF-8 files before sending. See [attachment limits](docs/API.md#chat-attachments).
 
-[Raw KiCad mode](DESIGN.md#settings-and-appearance) sends selected native files from a chat-only view. The provider you choose receives the prompts and context you send.
+[Raw KiCad mode](DESIGN.md#settings-and-appearance) lets you share selected native files in chat only. Your provider receives the prompts and context you send.
 
-Manual editing and supported simulation also work without an Agent. OpenPE bundles Open CASCADE, ngspice, Pulsim, Gmsh and Elmer. See the [supported scope](docs/README.md#coverage-and-limits).
+Editing and [supported simulations](docs/README.md#coverage-and-limits) work without an Agent. OpenPE bundles Open CASCADE, ngspice, Pulsim, Gmsh and Elmer.
 
 ## Highlights
 
@@ -68,40 +68,40 @@ Manual editing and supported simulation also work without an Agent. OpenPE bundl
         <source media="(prefers-color-scheme: dark)" srcset="assets/readme/primary-loop-schematic.webp">
         <img src="assets/readme/primary-loop-schematic-light.webp" alt="OpenPE schematic with C5, C6, T1, Q1 and R4 highlighted in the primary loop">
       </picture>
-      <p><b>Schematic and simulation.</b> Edit circuits, draw custom symbols and run ngspice transients or sampled control loops with Pulsim.</p>
+      <p><b>Schematic and simulation.</b> Edit circuits, draw symbols and simulate transients with ngspice or sampled control loops with Pulsim.</p>
     </td>
     <td width="33%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/readme/primary-loop-layout.webp">
         <img src="assets/readme/primary-loop-layout-light.webp" alt="OpenPE PCB layout with the same five components, traces and copper pours highlighted">
       </picture>
-      <p><b>PCB layout.</b> Place and route the board manually. Draw custom footprints and their 3D STEP models in the editor or with an Agent.</p>
+      <p><b>PCB layout.</b> Place and route manually. Create footprints and STEP models yourself or with an Agent.</p>
     </td>
     <td width="33%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/readme/model-cad.jpg">
         <img src="assets/readme/model-cad-light.jpg" alt="OpenPE Assembly render of the populated board and mounting hardware under a transparent vented cover">
       </picture>
-      <p><b>Assembly.</b> Inspect the populated board in 3D, link solids to footprints and <a href="docs/EMC-FLYBACK.md#rebuild-in-assembly">design an enclosure</a> manually or with an Agent.</p>
+      <p><b>Assembly.</b> Inspect the board in 3D, link solids to footprints and <a href="docs/EMC-FLYBACK.md#rebuild-in-assembly">design an enclosure</a>.</p>
     </td>
   </tr>
 </table>
 
 ## Features
 
-- **Native KiCad 10 files.** Edit `.kicad_pro`, `.kicad_sch` and `.kicad_pcb` in Source and save a portable project with its supporting assets. Save retains the bytes of unchanged native files.
-- **Local checks and fabrication files.** Run read-only ERC, DRC and Assembly Rule Check (ARC) and export supported Gerber X2, Excellon and board-outline DXF files without installing KiCad. See the [design rules](docs/DESIGN-RULES.md) and [export coverage](docs/FORMAT.md#manufacturing-export).
-- **Hierarchical schematics.** Reuse a child sheet with separate component references for each instance. Navigate by path or tree, check pin and port mismatches in ERC, and synchronize packages and nets across sheets into Layout. [Native hierarchy limits](docs/FORMAT.md#schematic-hierarchy)
-- **Draw component.** Use Symbol for the schematic symbol, Footprint for pads and artwork, and Model for the component’s STEP geometry. Model and Assembly share [2D sketching, 3D extrusion, cuts and edge treatments](docs/LAYOUT.md#model-cad). Inspect the populated board in Assembly.
-- **Tags and nets.** Assign tags in **Properties → Setup**, then select a tag in **Visualization → Tags** to follow wires, [PCB traces and pours](docs/LAYOUT.md#tag-connections) across all three editors. Select a net in **Visualization → Nets** to inspect all its branches. [Highlight controls](DESIGN.md#properties-visualization-and-selection)
-- **Assembly files.** Keep the matching `.FCStd` beside the KiCad project, or export geometry as STEP. Save and close the project before switching between OpenPE, KiCad and [FreeCAD](docs/EMC-FLYBACK.md#edit-in-freecad-and-return-to-assembly).
-- **Assembly inspection.** Inspect [pads and connections](docs/LAYOUT.md#assembly-tag-inspection), adjust highlight transparency or [separate the layers and components](docs/LAYOUT.md#exploded-presentation) without moving the design.
-- **[Assembly rendering](docs/LAYOUT.md#assembly-rendering-and-lifetime).** Turn on Render in Views to adjust samples, resolution scale and light rotation. Settings → Render also controls studio colours and light intensity. Export the finished view as a PNG.
-- **Local by default.** Manage independent projects and conversations, recover design drafts and compare local Git history.
+- **Native KiCad 10 files.** Edit `.kicad_pro`, `.kicad_sch` and `.kicad_pcb` in Source. Save keeps supporting assets and preserves unchanged files byte for byte.
+- **Local checks and fabrication files.** Run read-only [ERC, DRC and Assembly Rule Check (ARC)](docs/DESIGN-RULES.md) and [export Gerber X2, Excellon and board-outline DXF](docs/FORMAT.md#manufacturing-export) without installing KiCad.
+- **Hierarchical schematics.** Reuse child sheets with distinct references per instance. Navigate by path or tree, check pin and port mismatches with ERC, and sync footprints and nets to Layout. [Hierarchy limits](docs/FORMAT.md#schematic-hierarchy)
+- **Draw component.** Use Symbol for schematic symbols, Footprint for pads and artwork, and Model for STEP geometry. Model and Assembly share [sketch, extrusion, cut and edge tools](docs/LAYOUT.md#model-cad).
+- **Tags and nets.** Assign tags in **Properties → Setup**. Use **Visualization → Tags** to trace wires, [PCB tracks and pours](docs/LAYOUT.md#tag-connections) across editors, or **Visualization → Nets** to follow a net’s branches. [Highlight controls](DESIGN.md#properties-visualization-and-selection)
+- **Assembly files.** Keep the matching `.FCStd` beside the KiCad project or export STEP. Save and close before switching between OpenPE, KiCad and [FreeCAD](docs/EMC-FLYBACK.md#edit-in-freecad-and-return-to-assembly).
+- **Assembly inspection.** Inspect [pads and connections](docs/LAYOUT.md#assembly-tag-inspection), adjust highlight transparency or [explode the view](docs/LAYOUT.md#exploded-presentation) without moving parts.
+- **[Assembly rendering](docs/LAYOUT.md#assembly-rendering-and-lifetime).** Use Views → Render for samples, resolution and light angle. Set colours and intensity in Settings → Render, then export a PNG.
+- **Local by default.** Keep projects and conversations separate, recover drafts and compare local Git revisions.
 
 ## Architecture
 
-The GUI and Agent share a [uniform API](docs/API.md). Core validates manual edits and accepted Agent proposals and records both in one undo history. [Architecture details](docs/ARCHITECTURE.md#architecture-layers)
+The GUI and Agent share a [uniform API](docs/API.md). Core validates manual and approved Agent edits and records them in one undo history. [Architecture details](docs/ARCHITECTURE.md#architecture-layers)
 
 <p align="center">
   <img src="assets/readme/architecture.svg" width="680" alt="The GUI supplies context to the Agent. Both access Core and Plugins through the Uniform API.">
@@ -110,47 +110,55 @@ The GUI and Agent share a [uniform API](docs/API.md). Core validates manual edit
 ## Built-in plugins
 
 <!-- prettier-ignore -->
-| Plugin                                                | What it does                                                                                                                               | Limits                                                        |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| [SPICE](docs/SIMULATION.md)                | Runs supported transients for components tagged #SPICE in Properties → Setup                                                                                              | Bundled ngspice 47; not production validation                 |
-| [Pulsim](docs/PULSIM.md) | Simulates components tagged #Pulsim with programmable sources, sampled control blocks and phased or complementary PWM | Bounded RLC, diode and idealized switch models. No MCU firmware execution |
-| [Layout Thermal](docs/THERMAL.md)                     | Estimates steady PCB temperature with Gmsh and Elmer                                                                                       | Board temperature, not junction temperature; no airflow model |
-| [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | Inspects copper networks, measures terminal pairs or [tagged routes](docs/LAYOUT.md#measuring-tagged-routes) and produces SPICE subcircuits or editable schematic R/L blocks | Ideal pads. Pair measurements do not give loop inductance.    |
-| [EMC Analysis](docs/EMC.md)                           | Reviews PCB geometry for EMC risks and records reports                                                                                     | A design review, not an emission or compliance verdict        |
-| [Power Integrity](docs/LAYOUT.md#power-integrity)     | Solves DC voltage drop on the supply and return paths and shows load voltages, copper loss and per-layer voltage and current density maps  | One ideal source and up to 16 constant-current loads          |
-| PE Layout Skill                                       | Gives Agents power-electronics PCB design guidance                                                                                         | Guidance only; not an autorouter                              |
+| Plugin | What it does | Limits |
+| --- | --- | --- |
+| [SPICE](docs/SIMULATION.md) | Runs ngspice 47 transients for components tagged #SPICE in Properties → Setup | Design analysis only. No production qualification. |
+| [Pulsim](docs/PULSIM.md) | Simulates #Pulsim components with programmable sources, sampled controls and phased or complementary PWM | Limited RLC, diode and ideal switch models. No MCU firmware. |
+| [Layout Thermal](docs/THERMAL.md) | Estimates steady PCB temperature with Gmsh and Elmer | Excludes junction temperature and airflow |
+| [Layout Parasitics](docs/LAYOUT.md#layout-parasitics) | Measures terminal pairs or [tagged routes](docs/LAYOUT.md#measuring-tagged-routes) and generates SPICE subcircuits or editable R/L blocks | Ideal pads. A single path cannot determine loop inductance. |
+| [EMC Analysis](docs/EMC.md) | Reports EMC risks in PCB geometry | No emissions or compliance assessment |
+| [Power Integrity](docs/LAYOUT.md#power-integrity) | Maps DC voltage and current density by layer and reports supply and return drops, load voltages and copper loss | One ideal source and up to 16 constant-current loads |
+| PE Layout Skill | Guides Agents on power electronics PCB design | No autorouting |
 
-You can also install a local JavaScript plugin with declared inputs and optional project read access. See the [plugin SDK](docs/PLUGINS.md#plugin-packages-and-sdk).
+Local JavaScript plugins declare inputs and can request project read access. See the [plugin SDK](docs/PLUGINS.md#plugin-packages-and-sdk).
 
 ## Install
 
-Download the Windows x64, macOS arm64 or Linux x64 installer from [GitHub Releases](https://github.com/Open-Power-Electronics/OpenPE/releases). See the [installation guide](docs/DEVELOPMENT.md#install-the-app) for package formats, system requirements and first launch.
+Download OpenPE for Windows x64, macOS arm64 or Linux x64 from [GitHub Releases](https://github.com/Open-Power-Electronics/OpenPE/releases). See the [installation guide](docs/DEVELOPMENT.md#install-the-app) for requirements and first launch.
+
+OpenPE includes [offline KiCad libraries](docs/LIBRARIES.md#resources-and-preparation) and a Rust/WebAssembly module for KiCad tokenization, PCB contacts, routing clearance and copper fills. Schematic and Layout use [WebGPU](docs/ARCHITECTURE.md#shared-2d-drawing) or SVG. Assembly and STEP previews require WebGPU.
 
 ### Run from source
 
-Follow the [source setup](docs/DEVELOPMENT.md#run-from-source) to install Node.js and the Rust WebAssembly target, prepare platform resources and start development. Installers include the compiled PCB geometry module.
+The [source setup guide](docs/DEVELOPMENT.md#run-from-source) covers Node.js, Rust WebAssembly and platform resources.
 
 ## Documentation
 
 The [documentation index](docs/README.md) covers editing workflows, [example projects](docs/EXAMPLES.md#catalog), analysis, native formats and architecture.
 
-**Home → Examples** features [EMC Flyback](docs/EMC-FLYBACK.md), [Boost PFC](docs/PFC-BOOST-STM32.md), [USB-C Buck-Boost, BLDC Inverter, Battery Balancer and LLC Converter](docs/POWER-EXAMPLES.md). Each of these six [project folders](examples/) includes an editable KiCad project, routed PCB, FreeCAD enclosure, hardware license and attribution. All six transparent covers start unprinted. To add markings in **Assembly**, select the cover and open **Properties → Appearance → Panel labels**. Select **Load more** to add the nine controller examples to the same grid. Select it again for [DC Electronic Load](docs/POWER-EXAMPLES.md#dc-electronic-load).
+### Open an example
 
-EMC Flyback, Boost PFC and BLDC Inverter group the circuits in frames on one sheet. USB-C Buck-Boost, Battery Balancer and LLC Converter use an overview and six child sheets.
+On the desktop, **Save** writes changes to the original example. Choose **Save as** to keep a separate copy. With Git installed, OpenPE prepares [local version history](docs/VERSION-HISTORY.md#per-project-opening-and-concurrency) when you open each example.
 
-Open **Assembly** to compare the [six enclosures](docs/POWER-EXAMPLES.md#enclosures), from the flyback's open aluminium channel to the LLC converter's tall windowed case. Select a cover and choose **Sketch** to change a slot angle or repeat a cut in a linear or circular pattern.
+In the browser, opening an example loads the [selected native project](docs/EXAMPLES.md#thumbnail-and-project-data) as an editable copy.
 
-Open **SPICE** from any sheet to see the project models. If the project has a matching saved [ngspice transient](docs/SIMULATION.md#power-hardware-transients), its settings and waveforms open automatically. Otherwise, select **Run** to generate one. New projects save compact curves by default. For Power Integrity, select **Keep full waveforms** and click **Run**. The installer includes the models and omits generated results. See `SPICE.md` for probes and model assumptions, and [the parts guide](docs/EXAMPLES.md#catalog-parts-and-project-guides) for the `SOURCING.csv` order codes and exceptions. The [LLC transformer winding sheet](examples/llc-converter/T1-WINDING.md) includes the custom part drawings, lead map and inspection record.
+**Home → Examples** features [EMC Flyback](docs/EMC-FLYBACK.md), [Boost PFC](docs/PFC-BOOST-STM32.md), [USB-C Buck-Boost, BLDC Inverter, Battery Balancer and LLC Converter](docs/POWER-EXAMPLES.md). Each [project](examples/) includes editable KiCad files, a routed PCB, a FreeCAD enclosure, a hardware license and credits. Select **Load more** for nine controller examples and again for [DC Electronic Load](docs/POWER-EXAMPLES.md#dc-electronic-load).
 
-These are design studies. Review the [verification limits](docs/POWER-EXAMPLES.md#verification) before adapting hardware. The USB-C and motor-drive sources report no fabrication or power-on tests.
+EMC Flyback, Boost PFC and BLDC Inverter use one sheet each. The other three featured projects have an overview and six child sheets.
+
+Compare the [six enclosures](docs/POWER-EXAMPLES.md#enclosures) in **Assembly**. Select a cover to edit cuts in **Sketch** or add markings in **Properties → Appearance → Panel labels**.
+
+The six projects include models. Open **SPICE** on any sheet to restore a matching [ngspice transient](docs/SIMULATION.md#power-hardware-transients) or select **Run** to generate results. New projects save compact curves by default. For Power Integrity, select **Keep full waveforms** before running. See `SPICE.md` for probes and assumptions, the [parts guide](docs/EXAMPLES.md#catalog-parts-and-project-guides) for `SOURCING.csv` order codes and the [LLC winding sheet](examples/llc-converter/T1-WINDING.md) for drawings and inspection records.
+
+Review the [verification limits](docs/POWER-EXAMPLES.md#verification) before building hardware. The USB-C and motor-drive authors report no fabrication or power-on tests.
 
 ## Contributing
 
-See [Contributing](CONTRIBUTING.md) to report issues or learn how the OpenPE core team handles code changes.
+See [Contributing](CONTRIBUTING.md) to report issues or read about the core team’s workflow.
 
 ## Team
 
-OpenPE is developed by contributors from leading universities around the world.
+Contributors from universities worldwide develop OpenPE.
 
 **Contributors:** [Xiao Yang](https://fleaxiao.github.io/) · [Yukang Zhu](https://kaynezhu.github.io/) · [Wenhao Deng](https://w3nhao.github.io/) · [Tian Xia](https://github.com/Lunar13737) · [Chengmin Li](https://www.tue.nl/en/research/researchers/chengmin-li) · [Dongsheng Yang](https://www.tue.nl/en/research/researchers/dongsheng-yang) · [Tailin Wu](https://tailin.org/)
 

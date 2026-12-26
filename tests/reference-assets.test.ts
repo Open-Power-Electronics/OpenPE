@@ -1,5 +1,11 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import { nativeDesignFiles } from './power-fixture';
-import { modelReferenceKey, resolveExampleModelRelative } from '../lib/example-model-paths';
+import {
+  exampleModelPath,
+  modelReferenceKey,
+  portableExampleModelSource,
+  resolveExampleModelRelative,
+} from '../lib/example-model-paths';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -11,7 +17,7 @@ import manifest from '../resources/example-catalog/manifest.json';
 import { homeExampleCatalog, homeExampleNativePath } from '../lib/home-examples';
 import assets from '../resources/example-catalog/footprints/manifest.json';
 import emcAssets from '../resources/example-catalog/emc-flyback-assets.json';
-import { parseProject, projectNativeFiles } from '../lib/project';
+import { projectNativeFiles } from '../lib/project';
 import { child, children, parseSExpr, val } from '../lib/sexpr';
 import {
   exampleFootprintDetail,
@@ -35,16 +41,6 @@ test('example roots retain the curated projects and pinned assets', async () => 
     homeExampleCatalog.map((entry) => entry.directory).sort(),
   );
   assert.ok(rootEntries.every((entry) => entry.isDirectory()));
-  for (const extension of ['kicad_pro', 'kicad_sch', 'kicad_pcb']) {
-    assert.deepEqual(
-      rootEntries
-        .filter((entry) => entry.isFile() && entry.name.endsWith(`.${extension}`))
-        .map((entry) => entry.name)
-        .sort(),
-      [],
-      `Native ${extension} files belong in individual circuit directories.`,
-    );
-  }
   // The other power boards have separate STEP inventories in their own asset checks.
   for (const entry of homeExampleCatalog.filter(
     (item) => item.bench && (item.file === 'emc-flyback' || item.id.startsWith('reference-')),
@@ -86,7 +82,6 @@ test('example roots retain the curated projects and pinned assets', async () => 
   const exampleFiles = homeExampleCatalog.map((entry) => entry.file + '.kicad_pro');
   assert.ok(exampleFiles.every((file) => !file.includes('reference')));
   assert.equal(exampleFiles.length, 16);
-  assert.equal(readdirSync('examples').filter((file) => file.endsWith('.openpe.json')).length, 0);
   assert.equal(assets.footprints.length, 46);
   assert.equal(Object.keys(assets.models).length, 46);
   for (const model of Object.values(assets.models)) {
@@ -95,9 +90,7 @@ test('example roots retain the curated projects and pinned assets', async () => 
     assert.match(bytes.subarray(0, 100).toString(), /ISO-10303-21/);
   }
   for (const entry of manifest.examples) {
-    const project = parseProject(
-      readFileSync(`tests/fixtures/reference/${entry.file}.json`, 'utf8'),
-    );
+    const project = readExampleProject(entry.id);
     for (const footprint of project.pcb!.footprints) {
       const asset = assets.footprints.find((item) => item.id === footprint.libraryId);
       assert.ok(asset, footprint.libraryId);
@@ -111,6 +104,50 @@ test('example roots retain the curated projects and pinned assets', async () => 
   }
   assert.equal(await exampleModelBytes('Unknown:Part', '../secret.step'), null);
   assert.equal(await exampleFootprintDetail('../secret'), null);
+});
+
+test('flat STEP filenames retain pinned identities and disambiguate different bytes with the same basename', () => {
+  const seen = new Map<string, string>();
+  for (const [relative, entry] of [
+    ...Object.entries(assets.models),
+    ...Object.entries(emcAssets.models),
+  ]) {
+    const file = exampleModelPath(relative);
+    assert.match(file, /^models\/[^/]+\.step$/);
+    assert.equal(seen.get(file) ?? entry.sha256, entry.sha256);
+    seen.set(file, entry.sha256);
+    assert.equal(modelReferenceKey('${KIPRJMOD}/' + file), entry.sha256);
+    for (const prefix of ['models/', 'footprints/models/'])
+      assert.equal(modelReferenceKey('${KIPRJMOD}/' + prefix + relative), entry.sha256);
+    assert.equal(resolveExampleModelRelative([relative], '${KIPRJMOD}/' + file), relative);
+  }
+  const name = 'SOIC-8_3.9x4.9mm_P1.27mm.step';
+  assert.notEqual(
+    exampleModelPath('Package_SO.3dshapes/' + name),
+    exampleModelPath('emc-flyback-demo/' + name),
+  );
+  assert.equal(
+    resolveExampleModelRelative(Object.keys(assets.models), '../secret.step'),
+    undefined,
+  );
+  assert.throws(() => exampleModelPath('../secret.step'));
+});
+
+test('build-only model relocation normalizes exact pinned aliases while retaining unknown references and transforms', () => {
+  const relative = 'Package_SO.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step';
+  const portable = exampleModelPath(relative);
+  const preserved =
+    '(offset (xyz 1.25 -2.5 3.75)) (scale (xyz 1 2 3)) (rotate (xyz 90 0 180)) hide';
+  for (const alias of ['models/' + relative, 'footprints/models/' + relative, portable])
+    assert.equal(
+      portableExampleModelSource(`(model "\${KIPRJMOD}/${alias}" ${preserved})`),
+      `(model "\${KIPRJMOD}/${portable}" ${preserved})`,
+    );
+  for (const unknown of [
+    '(model "${KIPRJMOD}/footprints/personal.step" (offset (xyz 1 2 3)))',
+    `(model "\${KIPRJMOD}/3D/${portable.slice('models/'.length)}")`,
+  ])
+    assert.equal(portableExampleModelSource(unknown), unknown);
 });
 
 test('custom WE-DD package retains its four physical terminals and loads from the fixed asset registry', async () => {
@@ -192,10 +229,8 @@ test('KiCad searches official and pinned example footprints and STEP models toge
 test('native example assets copy offline, remain idempotent and preserve invalid existing files', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'openpe-footprints-'));
   try {
-    const project = parseProject(
-      readFileSync('tests/fixtures/reference/lm25017-wson8-flybuck.json', 'utf8'),
-    );
-    const file = path.join(directory, 'project.openpe.json');
+    const project = readExampleProject('reference-lm25017-wson8-flybuck');
+    const file = path.join(directory, 'project.kicad_pro');
     await prepareExampleFootprints(project, file);
     await prepareExampleFootprints(project, file);
     const native = projectNativeFiles(project, 'project.kicad_pro');
@@ -220,7 +255,7 @@ test('native example assets copy offline, remain idempotent and preserve invalid
       'junction',
     );
     await assert.rejects(
-      prepareExampleFootprints(project, path.join(linked, 'project.openpe.json')),
+      prepareExampleFootprints(project, path.join(linked, 'project.kicad_pro')),
       /real directory/,
     );
   } finally {

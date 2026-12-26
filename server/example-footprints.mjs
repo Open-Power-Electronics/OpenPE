@@ -22,6 +22,7 @@ import {
   verifyEmcFlybackAssets,
 } from './emc-flyback-assets.mjs';
 import { canonicalDirectory } from './host-path.cjs';
+import { readCatalogStep } from './catalog-steps.mjs';
 
 const root = fileURLToPath(new URL('../resources/example-catalog/footprints/', import.meta.url));
 const catalogRoot = path.dirname(path.resolve(root));
@@ -143,32 +144,36 @@ export async function exampleFootprintDetail(id) {
     })),
   };
 }
-export async function exampleModelBytes(id, relative) {
+function modelBytes(model, packed, folder = root) {
+  return packed ? readCatalogStep(model.sha256) : readAsset(model.file, model.sha256, folder);
+}
+
+export async function exampleModelBytes(id, relative, packed = false) {
   const asset = portableAsset(
     id,
     relative.startsWith('${KIPRJMOD}/') ? relative : '${KIPRJMOD}/models/' + relative,
   );
-  if (asset) return readAsset(asset.file, asset.sha256, catalogRoot);
-  const emc = await emcModelBytes(id, relative);
+  if (asset) return modelBytes(asset, packed, catalogRoot);
+  const emc = await emcModelBytes(id, relative, packed);
   if (emc) return emc;
   relative = resolveExampleModelRelative(packages.get(id)?.models ?? [], relative);
   if (!relative) return null;
   const model = manifest.models[relative];
   if (!model) throw new Error('Missing pinned example model.');
-  return readAsset(model.file, model.sha256);
+  return modelBytes(model, packed);
 }
 
-export async function portableExampleModelBytes(id, reference) {
+export async function portableExampleModelBytes(id, reference, packed = false) {
   const asset = portableAsset(id, reference);
-  if (asset) return readAsset(asset.file, asset.sha256, catalogRoot);
+  if (asset) return modelBytes(asset, packed, catalogRoot);
   if (emcPackages.get(id)?.models.some((model) => model.path === reference))
-    return emcModelBytes(id, reference);
+    return emcModelBytes(id, reference, packed);
   const relative = packages
     .get(id)
     ?.models.find((item) => reference === '${KIPRJMOD}/' + exampleModelPath(item));
   if (!relative) return null;
   const model = manifest.models[relative];
-  return readAsset(model.file, model.sha256);
+  return modelBytes(model, packed);
 }
 
 async function writeAsset(target, bytes, label) {
@@ -205,14 +210,15 @@ async function safeDirectory(dir) {
   });
 }
 
-export async function prepareExampleFootprints(project, projectFile) {
-  const linked = new Map((await emcProjectAssets(project)).map(({ file, bytes }) => [file, bytes]));
+export async function prepareExampleFootprints(project, projectFile, packed = false) {
+  const linked = new Map(
+    (await emcProjectAssets(project, packed)).map(({ file, bytes }) => [file, bytes]),
+  );
   async function linkModel(id, reference) {
     const asset = portableAsset(id, reference);
     if (!asset) return;
     const target = 'models/' + path.basename(reference);
-    if (!linked.has(target))
-      linked.set(target, await readAsset(asset.file, asset.sha256, catalogRoot));
+    if (!linked.has(target)) linked.set(target, await modelBytes(asset, packed, catalogRoot));
     else if (digest(linked.get(target)) !== asset.sha256)
       throw new Error('Conflicting pinned models: ' + target);
   }
@@ -265,8 +271,7 @@ export async function prepareExampleFootprints(project, projectFile) {
   await safeDirectory(directory);
   const files = new Map();
   for (const entry of entries) {
-    if (entry.file && !retainedCustomPackage(entry))
-      files.set('footprints/' + entry.file, { source: entry.file, hash: entry.sha256 });
+    if (entry.file && !retainedCustomPackage(entry)) files.set('footprints/' + entry.file, entry);
     for (const relative of entry.models) {
       const model = manifest.models[relative];
       for (const fp of project.pcb.footprints)
@@ -276,15 +281,20 @@ export async function prepareExampleFootprints(project, projectFile) {
               item.path.startsWith('$' + '{KIPRJMOD}/') &&
               modelReferenceKey(item.path) === modelReferenceKey(relative)
             )
-              files.set(item.path.slice('${KIPRJMOD}/'.length), {
-                source: model.file,
-                hash: model.sha256,
-              });
+              files.set(item.path.slice('${KIPRJMOD}/'.length), model);
     }
   }
-  for (const [file, { source, hash }] of files) {
-    let bytes = await readAsset(source, hash);
+  async function writeSidecar(file, bytes) {
+    let parent = directory;
+    for (const part of file.split('/').slice(0, -1)) {
+      parent = path.join(parent, part);
+      await safeDirectory(parent);
+    }
+    await writeAsset(path.join(directory, file), bytes, file);
+  }
+  for (const [file, entry] of files) {
     if (file.endsWith('.kicad_mod')) {
+      const bytes = await readAsset(entry.file, entry.sha256);
       const source = portableExampleModelSource(bytes.toString('utf8')).replace(
         /\$\{KIPRJMOD\}\/models\/[^"\r\n]+\.step/g,
         (reference) => {
@@ -298,23 +308,10 @@ export async function prepareExampleFootprints(project, projectFile) {
           return selected?.path ?? reference;
         },
       );
-      bytes = Buffer.from(source);
-    }
-    let parent = directory;
-    for (const part of file.split('/').slice(0, -1)) {
-      parent = path.join(parent, part);
-      await safeDirectory(parent);
-    }
-    await writeAsset(path.join(directory, file), bytes, file);
+      await writeSidecar(file, Buffer.from(source));
+    } else await writeSidecar(file, await modelBytes(entry, packed));
   }
-  for (const [file, bytes] of linked) {
-    let parent = directory;
-    for (const part of file.split('/').slice(0, -1)) {
-      parent = path.join(parent, part);
-      await safeDirectory(parent);
-    }
-    await writeAsset(path.join(directory, file), bytes, file);
-  }
+  for (const [file, bytes] of linked) await writeSidecar(file, bytes);
   const customLibraries = [
     ...new Set(
       entries

@@ -1,9 +1,8 @@
+import { createHomeExample } from '../scripts/read-example-project';
 import { circuitFor } from './power-fixture';
-import { createReferenceExample } from '../lib/reference-examples';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ProjectCore } from '../core/project-core';
-import { createHomeExample } from '../lib/create-home-example';
 import { switchingStageFixture } from './fixtures/switching-stage';
 import { partFields } from '../lib/library';
 import { prepareSimulationModelSelection } from '../lib/model-resource-preparation';
@@ -30,8 +29,8 @@ test('choosing another passive model changes the solver device in all bounded co
   const emc = circuitFor(createHomeExample('emc-flyback-demo'));
   for (const circuit of [
     switchingStageFixture(),
-    createReferenceExample('reference-lm2598-to220-7-buck').schematic,
-    createReferenceExample('reference-lm2596-to220-5-buck').schematic,
+    createHomeExample('reference-lm2598-to220-7-buck').schematic,
+    createHomeExample('reference-lm2596-to220-5-buck').schematic,
     emc,
   ]) {
     const part = circuit.parts.find(
@@ -59,7 +58,7 @@ test('choosing another passive model changes the solver device in all bounded co
 });
 
 test('a two-pin connector can switch passive models and return to Unassigned without changing its participation or PCB', () => {
-  const project = createReferenceExample('reference-lm25017-wson8-flybuck');
+  const project = createHomeExample('reference-lm25017-wson8-flybuck');
   const connector = project.schematic.parts.find((part) => part.libId === passiveConnectorSymbol)!;
   const core = new ProjectCore(project);
   const before = core.getSnapshot();
@@ -123,7 +122,7 @@ test('current native bindings remain unchanged while an explicit mode is indepen
   );
   assert.equal(simulationModelSource({ 'OpenPE.ModelSource': 'external' }), 'external');
   assert.throws(() => simulationModelSource({ 'OpenPE.ModelSource': 'auto' }), /basic or external/);
-  const part = createReferenceExample('reference-lm2598-to220-7-buck').schematic.parts.find(
+  const part = createHomeExample('reference-lm2598-to220-7-buck').schematic.parts.find(
     (p) => p.ref === 'C1',
   )!;
   const pending = {
@@ -149,7 +148,7 @@ test('current native bindings remain unchanged while an explicit mode is indepen
 });
 
 test('mode selection, retained model configuration, native Save/reopen and undo share the document transaction', () => {
-  const project = createReferenceExample('reference-lm2596-to220-5-buck');
+  const project = createHomeExample('reference-lm2596-to220-5-buck');
   const part = project.schematic.parts.find((p) => p.ref === 'L1')!;
   part.fields = {
     ...partFields(part),
@@ -218,8 +217,8 @@ test('explicit intrinsic selection ignores inactive external bindings in every s
   const emc = circuitFor(createHomeExample('emc-flyback-demo'));
   const circuits = [
     switchingStageFixture(),
-    createReferenceExample('reference-lm2598-to220-7-buck').schematic,
-    createReferenceExample('reference-lm2596-to220-5-buck').schematic,
+    createHomeExample('reference-lm2598-to220-7-buck').schematic,
+    createHomeExample('reference-lm2596-to220-5-buck').schematic,
     emc,
   ];
   for (const circuit of circuits) {
@@ -259,7 +258,7 @@ test('explicit intrinsic selection ignores inactive external bindings in every s
 });
 
 test('complex ICs cannot select an invented basic model and current catalog bindings retain their model identity', () => {
-  const project = createReferenceExample('reference-lm2596-to220-5-buck');
+  const project = createHomeExample('reference-lm2596-to220-5-buck');
   const circuit = project.schematic;
   const controller = circuit.parts.find((p) =>
     partFields(p)['Sim.Library']?.startsWith('OpenPE:'),
@@ -289,7 +288,7 @@ test('complete external bindings never fall back to intrinsic or fixed derivativ
   const cases = [
     { circuit: switchingStageFixture(), ref: '', name: 'EXTERNAL' },
     {
-      circuit: createReferenceExample('reference-lm2596-to220-5-buck').schematic,
+      circuit: createHomeExample('reference-lm2596-to220-5-buck').schematic,
       ref: '',
       name: 'EXTERNAL',
     },

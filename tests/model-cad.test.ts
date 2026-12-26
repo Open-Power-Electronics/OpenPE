@@ -1,12 +1,12 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { createCapabilityHost } from '../api/capabilities';
 import { ProjectCore } from '../core/project-core';
 import { registerProjectCapabilities } from '../core/register-project';
 import { emptyCircuit, uid } from '../lib/circuit';
 import { createEmptyPCB } from '../lib/pcb-layout';
-import { copyExampleSource } from '../lib/example-copy';
+import { copyNativeExample } from '../lib/example-copy';
 import {
   MODEL_CAD_EXTENSION,
   modelCadFromProject,
@@ -31,8 +31,7 @@ import {
 import { projectFromNativeFiles, projectNativeFiles } from '../lib/kicad-project';
 import { createProject, parseProject, serializeProject, validateProject } from '../lib/project';
 
-const source = readFileSync('lib/emc-flyback-example.json', 'utf8');
-const fixture = () => withModelCad(parseProject(source), null);
+const fixture = () => withModelCad(readExampleProject('emc-flyback-demo'), null);
 const model = (object: ModelCadObject): ModelCAD => ({ version: 1, objects: [object] });
 
 test('CAD footprint links use native UUIDs, validate targets and share GUI/Agent undo', async () => {
@@ -91,7 +90,7 @@ test('CAD footprint links use native UUIDs, validate targets and share GUI/Agent
     );
     const loaded = projectFromNativeFiles(assigned);
     assert.deepEqual(modelCadFootprints(modelCadFromProject(loaded)), new Set([footprintId]));
-    const copy = copyExampleSource(serializeProject(loaded));
+    const copy = copyNativeExample(assigned);
     assert.notEqual(copy.pcb!.footprints[0].id, footprintId);
     assert.equal(modelCadFromProject(copy)!.objects[0].footprintId, copy.pcb!.footprints[0].id);
     const bad = structuredClone(assigned);
@@ -421,7 +420,7 @@ test('copied projects remap CAD feature IDs and FreeCAD backing together', () =>
   const project = fixture(),
     box = newModelCadObject(project.pcb!, 'box');
   const original = withModelCad(project, model(box));
-  const copied = copyExampleSource(serializeProject(original));
+  const copied = copyNativeExample(projectNativeFiles(original));
   const body = modelCadFromProject(copied)!.objects[0];
   assert.notEqual(body.id, box.id);
   assert.deepEqual(body.position, box.position);

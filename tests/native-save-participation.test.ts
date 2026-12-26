@@ -1,5 +1,5 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ProjectCore } from '../core/project-core';
 import { projectFromNativeFiles, projectNativeFiles } from '../lib/kicad-project';
@@ -10,17 +10,13 @@ import { participatesInSimulation } from '../lib/simulation-participation';
 import { child, children, parseSExpr, val, type SExpr } from '../lib/sexpr';
 
 const filename = 'lm2596-to220-5-buck.kicad_pro';
-const lm2596 = JSON.parse(
-  readFileSync(new URL('../lib/reference-examples.json', import.meta.url), 'utf8'),
-)['reference-lm2596-to220-5-buck'] as string;
 
 for (const nativeBacked of [false, true]) {
   test(`native Save packets retain LM2596 participation toggles and captions (${nativeBacked ? 'native' : 'private'} input)`, () => {
-    const initial = parseProject(lm2596);
-    const core = new ProjectCore(
-      nativeBacked ? projectFromNativeFiles(projectNativeFiles(initial, filename)) : initial,
-      { nativeEntryName: filename },
-    );
+    const initial = readExampleProject('reference-lm2596-to220-5-buck');
+    const core = new ProjectCore(nativeBacked ? initial : parseProject(serializeProject(initial)), {
+      nativeEntryName: filename,
+    });
     const original = core.getNativeFiles();
     const partId = core
       .getSnapshot()

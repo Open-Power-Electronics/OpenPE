@@ -23,14 +23,22 @@ export async function readSource(page) {
   }
 }
 
-// Project history lives with drawing tools; Source keeps its own text undo/redo.
+export async function showSchematic(page) {
+  await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+  await page.getByTestId('schematic-canvas').waitFor();
+}
+
+// Project history lives with drawing tools. Wait for both transitions to avoid
+// addressing the Source editor's own undo/redo during a repeat action.
 export async function projectHistory(page, action) {
-  const sourceVisible = await page
-    .getByRole('region', { name: 'Project source', exact: true })
-    .isVisible();
-  if (sourceVisible) await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+  const source = page.getByRole('region', { name: 'Project source', exact: true });
+  const sourceVisible = await source.isVisible();
+  if (sourceVisible) await showSchematic(page);
   await page.getByRole('button', { name: action, exact: true }).click();
-  if (sourceVisible) await page.getByRole('button', { name: 'Source', exact: true }).click();
+  if (sourceVisible) {
+    await page.getByRole('button', { name: 'Source', exact: true }).click();
+    await source.waitFor();
+  }
 }
 
 export async function fillSource(page, text) {
@@ -59,9 +67,6 @@ async function sourceFileTree(page) {
   return navigation;
 }
 
-// Read the real selected native files through Source's public file list and Copy.
-// The returned Project is an explicit test-side native parser result, never a
-// hidden renderer snapshot or an alternate meaning of readSource.
 export async function selectSourceFile(page, name) {
   const navigation = await sourceFileTree(page);
   const parts = name.split('/');
@@ -79,6 +84,17 @@ export async function selectSourceFile(page, name) {
   await navigation.getByRole('button', { name, exact: true }).click();
 }
 
+// Keep fixture names explicit when comparing a known set of files with disk.
+export async function readSourceTexts(page, names) {
+  const files = {};
+  for (const name of names) {
+    await selectSourceFile(page, name);
+    files[name] = await readSource(page);
+  }
+  return files;
+}
+
+// Discover the design through Source's own file tree and Copy action.
 export async function readNativeFiles(page) {
   const navigation = await sourceFileTree(page);
   // Collapsed folders retain mounted file rows, so collect the complete native
@@ -119,7 +135,10 @@ export async function readNativeProject(page) {
 }
 
 export async function fillNativeFiles(page, bundle) {
-  const current = await readNativeFiles(page);
+  await updateNativeFiles(page, await readNativeFiles(page), bundle);
+}
+
+async function updateNativeFiles(page, current, bundle) {
   const names = new Set(current.files.map((file) => file.name));
   if (bundle.files.length !== names.size || bundle.files.some((file) => !names.has(file.name)))
     throw new Error(
@@ -142,6 +161,6 @@ export async function fillNativeFiles(page, bundle) {
 }
 
 export async function fillNativeProject(page, project) {
-  const { entry } = await readNativeFiles(page);
-  await fillNativeFiles(page, projectNativeFiles(project, entry));
+  const current = await readNativeFiles(page);
+  await updateNativeFiles(page, current, projectNativeFiles(project, current.entry));
 }

@@ -1,3 +1,6 @@
+import { readExampleProject } from '../scripts/read-example-project';
+import { referenceExamples } from '../lib/reference-catalog';
+import { toProjectDocument } from '../lib/project-document';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -65,12 +68,8 @@ test('static schema pruning preserves complete native snapshot validation and er
   const reference = await load(source);
   const pruned = await load(ownedValidatorSource(source));
   assert.ok(reference.bytes - pruned.bytes > 40_000, 'Unobserved schema branches are omitted.');
-  const boost = JSON.parse(await readFile('lib/reference-examples.json', 'utf8'));
-  const fixtures = [
-    JSON.parse(await readFile('lib/emc-flyback-example.json', 'utf8')),
-    ...Object.values(boost).map((value) => JSON.parse(String(value))),
-  ];
-  for (const fixture of fixtures) {
+  for (const id of ['emc-flyback-demo', ...referenceExamples.map((entry) => entry.id)]) {
+    const fixture = toProjectDocument(readExampleProject(id));
     assert.equal(reference.validate(fixture), true);
     compare(reference.validate, pruned.validate, fixture);
     for (const path of [
@@ -90,10 +89,11 @@ test('static schema pruning preserves complete native snapshot validation and er
       ['nativeFiles', 'files', 0, 'encoding'],
     ]) {
       const changed = structuredClone(fixture);
-      let parent = changed;
-      for (const key of path.slice(0, -1)) parent = parent?.[key];
-      if (!parent) continue;
-      parent[path.at(-1)!] = 'unsupported';
+      let parent: unknown = changed;
+      for (const key of path.slice(0, -1))
+        parent = parent && typeof parent === 'object' ? Reflect.get(parent, key) : undefined;
+      if (!parent || typeof parent !== 'object') continue;
+      Reflect.set(parent, path.at(-1)!, 'unsupported');
       assert.equal(reference.validate(changed), false);
       compare(reference.validate, pruned.validate, changed);
     }
@@ -103,13 +103,13 @@ test('static schema pruning preserves complete native snapshot validation and er
     for (const path of [[], ['schematic'], component]) {
       const changed = structuredClone(fixture);
       let parent = changed;
-      for (const key of path) parent = parent[key];
-      parent.unexpected = true;
+      for (const key of path) parent = Reflect.get(parent, key);
+      Reflect.set(parent, 'unexpected', true);
       assert.equal(reference.validate(changed), false);
       compare(reference.validate, pruned.validate, changed);
     }
     const missing = structuredClone(fixture);
-    delete missing.project.id;
+    Reflect.deleteProperty(missing.project, 'id');
     compare(reference.validate, pruned.validate, missing);
   }
 });

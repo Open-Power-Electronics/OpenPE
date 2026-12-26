@@ -10,13 +10,12 @@ const thermalPreparation = ['scripts/prepare-thermal.mjs'];
 const pulsimPreparation = ['scripts/prepare-pulsim.mjs'];
 /** Node argument lists shared by development startup and `scripts/build.mjs`. */
 export const formatPreparation = ['Preparing project formats', [['scripts/build-format.mjs']]];
-export const examplePreparation = [
+export const examplePreparation = (sidecars) => [
   'Preparing Home projects and models',
   [
     ['--import', 'tsx', 'scripts/prepare-emc-analytical-models.ts'],
     ['scripts/download-manufacturer-models.mjs'],
-    ['--import', 'tsx', 'scripts/download-example-models.ts'],
-    ['--import', 'tsx', 'scripts/prepare-default-examples.ts'],
+    ['--import', 'tsx', 'scripts/prepare-default-examples.ts', ...(sidecars ? ['--sidecars'] : [])],
   ],
 ];
 export const solverVerification = [
@@ -77,7 +76,7 @@ export async function prepareDevResources({
     await run(formatPreparation);
     // Missing analytical Home models are generated with the bundled Gmsh.
     await thermal;
-    await run(examplePreparation);
+    await run(examplePreparation(true));
   };
   await Promise.all([
     solvers,

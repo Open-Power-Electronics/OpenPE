@@ -1,6 +1,6 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { ProjectCore } from '../core/project-core';
 import { uid } from '../lib/circuit';
 import { createCapabilityHost } from '../api/capabilities';
@@ -14,11 +14,10 @@ import {
 } from '../lib/model-cad-machining';
 import { projectFromNativeFiles, projectSchematicSymbols } from '../lib/kicad-project';
 import { modelCadFromProject, modelCadGeometryKey, withModelCad } from '../lib/model-cad';
-import { parseProject } from '../lib/project';
 import { enclosureStepGeometry } from '../server/enclosure-step.mjs';
 
 test('EMC enclosure rebuilds through general CAD commands, edits and native save with exact undo', () => {
-  const example = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
+  const example = readExampleProject('emc-flyback-demo');
   const assembly = modelCadFromProject(example)!;
   assert.equal(Object.hasOwn(example.extensions, 'org.openpe.enclosure'), false);
   assert.equal(assembly.objects.length, 33);
@@ -81,7 +80,7 @@ test('EMC enclosure rebuilds through general CAD commands, edits and native save
 });
 
 test('human and Agent machine the enclosure from dimensions, edit cuts and undo identically', async () => {
-  const example = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
+  const example = readExampleProject('emc-flyback-demo');
   const boardId = example.pcb!.id;
   const core = new ProjectCore(withModelCad(example, null));
   const before = core.getNativeFiles();
@@ -171,7 +170,7 @@ test('human and Agent machine the enclosure from dimensions, edit cuts and undo 
 });
 
 test('resizing an EMC channel preserves the exact saved cutter frames and unaffected groups', () => {
-  const example = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
+  const example = readExampleProject('emc-flyback-demo');
   const channel = modelCadFromProject(example)!.objects[0];
   const before = structuredClone(channel);
   const part = modelCadMachining(channel)!;

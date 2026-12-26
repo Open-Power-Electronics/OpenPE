@@ -1,9 +1,9 @@
 // Offline real-solver timing; never launches Electron or contacts a model provider.
+import { referenceExamples } from '../lib/reference-catalog';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { referenceExamples } from '../lib/reference-examples';
 import { homeExampleNativePath } from '../lib/home-examples';
 import { projectFromNativeFiles } from '../lib/project';
 import { buildSpiceDeck, defaultTransient } from '../plugins/spice-simulation/domain/spice';

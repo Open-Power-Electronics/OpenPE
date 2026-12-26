@@ -1,3 +1,4 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -24,8 +25,6 @@ import {
 } from '../lib/pcb';
 import { createEmptyPCB, footprintPoint } from '../lib/pcb-layout';
 import { parseKiCadPCB } from '../lib/kicad-pcb';
-import { parseProject } from '../lib/project';
-import referenceSources from '../lib/reference-examples.json';
 import { copperFillContour } from '../lib/pcb-polygons';
 
 const rho = 1.724e-5;
@@ -632,7 +631,7 @@ test('stale nets, invalid geometry and over-budget meshes fail visibly', () => {
 
 test('native LM2596 ground includes both planes, traces and barrels without rewriting PCB bytes', () => {
   const stem = 'lm2596-to220-5-buck';
-  const { schematic } = parseProject(referenceSources['reference-lm2596-to220-5-buck']);
+  const { schematic } = readExampleProject('reference-lm2596-to220-5-buck');
   const source = readFileSync(`examples/${stem}/${stem}.kicad_pcb`, 'utf8');
   const { board } = parseKiCadPCB(source, schematic, stem);
   const before = serializePCB(board, schematic);
@@ -840,7 +839,7 @@ test('terminal measurement resolves a via at its front annulus and follows barre
 
 test('terminal measurement uses the native LM2596 saved ground plane without changing PCB bytes', () => {
   const stem = 'lm2596-to220-5-buck';
-  const { schematic } = parseProject(referenceSources['reference-lm2596-to220-5-buck']);
+  const { schematic } = readExampleProject('reference-lm2596-to220-5-buck');
   const source = readFileSync(`examples/${stem}/${stem}.kicad_pcb`, 'utf8');
   const { board } = parseKiCadPCB(source, schematic, stem);
   const before = serializePCB(board, schematic);

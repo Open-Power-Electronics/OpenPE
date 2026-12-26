@@ -1,9 +1,9 @@
+import { readExampleProject, createHomeExample } from '../scripts/read-example-project';
 import { circuitFor } from './power-fixture';
 import { scopeNets } from '../scripts/power-overviews';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { createHomeExample } from '../lib/create-home-example';
 import { homeExampleCatalog, homeExamples, homeReferences } from '../lib/home-examples';
 import { validExampleKey } from '../lib/workspace-example';
 import {
@@ -34,7 +34,7 @@ import {
 import { tagEmcFlyback } from '../scripts/emc-flyback-tags';
 
 test('EMC power and gate loops match the native example and keep their links in copies', () => {
-  const project = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
+  const project = readExampleProject('emc-flyback-demo');
   const settings = JSON.parse(readFileSync('examples/emc-flyback/emc-flyback.kicad_pro', 'utf8'));
   const tags = projectComponentTags(project.nativeFiles);
   assert.deepEqual(tags, JSON.parse(settings.text_variables.OPENPE_COMPONENT_TAGS).tags);

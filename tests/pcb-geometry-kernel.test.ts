@@ -8,11 +8,11 @@ import { ownProjectData } from '../lib/immutable-project';
 import { projectFromNativeFiles } from '../lib/kicad-project';
 import { MAX_NATIVE_PCB_NODES } from '../lib/project-size-limits';
 import test from 'node:test';
-import { emptyCircuit, uid } from '../lib/circuit';
+import { emptyCircuit, uid, type Point } from '../lib/circuit';
 import { installPCBGeometry, pcbGeometry } from '../lib/pcb-geometry-kernel';
-import { segmentDistance } from '../lib/pcb-collision';
+import { insidePolygon, polygonEdges, segmentDistance } from '../lib/pcb-collision';
 import { createPCBInteractiveDrag } from '../lib/pcb-interactive-drag';
-import { createPCBRouter } from '../lib/pcb-routing';
+import { createPCBRouteBudget, createPCBRouter, createPCBRouterSession } from '../lib/pcb-routing';
 import { createEmptyPCB } from '../lib/pcb-layout';
 import {
   clipCopperZone,
@@ -176,6 +176,120 @@ test('the compiled module preserves routing, work, plated contacts, priority pou
   assert.equal(pcbGeometry, geometry);
 });
 
+test('Rust checks every board ring in order with the same signed work through holes and ties', () => {
+  installPCBGeometry(kernel);
+  const geometry = pcbGeometry!;
+  const polygons = [
+    {
+      outer: Array.from({ length: 83 }, (_, i) => ({
+        x: 90 * Math.cos((2 * Math.PI * i) / 83),
+        y: 70 * Math.sin((2 * Math.PI * i) / 83),
+      })),
+      holes: [rect(-21, -22, 8, 41), rect(10, -20, 10, 40).reverse()],
+    },
+    { outer: rect(120, -20, 15, 40), holes: [] },
+  ];
+  const edges = polygons.flatMap(polygonEdges);
+  const snapshot = structuredClone(polygons);
+  const check = geometry.outline(snapshot);
+  snapshot[0].outer.length = 0;
+  const other = geometry.outline([{ outer: rect(-1, -1, 2, 2), holes: [] }]);
+  function verify(a: Point, b: Point, margin: number) {
+    let work = 0;
+    const inside = (p: Point) => polygons.some((shape) => insidePolygon(p, shape, () => work++));
+    const clear =
+      inside(a) &&
+      inside(b) &&
+      edges.every(([c, d]) => {
+        work++;
+        return segmentDistance(a, b, c, d) >= margin ** 2;
+      });
+    assert.equal(check.segment(a, b, margin), clear ? work : -work);
+  }
+  function verifyRegion(outer: Point[]) {
+    let work = 0;
+    const shape = { outer, holes: [] };
+    const inside = (p: Point) => insidePolygon(p, shape, () => work++);
+    const blocked = edges.some(([a, b]) => {
+      work++;
+      return inside(a) || inside(b);
+    });
+    assert.equal(check.region(outer), blocked ? -work : work);
+  }
+  const origin = { x: 0, y: 0 };
+  verifyRegion(rect(-30, -30, 30, 60));
+  verifyRegion(polygons[0].holes[1]);
+  verifyRegion(rect(-2, -2, 4, 4));
+  for (const point of polygons.flatMap((p) => [p.outer, ...p.holes]).flat()) {
+    verify(point, point, 0.1);
+    verify(origin, point, 0.25);
+  }
+  for (let i = 0; i < 512; i++) {
+    const a = { x: ((i * 43) % 244) - 100, y: ((i * 17) % 150) - 75 };
+    const b = { x: ((i * 7) % 212) - 90, y: ((i * 3) % 119) - 60 };
+    verify(a, b, 0.125 + (i % 5));
+    verify(b, a, 1);
+    verifyRegion(rect(a.x, a.y, 1 + (i % 40), 1 + (i % 49)));
+    if (i % 16 === 0) assert.equal(other.segment(origin, origin, 0.25), 12);
+  }
+  assert.throws(() => check.segment(origin, origin, NaN), /Invalid PCB/);
+  assert.throws(() => check.region([origin, origin]), /Invalid PCB/);
+  const invalid = geometry.outline([{ outer: [origin], holes: [] }]);
+  assert.throws(() => invalid.segment(origin, origin, 1), /Invalid PCB/);
+  verify({ x: 121, y: 0 }, { x: 134, y: 0 }, 1);
+  verify({ x: 121, y: 0 }, { x: 134, y: 0 }, 1.000000001);
+});
+
+test('router outline reuse keeps margins separate and caller work limits exact', () => {
+  installPCBGeometry(kernel);
+  const source = fixture();
+  source.footprints = [];
+  source.tracks = [];
+  source.zones = [];
+  const board = ownProjectData(source);
+  const options = { layer: 'F.Cu' as const, width: 0.2, netId: board.nets[0].id, clearance: 0.25 };
+  const session = createPCBRouterSession();
+  const narrow = createPCBRouter(board, options, session);
+  const wide = createPCBRouter(board, { ...options, width: 2 }, session);
+  assert.equal(session.outlines.size, 1);
+  const points = [
+    { x: 0.5, y: 2 },
+    { x: 0.5, y: 15 },
+  ];
+  let visits = 0;
+  assert.equal(
+    narrow.validate(points, () => visits++),
+    '',
+  );
+  assert.equal(visits, 12);
+  assert.match(wide.validate(points), /blocked/);
+  visits = 0;
+  assert.equal(
+    narrow.validate(points, () => {
+      if (++visits === 7) throw new Error('Stopped on vertex seven.');
+    }),
+    'Stopped on vertex seven.',
+  );
+  assert.equal(visits, 7);
+  const budget = createPCBRouteBudget('Stopped at shared limit.');
+  budget.spend(2_000_000 - 12);
+  assert.equal(narrow.validate(points, budget.spend), '');
+  assert.equal(narrow.validate(points, budget.spend), 'Stopped at shared limit.');
+  budget.reset();
+  assert.equal(narrow.validate(points, budget.spend), '');
+  const different = ownProjectData({
+    ...source,
+    graphics: source.graphics.map((edge) => ({
+      ...edge,
+      start: { ...edge.start, x: edge.start.x + 1 },
+      end: { ...edge.end, x: edge.end.x + 1 },
+    })),
+  });
+  assert.match(createPCBRouter(different, options, session).validate(points), /blocked/);
+  assert.equal(session.outlines.size, 2);
+  assert.equal(narrow.validate(points), '');
+});
+
 test('scanbeams keep tied X positions stable and never publish a partial list on overflow', () => {
   installPCBGeometry(kernel);
   const geometry = pcbGeometry!;
@@ -214,6 +328,21 @@ test('scanbeams keep tied X positions stable and never publish a partial list on
     geometry.crossings([2, 1], 2, (a, b) => assert.deepEqual([a, b], [0, 1])),
     true,
   );
+});
+
+test('sparse crossings across a long ordered span stay in the Rust sweep in pass order', () => {
+  installPCBGeometry(kernel);
+  const xs = Array.from({ length: 6000 }, (_, i) => i);
+  xs[1000] = -1;
+  xs[5999] = 4998;
+  const actual: number[] = [];
+  assert.equal(
+    pcbGeometry!.crossings(xs, xs.length, (a, b) => actual.push(a, b)),
+    true,
+  );
+  const expected: number[] = [];
+  for (let i = 0; i < 1000; i++) expected.push(999 - i, 1000, 5998 - i, 5999);
+  assert.deepEqual(actual, expected);
 });
 
 test('route distances, work limits, layer masks and ordered lead results survive kernel reuse', () => {

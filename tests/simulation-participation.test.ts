@@ -1,4 +1,5 @@
-import { createReferenceExample, referenceExamples } from '../lib/reference-examples';
+import { createHomeExample } from '../scripts/read-example-project';
+import { referenceExamples } from '../lib/reference-catalog';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPart, emptyCircuit, pinPositions, libraries, uid } from '../lib/circuit';
@@ -69,14 +70,14 @@ test('participation survives canonical JSON and native exports, and can override
 
 const fixtures = [
   ['generic switching stage', switchingStageFixture],
-  ['official model Buck', () => createReferenceExample('reference-lm2598-to220-7-buck').schematic],
+  ['official model Buck', () => createHomeExample('reference-lm2598-to220-7-buck').schematic],
   ...referenceExamples.map(
-    (entry) => [entry.title, () => createReferenceExample(entry.id).schematic] as const,
+    (entry) => [entry.title, () => createHomeExample(entry.id).schematic] as const,
   ),
 ] as const;
 test('simulation participation changes preserve existing example boards and embedded package aliases', () => {
   for (const entry of referenceExamples) {
-    const project = createReferenceExample(entry.id);
+    const project = createHomeExample(entry.id);
     const sync = new PCBProjectSync(project);
     const before = JSON.stringify(project.pcb);
     project.schematic.parts.find((p) => p.ref === 'U1')!.excludeFromSimulation = true;
@@ -132,7 +133,7 @@ test('excluding an active load removes its stamp; excluded pins retain physical 
 
 test('excluding the input source or controller does not silently substitute the chip or its source', () => {
   for (const reference of ['V1', 'U1']) {
-    const d = createReferenceExample(referenceExamples[0].id).schematic;
+    const d = createHomeExample(referenceExamples[0].id).schematic;
     d.parts.find((p) => p.ref === reference)!.excludeFromSimulation = true;
     assert.throws(
       () => buildSpiceDeck(d, defaultTransient(d)),

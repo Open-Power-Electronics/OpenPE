@@ -1,6 +1,6 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import type { BoardLine } from '../lib/pcb';
 import {
   boardPolygons,
@@ -12,7 +12,7 @@ import {
 import { pcbSilkscreen } from '../lib/pcb-silkscreen';
 import { createEmptyPCB } from '../lib/pcb-layout';
 import { solderMaskOpenings } from '../lib/pcb-solder-mask';
-import { parseProject, serializeProject } from '../lib/project';
+import { serializeProject } from '../lib/project';
 import { projectNativeFiles } from '../lib/kicad-project';
 
 function bounds(polygons: Polygon[]) {
@@ -277,7 +277,7 @@ test('mask filled artwork opens the complete fill and stroke after native footpr
 });
 
 test('actual EMC filled silk keeps circle and triangle stroke bounds without changing native Source', () => {
-  const project = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
+  const project = readExampleProject('emc-flyback-demo');
   const source = serializeProject(project),
     native = projectNativeFiles(project);
   const filled = pcbSilkscreen(project.pcb!, project.schematic).filter((g) => g.fill);

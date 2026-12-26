@@ -1,9 +1,9 @@
+import { referenceExamples } from '../lib/reference-catalog';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRequire } from 'node:module';
 import { pcbPadGroups } from '../lib/pcb-connectivity';
 import { findSchematic, projectFromNativeFiles } from '../lib/project';
-import references from '../lib/reference-examples.json';
 import {
   extractLayoutParasiticsNetwork,
   type LayoutParasiticsNetwork,
@@ -15,7 +15,7 @@ import { measureLayoutParasitics } from '../plugins/layout-parasitics/domain/mea
 const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs') as {
   readNativeProject: (path: string) => Promise<Parameters<typeof projectFromNativeFiles>[0]>;
 };
-const examples = Object.keys(references).map((key) => key.slice('reference-'.length));
+const examples = referenceExamples.map(({ file }) => file);
 const pair = (a: string, b: string) => [a, b].sort().join(' / ');
 
 // Independent traversal: an equivalent edge exists exactly when some path

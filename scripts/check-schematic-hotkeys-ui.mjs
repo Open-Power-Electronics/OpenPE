@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { assertContextMenuGroups, runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
 import { readdir, readFile } from 'node:fs/promises';
-import { build } from 'esbuild';
+import { buildRendererFixture, fixtureResponse } from './renderer-fixture-helpers.mjs';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
@@ -29,10 +29,7 @@ const { partFields } = await tsImport('../lib/library.ts', import.meta.url);
 const { projectNativeFiles } = await tsImport('../lib/kicad-project.ts', import.meta.url);
 const { fieldId, objectPosition } = await tsImport('../lib/schematic-edit.ts', import.meta.url);
 const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
-const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
-  '../lib/appearance.ts',
-  import.meta.url,
-);
+const { defaultAppearance } = await tsImport('../lib/appearance.ts', import.meta.url);
 const { defaultAgentPreferences } = await tsImport('../lib/workspace-state.ts', import.meta.url);
 const { child, children, num, parseSExpr, val, writeSExpr } = await tsImport('../lib/sexpr.ts', import.meta.url);
 
@@ -157,19 +154,7 @@ const recovery = (initialSource) => ({
   activeDocumentId: documentId,
   ...defaultAgentPreferences,
 });
-const bundle = await build({
-  stdin: {
-    contents: `import React from 'react';import {createRoot} from 'react-dom/client';
-    import Workspace from './components/DesktopWorkspace';
-    createRoot(document.getElementById('root')).render(<Workspace/>);`,
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  outdir: 'test-results/schematic-hotkeys-ui-bundle',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
+const mountWorkspace = await buildRendererFixture({
   plugins: [
     {
       name: 'inspect-schematic-properties-core',
@@ -190,11 +175,6 @@ const bundle = await build({
     },
   ],
 });
-const styles = await Promise.all(
-  ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'].map((file) =>
-    readFile(file, 'utf8'),
-  ),
-);
 const browser = await chromium.launch({
   channel:
     process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
@@ -274,17 +254,12 @@ async function run(name, check, appearance = defaultAppearance, initialSource = 
       if (route.request().method() === 'POST') state = route.request().postDataJSON();
       return route.fulfill({ json: state });
     }
-    if (url.pathname === '/api/agent-settings')
-      return route.fulfill({ json: { followUpMode: 'queue' } });
     if (url.pathname === '/api/appearance') {
       if (route.request().method() === 'POST') appearance = route.request().postDataJSON();
       return route.fulfill({ json: appearance });
     }
-    if (url.pathname === '/api/layout-preferences')
-      return route.fulfill({ json: defaultLayoutPreferences });
-    if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
-    if (url.pathname === '/api/models')
-      return route.fulfill({ json: { models: [], defaultModel: '' } });
+    const response = fixtureResponse(url.pathname);
+    if (response !== undefined) return route.fulfill({ json: response });
     if (url.pathname === '/api/workbench-plugins')
       return route.fulfill({ json: bundledWorkbenchCatalog() });
     if (
@@ -305,8 +280,7 @@ async function run(name, check, appearance = defaultAppearance, initialSource = 
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
   await page.goto('http://localhost');
-  for (const content of styles) await page.addStyleTag({ content });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await mountWorkspace(page);
   const button = (label) => page.getByRole('button', { name: label, exact: true });
   const canvas = page.getByTestId('schematic-canvas');
   await canvas.waitFor().catch(async (error) => {
@@ -2590,7 +2564,7 @@ try {
     await t.undo();
   });
 
-  await run('electrical marker placement previews the actual shape and snapped anchor', async (t) => {
+  await run('electrical marker placement snaps the shape without affecting Fit', async (t) => {
     const menu = t.page.getByRole('combobox', { name: 'Place electrical marker', exact: true });
     const choose = async (label) => {
       await menu.click();
@@ -2600,7 +2574,11 @@ try {
     const origin = { x: 41, y: 58 };
     const target = { x: 47.2, y: 63.7 };
     const transform = ({ x, y }) => `translate(${snap(x)} ${snap(y)})`;
-    for (const [label, global] of [['Net label', false], ['Global label', true]]) {
+    const fitted = await inspectionView(t.canvas);
+    for (const [label, global] of [
+      ['Net label', false],
+      ['Global label', true],
+    ]) {
       if (global) {
         await choose(label);
         await t.move(origin);
@@ -2623,6 +2601,25 @@ try {
       if (global) assert.equal(await preview.locator('rect').getAttribute('stroke'), 'none');
       assert.equal(await preview.getAttribute('pointer-events'), 'none');
       assert.equal(await preview.getAttribute('data-export-exclude'), 'true');
+      // Move NET outside the sheet's lettering, then fit while still placing it.
+      const { x, y, width, height } = await t.canvas.boundingBox();
+      await t.page.mouse.move(x + width / 2, y + height / 2);
+      await t.page.mouse.wheel(0, 100);
+      await t.page.waitForFunction(
+        (initial) =>
+          document.querySelector('[data-testid="schematic-canvas"]').viewBox.baseVal.width >
+          initial * 1.05,
+        fitted[2],
+      );
+      await t.page.mouse.move(x + 6, y + 6);
+      await t.canvas.press('Space');
+      await t.page.waitForFunction((expected) => {
+        const view = document.querySelector('[data-testid="schematic-canvas"]').viewBox.baseVal;
+        return [view.x, view.y, view.width, view.height].every(
+          (n, i) => Math.abs(n - expected[i]) < 0.5,
+        );
+      }, fitted);
+      await preview.waitFor();
       await t.move(target);
       assert.equal(await preview.getAttribute('transform'), transform(target));
       await t.expectClean();

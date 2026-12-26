@@ -1,8 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { ArrowRight, Ellipsis, FolderOpen, ListMinus, Pencil, Pin, PinOff } from 'lucide-react';
-import type { Circuit } from '@/lib/circuit';
 import type { RecentProject } from '@/lib/bridge';
 import CanvasContextMenu from './CanvasContextMenu';
 import SchematicThumbnail from './SchematicThumbnail';
@@ -22,33 +21,40 @@ export default function HomeProjectCard({
   active: boolean;
   recent: boolean;
   revision: number;
-  loadPreview?: (id: string) => Circuit;
+  loadPreview?: (id: string) => Promise<ReactElement>;
   onOpen: (id: string) => void;
   onRename: (id: string) => void;
   onError: (message: string) => void;
 }) {
   const target = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(false);
-  const [circuit, setCircuit] = useState<Circuit | null>(null);
+  const [preview, setPreview] = useState<ReactElement | null>(null);
   const [previewError, setPreviewError] = useState('');
   const native = entry.id.startsWith('recent:');
   const discovered = entry.id.startsWith('local-');
   const hostPreview = native || discovered;
   useEffect(() => {
-    if (!active || hostPreview || !loadPreview || circuit) return;
+    if (!active || hostPreview || !loadPreview || preview) return;
+    let activeRequest = true;
     const idle = window.requestIdleCallback(
       () => {
-        try {
-          setCircuit(loadPreview(entry.id));
-          setPreviewError('');
-        } catch {
-          setPreviewError('Preview unavailable.');
-        }
+        void loadPreview(entry.id)
+          .then((drawing) => {
+            if (!activeRequest) return;
+            setPreview(drawing);
+            setPreviewError('');
+          })
+          .catch(() => {
+            if (activeRequest) setPreviewError('Preview unavailable.');
+          });
       },
       { timeout: 500 },
     );
-    return () => window.cancelIdleCallback(idle);
-  }, [active, hostPreview, loadPreview, entry.id, circuit]);
+    return () => {
+      activeRequest = false;
+      window.cancelIdleCallback(idle);
+    };
+  }, [active, hostPreview, loadPreview, entry.id, preview]);
   useEffect(() => {
     if (!active || !hostPreview || !target.current) return;
     const observer = new IntersectionObserver(([item]) => setVisible(item.isIntersecting), {
@@ -65,12 +71,12 @@ export default function HomeProjectCard({
     void fetchPreview(entry.id)
       .then((circuit) => {
         if (!current) return;
-        setCircuit(circuit);
+        setPreview(<SchematicThumbnail circuit={circuit} />);
         setPreviewError('');
       })
       .catch((error: unknown) => {
         if (!current) return;
-        setCircuit(null);
+        setPreview(null);
         setPreviewError(error instanceof Error ? error.message : 'Preview unavailable.');
       });
     return () => {
@@ -92,13 +98,12 @@ export default function HomeProjectCard({
           <Pin size={16} className="home-example-pin" aria-label="Pinned" />
         )}
         <div className="home-example-preview" aria-hidden="true">
-          {circuit ? (
-            <SchematicThumbnail circuit={circuit} />
-          ) : previewError ? (
-            <span title={previewError}>Preview unavailable</span>
-          ) : (
-            <FolderOpen style={{ width: 32, height: 32 }} />
-          )}
+          {preview ??
+            (previewError ? (
+              <span title={previewError}>Preview unavailable</span>
+            ) : (
+              <FolderOpen style={{ width: 32, height: 32 }} />
+            ))}
         </div>
         <div className="home-example-description">
           <div className="home-example-heading">

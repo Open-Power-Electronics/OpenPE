@@ -1,44 +1,62 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { _electron as electron } from 'playwright';
-import { parseProject, serializeProject } from '../server/project-format.mjs';
+import { readNativeProject } from '../electron/native-project.cjs';
+import { prepareExampleFootprints } from '../server/example-footprints.mjs';
+import {
+  parseProject,
+  projectFromNativeFiles,
+  serializeProject,
+} from '../server/project-format.mjs';
+import { desktopTestPage, launchDesktopTest } from './electron-test-launch.mjs';
+import { readStandardExample } from './standard-examples.mjs';
+
 await mkdir('test-results', { recursive: true });
 const root = await mkdtemp(path.resolve('test-results/component-model-desktop-'));
-const folder = path.resolve('examples/emc-flyback/models');
+const design = path.join(root, 'design');
+const { entry, files } = readStandardExample('emc-flyback-demo');
+for (const { name, bytes } of files) {
+  const file = path.join(design, name);
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, bytes, { flag: 'wx' });
+}
+const file = path.join(design, entry);
+await prepareExampleFootprints(projectFromNativeFiles(await readNativeProject(file)), file);
+const folder = path.join(design, 'models');
 const model = path.join(
   folder,
   (await readdir(folder)).find((name) => name.endsWith('.step')),
 );
+const bytes = await readFile(model);
+const digest = createHash('sha256').update(bytes).digest('hex');
 const output = path.join(root, 'saved', 'copy.kicad_pro');
 await mkdir(path.dirname(output));
-const bootstrap = path.join(root, 'main.cjs');
-await writeFile(
-  bootstrap,
-  `const {dialog}=require('electron');dialog.showSaveDialog=async()=>({canceled:false,filePath:${JSON.stringify(output)}});dialog.showOpenDialog=async(_owner,options)=>{if(options.title==='Choose component STEP model')return {canceled:false,filePaths:[${JSON.stringify(model)}]};throw new Error('Unexpected dialog in component model fixture.');};require(${JSON.stringify(path.resolve('electron/main.cjs'))});`,
-);
-const application = await electron.launch({
-  args: [bootstrap],
-  env: {
-    ...process.env,
-    OPENPE_TEST: '1',
-    OPENPE_DATA_DIR: path.join(root, 'profile'),
-    OPENPE_DEV_URL: '',
-  },
-});
+const application = await launchDesktopTest(path.join(root, 'profile'));
 try {
-  const page = await application.firstWindow();
+  const page = await desktopTestPage(application);
   page.setDefaultTimeout(60000);
-  await page.getByRole('textbox', { name: 'Describe your circuit', exact: true }).waitFor();
-  const opened = await page.evaluate(() =>
-    window.openpe.openDefaultExample('example:emc-flyback-demo'),
+  await page.getByRole('region', { name: 'Welcome to OpenPE', exact: true }).waitFor();
+  await application.evaluate(
+    ({ dialog }, { file, model, output }) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: output });
+      dialog.showOpenDialog = async (_owner, { title }) => {
+        if (title === 'Open KiCad project') return { canceled: false, filePaths: [file] };
+        if (title === 'Choose component STEP model') return { canceled: false, filePaths: [model] };
+        throw new Error('Unexpected dialog in component model fixture.');
+      };
+    },
+    { file, model, output },
   );
+  const opened = await page.evaluate(async () => {
+    const { source, openId } = await window.openpe.open();
+    return { source, fileId: await window.openpe.acceptOpen(openId) };
+  });
   const selected = await page.evaluate(
     (fileId) => window.openpe.chooseComponentModel(fileId),
     opened.fileId,
   );
-  assert.match(selected.path, /^\$\{KIPRJMOD\}\/models\/[a-f0-9]{64}\.step$/);
+  assert.equal(selected.path, '${KIPRJMOD}/models/' + digest + '.step');
   const project = parseProject(opened.source),
     footprint = project.pcb.footprints.find((f) => f.symbolId && f.models?.length);
   footprint.models = [{ ...footprint.models[0], path: selected.path }];
@@ -64,10 +82,9 @@ try {
     { fileId: opened.fileId, source },
   );
   assert.equal(saved.path, output);
-  assert.ok(
-    (await readFile(path.join(path.dirname(output), selected.path.slice('${KIPRJMOD}/'.length))))
-      .length,
-  );
+  assert.deepEqual(await readFile(path.join(root, 'saved', 'models', digest + '.step')), bytes);
+  for (const { name, bytes } of files)
+    assert.deepEqual(await readFile(path.join(design, name)), bytes, name);
   await page.evaluate((fileId) => window.openpe.releaseFile(fileId), opened.fileId);
   await assert.rejects(
     page.evaluate((fileId) => window.openpe.chooseComponentModel(fileId), opened.fileId),

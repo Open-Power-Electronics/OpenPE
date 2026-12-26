@@ -1,3 +1,5 @@
+import { createHomeExample } from '../scripts/read-example-project';
+import { referenceExamples } from '../lib/reference-catalog';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -28,7 +30,6 @@ import {
 } from '../lib/pcb-polygons';
 import { child, children, parseSExpr, val, writeSExpr } from '../lib/sexpr';
 import { convertExamplePCB } from '../scripts/example-pcb';
-import { referenceExamples, createReferenceExample } from '../lib/reference-examples';
 import { runPCBDesignRules } from '../lib/pcb-drc';
 import { isOwnedPCB, ownProjectData } from '../lib/immutable-project';
 import { parseKiCadPCB } from '../lib/kicad-pcb';
@@ -472,7 +473,7 @@ test('fill retains larger zone rules, same-net contact and layer separation; inv
 
 for (const example of referenceExamples) {
   test(`${example.id}: explicit refill separates foreign tracks, pads and zones with the default minimum`, () => {
-    const board = createReferenceExample(example.id).pcb!;
+    const board = createHomeExample(example.id).pcb!;
     const before = structuredClone(board);
     const filled = fillCopperZones(board);
     const report = runPCBDesignRules(filled, { useZoneClearance: true });
@@ -549,7 +550,7 @@ test('native island policies remove or mark a disconnected fragment of a connect
 });
 
 test('TPS61046 runtime refill matches KiCad empty-zone and island outcomes', () => {
-  const board = createReferenceExample('reference-tps61046-bga6-boost').pcb!;
+  const board = createHomeExample('reference-tps61046-bga6-boost').pcb!;
   const refilled = fillCopperZones(board);
   for (const zone of refilled.zones) {
     const saved = board.zones.find((original) => original.id === zone.id)!;
@@ -830,7 +831,7 @@ test('dynamic fills follow a moved foreign track, including pre-cleared candidat
 });
 
 test('LM2596 dynamic fill resolves native inherited clearance without flooding foreign copper', () => {
-  const board = createReferenceExample('reference-lm2596-to220-5-buck').pcb!;
+  const board = createHomeExample('reference-lm2596-to220-5-buck').pcb!;
   const before = structuredClone(board);
   assert.ok(board.zones.some((zone) => zone.clearance === 0 && zone.filledPolygons !== undefined));
   const track = board.tracks.find(

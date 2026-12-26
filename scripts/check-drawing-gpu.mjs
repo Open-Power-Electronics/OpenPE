@@ -7,6 +7,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { difference, drawingPixels } from './drawing-pixel-comparison.mjs';
 import { tsImport } from 'tsx/esm/api';
+import { readExampleProject } from './format-test-project.mjs';
 import { runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
 
 const { emptyCircuit, createPart } = await tsImport('../lib/circuit.ts', import.meta.url);
@@ -224,6 +225,10 @@ const bundle = await build({
       import {captureLayoutPNG,captureSchematicPNG} from './lib/drawing-export';
       import {captureAnnotationImage} from './lib/annotation-screenshot';
       import {flushLayoutCamera} from './lib/layout-camera-presentation';
+      import {openWebGPU} from './components/drawing/backend';
+      import {drawingCamera,instanceFloats} from './components/drawing/geometry';
+      import {artworkPlanes} from './components/drawing/artwork';
+      window.vectorProbe={openWebGPU,drawingCamera,instanceFloats,artworkPlanes};
       window.flushMotion=flushLayoutCamera;
       const {doc, board, layers, layout} = window.fixture;
       const empty=[];
@@ -866,6 +871,116 @@ async function checkReverseZoom(page, canvas, steps) {
   );
 }
 
+// Read the actual pipeline at a corner and across the first strip boundary.
+// The subpixel view spans two whole periods per pixel.
+async function checkVectorInk(page) {
+  const { count, sections, subpixel, square, rounded } = await page.evaluate(async () => {
+    const { openWebGPU, drawingCamera, instanceFloats, artworkPlanes } = window.vectorProbe;
+    const gpu = await openWebGPU(() => {
+      throw new Error('Vector probe lost its device.');
+    });
+    const canvas = document.createElement('canvas');
+    const copy = document.createElement('canvas');
+    const width = (canvas.width = copy.width = 400);
+    const height = (canvas.height = copy.height = 21);
+    const pixels = copy.getContext('2d', { willReadFrequently: true });
+    const target = gpu.target(canvas);
+    try {
+      const ink = [1, 0, 0, 1];
+      const batch = new gpu.Batch(() => ink);
+      batch.zoneOutline(
+        [
+          { x: 0, y: -0.3 },
+          { x: 0, y: 0 },
+          { x: 510, y: 0 },
+        ],
+        ink,
+      );
+      const data = batch.finish();
+      const count = data.instances.length / instanceFloats;
+      target.upload(data);
+      function draw(origin, instances, x, scale) {
+        const view = { x, y: (-height * scale) / 2, width: width * scale, height: height * scale };
+        target.draw(drawingCamera(view, origin, width, height, width), instances);
+        gpu.submit();
+        pixels.clearRect(0, 0, width, height);
+        pixels.drawImage(canvas, 0, 0);
+      }
+      function row(x, scale) {
+        draw(data.origin, count, x, scale);
+        const rgba = pixels.getImageData(0, 10, width, 1).data;
+        return Array.from({ length: width }, (_, i) => rgba[4 * i + 3]);
+      }
+      function frame(roundedRectRadius) {
+        const artwork = new gpu.Batch(() => ink);
+        const outline = {
+          id: 'frame',
+          layer: 'F.SilkS',
+          kind: 'polygon',
+          width: 0.2,
+          roundedRectRadius,
+          start: { x: 1.5, y: 0.7 },
+          points: [
+            { x: -1.5, y: 0.7 },
+            { x: -1.5, y: -0.7 },
+          ],
+          end: { x: 1.5, y: -0.7 },
+        };
+        const paint = artworkPlanes(
+          [],
+          [outline],
+          { footprints: true, 'F.SilkS': true },
+          new Set(),
+        );
+        paint.get('art-F.SilkS')(artwork);
+        const box = artwork.finish();
+        const instances = box.instances.length / instanceFloats;
+        target.upload(box);
+        draw(box.origin, instances, -2.05, 0.1);
+        const alpha = (x, y) => pixels.getImageData(x, y, 1, 1).data[3];
+        // Centre, side, top, both outer corners and one rounded arc.
+        return [
+          instances,
+          alpha(20, 10),
+          alpha(5, 10),
+          alpha(20, 3),
+          alpha(5, 3),
+          alpha(35, 17),
+          alpha(6, 4),
+        ];
+      }
+      return {
+        count,
+        sections: [row(0, 0.01), row(215, 0.01)],
+        subpixel: row(0, 1.7),
+        square: frame(),
+        rounded: frame(0.4),
+      };
+    } finally {
+      target.dispose();
+      gpu.dispose();
+    }
+  });
+  assert.equal(count, 4);
+  assert.deepEqual(square.slice(0, 6), [1, 0, 255, 255, 255, 255]);
+  assert.deepEqual(rounded, [1, 0, 255, 255, 0, 0, 255]);
+  for (const [section, start] of [
+    [sections[0], 0],
+    [sections[1], 215],
+  ]) {
+    for (let i = 5; i < section.length; i++) {
+      const phase = (start + (i + 0.5) / 100 + 0.3) % 0.85;
+      assert.ok(
+        Math.abs(section[i] - (phase < 0.5 ? 255 : 0)) <= 2,
+        `Dash at ${start} mm + ${i} px`,
+      );
+    }
+  }
+  const average = 255 * (0.5 / 0.85) * (0.08 / 1.7);
+  assert.ok(subpixel.slice(1, 299).every((a) => Math.abs(a - average) <= 1));
+  assert.ok(subpixel.slice(301).every((a) => a === 0));
+}
+
 async function check(editor, mode, dpr, example) {
   const page = await browser.newPage({
     viewport: example ? { width: 1748, height: 1255 } : { width: 960, height: 640 },
@@ -1397,6 +1512,7 @@ async function check(editor, mode, dpr, example) {
       await expectBackend(mode);
     }
     if (!layout) await checkSheetZoom(canvas);
+    if (editor === 'layout' && mode === 'webgpu' && dpr === 1) await checkVectorInk(page);
     await verifyGraphicsContexts(page, mode === 'webgpu');
     assert.equal(await page.evaluate(() => window.commits), 0);
     assert.deepEqual(errors, []);
@@ -1435,8 +1551,7 @@ try {
         'Identical export and annotation pixels',
       );
     }
-  const { parseProject } = await tsImport('../lib/project.ts', import.meta.url);
-  const example = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+  const example = readExampleProject('emc-flyback-demo');
   await check('layout', 'webgpu', 1.5, example);
   console.log('Drawing backends, pixels, loss, activation, interactions and exports passed.');
 } finally {

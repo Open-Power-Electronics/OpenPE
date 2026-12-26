@@ -53,6 +53,17 @@ const result: SimulationResult = {
   version: 'ngspice fixture',
   log: 'completed',
 };
+const identity = { identityVersion: 2, solverSha256: 'f'.repeat(64) };
+const fixtureConfig = () => ({ ...defaultTransient(switchingStageFixture()), stop: deck.stop });
+
+function writeFixture(
+  store: ReturnType<typeof createProjectSpiceStore>,
+  source: string,
+  runKey = key,
+) {
+  return store.write(runKey, source, result, signal(), deck, fixtureConfig(), identity);
+}
+
 async function fixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'openpe-project-spice-'));
   const source = path.join(root, 'temporary-run');
@@ -67,8 +78,7 @@ test('compact SPICE publication keeps validated display bytes, models and unrela
   t.after(() => rm(root, { recursive: true, force: true }));
   const project = path.join(root, 'buck.kicad_pro');
   const current = { ...deck, modelIds: ['one'] };
-  const config = { ...defaultTransient(switchingStageFixture()), stop: deck.stop };
-  const identity = { identityVersion: 2, solverSha256: 'f'.repeat(64) };
+  const config = fixtureConfig();
   const verified = { ...identity, solverVersion: result.version };
   const store = createProjectSpiceStore(() => project);
   const marker = flat(root, 'other.dat');
@@ -139,9 +149,9 @@ test('a fresh compact SPICE run and failed re-expansion preserve the only comple
   const { root, source } = await fixture();
   t.after(() => rm(root, { recursive: true, force: true }));
   const store = createProjectSpiceStore(() => path.join(root, 'buck.kicad_pro'));
-  const config = { ...defaultTransient(switchingStageFixture()), stop: deck.stop };
-  const identity = { identityVersion: 2, solverSha256: key };
-  await store.write(key, source, result, signal(), deck, config, identity, false);
+  const config = fixtureConfig();
+  const compactIdentity = { identityVersion: 2, solverSha256: key };
+  await store.write(key, source, result, signal(), deck, config, compactIdentity, false);
   const list = async () => (await readdir(path.join(root, 'schematic-spice'))).sort();
   const names = [
     'buck.circuit.cir',
@@ -152,7 +162,7 @@ test('a fresh compact SPICE run and failed re-expansion preserve the only comple
   assert.deepEqual(await list(), names);
   await rm(path.join(source, 'waveforms.txt'));
   await assert.rejects(
-    store.write(key, source, result, signal(), deck, config, identity),
+    store.write(key, source, result, signal(), deck, config, compactIdentity),
     /regular/,
   );
   assert.deepEqual(await list(), names);
@@ -166,15 +176,7 @@ test('project SPICE records survive a fresh store, isolate projects, and preserv
     await writeFile(file, 'native bytes');
     const store = createProjectSpiceStore(() => file);
     assert.equal(await store.read(key, deck, signal()), null);
-    await store.write(
-      key,
-      source,
-      result,
-      signal(),
-      deck,
-      { ...defaultTransient(switchingStageFixture()), stop: deck.stop },
-      { identityVersion: 2, solverSha256: 'f'.repeat(64) },
-    );
+    await writeFixture(store, source);
     assert.deepEqual(
       (await readdir(path.join(root, 'schematic-spice'))).sort(),
       [
@@ -207,18 +209,7 @@ test('project SPICE records survive a fresh store, isolate projects, and preserv
       null,
     );
     assert.equal(await readFile(file, 'utf8'), 'native bytes');
-    await assert.rejects(
-      store.write(
-        key,
-        source,
-        result,
-        signal(),
-        deck,
-        { ...defaultTransient(switchingStageFixture()), stop: deck.stop },
-        { identityVersion: 2, solverSha256: 'f'.repeat(64) },
-      ),
-      /already exists/,
-    );
+    await assert.rejects(writeFixture(store, source), /already exists/);
     await assert.rejects(store.read('../outside', deck, signal()), /identity/);
     await assert.rejects(store.read(key, { ...deck, stop: 2 }, signal()), /Incomplete/);
     await writeFile(flat(root, 'result.json'), JSON.stringify({ ...result, time: [0, 2] }));
@@ -234,15 +225,7 @@ test('saved SPICE reads reject files replaced between inspection and opening', a
   const originalOpen = fileSystem.open;
   try {
     const store = createProjectSpiceStore(() => path.join(root, 'buck.kicad_pro'));
-    await store.write(
-      key,
-      source,
-      result,
-      signal(),
-      deck,
-      { ...defaultTransient(switchingStageFixture()), stop: deck.stop },
-      { identityVersion: 2, solverSha256: 'f'.repeat(64) },
-    );
+    await writeFixture(store, source);
     const manifest = flat(root, 'manifest.json');
     const bytes = await readFile(manifest);
     let replaced = false;
@@ -270,30 +253,11 @@ test('saved SPICE hard links cannot be loaded or pruned as owned records', async
   const { root, source } = await fixture();
   try {
     const store = createProjectSpiceStore(() => path.join(root, 'buck.kicad_pro'));
-    await store.write(
-      key,
-      source,
-      result,
-      signal(),
-      deck,
-      { ...defaultTransient(switchingStageFixture()), stop: deck.stop },
-      { identityVersion: 2, solverSha256: 'f'.repeat(64) },
-    );
+    await writeFixture(store, source);
     const shared = path.join(root, 'shared-result.json');
     await link(flat(root, 'result.json'), shared);
     await assert.rejects(store.read(key, deck, signal()), /without links/);
-    await assert.rejects(
-      store.write(
-        'b'.repeat(64),
-        source,
-        result,
-        signal(),
-        deck,
-        { ...defaultTransient(switchingStageFixture()), stop: deck.stop },
-        { identityVersion: 2, solverSha256: 'f'.repeat(64) },
-      ),
-      /without links/,
-    );
+    await assert.rejects(writeFixture(store, source, 'b'.repeat(64)), /without links/);
     assert.deepEqual(JSON.parse(await readFile(shared, 'utf8')), result);
     assert.deepEqual(JSON.parse(await readFile(flat(root, 'result.json'), 'utf8')), result);
   } finally {
@@ -314,18 +278,12 @@ test('saved settings reject corruption, unknown fields, linked decks and cancell
       { ...config, inputId: 1 },
     ])
       await assert.rejects(
-        store.write(key, source, result, signal(), deck, invalid, {
-          identityVersion: 2,
-          solverSha256: 'f'.repeat(64),
-        }),
+        store.write(key, source, result, signal(), deck, invalid, identity),
         /transient settings/,
       );
     assert.equal((await readdir(root)).includes('schematic-spice'), false);
     await writeFile(path.join(source, 'circuit.cir'), '.tran 0.1 1 0 0.1\n');
-    await store.write(key, source, result, signal(), deck, config, {
-      identityVersion: 2,
-      solverSha256: 'f'.repeat(64),
-    });
+    await store.write(key, source, result, signal(), deck, config, identity);
     assert.deepEqual(await createProjectSpiceStore(() => file).readSettings(signal()), {
       key,
       config,
@@ -408,10 +366,7 @@ test('saved SPICE heat windows retain original timing through rounded endpoints 
     const file = path.join(root, 'buck.kicad_pro');
     await writeFile(path.join(source, 'circuit.cir'), liveSpiceNetlist(currentDeck));
     const store = createProjectSpiceStore(() => file);
-    await store.write(key, source, completed, signal(), currentDeck, config, {
-      identityVersion: 2,
-      solverSha256: 'f'.repeat(64),
-    });
+    await store.write(key, source, completed, signal(), currentDeck, config, identity);
     const fresh = createProjectSpiceStore(() => file);
     const settings = await fresh.readSettings(signal());
     assert.deepEqual(settings, {
@@ -447,10 +402,7 @@ test('saved SPICE heat windows retain original timing through rounded endpoints 
     await assert.rejects(fresh.readSettings(signal()), /full-resolution SPICE heat summary/);
     await writeFile(flat(root, 'result.json'), JSON.stringify(completed));
     await writeFile(manifestFile, JSON.stringify(manifest));
-    await store.write('b'.repeat(64), source, completed, signal(), currentDeck, config, {
-      identityVersion: 2,
-      solverSha256: 'f'.repeat(64),
-    });
+    await store.write('b'.repeat(64), source, completed, signal(), currentDeck, config, identity);
     assert.equal(
       JSON.parse(await readFile(flat(root, 'manifest.json'), 'utf8')).key,
       'b'.repeat(64),
@@ -470,18 +422,7 @@ test('SPICE storage rejects unsaved/revoked/moved grants and linked folders with
     grants.assign(id, file);
     const store = createProjectSpiceStore(() => grants.get(id));
     grants.assign(id, path.join(root, 'other.kicad_pro'));
-    await assert.rejects(
-      store.write(
-        key,
-        source,
-        result,
-        signal(),
-        deck,
-        { ...defaultTransient(switchingStageFixture()), stop: deck.stop },
-        { identityVersion: 2, solverSha256: 'f'.repeat(64) },
-      ),
-      /destination changed/,
-    );
+    await assert.rejects(writeFixture(store, source), /destination changed/);
     grants.release(id);
     await assert.rejects(store.read(key, deck, signal()), /grant/);
     const outside = path.join(root, 'untouched');
@@ -509,30 +450,11 @@ test('SPICE storage rejects a project parent replaced by a link after use', asyn
     await mkdir(parent);
     await mkdir(outside);
     const store = createProjectSpiceStore(() => path.join(parent, 'buck.kicad_pro'));
-    await store.write(
-      key,
-      source,
-      result,
-      signal(),
-      deck,
-      { ...defaultTransient(switchingStageFixture()), stop: deck.stop },
-      { identityVersion: 2, solverSha256: 'f'.repeat(64) },
-    );
+    await writeFixture(store, source);
     await rename(parent, moved);
     await symlink(outside, parent, process.platform === 'win32' ? 'junction' : 'dir');
     await assert.rejects(store.read(key, deck, signal()), /project directory changed/);
-    await assert.rejects(
-      store.write(
-        'b'.repeat(64),
-        source,
-        result,
-        signal(),
-        deck,
-        { ...defaultTransient(switchingStageFixture()), stop: deck.stop },
-        { identityVersion: 2, solverSha256: 'f'.repeat(64) },
-      ),
-      /project directory changed/,
-    );
+    await assert.rejects(writeFixture(store, source, 'b'.repeat(64)), /project directory changed/);
     assert.deepEqual(await readdir(outside), []);
     assert.deepEqual(
       await createProjectSpiceStore(() => path.join(moved, 'buck.kicad_pro')).read(
@@ -552,29 +474,10 @@ test('incomplete or cancelled SPICE writes never publish a completed record', as
   try {
     const store = createProjectSpiceStore(() => path.join(root, 'buck.kicad_pro'));
     await rm(path.join(source, 'waveforms.raw'));
-    await assert.rejects(
-      store.write(
-        key,
-        source,
-        result,
-        signal(),
-        deck,
-        { ...defaultTransient(switchingStageFixture()), stop: deck.stop },
-        { identityVersion: 2, solverSha256: 'f'.repeat(64) },
-      ),
-      /regular/,
-    );
+    await assert.rejects(writeFixture(store, source), /regular/);
     assert.deepEqual(await readdir(path.join(root, 'schematic-spice')), []);
     await assert.rejects(
-      store.write(
-        key,
-        source,
-        result,
-        AbortSignal.abort(),
-        deck,
-        { ...defaultTransient(switchingStageFixture()), stop: deck.stop },
-        { identityVersion: 2, solverSha256: 'f'.repeat(64) },
-      ),
+      store.write(key, source, result, AbortSignal.abort(), deck, fixtureConfig(), identity),
       /abort/i,
     );
     assert.deepEqual(await readdir(path.join(root, 'schematic-spice')), []);
@@ -614,35 +517,11 @@ test('flat SPICE publication isolates projects in one folder and protects sideca
   try {
     const store = createProjectSpiceStore(() => path.join(root, 'buck.kicad_pro'));
     const other = createProjectSpiceStore(() => path.join(root, 'other.kicad_pro'));
-    await store.write(
-      key,
-      source,
-      result,
-      signal(),
-      deck,
-      { ...defaultTransient(switchingStageFixture()), stop: deck.stop },
-      { identityVersion: 2, solverSha256: 'f'.repeat(64) },
-    );
-    await other.write(
-      key,
-      source,
-      result,
-      signal(),
-      deck,
-      { ...defaultTransient(switchingStageFixture()), stop: deck.stop },
-      { identityVersion: 2, solverSha256: 'f'.repeat(64) },
-    );
+    await writeFixture(store, source);
+    await writeFixture(other, source);
     await writeFile(path.join(root, 'schematic-spice/notes.txt'), 'personal sidecar');
     const next = 'b'.repeat(64);
-    await store.write(
-      next,
-      source,
-      result,
-      signal(),
-      deck,
-      { ...defaultTransient(switchingStageFixture()), stop: deck.stop },
-      { identityVersion: 2, solverSha256: 'f'.repeat(64) },
-    );
+    await writeFixture(store, source, next);
     assert.equal(await store.read(key, deck, signal()), null);
     assert.deepEqual(await store.read(next, deck, signal()), result);
     assert.deepEqual(await other.read(key, deck, signal()), result);
@@ -665,11 +544,8 @@ test('flat SPICE publication isolates projects in one folder and protects sideca
         result,
         signal(),
         { ...deck, modelId: 'fixture' },
-        {
-          ...defaultTransient(switchingStageFixture()),
-          stop: { ...deck, modelId: 'fixture' }.stop,
-        },
-        { identityVersion: 2, solverSha256: 'f'.repeat(64) },
+        fixtureConfig(),
+        identity,
       ),
       /unknown analysis file/,
     );
@@ -684,15 +560,7 @@ test('retired nested SPICE records are ignored without reading or rewriting them
   const { root, source } = await fixture();
   try {
     const store = createProjectSpiceStore(() => path.join(root, 'buck.kicad_pro'));
-    await store.write(
-      key,
-      source,
-      result,
-      signal(),
-      deck,
-      { ...defaultTransient(switchingStageFixture()), stop: deck.stop },
-      { identityVersion: 2, solverSha256: 'f'.repeat(64) },
-    );
+    await writeFixture(store, source);
     const manifest = JSON.parse(await readFile(flat(root, 'manifest.json'), 'utf8'));
     const target = path.join(root, 'schematic-spice/buck', key);
     await mkdir(target, { recursive: true });
@@ -858,7 +726,6 @@ test('Power Integrity imports only selected averages from the current granted SP
   const config = defaultTransient(schematic);
   const currentDeck = buildSpiceDeck(schematic, config);
   const project = { ...createProject(schematic), pcb: createEmptyPCB() };
-  const identity = { identityVersion: 2, solverSha256: 'f'.repeat(64) };
   const verified = { ...identity, solverVersion: result.version };
   const retained = {
     ...result,
@@ -1055,15 +922,7 @@ test('SPICE storage allows a /var ancestor and rejects a replaced path component
     const file = path.join(root, 'buck.kicad_pro');
     await writeFile(file, 'native bytes');
     const store = createProjectSpiceStore(() => file);
-    await store.write(
-      key,
-      source,
-      result,
-      signal(),
-      deck,
-      { ...defaultTransient(switchingStageFixture()), stop: deck.stop },
-      { identityVersion: 2, solverSha256: 'f'.repeat(64) },
-    );
+    await writeFixture(store, source);
     assert.equal((await store.read(key, deck, signal()))?.log, 'completed');
     await symlink(root, alias, process.platform === 'win32' ? 'junction' : 'dir');
     const linked = createProjectSpiceStore(() => path.join(alias, 'buck.kicad_pro'));

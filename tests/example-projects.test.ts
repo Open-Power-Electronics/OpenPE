@@ -1,3 +1,4 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -26,7 +27,6 @@ import {
 import { switchingStageFixture } from './fixtures/switching-stage';
 import { buildSpiceDeck, defaultTransient } from '../plugins/spice-simulation/domain/spice';
 import { validExampleKey } from '../lib/workspace-example';
-import { createHomeExample } from '../lib/create-home-example';
 import { homeExampleCatalog, homeExampleNativePath, homeExamples } from '../lib/home-examples';
 const { FileGrants } = createRequire(import.meta.url)('../electron/file-grants.cjs');
 const { readNativeProject } = createRequire(import.meta.url)('../electron/native-project.cjs');
@@ -128,6 +128,10 @@ test('discovery rejects linked roots, ignores linked projects and does not turn 
     throw error;
   }
   await assert.rejects(new ExampleProjects(link, grants, noHistory()).list(), /regular|unlinked/);
+  await assert.rejects(
+    new ExampleProjects(link, grants, noHistory()).openDefault(recentKey),
+    /regular|unlinked/,
+  );
   const nested = path.join(root, 'linked-project');
   await symlink(temporary, nested, 'junction');
   const examples = new ExampleProjects(root, grants, noHistory());
@@ -149,10 +153,7 @@ async function fixture(t: TestContext, count = 1) {
   const files = new Map<string, string>();
   for (const { id, file: stem } of homeExampleCatalog.slice(0, count)) {
     const directory = path.dirname(path.join(temporary, homeExampleNativePath(id)));
-    const bundle = projectNativeFiles(
-      createHomeExample(id, (key) => key),
-      `${stem}.kicad_pro`,
-    );
+    const bundle = projectNativeFiles(readExampleProject(id), `${stem}.kicad_pro`);
     for (const file of bundle.files) {
       const target = path.join(directory, ...file.name.split('/'));
       await mkdir(path.dirname(target), { recursive: true });
@@ -168,64 +169,54 @@ async function fixture(t: TestContext, count = 1) {
   return { root, temporary, files, grants };
 }
 
-test('catalog preparation leaves files free and a concurrent Open gets its own lock set', async (t) => {
-  const { root, files, grants } = await fixture(t);
-  const file = files.get(recentKey)!;
-  const marker = path.join(path.dirname(file), '~' + path.basename(file) + '.lck');
-  let began!: () => void, resume!: () => void;
-  const started = new Promise<void>((resolve) => {
-    began = resolve;
-  });
-  const gate = new Promise<void>((resolve) => {
-    resume = resolve;
-  });
-  let preparingId: string | undefined;
+test('listing grants nothing and only the selected example is locked and initialized', async (t) => {
+  const { root, files, grants } = await fixture(t, 2);
+  const selected = files.get(recentKey)!;
+  const other = files.get(`example:${homeExamples[1].id}`)!;
+  const marker = (file: string) =>
+    path.join(path.dirname(file), '~' + path.basename(file) + '.lck');
+  const initialized: string[] = [];
   const examples = new ExampleProjects(root, grants, {
     ensureExampleInitial: async (id: string) => {
-      if (grants.get(id) !== file || preparingId) return;
-      preparingId = id;
-      began();
-      await gate;
+      initialized.push(grants.get(id));
+      assert.ok(grants.isLocalExample(id));
+      assert.equal(JSON.parse(await readFile(marker(selected), 'utf8')).username, 'OpenPE');
     },
   });
-  const preparing = examples.prepare();
-  await started;
-  assert.ok(grants.isLocalExample(preparingId));
-  await readFile(file);
-  await assert.rejects(readFile(marker), { code: 'ENOENT' });
-  const opening = examples.openDefault(recentKey);
-  resume();
-  await preparing;
-  const active = await opening;
-  assert.notEqual(active.fileId, preparingId);
-  assert.equal(grants.get(active.fileId), file);
-  assert.equal(JSON.parse(await readFile(marker, 'utf8')).username, 'OpenPE');
-  grants.release(active.fileId);
-  await assert.rejects(readFile(marker), { code: 'ENOENT' });
+  await examples.list();
+  assert.deepEqual(initialized, []);
+  for (const file of files.values()) {
+    assert.equal(grants.find(file), undefined);
+    await assert.rejects(readFile(marker(file)), { code: 'ENOENT' });
+  }
+  await writeFile(other, '{broken');
+  const opened = await examples.openDefault(recentKey);
+  assert.equal(opened.warning, undefined);
+  assert.deepEqual(initialized, [selected]);
+  assert.equal(grants.get(opened.fileId), selected);
+  assert.equal(grants.find(other), undefined);
+  await assert.rejects(readFile(marker(other)), { code: 'ENOENT' });
+  grants.release(opened.fileId);
+  await assert.rejects(readFile(marker(selected)), { code: 'ENOENT' });
 });
 
 test('overlapping example opens share original native reads, history and grants', async (t) => {
   const { root, files, grants } = await fixture(t);
-  let began!: () => void, resume!: () => void;
-  const started = new Promise<void>((resolve) => {
-    began = resolve;
-  });
-  const gate = new Promise<void>((resolve) => {
-    resume = resolve;
-  });
+  const started = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
   let histories = 0;
   const examples = new ExampleProjects(root, grants, {
     ensureExampleInitial: async () => {
       histories++;
-      began();
-      await gate;
+      started.resolve();
+      await gate.promise;
     },
   });
   const first = examples.openDefault(recentKey);
-  await started;
+  await started.promise;
   const second = examples.openDefault(recentKey);
   assert.equal(first, second);
-  resume();
+  gate.resolve();
   const [opened, repeated] = await Promise.all([first, second]);
   assert.deepEqual(repeated, opened);
   assert.equal(histories, 1);
@@ -237,6 +228,45 @@ test('overlapping example opens share original native reads, history and grants'
     grants.findOpen(files.get(recentKey)!.replace(/\.kicad_pro$/, '.kicad_sch')),
     opened.fileId,
   );
+});
+
+test('a replacement renderer reopens the same example after the revoked read settles', async (t) => {
+  const { root, files, grants } = await fixture(t);
+  const started = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  const ids: string[] = [];
+  const examples = new ExampleProjects(root, grants, {
+    ensureExampleInitial: async (id: string) => {
+      ids.push(id);
+      started.resolve();
+      await gate.promise;
+    },
+  });
+  let current = 0;
+  const request = (generation: number) =>
+    examples.openDefault(recentKey, {
+      generation,
+      checkOrigin() {
+        if (current !== generation) throw new Error('Window replaced.');
+      },
+    });
+  const revoked = request(current);
+  const rejected = assert.rejects(revoked, /Window replaced/);
+  await started.promise;
+  current++;
+  grants.clear();
+  const reopened = request(current);
+  assert.notEqual(reopened, revoked);
+  assert.equal(request(current), reopened);
+  assert.equal(grants.find(files.get(recentKey)), undefined);
+  gate.resolve();
+  await rejected;
+  const { fileId } = await reopened;
+  assert.equal(ids.length, 2);
+  assert.notEqual(fileId, ids[0]);
+  assert.equal(fileId, ids[1]);
+  assert.equal(grants.get(fileId), files.get(recentKey));
+  assert.equal(examples.busy.size, 0);
 });
 
 test('Source lists original example names, nested documents, PDF, SCAD and empty folders', async (t) => {
@@ -328,53 +358,51 @@ test('invalid or missing original example files remain untouched and opening ret
     assert.throws(() => examples.openDefault(invalid), /Unknown default example/);
 });
 
-test('preparation bounds original-project work and unrelated missing examples do not block a usable selection', async (t) => {
+test('concurrent opens bound native work, reject stale queued requests and release their slot', async (t) => {
   const { root, files, grants } = await fixture(t, 5);
-  const added = projectNativeFiles(createProject(switchingStageFixture()), 'Added.kicad_pro');
-  for (const file of added.files) await writeFile(path.join(root, file.name), file.source);
+  const keys = [...files.keys()];
   const existing = grants.create(files.get(recentKey));
+  const firstWave = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  const initialized: string[] = [];
   let active = 0,
-    maximum = 0,
-    histories = 0,
-    began!: () => void,
-    resume!: () => void;
-  const firstWave = new Promise<void>((resolve) => {
-    began = resolve;
-  });
-  const gate = new Promise<void>((resolve) => {
-    resume = resolve;
-  });
+    maximum = 0;
   const examples = new ExampleProjects(root, grants, {
-    ensureExampleInitial: async () => {
-      histories++;
+    ensureExampleInitial: async (id: string) => {
+      initialized.push(grants.get(id));
       maximum = Math.max(maximum, ++active);
-      if (active === 3) began();
+      if (active === 3) firstWave.resolve();
       try {
-        await gate;
+        await gate.promise;
       } finally {
         active--;
       }
     },
   });
-  const discover = examples.list.bind(examples);
-  let discoveryCalls = 0;
-  examples.list = () => {
-    discoveryCalls++;
-    return discover();
-  };
-  const preparation = examples.prepare();
-  await firstWave;
-  resume();
-  const warnings = await preparation;
-  assert.equal(discoveryCalls, 1);
-  assert.equal(maximum, 3);
-  assert.equal(histories, files.size + 1);
-  assert.equal(warnings.length, homeExampleCatalog.length - files.size);
-  assert.equal(grants.find(files.get(recentKey)), existing);
-  for (const [otherKey, file] of files)
-    if (otherKey !== recentKey) assert.equal(grants.find(file), undefined);
-  const opened = await examples.openDefault(recentKey);
+  examples.list = async () => assert.fail('Fixed keys must not scan unrelated folders.');
+  const first = keys.slice(0, 3).map((key) => examples.openDefault(key));
+  const stale = examples.openDefault(keys[3], {
+    checkOrigin() {
+      throw new Error('Window replaced.');
+    },
+  });
+  const last = examples.openDefault(keys[4]);
+  const rejected = assert.rejects(stale, /Window replaced/);
+  await firstWave.promise;
+  assert.equal(initialized.length, 3);
+  assert.equal(grants.find(files.get(keys[3])), undefined);
+  assert.equal(grants.find(files.get(keys[4])), undefined);
+  gate.resolve();
+  const [opened] = await Promise.all([...first, last]);
+  await rejected;
   assert.equal(opened.fileId, existing);
+  assert.equal(maximum, 3);
+  assert.equal(initialized.length, 4);
+  assert.equal(grants.find(files.get(keys[3])), undefined);
+  const retry = await examples.openDefault(keys[3]);
+  assert.equal(grants.get(retry.fileId), files.get(keys[3]));
+  assert.equal(initialized.length, 5);
+  assert.equal(examples.busy.size, 0);
 });
 
 test('example history stays private and destination-bound while original files retain edits', async (t) => {

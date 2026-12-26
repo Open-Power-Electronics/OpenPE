@@ -70,6 +70,11 @@ try {
   const tray = page.getByLabel('Pending annotations', { exact: true });
   const remove = () => tray.getByRole('button', { name: /^Remove annotation / });
   await tray.waitFor();
+  const firstRow = tray.locator('.annotation-attachment').first();
+  const thumbnail = await firstRow.locator('img').boundingBox();
+  assert.equal(thumbnail.width, 28);
+  assert.equal(thumbnail.height, 28);
+  assert.equal((await remove().first().boundingBox()).height, 30);
   const original = await input.inputValue();
   await input.evaluate((element) => {
     element.focus({ preventScroll: true });
@@ -211,7 +216,9 @@ try {
   await tray.waitFor();
   assert.equal(await editor.evaluate((element) => element === document.activeElement), true);
 
-  // Large type makes the four rows scroll, while remove targets stay visible inside the tray.
+  // Keep the compact tray scrollable even after removing the fourth row.
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({ ...originalViewport, height: 400 });
   await page.evaluate(() => {
     window.setCaptures(window.attachmentFixture.captures);
     document.documentElement.style.setProperty('--font-step', '4px');
@@ -244,6 +251,7 @@ try {
       }),
     true,
   );
+  await page.setViewportSize(originalViewport);
   await mkdir('test-results/agent-attachments', { recursive: true });
   for (const theme of ['light', 'dark']) {
     await page.evaluate((theme) => {

@@ -17,9 +17,9 @@
     "dev:web": "next dev --hostname 127.0.0.1 --port 3000",
     "build": "node scripts/build.mjs",
     "start": "electron .",
-    "check:architecture": "node scripts/check-architecture.mjs",
+    "check:architecture": "node scripts/build-home-previews.mjs && node scripts/check-architecture.mjs",
     "check:docs": "node scripts/check-docs.mjs",
-    "pretypecheck": "node scripts/check-architecture.mjs",
+    "pretypecheck": "npm run check:architecture",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs",
     "test:e2e": "node scripts/e2e.mjs && node scripts/e2e-project.mjs && node scripts/e2e-sessions.mjs && node scripts/e2e-permissions.mjs && node scripts/e2e-libraries.mjs && node scripts/e2e-workspace.mjs",
@@ -60,11 +60,12 @@
     "solvers:publish": "node scripts/publish-solver-releases.mjs"
   },
   "dependencies": {
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "@napi-rs/canvas": "1.1.0",
     "express": "^5.1.0",
     "occt-import-js": "0.0.23",
     "pdfjs-dist": "6.5.438",
-    "quickjs-emscripten": "0.32.0",
+    "quickjs-emscripten-core": "0.32.0",
     "sax": "1.6.1",
     "yauzl": "3.4.0"
   },
@@ -112,12 +113,28 @@
   "build": {
     "appId": "ai.openpe.desktop",
     "productName": "OpenPE",
+    "electronLanguages": [
+      "en-US",
+      "en-GB",
+      "zh-CN",
+      "zh-TW",
+      "en",
+      "en_GB",
+      "zh_CN",
+      "zh_TW"
+    ],
+    "beforePack": "./scripts/pack-libraries.mjs",
     "afterPack": "build/after-pack.cjs",
     "directories": {
       "output": "release"
     },
     "files": [
       "out/**/*",
+      "!node_modules/pdfjs-dist/{web,types,image_decoders,legacy/web,legacy/image_decoders}/**/*",
+      "!node_modules/pdfjs-dist/{build,legacy/build}/*.{map,min.mjs}",
+      "!node_modules/pdfjs-dist/{build,legacy/build}/pdf.{sandbox,renderer}.mjs",
+      "!node_modules/pdfjs-dist/build/pdf.worker.mjs",
+      "!node_modules/{@jitl/*,quickjs-emscripten-core}/dist/**/*.map",
       "electron/**/*",
       "resources/example-catalog/manifest.json",
       "resources/example-catalog/home-manifest.json",
@@ -125,14 +142,11 @@
       "resources/example-catalog/emc-flyback-packages.json",
       "resources/example-catalog/pfc-boost-stm32-assets.json",
       "resources/example-catalog/power-assets.json",
-      "resources/example-catalog/sources/battery-balancer/design/kicad-libraries/3d_models/custom_3dmodels.3dshapes/*.step",
-      "resources/example-catalog/sources/llc-converter/kicad/DC-DC 3D-Lib/ETD39 Transformer v9-3.step",
-      "resources/example-catalog/sources/pfc-boost-stm32/hardware/3d/*.step",
       "resources/example-catalog/sources/emc-flyback/LICENSE",
       "resources/example-catalog/sources/emc-flyback/design/EMC_Demo.pretty/**/*",
       "resources/example-catalog/sources/emc-flyback/design/EMC_Demo.3dshapes/**/*",
       "resources/example-catalog/footprints/**/*",
-      "resources/assembly-previews/*.br",
+      "!resources/example-catalog/**/*.step",
       "server/**/*",
       "plugins/catalog.mjs",
       "plugins/*/manifest.json",
@@ -310,6 +324,7 @@
     },
     "nsis": {
       "artifactName": "${productName}-${version}-${arch}.${ext}",
+      "differentialPackage": false,
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "include": "build/installer.nsh",
@@ -321,67 +336,6 @@
       ]
     },
     "extraResources": [
-      {
-        "from": "examples",
-        "to": "examples-native",
-        "filter": [
-          "**/*",
-          "!**/*.[lL][iI][bB]",
-          "!**/spice/**",
-          "!**/spice-simulation/**",
-          "!**/schematic-spice/**",
-          "!**/thermal/**",
-          "!**/layout-thermal/**",
-          "!**/power-simulation/**",
-          "!**/*.[pP][dD][fF]",
-          "!**/.*",
-          "!**/.*/**",
-          "!**/history.git/**",
-          "!**/node_modules/**",
-          "!**/cache/**",
-          "!**/simulation-cache/**",
-          "!**/*-backups/**",
-          "!**/*.kicad_prl",
-          "!**/_autosave-*.kicad_sch",
-          "!**/_autosave-*.kicad_pcb",
-          "!**/~*.[lL][cC][kK]",
-          "!**/*.[fF][cC][bB][aA][kK]",
-          "!**/*.pem",
-          "!**/*.key",
-          "!**/*.pfx",
-          "!**/*.p12"
-        ]
-      },
-      {
-        "from": "examples/emc-flyback/models",
-        "to": "examples-native/emc-flyback/models",
-        "filter": ["EMC_ES2D.lib", "EMC_flyback_control.lib", "EMC_IRF520N.lib", "EMC_SS510C.lib", "EMC_board.lib"]
-      },
-      {
-        "from": "examples/pfc-boost-stm32/models",
-        "to": "examples-native/pfc-boost-stm32/models",
-        "filter": ["OpenPE_PFC.lib"]
-      },
-      {
-        "from": "examples/usb-c-buck-boost/models",
-        "to": "examples-native/usb-c-buck-boost/models",
-        "filter": ["OpenPE_USB.lib"]
-      },
-      {
-        "from": "examples/bldc-inverter/models",
-        "to": "examples-native/bldc-inverter/models",
-        "filter": ["OpenPE_BLDC.lib"]
-      },
-      {
-        "from": "examples/battery-balancer/models",
-        "to": "examples-native/battery-balancer/models",
-        "filter": ["OpenPE_BMS.lib"]
-      },
-      {
-        "from": "examples/llc-converter/models",
-        "to": "examples-native/llc-converter/models",
-        "filter": ["OpenPE_LLC.lib"]
-      },
       {
         "from": "resources/pulsim/3.1.0",
         "to": "pulsim/3.1.0",
@@ -398,9 +352,12 @@
         "from": "resources/kicad/10.0.0",
         "to": "kicad/10.0.0",
         "filter": [
-          "library-index.json",
+          "library-index.jsonl.br",
+          "library-blocks.bin",
           "symbols/**/*",
           "footprints/**/*",
+          "!symbols/**/*.kicad_sym",
+          "!footprints/**/*.kicad_mod",
           "models/LICENSE.md",
           "models/Resistor_SMD.3dshapes/R_0805_2012Metric.step",
           "models/Capacitor_SMD.3dshapes/C_0805_2012Metric.step",

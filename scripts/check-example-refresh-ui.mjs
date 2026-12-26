@@ -2,23 +2,40 @@ import { toggleLayoutVisualization } from './visualization-test-helpers.mjs';
 import { parseProject, serializeProject, projectNativeFiles } from '../server/project-format.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { build } from 'esbuild';
+import { buildRendererFixture, fixtureResponse } from './renderer-fixture-helpers.mjs';
 import { chromium } from 'playwright';
 import { readOriginalExamples } from './original-example-test-helpers.mjs';
 import { readSource, readNativeFiles, fillNativeProject } from './source-editor-test-helpers.mjs';
 import { fileMenuAction } from './file-menu-test-helpers.mjs';
+import { openHomeExample } from './home-example-test-helpers.mjs';
+import { defaultAgentPreferences } from '../server/workspace-format.mjs';
+import homeManifest from '../resources/example-catalog/home-manifest.json' with { type: 'json' };
 
 // Reproduce stale disk/session examples without opening Electron or user files.
-const entry = (await readOriginalExamples())[0];
+const [entry] = await readOriginalExamples(['emc-flyback-demo']);
+const { id, title, description } = homeManifest.examples.find(
+  (item) => 'example:' + item.id === entry.key,
+);
 const { source, filename } = entry;
 const stale = parseProject(source);
 for (const zone of stale.pcb.zones) delete zone.filledPolygons;
 const staleSource = JSON.stringify(JSON.parse(serializeProject(stale)));
 const currentNative = projectNativeFiles(parseProject(source), filename);
 const staleNative = projectNativeFiles(stale, filename);
+async function assertNativeFiles(page, expected) {
+  const actual = await readNativeFiles(page);
+  assert.equal(actual.entry, expected.entry);
+  const names = (bundle) => bundle.files.map((file) => file.name).sort();
+  assert.deepEqual(names(actual), names(expected));
+  for (const file of expected.files) {
+    const observed = actual.files.find((item) => item.name === file.name);
+    assert.equal(observed.encoding, file.encoding, file.name);
+    assert.ok(observed.source === file.source, `Source changed in ${file.name}.`);
+  }
+}
 const draftNative = structuredClone(staleNative);
 draftNative.files.find((file) => file.name === draftNative.entry).source = '{unfinished';
-const currentId = '00000000-0000-5000-a000-000000000001';
+const currentId = entry.id;
 const oldId = '00000000-0000-4000-8000-000000000002';
 const secondId = '00000000-0000-4000-8000-000000000003';
 const state = (id, changes = {}) => ({
@@ -29,22 +46,22 @@ const state = (id, changes = {}) => ({
   filename,
   exampleKey: entry.key,
   localExample: true,
-  sessions: [{ id: `session-${id}`, messages: [], draft: 'Keep my conversation' }],
+  sessions: [{ id: `session-${id}`, messages: [], draft: `Keep conversation ${id}` }],
   activeSessionId: `session-${id}`,
   ...changes,
 });
-const bundle = await build({
-  stdin: {
-    contents:
-      "import React from 'react';import {createRoot} from 'react-dom/client';import {flushSync} from 'react-dom';import Workspace from './components/DesktopWorkspace';const root=createRoot(document.getElementById('root'));let epoch=0;const render=()=>root.render(<React.StrictMode><Workspace key={epoch}/></React.StrictMode>);window.remountWorkspace=()=>flushSync(()=>{epoch++;render();});render();",
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  outdir: 'test-results/example-refresh-ui-bundle',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
+const mountFixture = await buildRendererFixture({
+  entry: `
+    import React from 'react';
+    import {createRoot} from 'react-dom/client';
+    import {flushSync} from 'react-dom';
+    import Workspace from './components/DesktopWorkspace';
+    const root = createRoot(document.getElementById('root'));
+    let epoch = 0;
+    const render = () => root.render(<React.StrictMode><Workspace key={epoch}/></React.StrictMode>);
+    window.remountWorkspace = () => flushSync(() => { epoch++; render(); });
+    render();
+  `,
 });
 const browser = await chromium.launch({
   channel: process.platform === 'win32' ? 'msedge' : undefined,
@@ -63,7 +80,10 @@ try {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     page.setDefaultTimeout(15000);
     const errors = [];
-    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('pageerror', (error) => {
+      errors.push(error.message);
+      console.error(scenario, error.message);
+    });
     let recovery = {
       version: 2,
       documents:
@@ -80,14 +100,11 @@ try {
               ),
             ],
       activeDocumentId: scenario === 'duplicate' ? secondId : oldId,
-      provider: 'codex',
-      effort: 'low',
-      approvalMode: 'review',
-      models: {},
+      ...defaultAgentPreferences,
     };
     let recoveryWrites = 0;
     await page.addInitScript(
-      ({ source, currentId, key, scenario, filename }) => {
+      ({ source, currentId, key, scenario, filename, example }) => {
         window.exampleCalls = [];
         window.exampleSaves = [];
         window.liveGrants = [];
@@ -102,6 +119,10 @@ try {
             });
           },
           connection: async () => ({ base: 'http://localhost', token: 'test' }),
+          listExamples: async () => ({ entries: [example], warnings: [] }),
+          listRecent: async () => ({ initialized: true, entries: [], warnings: [] }),
+          onRecentChanged: () => () => {},
+          projectDirectory: async () => ({ entries: [], truncated: false }),
           newFile: async () => {
             const id = crypto.randomUUID();
             window.liveGrants.push(id);
@@ -148,7 +169,14 @@ try {
           },
         };
       },
-      { source, currentId, key: entry.key, scenario, filename },
+      {
+        source,
+        currentId,
+        key: entry.key,
+        scenario,
+        filename,
+        example: { id, title, description, section: 'examples' },
+      },
     );
     await page.route('http://localhost/**', async (route) => {
       const url = new URL(route.request().url());
@@ -159,12 +187,8 @@ try {
         }
         return route.fulfill({ json: recovery });
       }
-      if (url.pathname === '/api/agent-settings')
-        return route.fulfill({ json: { followUpMode: 'queue' } });
-      if (url.pathname === '/api/appearance') return route.fulfill({ json: null });
-      if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
-      if (url.pathname === '/api/models')
-        return route.fulfill({ json: { models: [], defaultModel: '' } });
+      const json = fixtureResponse(url.pathname);
+      if (json !== undefined) return route.fulfill({ json });
       if (/^\/(brand|agents|cursors)\/[\w.-]+\.(svg|png)$/.test(url.pathname))
         return route.fulfill({
           contentType: url.pathname.endsWith('.svg') ? 'image/svg+xml' : 'image/png',
@@ -173,9 +197,7 @@ try {
       return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
     });
     await page.goto('http://localhost');
-    for (const path of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
-      await page.addStyleTag({ content: await readFile(path, 'utf8') });
-    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    await mountFixture(page);
     const button = (name) => page.getByRole('button', { name, exact: true });
     const projects = () => page.locator('.project-navigation:visible [data-project-id]');
     if (scenario.startsWith('interrupted')) {
@@ -203,7 +225,13 @@ try {
       await page.close();
       continue;
     }
-    await projects().first().waitFor();
+    await projects()
+      .first()
+      .waitFor()
+      .catch(async (error) => {
+        console.error(scenario, (await page.locator('body').innerText()).slice(0, 420));
+        throw error;
+      });
     if (scenario.startsWith('interrupted')) {
       assert.equal(await page.evaluate(() => window.exampleCalls.length), 2);
       assert.deepEqual(
@@ -220,12 +248,13 @@ try {
         1,
         'Clean recovery entries reconnect to the original project.',
       );
-      assert.equal(await projects().first().getAttribute('data-project-id'), currentId);
-      assert.deepEqual(
-        await readNativeFiles(page),
-        currentNative,
-        'Old recovery cannot hide saved copper polygons.',
+      const selectedId = scenario === 'duplicate' ? secondId : oldId;
+      assert.equal(await projects().first().getAttribute('data-project-id'), selectedId);
+      assert.equal(
+        await page.getByLabel('Message your agent', { exact: true }).inputValue(),
+        `Keep conversation ${selectedId}`,
       );
+      await assertNativeFiles(page, currentNative);
       await fileMenuAction(page, 'Save');
       await page.waitForFunction(() => window.exampleSaves.length === 1);
       const edited = parseProject(source);
@@ -239,52 +268,56 @@ try {
         [false, false],
       );
       assert.ok(saves.every((save) => save.fileId === 'example-grant'));
-      assert.equal(parseProject(saves[1].source).schematic.title, edited.schematic.title);
-      assert.ok(
-        parseProject(saves[1].source).pcb.zones.some((zone) => zone.filledPolygons?.length),
-      );
+      const saved = parseProject(saves[1].source);
+      assert.equal(saved.schematic.title, edited.schematic.title);
+      const filled = saved.pcb.zones.filter((zone) => zone.filledPolygons?.length);
+      assert.ok(filled.length > 0);
       await page.waitForFunction(
         () => document.querySelectorAll('.project-navigation .dirty-dot').length === 0,
       );
       await button('Layout').click();
       await page.getByTestId('layout-canvas').waitFor();
-      assert.ok(
-        await page
-          .locator('[data-copper-zone]')
-          .evaluateAll(
-            (zones) => zones.length > 0 && zones.every((zone) => zone.getAttribute('d').length > 0),
-          ),
+      // Keepouts have empty paths. Verify the exact set with saved copper.
+      const paths = page.getByTestId('layout-canvas').locator('[data-copper-zone]');
+      await paths.first().waitFor({ state: 'attached' });
+      assert.deepEqual(
+        await paths.evaluateAll((zones) =>
+          zones
+            .filter((zone) => zone.getAttribute('d'))
+            .map((zone) => zone.dataset.copperZone)
+            .sort(),
+        ),
+        filled.map((zone) => zone.id).sort(),
       );
       await toggleLayoutVisualization(page, 'Visible layers');
       assert.equal(await page.getByRole('slider', { name: 'Copper opacity' }).count(), 0);
       await toggleLayoutVisualization(page, 'Visible layers');
       await button('Home').click();
-      await button(`Open ${entry.name} example`).click();
+      await openHomeExample(page, entry.name);
       assert.equal(await projects().count(), 1);
       await fileMenuAction(page, 'Save as');
       await page.waitForFunction(() => window.exampleSaves.length === 3);
       assert.equal(await page.evaluate(() => window.exampleSaves[2].saveAs), true);
     } else {
       assert.equal(await page.evaluate(() => window.exampleCalls.length), 0);
-      assert.notEqual(await projects().first().getAttribute('data-project-id'), currentId);
+      const detached = await projects().first().getAttribute('data-project-id');
+      assert.notEqual(detached, currentId);
+      assert.notEqual(detached, oldId);
       const retainedSource = await readSource(page);
       if (scenario === 'source-draft') assert.equal(retainedSource, '{unfinished');
-      else
-        assert.deepEqual(
-          await readNativeFiles(page),
-          staleNative,
-          'Recovered native edits remain intact.',
-        );
+      else await assertNativeFiles(page, staleNative);
       await button('Home').click();
-      await button(`Open ${entry.name} example`).click();
+      await openHomeExample(page, entry.name);
+      await projects().nth(1).waitFor();
       assert.equal(
         await projects().count(),
         2,
         'Personal recovered work survives beside the latest example.',
       );
       await button('Source').click();
-      assert.deepEqual(await readNativeFiles(page), currentNative);
+      await assertNativeFiles(page, currentNative);
       await projects().first().click();
+      assert.equal(await projects().first().getAttribute('data-project-id'), detached);
       assert.equal(await readSource(page), retainedSource);
     }
     assert.deepEqual(errors, [], scenario);

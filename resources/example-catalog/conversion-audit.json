@@ -1,8 +1,38 @@
 [
   {
     "id": "reference-lm2596-to220-5-buck",
-    "sha256": "62ae3c126c699a0c71c6532cda232706e94fcbebd9de0cd0a72dfa31fde03016",
-    "bytes": 416011,
+    "changes": "Input schematic imported with embedded source symbols and explicit OpenPE-derived adjustable model pin assignments. Terminal assemblies, virtual sources, power flags and output loads share a row spanning the lower circuit. All virtual output loads are 100 ohms. Virtual components have no Footprint and use 2.54 mm source leads with load leads extended to matching rail-label and official triangular-GND levels; completed electrical values and series resistance are recorded in simulation provenance. Reference and Value instance text is arranged clear of symbols and wiring. Supply and return power flags and reviewed pin declarations support bounded ERC. Board-edge copper-zone boundaries are clipped to a 0.5 mm board inset; internal partitions, local zones, expert PCB placement and routed copper are retained. Native filled polygons are retained. Printing settings omitted.",
+    "simulation": {
+      "modelId": "lm2596-5",
+      "derivedModel": {
+        "id": "openpe-lm2596-adj",
+        "library": "OpenPE:lm2596-adj-derived",
+        "subcircuit": "OPENPE_DERIVED_LM2596_ADJ_TRANS",
+        "sourceModelId": "lm2596-5",
+        "sourceSha256": "bf883d939dbdce9c9146f9fd6d6c090e7cfb7afb5aaa01b6b8391ca06dbe8134",
+        "sourceSubcircuit": "LM2596_5P0_TRANS",
+        "referenceVoltage": 1.235,
+        "description": "OpenPE-derived adjustable model based on the official TI LM2596 5 V model; internal feedback divider removed. Not a TI-issued ADJ model."
+      },
+      "originalIdentity": "Regulator_Switching:LM22676MR-ADJ",
+      "symbolIdentity": "Reference_lm2596_to220_5_buck",
+      "testbench": {
+        "source": "V1",
+        "loads": [
+          "R3"
+        ],
+        "placement": "distributed-above-circuit",
+        "virtual": true
+      },
+      "correctedComponents": [
+        "R1",
+        "R2"
+      ],
+      "initializedComponents": [
+        "C1",
+        "C2"
+      ]
+    },
     "schematic": {
       "components": 23,
       "wires": 33
@@ -105,8 +135,28 @@
   },
   {
     "id": "reference-tps61046-bga6-boost",
-    "sha256": "0fb4b3845a44db93012f4b9ddd8bc42ce38fe9d7f6b1145e3750880526ec6e59",
-    "bytes": 317269,
+    "changes": "Input schematic imported with embedded source symbols and explicit TI model pin assignments. Terminal assemblies, virtual sources, power flags and output loads share a row spanning the lower circuit. All virtual output loads are 1000 ohms. Virtual components have no Footprint and use 2.54 mm source leads with load leads extended to matching rail-label and official triangular-GND levels; completed electrical values and series resistance are recorded in simulation provenance. Reference and Value instance text is arranged clear of symbols and wiring. Supply and return power flags and reviewed pin declarations support bounded ERC. Board-edge copper-zone boundaries are clipped to a 0.5 mm board inset; internal partitions, local zones, expert PCB placement and routed copper are retained. TPS61046 enabled copper zones are refilled by KiCad 10.0.1 with a 0.25 mm minimum clearance. Native island removal and saved contours are preserved. Printing settings omitted.",
+    "simulation": {
+      "modelId": "reference-tps61046",
+      "originalIdentity": "Regulator_Switching:TPS61099x",
+      "symbolIdentity": "Reference_tps61046_bga6_boost",
+      "testbench": {
+        "source": "V1",
+        "loads": [
+          "R3"
+        ],
+        "placement": "distributed-above-circuit",
+        "virtual": true
+      },
+      "correctedComponents": [
+        "R1"
+      ],
+      "initializedComponents": [
+        "C1",
+        "C2",
+        "C3"
+      ]
+    },
     "schematic": {
       "components": 22,
       "wires": 34
@@ -214,8 +264,24 @@
   },
   {
     "id": "reference-lm2735-msop8-sepic",
-    "sha256": "85f89b2becc00617e3a82edbf36922d96618ac6a994ee7f29cd3546b7679b27b",
-    "bytes": 451569,
+    "changes": "Input schematic imported with embedded source symbols and explicit TI model pin assignments. Terminal assemblies, virtual sources, power flags and output loads share a row spanning the lower circuit. All virtual output loads are 100 ohms. Virtual components have no Footprint and use 2.54 mm source leads with load leads extended to matching rail-label and official triangular-GND levels; completed electrical values and series resistance are recorded in simulation provenance. Reference and Value instance text is arranged clear of symbols and wiring. Supply and return power flags and reviewed pin declarations support bounded ERC. Board-edge copper-zone boundaries are clipped to a 0.5 mm board inset; internal partitions, local zones, expert PCB placement and routed copper are retained. Native filled polygons are retained. Printing settings omitted.",
+    "simulation": {
+      "modelId": "reference-lm2735y",
+      "originalIdentity": "Regulator_Switching:TLV61047DDC",
+      "symbolIdentity": "Reference_lm2735_msop8_sepic",
+      "testbench": {
+        "source": "V1",
+        "loads": [
+          "R4"
+        ],
+        "placement": "distributed-above-circuit",
+        "virtual": true
+      },
+      "correctedComponents": [
+        "R2"
+      ],
+      "initializedComponents": []
+    },
     "schematic": {
       "components": 28,
       "wires": 48
@@ -318,8 +384,29 @@
   },
   {
     "id": "reference-lm25017-wson8-flybuck",
-    "sha256": "c7034632dcc461f1e35d8251ee5f1e6875f4650d07ee54fcdc4441a7b6c14ab0",
-    "bytes": 664383,
+    "changes": "Input schematic imported with embedded source symbols and explicit TI model pin assignments. Terminal assemblies, virtual sources, power flags and output loads share a row spanning the lower circuit. All virtual output loads are 100 ohms. Virtual components have no Footprint and use 2.54 mm source leads with load leads extended to matching rail-label and official triangular-GND levels; completed electrical values and series resistance are recorded in simulation provenance. Reference and Value instance text is arranged clear of symbols and wiring. Supply and return power flags and reviewed pin declarations support bounded ERC. Board-edge copper-zone boundaries are clipped to a 0.5 mm board inset; internal partitions, local zones, expert PCB placement and routed copper are retained. Native filled polygons are retained. Printing settings omitted.",
+    "simulation": {
+      "modelId": "reference-lm25017",
+      "originalIdentity": "Regulator_Switching:LM25017",
+      "symbolIdentity": "Reference_lm25017_wson8_flybuck",
+      "testbench": {
+        "source": "V1",
+        "loads": [
+          "R7",
+          "R8"
+        ],
+        "placement": "distributed-above-circuit",
+        "virtual": true
+      },
+      "correctedComponents": [
+        "L1",
+        "C5"
+      ],
+      "initializedComponents": [],
+      "magnetic": {
+        "windingRatio": "1:1"
+      }
+    },
     "schematic": {
       "components": 40,
       "wires": 73
@@ -502,8 +589,22 @@
   },
   {
     "id": "reference-lm5001-soic8-boost",
-    "sha256": "ffd74ca461068975495144edc6b2a4b6f312d2e9df8f8189a9ce136c657eea3a",
-    "bytes": 448184,
+    "changes": "Input schematic imported with embedded source symbols and explicit TI model pin assignments. Terminal assemblies, virtual sources, power flags and output loads share a row spanning the lower circuit. All virtual output loads are 100 ohms. Virtual components have no Footprint and use 2.54 mm source leads with load leads extended to matching rail-label and official triangular-GND levels; completed electrical values and series resistance are recorded in simulation provenance. Reference and Value instance text is arranged clear of symbols and wiring. Supply and return power flags and reviewed pin declarations support bounded ERC. Board-edge copper-zone boundaries are clipped to a 0.5 mm board inset; internal partitions, local zones, expert PCB placement and routed copper are retained. Native filled polygons are retained. Printing settings omitted.",
+    "simulation": {
+      "modelId": "reference-lm5001",
+      "originalIdentity": "Regulator_Switching:LM5001MA",
+      "symbolIdentity": "Reference_lm5001_soic8_boost",
+      "testbench": {
+        "source": "V1",
+        "loads": [
+          "R7"
+        ],
+        "placement": "distributed-above-circuit",
+        "virtual": true
+      },
+      "correctedComponents": [],
+      "initializedComponents": []
+    },
     "schematic": {
       "components": 30,
       "wires": 46
@@ -606,8 +707,29 @@
   },
   {
     "id": "reference-lm27761-wson8-pump",
-    "sha256": "933820db1e9f79e02a27a4d59d65adf54aa050315c3b589610ff1a34683d5037",
-    "bytes": 446096,
+    "changes": "Input schematic imported with embedded source symbols and explicit TI model pin assignments. Terminal assemblies, virtual sources, power flags and output loads share a row spanning the lower circuit. All virtual output loads are 100 ohms. Virtual components have no Footprint and use 2.54 mm source leads with load leads extended to matching rail-label and official triangular-GND levels; completed electrical values and series resistance are recorded in simulation provenance. Reference and Value instance text is arranged clear of symbols and wiring. Supply and return power flags and reviewed pin declarations support bounded ERC. Board-edge copper-zone boundaries are clipped to a 0.5 mm board inset; internal partitions, local zones, expert PCB placement and routed copper are retained. Native filled polygons are retained. Printing settings omitted.",
+    "simulation": {
+      "modelId": "reference-lm27761",
+      "originalIdentity": "Regulator_SwitchedCapacitor:LM27761",
+      "symbolIdentity": "Reference_lm27761_wson8_pump",
+      "testbench": {
+        "source": "V1",
+        "loads": [
+          "R3"
+        ],
+        "placement": "distributed-above-circuit",
+        "virtual": true
+      },
+      "correctedComponents": [
+        "R1"
+      ],
+      "initializedComponents": [
+        "C1",
+        "C2",
+        "C3",
+        "C4"
+      ]
+    },
     "schematic": {
       "components": 22,
       "wires": 46
@@ -710,8 +832,22 @@
   },
   {
     "id": "reference-lmr12010-sot236-buck",
-    "sha256": "f98eac3953ee1f2d43509b081fbc5b95e37609025c5dc81207473c7cf605d214",
-    "bytes": 603530,
+    "changes": "Input schematic imported with embedded source symbols and explicit TI model pin assignments. Terminal assemblies, virtual sources, power flags and output loads share a row spanning the lower circuit. All virtual output loads are 100 ohms. Virtual components have no Footprint and use 2.54 mm source leads with load leads extended to matching rail-label and official triangular-GND levels; completed electrical values and series resistance are recorded in simulation provenance. Reference and Value instance text is arranged clear of symbols and wiring. Supply and return power flags and reviewed pin declarations support bounded ERC. Board-edge copper-zone boundaries are clipped to a 0.5 mm board inset; internal partitions, local zones, expert PCB placement and routed copper are retained. Native filled polygons are retained. Printing settings omitted.",
+    "simulation": {
+      "modelId": "reference-lmr12010x",
+      "originalIdentity": "Regulator_Switching:LMR50410",
+      "symbolIdentity": "Reference_lmr12010_sot236_buck",
+      "testbench": {
+        "source": "V1",
+        "loads": [
+          "R4"
+        ],
+        "placement": "distributed-above-circuit",
+        "virtual": true
+      },
+      "correctedComponents": [],
+      "initializedComponents": []
+    },
     "schematic": {
       "components": 31,
       "wires": 54
@@ -814,8 +950,30 @@
   },
   {
     "id": "reference-lmr70503-bga8-buckboost",
-    "sha256": "0d2ed7d791baee516f3b86d94e14672eaadc0567296709d2d4aede1b1040b779",
-    "bytes": 395717,
+    "changes": "Input schematic imported with embedded source symbols and explicit TI model pin assignments. Terminal assemblies, virtual sources, power flags and output loads share a row spanning the lower circuit. All virtual output loads are 100 ohms. Virtual components have no Footprint and use 2.54 mm source leads with load leads extended to matching rail-label and official triangular-GND levels; completed electrical values and series resistance are recorded in simulation provenance. Reference and Value instance text is arranged clear of symbols and wiring. Supply and return power flags and reviewed pin declarations support bounded ERC. Board-edge copper-zone boundaries are clipped to a 0.5 mm board inset; internal partitions, local zones, expert PCB placement and routed copper are retained. Native filled polygons are retained. Printing settings omitted.",
+    "simulation": {
+      "modelId": "reference-lmr70503",
+      "originalIdentity": "Regulator_Switching:LMR70503",
+      "symbolIdentity": "Reference_lmr70503_bga8_buckboost",
+      "testbench": {
+        "source": "V1",
+        "loads": [
+          "R5"
+        ],
+        "placement": "distributed-above-circuit",
+        "virtual": true
+      },
+      "correctedComponents": [
+        "C2",
+        "R3"
+      ],
+      "initializedComponents": [
+        "C1",
+        "C2",
+        "C3",
+        "C4"
+      ]
+    },
     "schematic": {
       "components": 24,
       "wires": 47
@@ -918,8 +1076,26 @@
   },
   {
     "id": "reference-lm2598-to220-7-buck",
-    "sha256": "18c28d964a40000e8f117d1a640960c1bb24559a1487b3e4290bd950cd658bba",
-    "bytes": 548728,
+    "changes": "Input schematic imported with embedded source symbols and explicit TI model pin assignments. Terminal assemblies, virtual sources, power flags and output loads share a row spanning the lower circuit. All virtual output loads are 100 ohms. Virtual components have no Footprint and use 2.54 mm source leads with load leads extended to matching rail-label and official triangular-GND levels; completed electrical values and series resistance are recorded in simulation provenance. Reference and Value instance text is arranged clear of symbols and wiring. Supply and return power flags and reviewed pin declarations support bounded ERC. Board-edge copper-zone boundaries are clipped to a 0.5 mm board inset; internal partitions, local zones, expert PCB placement and routed copper are retained. Native filled polygons are retained. Printing settings omitted.",
+    "simulation": {
+      "modelId": "reference-lm2598-adj",
+      "originalIdentity": "Regulator_Switching:LM22676MR-ADJ",
+      "symbolIdentity": "Reference_lm2598_to220_7_buck",
+      "testbench": {
+        "source": "V1",
+        "loads": [
+          "R5"
+        ],
+        "placement": "distributed-above-circuit",
+        "virtual": true
+      },
+      "correctedComponents": [
+        "R1"
+      ],
+      "initializedComponents": [
+        "C3"
+      ]
+    },
     "schematic": {
       "components": 32,
       "wires": 52

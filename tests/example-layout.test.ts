@@ -1,3 +1,4 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import { resolveExampleModelRelative } from '../lib/example-model-paths';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -5,14 +6,13 @@ import { mkdtemp, mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import assets from '../resources/example-catalog/footprints/manifest.json';
-import { createHomeExample } from '../lib/create-home-example';
 import { projectNativeFiles } from '../lib/project';
 import { prepareExampleFootprints } from '../server/example-footprints.mjs';
 
 async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
   const directory = await mkdtemp(path.join(tmpdir(), 'openpe-example-layout-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const project = createHomeExample('reference-lm25017-wson8-flybuck', (id) => id);
+  const project = readExampleProject('reference-lm25017-wson8-flybuck');
   const bundle = projectNativeFiles(project, 'project.kicad_pro');
   const destination = path.join(directory, bundle.entry);
   for (const file of bundle.files) {

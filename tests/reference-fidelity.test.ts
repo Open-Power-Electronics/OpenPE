@@ -1,10 +1,10 @@
+import { readExampleProject, createHomeExample } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import manifest from '../resources/example-catalog/manifest.json';
-import snapshots from '../lib/reference-examples.json';
-import { createReferenceExample } from '../lib/reference-examples';
+import audits from '../resources/example-catalog/conversion-audit.json';
 import {
   exportKiCad,
   parseProject,
@@ -223,10 +223,13 @@ for (const entry of manifest.examples) {
         createHash('sha256').update(readFileSync(source.path)).digest('hex'),
         source.sha256,
       );
-    const canonical = readFileSync(`tests/fixtures/reference/${entry.file}.json`, 'utf8');
-    assert.equal((snapshots as Record<string, string>)[entry.id], canonical);
-    const project = parseProject(canonical);
-    assert.equal(serializeProject(project), canonical);
+    const audit = audits.find(({ id }) => id === entry.id);
+    assert.ok(audit);
+    const project = readExampleProject(entry.id);
+    const canonical = serializeProject(project);
+    assert.equal(serializeProject(parseProject(canonical)), canonical);
+    assert.equal(project.schematic.parts.length, audit.schematic.components);
+    assert.equal(project.schematic.wires.length, audit.schematic.wires);
     assert.ok(project.schematic.parts.length > 0 && project.schematic.wires.length > 0);
     assert.ok(project.pcb && project.pcb.footprints.length && project.pcb.tracks.length);
     assert.deepEqual(
@@ -308,8 +311,8 @@ for (const entry of manifest.examples) {
           'Unlinked mechanical objects cannot carry schematic nets.',
         );
     }
-    const a = createReferenceExample(entry.id),
-      b = createReferenceExample(entry.id);
+    const a = createHomeExample(entry.id),
+      b = createHomeExample(entry.id);
     assert.notEqual(a.id, b.id);
     assert.notEqual(a.schematic.id, b.schematic.id);
     assert.notEqual(a.pcb!.id, b.pcb!.id);
