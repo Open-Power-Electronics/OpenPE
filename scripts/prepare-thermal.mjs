@@ -485,7 +485,8 @@ const noticeHeader =
         'The Elmer configuration is -DWITH_MPI=OFF -DWITH_ELMERGUI=OFF -DWITH_OpenMP=OFF -DWITH_Mumps=OFF -DWITH_UMFPACK=ON. OpenBLAS 0.3.13 is built from the pinned tarball; Homebrew OpenBLAS is not linked.\n' +
         'Gmsh is the official 4.15.2 MacOSARM SDK. Its gmsh -info output reports OpenCASCADE 7.8.1. Absolute toolchain rpaths are removed; Mach-O dependencies stay inside the bundle or in the macOS system libraries.\n') +
   'Runtime files, upstream solver and identified dependency source archives, build materials and license notices ship under resources/thermal/1.\n' +
-  'The source archives remain unmodified; the source hash and original HTTPS URL are recorded in thermal-lock.json and manifest.json.\n' +
+  'The upstream names, URLs and hashes below identify the original downloads used at build time.\n' +
+  'Installed .tar.zst files contain byte-identical TARs from the .tar.gz and .tgz downloads. Use a Zstandard-capable archive tool. The .tar.xz files are unchanged. See resources/solver-sources.json for the file names and TAR hashes.\n' +
   'Gmsh is GPL version 2 or later with its upstream linking exception. Elmer modules retain their GPL/LGPL and individual dependency licenses.\n' +
   'libgfortran is covered by the GCC Runtime Library Exception in COPYING.RUNTIME. The tools and libraries can be replaced and rebuilt; reverse engineering for debugging modifications to LGPL libraries is permitted.\n\n' +
   sources.map((item) => `${item.name}\n${item.url}\nSHA-256: ${item.sha256}\n`).join('\n') +
@@ -503,8 +504,8 @@ const sourceNotice =
   noticeHeader +
   (platformId === 'win32-x64'
     ? '\nBuild instructions (paths inside the source archives):\n' +
-      'sources/gmsh-4.15.2-source.tgz: gmsh-4.15.2-source/README.txt, gmsh-4.15.2-source/CMakeLists.txt, gmsh-4.15.2-source/doc/texinfo/gmsh.texi.\n' +
-      'sources/elmerfem-release-26.1.tar.gz: elmerfem-release-26.1/README.adoc, elmerfem-release-26.1/CMakeLists.txt, elmerfem-release-26.1/.github/workflows/build-windows-mingw.yaml.\n' +
+      'For sources/gmsh-4.15.2-source.tar.zst see gmsh-4.15.2-source/README.txt, gmsh-4.15.2-source/CMakeLists.txt and gmsh-4.15.2-source/doc/texinfo/gmsh.texi.\n' +
+      'For sources/elmerfem-release-26.1.tar.zst see elmerfem-release-26.1/README.adoc, elmerfem-release-26.1/CMakeLists.txt and elmerfem-release-26.1/.github/workflows/build-windows-mingw.yaml.\n' +
       'Additional library source archives retain their upstream build scripts; the MSYS2 GCC source recipe and patches retain the fixed upstream commit. No archive scripts are executed by preparation.\n' +
       'The upstream packages use additional libraries under their own licenses. Original build configuration and third-party notices are retained in the source archives and runtime notice files.\n'
     : platformId === 'linux-x64'

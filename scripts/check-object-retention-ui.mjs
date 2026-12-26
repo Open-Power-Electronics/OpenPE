@@ -2402,7 +2402,6 @@ try {
               'Graphics',
               'Zones',
               'Rule areas',
-              'Dimensions',
             ],
             'Layout retains its selection categories in row-major order.',
           );

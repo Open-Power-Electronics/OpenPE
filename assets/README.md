@@ -12,7 +12,7 @@ Update the diagram and contract together when implemented boundaries change. `np
 
 Both READMEs use [architecture.svg](readme/architecture.svg) for a compact view of the [architecture layers](../docs/ARCHITECTURE.md#architecture-layers). It follows the workflow video's layout with Core and Plugins below the Uniform API.
 
-Both READMEs use `<picture>` to switch the [logo](../DESIGN.md#brand-signal-e), badges and project views with `prefers-color-scheme`. The architecture SVG switches its own palette. The four views below show the native [EMC Flyback project](../docs/EMC-FLYBACK.md) in the OpenPE v0.3.0 renderer in an isolated browser session. They require no Agent replies or simulation results.
+Both READMEs use `<picture>` to switch the [logo](../DESIGN.md#brand-signal-e), badges and project views with `prefers-color-scheme`. The architecture SVG switches its own palette. All four views show the native [EMC Flyback project](../docs/EMC-FLYBACK.md). The workspace, schematic and layout screenshots were captured in an isolated browser session from the development build after v0.3.1, with dimensions grouped under **Graphics** in Layout’s **Selection** panel. The Assembly renders come from v0.3.0. These views require no Agent replies or simulation results.
 
 | View in OpenPE | Light image under `readme/` | Dark image under `readme/` |
 | --- | --- | --- |

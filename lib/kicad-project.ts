@@ -39,13 +39,15 @@ import {
 } from './design-rule-checks';
 import { toProjectDocument, type ProjectDocument } from './project-document';
 import { rememberNativeSourceJson } from './project-json';
+import { recordOwnedProjectNode } from './immutable-project-ownership.mjs';
 import {
   isOwnedCircuit,
   isOwnedProject,
   isOwnedProjectNode,
+  ownProject,
   ownProjectData,
 } from './immutable-project';
-import { materializedPCBTree, serializePCB, type PCB } from './pcb';
+import { materializedPCBTree, preparePCBTree, serializePCB, type PCB } from './pcb';
 import { assemblyDocument, assemblyModel } from './assembly-fcstd';
 import {
   MODEL_CAD_EXTENSION,
@@ -170,20 +172,15 @@ function checkNativeFiles(input: unknown, snapshot?: KiCadProjectFile[]): string
   for (let i = 0; i < count; i++) {
     const raw = files[i];
     const cachedSize = ownedNativeFileSizes.get(raw);
-    if (
-      cachedSize === undefined &&
-      (!raw ||
-        typeof raw !== 'object' ||
-        Array.isArray(raw) ||
-        Object.keys(raw).some((key) => !['name', 'source', 'encoding'].includes(key)))
-    )
+    if (cachedSize === undefined && (!raw || typeof raw !== 'object' || Array.isArray(raw)))
       fail(invalidFile);
     const owned = isOwnedProjectNode(raw);
     const file = snapshot && !owned ? { ...raw } : raw;
     const { name, source, encoding } = file;
     if (
       cachedSize === undefined &&
-      (!safeName(name) ||
+      (Object.keys(file).some((key) => !['name', 'source', 'encoding'].includes(key)) ||
+        !safeName(name) ||
         !nativeName(name) ||
         typeof source !== 'string' ||
         source.includes('\0') ||
@@ -208,8 +205,9 @@ function checkNativeFiles(input: unknown, snapshot?: KiCadProjectFile[]): string
     const fileLimit = board ? MAX_NATIVE_PCB_BYTES : MAX_PROJECT_BYTES;
     if (size > fileLimit) fail(`${name} exceeds ${fileLimit / 1_000_000} MB.`);
     total += size;
-    snapshot?.push(file);
-    if (owned && cachedSize === undefined) checked.push({ file, size });
+    const packet = snapshot && !owned ? ownProjectData(file) : file;
+    snapshot?.push(packet);
+    if ((owned || snapshot) && cachedSize === undefined) checked.push({ file: packet, size });
   }
   for (const name of names) {
     let separator = name.indexOf('/');
@@ -348,8 +346,7 @@ type NativePage = SheetPage & {
 type ParsedNative = {
   schematic?: NativePage;
   pages: NativePage[];
-  board: ReturnType<typeof parseKiCadPCB>['board'] | null;
-  boardSource?: string;
+  board: PCB | (Pick<PCB, 'groupLocks' | 'layers'> & { comparison: string }) | null;
   projectFile?: KiCadProjectFile;
   projectName?: string;
   models?: SimulationModelReference[];
@@ -478,6 +475,20 @@ function instanceId(path: string, id: string) {
   );
 }
 
+// Only freshly parsed, validated child sheets qualify. Their original sheet,
+// library index and part records can refer to the same syntax. Preserve those
+// identities instead of deep-copying the same symbol definitions repeatedly.
+function sealParsedSheet(value: unknown): void {
+  if (!value || typeof value !== 'object' || isOwnedProjectNode(value)) return;
+  if (Array.isArray(value)) {
+    for (const item of value) sealParsedSheet(item);
+  } else {
+    for (const item of Object.values(value)) sealParsedSheet(item);
+  }
+  Object.freeze(value);
+  recordOwnedProjectNode(value);
+}
+
 function parseSchematicPages(
   bundle: KiCadProjectFiles,
   settings?: Record<string, unknown>,
@@ -495,7 +506,8 @@ function parseSchematicPages(
     if ((files.length > 1 && !sheetIdPattern.test(id)) || ids.has(id))
       fail('schematic pages require distinct native UUIDs.');
     ids.add(id);
-    return { file, root, count: 0, bytes: utf8ByteLength(file.source) };
+    const bytes = ownedNativeFileSizes.get(file) ?? utf8ByteLength(file.source);
+    return { file, root, count: 0, bytes };
   });
   const byName = new Map(sources.map((source) => [source.file.name.toLowerCase(), source]));
   const referenced = new Set<KiCadProjectFile>();
@@ -582,6 +594,7 @@ function parseSchematicPages(
       ...createProject(circuit),
       id: nativeIdentity(circuit.id + ':sheet-validation'),
     });
+    if (isOwnedProjectNode(bundle)) sealParsedSheet(circuit);
   }
   return pages;
 }
@@ -593,7 +606,7 @@ function parseFiles(bundle: KiCadProjectFiles): ParsedNative {
   return parseValidatedFiles(bundle);
 }
 
-function parseValidatedFiles(bundle: KiCadProjectFiles): ParsedNative {
+function parseValidatedFiles(bundle: KiCadProjectFiles) {
   const owned = isOwnedProjectNode(bundle);
   const projectFile = bundle.files.find((file) => ext(file.name, '.kicad_pro'));
   const settings = projectFile && projectSettings(projectFile.source);
@@ -617,12 +630,7 @@ function parseValidatedFiles(bundle: KiCadProjectFiles): ParsedNative {
       fail('embedded Model CAD is unsupported. Assembly uses a separate .FCStd file.');
     projectName = nativeProjectName(settings);
   }
-  const parsedPages = parseSchematicPages(bundle, settings);
-  const pages = owned
-    ? parsedPages.map((page, index) =>
-        index === 0 ? page : { ...page, circuit: ownProjectData(page.circuit) },
-      )
-    : parsedPages;
+  const pages = parseSchematicPages(bundle, settings);
   const nativeSchematic = pages[0];
   const boardFile = bundle.files.find((file) => ext(file.name, '.kicad_pcb'));
   const schematic =
@@ -756,6 +764,7 @@ export function projectFromNativeFiles(input: KiCadProjectFiles): Project {
 export function projectFromNativeExample(
   input: KiCadProjectFiles,
   provenance: Record<string, unknown>,
+  mode: 'editable' | 'admission' = 'editable',
 ): Project {
   if (!provenance || typeof provenance !== 'object' || Array.isArray(provenance))
     throw new Error('Invalid example provenance.');
@@ -772,6 +781,13 @@ export function projectFromNativeExample(
     )
       throw new Error('Invalid example provenance.');
     extensions[key] = structuredClone(value);
+  }
+  if (mode === 'admission') {
+    // Keep the private, already parsed native packet through the first
+    // mount. No mutable projection or caller-owned provenance can escape.
+    const owned = ownProject(project);
+    validateProject(owned);
+    return owned;
   }
   return editableNativeProject(project);
 }
@@ -985,15 +1001,17 @@ function seedCleanSchematicSource(
 
 /** Retain native board setup and non-geometrical footprint metadata when editing geometry. */
 type NativePCBPlacementLayers = ReadonlyMap<string, readonly NativePCBPlacementLayer[]>;
-const ownedBoardSourceTrees = new WeakMap<
-  KiCadProjectFile,
-  { schematicId: string; tree: SExpr; placements: NativePCBPlacementLayers; context?: string }
->();
+type BoardMergeSource = {
+  schematicId: string;
+  tree: SExpr;
+  placements: NativePCBPlacementLayers;
+  context?: string;
+};
+const ownedBoardSourceTrees = new WeakMap<KiCadProjectFile, BoardMergeSource>();
 const ownedMergedBoardNodes = new WeakMap<
   object,
   { original: KiCadProjectFile; context: string; tree: SExpr }
 >();
-const ownedCleanBoardSeeds = new WeakMap<PCB, { original: KiCadProjectFile; context: string }>();
 const boardMergeContext = (
   keepLayers: boolean,
   schematicId: string,
@@ -1054,36 +1072,77 @@ function retainNativePlacementLayers(container: SExpr, placements: NativePCBPlac
   container.length = write;
 }
 
-function mergeBoardSource(
+function* prepareBoardMergeSource(
+  original: KiCadProjectFile,
+  schematicId: string,
+): Generator<void, BoardMergeSource> {
+  const owned = isOwnedProjectNode(original);
+  const cached = owned ? ownedBoardSourceTrees.get(original) : undefined;
+  if (cached?.schematicId === schematicId) return cached;
+  const input = parseNativePCBSource(original.source);
+  if (owned) yield;
+  const placements = new Map<string, readonly NativePCBPlacementLayer[]>();
+  const expanded = expandNativeBoardZones(
+    normalizeNativePCBIdentifiers(input),
+    schematicId,
+    (layers) => {
+      for (const { id } of layers) placements.set(id, layers);
+    },
+  );
+  // The merge reads zone metadata only. The board and its retained native
+  // bytes already contain all the coordinates, often tens of thousands.
+  const metadata = (node: SExpr[number]): SExpr[number] => {
+    if (!Array.isArray(node)) return node;
+    if (node[0] === 'footprint') return node.map(metadata);
+    if (node[0] !== 'zone') return node;
+    return node.filter(
+      (field) => !Array.isArray(field) || (field[0] !== 'filled_polygon' && field[0] !== 'polygon'),
+    );
+  };
+  if (!owned) return { schematicId, tree: expanded, placements };
+  yield;
+  // Only fresh syntax derived here from a primitive string. Freeze the private
+  // index without populating the editor's ownership registry with every token.
+  // The merged records detach just the metadata they actually incorporate.
+  let nodes = 1;
+  const seal = (value: SExpr[number], depth: number) => {
+    if (depth > 80 || ++nodes > MAX_NATIVE_PCB_NODES)
+      fail('document nesting or object count exceeds the supported limit.');
+    if (typeof value === 'string') return;
+    for (const child of value) seal(child, depth + 1);
+    Object.freeze(value);
+  };
+  const tree = expanded.map(metadata);
+  let slice = 0;
+  for (const item of tree) {
+    seal(item, 1);
+    if (nodes - slice >= 8192) {
+      slice = nodes;
+      yield;
+    }
+  }
+  Object.freeze(tree);
+  const result = { schematicId, tree, placements };
+  ownedBoardSourceTrees.set(original, result);
+  return result;
+}
+
+function complete<T>(steps: Generator<void, T>): T {
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+function* prepareBoardMerge(
   original: KiCadProjectFile,
   generated: string,
   keepLayers: boolean,
   schematicId: string,
   schematic: SchematicSymbols,
   board: PCB,
-  captureJson?: (encode: () => string) => void,
-): string {
+): Generator<void, SExpr> {
   const owned = isOwnedProjectNode(original);
-  const cachedSource = owned ? ownedBoardSourceTrees.get(original) : undefined;
-  let retainedSource = cachedSource?.schematicId === schematicId ? cachedSource : undefined;
-  if (!retainedSource) {
-    const placements = new Map<string, readonly NativePCBPlacementLayer[]>();
-    const expanded = expandNativeBoardZones(
-      normalizeNativePCBIdentifiers(parseNativePCBSource(original.source, owned)),
-      schematicId,
-      (layers) => {
-        for (const { id } of layers) placements.set(id, layers);
-      },
-    );
-    retainedSource = {
-      schematicId,
-      tree: owned ? ownProjectData(expanded, undefined, MAX_NATIVE_PCB_NODES) : expanded,
-      placements,
-    };
-    if (owned) {
-      ownedBoardSourceTrees.set(original, retainedSource);
-    }
-  }
+  const retainedSource = yield* prepareBoardMergeSource(original, schematicId);
   const { tree: before, placements } = retainedSource;
   const after = isOwnedProjectNode(board)
     ? [...materializedPCBTree(board, schematic)]
@@ -1166,15 +1225,16 @@ function mergeBoardSource(
       newLayer.splice(2, newLayer.length - 2, ...oldLayer.slice(2));
     }
   };
-  const matched = (
+  const matched = function* (
     old: SExpr[],
     generated: SExpr[],
     key: (index: number) => string,
     apply: (old: SExpr, node: SExpr, index: number) => void,
     container: SExpr,
-  ) => {
+  ) {
     let originals: Map<string, { node: SExpr; index: number }> | undefined;
     let scanFrom = 0;
+    let pending = 0;
     for (const candidate of generated) {
       // Each selector preserves container order, and merges replace slots in
       // place. Resume after the previous record instead of rescanning siblings.
@@ -1214,9 +1274,17 @@ function mergeBoardSource(
         const tree = ownProjectData(node);
         ownedMergedBoardNodes.set(item, { original, context, tree });
         container[position] = tree;
+        // Only pause between fully assembled records, never halfway through
+        // a footprint's pads or graphic children. Warm cache hits need no pause.
+        pending += node.length;
+        if (pending >= 1024) {
+          pending = 0;
+          yield;
+        }
       }
     }
   };
+  const nested = (...args: Parameters<typeof matched>) => complete(matched(...args));
   const graphicNodes = (root: SExpr, footprint = false) =>
     root.filter(
       (node): node is SExpr =>
@@ -1270,7 +1338,7 @@ function mergeBoardSource(
   };
   const retainZone = (old: SExpr, node: SExpr) =>
     retain(old, node, ['hatch', 'placement', 'name', 'filled_areas_thickness']);
-  matched(
+  yield* matched(
     children(before, 'segment'),
     children(after, 'segment'),
     (i) => `track:${i}`,
@@ -1281,7 +1349,7 @@ function mergeBoardSource(
     },
     after,
   );
-  matched(
+  yield* matched(
     children(before, 'via'),
     children(after, 'via'),
     (i) => `via:${i}`,
@@ -1296,16 +1364,16 @@ function mergeBoardSource(
       ]),
     after,
   );
-  matched(
+  yield* matched(
     children(before, 'arc'),
     children(after, 'arc'),
     (i) => `arcTrack:${i}`,
     (old, node) => retain(old, node, []),
     after,
   );
-  matched(children(before, 'zone'), children(after, 'zone'), (i) => `zone:${i}`, retainZone, after);
-  matched(graphicNodes(before), graphicNodes(after), (i) => `graphic:${i}`, retainGraphic, after);
-  matched(
+  yield* matched(children(before, 'zone'), children(after, 'zone'), (i) => `zone:${i}`, retainZone, after);
+  yield* matched(graphicNodes(before), graphicNodes(after), (i) => `graphic:${i}`, retainGraphic, after);
+  yield* matched(
     children(before, 'footprint'),
     children(after, 'footprint'),
     (i) => `footprint:${i}`,
@@ -1339,7 +1407,7 @@ function mergeBoardSource(
           (property) => !child(property, 'at') && !child(property, 'effects'),
         ),
       );
-      matched(
+      nested(
         children(old, 'pad'),
         children(node, 'pad'),
         (pi) => `fp:${fi}:pad:${pi}`,
@@ -1367,14 +1435,14 @@ function mergeBoardSource(
         },
         node,
       );
-      matched(
+      nested(
         children(old, 'zone'),
         children(node, 'zone'),
         (zi) => `fp:${fi}:zone:${zi}`,
         retainZone,
         node,
       );
-      matched(
+      nested(
         graphicNodes(old, true),
         graphicNodes(node, true),
         (gi) => `fp:${fi}:graphic:${gi}`,
@@ -1388,38 +1456,33 @@ function mergeBoardSource(
   );
   retainNativePlacementLayers(after, placements);
   retainNativeBoardGroups(before, after);
-  const source = writeSExpr(after) + '\n';
-  if (reusable) {
-    if (captureJson) captureJson(() => '"' + writeSExprJsonPayload(after) + '\\n"');
-    else primeSExprJsonChildren(after);
-  }
-  return source;
+  return after;
 }
 
-/** A clean admission keeps the retained bytes. Prepare only the private trees,
- * record merges and their text derivations once before the first copper edit.
- * Optional preparation cannot reject an otherwise accepted unchanged import. */
-function seedCleanBoardSource(
-  original: KiCadProjectFile,
-  generated: string,
-  keepLayers: boolean,
-  schematicId: string,
-  project: Project,
-  schematic: SchematicSymbols,
-) {
+/** Only a requested Layout needs preparation for a first copper edit. A clean
+ * admission retains the exact native bytes without building a second tree.
+ * The ordinary edit path also works after any interruption or failure. */
+export function* prepareCleanBoardSource(project: Project): Generator<void> {
   const board = project.pcb;
-  if (!board || !isOwnedProject(project) || !isOwnedProjectNode(original)) return;
-  const context = boardMergeContext(keepLayers, schematicId, schematic, board);
-  const previous = ownedCleanBoardSeeds.get(board);
-  if (previous?.original === original && previous.context === context) return;
+  if (!board || !isOwnedProject(project)) return;
+  const cached = ownedNativeBoards.get(board);
+  if (!cached?.clean || (cached.basis !== project.nativeFiles && cached.basis !== project)) return;
+  const { original, keepLayers, schematicId } = cached.clean;
   try {
-    // Never publish or cache these normalized whole-board bytes as clean Source.
-    // The caller still returns original.source, including its exact whitespace.
-    mergeBoardSource(original, generated, keepLayers, schematicId, schematic, board);
-    ownedCleanBoardSeeds.set(board, { original, context });
+    const schematic = projectSchematicSymbols(project);
+    if (serializePCB(board, schematic) !== cached.generated) return;
+    yield* preparePCBTree(board, schematic);
+    if (ownedNativeBoards.get(board) !== cached) return;
+    yield;
+    const merged = yield* prepareBoardMerge(original, cached.generated, keepLayers, schematicId, schematic, board);
+    for (let i = 0; i < merged.length; i += 8) {
+      yield;
+      if (ownedNativeBoards.get(board) !== cached) return;
+      primeSExprJsonChildren(merged.slice(i, i + 8));
+    }
+    delete cached.clean;
   } catch {
-    // No failed preparation is remembered. A later real edit still performs
-    // the complete merge and reports its ordinary validation/geometry error.
+    // Retry on a subsequent visit. A real edit still reports its own error.
   }
 }
 
@@ -1436,7 +1499,11 @@ export function cachedNativeFiles(project: Project, entryName?: string) {
 
 // Retain one validated board packet across poses and destination changes.
 // The generated text includes linked symbol captions, paths and sheet identity.
-type BoardInput = { basis: KiCadProjectFiles | Project | undefined; generated: string };
+type BoardInput = {
+  basis: KiCadProjectFiles | Project | undefined;
+  generated: string;
+  clean?: { original: KiCadProjectFile; keepLayers: boolean; schematicId: string };
+};
 const ownedNativeBoards = new WeakMap<PCB, BoardInput & { file: KiCadProjectFile }>();
 const ownedRenamedSchematicSources = new WeakMap<
   Circuit,
@@ -1460,10 +1527,7 @@ export function projectNativeFilesSnapshot(
   project: Project,
   entryName?: string,
 ): KiCadProjectFiles {
-  const steps = prepareNativeFilesSnapshot(project, entryName);
-  let step = steps.next();
-  while (!step.done) step = steps.next();
-  return step.value;
+  return complete(prepareNativeFilesSnapshot(project, entryName));
 }
 
 export function* prepareNativeFilesSnapshot(
@@ -1645,7 +1709,14 @@ export function* prepareNativeFilesSnapshot(
     const previous = retained?.files.find((file) => ext(file.name, '.kicad_pcb'));
     const name = previous ? rename(previous.name) : targetStem + '.kicad_pcb';
     const boardSchematic = projectSchematicSymbols(project);
-    const generated = serializePCB(project.pcb, boardSchematic);
+    // The host serializes its private projection before any editable view
+    // escapes. Its exact source board and sheet already identify the bytes.
+    const pristine =
+      !owned &&
+      previous &&
+      parsed?.board === project.pcb &&
+      parsed.schematic?.circuit === project.schematic;
+    const generated = pristine ? previous.source : serializePCB(project.pcb, boardSchematic);
     // Board-only imports use the receiving schematic to interpret the original.
     const basis = previous && !parsed?.schematic ? project : retained;
     const cached = owned ? ownedNativeBoards.get(project.pcb) : undefined;
@@ -1657,43 +1728,55 @@ export function* prepareNativeFilesSnapshot(
         : project.schematic;
       const keepLayers =
         JSON.stringify(parsed?.board?.layers) === JSON.stringify(project.pcb.layers);
-      const unchanged =
-        parsed?.board &&
-        (previous?.source === generated ||
-          (parsed.schematic
-            ? (parsed.boardSource ??= serializePCB(parsed.board, originalSchematic))
-            : serializePCB(parsed.board, originalSchematic)) === generated);
+      let unchanged = false;
+      if (parsed?.board) {
+        const source = parsed.board;
+        if (previous?.source === generated) unchanged = true;
+        else if ('comparison' in source) unchanged = source.comparison === generated;
+        else {
+          const comparison = serializePCB(source, originalSchematic);
+          unchanged = comparison === generated;
+          // A schematic-backed packet fixes the rendering context. Only its
+          // comparison text, layer table and lock IDs are needed after this
+          // point. Board-only imports still depend on the receiving schematic.
+          if (owned && parsed.schematic)
+            parsed.board = {
+              layers: source.layers,
+              groupLocks: source.groupLocks,
+              comparison: unchanged ? generated : comparison,
+            };
+        }
+      }
       let boardSource = generated;
       if (previous && unchanged) {
         boardSource = previous.source;
-        seedCleanBoardSource(
-          previous,
-          generated,
-          keepLayers,
-          originalSchematic.id,
-          project,
-          boardSchematic,
-        );
+        if (owned)
+          pendingBoard = {
+            basis,
+            generated,
+            clean: { original: previous, keepLayers, schematicId: originalSchematic.id },
+          };
       } else if (previous) {
         // A refill can create tens of thousands of new coordinates. For
         // large immutable boards separate generation, parsing and metadata
         // merge so the editor can accept cancellation between them.
-        if (owned && generated.length >= 256 * 1024) {
+        const incremental = owned && generated.length >= 256 * 1024;
+        if (incremental) {
           yield;
-          materializedPCBTree(project.pcb, boardSchematic);
+          yield* preparePCBTree(project.pcb, boardSchematic);
           yield;
         }
-        boardSource = mergeBoardSource(
+        const merge = prepareBoardMerge(
           previous,
           generated,
           keepLayers,
           originalSchematic.id,
           boardSchematic,
           project.pcb,
-          (encode) => {
-            encodeBoardSource = encode;
-          },
         );
+        const merged = incremental ? yield* merge : complete(merge);
+        boardSource = writeSExpr(merged) + '\n';
+        if (owned) encodeBoardSource = () => '"' + writeSExprJsonPayload(merged) + '\\n"';
       }
       files.push({ name, source: boardSource });
       if (owned && !unchanged) pendingBoard = { basis, generated };
@@ -1733,7 +1816,10 @@ export function* prepareNativeFilesSnapshot(
     : { entry, files };
   validateKiCadProjectFiles(bundle);
   if (pendingBoard && project.pcb) {
-    const file = bundle.files.find((file) => ext(file.name, '.kicad_pcb'))!;
+    // Keep the clean packet tied to its source name. Destination wrappers
+    // belong exclusively to the bounded rename cache below.
+    const file = pendingBoard.clean?.original ??
+      bundle.files.find((file) => ext(file.name, '.kicad_pcb'))!;
     if (encodeBoardSource) rememberNativeSourceJson(file, encodeBoardSource);
     ownedNativeBoards.set(project.pcb, { ...pendingBoard, file });
   }
@@ -2132,14 +2218,15 @@ export function extractSchematicSheet(
     board.footprints.some(({ symbolId }) => symbolId && partIds.has(symbolId))
   ) {
     const symbols = schematicSymbols(after);
-    const source = mergeBoardSource(
+    const merged = complete(prepareBoardMerge(
       boardFile,
       serializePCB(board, symbols),
       true,
       symbols.id,
       symbols,
       board,
-    );
+    ));
+    const source = writeSExpr(merged) + '\n';
     candidate = {
       ...candidate,
       files: candidate.files.map((file) => (file === boardFile ? { ...file, source } : file)),

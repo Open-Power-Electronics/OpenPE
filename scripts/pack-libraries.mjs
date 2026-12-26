@@ -14,6 +14,7 @@ import portable from '../server/portable-example-assets.mjs';
 import reference from '../resources/example-catalog/footprints/manifest.json' with { type: 'json' };
 import emc from '../resources/example-catalog/emc-flyback-assets.json' with { type: 'json' };
 import { writeGeneratedFile } from './write-generated-file.mjs';
+import { thermalPackage } from './pack-solver-sources.mjs';
 import lock from '../resources/kicad.lock.json' with { type: 'json' };
 
 const compress = promisify(brotliCompress);
@@ -299,6 +300,7 @@ export async function beforePack({ packager }) {
   );
   const steps = await packCatalogSteps();
   packager.config.files.push(...(await packagedStepFiles()));
+  packager.config.extraResources.push(thermalPackage());
   console.log(
     `Verified ${steps.files} distinct catalog STEP models (${steps.bytes} bytes, ${steps.reused} reused).`,
   );

@@ -64,7 +64,7 @@ The solver is pinned **ngspice 47**, under `resources/ngspice/47/Spice64` in a c
 
 Both POSIX builds enable XSPICE, OSDI, OpenMP, CIDER, KLU, libsndfile 1.2.2 and libsamplerate 0.2.2, without X11, readline or the separate fftw archive. macOS uses LLVM OpenMP 14.0.6. Both reuse Windows `visualc/spinit_all`; pinned patches resolve code models relative to the executable. Mach-O dependencies use bundle-relative loader paths; Linux ELF dependencies use `$ORIGIN`, with glibc supplied by the host.
 
-Corresponding sources ship under `resources/third-party-source`; downloads and built bundles stay ignored. Retain notices, replaceable components and LGPL modification/debugging rights. Dev/build/package preparation verifies the solver. Restart Electron/service modules after changes; renderer reload does not replace them.
+See [installed solver sources](DEVELOPMENT.md#installed-solver-sources) for archive names, locations and verification. Downloads and built bundles stay ignored. Retain notices, replaceable components and LGPL modification/debugging rights. Dev/build/package preparation verifies the solver. Restart Electron and the service after changes.
 
 Windows reference waveforms are not stored in this repository, so a numeric diff against a Windows run is deferred. After the compared platforms have run the same opt-in checks, compare saved traces at matching times. The reference profiles already use `reltol=0.005`; a platform comparison also accepts a sample when the absolute voltage or current difference is at most the larger of 1 mV / 1 µA and `1e-6` times the larger magnitude. The opt-in checks themselves remain the pass/fail record until a Windows reference archive exists.
 

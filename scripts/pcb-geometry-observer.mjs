@@ -20,7 +20,7 @@ export function observePCBGeometry() {
         'join_contour',
         'sweep_crossings',
         'segment_distance',
-        'sexpr_scan',
+        'sexpr_parse',
       ]) {
         const compute = original[name];
         if (typeof compute !== 'function') continue;

@@ -133,6 +133,7 @@ const serviceModules = Promise.all([
   import('../server/project-format.mjs'),
   import('../server/enclosure-step.mjs'),
   import('../server/manufacturing-format.mjs'),
+  import('../server/sexpr-format.mjs'),
 ]);
 app.whenReady().then(async () => {
   // Match the Start Menu shortcut installed by the Windows package.
@@ -157,7 +158,13 @@ app.whenReady().then(async () => {
     { parseProject, serializeNativeProject, projectFromNativeFiles, projectNativeFiles },
     { createEnclosureStep },
     { exportProjectFile, projectExportFormats },
+    { deferSExprParser },
   ] = await serviceModules;
+  deferSExprParser(() => {
+    const root = app.isPackaged ? 'out' : 'public';
+    const file = path.join(__dirname, '..', root, 'pcb-geometry.wasm');
+    return new WebAssembly.Module(require('node:fs').readFileSync(file));
+  });
   const modelFetcher = (url, options) =>
     net.fetch(url, { ...options, credentials: 'omit', cache: 'no-store' });
   const examplesRoot = app.isPackaged

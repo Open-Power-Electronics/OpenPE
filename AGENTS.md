@@ -56,7 +56,7 @@ Use `scripts/source-editor-test-helpers.mjs` on actual selected native files, JS
 
 Test the current supported host locally. Report reviewed-tree passes, focused/full coverage and gaps separately for Windows x64, macOS arm64 and glibc Linux x64. Mark unavailable hosts unverified. Linux solver builds target Debian 13 / glibc 2.41+. Distinguish disk builds from running instances. Renderer reload cannot update Electron or services.
 
-Remove dead code without suppressing errors. Keep dependencies, builds, releases, downloads and secrets out of Git. Preserve generated artifacts, current builds, evidence, notices, sources and ignored data including `.openpe/` and `test-results/`. Before recursive cleanup, resolve targets inside the workspace and reject links.
+Remove dead code without suppressing errors. Keep dependencies, builds, releases, downloads and secrets out of Git. By default, remove build outputs created for the task after verification. Retain requested deliverables and any builds the user asks to keep. Follow [Workspace artifacts](docs/DEVELOPMENT.md#workspace-artifacts) to protect existing files and evidence. Resolve cleanup targets inside the workspace and reject links before recursive operations.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

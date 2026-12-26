@@ -1,5 +1,5 @@
 import type { PCB, BoardZone } from '@/lib/pcb';
-import { invalidatePCBFill } from '@/lib/pcb';
+import { invalidatePCBFill, requireSupportedPCBCopper } from '@/lib/pcb';
 import { isOwnedPCB, isOwnedProjectNode, ownProjectData } from '@/lib/immutable-project';
 import {
   analyzePCBConnectivity,
@@ -44,6 +44,21 @@ export function exceedsCopperDisplayLimit(zones: readonly BoardZone[]) {
     }
   }
   return false;
+}
+
+/** Count board-level vertices before transforming any local outlines. Only
+ * airwires and footprint-local geometry can need the rest of the board. */
+export function savedCopperWork(board: PCB): 'board' | 'zones' | undefined {
+  const filled = (zone: BoardZone) => Boolean(zone.filledPolygons?.length);
+  if (!board.zones.some(filled) && !board.footprints.some((fp) => fp.zones?.some(filled))) return;
+  try {
+    requireSupportedPCBCopper(board, 'Airwire preview');
+  } catch {
+    // The editor still draws native paths and reports the airwire limitation.
+    if (exceedsCopperDisplayLimit(board.zones)) return;
+    if (!board.footprints.some((fp) => fp.zones?.length)) return 'zones';
+  }
+  return 'board';
 }
 
 type SavedConnectivity = {

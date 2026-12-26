@@ -359,14 +359,21 @@ const bundle = await build({
                 ['{ graphicDrawing, boardCaptions, boardCaptionDrawing }', 'graphicTrees'],
                 ['airwireDrawing', 'airwireTrees'],
               ]) {
-                const expression = new RegExp(`const ${name} = useMemo\\(\\s*\\(\\) => ([({])`);
-                assert.match(contents, expression, `Instrumentation finds ${name}.`);
+                const binding = `const ${name} = useMemo(`;
+                assert.equal(contents.split(binding).length, 2, `Instrumentation finds ${name}.`);
                 contents = contents.replace(
-                  expression,
-                  (matched, opening) =>
-                    `${matched}\n      window.layoutWork.${counter}++${opening === '{' ? ';' : ','}`,
+                  binding,
+                  `const ${name} = useCountedMemo('${counter}', `,
                 );
               }
+              // Count actual computations regardless of how the callback spells its return value.
+              contents += `
+                function useCountedMemo(counter, compute, dependencies) {
+                  return useMemo(() => {
+                    window.layoutWork[counter]++;
+                    return compute();
+                  }, dependencies);
+                }`;
             }
             return {
               contents,
@@ -854,6 +861,9 @@ try {
   );
   const work = () => page.evaluate(() => structuredClone(window.layoutWork));
   const before = await work();
+  for (const [name, count] of Object.entries(before)) {
+    if (name.endsWith('Trees')) assert.ok(count > 0, `Missing initial computation for ${name}.`);
+  }
   assert.ok(before.cameraBindings > 0);
   assert.equal(before.trackQueries, 0, 'Initial binding reads committed line refs.');
   const rectangle = await canvas.boundingBox();

@@ -4,7 +4,13 @@ import path from 'node:path';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
-import { fillSource, readSource, selectSourceFile } from './source-editor-test-helpers.mjs';
+import {
+  fillSource,
+  projectHistory,
+  readSource,
+  selectSourceFile,
+  showSchematic,
+} from './source-editor-test-helpers.mjs';
 
 // A real Workbench/Core in an isolated renderer. All native and service actions
 // stay in memory; this never opens Electron or writes a user's project.
@@ -253,8 +259,7 @@ try {
   const supportHistory = await inspect();
   assert.ok(supportHistory.redo > 0, 'The unchanged support file retains real text history.');
   await selectFile('circuit.kicad_sch');
-  await button('Schematic').click();
-  await settle();
+  await showSchematic(page);
   const readsBeforeEditing = await page.evaluate(() => window.nativeSourceReads);
   const savedBaseline = await page.evaluate(() => window.nativeSourceCore.getSnapshot().source);
   const canvas = page.getByTestId('schematic-canvas');
@@ -302,8 +307,9 @@ try {
     supportHistory,
     'Unchanged files retain local history and selection.',
   );
-  await button('Schematic').click();
+  await showSchematic(page);
   await canvas.focus();
+  assert.ok(await canvas.evaluate((svg) => svg === document.activeElement));
   await canvas.press('ControlOrMeta+z');
   await settle();
   assert.equal(
@@ -322,7 +328,7 @@ try {
   await files.getByRole('button', { name: /\.kicad_sch$/ }).waitFor();
   assert.equal(await files.getByRole('button', { name: /\.kicad_sch$/ }).count(), 1);
   await selectFile('circuit.kicad_sch');
-  await button('Schematic').click();
+  await showSchematic(page);
   assert.equal(await page.getByRole('tablist', { name: 'Schematic files' }).count(), 0);
   await page.getByRole('combobox', { name: 'File', exact: true }).click();
   for (const name of ['New file', 'Remove schematic'])
@@ -346,7 +352,7 @@ try {
   // Agent Source changes refresh the protected draft even while its editor is hidden.
   await button('Source').click();
   await selectFile('circuit.kicad_sch');
-  await button('Schematic').click();
+  await showSchematic(page);
   await page.evaluate(() =>
     window.nativeSourceCore.execute('source.updateFile', {
       name: 'circuit.kicad_sch',
@@ -531,9 +537,7 @@ try {
     initialHistory + 1,
     'All changed files apply through one Core transaction.',
   );
-  await button('Schematic').click();
-  await button('Undo').click();
-  await button('Source').click();
+  await projectHistory(page, 'Undo');
   await selectFile(native.entry);
   assert.equal(
     await readSource(page),
@@ -583,11 +587,12 @@ try {
     source: window.nativeSourceCore.getSnapshot().source,
     files: window.nativeSourceCore.getNativeFiles(),
   }));
-  await button('Schematic').click();
-  const dirtyRecovery = page.waitForResponse((response) =>
-    response.url().endsWith('/api/state') &&
-    response.request().method() === 'POST' &&
-    response.request().postDataJSON().documents[0]?.dirty === true,
+  await showSchematic(page);
+  const dirtyRecovery = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/api/state') &&
+      response.request().method() === 'POST' &&
+      response.request().postDataJSON().documents[0]?.dirty === true,
   );
   await page.getByTestId('symbol-hit-R1').click();
   await canvas.press('ArrowRight');
@@ -614,7 +619,10 @@ try {
   await revert.click();
   await confirmation.getByRole('button', { name: 'Revert', exact: true }).click();
   await confirmation.waitFor({ state: 'hidden' });
-  assert.deepEqual(await page.evaluate(() => window.nativeSourceCore.getNativeFiles()), saved.files);
+  assert.deepEqual(
+    await page.evaluate(() => window.nativeSourceCore.getNativeFiles()),
+    saved.files,
+  );
   assert.equal(await revert.isDisabled(), true);
   assert.equal(await page.evaluate(() => window.nativeSaveRequests.length), 0);
   await button('Undo').click();

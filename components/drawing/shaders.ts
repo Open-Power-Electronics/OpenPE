@@ -9,10 +9,50 @@ struct Camera {
   view: vec4f,
   pixel: vec4f,
   clips: array<vec4f, ${maskRows}>,
+  ink: vec4f,
 }
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var labels: texture_2d<f32>;
 @group(0) @binding(2) var filterLabels: sampler;
+fn trianglePoint(id: u32, bounds: vec4f, last: vec2f) -> vec2f {
+  return select(select(bounds.xy,bounds.zw,id==1u),last,id>=2u);
+}
+fn clipPosition(point: vec2f) -> vec4f {
+  let ndc = (point-camera.view.xy)/camera.view.zw * 2.0 - 1.0;
+  return vec4f(ndc.x,-ndc.y,0,1);
+}
+// A stationary fill needs no interpolated attributes or per-fragment
+// contour lookup. Track previews reuse its buffer with the masked entry.
+@vertex fn solidVertex(
+  @builtin(vertex_index) id: u32,
+  @location(0) bounds: vec4f,
+  @location(1) params: vec3f,
+) -> @builtin(position) vec4f {
+  return clipPosition(trianglePoint(id,bounds,params.xy));
+}
+@fragment fn solidFragment() -> @location(0) vec4f {
+  return vec4f(camera.ink.rgb,1) * camera.ink.a;
+}
+struct Masked {
+  @builtin(position) position: vec4f,
+  @location(0) local: vec2f,
+  @location(1) @interpolate(flat) slot: f32,
+}
+@vertex fn maskedVertex(
+  @builtin(vertex_index) id: u32,
+  @location(0) bounds: vec4f,
+  @location(1) params: vec3f,
+) -> Masked {
+  let point = trianglePoint(id,bounds,params.xy);
+  return Masked(clipPosition(point),point,params.z);
+}
+@fragment fn maskedFragment(in: Masked) -> @location(0) vec4f {
+  var coverage = 1.0;
+  if (in.slot>0.0 && in.slot<=camera.clips[0].x) {
+    coverage = copperMask(in.local,in.slot,max(camera.pixel.x,camera.pixel.y));
+  }
+  return vec4f(camera.ink.rgb,1) * (coverage*camera.ink.a);
+}
 struct Varyings {
   @builtin(position) position: vec4f,
   @location(0) local: vec2f,
@@ -26,8 +66,7 @@ struct Varyings {
   @location(2) ink: vec4f
 ) -> Varyings {
   var out: Varyings;
-  let corners = array<vec2f, 4>(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(1,1));
-  let corner = corners[vertexId];
+  let corner = vec2f(f32(vertexId&1u),f32(vertexId>>1u))*2.0-1.0;
   let view = camera.view;
   var point: vec2f;
   out.shape = vec4f(bounds.zw,params.zw);
@@ -35,8 +74,7 @@ struct Varyings {
   out.local = vec2f(0);
   if (params.w == -1) {
     // In a mixed batch the fourth vertex repeats the third, ending the strip.
-    let vertices = array<vec2f, 3>(bounds.xy,bounds.zw,params.xy);
-    point = vertices[min(vertexId,2u)];
+    point = trianglePoint(vertexId,bounds,params.xy);
     out.local = point;
   } else if (params.w == -2) {
     point = view.xy + (corner*0.5 + 0.5)*view.zw;
@@ -64,8 +102,7 @@ struct Varyings {
     out.local = local;
     point = bounds.xy + mat2x2f(params.xy,vec2f(-params.y,params.x))*local;
   }
-  let ndc = (point-view.xy)/view.zw * 2.0 - 1.0;
-  out.position = vec4f(ndc.x,-ndc.y,0,1);
+  out.position = clipPosition(point);
   return out;
 }
 

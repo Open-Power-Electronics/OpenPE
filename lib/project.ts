@@ -97,6 +97,7 @@ import {
   isOwnedProjectNode,
   ownProjectData,
 } from './immutable-project';
+import { recordOwnedProjectNode } from './immutable-project-ownership.mjs';
 import {
   cachedNativeFiles,
   validateNativeSourceFiles,
@@ -216,14 +217,19 @@ function hasNativePCBSource(value: unknown): boolean {
   );
 }
 
-function boundProject(value: unknown) {
+function boundProject(value: unknown, freshSnapshot = false) {
   bounded(value, 0, {
     nodes: 0,
     limit: hasNativePCBSource(value) ? MAX_NATIVE_PCB_NODES : MAX_PROJECT_NODES,
+    freshSnapshot,
   });
 }
 
-function bounded(value: unknown, depth: number, budget: { nodes: number; limit: number }): number {
+function bounded(
+  value: unknown,
+  depth: number,
+  budget: { nodes: number; limit: number; freshSnapshot: boolean },
+): number {
   if (depth > 80 || ++budget.nodes > budget.limit)
     fail('document nesting or object count exceeds the supported limit.');
   if (typeof value === 'number' && !Number.isFinite(value)) fail('numbers must be finite.');
@@ -247,11 +253,27 @@ function bounded(value: unknown, depth: number, budget: { nodes: number; limit: 
     let height = 0;
     if (!Array.isArray(value) && ![Object.prototype, null].includes(Object.getPrototypeOf(value)))
       fail('only plain JSON objects are allowed.');
-    for (const [key, v] of Object.entries(value)) {
-      if (['__proto__', 'prototype', 'constructor'].includes(key)) fail(`reserved key ${key}.`);
-      height = Math.max(height, 1 + bounded(v, depth + 1, budget));
+    if (budget.freshSnapshot && Array.isArray(value)) {
+      // Only JSON.parse and the private reconstruction produce these dense lists.
+      for (let i = 0; i < value.length; i++)
+        height = Math.max(height, 1 + bounded(value[i], depth + 1, budget));
+    } else {
+      const fields = value as Record<string, unknown>;
+      for (const key of Object.keys(fields)) {
+        if (key === '__proto__' || key === 'prototype' || key === 'constructor')
+          fail(`reserved key ${key}.`);
+        height = Math.max(height, 1 + bounded(fields[key], depth + 1, budget));
+      }
     }
-    if (owned) ownedBounds.set(value, { nodes: budget.nodes - start + 1, depth: height });
+    if (budget.freshSnapshot && !owned) {
+      Object.freeze(value);
+      recordOwnedProjectNode(value);
+    }
+    // The parent already accounts for flat coordinate pairs and atom lists.
+    // A changed parent can cheaply recount these leaves without retaining
+    // another object per saved copper vertex.
+    if ((owned || budget.freshSnapshot) && height > 1)
+      ownedBounds.set(value, { nodes: budget.nodes - start + 1, depth: height });
     return height;
   } else if (!['string', 'number', 'boolean'].includes(typeof value) && value !== null)
     fail('only JSON values are allowed.');
@@ -949,6 +971,10 @@ function validateProjectContent(input: unknown): void {
     ownedFootprintCertificates.set(footprint, result);
 }
 export function parseProject(source: string): Project {
+  return readProject(source, false);
+}
+
+function readProject(source: string, admission: boolean): Project {
   if (exceedsUtf8ByteLimit(source, MAX_NATIVE_PCB_SNAPSHOT_BYTES))
     fail('file exceeds the 48 MB native PCB snapshot limit.');
   let data: unknown;
@@ -963,7 +989,9 @@ export function parseProject(source: string): Project {
   const sizeLimit = hasNativePCBSource(data) ? MAX_NATIVE_PCB_SNAPSHOT_BYTES : MAX_PROJECT_BYTES;
   if (sizeLimit === MAX_PROJECT_BYTES && exceedsUtf8ByteLimit(source, sizeLimit))
     fail('file exceeds 8 MB.');
-  boundProject(data);
+  // The parsed input is detached. Its arrays (large filled contours in
+  // particular) pass unchanged into the editor tree. Account for them once.
+  boundProject(data, admission);
   if (!data || typeof data !== 'object' || (data as { version?: unknown }).version !== 1)
     fail(
       'unsupported format version. This project format is not supported; older projects are not migrated. Re-export the schematic from KiCad or create a new project.',
@@ -974,7 +1002,10 @@ export function parseProject(source: string): Project {
     );
   const { document, schematic } = validateFileDocument(data);
   const project = fromDetachedProjectDocument(document, schematic);
-  validateProjectContent(project);
+  // Only the fresh JSON parse and its newly reconstructed editor records
+  // qualify. Never adopt a caller's Project, even a deeply frozen one.
+  if (admission) boundProject(project, true);
+  validateProject(project);
   if (exceedsUtf8ByteLimit(formatProjectJson(toProjectDocument(project, true)), sizeLimit))
     fail(`canonical JSON exceeds ${sizeLimit / 1_000_000} MB.`);
   return project;
@@ -1085,6 +1116,16 @@ export function* prepareProjectSource(project: Project): Generator<void, string>
 }
 export function importDocument(source: string): Project {
   if (source.trimStart().startsWith('{')) return parseProject(source);
+  return importSchematic(source);
+}
+
+/** Mounting and staging share a single immutable, fully checked parse.
+ * The ordinary document reader still returns independent editable data. */
+export function importDocumentForAdmission(source: string): Project {
+  return source.trimStart().startsWith('{') ? readProject(source, true) : importSchematic(source);
+}
+
+function importSchematic(source: string): Project {
   const circuit = parseCircuit(source);
   if (hasSchematicHierarchy(circuit))
     throw new Error('Open the native project to load its schematic hierarchy.');

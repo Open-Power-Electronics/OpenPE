@@ -344,11 +344,15 @@ export class DrawingBatch {
       top = Infinity,
       right = -Infinity,
       bottom = -Infinity;
-    // Keep individual extents for small geometry passes only. Limit both
-    // the per-frame scan and storage (16 KiB). Larger or labelled passes
-    // still use the union of all their packed primitives.
+    // Keep individual extents for small passes. Large passes share one box
+    // per consecutive group in paint order, at most 192 boxes (6 KiB).
+    // Label bands draw variable prefixes and use the whole-pass bounds.
     const count = instances.length / instanceFloats;
-    const regions = !labels && count > 1 && count <= 512 ? new Float64Array(count * 4) : undefined;
+    const regionSize = count <= 512 ? 1 : Math.max(32, Math.ceil(count / 192));
+    const regions =
+      !labels && count > 1 ? new Float64Array(Math.ceil(count / regionSize) * 4) : undefined;
+    let region = -4;
+    let nextRegion = 0;
     let verticesPerInstance: 3 | 4 = 3;
     // Measure the packed float32 primitives consumed by both shaders, including
     // square caps, rotations, outline thickness and the round ends of arcs.
@@ -394,18 +398,29 @@ export class DrawingBatch {
       right = Math.max(right, maxX);
       bottom = Math.max(bottom, maxY);
       if (regions) {
-        const j = (i / instanceFloats) * 4;
-        regions[j] = minX + origin.x;
-        regions[j + 1] = minY + origin.y;
-        regions[j + 2] = maxX + origin.x;
-        regions[j + 3] = maxY + origin.y;
+        if (i === nextRegion) {
+          region += 4;
+          nextRegion += regionSize * instanceFloats;
+          regions[region] = minX + origin.x;
+          regions[region + 1] = minY + origin.y;
+          regions[region + 2] = maxX + origin.x;
+          regions[region + 3] = maxY + origin.y;
+        } else {
+          regions[region] = Math.min(regions[region], minX + origin.x);
+          regions[region + 1] = Math.min(regions[region + 1], minY + origin.y);
+          regions[region + 2] = Math.max(regions[region + 2], maxX + origin.x);
+          regions[region + 3] = Math.max(regions[region + 3], maxY + origin.y);
+        }
       }
     }
     const bounds: DrawingData['bounds'] =
       this.dots || !instances.length
         ? undefined
         : { x: origin.x + left, y: origin.y + top, width: right - left, height: bottom - top };
-    if (bounds && regions) bounds.regions = regions;
+    if (bounds && regions) {
+      bounds.regions = regions;
+      if (regionSize > 1) bounds.regionSize = regionSize;
+    }
     return {
       instances,
       verticesPerInstance,

@@ -298,7 +298,15 @@ export default function ProjectHistoryView({
             <aside className="history-sidebar" aria-label="Git worktree and versions">
               <section className="history-changes" aria-label="Source control">
                 <header className="history-section-heading">
-                  <strong>Changes</strong>
+                  <span>Changes</span>
+                  <span
+                    className="history-count"
+                    aria-label={
+                      changes.length === 1 ? '1 changed file' : changes.length + ' changed files'
+                    }
+                  >
+                    {changes.length}
+                  </span>
                 </header>
                 <div className="history-create">
                   <input
@@ -347,17 +355,6 @@ export default function ProjectHistoryView({
                   </button>
                 </div>
                 <nav className="history-file-list" aria-label="Changed files">
-                  <header>
-                    <span>Changed files</span>
-                    <span
-                      className="history-count"
-                      aria-label={
-                        changes.length === 1 ? '1 changed file' : changes.length + ' changed files'
-                      }
-                    >
-                      {changes.length}
-                    </span>
-                  </header>
                   {changes.map((change) => (
                     <div key={change.name} className="history-file-row" data-change={change.kind}>
                       <button
@@ -403,7 +400,7 @@ export default function ProjectHistoryView({
                 </nav>
               </section>
               <nav className="history-entries" aria-label="Project versions">
-                <header>History</header>
+                <header className="history-section-heading">History</header>
                 <button
                   className={!selected ? 'selected' : ''}
                   aria-current={!selected ? 'true' : undefined}
@@ -452,7 +449,9 @@ export default function ProjectHistoryView({
                     Load older versions
                   </button>
                 )}
-                {!entries.length && !busy && !error && <p>No versions yet.</p>}
+                {!entries.length && !busy && !error && (
+                  <p className="history-sidebar-empty">No versions yet.</p>
+                )}
               </nav>
             </aside>
             <section className="history-comparison" aria-label="Version differences">
@@ -480,32 +479,38 @@ export default function ProjectHistoryView({
                     })
                   }
                 />
-                <div className="history-display-actions" role="group" aria-label="Comparison view">
-                  {previewModes.map(({ id, label, icon: Icon }) => (
-                    <button
-                      key={id}
-                      className={'tool-button' + (display === id ? ' active' : '')}
-                      aria-label={`${label} comparison`}
-                      title={`${label} comparison`}
-                      aria-pressed={display === id}
-                      onClick={() => showDisplay(id)}
-                    >
-                      <Icon size={17} />
-                    </button>
-                  ))}
-                </div>
-                {restoreTarget && (
-                  <button
-                    className="tool-button"
-                    aria-label="Restore version"
-                    aria-description={`Restore ${restoreLabel} in one undoable edit. Save to write the project to disk.`}
-                    title="Restore version"
-                    disabled={busy || sourcePending || restoreTarget.source === source}
-                    onClick={() => restore()}
+                <div className="history-compare-actions">
+                  <div
+                    className="history-display-actions"
+                    role="group"
+                    aria-label="Comparison view"
                   >
-                    <RotateCcw size={17} aria-hidden="true" />
-                  </button>
-                )}
+                    {previewModes.map(({ id, label, icon: Icon }) => (
+                      <button
+                        key={id}
+                        className={'tool-button' + (display === id ? ' active' : '')}
+                        aria-label={`${label} comparison`}
+                        title={`${label} comparison`}
+                        aria-pressed={display === id}
+                        onClick={() => showDisplay(id)}
+                      >
+                        <Icon size={17} />
+                      </button>
+                    ))}
+                  </div>
+                  {restoreTarget && (
+                    <button
+                      className="tool-button"
+                      aria-label="Restore version"
+                      aria-description={`Restore ${restoreLabel} in one undoable edit. Save to write the project to disk.`}
+                      title="Restore version"
+                      disabled={busy || sourcePending || restoreTarget.source === source}
+                      onClick={() => restore()}
+                    >
+                      <RotateCcw size={17} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
               </div>
               {openedDisplays
                 .filter((mode) => mode !== 'source')

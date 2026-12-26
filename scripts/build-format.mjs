@@ -48,8 +48,19 @@ function servicePath(builder, filename) {
     .replace(/^(?![.])/, './');
 }
 
-// Service bundles share the project boundary and the polygon kernel. Keep
-// Clipper out of services whose tree-shaken entry points never use geometry.
+// One parser instance per host realm. The consuming bundle still owns each
+// detached tree, including its immutable registry and semantic validation.
+const sharedParser = {
+  name: 'shared-kicad-parser',
+  setup(builder) {
+    builder.onResolve({ filter: /^\.\/sexpr-wasm$/ }, () => ({
+      path: servicePath(builder, 'sexpr-format.mjs'),
+      external: true,
+      sideEffects: false,
+    }));
+  },
+};
+// Keep Clipper out of services whose tree-shaken entry points never use geometry.
 const sharedClipper = {
   name: 'shared-host-clipper',
   setup(builder) {
@@ -82,12 +93,14 @@ const sharedModelCad = {
 };
 
 async function build(options) {
-  // Keep identifiers and line breaks for diagnostics in validators and services.
-  const compact =
-    options.outfile === 'lib/project-validator.mjs' || options.outfile.endsWith('-format.mjs');
+  // Keep readable function names, exports and line breaks. The standalone
+  // validator contains thousands of machine-generated local identifiers.
+  const validator = options.outfile === 'lib/project-validator.mjs';
+  const compact = validator || options.outfile.endsWith('-format.mjs');
   const result = await compile({
     ...options,
     ...(compact && { minifyWhitespace: true, lineLimit: 160 }),
+    ...(validator && { minifyIdentifiers: true, minifySyntax: true, keepNames: true }),
     write: false,
   });
   for (const output of result.outputFiles) await writeGeneratedFile(output.path, output.contents);
@@ -1188,7 +1201,7 @@ const service = (entry, outfile, plugins = []) =>
     platform: 'node',
     format: 'esm',
     outfile,
-    plugins: [sharedClipper, ...plugins],
+    plugins: [sharedClipper, sharedParser, ...plugins],
     banner,
   });
 const ajv = new Ajv({
@@ -1333,7 +1346,8 @@ await Promise.all([
   }),
 ]);
 await Promise.all([
-  service('lib/appearance.ts', 'server/appearance-format.mjs'),
+  service('lib/appearance.ts', 'server/appearance-format.mjs', [sharedProject]),
+  service('lib/sexpr-wasm.ts', 'server/sexpr-format.mjs'),
   service('lib/project.ts', 'server/project-format.mjs'),
   service('lib/manufacturing-export.ts', 'server/manufacturing-format.mjs', [sharedProject]),
   writeGeneratedFile(
@@ -1346,6 +1360,7 @@ await Promise.all([
   service(
     'plugins/spice-simulation/domain/spice.ts',
     'plugins/spice-simulation/host/spice-format.mjs',
+    [sharedProject],
   ),
   writeGeneratedFile(
     'plugins/spice-simulation/host/spice-format.d.mts',

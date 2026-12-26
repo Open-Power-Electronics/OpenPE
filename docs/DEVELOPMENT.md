@@ -221,18 +221,40 @@ separate maintainer rebuild and reviewed pin update before a candidate can ship.
 | `.openpe/`                   | Development and test caches, temporary fixtures, local inputs and optional app data overrides                  |
 | `test-results/`              | Check outputs, temporary profiles, audit inputs and [benchmark snapshots](LAYOUT.md#examples-and-verification) |
 | `.next/dev/`, `.next/cache/` | Local development output and rebuildable compiler caches                                                       |
-| `out/`, `release/`           | Exported renderer, packages and maintainer solver archives                                                     |
+| `out/`, `release/`, `release-*/` | Exported renderer, packages and maintainer solver archives                                                 |
 | `lib/home-preview-sheets.json`, `lib/home-project-data/` | [Vector thumbnails and per-project native browser packs](EXAMPLES.md#thumbnail-and-project-data) |
 | `tmp/`                       | Local experiments                                                                                              |
 
-Review ignored paths with `git status --ignored --short` before cleanup. Stop
-the relevant test or development process first. Resolve each target inside
-the workspace and reject links before recursive operations. Inspect temporary
-folders for nested repositories, audit inputs and recovery data. Keep native
-designs, offline resources, corresponding sources, notices and current builds.
+Follow the [build retention rule](../AGENTS.md#verification-and-delivery) after
+verification. Cleanup can include unused builds from earlier runs, temporary
+test profiles, redundant test results and rebuildable caches.
+
+Review ignored paths with `git status --ignored --short`. Inspect each target
+for unrelated files and nested repositories, especially in `.openpe/` and
+`test-results/`. Resolve paths inside the workspace and reject links throughout
+the target tree. Leave files in use or of uncertain ownership alone.
+
+Preserve release deliverables, tracked files, native designs, offline resources,
+original sources and notices, recovery data and backups.
 The [saved plugin results](PLUGINS.md#project-data-directories) beside examples
 are independent of test output. See [Storage and build boundaries](ARCHITECTURE.md#storage-and-build-boundaries)
 for the application-owned stores and generated files.
+
+## Installed solver sources
+
+The desktop package includes corresponding sources for Gmsh, Elmer,
+ngspice and their listed dependencies. Use a Zstandard-capable archive
+tool with support for windows up to 128 MiB to open `.tar.zst` files
+manually. Installation and simulation need no
+extra extraction tools. The original `.tar.gz` and `.tgz` downloads remain
+in the local resource directories. The build leaves `.tar.xz` files intact.
+
+Under the installed resources directory, `solver-sources.json` records the
+original and installed names, sizes and SHA-256 hashes, plus the size and
+hash of each byte-verified TAR. Thermal sources are in `thermal/1/sources`
+and ngspice sources in `third-party-source`. Linux shares the Debian GCC
+archives from the thermal directory. The first package build can spend
+several minutes preparing these archives.
 
 ## Pulsim build
 

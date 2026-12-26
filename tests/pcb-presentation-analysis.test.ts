@@ -4,7 +4,10 @@ import { test } from 'node:test';
 import { createPCBDisplaySession } from '../components/pcbCommitFill';
 import {
   displayPositions,
+  packDisplayBoard,
   positionDisplayBoard,
+  unpackDisplayBoard,
+  unpackDisplayZones,
   type DisplayInput,
 } from '../components/pcbDisplayInput';
 import { calculateDisplay, createCopperTriangles } from '../components/drawing/copper';
@@ -12,6 +15,7 @@ import {
   createPCBPresentationAnalysis,
   copperDisplayKey,
   displayedCopperPath,
+  savedCopperWork,
   prepareCalculatedDisplay,
   preparePCBTrackCandidate,
   preparePCBTrackPresentation,
@@ -402,6 +406,76 @@ function trackPose(basis: PCB, y: number, patch: Partial<PCB> = {}) {
   };
 }
 
+test('saved display skips a large board only when neither worker result can be used', () => {
+  const board = structuredClone(filledTrackFixture());
+  const points = board.zones[0].filledPolygons![0].points;
+  const local = board.footprints[0].zones;
+  delete board.footprints[0].zones;
+  while (points.length < 60_000) points.push(points[0]);
+  const assigned = board.tracks[0].netId;
+  board.tracks[0].netId = '';
+  assert.equal(savedCopperWork(board), 'zones', 'Board contours alone fit the limit.');
+  points.push(points[0]);
+  assert.equal(packDisplayBoard(board), undefined);
+  board.tracks[0].netId = assigned;
+  assert.equal(savedCopperWork(board), 'board', 'Airwires can still use the worker.');
+  board.zones = [];
+  board.footprints[0].zones = local;
+  assert.equal(savedCopperWork(board), 'board', 'Include footprint-local contours.');
+  board.footprints[0].zones = [];
+  assert.equal(packDisplayBoard(board), undefined);
+});
+
+test('unsupported airwires send board zones alone unless a footprint transform is needed', () => {
+  const board = structuredClone(filledTrackFixture());
+  board.tracks[0].netId = '';
+  assert.equal(savedCopperWork(board), 'board');
+  delete board.footprints[0].zones;
+  const request = packDisplayBoard(board);
+  assert.ok(request && 'zones' in request.message);
+  const input = structuredClone(request.message, { transfer: request.transfer });
+  assert.deepEqual(Object.keys(input).sort(), ['boardId', 'zones']);
+  const zones = unpackDisplayZones(input.zones);
+  assert.deepEqual(zones, board.zones);
+  const display = calculateDisplay(zones);
+  assert.deepEqual(display, calculateDisplay(board));
+  assert.equal(display.connectivity, undefined);
+  assert.ok(display.triangles?.get(zones[0].id)?.length);
+});
+
+test('display transfers preserve empty, missing and full-precision local and board contours', () => {
+  const board = structuredClone(filledTrackFixture());
+  const zone = board.zones[0];
+  const { filledPolygons: saved, ...unfilled } = zone;
+  saved![0].points[0] = { x: -0, y: 1.000001 };
+  board.zones.push({ ...unfilled, id: uid() }, { ...unfilled, id: uid(), filledPolygons: [] });
+  board.footprints[0].zones![0].filledPolygons![0].island = true;
+  const basis = ownProjectData(board);
+  const request = packDisplayBoard(basis);
+  assert.ok(request);
+  const { message, transfer } = request;
+  assert.ok('board' in message);
+  assert.equal(transfer.length, 3);
+  assert.equal(message.board.zones[0].filledPolygons![0], 4);
+  assert.equal(message.board.footprints[0].zones![0].filledPolygons![0], -4);
+  assert.ok(!('filledPolygons' in message.board.zones[1]));
+  assert.equal(message.board.zones[2].filledPolygons!.length, 0);
+  const received = structuredClone(message, { transfer });
+  assert.ok(transfer.every((buffer) => buffer.byteLength === 0));
+  const restored = unpackDisplayBoard(received.board);
+  assert.ok(isOwnedPCB(restored));
+  assert.deepEqual(restored, board);
+  assert.deepEqual(basis, board);
+  assert.deepEqual(analyzePCBConnectivity(restored), analyzePCBConnectivity(board));
+  const coords = received.board.zones[0].filledPolygons!;
+  coords[1] = NaN;
+  assert.throws(() => unpackDisplayBoard(received.board), /contours/);
+  assert.deepEqual(restored, board, 'The display retains no reference to a transferred buffer.');
+  coords[1] = 0;
+  coords[0] = 5;
+  assert.throws(() => unpackDisplayBoard(received.board), /contours/);
+});
+
 test('position display messages keep exact stationary owners and reconstruct the full ordered pose', () => {
   const basis = filledTrackFixture();
   const workerBasis = ownProjectData(structuredClone(basis));
@@ -458,8 +532,9 @@ test('a display channel cannot publish a cancelled or late result under another 
     sent: DisplayInput[] = [];
     onmessage: ((event: { data: unknown }) => void) | null = null;
     closed = false;
-    postMessage(input: DisplayInput) {
-      this.sent.push(structuredClone(input));
+    postMessage(input: DisplayInput, transfer: ArrayBuffer[]) {
+      this.sent.push(structuredClone(input, { transfer }));
+      assert.equal(transfer.length, 'board' in input ? 2 : 'zones' in input ? 1 : 0);
     }
     terminate() {
       this.closed = true;
@@ -484,7 +559,9 @@ test('a display channel cannot publish a cancelled or late result under another 
   });
   const opening = session.open(basis, control.signal);
   const first = channels[0];
-  assert.deepEqual(first.sent, [{ board: basis }]);
+  assert.equal(first.sent.length, 1);
+  assert.ok('board' in first.sent[0]);
+  assert.deepEqual(unpackDisplayBoard(first.sent[0].board), basis);
   first.onmessage!(reply(basis));
   await opening;
   const calculated = createPCBPresentationAnalysis({
@@ -525,6 +602,15 @@ test('a display channel cannot publish a cancelled or late result under another 
   unavailable.abort();
   await assert.rejects(pending, /abort/i);
   assert.equal(channels[2].closed, true);
+  const unsupported = structuredClone(basis);
+  unsupported.tracks[0].netId = '';
+  delete unsupported.footprints[0].zones;
+  const oneShot = session.open(ownProjectData(unsupported), new AbortController().signal);
+  const last = channels[3];
+  assert.ok('zones' in last.sent[0]);
+  last.onmessage!(reply(unsupported));
+  await oneShot;
+  assert.equal(last.closed, true, 'No reusable pose can follow a zones-only result.');
 });
 
 test('Move and Shove contact preparation is interruptible, owned and independent of fills', () => {

@@ -132,6 +132,9 @@
     },
     "files": [
       "out/**/*",
+      "!node_modules/cfb/dist/**/*",
+      "!node_modules/cfb/xlscfb.flow.js",
+      "!node_modules/{cfb,adler-32,crc-32}/types/**/*",
       "!node_modules/pdfjs-dist/{web,types,image_decoders,legacy/web,legacy/image_decoders}/**/*",
       "!node_modules/pdfjs-dist/{build,legacy/build}/*.{map,min.mjs}",
       "!node_modules/pdfjs-dist/{build,legacy/build}/pdf.{sandbox,renderer}.mjs",
@@ -150,9 +153,11 @@
       "resources/example-catalog/footprints/**/*",
       "!resources/example-catalog/**/*.step",
       "server/**/*",
+      "!server/**/*.d.mts",
       "plugins/catalog.mjs",
       "plugins/*/manifest.json",
       "plugins/*/host/**/*",
+      "!plugins/*/host/**/*.d.mts",
       "plugins/*/electron/**/*",
       "plugins/*/resources/**/*",
       "plugins/runtime/*.mjs",
@@ -344,13 +349,6 @@
         "filter": ["NOTICE.txt"]
       },
       {
-        "from": "resources/thermal/1",
-        "to": "thermal/1",
-        "filter": [
-          "**/*"
-        ]
-      },
-      {
         "from": "resources/kicad/10.0.0",
         "to": "kicad/10.0.0",
         "filter": [
@@ -376,12 +374,7 @@
           "manifest.json",
           "README.txt",
           "newstroke-10.0.0/**/*",
-          "ngspice-47.tar.gz",
-          "eigen-3.4.0.tar.gz",
-          "libsndfile-1.2.2.tar.gz",
-          "libsamplerate-0.2.2.tar.gz",
-          "gcc-14_14.2.0.orig.tar.gz",
-          "gcc-14_14.2.0-19.debian.tar.xz"
+          "eigen-3.4.0.tar.gz"
         ]
       },
       {

@@ -236,8 +236,20 @@ The native writer keys each retained footprint chunk by its owned record,
 linked captions and path, schematic identity and exact ordered net table.
 For changed native boards of at least 262,144 characters, preparation may
 yield between generating the board, parsing its immutable chunks and merging
-retained metadata. Both scheduled and synchronous callers use the same writer
-and expose only complete file sets.
+complete groups of records. Both scheduled and synchronous callers use the
+same writer and expose only complete file sets.
+
+An unchanged board keeps its original native bytes. For a schematic-backed
+packet the parser can release its second PCB model after retaining the exact
+comparison text, layer table and group lock IDs. Board-only packets still
+depend on the receiving schematic. Requesting Layout starts first-edit
+preparation alongside the saved-copper display worker. After the initial
+paint opportunity the [shared scheduler](../components/projectPreparation.ts)
+checks a six-millisecond budget between batches. A single large record can
+run longer. The metadata index omits polygon coordinates
+already held in the editable board and original file. Leaving Layout or
+starting a conflicting edit can interrupt preparation. A real edit still
+checks the complete merge and reports failures.
 
 Private snapshot component checks reuse only exact internally owned flattened
 components after the complete document check succeeds. Changed, mutable and
@@ -569,6 +581,11 @@ Each file keeps drafts, text history, selection and scroll across switches,
 including invalid drafts. Hidden clean Source defers native materialization;
 reveal and explicit observations read the current Core baseline.
 
+KiCad and OpenSCAD fold markers search only the currently parsed CodeMirror
+syntax tree. A closing bracket beyond that tree can become a fold target
+when parsing reaches it. These display queries never parse or validate the
+rest of a project.
+
 Apply, Save and leaving Source validate all pending files, prepare changed advanced
 CAD through the fixed host kernel and commit one whole-project undo edit.
 Invalid, failed or stale preparation retains drafts and blocks writes. With a
@@ -619,11 +636,13 @@ source files. Ordinary directory browsing uses its own listing budget.
 Cached local validation applies only to exact internally owned
 immutable records; every file set still receives global checks.
 
-Private PCB snapshot encoding reuses JSON-escaped chunks only from exact owned
-merged native syntax, with at most three indentation variants per node. A final
-owned file packet lends its encoder once, then releases it; public files remain
-ordinary independent string containers. Clean imports retain their original
-bytes. These derivations never replace project, native-file or size validation.
+Private PCB snapshot encoding reuses text and its JSON-escaped form together
+at the first exact owned syntax record in each branch of the merged board.
+Formatting that record stores up to three indentation variants and skips
+separate caches for the lists inside it. A final owned file packet lends its
+encoder once, then releases it. Public files remain independent string
+containers. Clean imports retain their original bytes. These derivations
+never replace project, native-file or size validation.
 
 In browser development, Save prepares the full native set before starting any
 download. The project, root schematic, PCB and matching `.FCStd` download as

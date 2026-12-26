@@ -21,7 +21,6 @@ const selectionCategories = [
   ['graphic', 'Graphics'],
   ['zone', 'Zones'],
   ['ruleArea', 'Rule areas'],
-  ['dimension', 'Dimensions'],
 ] as const;
 const selectionRows = [
   ['all', 'All items'],
@@ -125,8 +124,8 @@ export default function LayoutAppearancePanel({
     ['tags', 'Tags'],
   ] as const;
   const categoryChecked = (key: keyof PCBSelectionFilters) =>
-    key === 'text' || key === 'dimension'
-      ? (filters[key] ?? filters.graphic)
+    key === 'text'
+      ? (filters.text ?? filters.graphic)
       : key === 'ruleArea'
         ? (filters.ruleArea ?? filters.zone)
         : key === 'locked'
@@ -301,6 +300,7 @@ export default function LayoutAppearancePanel({
                   type="checkbox"
                   checked={key === 'all' ? allItemsChecked : categoryChecked(key)}
                   aria-label={label}
+                  aria-description={key === 'graphic' ? 'Includes dimensions.' : undefined}
                   ref={(input) => {
                     if (input)
                       input.indeterminate = key === 'all' && someItemsChecked && !allItemsChecked;

@@ -1,13 +1,59 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { gzipSync, zstdCompressSync } from 'node:zlib';
+import { compareSourceTars, thermalPackage } from '../scripts/pack-solver-sources.mjs';
 import {
   assertSolverPlatforms,
   hostSolverPlatform,
   solverPlatforms,
 } from '../server/solver-platform.mjs';
 import { spiceRuntime } from '../plugins/spice-simulation/host/spice-runtime.mjs';
+
+test('solver source verification checks every decompressed byte and rejects damaged streams', async (t) => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'openpe-source-'));
+  const original = path.join(folder, 'source.tar.gz');
+  const packed = path.join(folder, 'source.tar.zst');
+  t.after(async () => {
+    for (const file of [original, packed]) await unlink(file);
+    await rmdir(folder);
+  });
+  const tar = Buffer.from(Array.from({ length: 180_224 }, (_, i) => i % 251));
+  const expected = { size: tar.length, sha256: createHash('sha256').update(tar).digest('hex') };
+  await writeFile(original, gzipSync(tar));
+  const exact = zstdCompressSync(tar);
+  await writeFile(packed, exact);
+  assert.deepEqual(await compareSourceTars(original, packed), expected);
+  const changed = Buffer.from(tar);
+  changed[65536] ^= 1;
+  for (const bytes of [changed, tar.subarray(0, -1), Buffer.concat([tar, Buffer.alloc(1)])]) {
+    await writeFile(packed, zstdCompressSync(bytes));
+    await assert.rejects(compareSourceTars(original, packed), /source differs/);
+  }
+  for (const corrupt of [Buffer.from('invalid'), exact.subarray(0, -1)]) {
+    await writeFile(packed, corrupt);
+    await assert.rejects(compareSourceTars(original, packed));
+  }
+  await writeFile(packed, exact);
+  await writeFile(original, Buffer.from('invalid gzip'));
+  await assert.rejects(compareSourceTars(original, packed));
+});
+
+test('thermal package allowlist retains runtime, notices and uncompressed build files', async () => {
+  const lock = JSON.parse(await readFile('resources/thermal-lock.json', 'utf8'));
+  const host = lock.platforms[hostSolverPlatform()];
+  const { filter } = thermalPackage();
+  assert.equal(new Set(filter).size, filter.length);
+  assert.ok(filter.every((name: string) => !/[*?]|\.(?:tgz|gz)$/.test(name)));
+  for (const file of Object.keys(host.files)) assert.ok(filter.includes(file), file);
+  for (const { name } of [...lock.sourceNotices, ...(host.sourceNotices ?? [])])
+    assert.ok(filter.includes('licenses/' + name), name);
+  for (const { name } of host.sourceFiles ?? [])
+    assert.ok(filter.includes('sources/' + name), name);
+});
 
 test('every solver lock covers all supported hosts and rejects incomplete or foreign platforms', async () => {
   for (const name of ['ngspice', 'thermal']) {

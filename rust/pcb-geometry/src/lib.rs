@@ -1,4 +1,4 @@
-//! Bounded KiCad tokenization, PCB contacts and copper calculations.
+//! Bounded KiCad S-expressions, PCB contacts and copper calculations.
 //! The domain retains document interpretation, ownership and edit policy.
 
 #![cfg(any(test, target_arch = "wasm32"))]

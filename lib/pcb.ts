@@ -893,17 +893,34 @@ export function serializePCB(board: PCB, schematic: SchematicSymbols): string {
 /** Private native assembly shares exact immutable record trees. Mutable callers
  * receive a fresh tree; public export continues to return the same text bytes. */
 export function materializedPCBTree(board: PCB, schematic: SchematicSymbols): SExpr {
+  const steps = preparePCBTree(board, schematic);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** Split only between independent immutable records. A cancelled preparation
+ * leaves reusable chunks, never a partial tree. */
+export function* preparePCBTree(board: PCB, schematic: SchematicSymbols): Generator<void, SExpr> {
   const snapshot = boardSource(board, schematic);
   if (snapshot.tree) return snapshot.tree;
   const owned = isOwnedPCB(board);
   const tree: SExpr = [];
+  let pending = 0;
   for (const [index, chunk] of snapshot.chunks.entries()) {
     let node = chunk.tree;
     if (!node) {
       const source = chunk.source + (index ? '' : ')');
       const parse = owned ? parseOwnedSExpr : parseSExpr;
       node = parse(source, MAX_NATIVE_PCB_BYTES, MAX_NATIVE_PCB_NODES);
-      if (owned) chunk.tree = node;
+      if (owned) {
+        chunk.tree = node;
+        pending += source.length;
+        if (pending >= 32_768) {
+          pending = 0;
+          yield;
+        }
+      }
     }
     if (index) tree.push(node);
     else tree.push(...node);

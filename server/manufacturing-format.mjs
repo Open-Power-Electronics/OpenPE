@@ -71,40 +71,36 @@ const segments=name.split("/");return!isPluginProjectData(name)&&segments.length
 cache","cache","simulation-cache","spice","thermal","upstream"].includes(segment.toLowerCase())||/-backups$/i.test(segment))&&(/\.kicad_(?:pro|sch|pcb|dru|wks|sym|mod|jobset)$/i.
 test(name)||/\.fcstd$/i.test(name)||/\.(?:lib|cir|spice|dcm)$/i.test(name)||["sym-lib-table","fp-lib-table"].includes(segments.at(-1)))};var encoding;function countBytes(source,limit){if(!/[^\x00-\x7f]/.test(source))return source.length;const{encoder,scratch}=encoding??={encoder:new TextEncoder,scratch:new Uint8Array(
 65536)};let read=0;let bytes=0;while(read<source.length){const next=encoder.encodeInto(source.slice(read),scratch);read+=next.read;bytes+=next.written;if(bytes>
-limit)break}return bytes}function utf8ByteLength(source){return countBytes(source,Infinity)}var ownedNodes=new WeakMap;function isOwnedProjectNode(value){return ownedNodes.has(value)}function recordOwnedProjectNode(value){ownedNodes.set(value,null)}var MAX_PROJECT_BYTES=8e6;var MAX_NATIVE_PCB_BYTES=2e7;var MAX_NATIVE_PCB_SNAPSHOT_BYTES=48e6;var MAX_PROJECT_REQUEST_BYTES=2*MAX_NATIVE_PCB_SNAPSHOT_BYTES+2*1024*
-1024;var MAX_PROJECT_NODES=3e5;var MAX_NATIVE_PCB_NODES=3e6;var lexer;function nativeTokens(source){const wasm=lexer;if(!wasm||source.length<4096||source.length>MAX_NATIVE_PCB_BYTES)return;let base=0;let cursor=0;let words=new Int32Array(
-0);return function next(){while(cursor===words.length){if(base===source.length)return;const length=Math.min(32768,source.length-base);const address=wasm.sexpr_input(
-length);if(!address)throw new Error("Invalid KiCad lexer input.");const input=new Uint16Array(wasm.memory.buffer,address,length);for(let i=0;i<length;i++)input[i]=
-source.charCodeAt(base+i);const count=wasm.sexpr_scan(base,Number(base+length===source.length));if(count<0||count>2*length+2)throw new Error("Invalid KiCad lexe\
-r output.");base+=length;const output=wasm.sexpr_output();words=new Int32Array(wasm.memory.buffer,output,count);cursor=0}const start=words[cursor++];if(start===
--1)return"(";if(start===-2)return")";const end=words[cursor++];if(!(start>=0&&end>start&&end<=base))throw new Error("Invalid KiCad atom range.");return source.slice(
-start,end)}}var maxDepth=100;function copySExpr(node){return copyList(node,0)}function copyList(node,depth){if(depth>maxDepth||!Array.isArray(node))throw new Error("Invalid\
- S-expression structure.");const result=new Array(node.length);for(let i=0;i<node.length;i++){const item=node[i];result[i]=typeof item==="string"?item:copyList(
-item,depth+1)}return result}function decodeKiCadString(value){if(/^"[^"\\\x00-\x1f]*"$/.test(value))return value.slice(1,-1);const decoded=JSON.parse(value.includes(
-"	")?value.replace(/\\[\s\S]|\t/g,token=>token==="	"?"\\t":token):value);if(typeof decoded!=="string")throw new Error("Invalid string.");return decoded}var atom=v=>typeof v===
-"string"?v.startsWith('"')?decodeKiCadString(v):v:"";var quote=v=>JSON.stringify(v);function children(n,name){if(!Array.isArray(n))throw new TypeError("Expected\
- an S-expression list.");const result=[];for(let i=0;i<n.length;i++){const node=n[i];if(Array.isArray(node)&&node[0]===name)result.push(node)}return result}function child(n,name){
-if(!Array.isArray(n))throw new TypeError("Expected an S-expression list.");for(let i=0;i<n.length;i++){const node=n[i];if(Array.isArray(node)&&node[0]===name)return node}}
+limit)break}return bytes}function utf8ByteLength(source){return countBytes(source,Infinity)}var ownedNodes=new WeakMap;function isOwnedProjectNode(value){return ownedNodes.has(value)}function recordOwnedProjectNode(value){ownedNodes.set(value,null)}import{parseNativeSExpr,syntaxErrors}from"./sexpr-format.mjs";var MAX_PROJECT_BYTES=8e6;var MAX_NATIVE_PCB_BYTES=2e7;var MAX_NATIVE_PCB_SNAPSHOT_BYTES=48e6;var MAX_PROJECT_REQUEST_BYTES=2*MAX_NATIVE_PCB_SNAPSHOT_BYTES+2*1024*
+1024;var MAX_PROJECT_NODES=3e5;var MAX_NATIVE_PCB_NODES=3e6;var maxDepth=100;function copySExpr(node){return copyList(node,0)}function copyList(node,depth){if(depth>maxDepth||!Array.isArray(node))throw new Error(syntaxErrors.
+structure);const result=new Array(node.length);for(let i=0;i<node.length;i++){const item=node[i];result[i]=typeof item==="string"?item:copyList(item,depth+1)}return result}
+function decodeKiCadString(value){if(/^"[^"\\\x00-\x1f]*"$/.test(value))return value.slice(1,-1);const decoded=JSON.parse(value.includes("	")?value.replace(/\\[\s\S]|\t/g,
+token=>token==="	"?"\\t":token):value);if(typeof decoded!=="string")throw new Error(syntaxErrors.string);return decoded}var atom=v=>typeof v==="string"?v.startsWith(
+'"')?decodeKiCadString(v):v:"";var quote=v=>JSON.stringify(v);function children(n,name){if(!Array.isArray(n))throw new TypeError("Expected an S-expression list.");
+const result=[];for(let i=0;i<n.length;i++){const node=n[i];if(Array.isArray(node)&&node[0]===name)result.push(node)}return result}function child(n,name){if(!Array.
+isArray(n))throw new TypeError("Expected an S-expression list.");for(let i=0;i<n.length;i++){const node=n[i];if(Array.isArray(node)&&node[0]===name)return node}}
 var val=(n,i=1)=>n?atom(n[i]):"";var num=(n,i=1)=>Number(val(n,i)||0);function parseSExpr(source,maxLength=MAX_PROJECT_BYTES,maxNodes){return parseSExprValue(source,
 maxLength,false,maxNodes)}function parseOwnedSExpr(source,maxLength=MAX_PROJECT_BYTES,maxNodes=MAX_PROJECT_NODES){if(typeof source!=="string")throw new Error("E\
-xpected primitive S-expression text.");return parseSExprValue(source,maxLength,true,maxNodes)}function scriptTokens(source){const tokens=source.match(/"(?:\\.|[^"\\])*"|[()]|[^\s()]+/g)||
-[];let index=0;return()=>tokens[index++]}function parseSExprValue(source,maxLength,owned,maxNodes){if(source.length>maxLength)throw new Error(maxLength===MAX_NATIVE_PCB_BYTES?
-"Native PCB files over 20 MB are not supported.":"Files over 8 MB are not supported in this preview.");const next=nativeTokens(source)??scriptTokens(source);let nodes=0;
-const bounded=depth=>{if(owned&&depth>80||maxNodes!==void 0&&++nodes>maxNodes)throw new Error("Invalid OpenPE project: document nesting or object count exceeds \
-the supported limit.")};function read(depth,opening){bounded(depth);if(depth>maxDepth||opening!=="(")throw new Error("Invalid S-expression structure.");const list2=[];
-for(;;){const t=next();if(t===void 0)throw new Error("Unbalanced schematic parentheses.");if(t===")")break;if(t==="(")list2.push(read(depth+1,t));else{bounded(depth+
-1);if(t.startsWith('"')){try{decodeKiCadString(t)}catch{throw new Error("Invalid string.")}}list2.push(t)}}if(owned){Object.freeze(list2);recordOwnedProjectNode(
-list2)}return list2}const root=read(0,next());if(next()!==void 0)throw new Error("Unexpected trailing file content.");return root}var ownedSExprText=new WeakMap;
-function writeSExpr(n,depth=0){if(n.length===3&&n[0]==="xy"&&typeof n[1]==="string"&&typeof n[2]==="string")return`(xy ${n[1]} ${n[2]})`;const owned=isOwnedProjectNode(
-n);const cached2=owned?ownedSExprText.get(n)?.get(depth):void 0;if(cached2!==void 0)return cached2;if(!n.some(Array.isArray))return`(${n.join(" ")})`;let s="(";
-const prefix="\n"+"  ".repeat(depth+1);n.forEach((v,i)=>{s+=Array.isArray(v)?prefix+writeSExpr(v,depth+1):`${i?" ":""}${v}`});const source=s+")";if(owned){const variants=ownedSExprText.
-get(n)??new Map;variants.set(depth,source);while(variants.size>3)variants.delete(variants.keys().next().value);ownedSExprText.set(n,variants)}return source}var ownedSExprJsonPayload=new WeakMap;
-var jsonTextPayload=source=>JSON.stringify(source).slice(1,-1);function writeSExprJsonPayload(node,depth=0){if(isOwnedProjectNode(node)){const cached2=ownedSExprJsonPayload.
-get(node)?.get(depth);if(cached2!==void 0)return cached2;const payload2=jsonTextPayload(writeSExpr(node,depth));const variants=ownedSExprJsonPayload.get(node)??
-new Map;variants.set(depth,payload2);while(variants.size>3)variants.delete(variants.keys().next().value);ownedSExprJsonPayload.set(node,variants);return payload2}
-if(!node.some(Array.isArray))return jsonTextPayload(writeSExpr(node,depth));let payload="(";const prefix=jsonTextPayload("\n"+"  ".repeat(depth+1));node.forEach(
-(value,index)=>{payload+=Array.isArray(value)?prefix+writeSExprJsonPayload(value,depth+1):jsonTextPayload((index?" ":"")+value)});return payload+")"}function primeSExprJsonChildren(node,depth=0){
-for(const value of node)if(Array.isArray(value)){if(isOwnedProjectNode(value))writeSExprJsonPayload(value,depth+1);else primeSExprJsonChildren(value,depth+1)}}var KICAD_SCHEMATIC_VERSION="20260306";var KICAD_PCB_VERSION="20260206";function isOwnedProject(project){return isOwnedProjectNode(project)}function isOwnedCircuit(circuit){return isOwnedProjectNode(circuit)}function isOwnedPCB(board){
+xpected primitive S-expression text.");return parseSExprValue(source,maxLength,true,maxNodes)}function sealList(list2){Object.freeze(list2);recordOwnedProjectNode(
+list2)}var leftParen=40;var rightParen=41;var doubleQuote=34;var backslash=92;function separator(code){return code===32||code>=9&&code<=13||code>=160&&/\s/.test(
+String.fromCharCode(code))}function parseSExprValue(source,maxLength,owned,maxNodes){if(source.length>maxLength)throw new Error(maxLength===MAX_NATIVE_PCB_BYTES?
+"Native PCB files over 20 MB are not supported.":"Files over 8 MB are not supported in this preview.");const parsed=parseNativeSExpr(source,maxNodes,owned?sealList:
+void 0);if(parsed)return parsed;let cursor=0;function next(){let pos=cursor;while(pos<source.length&&separator(source.charCodeAt(pos)))pos++;if(pos>=source.length)
+return;const start=pos;const first=source.charCodeAt(pos++);if(first===doubleQuote){while(pos<source.length){const code=source.charCodeAt(pos++);if(code===doubleQuote)
+break;if(code===backslash)pos++}}else if(first!==leftParen&&first!==rightParen){while(pos<source.length){const code=source.charCodeAt(pos);if(code===leftParen||
+code===rightParen||separator(code))break;pos++}}cursor=pos;return source.slice(start,pos)}let nodes=0;const bounded=depth=>{if(owned&&depth>80||maxNodes!==void 0&&
+++nodes>maxNodes)throw new Error(syntaxErrors.limit)};function read(depth,opening){bounded(depth);if(depth>maxDepth||opening!=="(")throw new Error(syntaxErrors.
+structure);const list2=[];for(;;){const t=next();if(t===void 0)throw new Error(syntaxErrors.unbalanced);if(t===")")break;if(t==="(")list2.push(read(depth+1,t));else{
+bounded(depth+1);if(t.startsWith('"')){try{decodeKiCadString(t)}catch{throw new Error(syntaxErrors.string)}}list2.push(t)}}if(owned)sealList(list2);return list2}
+const root=read(0,next());if(next()!==void 0)throw new Error(syntaxErrors.trailing);return root}var ownedText=new WeakMap;function rendered(node,depth){const variants=ownedText.
+get(node);const cached2=variants?.find(item=>item.depth===depth);if(cached2)return cached2;const entry={depth,source:formatSExpr(node,depth,false)};if(variants){
+if(variants.length===3)variants.shift();variants.push(entry)}else ownedText.set(node,[entry]);return entry}function writeSExpr(n,depth=0){return formatSExpr(n,depth,
+true)}function formatSExpr(n,depth,reusable){if(n.length===3&&n[0]==="xy"&&typeof n[1]==="string"&&typeof n[2]==="string")return`(xy ${n[1]} ${n[2]})`;if(reusable&&
+isOwnedProjectNode(n))return rendered(n,depth).source;let s="(";let prefix="";for(let i=0;i<n.length;i++){const v=n[i];if(Array.isArray(v)){prefix||="\n"+"  ".repeat(
+depth+1);s+=prefix+formatSExpr(v,depth+1,reusable)}else s+=i?" "+v:v}return s+")"}var jsonTextPayload=source=>JSON.stringify(source).slice(1,-1);function writeSExprJsonPayload(node,depth=0){
+if(isOwnedProjectNode(node)){const entry=rendered(node,depth);return entry.payload??=jsonTextPayload(entry.source)}if(!node.some(Array.isArray))return jsonTextPayload(
+writeSExpr(node,depth));let payload="(";const prefix=jsonTextPayload("\n"+"  ".repeat(depth+1));node.forEach((value,index)=>{payload+=Array.isArray(value)?prefix+
+writeSExprJsonPayload(value,depth+1):jsonTextPayload((index?" ":"")+value)});return payload+")"}var KICAD_SCHEMATIC_VERSION="20260306";var KICAD_PCB_VERSION="20260206";function isOwnedProject(project){return isOwnedProjectNode(project)}function isOwnedCircuit(circuit){return isOwnedProjectNode(circuit)}function isOwnedPCB(board){
 return isOwnedProjectNode(board)}function ownProjectData(value,previous,maxNodes=MAX_PROJECT_NODES){let nodes=0;function copy(value2,old,depth){if(depth>80||++nodes>maxNodes)throw new Error("In\
 valid OpenPE project: document nesting or object count exceeds the supported limit.");if(value2===null||typeof value2==="string"||typeof value2==="boolean")return value2;
 if(typeof value2==="number"){if(!Number.isFinite(value2))throw new Error("Invalid OpenPE project: numbers must be finite.");return value2}if(typeof value2!=="ob\
@@ -853,14 +849,15 @@ line(start,end,style)}for(let row=0;row<rows-1;row++)for(let col=0;col<columns;c
 end]=cells[row*columns+col].corners;if(style)line(start,end,style)}if(external){const first=cells[0].corners[0];const right=cells[columns-1].corners[1];const bottom=cells.
 at(-1).corners[2];const left=cells[(rows-1)*columns].corners[3];line(first,right,border);line(right,bottom,border);line(bottom,left,border);line(left,first,border)}
 return{id,layer,cells:cells.map(cell=>cell.text),borders}}var round2=n=>Number(n.toFixed(6));var angle2=n=>round2((n%360+360)%360);var fail3=message=>{throw new Error(`KiCad PCB: ${message}`)};function allow(node,names,context){
-for(const n of node.filter(Array.isArray))if(!names.includes(String(n[0])))fail3(`${context} contains unsupported ${n[0]}.`)}function number2(n,index=1,fallback){
-if(!n||!val(n,index)){if(fallback!==void 0)return fallback;return fail3("Missing numeric field.")}const v=Number(val(n,index));if(!Number.isFinite(v)||Math.abs(
-v)>1e5)fail3(`Invalid precision or number ${val(n,index)}.`);return v}var footprintZoneOverrideNames=pcbFootprintZoneOverrideFields.map(([native])=>native);var padZoneOverrideNames=pcbPadZoneOverrideFields.
+for(const n of node)if(Array.isArray(n)&&!names.includes(String(n[0])))fail3(`${context} contains unsupported ${n[0]}.`)}function number2(n,index=1,fallback){const text2=val(
+n,index);if(!text2){if(fallback!==void 0)return fallback;return fail3("Missing numeric field.")}const v=Number(text2);if(!Number.isFinite(v)||Math.abs(v)>1e5)fail3(
+`Invalid precision or number ${text2}.`);return v}var footprintZoneOverrideNames=pcbFootprintZoneOverrideFields.map(([native])=>native);var padZoneOverrideNames=pcbPadZoneOverrideFields.
 map(([native])=>native);function readZoneOverrides(node,footprint=false){const overrides={};const fields5=footprint?pcbFootprintZoneOverrideFields:pcbPadZoneOverrideFields;
 for(const[native,key2]of fields5){const records2=children(node,native);if(!records2.length)continue;const[record3]=records2;if(records2.length!==1||record3.length!==
 2||typeof record3[1]!=="string")fail3(`Invalid ${native} override.`);const value=number2(record3);if(key2==="zoneConnect"?!Number.isInteger(value)||value<-1||value>
-3:value<0)fail3(`Invalid ${native} override.`);overrides[key2]=value}return overrides}var point2=n=>({x:number2(n),y:number2(n,2)});var points=n=>n?children(n,"\
-xy").map(point2):fail3("Missing polygon points.");function nativeLocked(n){const flags=children(n,"locked");if(flags.length>1||flags.some(flag2=>flag2.length!==
+3:value<0)fail3(`Invalid ${native} override.`);overrides[key2]=value}return overrides}var point2=n=>({x:number2(n),y:number2(n,2)});function points(n,transform){
+if(!n)return fail3("Missing polygon points.");const result=[];for(const vertex of n){if(!Array.isArray(vertex)||vertex[0]!=="xy")continue;const p=point2(vertex);
+result.push(transform?transform(p):p)}return result}function nativeLocked(n){const flags=children(n,"locked");if(flags.length>1||flags.some(flag2=>flag2.length!==
 2||!["yes","no"].includes(val(flag2)))||flags.length&&n.includes("locked")||n.filter(item=>item==="locked").length>1)fail3("Invalid native editing lock.");return n.
 includes("locked")||val(flags[0])==="yes"}function boardVersion(tree){const versions=children(tree,"version");const version=versions[0]?.[1];if(tree[0]!=="kicad\
 _pcb"||versions.length!==1||versions[0].length!==2||typeof version!=="string"||!/^\d{8}$/.test(version))return fail3("Expected a native KiCad board with one val\
@@ -906,111 +903,110 @@ cell)?{locked:true}:{}})),...table.borders]}}var nativePCBTableDrawings=new Weak
 length>32)return fail3("A board can contain at most 32 native tables.");return records2.map(record3=>{const cached2=nativePCBTableDrawings.get(record3);if(cached2)
 return cached2;const drawing=readNativePCBTableDrawing(record3);if(!isOwnedProjectNode(record3))return drawing;const owned=ownProjectData(drawing);nativePCBTableDrawings.
 set(record3,owned);return owned})}function parseKiCadPCB(source,schematic,stableIdSeed,referenceMapping){return parseKiCadPCBTree(parseNativePCBSource(source),schematic,
-stableIdSeed,referenceMapping)}function parseNativePCBSource(source,owned=false){const parse=owned?parseOwnedSExpr:parseSExpr;return parse(source,MAX_NATIVE_PCB_BYTES,
-MAX_NATIVE_PCB_NODES)}function parseKiCadPCBTree(tree,schematic,stableIdSeed,referenceMapping={}){const version=boardVersion(tree);if(version!==KICAD_PCB_VERSION&&
-!hasKiCad10Generator(tree))fail3(`Unsupported board format ${version}. Use KiCad 10.`);const normalized=normalizeNativePCBIdentifiers(tree);const textVariables=validateNativeBoardMetadata(
-normalized);validatePCBAssemblyVariants(normalized);validateNativePCBEmbeddedFiles(normalized);const root=expandNativeBoardZones(normalized,stableIdSeed);allow(
-root,["version","generator","generator_version","general","paper","layers","setup","title_block","image","table","property","variants","group","net","footprint",
-"gr_line","gr_rect","gr_arc","gr_curve","gr_circle","gr_poly","gr_text","gr_text_box","dimension","segment","arc","generated","via","zone","embedded_fonts","emb\
-edded_files","point","barcode"],"board");const stable=key2=>nativeIdentity(stableIdSeed+": "+key2);const id=(n,key2)=>val(child(n,"uuid"))||stable(key2);const nativeRectangleIds=new Set;
-const groupLocked=nativePCBGroupLocks(root);const groupLocks=[];const lock=(n,id2,native=nativeLocked(n))=>{const inherited=groupLocked.has(id2.toLowerCase());if(inherited)
-groupLocks.push(id2);return native||inherited?{locked:true}:{}};const nets=new Map;const nativeNets=new Map;for(const declaration of children(root,"net")){const name=val(
-declaration,2);if(!name)continue;nativeNets.set(val(declaration),name);if(!nets.has(name))nets.set(name,stable("net:"+name))}const net=n=>{const node=child(n,"n\
-et");if(!node)return null;const name=node.length>2?val(node,2):typeof node[1]==="string"&&node[1].startsWith('"')?val(node):nativeNets.get(val(node))??val(node);
-if(!name||node[1]==="0"&&name==="0")return null;if(!nets.has(name))nets.set(name,stable("net:"+name));return nets.get(name)};const readText=(record3,literal,at)=>{
-const text2=textData(record3,literal,at);if(!textVariables.size||!literal.includes("${"))return text2;let length=literal.length;const value=literal.replace(/\$\{([^{}]+)\}/g,
-(token,name)=>{const replacement=textVariables.get(name);if(replacement===void 0||name==="REFERENCE"||name==="VALUE")return token;length+=replacement.length-token.
-length;if(length>4096||replacement.includes("${"))return fail3("Unsupported nested or oversized PCB text expansion.");return replacement});return value===literal?
-text2:{...text2,nativeExpansion:{source:literal,value}}};const graph=(n,key2,footprintRotation)=>{const kind=String(n[0]).replace(/^(fp|gr)_/,"");const nativeLayer=child(
-n,"layer");const nativeLayers=child(n,"layers");const layer=val(nativeLayer??nativeLayers);const recordId=id(n,key2);const common={id:recordId,layer,width:number2(
-child(child(n,"stroke")??[],"width"),1,0),...lock(n,recordId)};if(kind==="point"){const fields5=["at","size","layer","uuid","locked"];allow(n,fields5,"board ref\
-erence point");const anchor=child(n,"at");const size=child(n,"size");if(anchor?.length!==3||size?.length!==2||fields5.some(field=>children(n,field).length>1))return fail3(
-"Invalid board reference point.");const start=point2(anchor);return{...common,kind,start,end:start,width:number2(size)}}if(kind==="text_box")return readBoardTextBox(
-n,common,readText);if(kind==="text"||kind==="property"){const inFootprint=footprintRotation!==void 0;allow(n,["at","layer","uuid","effects","hide","locked","ren\
-der_cache",...inFootprint?["unlocked"]:[]],"text");const placement2=inFootprint?footprintTextPlacement(n,fail3):{at:child(n,"at")};const at=point2(placement2.at);
-const t=readText(n,val(n,kind==="property"||n[0]==="fp_text"?2:1),placement2.at);t.rotation=angle2(t.rotation-(footprintRotation??0));if(kind==="property")t.property=
-val(n);return{...common,kind:"text",start:at,end:{...at},text:t,..."unlocked"in placement2&&placement2.unlocked?{keepUpright:false}:{}}}if(kind==="dimension"){allow(
-n,["type","layer","uuid","pts","height","orientation","leader_length","format","style","gr_text","locked"],"dimension");const pts=points(child(n,"pts"));if(pts.
-length!==2)fail3("Only two-anchor dimensions are supported.");const f=child(n,"format"),s=child(n,"style"),t=child(n,"gr_text");const dimensionType=val(child(n,
-"type"));if(!s||(dimensionType==="center"?f||t||child(n,"height")||child(n,"leader_length"):!f||!t))return fail3("Invalid PCB dimension caption, format or style\
- for its native type.");if(f)allow(f,["prefix","suffix","units","units_format","precision","override_value","suppress_zeroes"],"dimension format");allow(s,["thi\
-ckness","arrow_length","text_position_mode","arrow_direction","extension_height","extension_offset","keep_text_aligned","text_frame"],"dimension style");const orientation=child(
-n,"orientation");if(dimensionType==="orthogonal"!==Boolean(orientation)||orientation&&(orientation.length!==2||orientation[1]!=="0"&&orientation[1]!=="1"))return fail3(
-"Invalid orthogonal PCB dimension orientation.");const suppressZeroes=f&&child(f,"suppress_zeroes");if(suppressZeroes&&(suppressZeroes.length!==2||!["yes","no"].
-includes(val(suppressZeroes))))return fail3("Invalid PCB dimension suppress-zeroes flag.");return{...common,width:number2(child(s,"thickness")),kind:"dimension",
-start:pts[0],end:pts[1],dimension:{type:dimensionType,...orientation?{orientation:number2(orientation)}:{},...child(n,"height")?{height:number2(child(n,"height"))}:
-{},...child(n,"leader_length")?{leaderLength:number2(child(n,"leader_length"))}:{},...f&&t?{format:{prefix:val(child(f,"prefix")),suffix:val(child(f,"suffix")),
-units:number2(child(f,"units")),unitsFormat:number2(child(f,"units_format")),precision:number2(child(f,"precision")),...suppressZeroes?{suppressZeroes:val(suppressZeroes)===
-"yes"}:{},...child(f,"override_value")?{overrideValue:val(child(f,"override_value"))}:{}},caption:{...point2(child(t,"at")),...readText(t,val(t))}}:{},style:{arrowLength:number2(
-child(s,"arrow_length")),textPositionMode:number2(child(s,"text_position_mode")),extensionOffset:number2(child(s,"extension_offset")),...child(s,"arrow_directio\
-n")?{arrowDirection:val(child(s,"arrow_direction"))}:{},...child(s,"extension_height")?{extensionHeight:number2(child(s,"extension_height"))}:{},...child(s,"kee\
-p_text_aligned")?{keepTextAligned:val(child(s,"keep_text_aligned"))==="yes"}:{},...child(s,"text_frame")?{textFrame:number2(child(s,"text_frame"))}:{}}}}}allow(
-n,["start","mid","end","center","pts","stroke","fill","layer","layers","net","solder_mask_margin","uuid","locked",...kind==="rect"?["radius"]:[]],"graphic");const mask=val(
-nativeLayers,2);if(children(n,"layer").length+children(n,"layers").length!==1||nativeLayers&&(nativeLayers.length!==3||!(layer==="F.Cu"&&mask==="F.Mask"||layer===
-"B.Cu"&&mask==="B.Mask")))return fail3("Graphic layers require one native layer or a same-side copper and mask pair.");const nativeNet=child(n,"net");if(nativeNet&&
-(footprintRotation!==void 0||!layer.endsWith(".Cu")||nativeNet.length!==2||typeof nativeNet[1]!=="string"||children(n,"net").length!==1||typeof nativeNet[1]==="\
-string"&&/^\d+$/.test(nativeNet[1])&&nativeNet[1]!=="0"&&!nativeNets.has(nativeNet[1])))return fail3("Invalid native board graphic net.");const margin=child(n,"\
-solder_mask_margin");if(margin&&(!nativeLayers||margin.length!==2||children(n,"solder_mask_margin").length!==1))return fail3("Graphic solder-mask margin require\
-s native paired layers.");const graphicNet=net(n);const stroke=val(child(child(n,"stroke")??[],"type"));const filled=["yes","solid"].includes(val(child(n,"fill")));
-const noStroke=common.width===-1e-6&&filled&&["rect","poly","circle"].includes(kind);const extra={...graphicNet?{netId:graphicNet}:{},...nativeLayers?{maskLayer:mask}:
-{},...margin?{solderMaskMargin:number2(margin)}:{},...stroke?{stroke}:{},...child(n,"fill")?{fill:filled}:{},...noStroke?{width:0,nativeNoStroke:true}:{}};if(kind===
-"rect"){nativeRectangleIds.add(common.id);const a=point2(child(n,"start")),b=point2(child(n,"end"));const radii=children(n,"radius");const nativeRadius=radii[0];
-if(radii.length>1||nativeRadius&&nativeRadius.length!==2)return fail3("Invalid native rounded rectangle radius.");const roundedRectRadius=nativeRadius?number2(nativeRadius):
-void 0;return{...common,...extra,kind:"polygon",start:a,end:{x:a.x,y:b.y},points:[{x:b.x,y:a.y},b],...roundedRectRadius===void 0?{}:{roundedRectRadius}}}if(kind===
-"poly"){const records2=children(n,"pts");if(records2.length!==1)fail3("A PCB polygon requires one native contour.");const p=[];const polygonArcs=[];for(const item of records2[0].
-slice(1)){if(!Array.isArray(item))return fail3("Invalid PCB polygon vertex.");if(item[0]==="xy"&&item.length===3)p.push(point2(item));else if(item[0]==="arc"&&item.
-length===4&&["start","mid","end"].every(name=>children(item,name).length===1&&child(item,name)?.length===3)){polygonArcs.push({vertex:p.length,mid:point2(child(
-item,"mid"))});p.push(point2(child(item,"start")),point2(child(item,"end")))}else fail3("Unsupported PCB polygon vertex.")}if(p.length+polygonArcs.length<3)fail3(
-"Degenerate polygon.");return{...common,...extra,kind:"polygon",start:p[0],end:p[p.length-1],points:p.slice(1,-1),...polygonArcs.length?{polygonArcs}:{}}}if(kind===
-"curve"){const records2=children(n,"pts");const coordinates=records2[0]?.slice(1);if(records2.length!==1||coordinates?.length!==4||["start","mid","end","center",
-"fill"].some(name=>child(n,name)))return fail3("A native PCB B\xE9zier requires four XY points.");const[start,firstControl,secondControl,end]=coordinates.map(item=>{
-if(!Array.isArray(item)||item[0]!=="xy"||item.length!==3)return fail3("Invalid native PCB B\xE9zier point.");return point2(item)});return{...common,...extra,kind,
-start,end,points:[firstControl,secondControl]}}if(kind==="circle")return{...common,...extra,kind:"circle",start:point2(child(n,"center")),end:point2(child(n,"en\
-d"))};if(kind==="arc")return{...common,...extra,kind:"arc",start:point2(child(n,"start")),mid:point2(child(n,"mid")),end:point2(child(n,"end"))};if(kind!=="line")
-fail3(`Unsupported graphic ${kind}.`);return{...common,...extra,start:point2(child(n,"start")),end:point2(child(n,"end"))}};const zone=(n,key2,local=p=>p)=>{allow(
-n,["net","net_name","layer","uuid","name","hatch","property","priority","connect_pads","min_thickness","filled_areas_thickness","fill","polygon","filled_polygon",
-"keepout","placement","attr","locked"],"zone");const fill=child(n,"fill"),connection=child(n,"connect_pads"),keep=child(n,"keepout");const[fillThickness,repeatFillThickness]=children(
-n,"filled_areas_thickness");if(fillThickness&&(repeatFillThickness||fillThickness.length!==2||fillThickness[1]!=="no"))return fail3("Only unstroked native zone \
-contours are supported.");allow(fill,["thermal_gap","thermal_bridge_width","island_removal_mode","island_area_min","smoothing","radius","mode","hatch_border_alg\
-orithm",...pcbZoneHatchNumericFields.map(([field])=>field)],"zone fill");const netId=net(n);const netName=child(n,"net_name");if(netName&&(children(n,"net_name").
-length!==1||netName.length!==2||typeof netName[1]!=="string"||!netName[1].startsWith('"')||val(netName)!==(netId?[...nets].find(([,id2])=>id2===netId)?.[0]:"")))
-fail3("Zone net name disagrees with its electrical net.");const smoothing=child(fill,"smoothing");const[fillMode,extraMode]=children(fill,"mode");const[hatchBorder,
-extraBorder]=children(fill,"hatch_border_algorithm");const hatchBorderAlgorithm=pcbZoneHatchBorderAlgorithms.find(option=>option===hatchBorder?.[1]);const hatchFields=pcbZoneHatchNumericFields.
-map(([field])=>{const[record3,duplicate]=children(fill,field);if(duplicate||record3&&(record3.length!==2||typeof record3[1]!=="string"))fail3(`Invalid native zo\
-ne ${field} setting.`);return record3&&number2(record3)});let hatchFill;if(fillMode||hatchBorder||hatchFields.some(field=>field!==void 0)){const[thickness2,gap,
-orientation,minHoleArea,smoothingLevel,smoothingValue]=hatchFields;if(extraMode||extraBorder||fillMode?.length!==2||fillMode[1]!=="hatch"||hatchBorder?.length!==
-2||!hatchBorderAlgorithm||thickness2===void 0||gap===void 0||orientation===void 0||minHoleArea===void 0)return fail3("Invalid or unsupported native zone hatch f\
-ill.");hatchFill={thickness:thickness2,gap,orientation,minHoleArea,borderAlgorithm:hatchBorderAlgorithm,...smoothingLevel===void 0?{}:{smoothingLevel},...smoothingValue===
-void 0?{}:{smoothingValue}}}const radius=child(fill,"radius");const style=val(smoothing);let cornerSmoothing;if(smoothing||radius){if(smoothing?.length!==2||radius&&
-radius.length!==2||children(fill,"smoothing").length!==1||children(fill,"radius").length>1||style!=="chamfer"&&style!=="fillet")return fail3("Invalid zone corne\
-r smoothing.");cornerSmoothing={style,...radius?{radius:number2(radius)}:{}}}const priority=child(n,"priority");const priorityValue=priority?Number(val(priority)):
-void 0;if(priority&&(children(n,"priority").length!==1||priority.length!==2||!/^\d+$/.test(val(priority))||!Number.isInteger(priorityValue)||priorityValue>maxPCBZonePriority))
-fail3("Invalid zone priority.");const islandAreas=children(fill,"island_area_min");const islandArea=islandAreas[0];if(islandArea&&(islandAreas.length!==1||islandArea.
-length!==2))fail3("Invalid minimum island area.");const[property2,extraProperty]=children(n,"property");let hatchPosition;if(property2){const propertyLayer=child(
-property2,"layer");const hatch=child(property2,"hatch_position");const xy2=hatch&&child(hatch,"xy");if(extraProperty||property2.length!==3||propertyLayer?.length!==
-2||val(propertyLayer)!==val(child(n,"layer"))||hatch?.length!==2||xy2?.length!==3)return fail3("Invalid or unsupported native zone layer property.");hatchPosition=
-point2(xy2)}const polygons=children(n,"polygon");const outlines=polygons.map(polygon=>{const pts=child(polygon,"pts");if(polygon.length!==2||!pts)return fail3("\
-Invalid native zone polygon.");return pts});let nativeCircularOutline;let nativeOutlineArcs;const rings=outlines.map(pts=>{const curved=children(pts,"arc").length>
-0;const outlinePoint=p=>local(p,curved?9:6);const vertices=[];for(const entry of pts.slice(1)){if(Array.isArray(entry)&&entry[0]==="xy"&&entry.length===3){vertices.
-push(outlinePoint(point2(entry)));continue}if(!keep||outlines.length!==1||!Array.isArray(entry)||entry[0]!=="arc"||entry.length!==4||!["start","mid","end"].every(
-name=>children(entry,name).length===1&&child(entry,name)?.length===3))return fail3("Unsupported native zone polygon vertex or curved contour.");const a=point2(child(
-entry,"start"));const b=point2(child(entry,"mid"));const c=point2(child(entry,"end"));if(a.x===c.x&&a.y===c.y){if(pts.length!==2||a.x===b.x&&a.y===b.y)return fail3(
-"Invalid complete circular native rule-area outline.");nativeCircularOutline=true;return[outlinePoint(a),outlinePoint(b)]}(nativeOutlineArcs??=[]).push({vertex:vertices.
-length,mid:outlinePoint(b)});vertices.push(outlinePoint(a),outlinePoint(c))}if(vertices.length+(nativeOutlineArcs?.length??0)<3)return fail3("Invalid native zon\
-e polygon vertices.");return vertices});const filled=children(n,"filled_polygon").map(p=>{allow(p,["layer","island","pts"],"filled polygon");const islands=children(
-p,"island");const island=islands[0];if(islands.length>1||island&&island.length!==1&&(island.length!==2||!["yes","no"].includes(val(island))))fail3("Invalid zone\
- fill island flag.");if(val(child(p,"layer"))!==val(child(n,"layer")))fail3("Filled polygon layer disagrees with its zone.");const pts=child(p,"pts");if(pts)allow(
-pts,["xy"],"filled polygon points");return{points:points(pts).map(p2=>local(p2)),...island&&val(island)!=="no"?{island:true}:{}}});if(!polygons.length&&(filled.
-length||keep))fail3("Native zones without an outline cannot have saved fills or keepout rules.");const[placement2,extraPlacement]=children(n,"placement");let nativePlacement;
-if(placement2){const[enabled,extraEnabled]=children(placement2,"enabled");if(extraPlacement||extraEnabled||enabled?.length!==2||!["yes","no"].includes(val(enabled)))
-fail3("Invalid native placement rule.");if(val(enabled)==="yes"){const source=placement2.slice(1).find(field=>field!==enabled);const sourceKind=Array.isArray(source)?
-pcbPlacementSourceKinds.find(kind=>kind===source[0]):void 0;const sourceName=Array.isArray(source)?val(source):"";if(!keep||placement2.length!==3||!Array.isArray(
-source)||source.length!==2||!sourceKind||!sourceName||sourceName.length>4096)return fail3("Enabled native placement areas require a rule area and a named source\
-.");nativePlacement={sourceKind,sourceName}}}const teardrop=readPCBTeardropKind(n,fail3);const thermalGap=child(fill,"thermal_gap");const thermalBridge=child(fill,
-"thermal_bridge_width");const recordId=id(n,key2);const layer=val(child(n,"layer"));return{id:recordId,...teardrop?{teardrop}:{},...lock(n,recordId),netId,layer,
-outline:rings[0]??[],...nativeCircularOutline?{nativeCircularOutline}:{},...nativeOutlineArcs?{nativeOutlineArcs}:{},...rings.length>1?{holes:rings.slice(1)}:{},
-...filled.length?{filledPolygons:filled}:{},...filled.length&&netId===null&&layer.endsWith(".Cu")?{nativeUnassignedFill:true}:{},clearance:number2(child(connection,
-"clearance")),minThickness:number2(child(n,"min_thickness")),thermalGap:teardrop&&!thermalGap?defaultPCBTeardropThermal:number2(thermalGap),thermalBridge:teardrop&&
+stableIdSeed,referenceMapping)}function parseNativePCBSource(source){return parseSExpr(source,MAX_NATIVE_PCB_BYTES,MAX_NATIVE_PCB_NODES)}function parseKiCadPCBTree(tree,schematic,stableIdSeed,referenceMapping={}){
+const version=boardVersion(tree);if(version!==KICAD_PCB_VERSION&&!hasKiCad10Generator(tree))fail3(`Unsupported board format ${version}. Use KiCad 10.`);const normalized=normalizeNativePCBIdentifiers(
+tree);const textVariables=validateNativeBoardMetadata(normalized);validatePCBAssemblyVariants(normalized);validateNativePCBEmbeddedFiles(normalized);const root=expandNativeBoardZones(
+normalized,stableIdSeed);allow(root,["version","generator","generator_version","general","paper","layers","setup","title_block","image","table","property","vari\
+ants","group","net","footprint","gr_line","gr_rect","gr_arc","gr_curve","gr_circle","gr_poly","gr_text","gr_text_box","dimension","segment","arc","generated","v\
+ia","zone","embedded_fonts","embedded_files","point","barcode"],"board");const stable=key2=>nativeIdentity(stableIdSeed+": "+key2);const id=(n,key2)=>val(child(
+n,"uuid"))||stable(key2);const nativeRectangleIds=new Set;const groupLocked=nativePCBGroupLocks(root);const groupLocks=[];const lock=(n,id2,native=nativeLocked(
+n))=>{const inherited=groupLocked.has(id2.toLowerCase());if(inherited)groupLocks.push(id2);return native||inherited?{locked:true}:{}};const nets=new Map;const nativeNets=new Map;
+for(const declaration of children(root,"net")){const name=val(declaration,2);if(!name)continue;nativeNets.set(val(declaration),name);if(!nets.has(name))nets.set(
+name,stable("net:"+name))}const net=n=>{const node=child(n,"net");if(!node)return null;const name=node.length>2?val(node,2):typeof node[1]==="string"&&node[1].startsWith(
+'"')?val(node):nativeNets.get(val(node))??val(node);if(!name||node[1]==="0"&&name==="0")return null;if(!nets.has(name))nets.set(name,stable("net:"+name));return nets.
+get(name)};const readText=(record3,literal,at)=>{const text2=textData(record3,literal,at);if(!textVariables.size||!literal.includes("${"))return text2;let length=literal.
+length;const value=literal.replace(/\$\{([^{}]+)\}/g,(token,name)=>{const replacement=textVariables.get(name);if(replacement===void 0||name==="REFERENCE"||name===
+"VALUE")return token;length+=replacement.length-token.length;if(length>4096||replacement.includes("${"))return fail3("Unsupported nested or oversized PCB text e\
+xpansion.");return replacement});return value===literal?text2:{...text2,nativeExpansion:{source:literal,value}}};const graph=(n,key2,footprintRotation)=>{const kind=String(
+n[0]).replace(/^(fp|gr)_/,"");const nativeLayer=child(n,"layer");const nativeLayers=child(n,"layers");const layer=val(nativeLayer??nativeLayers);const recordId=id(
+n,key2);const common={id:recordId,layer,width:number2(child(child(n,"stroke")??[],"width"),1,0),...lock(n,recordId)};if(kind==="point"){const fields5=["at","siz\
+e","layer","uuid","locked"];allow(n,fields5,"board reference point");const anchor=child(n,"at");const size=child(n,"size");if(anchor?.length!==3||size?.length!==
+2||fields5.some(field=>children(n,field).length>1))return fail3("Invalid board reference point.");const start=point2(anchor);return{...common,kind,start,end:start,
+width:number2(size)}}if(kind==="text_box")return readBoardTextBox(n,common,readText);if(kind==="text"||kind==="property"){const inFootprint=footprintRotation!==
+void 0;allow(n,["at","layer","uuid","effects","hide","locked","render_cache",...inFootprint?["unlocked"]:[]],"text");const placement2=inFootprint?footprintTextPlacement(
+n,fail3):{at:child(n,"at")};const at=point2(placement2.at);const t=readText(n,val(n,kind==="property"||n[0]==="fp_text"?2:1),placement2.at);t.rotation=angle2(t.
+rotation-(footprintRotation??0));if(kind==="property")t.property=val(n);return{...common,kind:"text",start:at,end:{...at},text:t,..."unlocked"in placement2&&placement2.
+unlocked?{keepUpright:false}:{}}}if(kind==="dimension"){allow(n,["type","layer","uuid","pts","height","orientation","leader_length","format","style","gr_text","\
+locked"],"dimension");const pts=points(child(n,"pts"));if(pts.length!==2)fail3("Only two-anchor dimensions are supported.");const f=child(n,"format"),s=child(n,
+"style"),t=child(n,"gr_text");const dimensionType=val(child(n,"type"));if(!s||(dimensionType==="center"?f||t||child(n,"height")||child(n,"leader_length"):!f||!t))
+return fail3("Invalid PCB dimension caption, format or style for its native type.");if(f)allow(f,["prefix","suffix","units","units_format","precision","override\
+_value","suppress_zeroes"],"dimension format");allow(s,["thickness","arrow_length","text_position_mode","arrow_direction","extension_height","extension_offset",
+"keep_text_aligned","text_frame"],"dimension style");const orientation=child(n,"orientation");if(dimensionType==="orthogonal"!==Boolean(orientation)||orientation&&
+(orientation.length!==2||orientation[1]!=="0"&&orientation[1]!=="1"))return fail3("Invalid orthogonal PCB dimension orientation.");const suppressZeroes=f&&child(
+f,"suppress_zeroes");if(suppressZeroes&&(suppressZeroes.length!==2||!["yes","no"].includes(val(suppressZeroes))))return fail3("Invalid PCB dimension suppress-ze\
+roes flag.");return{...common,width:number2(child(s,"thickness")),kind:"dimension",start:pts[0],end:pts[1],dimension:{type:dimensionType,...orientation?{orientation:number2(
+orientation)}:{},...child(n,"height")?{height:number2(child(n,"height"))}:{},...child(n,"leader_length")?{leaderLength:number2(child(n,"leader_length"))}:{},...f&&
+t?{format:{prefix:val(child(f,"prefix")),suffix:val(child(f,"suffix")),units:number2(child(f,"units")),unitsFormat:number2(child(f,"units_format")),precision:number2(
+child(f,"precision")),...suppressZeroes?{suppressZeroes:val(suppressZeroes)==="yes"}:{},...child(f,"override_value")?{overrideValue:val(child(f,"override_value"))}:
+{}},caption:{...point2(child(t,"at")),...readText(t,val(t))}}:{},style:{arrowLength:number2(child(s,"arrow_length")),textPositionMode:number2(child(s,"text_posi\
+tion_mode")),extensionOffset:number2(child(s,"extension_offset")),...child(s,"arrow_direction")?{arrowDirection:val(child(s,"arrow_direction"))}:{},...child(s,"\
+extension_height")?{extensionHeight:number2(child(s,"extension_height"))}:{},...child(s,"keep_text_aligned")?{keepTextAligned:val(child(s,"keep_text_aligned"))===
+"yes"}:{},...child(s,"text_frame")?{textFrame:number2(child(s,"text_frame"))}:{}}}}}allow(n,["start","mid","end","center","pts","stroke","fill","layer","layers",
+"net","solder_mask_margin","uuid","locked",...kind==="rect"?["radius"]:[]],"graphic");const mask=val(nativeLayers,2);if(children(n,"layer").length+children(n,"l\
+ayers").length!==1||nativeLayers&&(nativeLayers.length!==3||!(layer==="F.Cu"&&mask==="F.Mask"||layer==="B.Cu"&&mask==="B.Mask")))return fail3("Graphic layers re\
+quire one native layer or a same-side copper and mask pair.");const nativeNet=child(n,"net");if(nativeNet&&(footprintRotation!==void 0||!layer.endsWith(".Cu")||
+nativeNet.length!==2||typeof nativeNet[1]!=="string"||children(n,"net").length!==1||typeof nativeNet[1]==="string"&&/^\d+$/.test(nativeNet[1])&&nativeNet[1]!=="\
+0"&&!nativeNets.has(nativeNet[1])))return fail3("Invalid native board graphic net.");const margin=child(n,"solder_mask_margin");if(margin&&(!nativeLayers||margin.
+length!==2||children(n,"solder_mask_margin").length!==1))return fail3("Graphic solder-mask margin requires native paired layers.");const graphicNet=net(n);const stroke=val(
+child(child(n,"stroke")??[],"type"));const filled=["yes","solid"].includes(val(child(n,"fill")));const noStroke=common.width===-1e-6&&filled&&["rect","poly","ci\
+rcle"].includes(kind);const extra={...graphicNet?{netId:graphicNet}:{},...nativeLayers?{maskLayer:mask}:{},...margin?{solderMaskMargin:number2(margin)}:{},...stroke?
+{stroke}:{},...child(n,"fill")?{fill:filled}:{},...noStroke?{width:0,nativeNoStroke:true}:{}};if(kind==="rect"){nativeRectangleIds.add(common.id);const a=point2(
+child(n,"start")),b=point2(child(n,"end"));const radii=children(n,"radius");const nativeRadius=radii[0];if(radii.length>1||nativeRadius&&nativeRadius.length!==2)
+return fail3("Invalid native rounded rectangle radius.");const roundedRectRadius=nativeRadius?number2(nativeRadius):void 0;return{...common,...extra,kind:"polyg\
+on",start:a,end:{x:a.x,y:b.y},points:[{x:b.x,y:a.y},b],...roundedRectRadius===void 0?{}:{roundedRectRadius}}}if(kind==="poly"){const records2=children(n,"pts");
+if(records2.length!==1)fail3("A PCB polygon requires one native contour.");const p=[];const polygonArcs=[];for(const item of records2[0].slice(1)){if(!Array.isArray(
+item))return fail3("Invalid PCB polygon vertex.");if(item[0]==="xy"&&item.length===3)p.push(point2(item));else if(item[0]==="arc"&&item.length===4&&["start","mi\
+d","end"].every(name=>children(item,name).length===1&&child(item,name)?.length===3)){polygonArcs.push({vertex:p.length,mid:point2(child(item,"mid"))});p.push(point2(
+child(item,"start")),point2(child(item,"end")))}else fail3("Unsupported PCB polygon vertex.")}if(p.length+polygonArcs.length<3)fail3("Degenerate polygon.");return{
+...common,...extra,kind:"polygon",start:p[0],end:p[p.length-1],points:p.slice(1,-1),...polygonArcs.length?{polygonArcs}:{}}}if(kind==="curve"){const records2=children(
+n,"pts");const coordinates=records2[0]?.slice(1);if(records2.length!==1||coordinates?.length!==4||["start","mid","end","center","fill"].some(name=>child(n,name)))
+return fail3("A native PCB B\xE9zier requires four XY points.");const[start,firstControl,secondControl,end]=coordinates.map(item=>{if(!Array.isArray(item)||item[0]!==
+"xy"||item.length!==3)return fail3("Invalid native PCB B\xE9zier point.");return point2(item)});return{...common,...extra,kind,start,end,points:[firstControl,secondControl]}}
+if(kind==="circle")return{...common,...extra,kind:"circle",start:point2(child(n,"center")),end:point2(child(n,"end"))};if(kind==="arc")return{...common,...extra,
+kind:"arc",start:point2(child(n,"start")),mid:point2(child(n,"mid")),end:point2(child(n,"end"))};if(kind!=="line")fail3(`Unsupported graphic ${kind}.`);return{...common,
+...extra,start:point2(child(n,"start")),end:point2(child(n,"end"))}};const zone=(n,key2,local=p=>p)=>{allow(n,["net","net_name","layer","uuid","name","hatch","p\
+roperty","priority","connect_pads","min_thickness","filled_areas_thickness","fill","polygon","filled_polygon","keepout","placement","attr","locked"],"zone");const fill=child(
+n,"fill"),connection=child(n,"connect_pads"),keep=child(n,"keepout");const[fillThickness,repeatFillThickness]=children(n,"filled_areas_thickness");if(fillThickness&&
+(repeatFillThickness||fillThickness.length!==2||fillThickness[1]!=="no"))return fail3("Only unstroked native zone contours are supported.");allow(fill,["thermal\
+_gap","thermal_bridge_width","island_removal_mode","island_area_min","smoothing","radius","mode","hatch_border_algorithm",...pcbZoneHatchNumericFields.map(([field])=>field)],
+"zone fill");const netId=net(n);const netName=child(n,"net_name");if(netName&&(children(n,"net_name").length!==1||netName.length!==2||typeof netName[1]!=="strin\
+g"||!netName[1].startsWith('"')||val(netName)!==(netId?[...nets].find(([,id2])=>id2===netId)?.[0]:"")))fail3("Zone net name disagrees with its electrical net.");
+const smoothing=child(fill,"smoothing");const[fillMode,extraMode]=children(fill,"mode");const[hatchBorder,extraBorder]=children(fill,"hatch_border_algorithm");const hatchBorderAlgorithm=pcbZoneHatchBorderAlgorithms.
+find(option=>option===hatchBorder?.[1]);const hatchFields=pcbZoneHatchNumericFields.map(([field])=>{const[record3,duplicate]=children(fill,field);if(duplicate||
+record3&&(record3.length!==2||typeof record3[1]!=="string"))fail3(`Invalid native zone ${field} setting.`);return record3&&number2(record3)});let hatchFill;if(fillMode||
+hatchBorder||hatchFields.some(field=>field!==void 0)){const[thickness2,gap,orientation,minHoleArea,smoothingLevel,smoothingValue]=hatchFields;if(extraMode||extraBorder||
+fillMode?.length!==2||fillMode[1]!=="hatch"||hatchBorder?.length!==2||!hatchBorderAlgorithm||thickness2===void 0||gap===void 0||orientation===void 0||minHoleArea===
+void 0)return fail3("Invalid or unsupported native zone hatch fill.");hatchFill={thickness:thickness2,gap,orientation,minHoleArea,borderAlgorithm:hatchBorderAlgorithm,
+...smoothingLevel===void 0?{}:{smoothingLevel},...smoothingValue===void 0?{}:{smoothingValue}}}const radius=child(fill,"radius");const style=val(smoothing);let cornerSmoothing;
+if(smoothing||radius){if(smoothing?.length!==2||radius&&radius.length!==2||children(fill,"smoothing").length!==1||children(fill,"radius").length>1||style!=="cha\
+mfer"&&style!=="fillet")return fail3("Invalid zone corner smoothing.");cornerSmoothing={style,...radius?{radius:number2(radius)}:{}}}const priority=child(n,"pri\
+ority");const priorityValue=priority?Number(val(priority)):void 0;if(priority&&(children(n,"priority").length!==1||priority.length!==2||!/^\d+$/.test(val(priority))||
+!Number.isInteger(priorityValue)||priorityValue>maxPCBZonePriority))fail3("Invalid zone priority.");const islandAreas=children(fill,"island_area_min");const islandArea=islandAreas[0];
+if(islandArea&&(islandAreas.length!==1||islandArea.length!==2))fail3("Invalid minimum island area.");const[property2,extraProperty]=children(n,"property");let hatchPosition;
+if(property2){const propertyLayer=child(property2,"layer");const hatch=child(property2,"hatch_position");const xy2=hatch&&child(hatch,"xy");if(extraProperty||property2.
+length!==3||propertyLayer?.length!==2||val(propertyLayer)!==val(child(n,"layer"))||hatch?.length!==2||xy2?.length!==3)return fail3("Invalid or unsupported nativ\
+e zone layer property.");hatchPosition=point2(xy2)}const polygons=children(n,"polygon");const outlines=polygons.map(polygon=>{const pts=child(polygon,"pts");if(polygon.
+length!==2||!pts)return fail3("Invalid native zone polygon.");return pts});let nativeCircularOutline;let nativeOutlineArcs;const rings=outlines.map(pts=>{const curved=children(
+pts,"arc").length>0;const outlinePoint=p=>local(p,curved?9:6);const vertices=[];for(const entry of pts.slice(1)){if(Array.isArray(entry)&&entry[0]==="xy"&&entry.
+length===3){vertices.push(outlinePoint(point2(entry)));continue}if(!keep||outlines.length!==1||!Array.isArray(entry)||entry[0]!=="arc"||entry.length!==4||!["sta\
+rt","mid","end"].every(name=>children(entry,name).length===1&&child(entry,name)?.length===3))return fail3("Unsupported native zone polygon vertex or curved cont\
+our.");const a=point2(child(entry,"start"));const b=point2(child(entry,"mid"));const c=point2(child(entry,"end"));if(a.x===c.x&&a.y===c.y){if(pts.length!==2||a.
+x===b.x&&a.y===b.y)return fail3("Invalid complete circular native rule-area outline.");nativeCircularOutline=true;return[outlinePoint(a),outlinePoint(b)]}(nativeOutlineArcs??=
+[]).push({vertex:vertices.length,mid:outlinePoint(b)});vertices.push(outlinePoint(a),outlinePoint(c))}if(vertices.length+(nativeOutlineArcs?.length??0)<3)return fail3(
+"Invalid native zone polygon vertices.");return vertices});const filled=children(n,"filled_polygon").map(p=>{allow(p,["layer","island","pts"],"filled polygon");
+const islands=children(p,"island");const island=islands[0];if(islands.length>1||island&&island.length!==1&&(island.length!==2||!["yes","no"].includes(val(island))))
+fail3("Invalid zone fill island flag.");if(val(child(p,"layer"))!==val(child(n,"layer")))fail3("Filled polygon layer disagrees with its zone.");const pts=child(
+p,"pts");if(pts)allow(pts,["xy"],"filled polygon points");return{points:points(pts,local),...island&&val(island)!=="no"?{island:true}:{}}});if(!polygons.length&&
+(filled.length||keep))fail3("Native zones without an outline cannot have saved fills or keepout rules.");const[placement2,extraPlacement]=children(n,"placement");
+let nativePlacement;if(placement2){const[enabled,extraEnabled]=children(placement2,"enabled");if(extraPlacement||extraEnabled||enabled?.length!==2||!["yes","no"].
+includes(val(enabled)))fail3("Invalid native placement rule.");if(val(enabled)==="yes"){const source=placement2.slice(1).find(field=>field!==enabled);const sourceKind=Array.
+isArray(source)?pcbPlacementSourceKinds.find(kind=>kind===source[0]):void 0;const sourceName=Array.isArray(source)?val(source):"";if(!keep||placement2.length!==
+3||!Array.isArray(source)||source.length!==2||!sourceKind||!sourceName||sourceName.length>4096)return fail3("Enabled native placement areas require a rule area \
+and a named source.");nativePlacement={sourceKind,sourceName}}}const teardrop=readPCBTeardropKind(n,fail3);const thermalGap=child(fill,"thermal_gap");const thermalBridge=child(
+fill,"thermal_bridge_width");const recordId=id(n,key2);const layer=val(child(n,"layer"));return{id:recordId,...teardrop?{teardrop}:{},...lock(n,recordId),netId,
+layer,outline:rings[0]??[],...nativeCircularOutline?{nativeCircularOutline}:{},...nativeOutlineArcs?{nativeOutlineArcs}:{},...rings.length>1?{holes:rings.slice(
+1)}:{},...filled.length?{filledPolygons:filled}:{},...filled.length&&netId===null&&layer.endsWith(".Cu")?{nativeUnassignedFill:true}:{},clearance:number2(child(
+connection,"clearance")),minThickness:number2(child(n,"min_thickness")),thermalGap:teardrop&&!thermalGap?defaultPCBTeardropThermal:number2(thermalGap),thermalBridge:teardrop&&
 !thermalBridge?defaultPCBTeardropThermal:number2(thermalBridge),fillEnabled:fill.includes("yes"),...priorityValue===void 0?{}:{priority:priorityValue},...typeof connection[1]===
 "string"?{padConnection:val(connection)}:{},...child(fill,"island_removal_mode")?{islandRemovalMode:number2(child(fill,"island_removal_mode"))}:{},...islandArea?
 {islandAreaMin:number2(islandArea)}:{},...cornerSmoothing?{cornerSmoothing}:{},...hatchPosition?{hatchPosition}:{},...hatchFill?{hatchFill}:{},...nativePlacement?
@@ -1278,81 +1274,83 @@ const symbols=owned?JSON.stringify([schematic.id,schematic.title,board.footprint
 return part2?[part2.id,part2.ref,part2.value,schematic.symbolPath?.(part2.id)]:null})]):"";const cached2=owned?ownedBoardSources.get(board):void 0;if(cached2?.symbols===
 symbols)return cached2;const chunks=serializePCBContent(board,schematic,parts);const result={symbols,source:chunks.reduce((text2,chunk)=>text2+chunk.source+"\n",
 "")+")\n",chunks};if(owned)ownedBoardSources.set(board,result);return result}function serializePCB(board,schematic){return boardSource(board,schematic).source}function materializedPCBTree(board,schematic){
-const snapshot=boardSource(board,schematic);if(snapshot.tree)return snapshot.tree;const owned=isOwnedPCB(board);const tree=[];for(const[index,chunk]of snapshot.
+const steps=preparePCBTree(board,schematic);let step=steps.next();while(!step.done)step=steps.next();return step.value}function*preparePCBTree(board,schematic){
+const snapshot=boardSource(board,schematic);if(snapshot.tree)return snapshot.tree;const owned=isOwnedPCB(board);const tree=[];let pending=0;for(const[index,chunk]of snapshot.
 chunks.entries()){let node=chunk.tree;if(!node){const source=chunk.source+(index?"":")");const parse=owned?parseOwnedSExpr:parseSExpr;node=parse(source,MAX_NATIVE_PCB_BYTES,
-MAX_NATIVE_PCB_NODES);if(owned)chunk.tree=node}if(index)tree.push(node);else tree.push(...node)}if(owned)snapshot.tree=ownProjectData(tree,void 0,MAX_NATIVE_PCB_NODES);
-return snapshot.tree??tree}function serializePCBContent(board,schematic,parts){const reusable=isOwnedPCB(board);const retain=(record3,context,create,nets)=>{const owned=reusable&&
-isOwnedProjectNode(record3);const cached2=owned?ownedBoardChunks.get(record3):void 0;if(cached2?.context===context&&cached2.nets===nets)return cached2.chunk;const chunk={
-source:create()};if(owned)ownedBoardChunks.set(record3,{context,nets,chunk});return chunk};const xy2=p=>`${fmt2(p.x)} ${fmt2(p.y)}`;const nativePolygonPoints=(vertices,arcEdges,transform=p=>p)=>{
-const arcs=new Map(arcEdges?.map(({vertex,mid})=>[vertex,mid]));const points2=[];for(let i=0;i<vertices.length;i++){const mid=arcs.get(i);const start=xy2(transform(
-vertices[i]));points2.push(mid?`(arc (start ${start}) (mid ${xy2(transform(mid))}) (end ${xy2(transform(vertices[++i]))}))`:`(xy ${start})`)}return points2.join(
-" ")};const trackLayers=track=>track.maskLayer?`(layers ${quote(track.layer)} ${quote(track.maskLayer)})${track.solderMaskMargin===void 0?"":` (solder_mask_marg\
-in ${fmt2(track.solderMaskMargin)})`}`:`(layer ${quote(track.layer)})`;const netName=new Map(board.nets.map(n=>[n.id,n.name]));const effects=t=>`(effects (font${t.
-fontFace?` (face ${quote(t.fontFace)})`:""} (size ${xy2(t.size)}) (thickness ${fmt2(t.thickness)})${t.lineSpacing===void 0?"":` (line_spacing ${t.lineSpacing})`}${t.
-italic?" (italic yes)":""}${t.bold?" (bold yes)":""})${t.justify?.length?` (justify ${t.justify.join(" ")})`:""})`;const graphic=(g,prefix,footprintRotation=0)=>{
-const nativeLayers=g.maskLayer?`(layers ${quote(g.layer)} ${quote(g.maskLayer)})`:`(layer ${quote(g.layer)}${g.text?.knockout?" knockout":""})`;const tail=`${nativeLayers}${g.
-netId?` (net ${quote(netName.get(g.netId))})`:""}${g.solderMaskMargin===void 0?"":` (solder_mask_margin ${fmt2(g.solderMaskMargin)})`} (uuid ${quote(g.id)})${g.
-locked?" (locked yes)":""})`;if(g.kind==="point")return`(point (at ${xy2(g.start)}) (size ${fmt2(g.width)}) ${tail}`;const stroke=`(stroke (width ${g.nativeNoStroke?
-"-0.000001":fmt2(g.width)}) (type ${g.stroke??"default"}))`;if(g.textBox){const box=g.textBox;const t=g.text;const boundary=box.outline?`(pts ${box.outline.map(
-point3=>`(xy ${xy2(point3)})`).join(" ")})`:`(start ${xy2(g.start)}) (end ${xy2(g.end)})`;const angle3=t.rotation?` (angle ${fmt2(t.rotation)})`:"";return`(${prefix}\
-_text_box ${quote(t.value)}${g.locked?" (locked yes)":""} ${boundary} (margins ${box.margins.map(fmt2).join(" ")})${angle3} (layer ${quote(g.layer)}) (uuid ${quote(
-g.id)}) ${effects(t)} (border ${box.border?"yes":"no"}) (stroke (width ${fmt2(box.strokeWidth)}) (type ${g.stroke??"default"})) (knockout ${t.knockout?"yes":"no"}\
-)${writePCBTextRenderCache(t.renderCache)})`}if(g.kind==="text"){const t=g.text;const unlocked=prefix==="fp"&&g.keepUpright===false?"(unlocked yes) ":"";return`\
-(${prefix==="fp"&&t.property?`property ${quote(t.property)}`:`${prefix}_text${prefix==="fp"?" user":""}`} ${quote(t.value)} (at ${xy2(g.start)} ${fmt2(t.rotation+
-footprintRotation)}) ${unlocked}${t.hidden?"(hide yes) ":""}${effects(t)}${writePCBTextRenderCache(t.renderCache)} ${tail}`}if(g.kind==="dimension"){const d=g.dimension,
-f=d.format,s=d.style,t=d.caption;const orientation=d.orientation===void 0?"":` (orientation ${d.orientation})`;const suppressZeroes=f?.suppressZeroes===void 0?"":
-` (suppress_zeroes ${f.suppressZeroes?"yes":"no"})`;const format2=f?` (format (prefix ${quote(f.prefix)}) (suffix ${quote(f.suffix)}) (units ${f.units}) (units_\
-format ${f.unitsFormat}) (precision ${f.precision})${suppressZeroes}${f.overrideValue===void 0?"":` (override_value ${quote(f.overrideValue)})`})`:"";const caption=t?
-` (gr_text ${quote(t.value)} (at ${xy2(t)} ${fmt2(t.rotation)}) (layer ${quote(g.layer)}${t.knockout?" knockout":""}) ${effects(t)}${writePCBTextRenderCache(t.renderCache)}\
-)`:"";return`(dimension (type ${d.type}) (layer ${quote(g.layer)}) (uuid ${quote(g.id)})${g.locked?" (locked yes)":""} (pts (xy ${xy2(g.start)}) (xy ${xy2(g.end)}\
-))${d.height===void 0?"":` (height ${fmt2(d.height)})`}${d.leaderLength===void 0?"":` (leader_length ${fmt2(d.leaderLength)})`}${orientation}${format2} (style (\
-thickness ${fmt2(g.width)}) (arrow_length ${fmt2(s.arrowLength)}) (text_position_mode ${s.textPositionMode})${s.arrowDirection?` (arrow_direction ${s.arrowDirection}\
-)`:""}${s.extensionHeight===void 0?"":` (extension_height ${fmt2(s.extensionHeight)})`} (extension_offset ${fmt2(s.extensionOffset)})${s.keepTextAligned===void 0?
-"":` (keep_text_aligned ${s.keepTextAligned?"yes":"no"})`}${s.textFrame===void 0?"":` (text_frame ${s.textFrame})`})${caption})`}if(g.kind==="arc")return`(${prefix}\
-_arc (start ${xy2(g.start)}) (mid ${xy2(g.mid)}) (end ${xy2(g.end)}) ${stroke} ${tail}`;if(g.kind==="curve")return`(${prefix}_curve (pts ${[g.start,...g.points,
-g.end].map(p=>`(xy ${xy2(p)})`).join(" ")}) ${stroke} ${tail}`;if(g.kind==="circle")return`(${prefix}_circle (center ${xy2(g.start)}) (end ${xy2(g.end)}) ${stroke}\
- (fill ${g.fill?"yes":"no"}) ${tail}`;if(g.roundedRectRadius!==void 0)return`(${prefix}_rect (start ${xy2(g.start)}) (end ${xy2(g.points[1])}) (radius ${fmt2(g.
-roundedRectRadius)}) ${stroke} (fill ${g.fill?"yes":"no"}) ${tail}`;if(g.kind==="polygon"){const vertices=[g.start,...g.points??[],g.end];return`(${prefix}_poly\
- (pts ${nativePolygonPoints(vertices,g.polygonArcs)}) ${stroke} (fill ${g.fill?"yes":"no"}) ${tail}`}return`(${prefix}_line (start ${xy2(g.start)}) (end ${xy2(g.
-end)}) ${stroke} ${tail}`};const zone=(z,transform=p=>p)=>{const attribute=z.teardrop?` (attr (teardrop (type ${z.teardrop})))`:z.keepout?` (keepout ${Object.entries(
-z.keepout).map(([key2,disabled])=>`(${key2} ${disabled?"not_allowed":"allowed"})`).join(" ")})${z.nativePlacement?` (placement (enabled yes) (${z.nativePlacement.
-sourceKind} ${quote(z.nativePlacement.sourceName)}))`:' (placement (enabled no) (sheetname ""))'}`:"";const thermalGap=!z.teardrop||z.thermalGap!==defaultPCBTeardropThermal?
-` (thermal_gap ${fmt2(z.thermalGap)})`:"";const thermalBridge=!z.teardrop||z.thermalBridge!==defaultPCBTeardropThermal?` (thermal_bridge_width ${fmt2(z.thermalBridge)}\
-)`:"";const smoothing=z.cornerSmoothing?` (smoothing ${z.cornerSmoothing.style})${z.cornerSmoothing.radius===void 0?"":` (radius ${fmt2(z.cornerSmoothing.radius)}\
-)`}`:"";const hatch=z.hatchFill&&` (mode hatch) (hatch_border_algorithm ${z.hatchFill.borderAlgorithm})${pcbZoneHatchNumericFields.flatMap(([field,key2])=>z.hatchFill?.[key2]===
-void 0?[]:[` (${field} ${fmt2(z.hatchFill[key2])})`]).join("")}`;const fill=`(fill${z.fillEnabled===false?"":" yes"}${thermalGap}${thermalBridge}${smoothing}${hatch??
-""}${z.islandRemovalMode===void 0?"":` (island_removal_mode ${z.islandRemovalMode})`}${z.islandAreaMin===void 0?"":` (island_area_min ${fmt2(z.islandAreaMin)})`}\
-)`;const points2=list2=>list2.map(p=>`(xy ${xy2(transform(p))})`).join(" ");const outlines=z.nativeCircularOutline?`(polygon (pts (arc (start ${xy2(transform(z.
-outline[0]))}) (mid ${xy2(transform(z.outline[1]))}) (end ${xy2(transform(z.outline[0]))}))))`:z.outline.length?[z.outline,...z.holes??[]].map((outline,index)=>`\
-(polygon (pts ${nativePolygonPoints(outline,index===0?z.nativeOutlineArcs:void 0,transform)}))`).join(" "):"";const contours=(z.filledPolygons??[]).map(polygon=>`\
- (filled_polygon (layer ${quote(z.layer)})${polygon.island?" (island yes)":""} (pts ${points2(polygon.points)}))`).join("");const property2=z.hatchPosition?` (p\
-roperty (layer ${quote(z.layer)}) (hatch_position (xy ${xy2(z.hatchPosition)})))`:"";return`(zone ${z.netId?`(net ${quote(netName.get(z.netId))}) `:""}(layer ${quote(
-z.layer)}) (uuid ${quote(z.id)})${z.locked?" (locked yes)":""} (hatch edge 0.5)${z.priority===void 0?"":` (priority ${z.priority})`} (connect_pads${z.padConnection?
-` ${z.padConnection}`:""} (clearance ${fmt2(z.clearance)})) (min_thickness ${fmt2(z.minThickness)})${attribute} ${fill}${property2} ${outlines}${contours})`};const usedUserLayers=new Set(
-[...pcbUserLayers.slice(0,4),...board.graphics.map(({layer})=>layer),...board.zones.map(({layer})=>layer),...board.footprints.flatMap(footprint=>[...footprint.graphics.
-map(({layer})=>layer),...(footprint.zones??[]).map(({layer})=>layer)])]);const technicalLayers=[[1,"F.Mask"],[3,"B.Mask"],[5,"F.SilkS"],[7,"B.SilkS"],[9,"F.Adhe\
-s"],[11,"B.Adhes"],[13,"F.Paste"],[15,"B.Paste"],[17,"Dwgs.User"],[19,"Cmts.User"],[21,"Eco1.User"],[23,"Eco2.User"],[25,"Edge.Cuts"],[27,"Margin"],[29,"B.CrtYd"],
-[31,"F.CrtYd"],[33,"B.Fab"],[35,"F.Fab"],...pcbUserLayers.flatMap((layer,index)=>usedUserLayers.has(layer)?[[39+2*index,layer]]:[])];const lines=[`(kicad_pcb (v\
-ersion ${KICAD_PCB_VERSION}) (generator "openpe") (generator_version "0.1")`,`  (general (thickness ${fmt2(board.thickness)})) (paper "A4")`,`  (title_block (ti\
-tle ${quote(schematic.title)}))`,`  (layers ${board.layers.map(layer=>`(${pcbNativeCopperLayerId(layer)} ${quote(layer)} signal)`).join(" ")} ${technicalLayers.
-map(([id,name])=>`(${id} ${quote(name)} user)`).join(" ")})`,"  (setup (pad_to_mask_clearance 0))",...board.nets.map((n,i)=>`  (net ${i+1} ${quote(n.name)})`)];
-const chunks=[{source:lines.join("\n")}];const retainFootprint=(footprint,context,create)=>retain(footprint,context,create,board.nets);for(const f of board.footprints){
-const p=f.symbolId?parts.get(f.symbolId):void 0;const path=p&&(schematic.symbolPath?.(p.id)??`/${schematic.id}/${p.id}`);const context=JSON.stringify([schematic.
-id,path,p?.ref,p?.value]);chunks.push(retainFootprint(f,context,()=>{const lines2=[];const side=f.side==="front"?"F":"B";const effects2=`(effects (font (size 1 \
-1) (thickness 0.15))${f.side==="back"?" (justify mirror)":""})`;lines2.push(`  (footprint ${quote(f.libraryId)} (layer "${side}.Cu") (uuid ${quote(f.id)}) (at ${xy2(
-f)} ${fmt2(f.rotation)})${f.locked?" (locked yes)":""}`,...[["solderMaskMargin","solder_mask_margin"],["solderPasteMargin","solder_paste_margin"],["solderPasteM\
-arginRatio","solder_paste_margin_ratio"],...pcbFootprintZoneOverrideFields.map(([native,key2])=>[key2,native])].flatMap(([key2,native])=>f[key2]===void 0?[]:[` \
-   (${native} ${fmt2(f[key2])})`]),...path?[`    (path ${quote(path)})`]:[],`    (attr ${f.pads.some(pad=>pad.type==="thru_hole")?"through_hole":"smd"})`,...f.netTiePadGroups?
-[`    (net_tie_pad_groups ${f.netTiePadGroups.map(quote).join(" ")})`]:[],...f.jumperPadGroups?[`    (jumper_pad_groups ${f.jumperPadGroups.map(group=>`(${group.
-map(quote).join(" ")})`).join(" ")})`]:[],...!f.graphics.some(g=>g.text?.property==="Reference")?[...f.nativeMissingReference?[]:[`    (property "Reference" ${quote(
-p?.ref??f.reference??"")} (at 0 -3 ${fmt2(f.rotation)}) (layer "${side}.SilkS") ${effects2})`],...f.nativeMissingValue?[]:[`    (property "Value" ${quote(p?.value??
-f.value??"")} (at 0 3 ${fmt2(f.rotation)}) (layer "${side}.Fab") ${effects2})`]]:[],...f.graphics.map(g=>"    "+graphic(g.text?.property==="Reference"||g.text?.
-property==="Value"?resolvePCBGraphic(g,p?.ref??f.reference??"",p?.value??f.value??""):g,"fp",f.rotation)),...(f.models??[]).map(m=>{const xyz=v=>`${v.x} ${v.y} ${v.
-z}`;return`    (model ${quote(m.path)}${m.hidden?" (hide yes)":""}${m.opacity!==void 0?` (opacity ${fmt2(m.opacity)})`:""} (offset (xyz ${xyz(m.offset)})) (scal\
-e (xyz ${xyz(m.scale)})) (rotate (xyz ${xyz(m.rotation)})))`}));for(const pad of f.pads){const layers=pad.layers?pad.layers.map(quote).join(" "):pad.type!=="smd"?
-'"*.Cu" "*.Mask"':`"${side}.Cu" "${side}.Paste" "${side}.Mask"`;const extras=pad.locked?["(locked yes)"]:[];if(pad.heatsink)extras.push("(property pad_prop_heat\
-sink)");if(pad.fabricationProperty)extras.push(`(property ${pad.fabricationProperty})`);if(pad.postMachining)extras.push(...writePCBPadPostMachining(pad.postMachining));
-if(pad.dieLength!==void 0)extras.push(`(die_length ${fmt2(pad.dieLength)})`);if(pad.dieDelay!==void 0)extras.push(`(die_delay ${fmt2(pad.dieDelay)})`);if(pad.roundrectRatio!==
+MAX_NATIVE_PCB_NODES);if(owned){chunk.tree=node;pending+=source.length;if(pending>=32768){pending=0;yield}}}if(index)tree.push(node);else tree.push(...node)}if(owned)
+snapshot.tree=ownProjectData(tree,void 0,MAX_NATIVE_PCB_NODES);return snapshot.tree??tree}function serializePCBContent(board,schematic,parts){const reusable=isOwnedPCB(
+board);const retain=(record3,context,create,nets)=>{const owned=reusable&&isOwnedProjectNode(record3);const cached2=owned?ownedBoardChunks.get(record3):void 0;if(cached2?.
+context===context&&cached2.nets===nets)return cached2.chunk;const chunk={source:create()};if(owned)ownedBoardChunks.set(record3,{context,nets,chunk});return chunk};
+const xy2=p=>`${fmt2(p.x)} ${fmt2(p.y)}`;const nativePolygonPoints=(vertices,arcEdges,transform=p=>p)=>{const arcs=new Map(arcEdges?.map(({vertex,mid})=>[vertex,
+mid]));const points2=[];for(let i=0;i<vertices.length;i++){const mid=arcs.get(i);const start=xy2(transform(vertices[i]));points2.push(mid?`(arc (start ${start})\
+ (mid ${xy2(transform(mid))}) (end ${xy2(transform(vertices[++i]))}))`:`(xy ${start})`)}return points2.join(" ")};const trackLayers=track=>track.maskLayer?`(lay\
+ers ${quote(track.layer)} ${quote(track.maskLayer)})${track.solderMaskMargin===void 0?"":` (solder_mask_margin ${fmt2(track.solderMaskMargin)})`}`:`(layer ${quote(
+track.layer)})`;const netName=new Map(board.nets.map(n=>[n.id,n.name]));const effects=t=>`(effects (font${t.fontFace?` (face ${quote(t.fontFace)})`:""} (size ${xy2(
+t.size)}) (thickness ${fmt2(t.thickness)})${t.lineSpacing===void 0?"":` (line_spacing ${t.lineSpacing})`}${t.italic?" (italic yes)":""}${t.bold?" (bold yes)":""}\
+)${t.justify?.length?` (justify ${t.justify.join(" ")})`:""})`;const graphic=(g,prefix,footprintRotation=0)=>{const nativeLayers=g.maskLayer?`(layers ${quote(g.
+layer)} ${quote(g.maskLayer)})`:`(layer ${quote(g.layer)}${g.text?.knockout?" knockout":""})`;const tail=`${nativeLayers}${g.netId?` (net ${quote(netName.get(g.
+netId))})`:""}${g.solderMaskMargin===void 0?"":` (solder_mask_margin ${fmt2(g.solderMaskMargin)})`} (uuid ${quote(g.id)})${g.locked?" (locked yes)":""})`;if(g.kind===
+"point")return`(point (at ${xy2(g.start)}) (size ${fmt2(g.width)}) ${tail}`;const stroke=`(stroke (width ${g.nativeNoStroke?"-0.000001":fmt2(g.width)}) (type ${g.
+stroke??"default"}))`;if(g.textBox){const box=g.textBox;const t=g.text;const boundary=box.outline?`(pts ${box.outline.map(point3=>`(xy ${xy2(point3)})`).join(" ")}\
+)`:`(start ${xy2(g.start)}) (end ${xy2(g.end)})`;const angle3=t.rotation?` (angle ${fmt2(t.rotation)})`:"";return`(${prefix}_text_box ${quote(t.value)}${g.locked?
+" (locked yes)":""} ${boundary} (margins ${box.margins.map(fmt2).join(" ")})${angle3} (layer ${quote(g.layer)}) (uuid ${quote(g.id)}) ${effects(t)} (border ${box.
+border?"yes":"no"}) (stroke (width ${fmt2(box.strokeWidth)}) (type ${g.stroke??"default"})) (knockout ${t.knockout?"yes":"no"})${writePCBTextRenderCache(t.renderCache)}\
+)`}if(g.kind==="text"){const t=g.text;const unlocked=prefix==="fp"&&g.keepUpright===false?"(unlocked yes) ":"";return`(${prefix==="fp"&&t.property?`property ${quote(
+t.property)}`:`${prefix}_text${prefix==="fp"?" user":""}`} ${quote(t.value)} (at ${xy2(g.start)} ${fmt2(t.rotation+footprintRotation)}) ${unlocked}${t.hidden?"(\
+hide yes) ":""}${effects(t)}${writePCBTextRenderCache(t.renderCache)} ${tail}`}if(g.kind==="dimension"){const d=g.dimension,f=d.format,s=d.style,t=d.caption;const orientation=d.
+orientation===void 0?"":` (orientation ${d.orientation})`;const suppressZeroes=f?.suppressZeroes===void 0?"":` (suppress_zeroes ${f.suppressZeroes?"yes":"no"})`;
+const format2=f?` (format (prefix ${quote(f.prefix)}) (suffix ${quote(f.suffix)}) (units ${f.units}) (units_format ${f.unitsFormat}) (precision ${f.precision})${suppressZeroes}${f.
+overrideValue===void 0?"":` (override_value ${quote(f.overrideValue)})`})`:"";const caption=t?` (gr_text ${quote(t.value)} (at ${xy2(t)} ${fmt2(t.rotation)}) (l\
+ayer ${quote(g.layer)}${t.knockout?" knockout":""}) ${effects(t)}${writePCBTextRenderCache(t.renderCache)})`:"";return`(dimension (type ${d.type}) (layer ${quote(
+g.layer)}) (uuid ${quote(g.id)})${g.locked?" (locked yes)":""} (pts (xy ${xy2(g.start)}) (xy ${xy2(g.end)}))${d.height===void 0?"":` (height ${fmt2(d.height)})`}${d.
+leaderLength===void 0?"":` (leader_length ${fmt2(d.leaderLength)})`}${orientation}${format2} (style (thickness ${fmt2(g.width)}) (arrow_length ${fmt2(s.arrowLength)}\
+) (text_position_mode ${s.textPositionMode})${s.arrowDirection?` (arrow_direction ${s.arrowDirection})`:""}${s.extensionHeight===void 0?"":` (extension_height ${fmt2(
+s.extensionHeight)})`} (extension_offset ${fmt2(s.extensionOffset)})${s.keepTextAligned===void 0?"":` (keep_text_aligned ${s.keepTextAligned?"yes":"no"})`}${s.textFrame===
+void 0?"":` (text_frame ${s.textFrame})`})${caption})`}if(g.kind==="arc")return`(${prefix}_arc (start ${xy2(g.start)}) (mid ${xy2(g.mid)}) (end ${xy2(g.end)}) ${stroke}\
+ ${tail}`;if(g.kind==="curve")return`(${prefix}_curve (pts ${[g.start,...g.points,g.end].map(p=>`(xy ${xy2(p)})`).join(" ")}) ${stroke} ${tail}`;if(g.kind==="ci\
+rcle")return`(${prefix}_circle (center ${xy2(g.start)}) (end ${xy2(g.end)}) ${stroke} (fill ${g.fill?"yes":"no"}) ${tail}`;if(g.roundedRectRadius!==void 0)return`\
+(${prefix}_rect (start ${xy2(g.start)}) (end ${xy2(g.points[1])}) (radius ${fmt2(g.roundedRectRadius)}) ${stroke} (fill ${g.fill?"yes":"no"}) ${tail}`;if(g.kind===
+"polygon"){const vertices=[g.start,...g.points??[],g.end];return`(${prefix}_poly (pts ${nativePolygonPoints(vertices,g.polygonArcs)}) ${stroke} (fill ${g.fill?"\
+yes":"no"}) ${tail}`}return`(${prefix}_line (start ${xy2(g.start)}) (end ${xy2(g.end)}) ${stroke} ${tail}`};const zone=(z,transform=p=>p)=>{const attribute=z.teardrop?
+` (attr (teardrop (type ${z.teardrop})))`:z.keepout?` (keepout ${Object.entries(z.keepout).map(([key2,disabled])=>`(${key2} ${disabled?"not_allowed":"allowed"})`).
+join(" ")})${z.nativePlacement?` (placement (enabled yes) (${z.nativePlacement.sourceKind} ${quote(z.nativePlacement.sourceName)}))`:' (placement (enabled no) (\
+sheetname ""))'}`:"";const thermalGap=!z.teardrop||z.thermalGap!==defaultPCBTeardropThermal?` (thermal_gap ${fmt2(z.thermalGap)})`:"";const thermalBridge=!z.teardrop||
+z.thermalBridge!==defaultPCBTeardropThermal?` (thermal_bridge_width ${fmt2(z.thermalBridge)})`:"";const smoothing=z.cornerSmoothing?` (smoothing ${z.cornerSmoothing.
+style})${z.cornerSmoothing.radius===void 0?"":` (radius ${fmt2(z.cornerSmoothing.radius)})`}`:"";const hatch=z.hatchFill&&` (mode hatch) (hatch_border_algorithm\
+ ${z.hatchFill.borderAlgorithm})${pcbZoneHatchNumericFields.flatMap(([field,key2])=>z.hatchFill?.[key2]===void 0?[]:[` (${field} ${fmt2(z.hatchFill[key2])})`]).
+join("")}`;const fill=`(fill${z.fillEnabled===false?"":" yes"}${thermalGap}${thermalBridge}${smoothing}${hatch??""}${z.islandRemovalMode===void 0?"":` (island_r\
+emoval_mode ${z.islandRemovalMode})`}${z.islandAreaMin===void 0?"":` (island_area_min ${fmt2(z.islandAreaMin)})`})`;const points2=list2=>list2.map(p=>`(xy ${xy2(
+transform(p))})`).join(" ");const outlines=z.nativeCircularOutline?`(polygon (pts (arc (start ${xy2(transform(z.outline[0]))}) (mid ${xy2(transform(z.outline[1]))}\
+) (end ${xy2(transform(z.outline[0]))}))))`:z.outline.length?[z.outline,...z.holes??[]].map((outline,index)=>`(polygon (pts ${nativePolygonPoints(outline,index===
+0?z.nativeOutlineArcs:void 0,transform)}))`).join(" "):"";const contours=(z.filledPolygons??[]).map(polygon=>` (filled_polygon (layer ${quote(z.layer)})${polygon.
+island?" (island yes)":""} (pts ${points2(polygon.points)}))`).join("");const property2=z.hatchPosition?` (property (layer ${quote(z.layer)}) (hatch_position (x\
+y ${xy2(z.hatchPosition)})))`:"";return`(zone ${z.netId?`(net ${quote(netName.get(z.netId))}) `:""}(layer ${quote(z.layer)}) (uuid ${quote(z.id)})${z.locked?" (\
+locked yes)":""} (hatch edge 0.5)${z.priority===void 0?"":` (priority ${z.priority})`} (connect_pads${z.padConnection?` ${z.padConnection}`:""} (clearance ${fmt2(
+z.clearance)})) (min_thickness ${fmt2(z.minThickness)})${attribute} ${fill}${property2} ${outlines}${contours})`};const usedUserLayers=new Set([...pcbUserLayers.
+slice(0,4),...board.graphics.map(({layer})=>layer),...board.zones.map(({layer})=>layer),...board.footprints.flatMap(footprint=>[...footprint.graphics.map(({layer})=>layer),
+...(footprint.zones??[]).map(({layer})=>layer)])]);const technicalLayers=[[1,"F.Mask"],[3,"B.Mask"],[5,"F.SilkS"],[7,"B.SilkS"],[9,"F.Adhes"],[11,"B.Adhes"],[13,
+"F.Paste"],[15,"B.Paste"],[17,"Dwgs.User"],[19,"Cmts.User"],[21,"Eco1.User"],[23,"Eco2.User"],[25,"Edge.Cuts"],[27,"Margin"],[29,"B.CrtYd"],[31,"F.CrtYd"],[33,"\
+B.Fab"],[35,"F.Fab"],...pcbUserLayers.flatMap((layer,index)=>usedUserLayers.has(layer)?[[39+2*index,layer]]:[])];const lines=[`(kicad_pcb (version ${KICAD_PCB_VERSION}\
+) (generator "openpe") (generator_version "0.1")`,`  (general (thickness ${fmt2(board.thickness)})) (paper "A4")`,`  (title_block (title ${quote(schematic.title)}\
+))`,`  (layers ${board.layers.map(layer=>`(${pcbNativeCopperLayerId(layer)} ${quote(layer)} signal)`).join(" ")} ${technicalLayers.map(([id,name])=>`(${id} ${quote(
+name)} user)`).join(" ")})`,"  (setup (pad_to_mask_clearance 0))",...board.nets.map((n,i)=>`  (net ${i+1} ${quote(n.name)})`)];const chunks=[{source:lines.join(
+"\n")}];const retainFootprint=(footprint,context,create)=>retain(footprint,context,create,board.nets);for(const f of board.footprints){const p=f.symbolId?parts.
+get(f.symbolId):void 0;const path=p&&(schematic.symbolPath?.(p.id)??`/${schematic.id}/${p.id}`);const context=JSON.stringify([schematic.id,path,p?.ref,p?.value]);
+chunks.push(retainFootprint(f,context,()=>{const lines2=[];const side=f.side==="front"?"F":"B";const effects2=`(effects (font (size 1 1) (thickness 0.15))${f.side===
+"back"?" (justify mirror)":""})`;lines2.push(`  (footprint ${quote(f.libraryId)} (layer "${side}.Cu") (uuid ${quote(f.id)}) (at ${xy2(f)} ${fmt2(f.rotation)})${f.
+locked?" (locked yes)":""}`,...[["solderMaskMargin","solder_mask_margin"],["solderPasteMargin","solder_paste_margin"],["solderPasteMarginRatio","solder_paste_ma\
+rgin_ratio"],...pcbFootprintZoneOverrideFields.map(([native,key2])=>[key2,native])].flatMap(([key2,native])=>f[key2]===void 0?[]:[`    (${native} ${fmt2(f[key2])}\
+)`]),...path?[`    (path ${quote(path)})`]:[],`    (attr ${f.pads.some(pad=>pad.type==="thru_hole")?"through_hole":"smd"})`,...f.netTiePadGroups?[`    (net_tie_\
+pad_groups ${f.netTiePadGroups.map(quote).join(" ")})`]:[],...f.jumperPadGroups?[`    (jumper_pad_groups ${f.jumperPadGroups.map(group=>`(${group.map(quote).join(
+" ")})`).join(" ")})`]:[],...!f.graphics.some(g=>g.text?.property==="Reference")?[...f.nativeMissingReference?[]:[`    (property "Reference" ${quote(p?.ref??f.reference??
+"")} (at 0 -3 ${fmt2(f.rotation)}) (layer "${side}.SilkS") ${effects2})`],...f.nativeMissingValue?[]:[`    (property "Value" ${quote(p?.value??f.value??"")} (at\
+ 0 3 ${fmt2(f.rotation)}) (layer "${side}.Fab") ${effects2})`]]:[],...f.graphics.map(g=>"    "+graphic(g.text?.property==="Reference"||g.text?.property==="Value"?
+resolvePCBGraphic(g,p?.ref??f.reference??"",p?.value??f.value??""):g,"fp",f.rotation)),...(f.models??[]).map(m=>{const xyz=v=>`${v.x} ${v.y} ${v.z}`;return`    \
+(model ${quote(m.path)}${m.hidden?" (hide yes)":""}${m.opacity!==void 0?` (opacity ${fmt2(m.opacity)})`:""} (offset (xyz ${xyz(m.offset)})) (scale (xyz ${xyz(m.
+scale)})) (rotate (xyz ${xyz(m.rotation)})))`}));for(const pad of f.pads){const layers=pad.layers?pad.layers.map(quote).join(" "):pad.type!=="smd"?'"*.Cu" "*.Ma\
+sk"':`"${side}.Cu" "${side}.Paste" "${side}.Mask"`;const extras=pad.locked?["(locked yes)"]:[];if(pad.heatsink)extras.push("(property pad_prop_heatsink)");if(pad.
+fabricationProperty)extras.push(`(property ${pad.fabricationProperty})`);if(pad.postMachining)extras.push(...writePCBPadPostMachining(pad.postMachining));if(pad.
+dieLength!==void 0)extras.push(`(die_length ${fmt2(pad.dieLength)})`);if(pad.dieDelay!==void 0)extras.push(`(die_delay ${fmt2(pad.dieDelay)})`);if(pad.roundrectRatio!==
 void 0)extras.push(`(roundrect_rratio ${pad.roundrectRatio})`);if(pad.trapezoidDelta)extras.push(`(rect_delta ${fmt2(pad.trapezoidDelta.x)} ${fmt2(pad.trapezoidDelta.
 y)})`);if(pad.chamferRatio!==void 0)extras.push(`(chamfer_ratio ${pad.chamferRatio})`);if(pad.solderPasteMarginRatio!==void 0)extras.push(`(solder_paste_margin_\
 ratio ${pad.solderPasteMarginRatio})`);for(const[key2,native]of[["solderMaskMargin","solder_mask_margin"],["solderPasteMargin","solder_paste_margin"],["thermalB\
@@ -1955,25 +1953,26 @@ ntry file.");const count=Array.isArray(files2)?files2.length:0;if(!Number.isSafe
 s 1\u2013${MAX_NATIVE_PROJECT_FILES} native files.`);let total=0,projects=0,boards=0,sheets=0;const names=new Set;const checked=[];const invalidFile="files requ\
 ire a contained relative name and supported KiCad text. Native project, schematic and PCB sources must be UTF-8; Latin-1 vendor sources must contain representab\
 le characters.";for(let i=0;i<count;i++){const raw=files2[i];const cachedSize=ownedNativeFileSizes.get(raw);if(cachedSize===void 0&&(!raw||typeof raw!=="object"||
-Array.isArray(raw)||Object.keys(raw).some(key3=>!["name","source","encoding"].includes(key3))))fail6(invalidFile);const owned=isOwnedProjectNode(raw);const file=snapshot&&
-!owned?{...raw}:raw;const{name,source,encoding:encoding2}=file;if(cachedSize===void 0&&(!safeName(name)||!nativeName(name)||typeof source!=="string"||source.includes(
+Array.isArray(raw)))fail6(invalidFile);const owned=isOwnedProjectNode(raw);const file=snapshot&&!owned?{...raw}:raw;const{name,source,encoding:encoding2}=file;if(cachedSize===
+void 0&&(Object.keys(file).some(key3=>!["name","source","encoding"].includes(key3))||!safeName(name)||!nativeName(name)||typeof source!=="string"||source.includes(
 "\0")||encoding2!==void 0&&encoding2!=="latin1"&&encoding2!=="fcstd"||encoding2==="fcstd"!==ext(name,".fcstd")||encoding2==="latin1"&&(/[^\x00-\xff]/.test(source)||
 /\.kicad_(?:pro|sch|pcb)$/i.test(name))))fail6(invalidFile);const key2=name.toLowerCase();if(encoding2==="fcstd"&&key2!==stem(entry).toLowerCase()+".fcstd")fail6(
 "the Assembly .FCStd must match the project entry name.");if(names.has(key2))fail6(`duplicate file ${name}.`);names.add(key2);if(key2.endsWith(".openpe.json"))fail6(
 "Private JSON snapshots are not native KiCad project files.");const board=key2.endsWith(".kicad_pcb");if(board)boards++;else if(key2.endsWith(".kicad_pro"))projects++;else if(key2.
 endsWith(".kicad_sch"))sheets++;const size=cachedSize??(encoding2==="latin1"?source.length:utf8ByteLength(source));const fileLimit=board?MAX_NATIVE_PCB_BYTES:MAX_PROJECT_BYTES2;
-if(size>fileLimit)fail6(`${name} exceeds ${fileLimit/1e6} MB.`);total+=size;snapshot?.push(file);if(owned&&cachedSize===void 0)checked.push({file,size})}for(const name of names){
-let separator=name.indexOf("/");while(separator>=0){if(names.has(name.slice(0,separator)))fail6(`file and directory names overlap at ${name}.`);separator=name.indexOf(
-"/",separator+1)}}if(total>MAX_NATIVE_PROJECT_BYTES)fail6("project text exceeds 96 MB.");if(!names.has(entry.toLowerCase()))fail6("the entry file is missing.");
-if(projects>1)fail6("open one KiCad project at a time.");if(boards>1)fail6("a project supports one PCB layout.");if(sheets>maxSchematicFiles)fail6(`a project su\
-pports up to ${maxSchematicFiles} schematic files.`);for(const{file,size}of checked)ownedNativeFileSizes.set(file,size);return entry}function projectSettings(source){
-let parsed;try{parsed=JSON.parse(source)}catch{return fail6("the .kicad_pro file must contain valid JSON.")}if(!parsed||typeof parsed!=="object"||Array.isArray(
-parsed))return fail6("the .kicad_pro file must contain a JSON object.");const visit=(value,depth)=>{if(depth>80)fail6("project settings nesting exceeds the supp\
-orted limit.");if(typeof value==="number"&&!Number.isFinite(value))fail6("project settings numbers must be finite.");if(value&&typeof value==="object")for(const item of Object.
-values(value))visit(item,depth+1)};visit(parsed,0);return parsed}function topLevelSchematic(settings){const schematic=settings.schematic;const sheets=schematic?.
-top_level_sheets;if(sheets===void 0||Array.isArray(sheets)&&sheets.length===0)return void 0;if(!Array.isArray(sheets)||sheets.length!==1)return fail6("the proje\
-ct must have one top-level schematic.");const root=sheets[0];if(!root||typeof root.filename!=="string"||!nativeName(root.filename)||!ext(root.filename,".kicad_s\
-ch"))return fail6("the top-level schematic must name a contained KiCad schematic file.");return root}function referencedModels(settings){const variables=settings.text_variables;if(variables===void 0)return void 0;if(!variables||typeof variables!=="object"||Array.
+if(size>fileLimit)fail6(`${name} exceeds ${fileLimit/1e6} MB.`);total+=size;const packet=snapshot&&!owned?ownProjectData(file):file;snapshot?.push(packet);if((owned||
+snapshot)&&cachedSize===void 0)checked.push({file:packet,size})}for(const name of names){let separator2=name.indexOf("/");while(separator2>=0){if(names.has(name.
+slice(0,separator2)))fail6(`file and directory names overlap at ${name}.`);separator2=name.indexOf("/",separator2+1)}}if(total>MAX_NATIVE_PROJECT_BYTES)fail6("p\
+roject text exceeds 96 MB.");if(!names.has(entry.toLowerCase()))fail6("the entry file is missing.");if(projects>1)fail6("open one KiCad project at a time.");if(boards>
+1)fail6("a project supports one PCB layout.");if(sheets>maxSchematicFiles)fail6(`a project supports up to ${maxSchematicFiles} schematic files.`);for(const{file,
+size}of checked)ownedNativeFileSizes.set(file,size);return entry}function projectSettings(source){let parsed;try{parsed=JSON.parse(source)}catch{return fail6("t\
+he .kicad_pro file must contain valid JSON.")}if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))return fail6("the .kicad_pro file must contain a JSON \
+object.");const visit=(value,depth)=>{if(depth>80)fail6("project settings nesting exceeds the supported limit.");if(typeof value==="number"&&!Number.isFinite(value))
+fail6("project settings numbers must be finite.");if(value&&typeof value==="object")for(const item of Object.values(value))visit(item,depth+1)};visit(parsed,0);
+return parsed}function topLevelSchematic(settings){const schematic=settings.schematic;const sheets=schematic?.top_level_sheets;if(sheets===void 0||Array.isArray(
+sheets)&&sheets.length===0)return void 0;if(!Array.isArray(sheets)||sheets.length!==1)return fail6("the project must have one top-level schematic.");const root=sheets[0];
+if(!root||typeof root.filename!=="string"||!nativeName(root.filename)||!ext(root.filename,".kicad_sch"))return fail6("the top-level schematic must name a contai\
+ned KiCad schematic file.");return root}function referencedModels(settings){const variables=settings.text_variables;if(variables===void 0)return void 0;if(!variables||typeof variables!=="object"||Array.
 isArray(variables))return fail6("native text_variables must be an object.");const value=variables[MODEL_VARIABLE];if(value===void 0)return void 0;if(typeof value!==
 "string")return fail6("simulation model references must be a native text variable string.");let files2;try{files2=JSON.parse(value)}catch{return fail6("simulati\
 on model references are invalid.")}if(!Array.isArray(files2)||files2.length>32||files2.some(file=>typeof file!=="string"))return fail6("simulation model referen\
@@ -2008,12 +2007,14 @@ MAX_PROJECT_BYTES2)ownedNativeSchematicFingerprints.set(circuit,fingerprint);ret
 if(!Array.isArray(item))return item;if(item[0]==="uuid")return["uuid",quote(map(val(item)))];if(node[0]==="sheet"&&item[0]==="pin")return record3(item);return item});
 return root.map(item=>{if(!Array.isArray(item))return item;if(item[0]==="uuid")return["uuid",quote(map(val(item)))];return child(item,"uuid")?record3(item):item})}
 function instanceId(path,id){if(!sheetIdPattern.test(id))return fail6("shared drawings require native UUIDs.");const mask=nativeIdentity(path.toLowerCase());return id.
-replace(/[a-f0-9]/gi,(digit,index)=>index===14||index===19?digit:(parseInt(digit,16)^parseInt(mask[index],16)).toString(16))}function parseSchematicPages(bundle,settings){
-const projectFile=bundle.files.find(({name})=>ext(name,".kicad_pro"));const declared=projectFile&&topLevelSchematic(settings??projectSettings(projectFile.source));
-const declaredName=projectFile&&declared&&projectFile.name.slice(0,projectFile.name.lastIndexOf("/")+1)+declared.filename;const files2=bundle.files.filter(file=>ext(
-file.name,".kicad_sch"));if(!files2.length&&!declaredName)return[];const ids=new Set;const sources=files2.map(file=>{const root2=parseSExpr(file.source);const id=val(
-child(root2,"uuid")).toLowerCase();if(files2.length>1&&!sheetIdPattern.test(id)||ids.has(id))fail6("schematic pages require distinct native UUIDs.");ids.add(id);
-return{file,root:root2,count:0,bytes:utf8ByteLength(file.source)}});const byName=new Map(sources.map(source=>[source.file.name.toLowerCase(),source]));const referenced=new Set;
+replace(/[a-f0-9]/gi,(digit,index)=>index===14||index===19?digit:(parseInt(digit,16)^parseInt(mask[index],16)).toString(16))}function sealParsedSheet(value){if(!value||
+typeof value!=="object"||isOwnedProjectNode(value))return;if(Array.isArray(value)){for(const item of value)sealParsedSheet(item)}else{for(const item of Object.values(
+value))sealParsedSheet(item)}Object.freeze(value);recordOwnedProjectNode(value)}function parseSchematicPages(bundle,settings){const projectFile=bundle.files.find(
+({name})=>ext(name,".kicad_pro"));const declared=projectFile&&topLevelSchematic(settings??projectSettings(projectFile.source));const declaredName=projectFile&&declared&&
+projectFile.name.slice(0,projectFile.name.lastIndexOf("/")+1)+declared.filename;const files2=bundle.files.filter(file=>ext(file.name,".kicad_sch"));if(!files2.length&&
+!declaredName)return[];const ids=new Set;const sources=files2.map(file=>{const root2=parseSExpr(file.source);const id=val(child(root2,"uuid")).toLowerCase();if(files2.
+length>1&&!sheetIdPattern.test(id)||ids.has(id))fail6("schematic pages require distinct native UUIDs.");ids.add(id);const bytes=ownedNativeFileSizes.get(file)??
+utf8ByteLength(file.source);return{file,root:root2,count:0,bytes}});const byName=new Map(sources.map(source=>[source.file.name.toLowerCase(),source]));const referenced=new Set;
 const targets=new Map(sources.map(source=>[source,schematicSheetBlocks({...emptyCircuit(),original:source.root}).map(block=>{const folder=source.file.name.slice(
 0,source.file.name.lastIndexOf("/")+1);const name=folder+block.file;if(!safeName(block.file)||!nativeName(name)||!ext(name,".kicad_sch"))return fail6("sheet ref\
 erences must name a contained relative schematic file.");const target=byName.get(name.toLowerCase());if(!target)return fail6(`missing schematic file ${name}.`);
@@ -2032,14 +2033,14 @@ new Map:void 0;const drawing=nativeIds?mapDrawingIds(source.root,id=>{const proj
 root;const circuit=owner?parseCircuitTree(drawing,path):primary;if(pageIds.has(circuit.id))fail6("duplicate schematic instance path.");pageIds.add(circuit.id);pages.
 push({file:source.file,root:source.root,circuit,name,instancePath:path,nativeIds,parentId:owner?.circuit.id,blockId:owner?.nativeIds&&block?instanceId(owner.instancePath,
 block):block})}for(const page of pages.slice(1)){const circuit=page.circuit;validateProject2({...createProject2(circuit),id:nativeIdentity(circuit.id+":sheet-va\
-lidation")})}return pages}function parseFiles(bundle){const cached2=ownedParsedFiles.get(bundle);if(cached2)return cached2;validateKiCadProjectFiles(bundle);return parseValidatedFiles(
-bundle)}function parseValidatedFiles(bundle){const owned=isOwnedProjectNode(bundle);const projectFile=bundle.files.find(file=>ext(file.name,".kicad_pro"));const settings=projectFile&&
-projectSettings(projectFile.source);const componentRules=settings&&nativeComponentRules(settings);const assembly=bundle.files.find(file=>file.encoding==="fcstd");
-const modelCad=assembly&&assemblyModel(assembly.source);let projectName;let models3;if(settings){nativeComponentTags(settings);nativePadPlacementRules(settings);
-readKiCadPCBDesignRuleLimits(settings);models3=referencedModels(settings);if(settings.text_variables&&typeof settings.text_variables==="object"&&Object.hasOwn(settings.
-text_variables,"OPENPE_ENCLOSURE"))fail6("unsupported retired enclosure data. Use current Model CAD objects.");if(settings.text_variables&&Object.hasOwn(settings.
-text_variables,"OPENPE_MODEL_CAD"))fail6("embedded Model CAD is unsupported. Assembly uses a separate .FCStd file.");projectName=nativeProjectName(settings)}const parsedPages=parseSchematicPages(
-bundle,settings);const pages=owned?parsedPages.map((page,index)=>index===0?page:{...page,circuit:ownProjectData(page.circuit)}):parsedPages;const nativeSchematic=pages[0];
+lidation")});if(isOwnedProjectNode(bundle))sealParsedSheet(circuit)}return pages}function parseFiles(bundle){const cached2=ownedParsedFiles.get(bundle);if(cached2)
+return cached2;validateKiCadProjectFiles(bundle);return parseValidatedFiles(bundle)}function parseValidatedFiles(bundle){const owned=isOwnedProjectNode(bundle);
+const projectFile=bundle.files.find(file=>ext(file.name,".kicad_pro"));const settings=projectFile&&projectSettings(projectFile.source);const componentRules=settings&&
+nativeComponentRules(settings);const assembly=bundle.files.find(file=>file.encoding==="fcstd");const modelCad=assembly&&assemblyModel(assembly.source);let projectName;
+let models3;if(settings){nativeComponentTags(settings);nativePadPlacementRules(settings);readKiCadPCBDesignRuleLimits(settings);models3=referencedModels(settings);
+if(settings.text_variables&&typeof settings.text_variables==="object"&&Object.hasOwn(settings.text_variables,"OPENPE_ENCLOSURE"))fail6("unsupported retired encl\
+osure data. Use current Model CAD objects.");if(settings.text_variables&&Object.hasOwn(settings.text_variables,"OPENPE_MODEL_CAD"))fail6("embedded Model CAD is \
+unsupported. Assembly uses a separate .FCStd file.");projectName=nativeProjectName(settings)}const pages=parseSchematicPages(bundle,settings);const nativeSchematic=pages[0];
 const boardFile=bundle.files.find(file=>ext(file.name,".kicad_pcb"));const schematic=nativeSchematic?.circuit??blankNativeSchematic(projectFile?.name??bundle.entry);
 const boardCircuit=pages.length>1?schematicSymbols(pages):schematic;if(componentRules)validateComponentRuleParts(boardCircuit,componentRules);const board=boardFile?
 parseKiCadPCB(boardFile.source,boardCircuit,schematic.id).board:null;if(modelCad&&!board)fail6("Model CAD requires its PCB layout.");if(!nativeSchematic&&!board)
@@ -2083,79 +2084,79 @@ if(!isOwnedProject(project)||!isOwnedCircuit(schematic)||!isOwnedProjectNode(ori
 original===original&&previous.destinations.has(projectName))return;try{schematicProjectInstances(exportKiCadSchematicTree(project,schematic.id),originalRoot,schematic,
 projectName,true);const destinations=previous?.original===original?previous.destinations:new Set;destinations.add(projectName);while(destinations.size>3)destinations.
 delete(destinations.values().next().value);ownedCleanSchematicSeeds.set(schematic,{original,destinations})}catch{}}var ownedBoardSourceTrees=new WeakMap;var ownedMergedBoardNodes=new WeakMap;
-var ownedCleanBoardSeeds=new WeakMap;var boardMergeContext=(keepLayers,schematicId,schematic,board)=>JSON.stringify([keepLayers,schematicId,schematic.id,board.layers,
-board.nets,schematic.parts.map(part2=>[part2.id,part2.ref,part2.value,schematic.symbolPath?.(part2.id)])]);function retainNativePlacementLayers(container,placements){
-if(!placements.size)return;const zones=new Map(children(container,"zone").map(zone=>[val(child(zone,"uuid")),zone]));const replacements=new Map;const shared=zone=>JSON.
-stringify(zone.filter(field=>!Array.isArray(field)||!["layer","uuid","property"].includes(String(field[0]))));for(const[id,zone]of zones){const layers=placements.
-get(id);if(!layers||replacements.has(zone))continue;const parts=layers.map(layer=>{const part2=zones.get(layer.id);if(!part2||val(child(part2,"layer"))!==layer.
-layer)return fail6("Edit multi-layer placement membership in Source.");return part2});const primary=parts[0];const signature=shared(primary);const combined=primary.
-flatMap(field=>{if(Array.isArray(field)&&field[0]==="property")return[];if(Array.isArray(field)&&field[0]==="layer")return[["layers",...layers.map(({layer})=>quote(
-layer))]];return[field]});for(const part2 of parts){if(part2!==primary&&shared(part2)!==signature)return fail6("Edit differing layers of a native placement area\
- in Source.");combined.push(...children(part2,"property"));replacements.set(part2,part2===primary?combined:null)}}if(!replacements.size)return;let write=0;for(const field of container){
+var boardMergeContext=(keepLayers,schematicId,schematic,board)=>JSON.stringify([keepLayers,schematicId,schematic.id,board.layers,board.nets,schematic.parts.map(
+part2=>[part2.id,part2.ref,part2.value,schematic.symbolPath?.(part2.id)])]);function retainNativePlacementLayers(container,placements){if(!placements.size)return;
+const zones=new Map(children(container,"zone").map(zone=>[val(child(zone,"uuid")),zone]));const replacements=new Map;const shared=zone=>JSON.stringify(zone.filter(
+field=>!Array.isArray(field)||!["layer","uuid","property"].includes(String(field[0]))));for(const[id,zone]of zones){const layers=placements.get(id);if(!layers||
+replacements.has(zone))continue;const parts=layers.map(layer=>{const part2=zones.get(layer.id);if(!part2||val(child(part2,"layer"))!==layer.layer)return fail6("\
+Edit multi-layer placement membership in Source.");return part2});const primary=parts[0];const signature=shared(primary);const combined=primary.flatMap(field=>{
+if(Array.isArray(field)&&field[0]==="property")return[];if(Array.isArray(field)&&field[0]==="layer")return[["layers",...layers.map(({layer})=>quote(layer))]];return[
+field]});for(const part2 of parts){if(part2!==primary&&shared(part2)!==signature)return fail6("Edit differing layers of a native placement area in Source.");combined.
+push(...children(part2,"property"));replacements.set(part2,part2===primary?combined:null)}}if(!replacements.size)return;let write=0;for(const field of container){
 const next=Array.isArray(field)&&replacements.has(field)?replacements.get(field):field;if(next!==null&&next!==void 0)container[write++]=next}container.length=write}
-function mergeBoardSource(original,generated,keepLayers,schematicId,schematic,board,captureJson){const owned=isOwnedProjectNode(original);const cachedSource=owned?
-ownedBoardSourceTrees.get(original):void 0;let retainedSource=cachedSource?.schematicId===schematicId?cachedSource:void 0;if(!retainedSource){const placements2=new Map;
-const expanded=expandNativeBoardZones(normalizeNativePCBIdentifiers(parseNativePCBSource(original.source,owned)),schematicId,layers=>{for(const{id}of layers)placements2.
-set(id,layers)});retainedSource={schematicId,tree:owned?ownProjectData(expanded,void 0,MAX_NATIVE_PCB_NODES):expanded,placements:placements2};if(owned){ownedBoardSourceTrees.
-set(original,retainedSource)}}const{tree:before,placements}=retainedSource;const after=isOwnedProjectNode(board)?[...materializedPCBTree(board,schematic)]:parseNativePCBSource(
+function*prepareBoardMergeSource(original,schematicId){const owned=isOwnedProjectNode(original);const cached2=owned?ownedBoardSourceTrees.get(original):void 0;if(cached2?.
+schematicId===schematicId)return cached2;const input=parseNativePCBSource(original.source);if(owned)yield;const placements=new Map;const expanded=expandNativeBoardZones(
+normalizeNativePCBIdentifiers(input),schematicId,layers=>{for(const{id}of layers)placements.set(id,layers)});const metadata=node=>{if(!Array.isArray(node))return node;
+if(node[0]==="footprint")return node.map(metadata);if(node[0]!=="zone")return node;return node.filter(field=>!Array.isArray(field)||field[0]!=="filled_polygon"&&
+field[0]!=="polygon")};if(!owned)return{schematicId,tree:expanded,placements};yield;let nodes=1;const seal=(value,depth)=>{if(depth>80||++nodes>MAX_NATIVE_PCB_NODES)
+fail6("document nesting or object count exceeds the supported limit.");if(typeof value==="string")return;for(const child2 of value)seal(child2,depth+1);Object.freeze(
+value)};const tree=expanded.map(metadata);let slice=0;for(const item of tree){seal(item,1);if(nodes-slice>=8192){slice=nodes;yield}}Object.freeze(tree);const result={
+schematicId,tree,placements};ownedBoardSourceTrees.set(original,result);return result}function complete(steps){let step=steps.next();while(!step.done)step=steps.
+next();return step.value}function*prepareBoardMerge(original,generated,keepLayers,schematicId,schematic,board){const owned=isOwnedProjectNode(original);const retainedSource=yield*prepareBoardMergeSource(
+original,schematicId);const{tree:before,placements}=retainedSource;const after=isOwnedProjectNode(board)?[...materializedPCBTree(board,schematic)]:parseNativePCBSource(
 generated);const reusable=owned&&isOwnedProjectNode(board);let context=reusable?boardMergeContext(keepLayers,schematicId,schematic,board):"";if(reusable){if(retainedSource.
 context===context)context=retainedSource.context;else retainedSource.context=context}const objects=reusable?new Map:void 0;if(objects){for(const item of board.footprints)
 objects.set(item.id,item);for(const item of board.tracks)objects.set(item.id,item);for(const item of board.arcTracks??[])objects.set(item.id,item);for(const item of board.
 vias)objects.set(item.id,item);for(const item of board.graphics)objects.set(item.id,item);for(const item of board.zones)objects.set(item.id,item)}const retained=[
-"setup","paper","title_block","embedded_fonts","embedded_files","property","variants"];if(keepLayers)retained.push("layers");for(const key2 of retained){const source2=children(
-before,key2);if(!source2.length)continue;for(const node of children(after,key2))after.splice(after.indexOf(node),1);after.push(...source2)}const oldGeneral=child(
+"setup","paper","title_block","embedded_fonts","embedded_files","property","variants"];if(keepLayers)retained.push("layers");for(const key2 of retained){const source=children(
+before,key2);if(!source.length)continue;for(const node of children(after,key2))after.splice(after.indexOf(node),1);after.push(...source)}const oldGeneral=child(
 before,"general");let newGeneral=child(after,"general");if(newGeneral&&isOwnedProjectNode(newGeneral)){const index=after.indexOf(newGeneral);after[index]=newGeneral=
 [...newGeneral]}if(oldGeneral&&newGeneral)newGeneral.push(...oldGeneral.filter(node=>Array.isArray(node)&&node[0]!=="thickness"));const nativeLock=node=>node.includes(
 "locked")||val(child(node,"locked"))==="yes";const inheritedGroupLocks=board.groupLocks?.length?nativePCBGroupLocks(before):void 0;const retain=(old,node,keys3,retainLocks=nativeLock(
-old)===nativeLock(node))=>{for(const key2 of new Set([...keys3,...retainLocks?["locked"]:[]])){const source2=children(old,key2);if(!source2.length)continue;for(const item of children(
-node,key2))node.splice(node.indexOf(item),1);node.push(...source2)}if(retainLocks&&old.includes("locked")){for(const item of children(node,"locked"))node.splice(
+old)===nativeLock(node))=>{for(const key2 of new Set([...keys3,...retainLocks?["locked"]:[]])){const source=children(old,key2);if(!source.length)continue;for(const item of children(
+node,key2))node.splice(node.indexOf(item),1);node.push(...source)}if(retainLocks&&old.includes("locked")){for(const item of children(node,"locked"))node.splice(
 node.indexOf(item),1);if(!node.includes("locked"))node.push("locked")}const oldLayer=child(old,"layer");let newLayer=child(node,"layer");if(oldLayer&&newLayer&&
 oldLayer.length>2){if(isOwnedProjectNode(newLayer)){const index=node.indexOf(newLayer);node[index]=newLayer=[...newLayer]}newLayer.splice(2,newLayer.length-2,...oldLayer.
-slice(2))}};const matched=(old,generated2,key2,apply,container)=>{let originals;let scanFrom=0;for(const candidate of generated2){let position2=container.indexOf(
-candidate,scanFrom);if(position2<0)position2=container.indexOf(candidate);scanFrom=position2+1;const uuid2=val(child(candidate,"uuid"));const item=container===after?
-objects?.get(uuid2):void 0;const cached2=item?ownedMergedBoardNodes.get(item):void 0;if(cached2?.original===original&&cached2.context===context){container[position2]=
+slice(2))}};const matched=function*(old,generated2,key2,apply,container){let originals;let scanFrom=0;let pending=0;for(const candidate of generated2){let position2=container.
+indexOf(candidate,scanFrom);if(position2<0)position2=container.indexOf(candidate);scanFrom=position2+1;const uuid2=val(child(candidate,"uuid"));const item=container===
+after?objects?.get(uuid2):void 0;const cached2=item?ownedMergedBoardNodes.get(item):void 0;if(cached2?.original===original&&cached2.context===context){container[position2]=
 cached2.tree;continue}const node=isOwnedProjectNode(candidate)?[...candidate]:candidate;if(node!==candidate)container[position2]=node;originals??=new Map(old.map(
 (record3,index)=>[val(child(record3,"uuid"))||nativeIdentity(schematicId+": "+key2(index)),{node:record3,index}]));const previous=originals.get(uuid2);if(previous){
 if(inheritedGroupLocks?.has(uuid2.toLowerCase())&&!nativeLock(previous.node))for(const flag2 of children(node,"locked"))node.splice(node.indexOf(flag2),1);apply(
-previous.node,node,previous.index)}if(item){const tree=ownProjectData(node);ownedMergedBoardNodes.set(item,{original,context,tree});container[position2]=tree}}};
-const graphicNodes=(root,footprint=false)=>root.filter(node=>Array.isArray(node)&&(footprint?!(node[0]==="property"&&!child(node,"at")&&!child(node,"effects"))&&
-["fp_line","fp_rect","fp_arc","fp_curve","fp_circle","fp_poly","fp_text","fp_text_box","property"].includes(String(node[0])):String(node[0]).startsWith("gr_")||
-node[0]==="dimension"||node[0]==="point"));const retainGraphic=(old,node)=>{retain(old,node,[]);if(old[0]!=="fp_text"&&old[0]!=="property")return;if(isExplicitlyHiddenFootprintCaption(
-old)&&!child(old,"effects")&&isExplicitlyHiddenFootprintCaption(node)&&!child(node,"render_cache")&&!child(node,"layer")?.includes("knockout")){const effects=child(
-node,"effects");const font=effects&&child(effects,"font");const size=font&&child(font,"size");const thickness=font&&child(font,"thickness");if(effects?.length===
-2&&font?.length===3&&Number(val(size))===nativeFootprintCaptionDefaultSize&&Number(val(size,2))===nativeFootprintCaptionDefaultSize&&val(thickness)==="0")node.splice(
-node.indexOf(effects),1)}const original2=footprintTextPlacement(old,fail6);const generated2=footprintTextPlacement(node,fail6);if(original2.unlocked!==generated2.
-unlocked)return;if(generated2.flag)node.splice(node.indexOf(generated2.flag),1);if(original2.flag)node.push(original2.flag);if(original2.bare)node.push("unlocke\
-d");if(original2.inPosition&&generated2.at)node[node.indexOf(generated2.at)]=[...generated2.at,"unlocked"]};const retainZone=(old,node)=>retain(old,node,["hatch",
-"placement","name","filled_areas_thickness"]);matched(children(before,"segment"),children(after,"segment"),i=>`track:${i}`,(old,node)=>{const locked=segment=>segment.
-includes("locked")||val(child(segment,"locked"))==="yes";retain(old,node,[],locked(old)===locked(node))},after);matched(children(before,"via"),children(after,"v\
-ia"),i=>`via:${i}`,(old,node)=>retain(old,node,["free","remove_unused_layers","capping","covering","plugging","filling"]),after);matched(children(before,"arc"),
-children(after,"arc"),i=>`arcTrack:${i}`,(old,node)=>retain(old,node,[]),after);matched(children(before,"zone"),children(after,"zone"),i=>`zone:${i}`,retainZone,
-after);matched(graphicNodes(before),graphicNodes(after),i=>`graphic:${i}`,retainGraphic,after);matched(children(before,"footprint"),children(after,"footprint"),
-i=>`footprint:${i}`,(old,node,fi)=>{node.splice(2,0,...old.filter(record3=>Array.isArray(record3)&&["version","generator","generator_version"].includes(String(record3[0]))));
-retain(old,node,["attr","placed","descr","tags","variant","sheetname","sheetfile","duplicate_pad_numbers_are_jumpers","embedded_fonts","embedded_files","stackup",
-"units"]);if(!child(node,"path")&&child(old,"path"))node.push(child(old,"path"));node.push(...children(old,"property").filter(property2=>!child(property2,"at")&&
-!child(property2,"effects")));matched(children(old,"pad"),children(node,"pad"),pi=>`fp:${fi}:pad:${pi}`,(oldPad,pad)=>{retain(oldPad,pad,["pinfunction","pintype"]);
-const cornerRatio=child(pad,"roundrect_rratio");if(oldPad[3]==="roundrect"&&pad[3]==="roundrect"&&!child(oldPad,"roundrect_rratio")&&cornerRatio&&Number(val(cornerRatio))===
-nativePCBPadRoundRectRatio)pad.splice(pad.indexOf(cornerRatio),1);if(oldPad[3]!=="circle"||pad[3]!=="circle")return;const oldSize=child(oldPad,"size");const size=child(
-pad,"size");if(oldSize&&size&&Number(val(oldSize))===Number(val(size))&&Number(val(oldSize,2))!==Number(val(size,2)))pad[pad.indexOf(size)]=oldSize},node);matched(
-children(old,"zone"),children(node,"zone"),zi=>`fp:${fi}:zone:${zi}`,retainZone,node);matched(graphicNodes(old,true),graphicNodes(node,true),gi=>`fp:${fi}:graph\
-ic:${gi}`,retainGraphic,node);retainNativePlacementLayers(node,placements);retainNativeBoardGroups(old,node)},after);retainNativePlacementLayers(after,placements);
-retainNativeBoardGroups(before,after);const source=writeSExpr(after)+"\n";if(reusable){if(captureJson)captureJson(()=>'"'+writeSExprJsonPayload(after)+'\\n"');else
-primeSExprJsonChildren(after)}return source}function seedCleanBoardSource(original,generated,keepLayers,schematicId,project,schematic){const board=project.pcb;if(!board||
-!isOwnedProject(project)||!isOwnedProjectNode(original))return;const context=boardMergeContext(keepLayers,schematicId,schematic,board);const previous=ownedCleanBoardSeeds.
-get(board);if(previous?.original===original&&previous.context===context)return;try{mergeBoardSource(original,generated,keepLayers,schematicId,schematic,board);ownedCleanBoardSeeds.
-set(board,{original,context})}catch{}}var ownedNativeFiles=new WeakMap;function cachedNativeFiles(project,entryName){const entries=ownedNativeFiles.get(project);
-if(!entries)return;const cached2=entries.get(entryName);if(cached2||entryName===void 0)return cached2;for(const packet of entries.values())if(packet.entry===entryName)
-return packet}var ownedNativeBoards=new WeakMap;var ownedRenamedSchematicSources=new WeakMap;var ownedRenamedNativeFiles=new WeakMap;var copyNativeFiles=bundle=>({
-entry:bundle.entry,files:bundle.files.map(file=>({...file}))});function projectNativeFiles(project,entryName){return copyNativeFiles(projectNativeFilesSnapshot(
-project,entryName))}function projectNativeFilesSnapshot(project,entryName){const steps=prepareNativeFilesSnapshot(project,entryName);let step=steps.next();while(!step.
-done)step=steps.next();return step.value}function*prepareNativeFilesSnapshot(project,entryName){const cached2=cachedNativeFiles(project,entryName);if(cached2)return cached2;
-validateProject2(project);const retained=project.nativeFiles;if(!retained&&hasSchematicHierarchy(project.schematic))fail6("a schematic hierarchy requires its co\
-mplete native project files.");const parsed=retained?parseFiles(retained):void 0;const oldProject=parsed?.projectFile;const oldStem=stem(oldProject?.name??retained?.
-entry??baseName(project.name??project.schematic.title));const defaultEntry=oldProject?.name??oldStem+".kicad_pro";const entry=entryName??defaultEntry;if(!safeName(
-entry)||!ext(entry,".kicad_pro"))fail6("the save destination must be a .kicad_pro filename.");if(entryName===void 0){const sameDestination=cachedNativeFiles(project,
-entry);if(sameDestination)return sameDestination}const targetStem=stem(entry);const projectRenamed=targetStem!==oldStem;const rename=name2=>{if(name2.toLowerCase()===
+previous.node,node,previous.index)}if(item){const tree=ownProjectData(node);ownedMergedBoardNodes.set(item,{original,context,tree});container[position2]=tree;pending+=
+node.length;if(pending>=1024){pending=0;yield}}}};const nested=(...args)=>complete(matched(...args));const graphicNodes=(root,footprint=false)=>root.filter(node=>Array.
+isArray(node)&&(footprint?!(node[0]==="property"&&!child(node,"at")&&!child(node,"effects"))&&["fp_line","fp_rect","fp_arc","fp_curve","fp_circle","fp_poly","fp\
+_text","fp_text_box","property"].includes(String(node[0])):String(node[0]).startsWith("gr_")||node[0]==="dimension"||node[0]==="point"));const retainGraphic=(old,node)=>{
+retain(old,node,[]);if(old[0]!=="fp_text"&&old[0]!=="property")return;if(isExplicitlyHiddenFootprintCaption(old)&&!child(old,"effects")&&isExplicitlyHiddenFootprintCaption(
+node)&&!child(node,"render_cache")&&!child(node,"layer")?.includes("knockout")){const effects=child(node,"effects");const font=effects&&child(effects,"font");const size=font&&
+child(font,"size");const thickness=font&&child(font,"thickness");if(effects?.length===2&&font?.length===3&&Number(val(size))===nativeFootprintCaptionDefaultSize&&
+Number(val(size,2))===nativeFootprintCaptionDefaultSize&&val(thickness)==="0")node.splice(node.indexOf(effects),1)}const original2=footprintTextPlacement(old,fail6);
+const generated2=footprintTextPlacement(node,fail6);if(original2.unlocked!==generated2.unlocked)return;if(generated2.flag)node.splice(node.indexOf(generated2.flag),
+1);if(original2.flag)node.push(original2.flag);if(original2.bare)node.push("unlocked");if(original2.inPosition&&generated2.at)node[node.indexOf(generated2.at)]=
+[...generated2.at,"unlocked"]};const retainZone=(old,node)=>retain(old,node,["hatch","placement","name","filled_areas_thickness"]);yield*matched(children(before,
+"segment"),children(after,"segment"),i=>`track:${i}`,(old,node)=>{const locked=segment=>segment.includes("locked")||val(child(segment,"locked"))==="yes";retain(
+old,node,[],locked(old)===locked(node))},after);yield*matched(children(before,"via"),children(after,"via"),i=>`via:${i}`,(old,node)=>retain(old,node,["free","re\
+move_unused_layers","capping","covering","plugging","filling"]),after);yield*matched(children(before,"arc"),children(after,"arc"),i=>`arcTrack:${i}`,(old,node)=>retain(
+old,node,[]),after);yield*matched(children(before,"zone"),children(after,"zone"),i=>`zone:${i}`,retainZone,after);yield*matched(graphicNodes(before),graphicNodes(
+after),i=>`graphic:${i}`,retainGraphic,after);yield*matched(children(before,"footprint"),children(after,"footprint"),i=>`footprint:${i}`,(old,node,fi)=>{node.splice(
+2,0,...old.filter(record3=>Array.isArray(record3)&&["version","generator","generator_version"].includes(String(record3[0]))));retain(old,node,["attr","placed","\
+descr","tags","variant","sheetname","sheetfile","duplicate_pad_numbers_are_jumpers","embedded_fonts","embedded_files","stackup","units"]);if(!child(node,"path")&&
+child(old,"path"))node.push(child(old,"path"));node.push(...children(old,"property").filter(property2=>!child(property2,"at")&&!child(property2,"effects")));nested(
+children(old,"pad"),children(node,"pad"),pi=>`fp:${fi}:pad:${pi}`,(oldPad,pad)=>{retain(oldPad,pad,["pinfunction","pintype"]);const cornerRatio=child(pad,"round\
+rect_rratio");if(oldPad[3]==="roundrect"&&pad[3]==="roundrect"&&!child(oldPad,"roundrect_rratio")&&cornerRatio&&Number(val(cornerRatio))===nativePCBPadRoundRectRatio)
+pad.splice(pad.indexOf(cornerRatio),1);if(oldPad[3]!=="circle"||pad[3]!=="circle")return;const oldSize=child(oldPad,"size");const size=child(pad,"size");if(oldSize&&
+size&&Number(val(oldSize))===Number(val(size))&&Number(val(oldSize,2))!==Number(val(size,2)))pad[pad.indexOf(size)]=oldSize},node);nested(children(old,"zone"),children(
+node,"zone"),zi=>`fp:${fi}:zone:${zi}`,retainZone,node);nested(graphicNodes(old,true),graphicNodes(node,true),gi=>`fp:${fi}:graphic:${gi}`,retainGraphic,node);retainNativePlacementLayers(
+node,placements);retainNativeBoardGroups(old,node)},after);retainNativePlacementLayers(after,placements);retainNativeBoardGroups(before,after);return after}var ownedNativeFiles=new WeakMap;function cachedNativeFiles(project,entryName){const entries=ownedNativeFiles.get(project);if(!entries)return;const cached2=entries.
+get(entryName);if(cached2||entryName===void 0)return cached2;for(const packet of entries.values())if(packet.entry===entryName)return packet}var ownedNativeBoards=new WeakMap;
+var ownedRenamedSchematicSources=new WeakMap;var ownedRenamedNativeFiles=new WeakMap;var copyNativeFiles=bundle=>({entry:bundle.entry,files:bundle.files.map(file=>({
+...file}))});function projectNativeFiles(project,entryName){return copyNativeFiles(projectNativeFilesSnapshot(project,entryName))}function projectNativeFilesSnapshot(project,entryName){
+return complete(prepareNativeFilesSnapshot(project,entryName))}function*prepareNativeFilesSnapshot(project,entryName){const cached2=cachedNativeFiles(project,entryName);
+if(cached2)return cached2;validateProject2(project);const retained=project.nativeFiles;if(!retained&&hasSchematicHierarchy(project.schematic))fail6("a schematic\
+ hierarchy requires its complete native project files.");const parsed=retained?parseFiles(retained):void 0;const oldProject=parsed?.projectFile;const oldStem=stem(
+oldProject?.name??retained?.entry??baseName(project.name??project.schematic.title));const defaultEntry=oldProject?.name??oldStem+".kicad_pro";const entry=entryName??
+defaultEntry;if(!safeName(entry)||!ext(entry,".kicad_pro"))fail6("the save destination must be a .kicad_pro filename.");if(entryName===void 0){const sameDestination=cachedNativeFiles(
+project,entry);if(sameDestination)return sameDestination}const targetStem=stem(entry);const projectRenamed=targetStem!==oldStem;const rename=name2=>{if(name2.toLowerCase()===
 (oldStem+".kicad_pro").toLowerCase())return entry;for(const suffix of[".kicad_sch",".kicad_pcb",".kicad_dru",".kicad_sym",".FCStd"])if(name2.toLowerCase()===(oldStem+
 suffix).toLowerCase())return targetStem+suffix;if(name2.toLowerCase()===`symbols/${oldStem}.kicad_sym`.toLowerCase())return`symbols/${targetStem}.kicad_sym`;for(const directory of[
 "","footprints/"]){const libraryPrefix=directory+oldStem+".pretty/";if(name2.toLowerCase().startsWith(libraryPrefix.toLowerCase()))return directory+targetStem+"\
@@ -2183,32 +2184,36 @@ for(const page of parsed?.pages.slice(1)??[]){const siblings=childrenByFile.get(
 for(const siblings of childrenByFile.values()){const page=siblings[0];files2.push({...page.file,source:projectRenamed?schematicProjectInstances(page.file.source,
 page.root,page.circuit,projectName,false,siblings):page.file.source})}const owned=isOwnedProject(project);let pendingBoard;let encodeBoardSource;if(project.pcb){
 const previous2=retained?.files.find(file=>ext(file.name,".kicad_pcb"));const name2=previous2?rename(previous2.name):targetStem+".kicad_pcb";const boardSchematic=projectSchematicSymbols3(
-project);const generated=serializePCB(project.pcb,boardSchematic);const basis=previous2&&!parsed?.schematic?project:retained;const cached3=owned?ownedNativeBoards.
-get(project.pcb):void 0;if(cached3&&cached3.basis===basis&&cached3.generated===generated){files2.push(cached3.file.name===name2?cached3.file:{name:name2,source:cached3.
-file.source})}else{const originalSchematic=parsed?.pages.length?schematicSymbols(parsed.pages):project.schematic;const keepLayers=JSON.stringify(parsed?.board?.
-layers)===JSON.stringify(project.pcb.layers);const unchanged2=parsed?.board&&(previous2?.source===generated||(parsed.schematic?parsed.boardSource??=serializePCB(
-parsed.board,originalSchematic):serializePCB(parsed.board,originalSchematic))===generated);let boardSource2=generated;if(previous2&&unchanged2){boardSource2=previous2.
-source;seedCleanBoardSource(previous2,generated,keepLayers,originalSchematic.id,project,boardSchematic)}else if(previous2){if(owned&&generated.length>=256*1024){
-yield;materializedPCBTree(project.pcb,boardSchematic);yield}boardSource2=mergeBoardSource(previous2,generated,keepLayers,originalSchematic.id,boardSchematic,project.
-pcb,encode=>{encodeBoardSource=encode})}files2.push({name:name2,source:boardSource2});if(owned&&!unchanged2)pendingBoard={basis,generated}}const model=modelCadFromProject(
-project);if(model){files2.push({name:!projectRenamed&&parsed?.assembly?parsed.assembly.name:targetStem+".FCStd",source:assemblyDocument(model),encoding:"fcstd"})}}
-const previous=owned?new Map(retained?.files.map(file=>[rename(file.name),file])):void 0;const renamedFiles=[];const bundle=owned?ownProjectData({entry,files:files2.
-map(file=>{const original2=previous?.get(file.name);if(!original2||original2.source!==file.source||original2.encoding!==file.encoding)return file;if(original2.name===
-file.name)return original2;if(!isOwnedProjectNode(original2))return file;const cached3=ownedRenamedNativeFiles.get(original2)?.get(file.name);if(cached3)return cached3;
-const renamed=ownProjectData(file);renamedFiles.push({original:original2,file:renamed});return renamed})}):{entry,files:files2};validateKiCadProjectFiles(bundle);
-if(pendingBoard&&project.pcb){const file=bundle.files.find(file2=>ext(file2.name,".kicad_pcb"));if(encodeBoardSource)rememberNativeSourceJson(file,encodeBoardSource);
-ownedNativeBoards.set(project.pcb,{...pendingBoard,file})}if(owned){if(unchanged)seedCleanSchematicSource(project,schematic,original.file,original.root,projectName);
-for(const{original:original2,file}of renamedFiles){const destinations=ownedRenamedNativeFiles.get(original2)??new Map;destinations.set(file.name,file);while(destinations.
-size>3)destinations.delete(destinations.keys().next().value);ownedRenamedNativeFiles.set(original2,destinations)}if(original&&renamedSchematicSource!==void 0){const destinations=ownedRenamedSchematicSources.
-get(schematic)??new Map;destinations.set(projectName,{original:original.file,source:renamedSchematicSource});while(destinations.size>3)destinations.delete(destinations.
-keys().next().value);ownedRenamedSchematicSources.set(schematic,destinations)}const nextEntries=ownedNativeFiles.get(project)??new Map;nextEntries.set(entryName,
-bundle);while(nextEntries.size>3)nextEntries.delete(nextEntries.keys().next().value);ownedNativeFiles.set(project,nextEntries);return bundle}return bundle}import Clipper3 from"./clipper-format.mjs";var layerBits=new Map(pcbCopperLayers.map((layer,i)=>[layer,2**i]));var pcbGeometry;import Clipper2 from"./clipper-format.mjs";var{TopX}=Clipper2.Clipper;function sweepCopper(engine,tree,kind,fill){const kernel=pcbGeometry;if(!kernel){engine.Execute(kind,tree,fill,fill);return}const sweep=engine;
+project);const pristine=!owned&&previous2&&parsed?.board===project.pcb&&parsed.schematic?.circuit===project.schematic;const generated=pristine?previous2.source:
+serializePCB(project.pcb,boardSchematic);const basis=previous2&&!parsed?.schematic?project:retained;const cached3=owned?ownedNativeBoards.get(project.pcb):void 0;
+if(cached3&&cached3.basis===basis&&cached3.generated===generated){files2.push(cached3.file.name===name2?cached3.file:{name:name2,source:cached3.file.source})}else{
+const originalSchematic=parsed?.pages.length?schematicSymbols(parsed.pages):project.schematic;const keepLayers=JSON.stringify(parsed?.board?.layers)===JSON.stringify(
+project.pcb.layers);let unchanged2=false;if(parsed?.board){const source2=parsed.board;if(previous2?.source===generated)unchanged2=true;else if("comparison"in source2)
+unchanged2=source2.comparison===generated;else{const comparison=serializePCB(source2,originalSchematic);unchanged2=comparison===generated;if(owned&&parsed.schematic)
+parsed.board={layers:source2.layers,groupLocks:source2.groupLocks,comparison:unchanged2?generated:comparison}}}let boardSource2=generated;if(previous2&&unchanged2){
+boardSource2=previous2.source;if(owned)pendingBoard={basis,generated,clean:{original:previous2,keepLayers,schematicId:originalSchematic.id}}}else if(previous2){
+const incremental=owned&&generated.length>=256*1024;if(incremental){yield;yield*preparePCBTree(project.pcb,boardSchematic);yield}const merge=prepareBoardMerge(previous2,
+generated,keepLayers,originalSchematic.id,boardSchematic,project.pcb);const merged=incremental?yield*merge:complete(merge);boardSource2=writeSExpr(merged)+"\n";
+if(owned)encodeBoardSource=()=>'"'+writeSExprJsonPayload(merged)+'\\n"'}files2.push({name:name2,source:boardSource2});if(owned&&!unchanged2)pendingBoard={basis,
+generated}}const model=modelCadFromProject(project);if(model){files2.push({name:!projectRenamed&&parsed?.assembly?parsed.assembly.name:targetStem+".FCStd",source:assemblyDocument(
+model),encoding:"fcstd"})}}const previous=owned?new Map(retained?.files.map(file=>[rename(file.name),file])):void 0;const renamedFiles=[];const bundle=owned?ownProjectData(
+{entry,files:files2.map(file=>{const original2=previous?.get(file.name);if(!original2||original2.source!==file.source||original2.encoding!==file.encoding)return file;
+if(original2.name===file.name)return original2;if(!isOwnedProjectNode(original2))return file;const cached3=ownedRenamedNativeFiles.get(original2)?.get(file.name);
+if(cached3)return cached3;const renamed=ownProjectData(file);renamedFiles.push({original:original2,file:renamed});return renamed})}):{entry,files:files2};validateKiCadProjectFiles(
+bundle);if(pendingBoard&&project.pcb){const file=pendingBoard.clean?.original??bundle.files.find(file2=>ext(file2.name,".kicad_pcb"));if(encodeBoardSource)rememberNativeSourceJson(
+file,encodeBoardSource);ownedNativeBoards.set(project.pcb,{...pendingBoard,file})}if(owned){if(unchanged)seedCleanSchematicSource(project,schematic,original.file,
+original.root,projectName);for(const{original:original2,file}of renamedFiles){const destinations=ownedRenamedNativeFiles.get(original2)??new Map;destinations.set(
+file.name,file);while(destinations.size>3)destinations.delete(destinations.keys().next().value);ownedRenamedNativeFiles.set(original2,destinations)}if(original&&
+renamedSchematicSource!==void 0){const destinations=ownedRenamedSchematicSources.get(schematic)??new Map;destinations.set(projectName,{original:original.file,source:renamedSchematicSource});
+while(destinations.size>3)destinations.delete(destinations.keys().next().value);ownedRenamedSchematicSources.set(schematic,destinations)}const nextEntries=ownedNativeFiles.
+get(project)??new Map;nextEntries.set(entryName,bundle);while(nextEntries.size>3)nextEntries.delete(nextEntries.keys().next().value);ownedNativeFiles.set(project,
+nextEntries);return bundle}return bundle}import Clipper3 from"./clipper-format.mjs";var layerBits=new Map(pcbCopperLayers.map((layer,i)=>[layer,2**i]));var pcbGeometry;import Clipper2 from"./clipper-format.mjs";var{TopX}=Clipper2.Clipper;function sweepCopper(engine,tree,kind,fill){const kernel=pcbGeometry;if(!kernel){engine.Execute(kind,tree,fill,fill);return}const sweep=engine;
 const ordinary=sweep.BuildIntersectList;const edges=[];const x=[];const ordinaryTop=sweep.ProcessEdgesAtTopOfScanbeam;const simple=!sweep.StrictlySimple&&!Clipper2.
 use_xyz;let active=0;let ending=null;let failed=false;sweep.BuildIntersectList=topY=>{if(failed)throw new Error("Copper clipping did not complete.");let count=0;
 let unique=simple;ending=null;let previous=-Infinity;let inverted=false;for(let edge=sweep.m_ActiveEdges;edge;edge=edge.NextInAEL){if(edge.Top.Y===topY){if(ending||
 !edge.NextInLML||edge.NextInLML.Delta.Y===0)unique=false;ending=edge}const at=TopX(edge,topY);if(at<previous)inverted=true;previous=at;edge.Curr.X=at;x[count]=at;
-edges[count++]=edge}active=unique?count:0;if(!inverted)return;failed=true;const complete=kernel.crossings(x,count,(a,b)=>{const left=edges[a],right=edges[b];const at={
-X:0,Y:0};sweep.IntersectPoint(left,right,at);if(at.Y<topY){at.X=x[a];at.Y=topY}sweep.m_IntersectList.push({Edge1:left,Edge2:right,Pt:at})});if(!complete){active=
+edges[count++]=edge}active=unique?count:0;if(!inverted)return;failed=true;const complete2=kernel.crossings(x,count,(a,b)=>{const left=edges[a],right=edges[b];const at={
+X:0,Y:0};sweep.IntersectPoint(left,right,at);if(at.Y<topY){at.X=x[a];at.Y=topY}sweep.m_IntersectList.push({Edge1:left,Edge2:right,Pt:at})});if(!complete2){active=
 0;ordinary.call(sweep,topY)}failed=false};sweep.ProcessEdgesAtTopOfScanbeam=topY=>{const count=active;active=0;if(!count||sweep.m_SortedEdges)return ordinaryTop.
 call(sweep,topY);for(let i=0;i<count;i++)edges[i].Curr.Y=topY;if(ending){if(ending.OutIdx>=0)sweep.AddOutPt(ending,ending.Top);sweep.UpdateEdgeIntoAEL(ending)}};
 if(!sweep.Execute(kind,tree,fill,fill)||failed)throw new Error("Copper clipping did not complete.")}function nativeRuleTexts(files2){const settings=files2?.files.find(({name})=>/\.kicad_pro$/i.test(name));const ruleName=(settings?.name??files2?.entry)?.replace(
@@ -2451,9 +2456,9 @@ symbolLibrary?.(part2.id)??circuit.libraries[part2.libId];if(child(definition,"j
 "yes"||child(definition,"pin_maps")||child(part2.raw??[],"pin_map_override"))throw new Error(`${part2.ref}: schematic netlist does not support jumper groups or \
 pin maps.`);const ref=part2.ref.toUpperCase();const previous=references.get(ref);if(previous!==void 0&&previous!==part2.ref)throw new Error(`Schematic netlist r\
 eferences must be unique: ${part2.ref}.`);references.set(ref,part2.ref);if(!components.has(part2.ref))components.set(part2.ref,[]);components.get(part2.ref).push(
-part2);const separator=part2.libId.indexOf(":");const previousLibrary=libraries.get(part2.libId);if(previousLibrary&&previousLibrary.definition!==definition&&JSON.
+part2);const separator2=part2.libId.indexOf(":");const previousLibrary=libraries.get(part2.libId);if(previousLibrary&&previousLibrary.definition!==definition&&JSON.
 stringify(previousLibrary.definition)!==JSON.stringify(definition))throw new Error(`${part2.libId}: schematic netlist requires one embedded definition for each \
-library symbol ID.`);if(!libraries.has(part2.libId))libraries.set(part2.libId,{lib:separator===-1?"":part2.libId.slice(0,separator),name:part2.libId.slice(separator+
+library symbol ID.`);if(!libraries.has(part2.libId))libraries.set(part2.libId,{lib:separator2===-1?"":part2.libId.slice(0,separator2),name:part2.libId.slice(separator2+
 1),definition})}const lines=[];let bytes=0;const write=line=>{bytes+=utf8ByteLength(line)+1;if(bytes>32*1024*1024)throw new Error("Schematic netlist exceeds 32 \
 MiB.");lines.push(line)};const sourceFiles=projectNativeFiles(project).files.filter(({name})=>/\.kicad_sch$/i.test(name));const sourceName=xml(sourceFiles[0].name);
 write('<?xml version="1.0" encoding="UTF-8"?>');write('<export version="E">');write("  <design>");write(`    <source>${sourceName}</source>`);write("    <tool>O\

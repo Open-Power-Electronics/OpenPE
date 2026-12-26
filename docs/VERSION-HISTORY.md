@@ -154,6 +154,15 @@ snapshot replaces that seed with a parentless current seed and prunes the
 superseded automatic objects. Multi-commit histories, other refs and other
 subjects are preserved.
 
+On the first open, Git initializes the private repository, writes the
+snapshot and publishes the version in three processes. One `fast-import`
+operation writes the blob, tree and parentless commit together. The snapshot
+is a byte-counted data block. The host clears the unique staging branch
+inside the import before `done`, then publishes the returned commit ID with
+`update-ref` only if main still has the expected state. A failed import
+cannot publish a version. Refreshing a sole automatic seed uses the same
+write and publication checks.
+
 ## Git execution boundary
 
 `server/project-history.mjs` writes `refs/heads/main` as

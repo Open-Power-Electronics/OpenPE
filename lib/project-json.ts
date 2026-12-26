@@ -82,22 +82,25 @@ export function formatProjectJson(document: unknown): string {
       // line repeats more indentation than data. Pack adjacent points into
       // bounded rows while keeping every point a separate editable JSON object.
       const decoded = isOwnedPointList(value);
+      let ordered = true;
       if (
         decoded ||
-        value.every(
-          (item) =>
-            item &&
-            !Array.isArray(item) &&
-            Object.keys(item).length === 2 &&
-            typeof item.x === 'number' &&
-            typeof item.y === 'number',
-        )
+        value.every((item) => {
+          if (!item || Array.isArray(item) || typeof item.x !== 'number' || typeof item.y !== 'number')
+            return false;
+          const keys = Object.keys(item);
+          if (keys.length !== 2) return false;
+          if (keys[0] !== 'x' || keys[1] !== 'y' || !Number.isFinite(item.x) || !Number.isFinite(item.y))
+            ordered = false;
+          return true;
+        })
       ) {
         const rows: string[] = [];
         let row = '';
         for (const item of value) {
-          // Decoded contours have exactly two finite fields in x, y order.
-          const point = decoded ? `{ "x": ${item.x}, "y": ${item.y} }` : format(item, depth + 1);
+          // Finite numbers stringify identically. Preserve reversed key order
+          // and any unusual item through the ordinary formatter.
+          const point = ordered ? `{ "x": ${item.x}, "y": ${item.y} }` : format(item, depth + 1);
           if (row && next.length + row.length + 2 + point.length + 1 > 100) {
             rows.push(row);
             row = '';

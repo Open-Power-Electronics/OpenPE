@@ -36,7 +36,7 @@ export type DrawingData = {
   verticesPerInstance: 3 | 4;
   origin: Point;
   grid?: { spacing: number; layout: boolean };
-  bounds?: CameraFrame & { regions?: Float64Array };
+  bounds?: CameraFrame & { regions?: Float64Array; regionSize?: number };
   labels: number;
   labelBands: LabelBand[];
   labelBounds?: Map<string, LabelBounds>;
@@ -252,7 +252,7 @@ export function zoomViewport(previous: DrawingViewport | undefined, next: Drawin
   );
 }
 
-function samplingFringe(dx: number, dy: number) {
+export function samplingFringe(dx: number, dy: number) {
   return 2 * Math.max(dx, dy);
 }
 

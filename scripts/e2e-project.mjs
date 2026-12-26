@@ -55,15 +55,25 @@ const diskFiles = async (directory = nativeDir, stem = 'combined') =>
       }),
     ),
   );
-async function readExport(destination) {
+async function checkExport(destination, rows) {
+  const expected = rows.join('\r\n') + '\r\n';
   const deadline = Date.now() + 30_000;
   while (true) {
     try {
-      return await readFile(destination, 'utf8');
+      // Exclusive creation can make a new file visible before its first write.
+      const actual = await readFile(destination, 'utf8');
+      if (
+        actual.length >= expected.length ||
+        !expected.startsWith(actual) ||
+        Date.now() >= deadline
+      ) {
+        assert.equal(actual, expected, path.basename(destination));
+        return;
+      }
     } catch (error) {
       if (error.code !== 'ENOENT' || Date.now() >= deadline) throw error;
-      await delay(50);
     }
+    await delay(50);
   }
 }
 const application = await launchDesktopTest(path.join(dir, 'profile'));
@@ -215,16 +225,30 @@ try {
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 1);
   const exportDir = path.join(dir, 'exports');
   await mkdir(exportDir);
-  for (const [label, header] of [
-    ['BOM', 'Comment'],
-    ['CPL', 'Designator'],
+  for (const [label, rows] of [
+    [
+      'BOM',
+      [
+        '"Comment","Designator","Footprint","LCSC Part #"',
+        '"100nF","C1","OpenPE:C_P5.08",""',
+        '"2k","R1","OpenPE:R_P5.08",""',
+      ],
+    ],
+    [
+      'CPL',
+      [
+        '"Designator","Mid X","Mid Y","Layer","Rotation"',
+        '"C1","30mm","-20mm","Bottom","90"',
+        '"R1","20mm","-20mm","Top","0"',
+      ],
+    ],
   ]) {
     const destination = path.join(exportDir, label === 'BOM' ? 'bom.csv' : 'positions.csv');
     await application.evaluate(({ dialog }, file) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
     }, destination);
     await fileMenuAction(page, ['Export', label]);
-    assert.ok((await readExport(destination)).startsWith('"' + header + '",'));
+    await checkExport(destination, rows);
     assert.equal(
       await page.locator('.project-navigation .dirty-dot').count(),
       1,

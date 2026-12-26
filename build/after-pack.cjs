@@ -3,8 +3,12 @@ const path = require('node:path');
 
 module.exports = async function afterPack(context) {
   const { packExamples } = await import('../scripts/pack-examples.mjs');
-  const files = await packExamples(context.packager.getResourcesDir(context.appOutDir));
+  const { packSolverSources } = await import('../scripts/pack-solver-sources.mjs');
+  const resources = context.packager.getResourcesDir(context.appOutDir);
+  const files = await packExamples(resources);
   console.log(`Verified ${files} installed native example and support files.`);
+  const { count, saved, reused } = await packSolverSources(resources);
+  console.log(`Verified ${count} solver source archives (${saved} bytes saved, ${reused} reused).`);
   await setPackagePermissions(context);
 };
 

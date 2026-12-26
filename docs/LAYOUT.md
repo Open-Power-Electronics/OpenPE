@@ -627,7 +627,7 @@ is preserved in native output; the bounded preview does not render all native
 dimension decorations or recalculate its stored caption from formatting rules.
 
 Selection independently gates footprints, tracks, vias, pads, text,
-graphics, dimensions, zones and rule areas. These supported categories default
+graphics (including dimensions), zones and rule areas. These categories default
 checked, so All items starts checked and reports a mixed state only when their
 eligibility differs. Locked items defaults unchecked, independently gates picking
 locked footprints, pads, tracks, vias, graphics, text, dimensions, zones and rule areas without unlocking them, and is excluded from All items.

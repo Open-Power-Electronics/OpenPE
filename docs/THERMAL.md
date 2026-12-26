@@ -54,7 +54,7 @@ Windows uses official Gmsh and Elmer nogui/nompi archives. macOS and Linux use p
 
 macOS/Linux builds use source-built OpenBLAS 0.3.13 and Elmer 26.1 with MPI, ElmerGUI, OpenMP and Mumps disabled and UMFPACK enabled. macOS Gmsh uses the official 4.15.2 MacOSARM SDK with OpenCASCADE 7.8.1. Linux uses the pinned official PyPI native library through `scripts/gmsh-linux.c`, disabling configuration-file reads; Python is only a build dependency. Mach-O/ELF solver dependencies use bundle-relative loader paths; Linux glibc and graphics/font libraries remain host prerequisites.
 
-Elmer retains GPL/LGPL licensing, and libgfortran uses the GCC Runtime Library Exception. Corresponding sources, build materials and notices ship under `resources/thermal/1`; About OpenPE displays the notices.
+Elmer retains GPL/LGPL licensing, and libgfortran uses the GCC Runtime Library Exception. [Installed solver sources](DEVELOPMENT.md#installed-solver-sources), build materials and notices ship under `resources/thermal/1`. About OpenPE displays the notices.
 
 Compare macOS, Linux and Windows temperatures from the same opt-in mesh and inputs. A node passes when the absolute difference is at most 0.01 K or the relative difference is at most 1e-6. No Windows temperature field is checked in as a reference; record `test-results` reports for each compared platform before treating a difference as a solver defect.
 

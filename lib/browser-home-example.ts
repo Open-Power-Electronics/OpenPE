@@ -26,5 +26,6 @@ export async function openBrowserExample(
     exampleNativeFiles({ entry: data.entry, files }),
     mapIdentifier,
     data.provenance,
+    'admission',
   );
 }
