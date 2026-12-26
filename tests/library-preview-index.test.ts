@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
-import { lstat, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { brotliDecompressSync } from 'node:zlib';
+import { packLibraries } from '../scripts/pack-libraries.mjs';
 import { startServer } from '../server/index.mjs';
+import { libraryBlockBytes, openLibraryPack } from '../server/library-pack.mjs';
 import { createLibraryService } from '../server/libraries.mjs';
 
 async function temporaryLibrary(t: TestContext) {
@@ -34,6 +37,7 @@ test('Assembly resolves a relative catalog lazily with the same package and shar
     '(kicad_symbol_lib (version 20251024) (generator "openpe") (symbol "A") (symbol "B"))',
   );
   const footprint = { action: 'detail', kind: 'footprints', id: 'Fixture:Test' };
+  const search = { action: 'search', kind: 'symbols', library: 'Fixture', query: 'A' };
   const scanned = createLibraryService({ root, dataDir: root });
   const expected = await (async () => {
     try {
@@ -46,28 +50,40 @@ test('Assembly resolves a relative catalog lazily with the same package and shar
       ]);
       assert.deepEqual(detail.pads, ['1']);
       assert.equal(detail.models[0].path, 'Fixture.step');
-      return { index, detail };
+      return { index, detail, page: await scanned.request(search) };
     } finally {
       scanned.close();
     }
   })();
   const file = path.join(root, 'library-index.json');
+  // The packed reader must find both symbol runs and preserve snapshot order.
+  const [a, b, footprintFile] = expected.index.files;
+  expected.index.files = [a, footprintFile, b];
   await writeFile(file, JSON.stringify(expected.index));
-  const bundled = createLibraryService({ root, dataDir: root });
-  try {
-    assert.deepEqual(await bundled.request(footprint), expected.detail);
-    assert.deepEqual(await bundled.request({ action: 'snapshot' }), expected.index);
-    for (const name of ['A', 'B']) {
-      const symbol = await bundled.request({
-        action: 'detail',
-        kind: 'symbols',
-        id: 'Fixture:' + name,
+  for (const packed of [false, true]) {
+    if (packed) await packLibraries(root);
+    const bundled = createLibraryService({ root, dataDir: root, packed });
+    try {
+      assert.deepEqual(await bundled.request(search), expected.page);
+      assert.deepEqual(await bundled.request({ action: 'status' }), {
+        version: '10.0.0',
+        symbols: 2,
+        footprints: 1,
       });
-      assert.equal(symbol.name, name);
+      assert.deepEqual(await bundled.request(footprint), expected.detail);
+      assert.deepEqual(await bundled.request({ action: 'snapshot' }), expected.index);
+      for (const name of ['A', 'B']) {
+        const symbol = await bundled.request({
+          action: 'detail',
+          kind: 'symbols',
+          id: 'Fixture:' + name,
+        });
+        assert.equal(symbol.name, name);
+      }
+      await assert.rejects(bundled.request({ ...footprint, id: 'Fixture:Absent' }), /exact ID/);
+    } finally {
+      bundled.close();
     }
-    await assert.rejects(bundled.request({ ...footprint, id: 'Fixture:Absent' }), /exact ID/);
-  } finally {
-    bundled.close();
   }
   for (const invalid of ['../outside', '..\\outside', path.resolve(root, pkg)]) {
     const files = [...expected.index.files, ['footprints:Fixture:Unused', invalid]];
@@ -79,6 +95,81 @@ test('Assembly resolves a relative catalog lazily with the same package and shar
       rejected.close();
     }
   }
+});
+
+test('packed symbol lookups follow native inheritance across blocks and reject damaged data', async (t) => {
+  const root = await temporaryLibrary(t);
+  const dir = path.join(root, 'symbols', 'Parts.kicad_symdir');
+  await mkdir(dir, { recursive: true });
+  await mkdir(path.join(root, 'footprints'));
+  const source = (body: string) => '(kicad_symbol_lib (version 20251024)\r\n' + body + ')\r\n';
+  const parent = source('(symbol "Parent" (property "Description" "10 µF"))');
+  const unrelated = source('(symbol "Unrelated")').padEnd(libraryBlockBytes);
+  await writeFile(path.join(dir, 'a.kicad_sym'), parent);
+  await writeFile(path.join(dir, 'b.kicad_sym'), unrelated);
+  await writeFile(path.join(dir, 'c.kicad_sym'), source('(symbol "Child" (extends "Parent"))'));
+  const detail = { action: 'detail', kind: 'symbols', id: 'Parts:Child' };
+  const search = { action: 'search', kind: 'symbols', query: 'Child', includeAssetStatus: true };
+  const loose = createLibraryService({ root, dataDir: root });
+  t.after(() => loose.close());
+  const index = await loose.request({ action: 'snapshot' });
+  await writeFile(path.join(root, 'library-index.json'), JSON.stringify(index));
+  const missing = createLibraryService({ root, dataDir: root, packed: true });
+  try {
+    await assert.rejects(missing.request(detail), /Reinstall OpenPE/);
+  } finally {
+    missing.close();
+  }
+  const cold = await packLibraries(root);
+  assert.equal(cold.blocks, 3);
+  assert.equal(cold.reused, 0);
+  assert.equal((await packLibraries(root)).reused, 3);
+  const pack = await openLibraryPack(root);
+  assert.deepEqual(pack.symbolFiles('symbols/Parts.kicad_symdir', ['Child']), [
+    'symbols/Parts.kicad_symdir/c.kicad_sym',
+    'symbols/Parts.kicad_symdir/a.kicad_sym',
+  ]);
+  assert.equal(await pack.source('symbols/Parts.kicad_symdir/a.kicad_sym'), parent);
+  await assert.rejects(pack.source('../outside'), /Invalid packaged/);
+  const file = path.join(root, 'library-blocks.bin');
+  const bytes = await readFile(file);
+  const damaged = Buffer.from(bytes);
+  const directory = await readFile(path.join(root, 'library-index.jsonl.br'));
+  await writeFile(
+    path.join(root, 'library-index.jsonl.br'),
+    Buffer.concat([directory, Buffer.from([1])]),
+  );
+  await assert.rejects(openLibraryPack(root), /Invalid packaged/);
+  await writeFile(path.join(root, 'library-index.jsonl.br'), directory);
+  const { blocks } = JSON.parse(brotliDecompressSync(directory).toString().split('\n')[0]);
+  const packed = createLibraryService({ root, dataDir: root, packed: true });
+  t.after(() => packed.close());
+  // The ID table is last. A plain name search must not decompress it. An
+  // asset request must verify it and retry after the bytes are restored.
+  damaged[damaged.length - 1] ^= 1;
+  await writeFile(file, damaged);
+  const plain = { ...search, includeAssetStatus: false };
+  assert.deepEqual(await packed.request(plain), await loose.request(plain));
+  await assert.rejects(packed.request(detail), /Invalid packaged/);
+  damaged[damaged.length - 1] ^= 1;
+  damaged[blocks[0].length] ^= 1;
+  await writeFile(file, damaged);
+  const [child, page] = await Promise.all([packed.request(detail), packed.request(search)]);
+  assert.deepEqual(child, await loose.request(detail));
+  assert.deepEqual(page, await loose.request(search));
+  const other = { ...detail, id: 'Parts:Unrelated' };
+  await assert.rejects(packed.request(other), /Invalid packaged/);
+  await writeFile(file, bytes.subarray(1));
+  await assert.rejects(packed.request(other), /Invalid packaged/);
+  await writeFile(file, bytes);
+  assert.deepEqual(await packed.request(other), await loose.request(other));
+  const edited = parent.replace('10 µF', '22 µF');
+  await writeFile(path.join(dir, 'a.kicad_sym'), edited);
+  assert.equal((await packLibraries(root)).reused, 2);
+  const repacked = await openLibraryPack(root);
+  assert.equal(await repacked.source('symbols/Parts.kicad_symdir/a.kicad_sym'), edited);
+  await writeFile(path.join(dir, 'b.kicad_sym'), unrelated + ' ');
+  await assert.rejects(packLibraries(root), /Invalid KiCad library member/);
 });
 
 test('the authenticated model route returns the exact offline preview as JSON bytes', async (t) => {

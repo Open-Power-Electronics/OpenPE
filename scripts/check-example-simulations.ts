@@ -1,10 +1,11 @@
 // Explicit real-solver integration check. No Electron launch.
+import { createHomeExample } from './read-example-project';
+import { referenceExamples } from '../lib/reference-catalog';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises';
-import { createReferenceExample, referenceExamples } from '../lib/reference-examples';
+import { mkdir, writeFile, unlink } from 'node:fs/promises';
 import { homeExampleNativePath } from '../lib/home-examples';
 import { buildSpiceDeck, defaultTransient } from '../plugins/spice-simulation/domain/spice';
 import { buildSpiceDeck as serviceDeck } from '../plugins/spice-simulation/host/spice-format.mjs';
@@ -30,13 +31,7 @@ await mkdir(directory, { recursive: true });
 const offline = async () => {
   throw new Error('Missing separate model file. Run npm run simulation:download-examples first.');
 };
-const cases = [
-  ...referenceExamples.map((p) => ({
-    id: p.id,
-    sourcePath: homeExampleNativePath(p.id),
-    project: () => createReferenceExample(p.id),
-  })),
-];
+const cases = referenceExamples.map(({ id }) => ({ id, sourcePath: homeExampleNativePath(id) }));
 const selected = cases.filter((v) => !process.argv[2] || v.id.includes(process.argv[2]));
 assert.ok(selected.length, 'No simulation examples matched the requested filter.');
 let failed = 0;
@@ -62,31 +57,27 @@ for (const entry of selected) {
   const started = performance.now();
   try {
     // Exercise the files users open, including the generated service compiler.
-    const nativeFiles = entry.sourcePath.endsWith('.kicad_pro')
-      ? await readNativeProject(path.resolve(entry.sourcePath))
-      : null;
-    const fileSource = nativeFiles
-      ? JSON.stringify(nativeFiles)
-      : await readFile(entry.sourcePath, 'utf8');
-    const project = nativeFiles ? projectFromNativeFiles(nativeFiles) : parseProject(fileSource),
-      source = serializeProject(project);
-    const d = parseProject(source).schematic,
-      config = defaultTransient(d);
-    if (entry.id.startsWith('reference-'))
-      assert.equal(
-        config.stop,
-        homeSimulationDurationFor(entry.id),
-        'Unexpected Home default duration.',
-      );
+    const filename = path.resolve(entry.sourcePath);
+    const nativeFiles = await readNativeProject(filename);
+    const fileSource = JSON.stringify(nativeFiles);
+    const project = projectFromNativeFiles(nativeFiles);
+    const source = serializeProject(project);
+    const d = parseProject(source).schematic;
+    const config = defaultTransient(d);
+    assert.equal(
+      config.stop,
+      homeSimulationDurationFor(entry.id),
+      'Unexpected Home default duration.',
+    );
     const deck = serviceDeck(d, config);
     assert.deepEqual(deck, buildSpiceDeck(d, config), 'Renderer/service decks differ.');
-    const bundled = parseProject(serializeProject(entry.project())).schematic;
+    const bundled = createHomeExample(entry.id).schematic;
     const bundledDeck = buildSpiceDeck(bundled, defaultTransient(bundled));
-    assert.equal(deck.netlist, bundledDeck.netlist, 'Example file and bundled template differ.');
+    assert.equal(deck.netlist, bundledDeck.netlist, 'Native example and editable copy differ.');
     await writeFile(`${directory}/${entry.id}.cir`, deck.netlist);
     const modelFiles = {
       read: (_grant: string, model: { id: string; sha256: string; file: string }) =>
-        readProjectModelFile(path.resolve(entry.sourcePath), model),
+        readProjectModelFile(filename, model),
       write: async () => {},
     };
     const projectModels = projectSimulationModels(project, offline, modelFiles, 'isolated-fixture');
@@ -113,10 +104,7 @@ for (const entry of selected) {
     );
     assert.equal(serializeProject(project), source);
     assert.equal(serializeProject(parseProject(source)), source);
-    const currentSource = nativeFiles
-      ? JSON.stringify(await readNativeProject(path.resolve(entry.sourcePath)))
-      : await readFile(entry.sourcePath, 'utf8');
-    assert.equal(currentSource, fileSource, 'Example file changed.');
+    assert.deepEqual(await readNativeProject(filename), nativeFiles, 'Example files changed.');
     const traces = result.traces.map((t: { label: string; values: number[] }) => ({
       label: t.label,
       min: Math.min(...t.values),
@@ -168,7 +156,7 @@ for (const entry of selected) {
     await prepareProjectModelFiles(
       reopened,
       copiedFile,
-      path.resolve(entry.sourcePath),
+      filename,
       offline,
       new AbortController().signal,
     );

@@ -43,8 +43,17 @@ export async function readPreparedStep(entry, folder = stepPreviewDirectory, enc
     const info = await lstat(filename);
     if (!info.isFile() || info.isSymbolicLink() || !info.size || info.size > entry.bytes + 4096)
       return null;
-    const bytes = brotliDecompressSync(await readFile(filename), { maxOutputLength: entry.bytes });
-    if (bytes.length !== entry.bytes || previewDigest(bytes) !== entry.sha256) return null;
+    const { buffer: bytes, engine } = brotliDecompressSync(await readFile(filename), {
+      info: true,
+      maxOutputLength: entry.bytes,
+    });
+    if (
+      !Buffer.isBuffer(bytes) ||
+      engine.bytesWritten !== info.size ||
+      bytes.length !== entry.bytes ||
+      previewDigest(bytes) !== entry.sha256
+    )
+      return null;
     // Validate the complete array even for byte delivery. A damaged index
     // must never turn malformed JSON into part of a desktop response.
     const meshes = JSON.parse(bytes.toString('utf8'));

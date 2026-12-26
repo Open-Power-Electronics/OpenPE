@@ -967,7 +967,7 @@ test('only trailing silk and fabrication text can join the next caption pass', (
   assert.ok(Math.abs(glyphs.instances[3] + 0.8 / labelEm) < 1e-8);
 });
 
-test('zoom outlines follow trimmed subpaths, with independent dash phases and bounded expansion', () => {
+test('zoom outlines restart at trimmed subpaths and bound the equivalent dash count', () => {
   const layers = defaultPCBDisplay();
   const zone: BoardZone = {
     id: 'z',
@@ -1007,12 +1007,14 @@ test('zoom outlines follow trimmed subpaths, with independent dash phases and bo
       new Set(['z']),
     ).get('outlines-F.Cu');
   const { instances } = draw(drawOutlines());
-  assert.equal(instances.length, 3 * instanceFloats);
+  assert.equal(instances.length, 2 * instanceFloats);
   assert.equal(instances[0], 0.25);
   assert.equal(instances[6], 0, 'Butt caps stop at the dash boundary.');
   assert.equal(instances[8], 1);
-  assert.equal(instances[instanceFloats + 1], 2.25);
-  assert.ok(Math.abs(instances[2 * instanceFloats + 1] - 2.925) < 1e-6);
+  assert.equal(instances[instanceFloats + 1], 2.5);
+  assert.equal(instances[instanceFloats + 2], 0.5);
+  assert.equal(instances[instanceFloats + 6], 0);
+  assert.equal(instances[instanceFloats + 7], -5);
   assert.equal(
     drawOutlines({ ...zone, nativeOutlineArcs: [{ vertex: 0, mid: { x: 2, y: -1 } }] }),
     undefined,
@@ -1021,6 +1023,41 @@ test('zoom outlines follow trimmed subpaths, with independent dash phases and bo
   assert.throws(() => draw(drawOutlines()), /Excessive outline dashes/);
   layers.zoneOutlines = false;
   assert.equal(drawOutlines(), undefined);
+});
+
+test('procedural dashes cross corners, skip empty edges and bound float32 phase error', () => {
+  const start = { x: 1e6, y: -1e6 };
+  const at = (x: number, y: number) => ({ x: start.x + x, y: start.y + y });
+  const { instances, origin, bounds, verticesPerInstance } = draw((batch) => {
+    batch.zoneOutline([start, at(0.3, 0), at(0.3, 0), at(0.3, 1.4), at(0.4, 1.4)], ink);
+    batch.zoneOutline([at(0, 3), at(0.5, 3), at(0.7, 3), at(0.7, 4)], ink);
+    batch.zoneOutline([at(0, 5), at(510, 5)], ink);
+  });
+  assert.equal(verticesPerInstance, 4);
+  assert.deepEqual(origin, start);
+  assert.equal(instances.length, 8 * instanceFloats);
+  const row = (i: number, column: number) => instances[i * instanceFloats + column];
+  assert.equal(row(1, 7), -5);
+  assert.ok(Math.abs(row(1, 6) - 0.3) < 1e-6);
+  assert.ok(Math.abs(row(1, 2) * 2 - 1.05) < 1e-6);
+  assert.equal(row(2, 7), 0);
+  assert.ok(Math.abs(row(4, 1) - 3.4) < 1e-6, 'The next dash starts 0.15 mm past the corner.');
+  for (const i of [5, 6, 7]) {
+    assert.equal(row(i, 7), -5);
+    assert.equal(row(i, 6), 0);
+    assert.ok(row(i, 2) * 2 <= 256 * 0.85);
+    if (i !== 5) {
+      const gap = row(i, 0) - row(i, 2) - (row(i - 1, 0) + row(i - 1, 2));
+      assert.ok(Math.abs(gap - 0.35) < 0.00005);
+    }
+  }
+  assert.ok(bounds && Math.abs(bounds.width - 509.65) < 0.00005);
+  assert.equal(bounds.regions?.length, 32);
+  const ring = draw((batch) => batch.zoneOutline(rect(0, 0, 4, 4), ink, true));
+  assert.equal(ring.instances.length, 4 * instanceFloats);
+  assert.equal(ring.instances[3 * instanceFloats + 5], -1, 'Closing edge points back to origin.');
+  assert.ok(Math.abs(ring.instances[3 * instanceFloats + 6] - 0.1) < 1e-6);
+  assert.throws(() => draw((batch) => batch.zoneOutline([start, at(NaN, 0)], ink)), RangeError);
 });
 
 test('one oversized pad returns both lines to SVG without retiring smaller labels', () => {
@@ -1056,15 +1093,19 @@ function withGlobals(t: TestContext, globals: Record<string, unknown>) {
   }
 }
 
-test('drawing targets grow within device limits and rebind the shared atlas on first use', async (t) => {
+test('drawing targets grow within device limits, size each strip and rebind the shared atlas', async (t) => {
   const vertices: number[] = [];
+  const draws: number[][] = [];
   const textures: number[][] = [];
   const bound: number[][] = [];
   const lost = Promise.withResolvers<void>();
   const device = {
     limits: { maxTextureDimension2D: 4096, maxBufferSize: 65536 },
     createShaderModule() {},
-    createRenderPipelineAsync: () => ({ getBindGroupLayout() {} }),
+    createRenderPipelineAsync({ primitive }: GPURenderPipelineDescriptor) {
+      assert.equal(primitive?.topology, 'triangle-strip');
+      return { getBindGroupLayout() {} };
+    },
     createSampler() {},
     createTexture({ size }: { size: number[] }) {
       textures.push(size);
@@ -1095,17 +1136,21 @@ test('drawing targets grow within device limits and rebind the shared atlas on f
     getContext: () => ({ configure() {}, unconfigure() {} }),
   } as unknown as HTMLCanvasElement;
   const target = backend.target(canvas);
-  const data = (n: number) => new Float32Array(n * instanceFloats);
+  const data = (n: number) =>
+    draw((batch) => {
+      batch.reserve(n);
+      for (let x = 0; x < n; x++) batch.disk({ x, y: 0 }, 1, ink);
+    });
   for (let n = 1024; n <= 1124; n++) assert.ok(target.upload(data(n)));
   assert.equal(vertices.length, 2);
-  assert.equal(vertices[0], data(1024).byteLength);
+  assert.equal(vertices[0], 1024 * instanceFloats * Float32Array.BYTES_PER_ELEMENT);
   target.upload(data(1365));
   assert.equal(vertices.at(-1), device.limits.maxBufferSize);
   assert.throws(() => target.upload(data(1366)), /buffer limit/);
   const pass = {
     setBindGroup: (_index: number, view: number[]) => bound.push(view),
     setVertexBuffer() {},
-    draw() {},
+    draw: (vertices: number, count: number) => draws.push([vertices, count]),
   } as unknown as GPURenderPassEncoder;
   const layer = target.layer(new Float32Array(8), 1365);
   layer(pass);
@@ -1113,11 +1158,25 @@ test('drawing targets grow within device limits and rebind the shared atlas on f
   backend.uploadLabels(0, 0, 0, 16, 16, new Uint8Array(256));
   layer(pass);
   const overlay = backend.target(canvas);
-  overlay.upload(data(1));
-  overlay.layer(new Float32Array(8), 1)(pass);
+  const triangles = triangulateDrawing(rect(0, 0, 4, 5));
+  overlay.upload(draw((batch) => batch.triangles(triangles, ink, 1)));
+  overlay.layer(new Float32Array(8), 2)(pass);
+  overlay.upload(
+    draw((batch) => {
+      batch.triangles(triangles, ink);
+      batch.disk({ x: 1, y: 2 }, 1, ink);
+    }),
+  );
+  overlay.layer(new Float32Array(8), 3)(pass);
   const full = [atlasWidth, atlasHeight];
   assert.deepEqual(textures, [[1, 1], full]);
-  assert.deepEqual(bound, [[1, 1], full, full]);
+  assert.deepEqual(bound, [[1, 1], full, full, full]);
+  assert.deepEqual(draws, [
+    [4, 1365],
+    [4, 1365],
+    [3, 2],
+    [4, 3],
+  ]);
   lost.resolve();
   await lost.promise;
   assert.deepEqual(failures, [true]);
@@ -1174,6 +1233,19 @@ test('label uploads cover only new cells at every mip level and span wrapped row
   check(width, labelHeight, width);
 });
 
+const backFootprint = (graphics: BoardLine[]): Footprint => ({
+  id: 'part',
+  libraryId: 'Example:Back',
+  reference: 'U1',
+  symbolId: null,
+  side: 'back',
+  rotation: 90,
+  x: 10,
+  y: 15,
+  pads: [],
+  graphics,
+});
+
 test('footprint and board artwork respects layer visibility, rotation, motion, and unsupported vector shapes', () => {
   const line: BoardLine = {
     id: 'silk',
@@ -1183,22 +1255,11 @@ test('footprint and board artwork respects layer visibility, rotation, motion, a
     end: { x: 4, y: 1 },
   };
   const edge: BoardLine = { ...line, id: 'edge', layer: 'Edge.Cuts', width: 0.01 };
-  const part: Footprint = {
-    id: 'part',
-    libraryId: 'Example:Back',
-    reference: 'U1',
-    symbolId: null,
-    side: 'back',
-    rotation: 90,
-    x: 10,
-    y: 15,
-    pads: [],
-    graphics: [
-      line,
-      { ...line, id: 'dashed', stroke: 'dash' },
-      { ...line, id: 'circle', kind: 'circle' },
-    ],
-  };
+  const part = backFootprint([
+    line,
+    { ...line, id: 'dashed', stroke: 'dash' },
+    { ...line, id: 'circle', kind: 'circle' },
+  ]);
   const board = createEmptyPCB();
   board.footprints = [part];
   const original = structuredClone(board);
@@ -1224,6 +1285,79 @@ test('footprint and board artwork respects layer visibility, rotation, motion, a
   display['Edge.Cuts'] = false;
   assert.equal(artworkPlanes([], [edge], display, new Set()).size, 0);
   assert.deepEqual(board, original);
+});
+
+test('solid and compact hollow rectangles use one projected box with the correct stroke', () => {
+  const [start, adjacent, opposite, end] = rect(7, 5, -6, -4);
+  const graphic: BoardLine = {
+    id: 'frame',
+    kind: 'polygon',
+    layer: 'B.SilkS',
+    start,
+    points: [adjacent, opposite],
+    end,
+    width: 0.25,
+    roundedRectRadius: 0.5,
+    fill: true,
+  };
+  const footprint = backFootprint([graphic]);
+  const display = defaultPCBDisplay();
+  const pass = { id: footprint.id, footprint, layer: graphic.layer };
+  const placed = draw(artworkPlanes([pass], [], display, new Set()).get('art-B.SilkS'));
+  assert.deepEqual(placed.origin, { x: 13, y: 11 });
+  assert.equal(placed.instances.length, instanceFloats);
+  assert.equal(placed.verticesPerInstance, 4);
+  assert.deepEqual([...placed.instances.slice(2, 4)], [3.125, 2.125]);
+  assert.ok(Math.abs(placed.instances[4]) < 1e-8);
+  assert.deepEqual([...placed.instances.slice(5, 8)], [-1, 0.625, 0]);
+  const edge = (g: BoardLine) =>
+    draw(
+      artworkPlanes([], [{ ...g, layer: 'Edge.Cuts' }], display, new Set()).get('art-Edge.Cuts'),
+    );
+  const plain = { ...graphic, width: 0.01, roundedRectRadius: undefined };
+  const filled = edge(plain);
+  assert.equal(filled.instances.length, instanceFloats);
+  assert.equal(filled.instances[6], Math.fround(0.025));
+  assert.deepEqual(edge({ ...graphic, width: 0, nativeNoStroke: true }).bounds, {
+    x: 1,
+    y: 1,
+    width: 6,
+    height: 4,
+  });
+  assert.equal(edge({ ...plain, fill: false }).instances.length, 4 * instanceFloats);
+  assert.equal(
+    edge({ ...plain, points: [{ ...adjacent, y: 4 }, opposite] }).instances.length,
+    6 * instanceFloats,
+  );
+  const frame = { ...graphic, fill: false };
+  assert.ok(acceleratedGraphic(frame));
+  const outline = draw(
+    artworkPlanes([{ ...pass, footprint: backFootprint([frame]) }], [], display, new Set()).get(
+      'art-B.SilkS',
+    ),
+  );
+  assert.deepEqual(outline.origin, placed.origin);
+  assert.equal(outline.instances.length, instanceFloats);
+  assert.deepEqual([...outline.instances.slice(2, 4)], [3, 2]);
+  assert.deepEqual([...outline.instances.slice(5, 8)], [-1, 0.5, 0.125]);
+  assert.deepEqual(outline.bounds, placed.bounds);
+  const square = edge({ ...frame, roundedRectRadius: undefined });
+  assert.equal(square.instances.length, instanceFloats);
+  assert.deepEqual([...square.instances.slice(6, 8)], [0, 0.125]);
+  assert.equal(acceleratedGraphic({ ...frame, width: 0.01 }), false);
+  assert.equal(acceleratedGraphic({ ...frame, nativeNoStroke: true }), false);
+  assert.equal(acceleratedGraphic({ ...frame, points: [{ ...adjacent, y: 4 }, opposite] }), false);
+  const long = [
+    { ...adjacent, x: -12 },
+    { ...opposite, x: -12 },
+  ];
+  assert.equal(acceleratedGraphic({ ...frame, points: long }), false);
+  assert.equal(
+    edge({ ...frame, points: long, roundedRectRadius: undefined }).instances.length,
+    4 * instanceFloats,
+  );
+  assert.equal(acceleratedGraphic({ ...graphic, stroke: 'dash' }), false);
+  assert.equal(acceleratedGraphic({ ...graphic, layer: 'F.Cu' }), false);
 });
 
 test('the native symbol palette, rotation and mirror project to drawing bytes without mutating the sheet', () => {

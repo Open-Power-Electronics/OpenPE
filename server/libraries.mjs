@@ -364,7 +364,7 @@ export function createStepParserPool({
   };
 }
 
-/** @param {{root?: string, dataDir?: string, allowModelDownloads?: boolean,
+/** @param {{root?: string, packed?: boolean, dataDir?: string, allowModelDownloads?: boolean,
  * stepParserPool?: ReturnType<typeof createStepParserPool>, nextpcbFetcher?: typeof fetch,
  * modelFetcher?: typeof fetch, jlcpcbFetcher?: typeof fetch, priceFetcher?: typeof fetch,
  * datasheetFetcher?: typeof fetch}} options */
@@ -374,6 +374,7 @@ export function createLibraryService({
     '../resources/kicad',
     LIBRARY_VERSION,
   ),
+  packed = false,
   dataDir,
   allowModelDownloads = true,
   stepParserPool,
@@ -636,7 +637,7 @@ export function createLibraryService({
       return Promise.reject(new Error('Too many library requests. Try again shortly.'));
     if (!worker) {
       worker = new Worker(new URL('./library-worker.mjs', import.meta.url), {
-        workerData: { root },
+        workerData: { root, packed },
         execArgv: [],
         resourceLimits: { maxOldGenerationSizeMb: 512 },
       });
@@ -792,7 +793,7 @@ export function createLibraryService({
       .replace(/^\$\{KICAD\d+_3DMODEL_DIR\}\//, '')
       .replace(/^\$\{KIPRJMOD\}\/(?:(?:footprints\/)?models|footprints)\//, '')
       .replace(/\.wrl$/i, '.step');
-    const bytes = (await exampleModelBytes(id, relative)) ?? (await modelBytes(relative));
+    const bytes = (await exampleModelBytes(id, relative, packed)) ?? (await modelBytes(relative));
     signal?.throwIfAborted();
     return bytes;
   }

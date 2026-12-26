@@ -2,11 +2,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
-import { tsImport } from 'tsx/esm/api';
+import { readExampleProject } from './format-test-project.mjs';
 import { setLayoutVisibility } from './visualization-test-helpers.mjs';
 
-const { parseProject } = await tsImport('../lib/project.ts', import.meta.url);
-const project = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+const project = readExampleProject('emc-flyback-demo');
 const trackId = 'e5b79686-7bce-4eeb-bc33-cc09e12ffe67';
 const pickup = { x: 87, y: 114.24975 };
 const target = { x: 85, y: pickup.y };

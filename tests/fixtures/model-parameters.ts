@@ -1,11 +1,11 @@
-import { createReferenceExample } from '../../lib/reference-examples';
+import { createHomeExample } from '../../scripts/read-example-project';
 import { parseProject, serializeProject } from '../../lib/project';
 import type { ProjectDocument } from '../../lib/project-document';
 
 /** Exercise native parameter representations on a copy of the current Home Buck. */
 export function parameterizedHomeProject(sourceType: 'DC' | 'PULSE' = 'DC') {
   const document: ProjectDocument = JSON.parse(
-    serializeProject(createReferenceExample('reference-lm2598-to220-7-buck')),
+    serializeProject(createHomeExample('reference-lm2598-to220-7-buck')),
   );
   const components = document.schematic.components;
   if (!components) throw new Error('The Home Buck fixture must contain its native components.');
@@ -16,6 +16,7 @@ export function parameterizedHomeProject(sourceType: 'DC' | 'PULSE' = 'DC') {
     const part = components.find((part) => part.reference === reference)!;
     part.value = value;
     part.simulation = {
+      ...part.simulation,
       device,
       type: '=',
       pins: '1=+ 2=-',

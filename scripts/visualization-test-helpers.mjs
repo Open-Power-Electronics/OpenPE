@@ -3,6 +3,36 @@ import sharp from 'sharp';
 
 const projectActionSize = 30;
 
+export async function watchDrawingResize(canvas) {
+  // Sample before paint. A final transform alone would miss one-frame jumps
+  // while the dock changes size and the canvas compensates its viewBox.
+  const observer = await canvas.evaluateHandle((svg) => {
+    const read = () => {
+      const { a, d, e, f } = svg.getScreenCTM();
+      return { a, d, e, f };
+    };
+    const before = read();
+    const frames = [];
+    const resize = new ResizeObserver(() => frames.push(read()));
+    resize.observe(svg);
+    return { before, frames, resize };
+  });
+  return async () => {
+    const { before, frames } = await observer.evaluate(({ before, frames, resize }) => {
+      resize.disconnect();
+      return { before, frames };
+    });
+    await observer.dispose();
+    assert.ok(frames.length >= 2, 'Observe the canvas while its dimensions change.');
+    for (const frame of frames)
+      for (const key of ['a', 'd', 'e', 'f'])
+        assert.ok(
+          Math.abs(frame[key] - before[key]) < 0.01,
+          `Canvas ${key} jumped during resize: ${before[key]} → ${frame[key]}`,
+        );
+  };
+}
+
 export async function selectCanvasMode(page, mode) {
   const modes = page.getByRole('group', { name: 'Canvas modes', exact: true });
   await modes.getByRole('button', { name: `${mode} mode`, exact: true }).click();
@@ -347,8 +377,13 @@ export async function assertProjectActionReveal(page, theme) {
 
 export async function openDisplayDrawer(page, name) {
   const drawer = page.getByRole('group', { name, exact: true });
-  if (!(await drawer.isVisible()))
-    await page.getByRole('button', { name: 'Toggle right sidebar', exact: true }).click();
+  // Returning from Source can mount the toolbar before the drawer. Toggling
+  // on missing content alone would close a sidebar that is already opening.
+  if (!(await drawer.isVisible())) {
+    const toggle = page.getByRole('button', { name: 'Toggle right sidebar', exact: true });
+    if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click();
+    await drawer.waitFor();
+  }
   const disclosure = drawer.getByRole('button', { name, exact: true });
   if ((await disclosure.getAttribute('aria-expanded')) !== 'true') await disclosure.click();
   return drawer.locator('.editor-display-drawer-body');

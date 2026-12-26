@@ -1,0 +1,172 @@
+{
+  "emc-flyback-demo": {
+    "files": 30,
+    "contents": "9edc121f7115ca7088d3495b65f71d3c101b8f8399a69389df32e5e291c1a92c",
+    "models": [
+      "models/EMC_flyback_control.lib",
+      "models/EMC_IRF520N.lib",
+      "models/EMC_ES2D.lib",
+      "models/EMC_SS510C.lib",
+      "models/EMC_board.lib"
+    ],
+    "provenance": "eb62ef4f38f4c99aff0ef80fbcb372f01c8314a2067c9954cabc21ba3c0bee42",
+    "netlist": "07f02896b2d012bc7c5e5c090ab35b1ef05eb0e24ecc9a3b3e80a28eded9efcc",
+    "spice": "a85948045a7cdf3b1e00259edb1b70d3822a12f31eb620b043a7b44e40bb71a1",
+    "settings": "2ff1104eddb75573773f1312c068f739298da3aba0f4a3d3a88e2e790e408106"
+  },
+  "pfc-boost-stm32": {
+    "files": 11,
+    "contents": "d2dfd094797af28bdbfcafc3750914824e26681cc6ba5cb1cea2c86c29a88c0a",
+    "models": [
+      "models/OpenPE_PFC.lib"
+    ],
+    "netlist": "5a6a5b42d77959bb557d20195740cd7ca197e2802b28e6da15f12fd0a18292a2",
+    "spice": "9a570b0b4c3d98762f646c08c9e54a93007daef1affbc99661e743bb48aba02c",
+    "settings": "f9e873752a6efb0fc1a3f4355b3ab94683873ee7d8959792a38d2f0795329bc8"
+  },
+  "usb-c-buck-boost": {
+    "files": 14,
+    "contents": "66f7697f86a5c94807995e0d8556c936722b429bb2a57f2d4926a5e4e6f9c71c",
+    "models": [
+      "models/OpenPE_USB.lib"
+    ],
+    "netlist": "0501b5261d65971aed44c1eb3375852d89b3293bb6d76f18e97f677f587ddf3b",
+    "spice": "57713b52f8af03b48cd2d8b293ea416f418472a007b36f71f46f06e8927d9c50",
+    "settings": "61b3281df46ca55d7866ea05da146b6b40790bbdf7012ce5404af667e92251ff"
+  },
+  "bldc-inverter": {
+    "files": 8,
+    "contents": "e44f543188cd3cefdd80334275febd311bd31e04b5351a7a8db99e671551200f",
+    "models": [
+      "models/OpenPE_BLDC.lib"
+    ],
+    "netlist": "24f18192f8842ca478424582c91d5525c1e1fd9710390cead0dc8d228f8ac4c6",
+    "spice": "783b213c18f6a8fa41de62ec6e1ca07a3716cf12cff58fa1175ad315f230fea3",
+    "settings": "bd8789cb330155db5d5b7ae9489ded3c7aab40f6abaa48cbc763c90f0e525f2b"
+  },
+  "battery-balancer": {
+    "files": 31,
+    "contents": "ce7d2b404a2b459373c510af3ce4ccd8e745342c9ed63cfbe18ceeab4e9ffa54",
+    "models": [
+      "models/OpenPE_BMS.lib"
+    ],
+    "netlist": "b64c2fcb82970a334d6faf70deeffd8550cea3c5b47b1ebd4b18e532617b5bf4",
+    "spice": "98e397710a387eaefd0f2a142451d6f030b19a9e61fbf15297c5efdf8ca210e0",
+    "settings": "e3f0dcb47fa6a2ac42f08898bcf0241d22f14497e922f642c1e73aeafaa577d4"
+  },
+  "llc-converter": {
+    "files": 116,
+    "contents": "9c45eb4b0a98facf69c561bd04d282bba44aa974b104b0dc152c9008801f2037",
+    "models": [
+      "models/OpenPE_LLC.lib"
+    ],
+    "netlist": "af41b31b3a1fb7d2651fcde011000e6cfb101b4d2f95036c10c782340f22e2aa",
+    "spice": "f3c90943ae664ba102b4f31da77530f42e67cc59e51262278950bebea915533d",
+    "settings": "ff0fe9aeb175d38b84dd237008a107011a5715a3bc0c9be0afc517eacfebce17"
+  },
+  "reference-lm2596-to220-5-buck": {
+    "files": 5,
+    "contents": "d5d6cfbdd9dffcd82ada63b8678bb0022af3e25db2ffc4778c5ad738550dfcea",
+    "models": [
+      "models/LM2596-5.lib"
+    ],
+    "provenance": "9a1bdaec7910bbc50ef71eb6bbe518995126b03c4cb36dacfdcef2f7055fa0a5",
+    "netlist": "76a18b2cc2bbf7898710764d0857e01ab8f6d55ba6be50c6de1aa83f8b7d10f7",
+    "spice": "030ed0e8e42f0f71aac74451c33a0306afbdbbc8fa643f5f56daae963dea3802",
+    "settings": "69d59eef9e951fbce62559c213dccb5146eb7fa425438b237fd754627d105120"
+  },
+  "reference-tps61046-bga6-boost": {
+    "files": 5,
+    "contents": "24e032bedc202368b76bb4575d834e5b6b3d0d1cd372db7c80b87feb2a9ff73e",
+    "models": [
+      "models/TPS61046.lib"
+    ],
+    "provenance": "649d452a6d9201093ca7abb815735bf8f19d8b7d10745f6163dda1f893496d09",
+    "netlist": "e33199b4c4022493284613139eed0ab3627f71bc3e9853dcf964e5273f00ef44",
+    "spice": "988055d14fe2f09a536307c9e2ffcc4565b710d156c48359995a35312e539869",
+    "settings": "5f95e4cae311baa6ce36b5a3920a0e93d33a2de817368126030d870fd5c7d010"
+  },
+  "reference-lm2735-msop8-sepic": {
+    "files": 5,
+    "contents": "c0db43870233da397e9be43c2d335efcdf617125f0ea018d6b96e4ff513b5b1d",
+    "models": [
+      "models/LM2735Y.lib"
+    ],
+    "provenance": "5eff41a85993f8344fa073440afa16545a027c77f071632019f377c676badc3b",
+    "netlist": "968b1ca645b10e1c84deabe030a8ce2a83e31594d5ed08a6d12d0e63cd7ce22f",
+    "spice": "c1c0afbb09e0b2ace61a1bfae9f682916aee0fa6df2d40a59251e90695ce5aec",
+    "settings": "69d59eef9e951fbce62559c213dccb5146eb7fa425438b237fd754627d105120"
+  },
+  "reference-lm25017-wson8-flybuck": {
+    "files": 7,
+    "contents": "76700cf2b60d587173e09920f5e8aec4770ee1310636eef435225f63a8abc62c",
+    "models": [
+      "models/LM25017.lib"
+    ],
+    "provenance": "fc646fdc13c254742b05b898fb1a75dba9fe6dbdae6fa3869864b510c81c591b",
+    "netlist": "00a2272f872990571a291d03745b3938db80a81b179a06e73bfd8aee1bf8acef",
+    "spice": "13cc5515664a2fd12351de60a423cfdc0ae6bce930890715c8742d6cacb3d799",
+    "settings": "69d59eef9e951fbce62559c213dccb5146eb7fa425438b237fd754627d105120"
+  },
+  "reference-lm5001-soic8-boost": {
+    "files": 5,
+    "contents": "26e4b18f9df8b7f00db3d068b874ae644151e44c17af426f013c7bfd5cf148bc",
+    "models": [
+      "models/LM5001.lib"
+    ],
+    "provenance": "539abd59499941ed76a7e21c4ec3854234553cf4c0e16e885eb5e22be691dfdb",
+    "netlist": "411084ff37ef0af71cfcc31a38a7c21a8468948bd75bd32000b9bccec56bcd2a",
+    "spice": "df829c392c19cecdb9ebc89e2a422d78d0b4b6420189b5a41fa19166d7d24856",
+    "settings": "aea2613a42d66263c6c2edf92ebda7e69d3558f5958ac9d62265c0f94aa5af9c"
+  },
+  "reference-lm27761-wson8-pump": {
+    "files": 5,
+    "contents": "4a25b393c2b9445874d3fb43ba6a929a29a1c552c5a287a7a01cc12ab083d30c",
+    "models": [
+      "models/LM27761.lib"
+    ],
+    "provenance": "5626cedec52031b21bb03d3e0239ac514214bf896e25b7741981c0c7790c587b",
+    "netlist": "a217870e2d9a3a0c9a744e0ef72c60485d5fba23d2a1a56099b930baf203c09c",
+    "spice": "05e956944504e2a124714f9f4b369188449d450b8534aec968661db877eafa74",
+    "settings": "5f95e4cae311baa6ce36b5a3920a0e93d33a2de817368126030d870fd5c7d010"
+  },
+  "reference-lmr12010-sot236-buck": {
+    "files": 5,
+    "contents": "225fb2fe545709c11481ab5036016ea443463be326070529c82cbe8178a39c37",
+    "models": [
+      "models/LMR12010X.lib"
+    ],
+    "provenance": "456d31b035d07c02d42f4e4db21c9757dbce5761336901d9e93db877fa12d700",
+    "netlist": "c5f7b0bcad5a36d31cc6b9b22eb6d9e202978287939d00588ba479351ac4d030",
+    "spice": "67b6a1558d6405ccf7dc3dce9d4732e13612e767316ba91c47ff98ba2248b7f2",
+    "settings": "69d59eef9e951fbce62559c213dccb5146eb7fa425438b237fd754627d105120"
+  },
+  "reference-lmr70503-bga8-buckboost": {
+    "files": 5,
+    "contents": "5b05004f94ea16431582dcfb8a45e990cab9e79f28e373135873dc3bbb814900",
+    "models": [
+      "models/LMR70503.lib"
+    ],
+    "provenance": "616b4a5704243c83bb9e9c5e764c8e1d9c0c129d3d026fe5a40f62c8e5d98f16",
+    "netlist": "7da27b5d7118e432bc7e7f051e957cc13db50beeaa4c497cef13eef7c0495317",
+    "spice": "625c8cee88624fd83556ab3079dafa92b691374231c3a37afec1c35537b34c66",
+    "settings": "69d59eef9e951fbce62559c213dccb5146eb7fa425438b237fd754627d105120"
+  },
+  "reference-lm2598-to220-7-buck": {
+    "files": 5,
+    "contents": "b299d17d0a279a6f1c29556b84021b1cdad9a5f24abc152c0bd1e31f2c7f1e62",
+    "models": [
+      "models/LM2598-ADJ.lib"
+    ],
+    "provenance": "4453f9e1625b5758a2c36b70c0eefa725ffab7bd2d9e7a448ca37750ac49178e",
+    "netlist": "822dc35df84d762ab9f836cc8e42fd73a6f5cf07ab96d1faae02e50270efe0c0",
+    "spice": "ea06c35f0d383ecbea45590d310768706f2e77bddd0e402d2f3b874e23f35c6b",
+    "settings": "69d59eef9e951fbce62559c213dccb5146eb7fa425438b237fd754627d105120"
+  },
+  "dc-electronic-load": {
+    "files": 15,
+    "contents": "3f55cb2283bde2708656d2e9694022f3cc439437220bac962d8b3bd869683cd1",
+    "models": [],
+    "netlist": "993be4e640678c386d6bc1d61b1d5f807f79420054ad09e1532781ef747753b2"
+  }
+}

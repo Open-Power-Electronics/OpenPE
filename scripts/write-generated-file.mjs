@@ -1,4 +1,5 @@
-import { lstat, readFile, writeFile, rename, unlink } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { lstat, open, readFile, rename, unlink } from 'node:fs/promises';
 
 // Preserve unchanged output identities so regeneration does not invalidate
 // renderer watchers and incremental build inputs. Changed files still publish
@@ -10,9 +11,14 @@ export async function writeGeneratedFile(file, contents) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
-  const temporary = `${file}.${process.pid}.tmp`;
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  const handle = await open(temporary, 'wx');
   try {
-    await writeFile(temporary, contents);
+    try {
+      await handle.writeFile(contents);
+    } finally {
+      await handle.close();
+    }
     for (let attempt = 0; ; attempt++) {
       try {
         await rename(temporary, file);

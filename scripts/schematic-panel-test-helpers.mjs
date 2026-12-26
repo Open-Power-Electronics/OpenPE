@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { watchDrawingResize } from './visualization-test-helpers.mjs';
 
 export async function checkComponentDeletePlacement(inspector) {
   const action = inspector.getByRole('button', { name: 'Delete object', exact: true });
@@ -45,6 +46,7 @@ export async function checkInspectorResize(page, inspector) {
   const start = await handle.boundingBox();
   const x = start.x + start.width / 2;
   const y = start.y + start.height / 2;
+  const checkResize = await watchDrawingResize(page.getByTestId('schematic-canvas'));
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x - 64, y, { steps: 5 });
@@ -86,6 +88,7 @@ export async function checkInspectorResize(page, inspector) {
   await checkComponentDeletePlacement(inspector);
   await handle.dblclick();
   assert.ok(Math.abs((await dock.boundingBox()).width - initial.width) < 2);
+  await checkResize();
 }
 
 export async function checkFieldProperties(page, inspector) {

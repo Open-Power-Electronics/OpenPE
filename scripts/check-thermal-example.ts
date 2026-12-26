@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { uid } from '../lib/circuit';
-import { parseProject, serializeProject, type Project } from '../lib/project';
+import { serializeProject, type Project } from '../lib/project';
+import { readExampleProject } from './read-example-project';
+import { readStandardExample, sha256 } from './standard-examples.mjs';
 import { createEmptyPCB } from '../lib/pcb-layout';
 import {
   defaultThermalConfig,
@@ -139,12 +141,13 @@ assert.ok(
   'Layered slab energy balance exceeds 0.5%.',
 );
 
-const catalogFile = 'lib/reference-examples.json';
-const catalogBytes = await readFile(catalogFile);
-const catalogHash = createHash('sha256').update(catalogBytes).digest('hex');
-const examples = JSON.parse(catalogBytes.toString('utf8'));
 const id = 'reference-lm2596-to220-5-buck';
-const project = parseProject(examples[id]);
+const nativeHash = () =>
+  sha256(
+    JSON.stringify(readStandardExample(id).files.map(({ name, bytes }) => [name, sha256(bytes)])),
+  );
+const catalogHash = nativeHash();
+const project = readExampleProject(id);
 assert.ok(project.pcb, 'The curated example must retain its actual expert PCB.');
 const board = project.pcb;
 const part = project.schematic.parts.find((item) => item.ref === 'U1');
@@ -200,13 +203,7 @@ assert.ok(
   'Uniform-conductivity control energy balance exceeds 0.5%.',
 );
 assert.equal(JSON.stringify(board), boardBefore, 'Thermal analysis must not change the board.');
-assert.equal(
-  createHash('sha256')
-    .update(await readFile(catalogFile))
-    .digest('hex'),
-  catalogHash,
-  'Curated example source bytes must remain unchanged.',
-);
+assert.equal(nativeHash(), catalogHash, 'Curated example source bytes must remain unchanged.');
 
 const report = {
   version: 1,

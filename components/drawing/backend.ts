@@ -1,7 +1,7 @@
 /// <reference types="@webgpu/types" />
 
 import { DrawingBatch } from './batch';
-import { changedRange, instanceFloats, maskRows } from './geometry';
+import { changedRange, instanceFloats, maskRows, type DrawingData } from './geometry';
 import { atlasHeight, atlasLevels, atlasWidth, type LabelUpload } from './labels';
 import { vectorWGSL } from './shaders';
 
@@ -9,7 +9,7 @@ type Floats = Float32Array<ArrayBuffer>;
 type DrawingLayer = (pass: GPURenderPassEncoder) => void;
 export type DrawingTarget = {
   /** Return true when the draw count or the retained instance bytes changed. */
-  upload: (instances: Floats) => boolean;
+  upload: (drawing: DrawingData) => boolean;
   layer: (camera: Floats, count: number) => DrawingLayer;
   draw: (camera: Floats, count: number, mask?: Floats, underlays?: DrawingLayer[]) => void;
   dispose: () => void;
@@ -64,7 +64,7 @@ export async function openWebGPU(fail: (deviceLost: boolean) => void): Promise<D
         entryPoint: 'fragment',
         targets: [{ format, blend: { color: blend, alpha: blend } }],
       },
-      primitive: { topology: 'triangle-list' },
+      primitive: { topology: 'triangle-strip' },
     });
     // The shared pipeline needs a binding even for drawings with no GPU text.
     const labelTexture = (full: boolean) =>
@@ -120,11 +120,12 @@ export async function openWebGPU(fail: (deviceLost: boolean) => void): Promise<D
         let boundView: GPUTextureView | undefined;
         let group: GPUBindGroup;
         let buffer: GPUBuffer | undefined;
-        let previous: Floats | undefined;
+        let previous: DrawingData | undefined;
         let masked = false;
         // A shared pass still uses each layer's own local origin and buffers.
         const layer = (pose: Floats, count: number, mask?: Floats): DrawingLayer => {
-          if (!buffer || !previous?.length) throw new Error('Missing drawing batch.');
+          if (!buffer || !previous?.instances.length) throw new Error('Missing drawing batch.');
+          const { verticesPerInstance } = previous;
           const vertices = buffer;
           device.queue.writeBuffer(camera, 0, pose);
           if (mask || masked) device.queue.writeBuffer(camera, 32, mask ?? clearMask);
@@ -143,12 +144,13 @@ export async function openWebGPU(fail: (deviceLost: boolean) => void): Promise<D
             }
             pass.setBindGroup(0, group);
             pass.setVertexBuffer(0, vertices);
-            pass.draw(6, count);
+            pass.draw(verticesPerInstance, count);
           };
         };
         return {
           layer,
-          upload(data) {
+          upload(drawing) {
+            const data = drawing.instances;
             const limit = device.limits.maxBufferSize;
             if (data.byteLength > limit)
               throw new Error('Drawing exceeds the WebGPU vertex buffer limit.');
@@ -162,10 +164,10 @@ export async function openWebGPU(fail: (deviceLost: boolean) => void): Promise<D
               });
               previous = undefined;
             }
-            const { start, end } = changedRange(previous, data);
+            const { start, end } = changedRange(previous?.instances, data);
             if (end > start) device.queue.writeBuffer(buffer, start * 4, data, start, end - start);
-            const changed = end > start || previous?.length !== data.length;
-            previous = data;
+            const changed = end > start || previous?.instances.length !== data.length;
+            previous = drawing;
             return changed;
           },
           draw(pose, count, mask, underlays) {

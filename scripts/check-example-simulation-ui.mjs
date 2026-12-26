@@ -17,26 +17,31 @@ const bundle = await build({
     contents: `
 import React,{useState,useRef} from 'react';import {createRoot} from 'react-dom/client';
 import SimulationDialog from './plugins/spice-simulation/renderer/SimulationDialog';import SymbolGraphic from './components/SymbolGraphic';
-import {createReferenceExample} from './lib/reference-examples';
-import {createHomeExample} from './lib/create-home-example';
+import {openBrowserExample} from './lib/browser-home-example';
 import {serializeProject,projectSchematicPages} from './lib/project';
 import {loadWorkbenchPlugins} from './lib/workbench-plugins';
-function App(){const [project,setProject]=useState(createReferenceExample('reference-lm2596-to220-5-buck'));const [probe,setProbe]=useState(null);const host=useRef(null),wave=useRef(null);
+function App({initial,specimens}){const [project,setProject]=useState(initial);const [probe,setProbe]=useState(null);const host=useRef(null),wave=useRef(null);
 window.projectSource=serializeProject(project);
-window.showHardware=id=>{setProbe(null);setProject(createHomeExample(id));};
 window.renderedId=project.id;
 window.probeSource=()=>{
   const supply=projectSchematicPages(project).flatMap(({circuit})=>circuit.parts).find(p=>p.ref==='V1');
   setProbe({kind:'current',id:supply.id});
 };
-window.chooseExample=id=>{setProbe(null);setProject(createReferenceExample(id));};
-window.prepareModelReferenceRun=()=>{const p=createReferenceExample('reference-lm2596-to220-5-buck');delete p.simulationModels;setProject(p);setProbe({kind:'voltage',id:p.schematic.labels.find(label=>label.text==='VOUT').id});};
-const specimens=[['reference-lm2598-to220-7-buck','V1'],['reference-lm2598-to220-7-buck','V1',true],['reference-lm2596-to220-5-buck','V1']];
+window.chooseExample=async id=>{const next=await openBrowserExample(id);setProbe(null);setProject(next);return next.id;};
+window.prepareModelReferenceRun=async()=>{const p=await openBrowserExample('reference-lm2596-to220-5-buck');delete p.simulationModels;setProject(p);setProbe({kind:'voltage',id:p.schematic.labels.find(label=>label.text==='VOUT').id});};
 return <><div ref={host} className="simulation-settings-host" style={{width:280,height:720}}/><div ref={wave}/>
 <SimulationDialog project={project} fileId="00000000-0000-4000-8000-000000000001" visible sourcePending={false} probe={probe} settingsHost={host} waveformHost={wave} onWaveformVisibilityChange={()=>{}} onStoreModels={(models,expectedSource)=>{if(expectedSource!==serializeProject(project))return false;window.storedModelReferences=models;setProject({...project,simulationModels:models});return true;}}/>
 <div id="source-specimens" style={{position:'absolute',left:320,top:40,width:760,background:'white',padding:20}}><h2>Voltage source symbols</h2>
-{specimens.map(([id,ref,pulse])=>{const d=createReferenceExample(id).schematic,p=d.parts.find(p=>p.ref===ref);if(pulse)p.fields={...p.fields,'Sim.Type':'PULSE','OpenPE.SourceType':'PULSE','Sim.Params':'y1=0 y2=15 td=20n tr=20n tf=20n tw=25u per=50u'};return <div key={id+ref+!!pulse} style={{display:'flex'}}>{[0,90,180,270].map(angle=><svg key={angle} width="170" height="160" viewBox="-7 -7 14 14"><g transform={'rotate('+(-angle)+')'}><SymbolGraphic library={d.libraries[p.libId]} part={p} orientation={{rotation:angle}} showPinNames={false} showPinNumbers={false}/></g></svg>)}</div>})}</div></>}
-loadWorkbenchPlugins().then(()=>createRoot(document.getElementById('root')).render(<App/>));`,
+{specimens.map(([id,ref,pulse,d])=>{const p=d.parts.find(p=>p.ref===ref);if(pulse)p.fields={...p.fields,'Sim.Type':'PULSE','OpenPE.SourceType':'PULSE','Sim.Params':'y1=0 y2=15 td=20n tr=20n tf=20n tw=25u per=50u'};return <div key={id+ref+!!pulse} style={{display:'flex'}}>{[0,90,180,270].map(angle=><svg key={angle} width="170" height="160" viewBox="-7 -7 14 14"><g transform={'rotate('+(-angle)+')'}><SymbolGraphic library={d.libraries[p.libId]} part={p} orientation={{rotation:angle}} showPinNames={false} showPinNumbers={false}/></g></svg>)}</div>})}</div></>}
+async function mount(){
+  await loadWorkbenchPlugins();
+  const initial=await openBrowserExample('reference-lm2596-to220-5-buck');
+  const cases=[['reference-lm2598-to220-7-buck','V1'],['reference-lm2598-to220-7-buck','V1',true],['reference-lm2596-to220-5-buck','V1']];
+  const specimens=await Promise.all(cases.map(async ([id,ref,pulse])=>
+    [id,ref,pulse,(await openBrowserExample(id)).schematic]));
+  createRoot(document.getElementById('root')).render(<App initial={initial} specimens={specimens}/>);
+}
+void mount();`,
     resolveDir: process.cwd(),
     loader: 'tsx',
   },
@@ -115,7 +120,8 @@ try {
   await page.goto('http://localhost/');
   await page.waitForFunction(() => typeof window.chooseExample === 'function');
   for (const entry of manifest.examples) {
-    await page.evaluate((id) => window.chooseExample(id), entry.id);
+    const current = await page.evaluate((id) => window.chooseExample(id), entry.id);
+    await page.waitForFunction((id) => window.renderedId === id, current);
     await page.getByRole('button', { name: 'Run', exact: true }).waitFor();
     await page.waitForFunction(() => {
       const b = [...document.querySelectorAll('button')].find(
@@ -154,12 +160,8 @@ try {
   };
   for (const { id, file } of home.examples) {
     const [ms, microseconds, signal] = expectations[file];
-    const previous = await page.evaluate((id) => {
-      const current = window.renderedId;
-      window.showHardware(id);
-      return current;
-    }, id);
-    await page.waitForFunction((previous) => window.renderedId !== previous, previous);
+    const current = await page.evaluate((id) => window.chooseExample(id), id);
+    await page.waitForFunction((id) => window.renderedId === id, current);
     const run = page.getByRole('button', { name: 'Run', exact: true });
     await run.click({ trial: true });
     assert.equal(await page.getByRole('alert').count(), 0, file);
@@ -196,7 +198,7 @@ try {
   }
   await page.evaluate(() => {
     window.storedModelReferences = null;
-    window.prepareModelReferenceRun();
+    return window.prepareModelReferenceRun();
   });
   await page.waitForFunction(() => !JSON.parse(window.projectSource).simulationModels);
   const duration = page.getByRole('textbox', { name: 'Duration (ms)', exact: true });

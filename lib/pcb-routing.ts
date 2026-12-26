@@ -18,7 +18,7 @@ import {
   routePoints,
 } from './pcb-layout';
 import { pcbArc, transformPCBGraphic } from './pcb-geometry';
-import { pcbSegmentDistance } from './pcb-geometry-kernel';
+import { pcbGeometry, pcbSegmentDistance } from './pcb-geometry-kernel';
 import { pcbDimensionStrokes } from './pcb-routing-artwork';
 import { borrowPCBPadOutline } from './pcb-pad-contour';
 import {
@@ -77,14 +77,18 @@ type CheckedSegment = {
   ok: boolean;
   work: number;
 };
-type PreparedRouter = {
+type RouteBoundary = {
+  boundary: Polygon[];
+  boundaryEdges: [Point, Point][];
+  edgeCount: number;
+  kernel?: ReturnType<NonNullable<typeof pcbGeometry>['outline']>;
+};
+type PreparedRouter = RouteBoundary & {
   obstacles: readonly Obstacle[];
   tree?: ObstacleTree;
   sources?: WeakSet<object>;
   vertices: number;
   edgeMargin: number;
-  boundary: Polygon[];
-  boundaryEdges: [Point, Point][];
   boundaryNodes?: Point[];
   identity: symbol;
 };
@@ -93,7 +97,7 @@ type PreparedRouter = {
 type PCBRouterSession = {
   prepared: Map<string, PreparedRouter>;
   segments: Map<number, CheckedSegment>;
-  outlines: Map<string, Polygon[]>;
+  outlines: Map<string, RouteBoundary>;
   identities: WeakMap<object, number>;
   nextIdentity: number;
 };
@@ -159,20 +163,49 @@ function outlineIdentity(session: PCBRouterSession, board: PCB) {
   return key;
 }
 
-function boardOutline(board: PCB, session?: PCBRouterSession) {
-  if (!session) return boardPolygons(board);
-  const key = outlineIdentity(session, board);
-  if (key === undefined) return boardPolygons(board);
-  const saved = session.outlines.get(key);
+function boardOutline(board: PCB, session?: PCBRouterSession): RouteBoundary {
+  const key = session && outlineIdentity(session, board);
+  const saved = key === undefined ? undefined : session?.outlines.get(key);
   if (saved) return saved;
-  const polygons = boardPolygons(board);
-  session.outlines.set(key, polygons);
-  return polygons;
+  const boundary = boardPolygons(board);
+  let edgeCount = 0;
+  for (const shape of boundary) {
+    edgeCount += shape.outer.length;
+    for (const hole of shape.holes) edgeCount += hole.length;
+  }
+  if (edgeCount > 120_000) throw new Error(limitMessage);
+  // The margin is supplied at query time. Layers and widths in the same
+  // gesture can use one exact board snapshot, including footprint cutouts.
+  const kernel = pcbGeometry?.outline(boundary);
+  const boundaryEdges = kernel ? [] : boundary.flatMap(polygonEdges);
+  const result = { boundary, boundaryEdges, edgeCount, kernel };
+  if (key !== undefined) session?.outlines.set(key, result);
+  return result;
 }
 const blockedMessage =
   'Route blocked. Move around the obstacle or reduce the track width or clearance.';
 const limitMessage =
   'Routing exceeds the geometry limit. Use shorter waypoints or simplify the board.';
+const workLimit = 2_000_000;
+const counters = new WeakSet<() => void>();
+
+/** Only these counters can consume a whole run of visits in one call.
+ * Arbitrary callbacks may stop at any vertex and must run individually. */
+export function createPCBRouteBudget(message: string) {
+  let work = 0;
+  const spend = (units = 1) => {
+    work += units;
+    if (work > workLimit) throw new Error(message);
+  };
+  counters.add(spend);
+  return {
+    spend,
+    reset() {
+      work = 0;
+    },
+  };
+}
+
 function length(points: Point[]) {
   let total = 0;
   for (let i = 1; i < points.length; i++)
@@ -597,10 +630,12 @@ export function createPCBRouter(
   // No outline permits early layout work. An existing broken outline fails closed.
   if (preparedStation && edgeCuts)
     throw new Error('Dynamic routing cannot change the board outline.');
-  const boundary = preparedStation?.boundary ?? (edgeCuts ? boardOutline(board, session) : []);
+  const outline = preparedStation ?? (edgeCuts ? boardOutline(board, session) : undefined);
+  const boundary = outline?.boundary ?? [];
   const edgeMargin = preparedStation?.edgeMargin ?? margin + edgeTolerance;
-  const boundaryEdges = preparedStation?.boundaryEdges ?? boundary.flatMap(polygonEdges);
-  if (!preparedStation) vertices += boundaryEdges.length;
+  const boundaryEdges = outline?.boundaryEdges ?? [];
+  const edgeCount = outline?.edgeCount ?? 0;
+  if (!preparedStation) vertices += edgeCount;
   if (vertices > 120000) throw new Error(limitMessage);
 
   const tree = obstacleTree(obstacles);
@@ -612,6 +647,8 @@ export function createPCBRouter(
     edgeMargin,
     boundary,
     boundaryEdges,
+    edgeCount,
+    kernel: outline?.kernel,
     identity: Symbol(),
   };
   if (session && !preparedStation) session.prepared.set(routingKey, base);
@@ -640,10 +677,29 @@ export function createPCBRouter(
 
   function checker(budget?: (units?: number) => void) {
     let work = 0;
+    const individual = budget && !counters.has(budget);
     const spend = (units = 1) => {
       work += units;
-      if (work > 2_000_000) throw new Error(limitMessage);
+      if (work > workLimit) throw new Error(limitMessage);
       budget?.(units);
+    };
+    const charge = (units: number) => {
+      if (individual) {
+        for (let i = 0; i < units; i++) spend();
+      } else {
+        // A gesture spanning multiple checks may run out before this router.
+        // Charge its remaining visits before raising the local limit.
+        const remaining = workLimit - work;
+        if (units > remaining) {
+          if (remaining) spend(remaining);
+          throw new Error(limitMessage);
+        }
+        spend(units);
+      }
+    };
+    const checkResult = (result: number) => {
+      charge(Math.abs(result));
+      return result > 0;
     };
     const segmentBounds = (a: Point, b: Point): Bounds => ({
       minX: Math.min(a.x, b.x),
@@ -684,7 +740,9 @@ export function createPCBRouter(
       ) {
         const before = work;
         let ok = true;
-        if (boundary.length) {
+        if (base.kernel) {
+          ok = checkResult(base.kernel.segment(a, b, edgeMargin));
+        } else if (boundary.length) {
           ok = inBoard(a) && inBoard(b);
           if (ok)
             for (const edge of boundaryEdges) {
@@ -713,7 +771,7 @@ export function createPCBRouter(
           });
         if (!ok) return false;
       } else {
-        spend(saved.work);
+        charge(saved.work);
         if (!saved.ok) return false;
       }
       if (!dynamicTree) return true;
@@ -726,7 +784,7 @@ export function createPCBRouter(
         if (!segmentClear(points[i - 1], points[i])) return false;
       return true;
     };
-    return { clear, spend };
+    return { clear, spend, checkResult };
   }
   const invalidCoordinates = (points: Point[]) =>
     !points.length ||
@@ -751,7 +809,7 @@ export function createPCBRouter(
   function validateRegion(points: Point[], budget?: () => void): string {
     if (invalidCoordinates(points)) return 'Routing coordinates are outside the supported range.';
     try {
-      const { clear, spend } = checker(budget);
+      const { clear, spend, checkResult } = checker(budget);
       if (!clear(points.length > 2 ? points.concat(points[0]) : points)) return blockedMessage;
       if (points.length < 3) return '';
       const shape = { outer: points, holes: [] };
@@ -764,7 +822,8 @@ export function createPCBRouter(
       )
         return blockedMessage;
       // A complete board cutout can fit inside the sweep without touching its edges.
-      if (boundaryEdges.some(contained)) return blockedMessage;
+      if (base.kernel ? !checkResult(base.kernel.region(points)) : boundaryEdges.some(contained))
+        return blockedMessage;
       return '';
     } catch (error) {
       return (error as Error).message;

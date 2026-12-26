@@ -1,10 +1,11 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test from 'node:test';
 import * as THREE from 'three';
 import { modelCadKernelMesh } from '../components/model-cad-mesh';
 import { disposeModelGroup } from '../lib/model-mesh';
 import { extrudeModelCadSketch, prepareModelCadSketchContour } from '../lib/model-cad-sketch';
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { uid } from '../lib/circuit';
@@ -14,7 +15,6 @@ import {
   type ModelCadObject,
   type ModelCadVector,
 } from '../lib/model-cad';
-import { parseProject } from '../lib/project';
 import { createEnclosureStep } from '../server/enclosure-step.mjs';
 import {
   componentStepGeometry,
@@ -137,7 +137,7 @@ test(
   'native selected edges retain unrelated corners and agree between preview and STEP',
   { skip: process.env.OPENPE_TEST_MODEL_CAD !== '1', timeout: 120_000 },
   async () => {
-    const project = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+    const project = readExampleProject('emc-flyback-demo');
     const base: ModelCadObject = {
       ...body('selected-edge-base'),
       kind: 'box',
@@ -224,7 +224,7 @@ test(
   },
   async () => {
     // Explicit CAD-only -0 verification; no mesh solver, Electron, providers or downloads.
-    const fixture = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+    const fixture = readExampleProject('emc-flyback-demo');
     const pcb = JSON.stringify(fixture.pcb);
     const directory = `test-results/model-cad-kernel/${new Date().toISOString().replace(/[:.]/g, '-')}`;
     await mkdir(directory, { recursive: true });
@@ -434,7 +434,7 @@ test(
   'native planar Difference extrusion has a genuine open cut and matching analytical STEP volume',
   { skip: process.env.OPENPE_TEST_MODEL_CAD !== '1', timeout: 120_000 },
   async () => {
-    const project = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+    const project = readExampleProject('emc-flyback-demo');
     const outer = prepareModelCadSketchContour('rectangle', [
       { x: -10, y: -8 },
       { x: 10, y: 8 },

@@ -1,11 +1,11 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { createEmptyPCB } from '../lib/pcb-layout';
 import type { Footprint, Pad } from '../lib/pcb';
 import { padHasMaskOpening, solderMaskOpenings } from '../lib/pcb-solder-mask';
 import { intersectPolygons, type Polygon } from '../lib/pcb-polygons';
-import { parseProject, serializeProject } from '../lib/project';
+import { serializeProject } from '../lib/project';
 import manifest from '../resources/example-catalog/manifest.json';
 
 const pad: Pad = {
@@ -140,8 +140,8 @@ test('unsupported mask text stays in the project and produces a preview notice',
 
 test('mask previews preserve all nine curated projects and their source copper bytes', () => {
   for (const entry of manifest.examples) {
-    const source = readFileSync(`tests/fixtures/reference/${entry.file}.json`, 'utf8');
-    const project = parseProject(source);
+    const project = readExampleProject(entry.id);
+    const source = serializeProject(project);
     for (const side of ['front', 'back'] as const) {
       const { openings } = solderMaskOpenings(project.pcb!, side);
       assert.ok(openings.length > 0);

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { lstat, realpath, readFile, mkdir, open } from 'node:fs/promises';
+import { lstat, realpath, mkdir, open } from 'node:fs/promises';
 import { atomicWrite } from './atomic-write.mjs';
 import { logicalSuffixOfCanonical } from './host-path.cjs';
 import { footprintModels, parseProject, projectFootprintSource, projectPackageModelPaths } from './project-format.mjs';
@@ -235,16 +235,32 @@ function stableComponentStep(bytes) {
   return Buffer.concat([Buffer.from(header, 'latin1'), bytes.subarray(end)]);
 }
 
-export function registerComponentModels(app, store, libraries, files, createStep, resourceRoot) {
+export function registerComponentModels(
+  app,
+  store,
+  libraries,
+  files,
+  createStep,
+  resourceRoot,
+  packed = false,
+) {
   const drawings = new Set();
   let closed = false;
   app.post('/api/component-model/draw', async (req, res) => {
-    if (!req.body || !Object.hasOwn(req.body, 'bodies') ||
-        Object.keys(req.body).some((key) => key !== 'bodies' && key !== 'name'))
+    if (
+      !req.body ||
+      !Object.hasOwn(req.body, 'bodies') ||
+      Object.keys(req.body).some((key) => key !== 'bodies' && key !== 'name')
+    )
       return res.status(422).json({ error: 'Send component STEP bodies and an optional name.' });
     const { name, bodies } = req.body;
-    if (name !== undefined && (typeof name !== 'string' || !new RegExp(componentStepNamePattern).test(name)))
-      return res.status(422).json({ error: 'Use a model name of 1–48 letters, digits, underscores or hyphens.' });
+    if (
+      name !== undefined &&
+      (typeof name !== 'string' || !new RegExp(componentStepNamePattern).test(name))
+    )
+      return res
+        .status(422)
+        .json({ error: 'Use a model name of 1–48 letters, digits, underscores or hyphens.' });
     if (closed || drawings.size >= 2)
       return res.status(422).json({ error: 'Component drawing is busy. Retry shortly.' });
     const control = new AbortController();
@@ -338,14 +354,19 @@ export function registerComponentModels(app, store, libraries, files, createStep
       const body = req.body;
       if (
         !body ||
-        Object.keys(body).some((k) => !['source', 'fileId', 'footprintId', 'libraryId', 'index'].includes(k)) ||
+        Object.keys(body).some(
+          (k) => !['source', 'fileId', 'footprintId', 'libraryId', 'index'].includes(k),
+        ) ||
         typeof body.source !== 'string' ||
         !Number.isSafeInteger(body.index) ||
         body.index < 0 ||
         (body.libraryId === undefined
           ? typeof body.footprintId !== 'string'
-          : body.footprintId !== undefined || typeof body.libraryId !== 'string' || body.libraryId.length > 500) ||
-        (body.fileId !== undefined && (typeof body.fileId !== 'string' || !/^[a-f0-9-]{36}$/i.test(body.fileId)))
+          : body.footprintId !== undefined ||
+            typeof body.libraryId !== 'string' ||
+            body.libraryId.length > 500) ||
+        (body.fileId !== undefined &&
+          (typeof body.fileId !== 'string' || !/^[a-f0-9-]{36}$/i.test(body.fileId)))
       )
         throw new Error('Send the current project, component and model index.');
       const project = parseProject(body.source);
@@ -360,9 +381,10 @@ export function registerComponentModels(app, store, libraries, files, createStep
         const file = body.fileId ? files?.resolve(body.fileId) : undefined;
         if (body.fileId && file === undefined)
           throw new Error('The project file grant is unavailable.');
-        const pinned = file === null && footprint
-          ? await portableExampleModelBytes(footprint.libraryId, model.path)
-          : null;
+        const pinned =
+          file === null && footprint
+            ? await portableExampleModelBytes(footprint.libraryId, model.path, packed)
+            : null;
         const bytes = pinned || (await store.read(model.path, file));
         result = await libraries.parseStep(bytes, control.signal);
         if (body.fileId && files.resolve(body.fileId) !== file)

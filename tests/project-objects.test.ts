@@ -1,8 +1,8 @@
+import { createHomeExample } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPart, emptyCircuit, pinPositions, uid } from '../lib/circuit';
 import { exampleProject } from '../lib/project-example';
-import { createReferenceExample } from '../lib/reference-examples';
 import {
   createProject,
   exportKiCad,
@@ -110,7 +110,7 @@ test('components without simulation settings keep their canonical source free of
 });
 
 test('components own simulation and complete embedded packages, with default 3D transforms derived once', () => {
-  const project = createReferenceExample('reference-lm25017-wson8-flybuck');
+  const project = createHomeExample('reference-lm25017-wson8-flybuck');
   const before = structuredClone(project);
   const source = serializeProject(project);
   const document: ProjectDocument = JSON.parse(source);
@@ -217,7 +217,7 @@ test('network grouping retains explicit crossing, named-rail and excluded-pin an
 });
 
 test('Source changes to embedded 3D transforms and component deletion stay in the whole project', () => {
-  const project = createReferenceExample('reference-lm25017-wson8-flybuck');
+  const project = createHomeExample('reference-lm25017-wson8-flybuck');
   const document: ProjectDocument = JSON.parse(serializeProject(project));
   const component = document.schematic.components!.find((part) => part.footprints?.length)!;
   const footprint = component.footprints![0];
@@ -279,7 +279,7 @@ test('ambiguous duplicate ownership, parent links and obsolete layouts fail befo
     assert.throws(() => serviceParse(JSON.stringify(document)), /Invalid OpenPE project/);
   }
   const simulation = JSON.parse(
-    serializeProject(createReferenceExample('reference-lm2598-to220-7-buck')),
+    serializeProject(createHomeExample('reference-lm2598-to220-7-buck')),
   );
   const part = simulation.schematic.components.find((item: any) => item.reference === 'R1');
   part.simulation = { device: 'R', type: '=', pins: '1=+ 2=-', valueFormat: 'r=${VALUE}', parameters: 'r=99' };

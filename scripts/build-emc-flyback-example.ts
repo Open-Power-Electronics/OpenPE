@@ -3,13 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import {
-  importDocument,
-  projectNativeFiles,
-  projectFromNativeFiles,
-  serializeProject,
-  validateProject,
-} from '../lib/project';
+import { importDocument, projectNativeFiles, projectFromNativeFiles } from '../lib/project';
 import { parseKiCadPCB } from '../lib/kicad-pcb';
 import { runPCBDesignRules } from '../lib/pcb-drc';
 import { runSchematicERC } from '../lib/schematic-erc';
@@ -430,7 +424,6 @@ for (const kind of ['sch', 'pcb'])
 const project = importDocument(
   stableUpgrade(await readFile(`${conversion}/emc_flyback.kicad_sch`, 'utf8')),
 );
-project.id = stable('project');
 project.name = 'EMC Flyback';
 project.simulationModels = models.models.map((model) => ({ ...model }));
 project.schematic.title = 'EMC Flyback';
@@ -469,16 +462,6 @@ project.extensions[MODEL_CAD_EXTENSION] = emcFlybackModelCad(
   project.schematic,
   stable,
 );
-project.extensions['org.openpe.emc-flyback-example'] = {
-  id: 'emc-flyback-demo',
-  repository: 'https://github.com/ChengminLi/AI-PCB-layout',
-  commit: 'e1b9a64ac9ac306647fa30094932fb792d17e373',
-  path: 'examples/emc-flyback-demo',
-  license: 'CC-BY-4.0',
-  attribution: 'Chengmin Li and AI-PCB-layout contributors; KiCad library contributors',
-  changes:
-    'Native KiCad 7 board normalized to supported KiCad 10 records. Footprints are repositioned to clear courtyard overlaps and align local pad connections. Tracks use horizontal, vertical and 45-degree paths. Redundant local segments are removed and zones are refilled. Original nets, pad shapes, vias and retained track identities and locks are preserved. Passive Values retain only the nominal value; rating, dielectric, package and series text is preserved in Specifications fields. Instance Reference/Value text is arranged for legibility. Five power flags declare existing rails and the project symbol library carries the embedded LED, TL431DBZ and LTV-817S drawings. The drilled U-channel, vented cover and mounting hardware are 33 editable OpenPE CAD solids with slots aligned to the adjusted J1 and J3 positions. They replace the MECH1/MECH2 enclosure placeholders, which are omitted from PCB footprints and project footprint libraries. L2 and T1 use OpenPE analytical models aligned to the footprint pads. Original source files and static enclosure assets are pinned separately. Behavioural transient model and board-only thermal analysis are bounded approximations.',
-};
 const native = projectNativeFiles(project, filename);
 native.files.find((f) => f.name.endsWith('.kicad_pro'))!.source = settingsSource;
 // Retain normalized board setup and fields in Source as well as the editor model.
@@ -552,10 +535,6 @@ const finished = projectFromNativeFiles({
     ...original.files.filter((f) => f.encoding),
   ],
 });
-finished.id = project.id;
-finished.extensions['org.openpe.emc-flyback-example'] =
-  project.extensions['org.openpe.emc-flyback-example'];
-validateProject(finished);
 await writeHomeExampleNativeFiles(finished, 'emc-flyback-demo');
 await publishPowerGuides(stem, sourcing);
 await writeFile('resources/example-catalog/emc-flyback-packages.json', packages);
@@ -569,7 +548,6 @@ for (const [name, source] of [
   ),
 ])
   await writeFile('examples/emc-flyback/' + name, await readFile(source));
-await writeFile('lib/emc-flyback-example.json', serializeProject(finished) + '\n');
 console.log(
   JSON.stringify({ parts: projectSchematicSymbols(finished).parts.length, ...parsed.audit }),
 );

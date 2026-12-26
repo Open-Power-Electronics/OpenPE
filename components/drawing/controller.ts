@@ -359,7 +359,7 @@ export function createDrawingController() {
         return;
       }
       plane.surface ??= mountSurface(node, backend);
-      const changed = plane.surface.target.upload(drawing.instances);
+      const changed = plane.surface.target.upload(drawing);
       if (
         changed ||
         plane.origin?.x !== drawing.origin.x ||

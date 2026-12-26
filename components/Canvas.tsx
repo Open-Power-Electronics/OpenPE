@@ -1122,15 +1122,28 @@ export default function Canvas({
   function fit() {
     cancelGesture();
     viewport.flush();
-    // Include actual glyph extents, including long parameters and rotated labels.
-    // Anchor points alone can leave the beginning/end of text outside the fitted view.
-    // Measure through the complete viewport transform, including nested SVGs.
-    const textBounds: Point[] = [];
-    const canvasMatrix = svg.current?.getScreenCTM();
-    if (canvasMatrix) {
+    // Accumulate in drawing coordinates. Large sheets can have more points
+    // than a single Math.min/Math.max argument list can hold.
+    let minX = Infinity,
+      minY = Infinity,
+      maxX = -Infinity,
+      maxY = -Infinity;
+    function include({ x, y }: Point) {
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+
+    // Measure rotated text through the full viewport transform. Transient
+    // placement, highlight copies and clipped child previews have no extent
+    // of their own on the parent drawing.
+    const canvas = svg.current;
+    const canvasMatrix = canvas?.getScreenCTM();
+    if (canvas && canvasMatrix) {
       const inverse = canvasMatrix.inverse();
-      for (const text of svg.current!.querySelectorAll<SVGTextElement>(
-        'text:not([data-schematic-sheet-preview] *)',
+      for (const text of canvas.querySelectorAll<SVGTextElement>(
+        'text:not([data-export-exclude], [data-export-exclude] *)',
       )) {
         if (getComputedStyle(text).display === 'none') continue;
         const matrix = text.getScreenCTM();
@@ -1138,61 +1151,53 @@ export default function Canvas({
         const box = text.getBBox();
         const transform = inverse.multiply(matrix);
         for (const x of [box.x, box.x + box.width])
-          for (const y of [box.y, box.y + box.height]) {
-            const point = new DOMPoint(x, y).matrixTransform(transform);
-            textBounds.push({ x: point.x, y: point.y });
-          }
+          for (const y of [box.y, box.y + box.height])
+            include(new DOMPoint(x, y).matrixTransform(transform));
       }
     }
-    const pts = [
-      ...textBounds,
-      ...(layers.symbols
-        ? [
-            ...doc.parts.filter((part) => visibleIds.has(part.id)),
-            ...doc.parts
-              .filter((part) => visibleIds.has(part.id))
-              .flatMap((p) =>
-                visibleSchematicPins(p, doc.libraries[p.libId]).map((pin) => pin.point),
-              ),
-          ]
-        : []),
-      ...(layers.wires
-        ? [
-            ...doc.wires.filter((wire) => visibleIds.has(wire.id)).flatMap((w) => [w.a, w.b]),
-            ...doc.junctions.filter((point) => visibleIds.has(point.id)),
-          ]
-        : []),
-      ...(layers.labels ? doc.labels.filter((label) => visibleIds.has(label.id)) : []),
-      ...(layers.labels ? sheetPorts : []),
-      ...(layers.symbols ? schematicSheetCorners(sheetBlocks) : []),
-      ...(layers.noConnects
-        ? (doc.noConnects || []).filter((point) => visibleIds.has(point.id))
-        : []),
-      ...doc.parts.flatMap((p) =>
-        [
-          ...(visibleIds.has(fieldId(p.id, 'Reference'))
-            ? [symbolAnnotation(p, doc.libraries[p.libId], 'Reference')]
-            : []),
-          ...(visibleIds.has(fieldId(p.id, 'Value'))
-            ? [symbolAnnotation(p, doc.libraries[p.libId], 'Value')]
-            : []),
-        ].filter((p): p is NonNullable<typeof p> => !!p),
-      ),
-      ...(layers.notes
-        ? schematicTexts(doc.original).filter((text) => visibleIds.has(text.id))
-        : []),
-      ...(layers.notes ? schematicPolylines(doc.original).flatMap((line) => line.points) : []),
-      ...(layers.notes ? schematicNoteBoxCorners(doc.original) : []),
-      ...(layers.notes ? schematicImageCorners(doc.original) : []),
-    ];
-    if (!pts.length) {
+
+    for (const part of doc.parts) {
+      const library = doc.libraries[part.libId];
+      if (layers.symbols && visibleIds.has(part.id)) {
+        include(part);
+        for (const pin of visibleSchematicPins(part, library)) include(pin.point);
+      }
+      for (const field of ['Reference', 'Value'] as const) {
+        if (!visibleIds.has(fieldId(part.id, field))) continue;
+        const annotation = symbolAnnotation(part, library, field);
+        if (annotation) include(annotation);
+      }
+    }
+    if (layers.symbols) for (const corner of schematicSheetCorners(sheetBlocks)) include(corner);
+    if (layers.wires) {
+      for (const wire of doc.wires) {
+        if (!visibleIds.has(wire.id)) continue;
+        include(wire.a);
+        include(wire.b);
+      }
+      for (const junction of doc.junctions) if (visibleIds.has(junction.id)) include(junction);
+    }
+    if (layers.labels) {
+      for (const label of doc.labels) if (visibleIds.has(label.id)) include(label);
+      for (const port of sheetPorts) include(port);
+    }
+    if (layers.noConnects)
+      for (const point of doc.noConnects ?? []) if (visibleIds.has(point.id)) include(point);
+    if (layers.notes) {
+      for (const text of schematicTexts(doc.original)) if (visibleIds.has(text.id)) include(text);
+      for (const line of schematicPolylines(doc.original))
+        for (const point of line.points) include(point);
+      for (const corner of schematicNoteBoxCorners(doc.original)) include(corner);
+      for (const corner of schematicImageCorners(doc.original)) include(corner);
+    }
+    if (minX === Infinity) {
       setView({ x: 0, y: 0, width: 185 });
       return;
     }
-    const minX = Math.min(...pts.map((p) => p.x)) - 17,
-      maxX = Math.max(...pts.map((p) => p.x)) + 24,
-      minY = Math.min(...pts.map((p) => p.y)) - 22,
-      maxY = Math.max(...pts.map((p) => p.y)) + 24;
+    minX -= 17;
+    maxX += 24;
+    minY -= 22;
+    maxY += 24;
     const width = Math.max(maxX - minX, (maxY - minY) / ratio);
     setView({ x: (minX + maxX - width) / 2, y: (minY + maxY - width * ratio) / 2, width });
   }

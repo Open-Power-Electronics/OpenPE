@@ -10,7 +10,7 @@ import { child, children, copySExpr, parseSExpr, quote, type SExpr, val } from '
 import manifest from '../resources/example-catalog/sources/pfc-boost-stm32/manifest.json';
 import { pfcEnclosure } from './pfc-boost-stm32-model-cad';
 import { withModelCad } from '../lib/model-cad';
-import { serializeProject, projectNativeFiles } from '../lib/project';
+import { projectNativeFiles } from '../lib/project';
 import { runModelCadStep } from '../server/model-cad-kernel.mjs';
 import { addPfcController, controllerPinout } from './pfc-controller';
 import { pfcModuleStep, moduleName } from './pfc-module-step';
@@ -672,7 +672,4 @@ for (const [name, bytes] of assets) {
   await mkdir(path.dirname(path.join(target, name)), { recursive: true });
   await writeExampleFile(path.join(target, name), bytes);
 }
-// Browser development reads a separate generated native data set. Desktop
-// discovery and opening always use the files in the original folder.
-await writeExampleFile('lib/pfc-boost-stm32-example.json', serializeProject(finished) + '\n');
 console.log('Generated ' + target);

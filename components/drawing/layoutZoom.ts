@@ -1,4 +1,3 @@
-import type { Point } from '@/lib/circuit';
 import type {
   BoardLayer,
   BoardLine,
@@ -16,7 +15,7 @@ import { pcbTextDisplayValue } from '@/lib/pcb-text';
 import { netOpacity, pcbDisplayInk } from '../PCBSelectionPaint';
 import { visibleDrillPads, type LayoutFootprintLayerPass } from '../layoutLayerPasses';
 import type { ZoneOutlineDrawing } from '../pcbPresentationAnalysis';
-import { fade, type Ink, type PlanePaint } from './geometry';
+import { fade, type PlanePaint } from './geometry';
 import type { viaPasses } from './layout';
 
 type Parts = ReadonlyMap<string, { ref: string; value: string }>;
@@ -187,20 +186,6 @@ export function zoomOutlinePlanes(
     const visible = zonesByLayer.get(layer);
     if (!visible || visible.some((zone) => zone.nativeOutlineArcs || pcbZoneCircle(zone))) continue;
     planes.set('outlines-' + layer, (batch) => {
-      // Bound the expansion of a single extremely long dashed edge before
-      // packing it. Each edge can intersect one extra dash at a corner.
-      let remaining = 65_536;
-      const draw = (points: readonly Point[], ink: Ink, closed = false) => {
-        if (points.length < 2) return;
-        const end = closed ? points.length : points.length - 1;
-        for (let i = 0; i < end; i++) {
-          const a = points[i],
-            b = points[(i + 1) % points.length];
-          remaining -= 1 + Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 0.85);
-          if (remaining < 0) throw new RangeError('Excessive outline dashes.');
-        }
-        batch.path(closed ? [...points, points[0]] : points, 0.08, ink, [0.5, 0.35], 'butt');
-      };
       for (const zone of visible) {
         const drawing = outlines.get(zone.id);
         if (!drawing) throw new Error('Missing zone outline.');
@@ -208,9 +193,10 @@ export function zoomOutlinePlanes(
           pcbDisplayInk(pcbLayerColor(layer), selected.has(zone.id), zone.locked),
         );
         if (drawing.strokes) {
-          for (const stroke of drawing.strokes) draw(stroke, ink);
+          for (const stroke of drawing.strokes) batch.zoneOutline(stroke, ink);
         } else {
-          for (const ring of [zone.outline, ...(zone.holes ?? [])]) draw(ring, ink, true);
+          for (const ring of [zone.outline, ...(zone.holes ?? [])])
+            batch.zoneOutline(ring, ink, true);
         }
       }
     });

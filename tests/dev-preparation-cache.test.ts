@@ -377,6 +377,29 @@ test('relocated shared catalog and pinned footprints invalidate default preparat
   assert.equal(preparations, 4);
 });
 
+test('creating host services is cacheable and a damaged service invalidates preparation', async (t) => {
+  const { root } = await fixture(t);
+  const server = path.join(root, 'server');
+  await mkdir(server);
+  const services = (await readdir('server')).filter((name) => name.endsWith('-format.mjs'));
+  const kernel = 'clipper-format.mjs';
+  assert.ok(services.includes(kernel));
+  const run = () =>
+    withDevPreparationCache({
+      root,
+      logger: { status: () => {}, error: () => {} },
+      prepare: async () => {
+        for (const name of services) await writeFile(path.join(server, name), name);
+      },
+    });
+  assert.equal(await run(), false);
+  assert.equal(await run(), true, 'Preparation can reuse the first complete generated set.');
+  await writeFile(path.join(server, kernel), 'corrupt');
+  assert.equal(await run(), false);
+  assert.equal(await readFile(path.join(server, kernel), 'utf8'), kernel);
+  assert.equal(await run(), true);
+});
+
 test('preparation hashes complete input streams without whole-file reads', async (t) => {
   const f = await fixture(t);
   const bytes = Buffer.alloc(3 * 256 * 1024 + 17, 'a');

@@ -331,8 +331,14 @@ The [shared 2D renderer](ARCHITECTURE.md#shared-2d-drawing) paints the grid,
 straight and curved tracks, ordinary copper pad bodies, vias and accepted
 polygon fills. Each physical copper layer retains the order of its fills,
 zone outlines, tracks, pads and vias. Silkscreen, fabrication, courtyard and
-board outline passes draw solid lines, circles, open arcs and straight-edged
-polygons on their own layers. Copper pad numbers and net names share the
+board outline passes draw solid lines, circles, open arcs, straight-edged
+polygons and native rectangles on their own layers. A filled rectangle
+aligned with its local axes uses one WebGPU instance for body and border.
+A hollow rectangle with square or rounded corners can use one instance
+when its short and long sides span at most 16 and 64 stroke widths
+respectively. Larger square-cornered frames use four edges and larger
+rounded frames retain SVG paint to avoid shading the empty interior.
+Copper pad numbers and net names share the
 pad pass at ordinary scales and return to native text for close inspection.
 Layout shapes SVG pad labels and PCB captions at a fixed 64-unit em with
 geometric precision. Their transforms supply physical dimensions, rotation
@@ -352,7 +358,10 @@ in SVG.
 
 Trimmed coincident outlines share the visible strokes with SVG and restart
 the dash pattern at each new subpath. The complete outline remains available
-for picking.
+for picking. The CPU carries dash phase across corners in double precision,
+clips blank ends and splits long strips in a gap every 256 periods. The
+WebGPU fragment shader computes coverage for the 0.5 mm stroke and 0.35 mm
+gap over each pixel, including when a pixel spans several periods.
 The transient pass declines arc and circle outlines and bounds the estimated
 dash count at 65,536 per layer. Drills use the same visible pad layers and
 vias as the vector pass. Slots, offsets, backdrills, machined openings and
@@ -879,6 +888,16 @@ unsupported; interactive connected track drag uses Shove independently.
 Absent outlines permit early routing,
 broken outlines fail.
 
+For a closed outline the router takes a private numeric snapshot of the
+outer rings and cutouts. The Rust WebAssembly kernel checks endpoint
+containment and edge clearance. For a swept region it also checks for cutouts
+entirely inside the motion. It skips distant groups of 16 edges while charging
+the same visits in the same order. Only the router's own counters batch these
+charges. Caller callbacks can stop on any visit, including on a cache hit.
+A different snapshot replaces the current one in that realm. TypeScript owns
+the routing decision, work limit and cancellation, and runs the same geometry
+checks directly when the kernel is unavailable.
+
 Routers capture obstacle support planes during construction. Private detour
 hulls are clipped from that numeric snapshot only when search needs them;
 direct checks retain their exact geometry and work bounds. Successful hints
@@ -1156,6 +1175,10 @@ The PCB module filters offset obstacles by vertical extent, prunes narrow
 cores and joins holes with doubled bridges at native six-decimal precision.
 For pour subtraction and complex priority offsets, Rust enumerates crossings
 of each inverted integer scanline in stable adjacent-exchange order.
+After the initial pass, only edges that moved left in the previous pass
+can cross another predecessor. Rust uses the emitted pairs to revisit those
+edges in order. This takes at most one comparison per edge plus one per
+crossing, with limits of 1,000,000 edges and 500,000 pairs per row.
 The private adapter in `lib/pcb-clearance-sweep.ts` uses the pinned
 `clipper-lib` 6.4.2 engine for intersection coordinates, winding, ties and
 polygon construction. It never changes a shared prototype. A row exceeding
@@ -2702,7 +2725,9 @@ Passing the bundled PCB directly compares against its saved contours.
 | `tests/model-cad.test.ts`, `tests/model-cad-emc.test.ts`, `tests/model-cad-step.test.ts`, `tests/model-cad-kernel.test.ts`, `tests/model-cad-host.test.ts`, `tests/model-cad-scene.test.ts`, `tests/model-picking.test.ts`       | CAD schemas/proof gates/EMC construction/native round trips/STEP/kernel transport/retained meshes/picking                                                                                                                                         |
 | `$env:OPENPE_TEST_MODEL_CAD = '1'; npm test -- tests/model-cad-kernel-native.test.ts`                                                                                                                                            | Opt-in real bundled CAD kernel preview/STEP agreement and empty-result rejection                                                                                                                                                                  |
 | `tests/model-cad-selection.test.ts`, `tests/model-cad-faces.test.ts`, `tests/model-cad-operand-ghosts.test.ts`                                                                                                                   | Typed selection, analytic face hits/paint and selectable operand resource ownership                                                                                                                                                               |
-| `node scripts/check-layout-ui.mjs`, `node scripts/check-layout-routing-ui.mjs`, `node scripts/check-layout-track-drag-ui.mjs`                                                                                                    | Isolated Layout editing/preview integration                                                                                                                                                                                                       |
+| `tests/pcb-geometry-kernel.test.ts` | Numeric parity, work limits, cutouts, contacts, pours and native bytes with and without Rust |
+| `node scripts/check-layout-sync-ui.mjs`, `node scripts/check-layout-ui.mjs` | Linked sync and interactive editing with an isolated workspace and mocked desktop bridge |
+| `node scripts/check-layout-routing-ui.mjs`, `node scripts/check-layout-track-drag-ui.mjs` | Isolated Layout routing and drag previews |
 | `node scripts/check-model-cad-ui.mjs`, `node scripts/check-object-retention-ui.mjs`                                                                                                                                              | Isolated CAD focus/drafts and retained scenes                                                                                                                                                                                                     |
 | `node scripts/check-object-retention-ui.mjs --status-layout`                                                                                                                                                                     | Three drawing/inspector regions, drawing-only footers, aligned actions, mode header, sidebar resize/visibility, retained cameras and Grid keyboard/IME focus                                                                                      |
 | `node scripts/check-model-cad-ui.mjs --ground`, `tests/model-ground-scene.test.ts`                                                                                                                                               | Fixed XY reference frame, independent visibility/Grid Off, retained resources/camera, keyboard/IME, zoom-stable centered extents and bounded compact ruler scaling without native edits                                                           |

@@ -73,7 +73,7 @@ npm run dev
 
 If dependency installation skipped scripts, run `npm run postinstall` before starting Electron.
 
-`npm run dev` prepares PCB geometry, formats and Home assets, verifies or downloads the
+`npm run dev` prepares the Rust module, formats and Home assets, verifies or downloads the
 prebuilt solver resources, prepares Pulsim and starts Electron with renderer hot reload. Use
 `npm run dev -- --verbose` for preparation logs. If a solver release is
 unavailable, prepare [a verified local archive or rebuild](#solver-release-access).
@@ -105,7 +105,7 @@ Prepare missing CAD/thermal resources with `npm run thermal:prepare`, ngspice wi
 | `npm run typecheck`        | Check architecture boundaries and TypeScript                      |
 | `npm test`                 | Prepare geometry and formats, check architecture and run tests    |
 | `npm run build:geometry`   | Compile or verify the local PCB WebAssembly module                |
-| `npm run build:format`     | Generate schemas, validators and service bundles                  |
+| `npm run build:format`     | Generate schemas, validators, services, Home previews and packs   |
 | `npm run examples:prepare` | Prepare portable Home assets and verify original projects         |
 | `npm run build`            | Prepare resources and build the renderer                          |
 | `npm run package`          | Build and check the host installer                                |
@@ -134,7 +134,19 @@ generate the ignored `next-env.d.ts` and route types. `npm run dev` and
 
 ## Packaging
 
-`npm run package` prepares libraries, regenerates brand assets, builds the renderer and invokes electron-builder for local output. It then checks the packaged service's runtime modules.
+`npm run package` prepares libraries, regenerates brand assets, builds the
+desktop renderer and invokes electron-builder for local output. It then
+checks packaged resources and service modules. See the
+[build boundaries](ARCHITECTURE.md#storage-and-build-boundaries) for the
+differences between a desktop package and a standalone renderer build.
+
+OpenPE's interface is in English. Desktop packages keep English (US and UK),
+Simplified Chinese and Traditional Chinese for Chromium's own prompts and
+menus. Before the first window opens, the packaged app selects the primary
+system language or an explicit Chromium `--lang` choice. Chinese script and
+region select Simplified or Traditional Chinese. Other unsupported languages
+use US English. This leaves keyboard input, Unicode project text and
+application documents unchanged.
 
 | Host        | Output                                                                                                        |
 | ----------- | ------------------------------------------------------------------------------------------------------------- |
@@ -192,6 +204,7 @@ separate maintainer rebuild and reviewed pin update before a candidate can ship.
 | `test-results/`              | Check outputs, temporary profiles, audit inputs and [benchmark snapshots](LAYOUT.md#examples-and-verification) |
 | `.next/dev/`, `.next/cache/` | Local development output and rebuildable compiler caches                                                       |
 | `out/`, `release/`           | Exported renderer, packages and maintainer solver archives                                                     |
+| `lib/home-preview-sheets.json`, `lib/home-project-data/` | [Vector thumbnails and per-project native browser packs](EXAMPLES.md#thumbnail-and-project-data) |
 | `tmp/`                       | Local experiments                                                                                              |
 
 Review ignored paths with `git status --ignored --short` before cleanup. Stop

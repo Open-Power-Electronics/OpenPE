@@ -1,10 +1,11 @@
+import { exampleWorkspaceSource } from './format-test-project.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 
-const source = await readFile('lib/emc-flyback-example.json', 'utf8');
+const source = exampleWorkspaceSource('emc-flyback-demo');
 const bundle = await build({
   stdin: {
     contents: `

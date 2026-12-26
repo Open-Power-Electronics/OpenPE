@@ -5,6 +5,7 @@ import { readFile, mkdir, readdir } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
+import { createHomeExample } from './format-test-project.mjs';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 
 import { fillSource, readSource, selectSourceFile } from './source-editor-test-helpers.mjs';
@@ -2733,16 +2734,12 @@ async function checkInBrowser(changesOnly) {
         });
       }
       await runChecks(browser, true, { project: createBlankProject(), check: checkBoardChanges });
-      const { createReferenceExample } = await tsImport(
-        '../lib/reference-examples.ts',
-        import.meta.url,
-      );
       const { parameterizedHomeProject } = await tsImport(
         '../tests/fixtures/model-parameters.ts',
         import.meta.url,
       );
       await runChecks(browser, true, {
-        project: createReferenceExample('reference-lm2596-to220-5-buck'),
+        project: createHomeExample('reference-lm2596-to220-5-buck'),
         check: checkSourceValueChanges,
       });
       await runChecks(browser, true, {

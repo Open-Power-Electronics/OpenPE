@@ -1,3 +1,4 @@
+import { createHomeExample } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
@@ -6,7 +7,6 @@ import path from 'node:path';
 import { startServer } from '../server/index.mjs';
 import { serializeProject } from '../lib/project';
 import { FileGrants } from '../electron/file-grants.cjs';
-import { createHomeExample } from '../lib/create-home-example';
 import { createBlankProject } from '../lib/create-blank-project';
 import { attachOnlineFootprint } from '../lib/library-project-assets';
 import { parseSExpr } from '../lib/sexpr';

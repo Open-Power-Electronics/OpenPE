@@ -1,7 +1,6 @@
+import { createHomeExample } from '../scripts/read-example-project';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createReferenceExample } from '../lib/reference-examples';
-import { createHomeExample } from '../lib/create-home-example';
 import { displayPartValue, partFields } from '../lib/library';
 import { prepareSourceConversion } from '../lib/simulation-source-conversion';
 import { simulationSourceProperties } from '../lib/part-properties';
@@ -31,7 +30,7 @@ function convert(core: ProjectCore, ref: string, type: 'DC' | 'PULSE' | 'SIN') {
 }
 
 test('source waveform conversion compiles the selected type, preserves geometry and is one undo edit', () => {
-  const project = createReferenceExample('reference-lm2598-to220-7-buck'),
+  const project = createHomeExample('reference-lm2598-to220-7-buck'),
     core = new ProjectCore(project);
   const before = core.getSnapshot();
   const original = before.project!.schematic.parts.find((p) => p.ref === 'V1')!;
@@ -79,7 +78,7 @@ test('Home reference inputs compile the converted native source fields', () => {
 });
 
 test('invalid source drafts and cross-family changes never convert or mutate the accepted source', () => {
-  const project = createReferenceExample('reference-lm2598-to220-7-buck'),
+  const project = createHomeExample('reference-lm2598-to220-7-buck'),
     part = project.schematic.parts.find((p) => p.ref === 'V1')!;
   const before = structuredClone(part);
   const rows = [

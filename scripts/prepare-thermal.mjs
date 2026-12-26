@@ -12,13 +12,13 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 import { t as listTar } from 'tar';
+import unzip from 'yauzl';
 import {
   assertSolverPlatforms,
   hostSolverPlatform,
@@ -33,8 +33,6 @@ import {
 } from './solver-release.mjs';
 
 const exec = promisify(execFile);
-const require = createRequire(import.meta.url);
-const unzip = require('yauzl');
 const workspace = fileURLToPath(new URL('../', import.meta.url));
 const root = path.join(workspace, 'resources/thermal/1');
 const downloads = path.join(workspace, '.openpe/downloads');

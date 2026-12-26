@@ -80,6 +80,7 @@ export async function startServer({
   modelLister = listAgentModels,
   pluginServiceFactory = createPluginService,
   libraryRoot = '',
+  packedLibraries = false,
   nextpcbFetcher = fetch,
   jlcpcbFetcher = fetch,
   libraryModelFetcher = fetch,
@@ -126,6 +127,7 @@ export async function startServer({
   const app = express();
   const libraries = createLibraryService({
     root: libraryRoot || undefined,
+    packed: packedLibraries,
     dataDir,
     nextpcbFetcher,
     jlcpcbFetcher,
@@ -283,6 +285,7 @@ export async function startServer({
     componentModelFiles,
     componentStepRunner,
     thermalRoot,
+    packedLibraries,
   );
   registerAppearance(app, dataDir, atomicWrite);
   const agentNotificationsEnabled = registerAgentSettings(app, dataDir, atomicWrite);

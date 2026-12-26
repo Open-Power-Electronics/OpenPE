@@ -3,6 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
+import { readExampleProject } from './format-test-project.mjs';
 import {
   selectLayoutLayer,
   setLayoutVisibility,
@@ -11,7 +12,6 @@ import {
 
 const { emptyCircuit } = await tsImport('../lib/circuit.ts', import.meta.url);
 const { createEmptyPCB, padPosition } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
-const { parseProject } = await tsImport('../lib/project.ts', import.meta.url);
 const { parseKiCadPCB } = await tsImport('../lib/kicad-pcb.ts', import.meta.url);
 
 // Coordinate-based pointer input in an isolated renderer, without native access,
@@ -1135,7 +1135,7 @@ try {
     },
   );
 
-  const emc = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+  const emc = readExampleProject('emc-flyback-demo');
   emc.pcb = parseKiCadPCB(
     await readFile('tests/fixtures/emc-track-drag-kicad10-source.kicad_pcb', 'utf8'),
     emc.schematic,

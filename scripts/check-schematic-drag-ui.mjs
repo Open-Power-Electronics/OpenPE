@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile } from 'node:fs/promises';
-import { build } from 'esbuild';
+import { mkdir, mkdtemp } from 'node:fs/promises';
+import { mountSchematicFixture } from './renderer-fixture-helpers.mjs';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { readSource } from './source-editor-test-helpers.mjs';
@@ -14,10 +14,6 @@ const { emptyCircuit, createPart, pinPositions, parseCircuit, uid } = await tsIm
 const { createProject, serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
 const { projectNetGroups } = await tsImport('../lib/project-net-groups.ts', import.meta.url);
 const { onWire } = await tsImport('../lib/wiring.ts', import.meta.url);
-const { defaultAppearance, defaultLayoutPreferences } = await tsImport(
-  '../lib/appearance.ts',
-  import.meta.url,
-);
 const { defaultAgentPreferences } = await tsImport('../lib/workspace-state.ts', import.meta.url);
 const d = emptyCircuit();
 d.parts.push(createPart(d, 'R', 25.4, 25.4), createPart(d, 'C', 76.2, 25.4));
@@ -39,7 +35,7 @@ const topology = (circuit) =>
     .map((g) => [...g.pins, ...g.labels.map((index) => circuit.labels[index].id)].sort())
     .filter((g) => g.length)
     .sort();
-let state = {
+const state = {
   version: 2,
   documents: [
     {
@@ -53,25 +49,11 @@ let state = {
     },
   ],
   activeDocumentId: '00000000-0000-4000-8000-000000000001',
-  provider: 'codex',
+  ...defaultAgentPreferences,
   effort: 'low',
-  approvalMode: 'review',
-  models: defaultAgentPreferences.models,
 };
-const bundle = await build({
-  stdin: {
-    contents:
-      "import React from 'react'; import {createRoot} from 'react-dom/client'; import Workspace from './components/DesktopWorkspace'; createRoot(document.getElementById('root')).render(<Workspace/>);",
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  outdir: 'test-results/schematic-drag-bundle',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
-});
-await mkdir('test-results/schematic-drag', { recursive: true });
+await mkdir('test-results', { recursive: true });
+const shots = await mkdtemp('test-results/schematic-drag-');
 const browser = await chromium.launch({
   channel:
     process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
@@ -82,59 +64,10 @@ try {
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.addInitScript(() => {
-    window.openpe = {
-      titleBarOverlay: false,
-      writeWorkspaceRecovery: async (content) => {
-        await fetch('http://localhost/api/state', {
-          method: content === null ? 'DELETE' : 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: content ?? undefined,
-        });
-      },
-      connection: async () => ({ base: 'http://localhost', token: 'test' }),
-      newFile: async () => crypto.randomUUID(),
-      listExamples: async () => ({ entries: [], warnings: [] }),
-      listRecent: async () => ({ initialized: true, entries: [], warnings: [] }),
-      onRecentChanged: () => () => {},
-      projectDirectory: async () => ({ entries: [], truncated: false }),
-      releaseFile: async () => {},
-      setDirty: async () => {},
-      onCloseRequested: () => () => {},
-    };
-  });
-  await page.route('http://localhost/**', async (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname === '/api/state') {
-      if (route.request().method() === 'GET') return route.fulfill({ json: state });
-      state = route.request().postDataJSON();
-      return route.fulfill({ json: null });
-    }
-    if (url.pathname === '/api/agent-settings')
-      return route.fulfill({ json: { followUpMode: 'queue' } });
-    if (url.pathname === '/api/appearance')
-      return route.fulfill({ json: { ...defaultAppearance, leftButtonDrag: 'drag-any' } });
-    if (url.pathname === '/api/layout-preferences')
-      return route.fulfill({ json: defaultLayoutPreferences });
-    if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
-    if (url.pathname === '/api/models')
-      return route.fulfill({ json: { models: [], defaultModel: '' } });
-    if (url.pathname === '/api/workbench-plugins') return route.fulfill({ json: { plugins: [] } });
-    if (/^\/(brand|agents|cursors)\/[\w.-]+\.(svg|png)$/.test(url.pathname))
-      return route.fulfill({
-        contentType: url.pathname.endsWith('.svg') ? 'image/svg+xml' : 'image/png',
-        body: await readFile('public' + url.pathname),
-      });
-    if (url.pathname.startsWith('/api/')) throw new Error(`Unexpected API call: ${url.pathname}`);
-    return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
-  });
-  await page.goto('http://localhost');
-  for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
-    await page.addStyleTag({ content: await readFile(file, 'utf8') });
-  for (const output of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
-    await page.addStyleTag({ content: output.text });
-  await page.addScriptTag({
-    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
+  await mountSchematicFixture(page, {
+    state,
+    plugins: { plugins: [] },
+    appearance: { leftButtonDrag: 'drag-any' },
   });
   const button = (name) => page.getByRole('button', { name, exact: true });
   const canvas = page.getByTestId('schematic-canvas');
@@ -300,11 +233,14 @@ try {
     { center: [25.4, 45.72], color: paint },
     { center: [76.2, 45.72], color: paint },
   ]);
-  assert.ok(await highlight.evaluate((node, id) => {
-    const adjacent = node.ownerSVGElement.querySelector(`[data-selection-id="${id}"] > g > line`);
-    return Boolean(adjacent.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
-  }, d.wires[2].id), 'Selection paint sits above the neighboring wire at the bend.');
-  await page.screenshot({ path: 'test-results/schematic-drag/preview.png' });
+  assert.ok(
+    await highlight.evaluate((node, id) => {
+      const adjacent = node.ownerSVGElement.querySelector(`[data-selection-id="${id}"] > g > line`);
+      return Boolean(adjacent.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }, d.wires[2].id),
+    'Selection paint sits above the neighboring wire at the bend.',
+  );
+  await page.screenshot({ path: shots + '/preview.png' });
   await page.mouse.up();
   const moved = await currentCircuit();
   assert.equal(moved.wires.length, 3);

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 
 export type InspectorSize = { width?: number; height?: number };
 export type InspectorSizing = { size: InspectorSize; onResize: (size: InspectorSize) => void };
@@ -64,11 +65,16 @@ export default function InspectorResize({
     const maxWidth = Math.max(0, limit.width);
     const maxHeight = Math.max(0, limit.height);
     const minimumWidth = minWidth ?? (panel.classList.contains('part-inspector') ? 280 : 224);
-    onResize({
+    const next = {
       ...size,
       ...(axis !== 'height' && { width: Math.min(maxWidth, Math.max(minimumWidth, width)) }),
       ...(axis !== 'width' && { height: Math.min(maxHeight, Math.max(160, height)) }),
-    });
+    };
+    if (size.width === next.width && size.height === next.height) return;
+    // A queued gutter move can otherwise commit inside the drawing's
+    // ResizeObserver, changing its bounds after the camera measured them.
+    if (gutter) flushSync(() => onResize(next));
+    else onResize(next);
   }
 
   function blocked() {

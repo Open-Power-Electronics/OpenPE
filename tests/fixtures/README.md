@@ -6,18 +6,17 @@ to run it.
 
 ## Projects and geometry
 
-Home opens [native projects](../../docs/EXAMPLES.md#original-project-directories-and-portable-assets)
-on desktop. Tests that need writable examples use isolated directories.
-[Example regeneration](../../docs/EXAMPLES.md#regeneration-and-resource-preparation)
-owns the generated snapshots and pinned inputs.
+Tests read [native projects](../../docs/EXAMPLES.md#original-project-directories-and-portable-assets)
+directly from `examples/`. Writable checks use isolated copies. Keep independent
+test expectations separate from [generated Home data](../../docs/EXAMPLES.md#thumbnail-and-project-data).
 
 <!-- prettier-ignore -->
 | Input | Coverage |
 | --- | --- |
-| [Reference snapshots](reference/) | Nine curated Home designs for conversion, portability and analysis checks |
+| [Home baseline](home-baseline.json) | Reviewed file contents, model paths, conversion provenance, XML netlists and applicable SPICE decks and defaults |
 | [Schematic hierarchy](schematic-hierarchy/README.md) | Native nested sheets for discovery, pin editing, netlist export and drawing |
 | [Track drag cases](emc-track-drag-kicad10.json) and [source board](emc-track-drag-kicad10-source.kicad_pcb) | KiCad 10.0.1 reference geometry for track movement and point picking |
-| [PCB point queries](pcb-point-queries.ts) | Exhaustive selection oracle and interleaved points from the EMC Flyback snapshot |
+| [PCB point queries](pcb-point-queries.ts) | Exhaustive selection oracle and interleaved points from the native EMC Flyback board |
 | [RC circuit](../../lib/project-example.ts) | Small in-memory project for document and PCB tests, also serialized by [browser fixtures](../../scripts/format-test-project.mjs) |
 | [Switching stage](switching-stage.ts) | Ideal high-side Buck for compiler, timing, heat and opt-in solver checks |
 | [Two-unit symbol](two-unit-symbol.ts) | Distinct schematic targets for Agent references and applied changes |

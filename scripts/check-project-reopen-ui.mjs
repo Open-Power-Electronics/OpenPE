@@ -2,7 +2,9 @@ import { formatTestProjectSource } from './format-test-project.mjs';
 import { runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { build } from 'esbuild';
+import { buildRendererFixture, fixtureResponse } from './renderer-fixture-helpers.mjs';
+import { homeExampleCard, openHomeExample } from './home-example-test-helpers.mjs';
+import homeManifest from '../resources/example-catalog/home-manifest.json' with { type: 'json' };
 import { chromium } from 'playwright';
 import {
   fillSource,
@@ -14,15 +16,9 @@ import { readOriginalExamples } from './original-example-test-helpers.mjs';
 
 // Isolated renderer with an in-memory native bridge; never launches Electron.
 const source = formatTestProjectSource();
-const manifest = JSON.parse(await readFile('resources/example-catalog/manifest.json', 'utf8'));
-const firstExampleButton = `Open ${manifest.examples[0].title} example`;
-const secondExampleButton = `Open ${manifest.examples[1].title} example`;
-const defaults = await readOriginalExamples();
-const firstOriginal = defaults.find((entry) => entry.key === `example:${manifest.examples[0].id}`);
-// Host listings: catalog discovery by resource root and the pinned EMC shortcut.
-const homeManifest = JSON.parse(
-  await readFile('resources/example-catalog/home-manifest.json', 'utf8'),
-);
+const [first, second] = homeManifest.references;
+const defaults = await readOriginalExamples([first.id, second.id, 'emc-flyback-demo']);
+const firstOriginal = defaults.find((entry) => entry.key === `example:${first.id}`);
 const home = {
   examples: [...homeManifest.examples, ...homeManifest.references].map(
     ({ id, title, description, root }) => ({ id, title, description, section: root }),
@@ -36,19 +32,7 @@ const home = {
       pinned: true,
     })),
 };
-const bundle = await build({
-  stdin: {
-    contents:
-      "import React from 'react'; import {createRoot} from 'react-dom/client'; import Workspace from './components/DesktopWorkspace'; createRoot(document.getElementById('root')).render(<Workspace/>);",
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  outdir: 'test-results/project-reopen-ui-bundle',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
-});
+const mountFixture = await buildRendererFixture();
 const browser = await chromium.launch({
   channel:
     process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
@@ -129,12 +113,8 @@ try {
       if (route.request().method() === 'DELETE') recovery = null;
       return route.fulfill({ json: recovery });
     }
-    if (url.pathname === '/api/agent-settings')
-      return route.fulfill({ json: { followUpMode: 'queue' } });
-    if (url.pathname === '/api/appearance') return route.fulfill({ json: null });
-    if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
-    if (url.pathname === '/api/models')
-      return route.fulfill({ json: { models: [], defaultModel: '' } });
+    const json = fixtureResponse(url.pathname);
+    if (json !== undefined) return route.fulfill({ json });
     if (/^\/(brand|agents|cursors)\/[\w.-]+\.(svg|png)$/.test(url.pathname))
       return route.fulfill({
         contentType: url.pathname.endsWith('.svg') ? 'image/svg+xml' : 'image/png',
@@ -143,9 +123,7 @@ try {
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
   await page.goto('http://localhost');
-  for (const path of ['app/globals.css', 'app/workspace.css'])
-    await page.addStyleTag({ content: await readFile(path, 'utf8') });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await mountFixture(page);
   const button = (name) => page.getByRole('button', { name, exact: true });
   const projects = () => page.locator('.project-navigation [data-project-id]');
   const expectProjects = async (count) => {
@@ -155,9 +133,9 @@ try {
       count,
     );
   };
-  const revealReferences = () => button('Load more').click();
-  await revealReferences();
-  await button(firstExampleButton).evaluate((el) => {
+  await (
+    await homeExampleCard(page, first.title)
+  ).evaluate((el) => {
     el.click();
     el.click();
   });
@@ -198,8 +176,7 @@ try {
     false,
     'The retained editor must not participate in the Home layout.',
   );
-  await revealReferences();
-  await button(firstExampleButton).click();
+  await openHomeExample(page, first.title);
   await page.getByRole('textbox', { name: 'Project file source', exact: true }).waitFor();
   assert.equal(await readSource(page), '{unfinished source');
   assert.equal(await projects().first().getAttribute('data-project-id'), firstId);
@@ -209,12 +186,10 @@ try {
   );
   await expectProjects(1);
   await button('Home').click();
-  await revealReferences();
-  await button(secondExampleButton).click();
+  await openHomeExample(page, second.title);
   await expectProjects(2);
   await button('Home').click();
-  await revealReferences();
-  await button(firstExampleButton).click();
+  await openHomeExample(page, first.title);
   assert.equal(
     await readSource(page),
     '{unfinished source',
@@ -232,8 +207,7 @@ try {
   await button('Rename').click();
   await expectProjects(2);
   await button('Home').click();
-  await revealReferences();
-  await button(firstExampleButton).click();
+  await openHomeExample(page, first.title);
   await expectProjects(2);
   assert.equal((await readNativeProject(page)).schematic.title, 'Renamed Reference schematic');
   await button('Open project').click();
@@ -309,8 +283,7 @@ try {
     await expectProjects(count);
   }
   await button('Home').click();
-  await revealReferences();
-  await button(firstExampleButton).click();
+  await openHomeExample(page, first.title);
   assert.equal((await readNativeProject(page)).schematic.title, 'Renamed Reference schematic');
   await expectProjects(12);
   await projects().first().click({ button: 'right' });
@@ -318,8 +291,7 @@ try {
   await button('Discard').click();
   await expectProjects(11);
   await button('Home').click();
-  await revealReferences();
-  await button(firstExampleButton).click();
+  await openHomeExample(page, first.title);
   await expectProjects(12);
   assert.equal(
     await projects().last().getAttribute('data-project-id'),
@@ -333,9 +305,7 @@ try {
   const retained = recovery.documents.at(-1);
   recovery = { ...recovery, documents: [retained], activeDocumentId: retained.id };
   await page.reload();
-  for (const path of ['app/globals.css', 'app/workspace.css'])
-    await page.addStyleTag({ content: await readFile(path, 'utf8') });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await mountFixture(page);
   await page.getByTestId('schematic-canvas').waitFor();
   assert.equal(await page.evaluate(() => window.exampleCalls[0].exampleKey), firstOriginal.key);
   assert.equal(await page.evaluate(() => window.exampleCalls[0].id), retained.id);
@@ -363,8 +333,7 @@ try {
     };
     requestAnimationFrame(frame);
   });
-  await revealReferences();
-  await button(firstExampleButton).click();
+  await openHomeExample(page, first.title);
   await page.getByTestId('schematic-canvas').waitFor();
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
   const frames = await page.evaluate(() => {
@@ -403,9 +372,7 @@ try {
       response.request().postDataJSON().documents[0].localExample === false,
   );
   await page.reload();
-  for (const path of ['app/globals.css', 'app/workspace.css'])
-    await page.addStyleTag({ content: await readFile(path, 'utf8') });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await mountFixture(page);
   await page.getByTestId('schematic-canvas').waitFor();
   assert.equal(
     await page.evaluate(() => window.exampleCalls.length),
@@ -459,9 +426,7 @@ try {
   const distinct = recovery.documents.map((item) => item.id);
   assert.equal(new Set(distinct).size, 3);
   await page.reload();
-  for (const path of ['app/globals.css', 'app/workspace.css'])
-    await page.addStyleTag({ content: await readFile(path, 'utf8') });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await mountFixture(page);
   await expectProjects(3);
   assert.deepEqual(
     (await projects().evaluateAll((nodes) => nodes.map((node) => node.dataset.projectId))).sort(),

@@ -1,11 +1,17 @@
 // Opt-in desktop coverage. Run only at the user's explicit request, after build.
-import { _electron as electron } from 'playwright';
+import { desktopTestPage, launchDesktopTest } from './electron-test-launch.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileMenuAction } from './file-menu-test-helpers.mjs';
 import { nativeFileState, nativeFilterFiles } from './native-file-test-helpers.mjs';
-import { readSource, fillSource, projectHistory } from './source-editor-test-helpers.mjs';
+import {
+  fillSource,
+  projectHistory,
+  readSource,
+  readSourceTexts,
+  selectSourceFile,
+} from './source-editor-test-helpers.mjs';
 import { projectFromNativeFiles } from '../server/project-format.mjs';
 
 const dir = path.resolve('test-results', 'history-' + Date.now());
@@ -37,38 +43,16 @@ const diskFiles = async () =>
       names.map(async (name) => [name, await readFile(path.join(nativeDir, name), 'utf8')]),
     ),
   );
-const application = await electron.launch({
-  ...(process.env.OPENPE_EXECUTABLE
-    ? { executablePath: process.env.OPENPE_EXECUTABLE, args: [] }
-    : { args: ['.'] }),
-  env: {
-    ...process.env,
-    OPENPE_TEST: '1',
-    OPENPE_DATA_DIR: path.join(dir, 'profile'),
-    OPENPE_DEV_URL: '',
-  },
-});
+const application = await launchDesktopTest(path.join(dir, 'profile'));
 try {
-  const page = await application.firstWindow();
-  await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show());
+  const page = await desktopTestPage(application);
   page.setDefaultTimeout(30_000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const button = (name) => page.getByRole('button', { name, exact: true });
   const history = page.getByRole('region', { name: 'Git', exact: true });
-  const selectFile = async (name) =>
-    page
-      .getByRole('navigation', { name: 'Project files', exact: true })
-      .getByRole('button', { name, exact: true })
-      .click();
-  const sourceFiles = async () => {
-    const files = {};
-    for (const name of names) {
-      await selectFile(name);
-      files[name] = await readSource(page);
-    }
-    return files;
-  };
+  const selectFile = (name) => selectSourceFile(page, name);
+  const sourceFiles = () => readSourceTexts(page, names);
   await page.getByRole('region', { name: 'Welcome to OpenPE', exact: true }).waitFor();
   await application.evaluate(({ dialog }, file) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });

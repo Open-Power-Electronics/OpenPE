@@ -1,12 +1,11 @@
 // Isolated renderer regression: saved waveform visibility and restore races; no Electron/solver.
+import { exampleWorkspaceSource } from './format-test-project.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 
-const flyBuckSource = JSON.parse(await readFile('lib/reference-examples.json', 'utf8'))[
-  'reference-lm25017-wson8-flybuck'
-];
+const flyBuckSource = exampleWorkspaceSource('reference-lm25017-wson8-flybuck');
 const bundle = await build({
   stdin: {
     contents: `

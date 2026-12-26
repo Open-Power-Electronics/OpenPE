@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { _electron as electron } from 'playwright';
+import { desktopTestPage, launchDesktopTest } from './electron-test-launch.mjs';
 import { projectFromNativeFiles, readAssemblyArchive } from '../server/project-format.mjs';
 import { fileMenuAction } from './file-menu-test-helpers.mjs';
 import { nativeFileState } from './native-file-test-helpers.mjs';
@@ -25,20 +25,11 @@ await mkdir(design, { recursive: true });
 await mkdir(copy);
 const destination = path.join(design, 'New circuit.kicad_pro');
 const copyDestination = path.join(copy, 'Copied circuit.kicad_pro');
-const app = await electron.launch({
-  args: ['.'],
-  env: {
-    ...process.env,
-    OPENPE_TEST: '1',
-    OPENPE_DEV_URL: '',
-    OPENPE_DATA_DIR: path.join(dir, 'profile'),
-  },
-});
+const app = await launchDesktopTest(path.join(dir, 'profile'));
 const evidence = { directory: dir, steps: [] };
 let freshApp;
 try {
-  const page = await app.firstWindow();
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show());
+  const page = await desktopTestPage(app);
   page.setDefaultTimeout(30_000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -216,20 +207,11 @@ try {
 
   await app.evaluate(({ app }) => app.exit(0));
   await app.close();
-  freshApp = await electron.launch({
-    args: ['.'],
-    env: {
-      ...process.env,
-      OPENPE_TEST: '1',
-      OPENPE_DEV_URL: '',
-      OPENPE_DATA_DIR: path.join(dir, 'fresh-profile'),
-    },
-  });
-  const freshPage = await freshApp.firstWindow();
+  freshApp = await launchDesktopTest(path.join(dir, 'fresh-profile'));
+  const freshPage = await desktopTestPage(freshApp);
   freshPage.setDefaultTimeout(30_000);
   const freshErrors = [];
   freshPage.on('pageerror', (error) => freshErrors.push(error.message));
-  await freshApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show());
   await freshPage.getByRole('region', { name: 'Welcome to OpenPE', exact: true }).waitFor();
   assert.equal(await freshPage.locator('.project-navigation .project-folder').count(), 0);
   await freshApp.evaluate(({ dialog }, filePath) => {

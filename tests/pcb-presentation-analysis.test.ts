@@ -1,5 +1,5 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createPCBDisplaySession } from '../components/pcbCommitFill';
 import {
@@ -29,7 +29,7 @@ import type { RuleCheckResult } from '../lib/design-rule-checks';
 import { createEmptyPCB, setPCBTrackProperties } from '../lib/pcb-layout';
 import { filledCopperPolygons, polygonPath, refreshPCBFill } from '../lib/pcb-polygons';
 import { createPCBTrackDrag } from '../lib/pcb-track-drag';
-import { parseProject, projectNativeFiles } from '../lib/project';
+import { projectNativeFiles } from '../lib/project';
 import { pcbFillRuleContext } from '../lib/pcb-clearance-sources';
 
 function fixture() {
@@ -809,7 +809,7 @@ test('Proxy reads retain actual stationary edits even when descriptors report th
 });
 
 test('EMC dynamic fill preview reuses copper and connectivity and retains Core/native/undo parity', async () => {
-  const project = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+  const project = readExampleProject('emc-flyback-demo');
   for (const y of [0.5, -0.5]) {
     const core = new ProjectCore(project);
     const basis = core.getSnapshot().project!.pcb!;
@@ -869,7 +869,7 @@ test('EMC dynamic fill preview reuses copper and connectivity and retains Core/n
 });
 
 test('preparation detaches successful local records without trusting caller freeze or accepting invalid global IDs', async () => {
-  const project = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+  const project = readExampleProject('emc-flyback-demo');
   const core = new ProjectCore(project);
   const basis = core.getSnapshot().project!.pcb!;
   const board: PCB = {

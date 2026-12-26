@@ -15,6 +15,7 @@ const requireFromTest = createRequire(import.meta.url);
 type StartupOptions = {
   packaged?: boolean;
   argv?: string[];
+  languages?: string[];
   installedVersion?: string;
   env?: Record<string, string>;
   loadGate?: Promise<void>;
@@ -26,6 +27,7 @@ type StartupOptions = {
 function desktopStartup({
   packaged = false,
   argv = [],
+  languages = ['en-US'],
   installedVersion = '0.1.1',
   env = {},
   loadGate,
@@ -33,6 +35,9 @@ function desktopStartup({
   installUpdate = async () => {},
   closeService = () => {},
 }: StartupOptions = {}) {
+  const switches = new Map<string, string>();
+  const language = argv.find((arg) => arg.startsWith('--lang='));
+  if (language) switches.set('lang', language.slice('--lang='.length));
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
   const opened: unknown[] = [];
   const modelPreparations: unknown[][] = [];
@@ -49,8 +54,7 @@ function desktopStartup({
   let revocations = 0;
   let updateModuleLoads = 0;
   let jlcpcbFetcher!: typeof fetch;
-  let preparations = 0,
-    grants = 0,
+  let grants = 0,
     bootstrap: Promise<void> | undefined,
     release!: () => void,
     window!: TestWindow;
@@ -120,13 +124,10 @@ function desktopStartup({
         constructor(...args: unknown[]) {
           exampleRoots.push(args[0] as string);
         }
-        async prepare() {
-          preparations++;
-          await gate;
-          return ['An unrelated example model is unavailable.'];
-        }
-        async openDefault(key: unknown) {
+        async openDefault(key: unknown, { checkOrigin }: { checkOrigin: () => void }) {
           opened.push(key);
+          if (key === 'first') await gate;
+          checkOrigin();
           return { key };
         }
       },
@@ -140,6 +141,15 @@ function desktopStartup({
     electron: {
       app: {
         isPackaged: packaged,
+        getPreferredSystemLanguages: () => languages,
+        commandLine: {
+          getSwitchValue: (key: string) => switches.get(key) ?? '',
+          removeSwitch: (key: string) => switches.delete(key),
+          appendSwitch(key: string, value: string) {
+            assert.ok(!switches.has(key));
+            switches.set(key, value);
+          },
+        },
         getPath: () => path.resolve('isolated-test-data'),
         getVersion: () => installedVersion,
         setPath: () => {},
@@ -262,6 +272,7 @@ function desktopStartup({
 
   return {
     bootstrap,
+    switches,
     loading,
     handlers,
     vendorRequests,
@@ -280,9 +291,6 @@ function desktopStartup({
     get jlcpcbFetcher() {
       return jlcpcbFetcher;
     },
-    get preparations() {
-      return preparations;
-    },
     get revocations() {
       return revocations;
     },
@@ -298,6 +306,28 @@ function desktopStartup({
   };
 }
 
+test('packaged Chromium chooses only shipped languages before opening a window', async () => {
+  for (const [preferred, requested, expected] of [
+    ['zh-CN', 'de-DE', 'en-US'],
+    ['fr-FR', '', 'en-US'],
+    ['zh-HK', '', 'zh-TW'],
+    ['zh-Hant', 'zh-Hans', 'zh-CN'],
+    ['zh_SG.UTF-8', '', 'zh-CN'],
+    ['en_GB', '', 'en-GB'],
+    ['en-US', 'zh-MO', 'zh-TW'],
+    ['C', '', 'en-US'],
+  ]) {
+    const startup = desktopStartup({
+      packaged: true,
+      languages: [preferred, 'zh-CN'],
+      argv: requested ? ['--lang=' + requested] : [],
+      env: { OPENPE_TEST: '1' },
+    });
+    assert.equal(startup.switches.get('lang'), expected);
+    await startup.bootstrap;
+  }
+});
+
 test('desktop windows use the current brand icon in source and packaged builds', async () => {
   const development = desktopStartup({ env: { OPENPE_DEV_URL: 'http://127.0.0.1:3000' } });
   const packaged = desktopStartup({ packaged: true, env: { OPENPE_TEST: '1' } });
@@ -307,6 +337,7 @@ test('desktop windows use the current brand icon in source and packaged builds',
   assert.equal(packaged.window.options.icon, path.resolve('out/brand/openpe-window.ico'));
   assert.deepEqual(packaged.modelIds, ['ai.openpe.desktop']);
   assert.deepEqual(development.modelIds, []);
+  assert.equal(development.switches.has('lang'), false);
 });
 
 test('desktop notification channels reject subframes before reading workspace state', async () => {
@@ -323,7 +354,7 @@ test('desktop notification channels reject subframes before reading workspace st
   }
 });
 
-test('desktop Home skips example preparation while explicit opens share its checked barrier', async () => {
+test('desktop Home grants no examples and separate opens do not wait for each other', async () => {
   const startup = desktopStartup();
   await startup.bootstrap;
   const {
@@ -348,8 +379,8 @@ test('desktop Home skips example preparation while explicit opens share its chec
   assert.equal(modelPreparations.length, 0, 'Home does not read prepared model resources.');
   assert.deepEqual(exampleRoots, [path.resolve('examples')]);
   assert.deepEqual(saveRoots, exampleRoots);
-  assert.equal(startup.preparations, 0, 'Loading Home does not prepare or check example assets.');
-  assert.deepEqual(recent, [], 'Loading Home never records example preparation as recent use.');
+  assert.deepEqual(opened, [], 'Loading Home does not open example projects.');
+  assert.deepEqual(recent, [], 'Loading Home never records recent use.');
   assert.equal(handlers.has('openpe:example-preparation'), false);
   const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
   const openHomepage = handlers.get('openpe:open-library-homepage')! as (
@@ -365,26 +396,40 @@ test('desktop Home skips example preparation while explicit opens share its chec
   await openHomepage(event, 'easyeda');
   assert.deepEqual(external, ['https://lceda.cn/', 'https://easyeda.com/']);
   assert.equal(await handlers.get('openpe:new')!(event), 'grant-1');
-  assert.equal(
-    startup.preparations,
-    0,
-    'Creating an ordinary project does not check example assets.',
-  );
+  assert.deepEqual(opened, [], 'Creating an ordinary project does not open examples.');
 
   const open = handlers.get('openpe:open-default-example')!;
   const first = open(event, 'first') as Promise<unknown>;
   const second = open(event, 'second') as Promise<unknown>;
-  assert.equal(startup.preparations, 1);
-  assert.deepEqual(opened, [], 'No selected example opens before the preparation barrier.');
+  event.sender.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false });
+  event.sender.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true });
+  assert.deepEqual(await second, { key: 'second' });
+  assert.equal(recent.length, 1);
   release();
-  assert.deepEqual(await Promise.all([first, second]), [{ key: 'first' }, { key: 'second' }]);
-  assert.deepEqual(opened, ['first', 'second']);
+  assert.deepEqual(await first, { key: 'first' });
   assert.deepEqual(await open(event, 'third'), { key: 'third' });
-  assert.equal(startup.preparations, 1, 'Later opens reuse the completed shared preparation.');
+  assert.deepEqual(opened, ['first', 'second', 'third']);
   assert.equal(modelPreparations.length, 0, 'Opening original examples never rewrites sidecars.');
   assert.equal(recent.length, 3, 'Only selected example opens enter Recent.');
   assert.deepEqual(changed, Array(3).fill('openpe:recent-changed'));
 });
+
+for (const reason of ['did-start-navigation', 'render-process-gone', 'closed']) {
+  test(`an outstanding example open cannot record recent use after ${reason}`, async () => {
+    const startup = desktopStartup();
+    await startup.bootstrap;
+    const { webContents } = startup.window;
+    const event = { sender: webContents, senderFrame: webContents.mainFrame };
+    const open = startup.handlers.get('openpe:open-default-example')!;
+    const first = open(event, 'first') as Promise<unknown>;
+    if (reason === 'closed') startup.window.emit(reason);
+    else webContents.emit(reason, { isMainFrame: true, isSameDocument: false });
+    startup.release();
+    await assert.rejects(first, /opening request changed/);
+    assert.deepEqual(startup.recent, []);
+    assert.deepEqual(startup.changed, []);
+  });
+}
 
 test('only an updated packaged launch offers a dismissible notice for the installed version', async () => {
   const normal = desktopStartup({ packaged: true, installedVersion: '0.2.2' });

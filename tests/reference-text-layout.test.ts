@@ -1,11 +1,12 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { connectorRowSeparator } from './home-schematic-fixture';
 import { readFileSync } from 'node:fs';
 import manifest from '../resources/example-catalog/manifest.json';
-import snapshots from '../lib/reference-examples.json';
 import { arrangeExampleText } from '../lib/example-layout';
 import { pinPositions, serializeCircuit, type Circuit } from '../lib/circuit';
-import { importDocument, parseProject, serializeProject } from '../lib/project';
+import { importDocument, serializeProject } from '../lib/project';
 import { symbolAnnotation, unitGraphics } from '../lib/library';
 import { child, children, num, parseSExpr, val, type SExpr } from '../lib/sexpr';
 import { prepareReferenceSimulation } from '../scripts/reference-simulation';
@@ -48,28 +49,6 @@ function field(symbol: SExpr, name: 'Reference' | 'Value') {
   return property;
 }
 
-function connectorRowSeparator(circuit: Circuit) {
-  const connectors = circuit.parts.filter(
-    (part) => /^J\d+$/.test(part.ref) && /^Connector(?:_|:)/.test(part.libId),
-  );
-  const connectorIds = new Set(connectors.map((part) => part.id));
-  const rowBottom = Math.max(
-    ...connectors.flatMap((part) =>
-      pinPositions(part, circuit.libraries[part.libId]).map((pin) => pin.y),
-    ),
-  );
-  const circuitTop = Math.min(
-    ...circuit.parts
-      .filter((part) => !connectorIds.has(part.id) && !part.libId.startsWith('power:'))
-      .flatMap((part) => [
-        part.y,
-        ...pinPositions(part, circuit.libraries[part.libId]).map((pin) => pin.y),
-      ]),
-  );
-  assert.ok(circuitTop > rowBottom, 'The connector row is separate from the physical circuit.');
-  return (rowBottom + circuitTop) / 2;
-}
-
 // Solver node names depend on traversal order, so compare the complete partition
 // of original terminals instead. This also covers excluded connector pins.
 function originalConnections(circuit: Circuit, original: Circuit) {
@@ -105,7 +84,7 @@ for (const entry of manifest.examples) {
     prepareReferenceSimulation(prepared, entry.id, entry.modelId);
     arrangeExampleText(prepared, entry.id);
     assert.deepEqual(originalConnections(prepared, original), expected);
-    const published = parseProject((snapshots as Record<string, string>)[entry.id]).schematic;
+    const published = readExampleProject(entry.id).schematic;
     // The curated LM2735 symbol shortens the two unused pins that touch
     // EN in the pinned source. Both must remain isolated after routing.
     const expectedPublished = structuredClone(expected);
@@ -208,8 +187,8 @@ for (const entry of manifest.examples) {
   });
 
   test(`${entry.id}: stable template text anchors survive native roundtrip and repeat arrangement`, () => {
-    const source = (snapshots as Record<string, string>)[entry.id];
-    const project = parseProject(source);
+    const project = readExampleProject(entry.id);
+    const source = serializeProject(project);
     arrangeExampleText(project.schematic, entry.id);
     assert.equal(
       serializeProject(project),

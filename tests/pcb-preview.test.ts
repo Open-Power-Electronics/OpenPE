@@ -1,6 +1,6 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { createEmptyPCB } from '../lib/pcb-layout';
 import type { BoardZone, PCB, Footprint } from '../lib/pcb';
 import { boardPolygons, copperPolygons, padPolygon, type Polygon } from '../lib/pcb-polygons';
@@ -262,9 +262,7 @@ test('priority resolves different-net overlaps, and geometry limits fail without
   assert.throws(() => copperPolygons(pcb), /geometry work limit/);
 });
 test('3D model transforms survive canonical/native round trips and use board millimetres on both sides', () => {
-  const project = parseProject(
-    readFileSync(`tests/fixtures/reference/${manifest.examples[0].file}.json`, 'utf8'),
-  );
+  const project = readExampleProject(manifest.examples[0].id);
   const f = project.pcb!.footprints[0];
   assert.ok(f.models?.length);
   f.models[0].opacity = 0.3;
@@ -335,9 +333,7 @@ test('rounded and chamfered pads use their actual dimensions and rotation', () =
 });
 for (const entry of manifest.examples)
   test(`${entry.id}: finite bounded board/copper previews preserve complete canonical bytes`, () => {
-    const project = parseProject(
-      readFileSync(`tests/fixtures/reference/${entry.file}.json`, 'utf8'),
-    );
+    const project = readExampleProject(entry.id);
     const before = serializeProject(project),
       board = project.pcb!;
     const rings = [...boardPolygons(board), ...[...copperPolygons(board).values()].flat()];

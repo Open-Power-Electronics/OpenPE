@@ -211,28 +211,32 @@ test('development preparation overlaps solver checks and formats without racing 
   await delay(0);
   assert.equal(calls.length, 2, 'Home preparation waits for the thermal runtime.');
   resources.get('prepare-thermal.mjs')!.finish();
-  await until(() => calls.length === 7);
+  await until(() => calls.length === 6);
   resources.get('prepare-ngspice.mjs')!.finish();
   await preparing;
   assert.deepEqual(
-    calls.map((call) => path.basename(call.args.at(-1)!)),
+    calls.map((call) => path.basename(call.args.find((arg) => arg.startsWith('scripts/'))!)),
     [
       'prepare-thermal.mjs',
       'build-format.mjs',
       'prepare-ngspice.mjs',
       'prepare-emc-analytical-models.ts',
       'download-manufacturer-models.mjs',
-      'download-example-models.ts',
       'prepare-default-examples.ts',
       'prepare-pulsim.mjs',
     ],
+  );
+  assert.ok(
+    calls
+      .find((call) => call.args.includes('scripts/prepare-default-examples.ts'))
+      ?.args.includes('--sidecars'),
   );
   for (const call of calls) {
     assert.equal(call.file, process.execPath);
     assert.notEqual(call.options.shell, true);
     assert.equal(call.options.windowsHide, true);
     assert.equal(call.options.env?.OPENPE_DEV_FIXTURE, 'retained');
-    if (call.args.at(-1)!.endsWith('.ts')) assert.ok(call.args.includes('tsx'));
+    if (call.args.some((arg) => arg.endsWith('.ts'))) assert.ok(call.args.includes('tsx'));
   }
 });
 

@@ -1,7 +1,8 @@
+import { exampleWorkspaceSource } from './format-test-project.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { build } from 'esbuild';
+import { buildRendererFixture, fixtureResponse } from './renderer-fixture-helpers.mjs';
 import { chromium } from 'playwright';
 import { readSource, selectSourceFile, fillSource } from './source-editor-test-helpers.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
@@ -13,9 +14,7 @@ const stems = ['lm2735-msop8-sepic', 'lmr12010-sot236-buck'];
 const reviewed = JSON.parse(await readFile('resources/example-catalog/ic-datasheets.json', 'utf8'));
 const records = stems.map((stem) => reviewed.find((record) => record.example.file === stem));
 const ids = stems.map(() => crypto.randomUUID());
-const sources = await Promise.all(
-  stems.map((stem) => readFile(`tests/fixtures/reference/${stem}.json`, 'utf8')),
-);
+const sources = records.map(({ example }) => exampleWorkspaceSource(example.id));
 let recovery = {
   version: 2,
   documents: sources.map((source, index) => ({
@@ -33,18 +32,8 @@ let recovery = {
   ...structuredClone(defaultAgentPreferences),
 };
 restoreWorkspace(recovery);
-const bundle = await build({
-  stdin: {
-    contents: `import React from 'react';import {createRoot} from 'react-dom/client';
-    import Workspace from './components/DesktopWorkspace';createRoot(document.getElementById('root')).render(<Workspace/>);`,
-    loader: 'tsx',
-    resolveDir: process.cwd(),
-  },
-  bundle: true,
-  write: false,
-  outdir: 'test-results/datasheets-ui-bundle',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"production"' },
+const mountFixture = await buildRendererFixture({
+  production: true,
   plugins: [
     {
       name: 'observe-datasheet-host',
@@ -145,9 +134,6 @@ try {
       if (route.request().method() === 'POST') recovery = route.request().postDataJSON();
       return route.fulfill({ json: recovery });
     }
-    if (url.pathname === '/api/agent-settings')
-      return route.fulfill({ json: { followUpMode: 'queue' } });
-    if (url.pathname === '/api/appearance') return route.fulfill({ json: null });
     if (url.pathname === '/api/agents')
       return route.fulfill({
         json: [{ id: 'codex', available: true, supportsCapabilities: true }],
@@ -159,6 +145,8 @@ try {
           defaultModel: 'fixture-model',
         },
       });
+    const json = fixtureResponse(url.pathname);
+    if (json !== undefined) return route.fulfill({ json });
     if (url.pathname === '/api/chat') {
       sent.push(route.request().postDataJSON());
       return route.fulfill({
@@ -171,9 +159,7 @@ try {
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
   await page.goto('http://localhost');
-  for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
-    await page.addStyleTag({ content: await readFile(file, 'utf8') });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await mountFixture(page);
   await page.getByTestId('schematic-canvas').waitFor();
   const snapshot = (id) =>
     page.evaluate((id) => {

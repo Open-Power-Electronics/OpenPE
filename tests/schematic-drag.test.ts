@@ -1,3 +1,4 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { sheetFor } from './power-fixture';
@@ -311,10 +312,9 @@ for (const pose of [
   { name: 'coincident return', dx: 0, dy: 2.54, additionalWires: 0, merges: true },
 ])
   test(`real EMC R1 connected drag retains pin and label nets through ${pose.name} and one native undo`, () => {
-    const core = new ProjectCore(
-      parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8')),
-      { nativeEntryName: 'emc-flyback.kicad_pro' },
-    );
+    const core = new ProjectCore(readExampleProject('emc-flyback-demo'), {
+      nativeEntryName: 'emc-flyback.kicad_pro',
+    });
     const originalFiles = core.getNativeFiles();
     const before = core.getSnapshot();
     const source = sheetFor(before.project!, 'R1');

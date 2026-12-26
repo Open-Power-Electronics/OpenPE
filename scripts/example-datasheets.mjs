@@ -4,6 +4,7 @@ import { lstat, readFile, mkdir, writeFile, link, unlink } from 'node:fs/promise
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
+import { readStandardExample } from './standard-examples.mjs';
 
 /**
  * @typedef {{category: string, unit: string, values: {min: number|null, typ: number|null, max: number|null}, conditions: string, source: {page: number, section: string, row: string}, notes?: string}} DatasheetParameter
@@ -21,11 +22,12 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import { tsImport } from 'tsx/esm/api';
 const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));
 
-async function flybackComponents(fixture) {
+async function exampleComponents(id, root) {
   const { parseSExpr, children, child, val } = await tsImport('../lib/sexpr.ts', import.meta.url);
-  return fixture.nativeFiles.files
+  const { files } = readStandardExample(id, { root });
+  return files
     .filter(({ name }) => name.endsWith('.kicad_sch'))
-    .flatMap(({ source }) => children(parseSExpr(source), 'symbol'))
+    .flatMap(({ bytes }) => children(parseSExpr(bytes.toString('utf8')), 'symbol'))
     .map((symbol) => {
       const fields = Object.fromEntries(
         children(symbol, 'property').map((field) => [val(field), val(field, 2)]),
@@ -33,6 +35,7 @@ async function flybackComponents(fixture) {
       return {
         reference: fields.Reference,
         value: fields.Value,
+        libraryId: val(child(symbol, 'lib_id')),
         symbol: val(child(symbol, 'lib_name') ?? child(symbol, 'lib_id')),
         fields,
       };
@@ -140,23 +143,12 @@ export async function loadDatasheetCatalog(root = repositoryRoot) {
       record.ic.package !== example.package
     )
       throw new Error(`${example.file}: reference data no longer matches the Home catalog`);
-    const fixture = JSON.parse(
-      await readFile(
-        example.id === 'emc-flyback-demo'
-          ? path.join(root, 'lib/emc-flyback-example.json')
-          : path.join(root, 'tests/fixtures/reference', `${example.file}.json`),
-        'utf8',
-      ),
-    );
-    const components =
-      example.id === 'emc-flyback-demo'
-        ? await flybackComponents(fixture)
-        : fixture.schematic.components;
+    const components = await exampleComponents(example.id, root);
     const controller = components.find((part) => part.reference === record.ic.reference);
     if (
       !controller ||
       controller.value !== record.ic.schematic_value ||
-      (controller.libraryId ?? controller.symbol) !== record.ic.symbol_library_id ||
+      controller.libraryId !== record.ic.symbol_library_id ||
       controller.fields?.Footprint !== record.ic.footprint
     )
       throw new Error(`${example.file}: reference data no longer matches the canonical controller`);
@@ -180,10 +172,7 @@ export async function loadSupplementalDatasheets(root = repositoryRoot) {
       'utf8',
     ),
   );
-  const fixture = JSON.parse(
-    await readFile(path.join(root, 'lib/emc-flyback-example.json'), 'utf8'),
-  );
-  const components = await flybackComponents(fixture);
+  const components = await exampleComponents(example.id, root);
   const sources = {
     U2: 'https://www.st.com/resource/en/datasheet/l78l.pdf',
     U3: 'https://www.ti.com/lit/ds/symlink/tl431.pdf',

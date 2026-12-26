@@ -10,7 +10,6 @@ import {
   projectFromNativeFiles,
   projectNativeFiles,
   setProjectComponentTags,
-  type KiCadProjectFiles,
 } from '../lib/kicad-project';
 import { nativeIdentity } from '../lib/kicad-project-identity';
 import { withModelCad } from '../lib/model-cad';
@@ -27,7 +26,7 @@ import { preparePowerDesign } from './power-overviews';
 import { prepareLLCBoard } from './llc-converter-layout';
 import { llcPackages } from './llc-converter-packages';
 import { llc, llcSymbolLibrary, prepareLLCSheets, rectifier } from './llc-converter-sheets';
-import { writeExampleFile, writeHomeExampleNativeFiles } from './example-native-files';
+import { writeHomeExampleNativeFiles } from './example-native-files';
 import { publishNotices } from './power-example-notices';
 import { child, children, parseSExpr, quote, val } from '../lib/sexpr';
 import {
@@ -55,7 +54,6 @@ import {
 } from './power-example-design';
 
 const catalog = new PowerModelCatalog();
-const previews: Record<string, KiCadProjectFiles> = {};
 for (const manifest of manifests) {
   const { id: stem, source } = manifest;
   const { title } = homeExampleCatalog.find((e) => e.id === stem)!;
@@ -288,8 +286,6 @@ for (const manifest of manifests) {
   await writeHomeExampleNativeFiles(finished, stem);
   if (sourcing) await publishPowerGuides(stem, sourcing);
   await publishNotices(manifest, title, pinned, assets);
-  previews[stem] = nativeFiles;
   console.log('Generated examples/' + stem);
 }
 if (process.argv.includes('--prepare-models')) await catalog.write();
-else await writeExampleFile('lib/power-examples.json', JSON.stringify(previews) + '\n');

@@ -6,8 +6,6 @@ import { homeExampleNativePath, type HomeExampleId } from '../lib/home-examples'
 import {
   projectNativeFiles,
   projectFromNativeFiles,
-  parseProject,
-  serializeProject,
   validateProject,
   type Project,
 } from '../lib/project';
@@ -26,16 +24,15 @@ export async function writeExampleFile(file: string, source: string | Buffer) {
   if (!previous?.equals(bytes)) await atomicWrite(file, bytes);
 }
 
-// Custom package text belongs to the same native/Source snapshot as the board.
+// Custom package text belongs to the same native file set as the board.
 // Logical library IDs stay stable while project-local filenames share its stem.
 export async function prepareHomeExampleCustomFootprints(project: Project, id: HomeExampleId) {
   const assigned = new Set(project.pcb?.footprints.map((footprint) => footprint.libraryId));
   const custom = footprintAssets.footprints.filter((entry) => entry.file && assigned.has(entry.id));
   if (!custom.length) return project;
-  const prepared = parseProject(serializeProject(project));
   const filename = path.basename(homeExampleNativePath(id));
   const stem = filename.replace(/\.kicad_pro$/, '');
-  const native = projectNativeFiles(prepared, filename);
+  const native = projectNativeFiles(project, filename);
   for (const entry of custom) {
     const bytes = await readFile(path.join('resources/example-catalog/footprints', entry.file!));
     if (createHash('sha256').update(bytes).digest('hex') !== entry.sha256)
@@ -58,7 +55,7 @@ export async function prepareHomeExampleCustomFootprints(project: Project, id: H
         .join('') +
       ')\n',
   });
-  prepared.nativeFiles = native;
+  const prepared = { ...project, nativeFiles: native };
   validateProject(prepared);
   projectFromNativeFiles(native);
   return prepared;

@@ -1,4 +1,5 @@
 import { isOwnedProjectNode, recordOwnedProjectNode } from './immutable-project-ownership.mjs';
+import { nativeTokens } from './sexpr-lexer';
 import { MAX_NATIVE_PCB_BYTES, MAX_PROJECT_BYTES, MAX_PROJECT_NODES } from './project-size-limits';
 
 export type SExpr = (string | SExpr)[];
@@ -71,6 +72,12 @@ export function parseOwnedSExpr(
   if (typeof source !== 'string') throw new Error('Expected primitive S-expression text.');
   return parseSExprValue(source, maxLength, true, maxNodes);
 }
+function scriptTokens(source: string) {
+  const tokens = source.match(/"(?:\\.|[^"\\])*"|[()]|[^\s()]+/g) || [];
+  let index = 0;
+  return () => tokens[index++];
+}
+
 function parseSExprValue(
   source: string,
   maxLength: number,
@@ -83,24 +90,25 @@ function parseSExprValue(
         ? 'Native PCB files over 20 MB are not supported.'
         : 'Files over 8 MB are not supported in this preview.',
     );
-  const tokens = source.match(/"(?:\\.|[^"\\])*"|[()]|[^\s()]+/g) || [];
-  let i = 0,
-    nodes = 0;
+  const next = nativeTokens(source) ?? scriptTokens(source);
+  let nodes = 0;
   const bounded = (depth: number) => {
     if ((owned && depth > 80) || (maxNodes !== undefined && ++nodes > maxNodes))
       throw new Error(
         'Invalid OpenPE project: document nesting or object count exceeds the supported limit.',
       );
   };
-  function read(depth: number): SExpr {
+  function read(depth: number, opening: string | undefined): SExpr {
     bounded(depth);
-    if (depth > maxDepth || tokens[i++] !== '(') throw new Error('Invalid S-expression structure.');
+    if (depth > maxDepth || opening !== '(') throw new Error('Invalid S-expression structure.');
     const list: SExpr = [];
-    while (i < tokens.length && tokens[i] !== ')') {
-      if (tokens[i] === '(') list.push(read(depth + 1));
+    for (;;) {
+      const t = next();
+      if (t === undefined) throw new Error('Unbalanced schematic parentheses.');
+      if (t === ')') break;
+      if (t === '(') list.push(read(depth + 1, t));
       else {
         bounded(depth + 1);
-        const t = tokens[i++];
         if (t.startsWith('"')) {
           try {
             decodeKiCadString(t);
@@ -111,15 +119,14 @@ function parseSExprValue(
         list.push(t);
       }
     }
-    if (tokens[i++] !== ')') throw new Error('Unbalanced schematic parentheses.');
     if (owned) {
       Object.freeze(list);
       recordOwnedProjectNode(list);
     }
     return list;
   }
-  const root = read(0);
-  if (i !== tokens.length) throw new Error('Unexpected trailing file content.');
+  const root = read(0, next());
+  if (next() !== undefined) throw new Error('Unexpected trailing file content.');
   return root;
 }
 const ownedSExprText = new WeakMap<SExpr, Map<number, string>>();

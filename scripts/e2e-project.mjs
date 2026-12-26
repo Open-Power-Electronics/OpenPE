@@ -1,13 +1,18 @@
 // Opt-in desktop coverage. Run only at the user's explicit request, after build.
-import { _electron as electron } from 'playwright';
-import { electronTestLaunch } from './electron-test-launch.mjs';
+import { desktopTestPage, launchDesktopTest } from './electron-test-launch.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileMenuAction } from './file-menu-test-helpers.mjs';
 import { nativeFileState, nativeFilterFiles } from './native-file-test-helpers.mjs';
-import { readSource, fillSource, projectHistory } from './source-editor-test-helpers.mjs';
+import {
+  fillSource,
+  projectHistory,
+  readSource,
+  readSourceTexts,
+  selectSourceFile,
+} from './source-editor-test-helpers.mjs';
 import { projectFromNativeFiles } from '../server/project-format.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 import { observeWorkspaceRecovery } from './workspace-recovery-test-helpers.mjs';
@@ -60,20 +65,11 @@ async function readExport(destination) {
     }
   }
 }
-const application = await electron.launch({
-  ...electronTestLaunch(),
-  env: {
-    ...process.env,
-    OPENPE_TEST: '1',
-    OPENPE_DATA_DIR: path.join(dir, 'profile'),
-    OPENPE_DEV_URL: '',
-  },
-});
+const application = await launchDesktopTest(path.join(dir, 'profile'));
 const recoveryTrace = [];
 let recoveryObserver;
 try {
-  const page = await application.firstWindow();
-  await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show());
+  const page = await desktopTestPage(application);
   page.setDefaultTimeout(30_000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -86,20 +82,11 @@ try {
       .filter({ hasText: text })
       .waitFor();
   const savedProject = () =>
-    page.locator('.project-navigation [data-active="true"] .dirty-dot').waitFor({ state: 'hidden' });
-  const selectFile = async (name) =>
     page
-      .getByRole('navigation', { name: 'Project files', exact: true })
-      .getByRole('button', { name, exact: true })
-      .click();
-  const sourceFiles = async () => {
-    const files = {};
-    for (const name of names) {
-      await selectFile(name);
-      files[name] = await readSource(page);
-    }
-    return files;
-  };
+      .locator('.project-navigation [data-active="true"] .dirty-dot')
+      .waitFor({ state: 'hidden' });
+  const selectFile = (name) => selectSourceFile(page, name);
+  const sourceFiles = () => readSourceTexts(page, names);
   await page.getByRole('region', { name: 'Welcome to OpenPE', exact: true }).waitFor();
   await application.evaluate(({ dialog }, file) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });

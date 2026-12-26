@@ -373,7 +373,6 @@ try {
     await page.waitForFunction(
       () => window.inspectModel && !document.querySelector('.pcb-model-status'),
     );
-    const button = (name) => page.getByRole('button', { name, exact: true });
     await selectModelView(page, 'Top view');
     await page.waitForFunction(() => {
       const { camera, orbit } = window.inspectModel();

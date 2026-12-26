@@ -609,7 +609,7 @@ try {
           Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true });
         });
       const openStarted = performance.now();
-      // Cold opening includes catalog/native preparation, outside editor input
+      // Cold opening includes native validation and Git, outside editor input
       // sampling. Keep the same bounded bootstrap as navigation and CAD runs.
       await button('Open EMC Flyback example').click();
       coldBootstrap.actionInvokeToAcknowledgementMs = performance.now() - openStarted;
@@ -3562,8 +3562,7 @@ try {
           'Edits undo exactly; camera gestures retain every native byte.',
         );
       }
-      // Separate a usable, prepared example open from the first fresh-profile open,
-      // which also waits for preparation/history initialization of the full catalog.
+      // Reopening verifies the existing seed. The first open creates it.
       if (measuredOperations.has('project-reopen')) {
         await button('Schematic').click();
         await fileMenuAction(page, 'Close project');

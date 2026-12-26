@@ -1,7 +1,7 @@
 // Isolated original review workflow fixture; no Electron, providers, grants or native writes.
 import assert from 'node:assert/strict';
-import { mkdir, readFile } from 'node:fs/promises';
-import { build } from 'esbuild';
+import { mkdir } from 'node:fs/promises';
+import { buildRendererFixture } from './renderer-fixture-helpers.mjs';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
@@ -121,9 +121,10 @@ board.zones = [
     thermalBridge: 0.3,
   },
 ];
-const bundle = await build({
-  stdin: {
-    contents: `import React,{useState}from'react';import{createRoot}from'react-dom/client';
+const mountFixture = await buildRendererFixture({
+  frameCss:
+    'html,body,#root{height:100%;margin:0}#root{display:flex;padding:12px;box-sizing:border-box}',
+  entry: `import React,{useState}from'react';import{createRoot}from'react-dom/client';
 import EmcAnalysisPanel from './plugins/emc-analysis/renderer/EmcAnalysisPanel';
 import {reviewEmcLayout} from './plugins/emc-analysis/domain/review';
 import {createCapabilityHost} from './api/capabilities';
@@ -155,14 +156,6 @@ function Fixture(){const[state,setState]=useState({revision:1,board:window.fixtu
 return state.visible&&<EmcAnalysisPanel {...state} host={host} onLocate={id=>{window.located.push(id);return window.allowLocate;}} onClose={()=>{window.closes++;setState(current=>({...current,visible:false}));}}/>;}
 window.root=createRoot(document.getElementById('root'));
 window.ready=loadWorkbenchPlugins().then(()=>window.root.render(<Fixture/>));`,
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  outfile: 'emc-panel-test.js',
-  bundle: true,
-  write: false,
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
 });
 const browser = await chromium.launch({
   channel: process.platform === 'win32' ? 'msedge' : undefined,
@@ -191,15 +184,7 @@ try {
       return click.call(this);
     };
   }, board);
-  for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
-    await page.addStyleTag({ content: await readFile(file, 'utf8') });
-  await page.addStyleTag({
-    content:
-      'html,body,#root{height:100%;margin:0}#root{display:flex;padding:12px;box-sizing:border-box}',
-  });
-  for (const output of bundle.outputFiles)
-    if (output.path.endsWith('.css')) await page.addStyleTag({ content: output.text });
-    else if (output.path.endsWith('.js')) await page.addScriptTag({ content: output.text });
+  await mountFixture(page);
   await page.evaluate(() => window.ready);
   const panel = page.getByRole('region', { name: 'EMC Analysis', exact: true });
   const check = panel.getByRole('button', { name: /^(Check|Recheck|Retry)$/ });
@@ -246,6 +231,10 @@ try {
   assert.equal(await tab('Setup').getAttribute('aria-selected'), 'true');
   assert.equal(await requests(), 0);
   assert.equal(await check.isDisabled(), true, 'Selection alone does not infer a net role.');
+  assert.equal(
+    await check.getAttribute('aria-description'),
+    'Assign a net, connector or decoupling pair first.',
+  );
   assert.equal(await panel.getByText('Switching source', { exact: true }).count(), 0);
   assert.equal(
     await panel.getByRole('combobox', { name: 'PCB net', exact: true }).innerText(),
@@ -254,6 +243,7 @@ try {
   await choose('Reference net', 'RETURN');
   await choose('Reference copper layer', 'B.Cu');
   await panel.getByRole('button', { name: 'Add net', exact: true }).click();
+  assert.equal(await check.getAttribute('aria-description'), null);
   await choose('PCB net', 'SENSE');
   await choose('Net role', 'Sensitive signal');
   await choose('Reference net', 'Unspecified');
@@ -333,7 +323,6 @@ try {
   await tab('Checklist').click();
   const manual = panel.locator('.emc-checklist > details').first();
   await manual.locator('summary').click();
-  const title = await manual.locator('summary').innerText();
   const status = manual.getByRole('combobox');
   await status.scrollIntoViewIfNeeded();
   await frames();

@@ -17,7 +17,6 @@ import { agentQuestions } from './agent-questions.mjs';
 import {
   agentCapabilityTools,
   validateAgentCapabilityCall,
-  boundedAgentJSON,
   agentCapabilityLimits,
   agentExecutionGuidance,
   agentDiscoveryGuidance,

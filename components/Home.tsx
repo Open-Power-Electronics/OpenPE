@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { Blocks, FolderPlus, FolderOpen, House, Settings } from 'lucide-react';
 import type { HomeExampleId as ExampleId } from '@/lib/home-examples';
 import HomeProjectSection from './HomeProjectSection';
@@ -14,7 +14,6 @@ import ProjectNavigation, {
   type ProjectNavigationItem,
   type ProjectAction,
 } from './ProjectNavigation';
-import type { Circuit } from '@/lib/circuit';
 import type { useExampleList } from './useExampleList';
 
 const circuitBriefs = [
@@ -135,7 +134,7 @@ export default function Home({
     | 'observedModel'
   >;
 }) {
-  const [loadPreview, setLoadPreview] = useState<(id: ExampleId) => Circuit>();
+  const [loadPreview, setLoadPreview] = useState<(id: ExampleId) => Promise<ReactElement>>();
   const [previewError, setPreviewError] = useState('');
   const [actionError, setActionError] = useState('');
   const { sections, error: discoveryError, revision } = exampleList;
@@ -150,7 +149,7 @@ export default function Home({
     let cancelled = false;
     const idle = window.requestIdleCallback(
       () => {
-        void import('@/lib/create-home-example')
+        void import('./HomeThumbnail')
           .then(({ previewHomeExample }) => {
             if (!cancelled) setLoadPreview(() => previewHomeExample);
           })

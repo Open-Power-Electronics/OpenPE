@@ -2,13 +2,15 @@ import { runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
 import { openVisualization, toggleLayoutVisualization } from './visualization-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
-import { build } from 'esbuild';
+import { buildRendererFixture } from './renderer-fixture-helpers.mjs';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 
 const { emptyCircuit, createPart, uid } = await tsImport('../lib/circuit.ts', import.meta.url);
 const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
 const { createPCBRouter } = await tsImport('../lib/pcb-routing.ts', import.meta.url);
+const { filledCopperPolygons } = await tsImport('../lib/pcb-polygons.ts', import.meta.url);
+const { insidePolygon } = await tsImport('../lib/pcb-collision.ts', import.meta.url);
 const { layoutGridMetrics } = await tsImport('../lib/drawing-grid.ts', import.meta.url);
 const { parseProject, serializeProject, createProject } = await tsImport(
   '../lib/project.ts',
@@ -105,11 +107,11 @@ board.zones = [
     ],
   },
 ];
-const bundle = await build({
-  stdin: {
-    contents: `import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
+const mountFixture = await buildRendererFixture({
+  layoutEditor: `import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
     import LayoutEditor from './components/LayoutEditor';
     import Select from './components/Select';
+    import {refreshPCBFill} from './lib/pcb-polygons';
     import {defaultLayoutGridSpacing,layoutGridSpacingOptions} from './lib/layout-grid';
     function Test(){const [board,setBoard]=useState(window.fixture.board);const [history,setHistory]=useState([]);
       const [grid,setGrid]=useState(true);const [spacing,setSpacing]=useState(defaultLayoutGridSpacing);
@@ -118,17 +120,13 @@ const bundle = await build({
         gridControl={<Select label="Grid density" value={grid?String(spacing):'off'}
           options={[...layoutGridSpacingOptions.map(value=>({value:String(value),label:value+' mm'})),{value:'off',label:'Off'}]}
           onChange={value=>{setGrid(value!=='off');if(value!=='off')setSpacing(Number(value))}}/>}
-        onCommit={next=>{window.lastBoard=next;window.commits++;setHistory([...history,board]);setBoard(next);return true}}
+        onCommit={next=>{
+          const committed=refreshPCBFill(board,next);
+          window.lastBoard=committed;window.commits++;setHistory([...history,board]);setBoard(committed);return true;
+        }}
         undoAction={<button aria-label="Undo" onClick={()=>{window.lastBoard=history.at(-1);setBoard(history.at(-1));setHistory(history.slice(0,-1))}}>Undo</button>}
         annotations={[]} annotationSessionId="routing" onAnnotationsChange={()=>{}}/>}
     createRoot(document.getElementById('root')).render(<Test/>);`,
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
   plugins: [
     {
       name: 'count-route-searches',
@@ -170,10 +168,7 @@ try {
     },
     { board, schematic },
   );
-  for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
-    await page.addStyleTag({ content: await readFile(file, 'utf8') });
-  await page.addStyleTag({ content: 'html,body,#root,.layout-editor{height:100%;margin:0}' });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await mountFixture(page);
   const canvas = page.getByTestId('layout-canvas');
   await canvas.waitFor();
   const button = (name) => page.getByRole('button', { name, exact: true });
@@ -266,14 +261,21 @@ try {
       return { x, y };
     }),
   );
+  const dimensions = ['Track width (mm)', 'Via diameter (mm)', 'Via drill (mm)'];
   assert.deepEqual(
     await routingSettings
       .getByRole('spinbutton')
       .evaluateAll((inputs) => inputs.map((input) => input.getAttribute('aria-label'))),
-    ['Track width (mm)', 'Via diameter (mm)', 'Via drill (mm)'],
+    dimensions,
     'All three routing dimensions remain available before a via transition.',
   );
-  assert.equal(await routingSettings.getByRole('combobox').count(), 0);
+  assert.deepEqual(
+    await routingSettings
+      .getByRole('combobox')
+      .evaluateAll((inputs) => inputs.map((input) => input.getAttribute('aria-label'))),
+    dimensions.map((label) => label + ' unit'),
+    'Only dimension units are selectable in the routing strip.',
+  );
   assert.equal(await routingSettings.getByRole('checkbox').count(), 0);
   if (settingsBounds.width >= 480)
     assert.ok(
@@ -394,10 +396,12 @@ try {
   assert.equal(await commits(), commitsBeforePourRoute + 1);
   const throughPour = await page.evaluate(() => window.lastBoard);
   assert.equal(throughPour.tracks.length, 1);
-  assert.equal(
-    throughPour.zones[0].filledPolygons,
-    undefined,
-    'New tracks invalidate saved pours.',
+  const refreshed = filledCopperPolygons(throughPour).get(poured.zones[0].id);
+  assert.ok(refreshed?.length, 'Completing the route refreshes the existing pour.');
+  assert.ok(refreshed.some((shape) => insidePolygon({ x: 10, y: 4 }, shape)));
+  assert.ok(
+    refreshed.every((shape) => !insidePolygon({ x: 10, y: board.footprints[0].y }, shape)),
+    'The foreign pour leaves the new track clear.',
   );
   assert.deepEqual(throughPour.zones[0].outline, poured.zones[0].outline);
   await button('Undo').click();
@@ -486,7 +490,7 @@ try {
   await drill.press('Enter');
   assert.equal(await drill.getAttribute('aria-invalid'), 'true');
   await drill.press('Escape');
-  assert.equal(await drill.inputValue(), '0.4');
+  assert.equal(await drill.inputValue(), '0.40');
   await drill.fill('0.6');
   await drill.press('Enter');
   await selectGrid('0.2 mm');
@@ -506,7 +510,7 @@ try {
   assert.deepEqual(await page.evaluate(() => window.lastBoard), clearBoard);
   await button('Route tracks').click();
   assert.equal(await viaSettings.count(), 0);
-  assert.equal(await widthInput.inputValue(), '0.6', 'Tool settings survive switching tools.');
+  assert.equal(await widthInput.inputValue(), '0.60', 'Tool settings survive switching tools.');
   await selectGrid('0.1 mm');
   await assertGrid(0.1);
   await selectGrid('1 mm');

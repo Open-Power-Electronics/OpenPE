@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { open, readFile, writeFile, rename, unlink } from 'node:fs/promises';
+import { open, writeFile, rename, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 
 import { bundledPlugins as catalog, bundledPluginSettings } from '../plugins/catalog.mjs';

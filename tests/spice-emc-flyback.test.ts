@@ -1,3 +1,4 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import { circuitFor, deckFor } from './power-fixture';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { parseCircuit } from '../lib/circuit';
-import { parseProject, projectFromNativeFiles, projectNativeFiles } from '../lib/project';
+import { projectFromNativeFiles, projectNativeFiles } from '../lib/project';
 import models from '../resources/emc-flyback-models-lock.json';
 import { createSimulationModelStore } from '../server/example-models.mjs';
 import { projectSimulationModels } from '../server/project-models.mjs';
@@ -35,7 +36,7 @@ const fixture = () => {
   return circuit;
 };
 test('the actual KiCad 10 Home template compiles every declared dissipative terminal vector', () => {
-  const project = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
+  const project = readExampleProject('emc-flyback-demo');
   const before = JSON.stringify(project),
     deck = deckFor(project);
   assert.equal(simulationSupportError(circuitFor(project)), '');
@@ -138,7 +139,7 @@ test('EMC Flyback model signatures and behavioural library bind the pinned sourc
 test('EMC Flyback libraries survive native Save as, offline resolution and changed-byte rejection', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'openpe-emc-models-'));
   try {
-    const project = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
+    const project = readExampleProject('emc-flyback-demo');
     assert.deepEqual(project.simulationModels, models.models);
     const bundle = projectNativeFiles(project, 'copy.kicad_pro');
     const reopened = projectFromNativeFiles(bundle);

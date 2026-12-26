@@ -1,29 +1,30 @@
 // Opt-in desktop check. Catalogs and mutations are intercepted; no real plugin is changed.
-import { _electron as electron } from 'playwright';
+import { desktopTestPage, launchDesktopTest } from './electron-test-launch.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { fillSource, readSource } from './source-editor-test-helpers.mjs';
+import { SPICE_PLUGIN_ID } from '../plugins/catalog.mjs';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 
 const profile = path.resolve('test-results', `plugins-${Date.now()}-${process.pid}`);
 await mkdir(profile, { recursive: true });
-const application = await electron.launch({
-  args: ['.'],
-  env: { ...process.env, OPENPE_TEST: '1', OPENPE_DATA_DIR: profile, OPENPE_DEV_URL: '' },
-});
+const application = await launchDesktopTest(profile);
 try {
-  const page = await application.firstWindow();
+  const page = await desktopTestPage(application);
   let installed = true,
     mutations = 0,
     enabled = true;
   const workbench = bundledWorkbenchCatalog();
+  const spice = workbench.plugins.find(({ id }) => id === SPICE_PLUGIN_ID);
+  assert.ok(spice);
+  const providers = new Set();
   await page.route('**/api/workbench-plugins', async (route) => {
     if (route.request().method() === 'POST') {
       const { id, action } = route.request().postDataJSON();
-      assert.equal(id, workbench.plugins[0].id);
-      workbench.plugins[0].installed = action !== 'uninstall';
-      workbench.plugins[0].enabled = action === 'enable' || action === 'install';
+      assert.equal(id, SPICE_PLUGIN_ID);
+      assert.equal(action, 'disable');
+      spice.enabled = false;
       return route.fulfill({ json: { ok: true } });
     }
     return route.fulfill({ json: { ...workbench, updatedAt: Date.now() } });
@@ -32,23 +33,27 @@ try {
     if (route.request().method() === 'POST') {
       const body = route.request().postDataJSON();
       assert.equal(body.id, 'design@fixture');
+      assert.equal(body.provider, 'codex');
+      assert.equal(body.action, ['disable', 'uninstall'][mutations]);
       mutations++;
       installed = body.action !== 'uninstall';
       if (body.action === 'disable') enabled = false;
       if (body.action === 'enable') enabled = true;
       return route.fulfill({ json: { ok: true } });
     }
-    const claude = route.request().url().includes('provider=claude');
+    const provider = new URL(route.request().url()).searchParams.get('provider');
+    providers.add(provider);
+    const claude = provider === 'claude';
+    const codex = provider === 'codex';
     return route.fulfill({
       json: {
         controlsVersion: 1,
         browse: !claude,
         updatedAt: Date.now(),
-        actions: claude ? ['install'] : ['install', 'uninstall', 'enable', 'disable'],
+        actions: codex ? ['uninstall', 'enable', 'disable'] : claude ? ['install'] : [],
         warning: claude ? 'This CLI cannot list plugins. Update it to browse.' : '',
-        plugins: claude
-          ? []
-          : installed
+        plugins:
+          codex && installed
             ? [
                 {
                   id: 'design@fixture',
@@ -87,9 +92,8 @@ try {
   await plugins.getByRole('switch', { name: 'SPICE enabled' }).click();
   await page.waitForFunction(
     () =>
-      document
-        .querySelector('[aria-label="SPICE enabled"]')
-        ?.getAttribute('aria-checked') === 'false',
+      document.querySelector('[aria-label="SPICE enabled"]')?.getAttribute('aria-checked') ===
+      'false',
   );
   await plugins.getByRole('button', { name: /^All plugins / }).click();
   const toggle = plugins.getByRole('switch', { name: 'Design tools enabled' });
@@ -104,14 +108,15 @@ try {
   assert.equal(mutations, 1);
   assert.equal(await plugins.getByRole('button', { name: 'Plugin settings' }).count(), 0);
   await plugins.getByRole('button', { name: 'View Design tools' }).click();
-  await plugins.getByRole('button', { name: 'Uninstall', exact: true }).click();
+  const uninstall = plugins.getByRole('button', { name: 'Uninstall', exact: true });
+  await uninstall.click();
   await page
     .getByRole('dialog', { name: 'Uninstall plugin?' })
     .getByRole('button', { name: 'Cancel', exact: true })
     .click();
   assert.equal(mutations, 1);
-  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Uninstall');
-  await plugins.getByRole('button', { name: 'Uninstall', exact: true }).click();
+  assert.ok(await uninstall.evaluate((button) => button === document.activeElement));
+  await uninstall.click();
   await page
     .getByRole('dialog', { name: 'Uninstall plugin?' })
     .getByRole('button', { name: 'Uninstall', exact: true })
@@ -120,8 +125,7 @@ try {
   assert.equal(await plugins.getByRole('button', { name: 'View Design tools' }).count(), 0);
   assert.equal(mutations, 2);
   assert.equal(await plugins.getByRole('combobox', { name: 'Plugin provider' }).count(), 0);
-  await page.getByRole('combobox', { name: 'Choose agent', exact: true }).click();
-  await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
+  assert.deepEqual(providers, new Set(['codex', 'claude', 'deepseek', 'pi']));
   assert.match(
     await plugins.getByRole('button', { name: 'Refresh plugins' }).getAttribute('aria-description'),
     /Claude Code: This CLI cannot list plugins/,

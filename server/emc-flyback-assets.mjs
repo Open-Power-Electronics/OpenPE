@@ -15,6 +15,7 @@ import {
   resolveExampleModelRelative,
 } from './library-format.mjs';
 import { assertContainedPath, canonicalDirectory } from './host-path.cjs';
+import { readCatalogStep } from './catalog-steps.mjs';
 
 const root = fileURLToPath(
   new URL('../resources/example-catalog/sources/emc-flyback/', import.meta.url),
@@ -199,7 +200,11 @@ export async function emcFootprintDetail(id) {
   };
 }
 
-export async function emcModelBytes(id, relative) {
+function modelBytes(model, packed) {
+  return packed ? readCatalogStep(model.sha256, model.size) : readAsset(model);
+}
+
+export async function emcModelBytes(id, relative, packed = false) {
   const entry = footprints.get(id);
   if (!entry?.models.some((model) => modelReferenceKey(model.path) === modelReferenceKey(relative)))
     return null;
@@ -209,11 +214,11 @@ export async function emcModelBytes(id, relative) {
     throw new Error(
       `The pinned EMC Flyback model ${relative.split('/').at(-1)} is unavailable. Repair the OpenPE installation; the 2D footprint remains available.`,
     );
-  return readAsset(model);
+  return modelBytes(model, packed);
 }
 
 /** The caller owns checked destination directories and atomic asset writes. */
-export async function emcProjectAssets(project) {
+export async function emcProjectAssets(project, packed = false) {
   const selected = new Map();
   for (const footprint of project.pcb?.footprints ?? []) {
     const entry = footprints.get(footprint.libraryId);
@@ -234,6 +239,6 @@ export async function emcProjectAssets(project) {
   }
   const assets = [];
   for (const [file, relative] of selected)
-    assets.push({ file, bytes: await readAsset(models.get(relative)) });
+    assets.push({ file, bytes: await modelBytes(models.get(relative), packed) });
   return assets;
 }

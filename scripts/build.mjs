@@ -47,7 +47,7 @@ export async function runBuild({ args = [], spawnProcess = spawn, output = proce
     // after they are current and runs beside example preparation.
     return Promise.all([
       examplesOnly ? null : run(architectureCheck, { buffered: true }),
-      run(examplePreparation[1]),
+      run(examplePreparation(examplesOnly)[1]),
     ]);
   };
   const [projects, solvers] = await Promise.all([

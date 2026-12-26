@@ -1,9 +1,10 @@
-import { build } from 'esbuild';
+import { buildRendererFixture } from './renderer-fixture-helpers.mjs';
 import { chromium } from 'playwright';
 import { mkdir, readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { tsImport } from 'tsx/esm/api';
+import { readExampleProject } from './format-test-project.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 import { assertTaggedSheetImport } from './child-sheet-test-helpers.mjs';
 import {
@@ -14,7 +15,7 @@ import {
 } from './source-editor-test-helpers.mjs';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 
-const { parseProject, serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
+const { serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
 const { circuitFingerprint, parseCircuit } = await tsImport('../lib/circuit.ts', import.meta.url);
 const { pcbPinKey, schematicPCBNets } = await tsImport('../lib/pcb-sync.ts', import.meta.url);
 const { child, val } = await tsImport('../lib/sexpr.ts', import.meta.url);
@@ -29,24 +30,19 @@ const { prepareThermalModel } = await tsImport(
   import.meta.url,
 );
 const { defaultAgentPreferences } = await tsImport('../lib/workspace-state.ts', import.meta.url);
-const { defaultAppearance, appearanceVariables } = await tsImport(
-  '../lib/appearance.ts',
-  import.meta.url,
-);
+const { defaultAppearance } = await tsImport('../lib/appearance.ts', import.meta.url);
 const { validateAgentWorkspaceContext } = await tsImport(
   '../context/agent-workspace-context.ts',
   import.meta.url,
 );
-const sources = JSON.parse(await readFile('lib/reference-examples.json', 'utf8'));
 const mixedParasiticsImport = process.argv.includes('--parasitics-import-mixed');
 const verifyParasiticsImport =
   mixedParasiticsImport || process.argv.includes('--parasitics-import');
-const exampleId = Object.keys(sources).find((id) =>
-  (mixedParasiticsImport ? /lm27761/i : /lm2596/i).test(id),
-);
-assert.ok(exampleId && sources[exampleId], 'The selected curated example is present.');
-let source = sources[exampleId];
-let project = parseProject(source);
+const exampleId = mixedParasiticsImport
+  ? 'reference-lm27761-wson8-pump'
+  : 'reference-lm2596-to220-5-buck';
+let project = readExampleProject(exampleId);
+let source = serializeProject(project);
 if (process.argv.includes('--parasitics-dock')) {
   const { setProjectComponentTags } = await tsImport('../lib/kicad-project.ts', import.meta.url);
   const componentIds = ['L1', 'C2', 'R1'].map(
@@ -77,17 +73,8 @@ let recovery = {
   ...defaultAgentPreferences,
 };
 const catalog = bundledWorkbenchCatalog();
-const bundle = await build({
-  stdin: {
-    contents: `import React from 'react';import{createRoot}from'react-dom/client';import Workspace from './components/DesktopWorkspace';window.thermalWorkbenchHost=()=>window.__thermalHosts?.findLast(host=>host.catalog().some(entry=>entry.id==='workbench.state'));createRoot(document.getElementById('root')).render(<Workspace/>);`,
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  outfile: 'test-results/thermal-workbench-ui.js',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
+const mountFixture = await buildRendererFixture({
+  entry: `import React from 'react';import{createRoot}from'react-dom/client';import Workspace from './components/DesktopWorkspace';window.thermalWorkbenchHost=()=>window.__thermalHosts?.findLast(host=>host.catalog().some(entry=>entry.id==='workbench.state'));createRoot(document.getElementById('root')).render(<Workspace/>);`,
   plugins: [
     {
       name: 'isolated-capability-observer',
@@ -572,25 +559,6 @@ async function runChecks() {
   page.setDefaultTimeout(30000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  const setTheme = async (mode) => {
-    await page.evaluate(
-      ({ mode, variables }) => {
-        document.documentElement.dataset.theme = mode;
-        for (const [name, value] of Object.entries(variables))
-          document.documentElement.style.setProperty(name, value);
-      },
-      { mode, variables: appearanceVariables(defaultAppearance, mode) },
-    );
-    await page.evaluate(async () => {
-      await new Promise(requestAnimationFrame);
-      await Promise.all(
-        document
-          .getAnimations()
-          .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().iterations))
-          .map((animation) => animation.finished.catch(() => {})),
-      );
-    });
-  };
   await page.addInitScript((fileId) => {
     window.thermalExports = [];
     window.openpe = {
@@ -726,13 +694,7 @@ async function runChecks() {
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
   await page.goto('http://localhost');
-  for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
-    await page.addStyleTag({ content: await readFile(file, 'utf8') });
-  for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
-    await page.addStyleTag({ content: file.text });
-  await page.addScriptTag({
-    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
-  });
+  await mountFixture(page);
   await page.getByTestId('schematic-canvas').waitFor();
   await page.waitForFunction(() => Boolean(window.thermalWorkbenchHost()));
   assert.equal(statusRequests, 0, 'Thermal code is dormant before it is opened.');
@@ -1489,6 +1451,12 @@ async function runChecks() {
     exact: true,
   });
   const powerInput = panel.getByRole('textbox', { name: 'U1 (W)', exact: true });
+  const powerUnit = panel.getByRole('combobox', { name: 'U1 (W) unit', exact: true });
+  const expectQuarterWatt = async (message) => {
+    assert.equal(await powerUnit.getAttribute('aria-description'), 'mW', message);
+    assert.equal(await powerInput.inputValue(), '250', message);
+  };
+  assert.equal(await powerUnit.getAttribute('aria-description'), 'W');
   await powerInput.fill('0.25');
   await powerInput.blur();
   assert.equal(
@@ -1506,7 +1474,7 @@ async function runChecks() {
     'Thermal retains folded categories after reopening.',
   );
   await unitGroup.locator('summary').press('Enter');
-  assert.equal(await powerInput.inputValue(), '0.25', 'Collapsing retains heat settings.');
+  await expectQuarterWatt('Collapsing retains heat settings.');
   const targetFootprint = project.pcb.footprints.find(
     (footprint) =>
       footprint.reference === 'U1' ||
@@ -1522,7 +1490,7 @@ async function runChecks() {
     .first()
     .waitFor();
   assert.equal(await panel.isVisible(), true);
-  assert.equal(await powerInput.inputValue(), '0.25', 'Locating keeps the heat setting.');
+  await expectQuarterWatt('Locating keeps the heat setting.');
   await componentList.getByRole('button', { name: 'Locate R1', exact: true }).click();
   await componentList.getByRole('button', { name: 'Locate U1', exact: true }).press('Enter');
   await page
@@ -1543,8 +1511,8 @@ async function runChecks() {
     'Thermal grouping and locating do not change native design or history.',
   );
   await page.screenshot({ path: 'test-results/thermal-components-locate.png' });
-  await panel.getByRole('textbox', { name: 'U1 (W)', exact: true }).fill('1');
-  await panel.getByRole('textbox', { name: 'U1 (W)', exact: true }).blur();
+  await powerInput.fill('1000');
+  await powerInput.blur();
   await panel.getByRole('button', { name: 'Run', exact: true }).click();
   const layout = page.getByTestId('layout-canvas');
   const field = layout.locator('[data-thermal-field]');
@@ -1642,6 +1610,11 @@ async function runChecks() {
     cardBox.y >= drawingBox.y && cardBox.y + cardBox.height <= drawingBox.y + drawingBox.height,
   );
   assert.equal(runRequests, 1);
+  assert.equal(
+    savedThermal.config.heatSources.find((item) => item.footprintId === targetFootprint.id)?.powerW,
+    1,
+    '1000 mW reaches the analysis request as one watt.',
+  );
   assert.equal(await field.getAttribute('data-thermal-surface'), 'front');
   const raster = field.locator('[data-thermal-raster]');
   const frontOrigin = savedThermal.result.points[0];

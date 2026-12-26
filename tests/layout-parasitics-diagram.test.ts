@@ -1,9 +1,8 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { parseProject } from '../lib/project';
-import sources from '../lib/reference-examples.json';
 import { reduceCopperNetwork } from '../plugins/layout-parasitics/domain/connection-simplification';
 import { extractLayoutParasiticsNetwork } from '../plugins/layout-parasitics/domain/network';
 import Connections from '../plugins/layout-parasitics/renderer/LayoutParasiticsConnections';
@@ -14,7 +13,7 @@ import {
 } from '../plugins/layout-parasitics/renderer/connection-diagram';
 
 test('LM5001 VIN connections retain the board orientation and all four reduced branches', () => {
-  const { pcb: board, schematic } = parseProject(sources['reference-lm5001-soic8-boost']);
+  const { pcb: board, schematic } = readExampleProject('reference-lm5001-soic8-boost');
   assert.ok(board);
   const net = board.nets.find((net) => net.name === '/VIN');
   assert.ok(net);

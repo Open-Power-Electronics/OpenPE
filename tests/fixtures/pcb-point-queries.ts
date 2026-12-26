@@ -1,12 +1,11 @@
 // Test-only exhaustive oracle for owned PCB point queries.
+import { readExampleProject } from '../../scripts/read-example-project';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import type { Point } from '../../lib/circuit';
 import type { PCB } from '../../lib/pcb';
 import { ownProjectData } from '../../lib/immutable-project';
 import { padPosition } from '../../lib/pcb-layout';
 import { defaultPCBDisplay, type PCBDisplay } from '../../lib/pcb-display';
-import { parseProject } from '../../lib/project';
 import {
   choosePCBPointCandidate,
   defaultPCBSelectionFilters,
@@ -90,7 +89,7 @@ export async function compareEMCPointShard({ shard, shards }: { shard: number; s
     shard >= shards
   )
     throw new Error(`Invalid EMC point shard ${shard} of ${shards}.`);
-  const board = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8')).pcb!;
+  const board = readExampleProject('emc-flyback-demo').pcb!;
   const all = defaultPCBDisplay();
   const filters = defaultPCBSelectionFilters();
   const points = [

@@ -1,6 +1,6 @@
 import manifest from '../resources/example-catalog/home-manifest.json';
 
-// Metadata only: complete projects remain lazy-loaded on preview/open.
+// The list needs only metadata. Cards load drawings separately from editable projects.
 export const homeExamples = manifest.examples;
 export const homeReferences = manifest.references;
 export const homeExampleCatalog = [...homeExamples, ...homeReferences];

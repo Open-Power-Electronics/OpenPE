@@ -1,3 +1,4 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -436,6 +437,44 @@ function instancePathCopies(input: unknown): boolean {
     input.every((node) => Array.isArray(node) && node[0] === 'path')
   );
 }
+
+test('recovering a moved symbol retains exact native bytes for global label properties', () => {
+  const bundle = nativeFixture();
+  const file = bundle.files.find((item) => item.name.endsWith('.kicad_sch'))!;
+  const tree = parseSExpr(file.source);
+  tree.push([
+    'global_label',
+    '"VM"',
+    ['shape', 'input'],
+    ['at', '473.71', '170.18', '270'],
+    ['effects', ['font', ['size', '1.27', '1.27']], ['justify', 'right']],
+    ['uuid', JSON.stringify(uid())],
+    [
+      'property',
+      '"Intersheetrefs"',
+      '"${INTERSHEET_REFS}"',
+      ['at', '473.71', '170.18', '0'],
+      ['effects', ['font', ['size', '1.27', '1.27']], ['hide', 'yes']],
+    ],
+  ]);
+  file.source = writeSExpr(tree) + '\n';
+  const project = projectFromNativeFiles(bundle);
+  project.schematic.parts[0].x += 1.27;
+  const moved = ownProject(project);
+  const before = projectNativeFiles(moved);
+  const restored = parseProject(serializeProject(moved));
+  assert.deepEqual(projectNativeFiles(restored), before);
+  assert.deepEqual(projectNativeFiles(ownProject(restored)), before);
+  const vm = restored.schematic.labels.find((label) => label.text === 'VM')!;
+  const property = child(vm.raw!, 'property')!;
+  const hidden = child(child(property, 'effects')!, 'hide')!;
+  hidden[1] = 'no';
+  assert.notDeepEqual(
+    projectNativeFiles(restored),
+    before,
+    'A real visibility change is retained.',
+  );
+});
 
 for (const owned of [false, true])
   test(`native field comparison preserves canonical data and current edits (${owned ? 'owned' : 'mutable'} input)`, () => {
@@ -1488,9 +1527,7 @@ test('all nine curated native schematic and PCB pairs reopen without changing th
 
 test('all nine native Home projects retain their simulation decks through Source and recovery', () => {
   for (const entry of manifest.examples) {
-    const original = parseProject(
-      readFileSync(new URL(`fixtures/reference/${entry.file}.json`, import.meta.url), 'utf8'),
-    );
+    const original = readExampleProject(entry.id);
     const bundle = {
       entry: entry.file + '.kicad_pro',
       files: ['.kicad_pro', '.kicad_sch', '.kicad_pcb'].map((suffix) => ({

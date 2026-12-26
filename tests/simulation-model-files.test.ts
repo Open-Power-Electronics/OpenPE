@@ -1,3 +1,4 @@
+import { createHomeExample } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -25,7 +26,6 @@ import {
 import { projectSimulationModels } from '../server/project-models.mjs';
 import { fetchModelResponse } from '../server/model-download.mjs';
 import { startServer } from '../server/index.mjs';
-import { createReferenceExample } from '../lib/reference-examples';
 import { exportZip } from '../lib/export-zip';
 import { partFields } from '../lib/library';
 import { buildSpiceDeck, defaultTransient } from '../plugins/spice-simulation/domain/spice';
@@ -98,7 +98,6 @@ test('project validation rejects arbitrary paths, hashes, IDs, duplicate referen
     { file: 'C:/model.lib' },
     { file: 'models/custom.lib' },
     { file: 'circuit/custom.lib' },
-    { file: 'models/custom.lib' },
     { sha256: '0'.repeat(64) },
     { id: 'custom' },
     { data: 'ZXhlYw==' },
@@ -117,7 +116,7 @@ test('project validation rejects arbitrary paths, hashes, IDs, duplicate referen
 test('sidecar reads are bounded, preserve invalid files and reject model-directory junctions', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'openpe-model-files-'));
   try {
-    const projectFile = path.join(root, 'project.openpe.json');
+    const projectFile = path.join(root, 'project.kicad_pro');
     assert.equal(await readProjectModelFile(projectFile, model), null);
     await mkdir(path.join(root, 'models'), { recursive: true });
     const file = path.join(root, model.file);
@@ -138,7 +137,7 @@ test('sidecar reads are bounded, preserve invalid files and reject model-directo
       process.platform === 'win32' ? 'junction' : 'dir',
     );
     await assert.rejects(
-      readProjectModelFile(path.join(other, 'project.openpe.json'), model),
+      readProjectModelFile(path.join(other, 'project.kicad_pro'), model),
       /real directory/,
     );
   } finally {
@@ -298,7 +297,7 @@ test('simulation HTTP uses the injected desktop downloader and returns an action
     },
   });
   try {
-    const project = createReferenceExample('reference-lm2596-to220-5-buck');
+    const project = createHomeExample('reference-lm2596-to220-5-buck');
     const referenced = serializeProject(project);
     delete project.simulationModels;
     const response = await fetch(server.base + '/api/simulation/transient', {
@@ -472,7 +471,7 @@ test('TI packages require a current search and return only bounded declared mode
         },
       ],
     });
-    const project = createReferenceExample('reference-lm5001-soic8-boost');
+    const project = createHomeExample('reference-lm5001-soic8-boost');
     delete project.simulationModels;
     const controller = project.schematic.parts.find(({ ref }) => ref === 'U1')!;
     controller.fields = {
@@ -585,7 +584,7 @@ test('TI packages require a current search and return only bounded declared mode
 test('TI bindings carry verified sidecars into Save as before the first completed run', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'openpe-ti-save-'));
   try {
-    const project = createReferenceExample('reference-lm5001-soic8-boost');
+    const project = createHomeExample('reference-lm5001-soic8-boost');
     delete project.simulationModels;
     const bundle = projectNativeFiles(project, 'copy.kicad_pro');
     const bytes = await readFile('examples/lm5001-soic8-boost/models/LM5001.lib');

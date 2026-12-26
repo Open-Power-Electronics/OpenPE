@@ -1,3 +1,4 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -6,7 +7,6 @@ import { ownProject, ownProjectData } from '../lib/immutable-project';
 import { validateEditor, validateDocument } from '../lib/project-validator.mjs';
 import { wasValidatedOwned } from '../lib/immutable-project-ownership.mjs';
 import { ownedValidatorSource } from '../scripts/owned-validator-source.mjs';
-import { createHomeExample } from '../lib/create-home-example';
 import { homeExampleCatalog } from '../lib/home-examples';
 import { child, children, parseSExpr, writeSExpr } from '../lib/sexpr';
 import { firstExampleComponent, moveExampleComponent } from './home-schematic-fixture';
@@ -39,7 +39,7 @@ test('cloned drafts keep only exact owned prefixes, array lengths and property o
 });
 
 test('generated validator reuse requires internal ownership, keeps errors fresh and never accepts invalid roots', () => {
-  const project = ownProject(createHomeExample('reference-lm2596-to220-5-buck', (id) => id));
+  const project = ownProject(readExampleProject('reference-lm2596-to220-5-buck'));
   assert.equal(validateEditor(project), true);
   assert.equal(wasValidatedOwned(validateEditor, project), true);
   const document = ownProjectData(toProjectDocument(project));
@@ -74,7 +74,7 @@ test('generated validator reuse requires internal ownership, keeps errors fresh 
 
 test('cached and uncached validation agree for every Home project and changed input', () => {
   for (const entry of homeExampleCatalog) {
-    const original = createHomeExample(entry.id, (id) => id);
+    const original = readExampleProject(entry.id);
     const owned = ownProject(original);
     validateProject(owned);
     for (const variant of [
@@ -134,7 +134,7 @@ test('cached and uncached validation agree for every Home project and changed in
 });
 
 test('browser bundles share the ownership registry without runtime code generation', async () => {
-  const fixture = createHomeExample('reference-lm2596-to220-5-buck', (id) => id);
+  const fixture = readExampleProject('reference-lm2596-to220-5-buck');
   const result = await build({
     stdin: {
       contents: `

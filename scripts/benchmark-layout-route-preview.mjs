@@ -5,12 +5,12 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
+import { readExampleProject } from './format-test-project.mjs';
 
-const { parseProject } = await tsImport('../lib/project.ts', import.meta.url);
 const { createPCBRouter } = await tsImport('../lib/pcb-routing.ts', import.meta.url);
 const { padCopperLayers } = await tsImport('../lib/pcb-connectivity.ts', import.meta.url);
 const { padPosition, pcbBounds } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
-const project = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+const project = readExampleProject('emc-flyback-demo');
 const board = project.pcb;
 assert.ok(board);
 const mode = process.argv[2] ?? 'local';

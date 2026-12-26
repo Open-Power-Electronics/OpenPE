@@ -1,6 +1,5 @@
-import { projectSchematicSymbols } from '../lib/kicad-project';
+import { readExampleProject } from '../scripts/read-example-project';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Matrix4 } from 'three';
 import { tubeProjector, padTube, viaTube } from '../components/model-barrels';
@@ -8,8 +7,7 @@ import type { PCB } from '../lib/pcb';
 import { createEmptyPCB } from '../lib/pcb-layout';
 import { copperFillContour } from '../lib/pcb-polygons';
 import { pcbTagPaths, type PCBTag } from '../lib/pcb-tag-paths';
-import { projectComponentTags } from '../lib/kicad-project';
-import { parseProject } from '../lib/project';
+import { projectComponentTags, projectSchematicSymbols } from '../lib/kicad-project';
 import { reversedTagReferences } from '../components/tag-route-direction';
 import { tagRoutes } from '../components/TagRoutes';
 import { defaultPCBDisplay } from '../lib/pcb-display';
@@ -499,9 +497,7 @@ test('Nets and tags show a connected sheet with its holes and no internal path',
 });
 
 test('LM2596 net inspection shares the two saved sheets across all eight return pads', () => {
-  const { pcb } = parseProject(
-    readFileSync('tests/fixtures/reference/lm2596-to220-5-buck.json', 'utf8'),
-  );
+  const { pcb } = readExampleProject('reference-lm2596-to220-5-buck');
   const netId = pcb!.nets.find((n) => n.name === 'GND')!.id;
   const {
     nets: [net],
@@ -518,7 +514,7 @@ test('LM2596 net inspection shares the two saved sheets across all eight return 
 });
 
 test('Flyback turn-off tags follow the two rectifiers and the short clamp path on front copper', () => {
-  const project = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
+  const project = readExampleProject('emc-flyback-demo');
   const tags = projectComponentTags(project.nativeFiles);
   for (const [id, expected] of [
     ['flyback-secondary-loop', { '/SEC': 2, VOUT: 3, SGND: 2 }],
@@ -541,7 +537,7 @@ test('Flyback turn-off tags follow the two rectifiers and the short clamp path o
 });
 
 test('Flyback gate charge uses one shared PGND sheet without a detour through the back layer', () => {
-  const project = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
+  const project = readExampleProject('emc-flyback-demo');
   const tag = projectComponentTags(project.nativeFiles).find(
     (t) => t.id === 'flyback-gate-charge',
   )!;
@@ -580,7 +576,7 @@ test('Flyback gate charge uses one shared PGND sheet without a detour through th
 });
 
 test('Flyback traces enter R9 through the fill and stop at R10 before the untagged R20 branch', () => {
-  const project = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
+  const project = readExampleProject('emc-flyback-demo');
   const board = project.pcb!;
   const before = JSON.stringify(board);
   const symbolIds = projectSchematicSymbols(project)
@@ -613,7 +609,7 @@ test('Flyback traces enter R9 through the fill and stop at R10 before the untagg
 });
 
 test('Flyback Primary loop includes only the nearest transformer winding terminals and two saved-plane links', () => {
-  const project = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
+  const project = readExampleProject('emc-flyback-demo');
   const tags = projectComponentTags(project.nativeFiles).map((t) => ({
     ...t,
     symbolIds: t.componentIds,

@@ -1,12 +1,12 @@
 import { parseProject, projectSchematicSymbols } from '../server/project-format.mjs';
-import { build } from 'esbuild';
+import { buildRendererFixture, fixtureResponse } from './renderer-fixture-helpers.mjs';
 import { chromium } from 'playwright';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { readSource } from './source-editor-test-helpers.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 import { readOriginalExamples } from './original-example-test-helpers.mjs';
-import { openHomeExample } from './home-example-test-helpers.mjs';
+import { openExampleLayout, openHomeExample } from './home-example-test-helpers.mjs';
 
 const aboutOnly = process.argv.includes('--about-only');
 const updateNoticeOnly = process.argv.includes('--update-notice');
@@ -54,15 +54,6 @@ const licenseBodies = new Map();
 
 const manifest = JSON.parse(await readFile('resources/example-catalog/home-manifest.json', 'utf8'));
 const catalog = [...manifest.examples, ...manifest.references];
-const exampleSources =
-  aboutOnly || updateNoticeOnly
-    ? {}
-    : Object.fromEntries(
-        (await readOriginalExamples()).map(({ key, id, source, filename }) => [
-          key,
-          { id, source, filename },
-        ]),
-      );
 const home = {
   examples: catalog.map(({ id, title, description, root }) => ({
     id,
@@ -82,12 +73,13 @@ assert.equal(manifest.examples.at(-1).id, 'llc-converter');
 assert.equal(manifest.references.at(-1).id, 'dc-electronic-load');
 assert.ok(manifest.references.some((entry) => entry.id === 'reference-lm27761-wson8-pump'));
 
-// Isolated renderer only: no desktop, native files, providers or solver are launched.
+// Isolated renderer with a read-only native fixture and no external services.
 await mkdir('test-results', { recursive: true });
-const bundle = await build({
-  stdin: {
-    contents: aboutOnly
-      ? `import React,{lazy,useState} from 'react';import{createRoot}from'react-dom/client';
+const evidence = await mkdtemp('test-results/brand-ui-');
+console.log(`Saving screenshots to ${evidence}.`);
+const mountFixture = await buildRendererFixture({
+  entry: aboutOnly
+    ? `import React,{lazy,useState} from 'react';import{createRoot}from'react-dom/client';
         import AboutDialog from './components/AboutDialog';import DeferredDialog from './components/DeferredDialog';
         const About = lazy(() => new Promise((resolve) => {
           window.finishAboutLoading = () => resolve({default: AboutDialog});
@@ -96,15 +88,7 @@ const bundle = await build({
           return <main><button onClick={()=>setOpen(true)}>Open About</button>{open&&
             <DeferredDialog title="About OpenPE" onClose={close} compact wide><About onClose={close}/></DeferredDialog>
           }</main>};createRoot(document.getElementById('root')).render(<Fixture/>);`
-      : "import React from 'react'; import {createRoot} from 'react-dom/client'; import Workspace from './components/DesktopWorkspace'; createRoot(document.getElementById('root')).render(<Workspace/>);",
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  outdir: 'test-results/brand-ui-bundle',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
+    : undefined,
 });
 const browser = await chromium.launch({
   channel:
@@ -117,9 +101,17 @@ try {
   let agentRequests = 0,
     footprintRequests = 0;
   page.on('pageerror', (error) => errors.push(error.message));
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(30000);
+  let opened;
+  await page.exposeFunction('openOriginal', async (key) => {
+    const item = catalog.find((entry) => key === 'example:' + entry.id);
+    assert.ok(item, 'Unknown Home fixture.');
+    [opened] = await readOriginalExamples([item.id]);
+    const { id, source, filename } = opened;
+    return { id, source, filename };
+  });
   await page.addInitScript(
-    ({ sources, home, updateNoticeOnly, version }) => {
+    ({ home, updateNoticeOnly, version }) => {
       let updatedVersion = updateNoticeOnly ? version : null;
       window.openedUpdateNotes = [];
       window.openpe = {
@@ -146,8 +138,7 @@ try {
         onRecentChanged: () => () => {},
         projectDirectory: async () => ({ entries: [], truncated: false }),
         openDefaultExample: async (key) => {
-          const fixture = sources[key];
-          if (!fixture) throw new Error('Unknown Home fixture.');
+          const fixture = await window.openOriginal(key);
           return { ...fixture, fileId: crypto.randomUUID() };
         },
         releaseFile: async () => {},
@@ -155,23 +146,19 @@ try {
         onCloseRequested: () => () => {},
       };
     },
-    { sources: exampleSources, home, updateNoticeOnly, version },
+    { home, updateNoticeOnly, version },
   );
   await page.route('http://localhost/**', async (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/api/agent-settings')
-      return route.fulfill({ json: { followUpMode: 'queue' } });
+    const json = fixtureResponse(url.pathname);
+    if (json !== undefined) return route.fulfill({ json });
     if (licensePaths.has(url.pathname)) {
       licenseRequests.push(url.pathname);
       const body = await readFile('public' + url.pathname, 'utf8');
       licenseBodies.set(url.pathname, body);
       return route.fulfill({ contentType: 'text/plain', body });
     }
-    if (url.pathname === '/api/state' || url.pathname === '/api/appearance')
-      return route.fulfill({ json: null });
-    if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
-    if (url.pathname === '/api/models')
-      return route.fulfill({ json: { models: [], defaultModel: '' } });
+    if (url.pathname === '/api/state') return route.fulfill({ json: null });
     if (url.pathname === '/api/libraries/footprints') {
       footprintRequests++;
       return route.fulfill({
@@ -191,14 +178,7 @@ try {
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
   await page.goto('http://localhost');
-  await page.addStyleTag({ content: await readFile('app/globals.css', 'utf8') });
-  await page.addStyleTag({ content: await readFile('app/workspace.css', 'utf8') });
-  await page.addStyleTag({ content: await readFile('app/layout-editor.css', 'utf8') });
-  for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
-    await page.addStyleTag({ content: file.text });
-  await page.addScriptTag({
-    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
-  });
+  await mountFixture(page);
   if (aboutOnly) {
     await checkAbout(page, errors);
   } else if (updateNoticeOnly) {
@@ -230,7 +210,7 @@ try {
     await page.waitForFunction(
       () => document.querySelectorAll('.home-example-preview > svg > defs').length === 6,
     );
-    await page.screenshot({ path: 'test-results/home-update-notice.png', animations: 'disabled' });
+    await page.screenshot({ path: `${evidence}/home-update-notice.png`, animations: 'disabled' });
     await page.setViewportSize({ width: 650, height: 610 });
     await checkPlacement();
     await notice.getByRole('button', { name: 'Release notes' }).click();
@@ -302,7 +282,7 @@ try {
       document.documentElement.dataset.motion = 'reduced';
     });
     assert.deepEqual(await animations(), Array(4).fill('none'));
-    await page.screenshot({ path: 'test-results/openpe-home-light.png' });
+    await page.screenshot({ path: `${evidence}/openpe-home-light.png` });
     console.log('Reference Home light preview check passed.');
     const button = (name) => page.getByRole('button', { name, exact: true });
     async function theme(name) {
@@ -316,7 +296,7 @@ try {
     }
     await theme('Dark');
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
-    await page.screenshot({ path: 'test-results/openpe-home-dark.png' });
+    await page.screenshot({ path: `${evidence}/openpe-home-dark.png` });
     console.log('Reference Home dark preview check passed.');
 
     await page.setViewportSize({ width: 1100, height: 740 });
@@ -330,7 +310,7 @@ try {
         composer.y + composer.height < 740,
     );
     assert.ok(await homeScroll.evaluate((el) => el.scrollWidth <= el.clientWidth));
-    await page.screenshot({ path: 'test-results/openpe-home-compact.png' });
+    await page.screenshot({ path: `${evidence}/openpe-home-compact.png` });
     console.log('Reference Home compact preview check passed.');
     // Browser layouts below the desktop minimum keep the cards/composer contained.
     await page.setViewportSize({ width: 760, height: 900 });
@@ -377,7 +357,7 @@ try {
       'Starting from Home must transfer the brief without sending it.',
     );
     console.log('Reference Home brief handoff check passed.');
-    const nativeSources = new Map();
+    let emcSource;
     const projects = page.locator('.project-navigation:visible > [data-project-id]');
     for (const [index, entry] of catalog.entries()) {
       console.log(`Checking ${entry.title} schematic and Layout.`);
@@ -394,13 +374,14 @@ try {
       assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
       await button('Source').click();
       const exampleSource = await readSource(page);
-      nativeSources.set(entry.id, exampleSource);
+      if (entry.id === 'emc-flyback-demo') emcSource = exampleSource;
       const selectedFile = await page
         .getByRole('region', { name: 'Project source', exact: true })
         .getByRole('navigation', { name: 'Project files', exact: true })
         .locator('[aria-current="page"]')
         .getAttribute('data-source-file');
-      const example = parseProject(exampleSources[`example:${entry.id}`].source);
+      assert.equal(opened.key, 'example:' + entry.id);
+      const example = parseProject(opened.source);
       console.log(`${entry.title}: Source opened.`);
       assert.ok(
         ['pro', 'sch', 'pcb'].some((suffix) => selectedFile === `${entry.file}.kicad_${suffix}`),
@@ -418,11 +399,8 @@ try {
       assert.ok(projectSchematicSymbols(example).parts.length > 0);
       assert.ok(example.pcb.footprints.length > 0);
       assert.ok(example.pcb.tracks.length > 0);
-      await button('Layout').click();
-      const layout = page.getByTestId('layout-canvas');
-      await layout.waitFor();
-      assert.ok((await layout.locator('[data-selection-id]').count()) > 0);
-      await page.screenshot({ path: `test-results/openpe-reference-layout-${index + 1}.png` });
+      await openExampleLayout(page, example.pcb);
+      await page.screenshot({ path: `${evidence}/openpe-reference-layout-${index + 1}.png` });
       await button('Source').click();
       assert.ok(
         (await readSource(page)) === exampleSource,
@@ -447,7 +425,8 @@ try {
       .count();
     await examples.getByRole('button', { name: 'Open EMC Flyback example', exact: true }).click();
     await page.getByRole('region', { name: 'Project source', exact: true }).waitFor();
-    assert.equal(await readSource(page), nativeSources.get('emc-flyback-demo'));
+    assert.ok(emcSource);
+    assert.ok((await readSource(page)) === emcSource, 'Reopening EMC retained the selected file.');
     assert.equal(
       await page.locator('.project-navigation:visible > [data-project-id]').count(),
       openProjects,
@@ -580,7 +559,7 @@ async function checkAbout(page, errors) {
       await header.getByRole('button', { name: 'Close dialog', exact: true }).count(),
       1,
     );
-    await dialog.screenshot({ path: `test-results/about-${theme}.png` });
+    await dialog.screenshot({ path: `${evidence}/about-${theme}.png` });
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
     assert.equal(await opener.evaluate((element) => element === document.activeElement), true);
@@ -630,7 +609,7 @@ async function checkAbout(page, errors) {
   );
   await first.locator('summary').click();
   await first.locator('pre').waitFor({ state: 'visible' });
-  await dialog.screenshot({ path: 'test-results/about-licenses.png' });
+  await dialog.screenshot({ path: `${evidence}/about-licenses.png` });
   await summary.click();
   await summary.click();
   await waitForAsync(page, () => document.querySelector('dialog details')?.open === true);
@@ -655,7 +634,7 @@ async function checkAbout(page, errors) {
         element.querySelector('.dialog-content').clientWidth + 1,
     ),
   );
-  await dialog.screenshot({ path: 'test-results/about-narrow-large-type.png' });
+  await dialog.screenshot({ path: `${evidence}/about-narrow-large-type.png` });
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);

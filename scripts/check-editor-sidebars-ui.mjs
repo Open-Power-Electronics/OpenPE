@@ -1,4 +1,4 @@
-import { formatTestProjectSource } from './format-test-project.mjs';
+import { formatTestProjectSource, readExampleProject } from './format-test-project.mjs';
 import { runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -1582,7 +1582,7 @@ try {
   assert.equal(await rightToggle.getAttribute('aria-pressed'), 'true');
   // Exercise the actual dense example in the same isolated, mocked renderer.
   await page.goto('about:blank');
-  const emc = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+  const emc = readExampleProject('emc-flyback-demo');
   state = {
     ...state,
     documents: [

@@ -3,6 +3,7 @@ import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { appendExampleFootprintModels, exampleFootprintDetail, exampleFootprintSearchCatalog } from './example-footprints.mjs';
 import { LibraryAssetUnavailable } from './library-asset-error.mjs';
+import { checkedFiles, openLibraryPack } from './library-pack.mjs';
 import { catalogPdfUrl } from './catalog-pdf-url.mjs';
 import {
   parseLibrary,
@@ -30,18 +31,10 @@ function hasDatasheet(symbol) {
 }
 
 const root = workerData.root;
+let pack;
 const catalogs = { symbols: [], footprints: [] };
-const files = new Map();
-const resolvedFiles = new Map();
-// A single Assembly lookup can be the first catalog operation. Retain the
-// validated relative names and resolve only the requested entries.
-function catalogFile(key) {
-  const file = files.get(key);
-  if (file === undefined) return;
-  // Many symbol IDs share one file or directory.
-  if (!resolvedFiles.has(file)) resolvedFiles.set(file, path.join(root, file));
-  return resolvedFiles.get(file);
-}
+let files = new Map();
+const loadedTables = new Map();
 const cache = new Map();
 // Catalogs are immutable after indexing. Keep only the last ranked result per
 // kind so scrolling pages does not rescan and sort the whole catalog.
@@ -54,7 +47,8 @@ let scanQueue = Promise.resolve();
 const nativeReadBatch = 32;
 let resolvedRoot;
 async function readSafe(file, limit = 64_000_000) {
-  const resolved = await realpath(file);
+  if (pack) return pack.source(file.replaceAll('\\', '/'));
+  const resolved = await realpath(path.join(root, file));
   resolvedRoot ??= await realpath(root);
   const relative = path.relative(resolvedRoot, resolved);
   if (relative.startsWith('..') || path.isAbsolute(relative))
@@ -62,23 +56,28 @@ async function readSafe(file, limit = 64_000_000) {
   if ((await stat(resolved)).size > limit) throw new Error('Library file exceeds its size limit.');
   return readFile(resolved, 'utf8');
 }
-async function symbols(file, signal) {
+async function symbols(file, signal, requested) {
   if (cache.has(file)) return cache.get(file);
   let result;
-  if ((await stat(file)).isDirectory()) {
+  if (file.endsWith('.kicad_symdir')) {
+    const names = pack
+      ? pack.symbolFiles(file.replaceAll('\\', '/'), requested)
+      : (await readdir(path.join(root, file)))
+          .filter((name) => name.endsWith('.kicad_sym'))
+          .map((name) => path.join(file, name));
     result = [];
-    const names = (await readdir(file)).filter((name) => name.endsWith('.kicad_sym'));
     for (let offset = 0; offset < names.length; offset += nativeReadBatch) {
       signal?.throwIfAborted();
       const batch = await Promise.all(
         names
           .slice(offset, offset + nativeReadBatch)
-          .map(async (name) => parseLibrary(await readSafe(path.join(file, name)))),
+          .map(async (name) => parseLibrary(await readSafe(name))),
       );
       for (const definitions of batch) result.push(...definitions);
     }
   } else result = parseLibrary(await readSafe(file));
   signal?.throwIfAborted();
+  if (pack && file.endsWith('.kicad_symdir')) return result;
   if (cache.size >= 2) cache.delete(cache.keys().next().value);
   cache.set(file, result);
   return result;
@@ -93,7 +92,7 @@ async function nativeFootprint(file) {
 
 async function readFootprintFacts(id) {
   if (footprintFacts.has(id)) return footprintFacts.get(id);
-  const file = catalogFile(`footprints:${id}`);
+  const file = files.get(`footprints:${id}`);
   let detail = await exampleFootprintDetail(id);
   if (!detail && file) {
     try {
@@ -120,7 +119,7 @@ async function loadSymbolFacts(entries, signal, onProgress) {
   const groups = new Map();
   for (const entry of entries) {
     if (symbolFacts.has(entry.id)) continue;
-    const file = catalogFile(`symbols:${entry.id}`);
+    const file = files.get(`symbols:${entry.id}`);
     if (!file) continue;
     const group = groups.get(file);
     if (group) group.push(entry);
@@ -129,7 +128,12 @@ async function loadSymbolFacts(entries, signal, onProgress) {
   let completed = 0;
   for (const [file, group] of groups) {
     signal.throwIfAborted();
-    const byName = new Map((await symbols(file, signal)).map((symbol) => [val(symbol), symbol]));
+    const loaded = await symbols(
+      file,
+      signal,
+      group.map((entry) => entry.name),
+    );
+    const byName = new Map(loaded.map((symbol) => [val(symbol), symbol]));
     signal.throwIfAborted();
     for (const { id, name, library } of group) {
       let facts = null;
@@ -154,7 +158,7 @@ async function checkedFootprint(id) {
   try {
     const facts = await readFootprintFacts(id);
     if (facts) return facts.hasModel ? '2d-and-3d' : '2d';
-    if (files.has(`footprints:${id}`)) return 'unavailable';
+    if (files.get(`footprints:${id}`) !== undefined) return 'unavailable';
   } catch {
     // An unreadable file stays unknown and can be retried on the next search.
   }
@@ -273,35 +277,34 @@ async function filterLocalSearch(search, kind, filter, signal, report) {
 }
 
 let indexed, footprintSearchCatalog;
+function checkedCatalog(entries) {
+  if (
+    !Array.isArray(entries) ||
+    entries.length > 100_000 ||
+    entries.some(
+      (e) =>
+        !e ||
+        typeof e.id !== 'string' ||
+        typeof e.name !== 'string' ||
+        typeof e.library !== 'string' ||
+        typeof e.description !== 'string' ||
+        typeof e.keywords !== 'string',
+    )
+  )
+    throw new Error('Invalid bundled catalog.');
+  return entries;
+}
 async function index() {
+  if (workerData.packed) {
+    pack = await openLibraryPack(root);
+    return;
+  }
   try {
-    const saved = JSON.parse(await readSafe(path.join(root, 'library-index.json'), 30_000_000));
-    if (saved.version !== 1 || !Array.isArray(saved.files) || saved.files.length > 100000)
-      throw new Error('Invalid bundled library index.');
-    for (const kind of ['symbols', 'footprints']) {
-      if (
-        !Array.isArray(saved.catalogs?.[kind]) ||
-        saved.catalogs[kind].some(
-          (e) =>
-            !e ||
-            ['id', 'name', 'library', 'description', 'keywords'].some(
-              (k) => typeof e[k] !== 'string',
-            ),
-        )
-      )
-        throw new Error('Invalid bundled catalog.');
-      catalogs[kind] = saved.catalogs[kind];
-    }
-    for (const [id, file] of saved.files) {
-      if (
-        typeof id !== 'string' ||
-        typeof file !== 'string' ||
-        path.isAbsolute(file) ||
-        file.split(/[\\/]/).includes('..')
-      )
-        throw new Error('Invalid index path.');
-      files.set(id, file);
-    }
+    const saved = JSON.parse(await readSafe('library-index.json', 30_000_000));
+    if (saved.version !== 1) throw new Error('Invalid bundled library index.');
+    for (const kind of Object.keys(catalogs))
+      catalogs[kind] = checkedCatalog(saved.catalogs?.[kind]);
+    files = checkedFiles(saved.files);
     return;
   } catch (e) {
     if (e.code !== 'ENOENT') throw e;
@@ -314,8 +317,7 @@ async function index() {
       continue;
     const library = entry.name.replace(/\.kicad_sym(?:dir)?$/, '');
     const relative = path.join('symbols', entry.name);
-    const file = path.join(root, relative);
-    const all = await symbols(file);
+    const all = await symbols(relative);
     const byName = new Map(all.map((s) => [val(s), s]));
     const field = (s, key, seen = new Set()) => {
       const value = propertyValue(s, key);
@@ -348,9 +350,8 @@ async function index() {
       const name = f.name.slice(0, -10),
         id = `${library}:${name}`;
       const relative = path.join('footprints', entry.name, f.name);
-      const file = path.join(root, relative);
       files.set(`footprints:${id}`, relative);
-      const source = await readSafe(file, 8_000_000);
+      const source = await readSafe(relative, 8_000_000);
       const field = (key) => {
         const match = source.match(new RegExp(`\\(${key}\\s+("(?:\\\\.|[^"\\\\])*")`));
         return match ? JSON.parse(match[1]) : '';
@@ -366,6 +367,21 @@ async function index() {
   }
   for (const entries of Object.values(catalogs)) entries.sort((a, b) => a.id.localeCompare(b.id));
 }
+
+// Concurrent searches share the first read. Publish only validated data, and
+// allow a failed read to be retried without reopening the worker.
+function loadTable(key) {
+  if (!loadedTables.has(key)) {
+    const pending = pack.table(key).then((rows) => {
+      if (key === 'files') files = rows;
+      else catalogs[key] = checkedCatalog(rows);
+    });
+    loadedTables.set(key, pending);
+    pending.catch(() => loadedTables.delete(key));
+  }
+  return loadedTables.get(key);
+}
+
 parentPort.on(
   'message',
   async ({
@@ -399,12 +415,20 @@ parentPort.on(
     try {
       indexed ??= index();
       await indexed;
+      const single = action === 'search' || action === 'detail';
+      if (single && !Object.hasOwn(catalogs, kind)) throw new Error('Unknown library kind.');
+      if (pack) {
+        const keys = single ? [kind] : Object.keys(catalogs);
+        if (action === 'snapshot' || action === 'detail' || filtered || includeAssetStatus)
+          keys.push('files');
+        await Promise.all(keys.map(loadTable));
+      }
       let result;
       if (action === 'snapshot')
         result = {
           version: 1,
           catalogs,
-          files: [...files.keys()].map((id) => [id, path.relative(root, catalogFile(id))]),
+          files: [...files],
         };
       else if (action === 'status')
         result = {
@@ -413,7 +437,6 @@ parentPort.on(
           footprints: catalogs.footprints.length,
         };
       else if (action === 'search') {
-        if (!Object.hasOwn(catalogs, kind)) throw new Error('Unknown library kind.');
         const entries =
           kind === 'footprints'
             ? (footprintSearchCatalog ??= exampleFootprintSearchCatalog(catalogs.footprints))
@@ -469,7 +492,7 @@ parentPort.on(
           libraries: libraryNames.get(kind),
         };
       } else if (action === 'detail') {
-        const file = catalogFile(`${kind}:${id}`);
+        const file = files.get(`${kind}:${id}`);
         if (!file)
           throw Object.assign(
             new Error(`Unknown library entry ${JSON.stringify(id)} in ${kind}. Search the same kind and use an exact ID from the results.`),
@@ -477,7 +500,8 @@ parentPort.on(
           );
         const entry = catalogs[kind].find((e) => e.id === id);
         if (kind === 'symbols') {
-          const symbol = resolveSymbol(await symbols(file), entry.name, entry.library);
+          const loaded = await symbols(file, undefined, [entry.name]);
+          const symbol = resolveSymbol(loaded, entry.name, entry.library);
           result = {
             ...entry,
             symbol,
@@ -522,7 +546,9 @@ parentPort.on(
         code: e instanceof LibraryAssetUnavailable ? LibraryAssetUnavailable.code : e.code,
         error:
           e.code === 'ENOENT'
-            ? 'Bundled KiCad libraries are missing. Run npm run libraries:download before building OpenPE.'
+            ? workerData.packed
+              ? 'The bundled KiCad library is missing. Reinstall OpenPE to restore it.'
+              : 'Bundled KiCad libraries are missing. Run npm run libraries:download before building OpenPE.'
             : e.message,
       });
     } finally {

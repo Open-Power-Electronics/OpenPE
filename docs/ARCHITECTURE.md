@@ -17,7 +17,9 @@ flowchart TB
     GUI -->|Explicit attachments| Agent
     GUI <-->|Selected PDF bytes and extracted text| AttachmentWorker[Local PDF text worker]
     GUI --> Drawing["Schematic and Layout · SVG and deferred WebGPU batches"]
-    GUI -->|Bundled Home thumbnails| Preview[Native root sheet in lazy catalog data]
+    GUI -->|Bundled Home thumbnails| Preview[Deferred vector drawings]
+    GUI -->|Browser example open| ExampleData[One compressed native file pack by catalog ID]
+    ExampleData -->|Fresh identifiers and native parse| Domain
     GUI --> Assembly["Deferred WebGPU · Assembly, library and STEP previews"]
     Assembly <-->|Private geometry and material data| StudioWorkers["Board, component mesh and Render workers"]
     Context --> Agent[Agent: restricted provider adapters]
@@ -34,8 +36,8 @@ flowchart TB
     ZoneWorker --> Domain
     PCBWorkers --> Domain
     GUI -->|Fixed local asset| Compiler[PCB WebAssembly compiler worker]
-    Compiler -->|Compiled module| Geometry[Rust geometry · private instance per realm]
-    Domain -->|Contacts, routing clearance and pours| Geometry
+    Compiler -->|Compiled module| Geometry[Rust WebAssembly · private instance per realm]
+    Domain -->|KiCad token ranges, contacts, clearance and pours| Geometry
     API --> Plugin[Plugin: SPICE / Pulsim / Layout Thermal / PCB guidance]
     API --> Parasitics[Plugin: Layout Parasitics]
     API --> EMC[Plugin: EMC Analysis · intent / geometric review / reports]
@@ -162,7 +164,7 @@ explicitly. Layout and export use the accepted native arcs and saved contours.
 | `examples/` | Six power examples and ten reference circuits                   | [Examples](EXAMPLES.md), [Format](FORMAT.md)          |
 | `resources/`                      | Shared catalog, pinned sources/assets and host resources                  | [Examples](EXAMPLES.md), [Libraries](LIBRARIES.md)    |
 | `tests/`, `scripts/`              | Regressions, generators and opt-in integrations                           | [Engineering](../AGENTS.md#verification-and-delivery) |
-| `rust/pcb-geometry/`              | Import-free WebAssembly for PCB contacts and copper calculations         | [Layout](LAYOUT.md#examples-and-verification)         |
+| `rust/pcb-geometry/` | Import-free WebAssembly for KiCad tokenization and PCB geometry | [Format](FORMAT.md), [Layout](LAYOUT.md#examples-and-verification) |
 | `assets/`, `docs/`, root Markdown | Architecture source, subsystem/design/setup contracts                     | This map                                              |
 | `references/`                     | Research snapshots; never imported runtime styling                        | [Reference boundaries](../references/README.md)       |
 
@@ -178,11 +180,20 @@ the service permits WebAssembly compilation only for a worker request to
 fetches only `/pcb-geometry.wasm` from the same origin, rejects redirects and
 host imports, and receives no project input. The renderer shares compiled
 code with the copper preview and transaction workers through structured
-cloning. Each realm owns separate, bounded scratch buffers. The kernel
-receives numbers only and has no access to documents, grants, I/O or undo.
-The synchronous TypeScript geometry remains available during startup, after
-initialization failure and in hosts without a compiler worker. Calculation
-errors still reject the affected preview or transaction.
+cloning. Each realm owns separate, bounded scratch buffers and at most one
+prepared [routing outline](LAYOUT.md#bounded-walk-around-routing). The kernel
+uses numeric geometry buffers and bounded UTF-16 windows for KiCad
+S-expressions. It has no access to grants, I/O, project objects or undo.
+During startup, after initialization failure and in hosts without the
+compiler worker, TypeScript supplies both paths. Calculation and parsing
+errors still reject the affected input.
+
+`lib/sexpr-lexer.ts` copies up to 32,768 code units at a time for sources
+from 4,096 through 20,000,000 code units. Smaller inputs use the TypeScript
+tokenizer. Rust clears each input window and returns parentheses and offsets
+into the original string. `lib/sexpr.ts` owns the shared grammar, node and
+depth limits, string validation and immutable tree construction. Native
+bytes, file admission and semantic checks stay with the [native reader](FORMAT.md).
 
 - Electron starts the service and owns native dialogs, resource roots and live opaque project grants. It establishes application data under `OpenPE`, or the explicit `OPENPE_DATA_DIR` override, before applying the native OpenPE name. Former-brand directories and contracts have no migration or fallback.
 - The renderer is static-exported in packaged builds, or uses the local Next.js dev server. It imports no Node APIs; Electron keeps context isolation/sandboxing. Layout calculates gesture copper paths in a renderer Worker using pure shared fill geometry; this worker has no host, native file or document authority.
@@ -194,7 +205,7 @@ errors still reject the affected preview or transaction.
 - `server/datasheets.mjs` owns read-only pinned PDF page access through `/api/datasheets/page`. It verifies original bundled PDFs or fixed vendor downloads and retains two verified buffers in memory. `server/datasheet-worker.mjs` parses or rasterizes the requested page. Workbench binds live reads to the validated controller and rejects stale results. `context/agent-prompt-context.ts` derives the reference identity or reviewed parameter excerpt from the validated submission. [Datasheets](DATASHEETS.md#submission-and-on-demand-context) owns access and bounds.
 - `server/component-models.mjs` owns approved immutable local STEP bytes, bounded online package adoption, project-grant model reads and Save/Save as sidecars. Electron component-model selection grants file access only through its native picker. The preview route resolves a validated PCB instance or downloaded project footprint and model index through a project location or the approved STEP cache. PCB instances also support exact portable assets from `server/example-footprints.mjs`. All share the bounded STEP worker pool. `lib/library-package.ts` shares preparation across GUI/Agent placement. Pure `lib/library-project-assets.ts` prepares the native package files and library table for the same Core transaction as the placement. Shared component Properties commits native PCB model records through Core.
 - Provider CLIs and solvers use restricted child-process adapters. Library indexing and STEP conversion use bounded workers. These are implementation mechanisms, not independent plugin processes.
-- `server/library-worker.mjs` ranks one KiCad catalog using official entries and pinned example footprints. It derives and retains native count and model metadata for filtering before pagination. `server/example-footprints.mjs` supplies pinned search metadata and verified model bytes on demand.
+- `server/library-worker.mjs` ranks one KiCad catalog using official entries and pinned example footprints. It derives and retains native count and model metadata for filtering before pagination. Electron selects the [packaged library reader](LIBRARIES.md#resources-and-preparation) at service startup. `server/example-footprints.mjs` supplies pinned search metadata and verified model bytes on demand.
 - The shared STEP worker retains original tessellated geometry and recovers surface colours for four hash-pinned Würth assemblies through `server/step-appearance.mjs`. Library previews, imported component models and the Assembly view consume the same mesh format. [Libraries](LIBRARIES.md#step-access-and-previews) owns the recovery bounds.
 - `server/nextpcb-library.mjs` is a read-only host adapter behind the existing authenticated library service. Explicit NextPCB selection searches the HQ Online storefront through `server/hq-catalog.mjs`, resolves manufacturer and order numbers against the NextPCB CAD index, then reads allowlisted native assets; shared validators and generated PCB preparation retain Core document authority. `server/jlcpcb-library.mjs` reads JLCPCB search metadata and resolves exact EasyEDA CAD over fixed HTTPS. The authenticated stream delivers provisional symbol rows as soon as the active filters pass. The NextPCB metadata lookup can overlap the first HQ search for a submitted part number. Verified joins gate native reads. JLCPCB ranks exact codes before drawing checks and keeps storefront searches usable through EasyEDA interruptions. The KiCad worker resolves linked packages and filters ranked native facts. `server/libraries.mjs` combines checked CAD, PDF metadata and requested supplier evidence before releasing filtered rows. Provider cursors remain independent of the number of matches. NextPCB shares pending native reads with previews and caches symbol and footprint details separately. JLCPCB prioritizes waiting previews between serialized CAD reads and overlaps bounded STEP header checks. The host can publish fixed catalog membership and order before optional drawing checks finish. The chooser can then overlap one preceding page of status updates with the current search. Agent results always await completion. Model preview parses meshes on demand. `server/jlcpcb-cad.mjs` converts the supported subset and validates symbol and footprint records independently using the generated project and PCB validators. Both online sources share the authenticated library routes, bounded response reader and Electron system-network adapter on desktop. Provider pages never run in the renderer. [Libraries](LIBRARIES.md#catalog-service-and-chooser) owns access and geometry/model limits.
 - The authenticated library service rejects KiCad price requests. `lib/library.ts` defines the permitted sources for online catalogs. The chooser uses JLCPCB assembly prices from `server/jlcpcb-library.mjs` and HQ Online prices for NextPCB. The host resolves bundled symbol identities for explicit datasheet queries. `server/library-prices.mjs` owns LCSC Electronics transport and cross-catalog identity matching. `server/hq-catalog.mjs` checks storefront SKU and tier identities and shares the manufacturer checks in `server/hq-product.mjs` with the separate supply audit. `server/nextpcb-library.mjs` shares the in-memory availability index between checked symbol searches and individual HQ price checks. Desktop requests use the host network adapter. [Libraries](LIBRARIES.md#component-pricing) owns quote matching and retention.
@@ -615,8 +626,14 @@ device. Deactivation releases targets, buffers and the device. Reactivation
 starts a new session. Pending initialization cannot publish to a retired
 surface.
 
-Geometry uses millimetres relative to a local origin. Each WebGPU frame submits all changed
-layers together. Short pans can translate the existing image within a bounded
+Geometry uses millimetres relative to a local origin. Each WebGPU instance
+draws a triangle strip. Triangle-only batches submit three vertices per
+instance. Other batches submit four, repeating the third vertex of any
+triangle to preserve paint order without adding a visible face.
+The [Layout zoom pass](LAYOUT.md#layout-tools-and-navigation) also uses
+strips for dashed zone outlines, with coverage computed in the fragment shader.
+Each frame submits all changed layers together.
+Short pans can translate the existing image within a bounded
 margin at the same scale. During a transient pan beyond that margin, a
 geometry pass reuses its image if the previous raster covers the intersection
 of the new viewport and its packed bounds including the sampling fringe.
@@ -756,7 +773,7 @@ enter Node or renderer module loading. Per-project capability scopes bind
 contributions to the originating host and cancel them on disable/uninstall.
 [Package contract and limits](PLUGINS.md#plugin-packages-and-sdk)
 
-Electron loads service modules while initializing. Readiness awaits them, starts the service and window, and loads the renderer. Home, new projects and ordinary recovery run independently of the [example opening barrier](VERSION-HISTORY.md#opening-barrier-and-concurrency). Bundled plugin state is persisted separately, and disable or uninstall cancels feature work across projects. [Plugin lifecycle](PLUGINS.md#bundled-workbench-lifecycle)
+Electron loads service modules while initializing. Readiness awaits them, starts the service and window, and loads the renderer. Startup performs no example preflight. Bundled plugin state is persisted separately, and disable or uninstall cancels feature work across projects. [Plugin lifecycle](PLUGINS.md#bundled-workbench-lifecycle)
 
 After the packaged window loads, Electron schedules `electron/desktop-update.cjs`
 once on a separate event-loop turn. Source and test runs skip the check. The
@@ -876,7 +893,7 @@ Save validates the complete project, resolves a grant/native picker, prepares ve
 
 `scripts/prepare-default-examples.ts` reads and validates the original native sets and verifies pinned models, packages and notices. LM25017 and EMC custom package libraries and EMC symbols/rules are native project files, owned by Core with Source/undo/recovery/history. The native adapter renames project-bound libraries/rules and their library-table URIs together on Save as. Build asset preparation supplies pinned models without overwriting native library edits or generating project notices.
 
-`server/example-discovery.mjs` scans bounded native entries in the example root using the native filename validator. `server/example-projects.mjs` resolves bundled and opaque discovered keys to original files. Listing reads directory entries without preparing models, creating history or granting file access. Opening reads native files and grants the selected destination. Clean recovery rereads the original files, while dirty example recovery detaches its destination. A Save as copy keeps its workspace ID. Reopening its bundled source uses a distinct workspace ID if necessary and preserves it on recovery. Only a live grant or matching managed example key can reactivate an open example. [Root mapping and packaging](EXAMPLES.md#original-project-directories-and-portable-assets) · [Opening barrier and concurrency](VERSION-HISTORY.md#opening-barrier-and-concurrency)
+`server/example-discovery.mjs` scans bounded native entries in the example root using the native filename validator. `server/example-projects.mjs` resolves bundled and opaque discovered keys to original files. Listing reads directory entries without preparing models, creating history or granting file access. Opening validates and grants only the selected destination. Clean recovery rereads the original files, while dirty example recovery detaches its destination. A Save as copy keeps its workspace ID. Reopening its bundled source uses a distinct workspace ID if necessary and preserves it on recovery. Only a live grant or matching managed example key can reactivate an open example. [Root mapping and packaging](EXAMPLES.md#original-project-directories-and-portable-assets) · [Per-project history and concurrency](VERSION-HISTORY.md#per-project-opening-and-concurrency)
 
 ## Storage and build boundaries
 
@@ -916,7 +933,18 @@ keyboard/IME-safe Pin/Unpin and removal from the list.
 
 `server/flat-analysis-files.mjs` owns the per-directory queue shared by result-store instances and individual-file publication. SPICE and Layout Thermal keep logical artifact identities while writing stem-prefixed physical files and publishing the project-bound manifest last. Private sibling `*-backups` folders hold staged and previous bytes for failure rollback. Unknown sidecars and other projects stay protected; cross-file filesystem crash atomicity is not guaranteed. SPICE and Thermal readers require current v2 records. Pulsim uses the same publication queue for its single v1 record. These host results never enter Core documents.
 
-Generated service bundles/schemas/validators are required artifacts, not redundant source copies. `scripts/build-format.mjs` generates them from canonical TypeScript, writing both validators before the service bundles that embed them and building independent outputs concurrently; `scripts/write-generated-file.mjs` compares complete bytes, retains unchanged output identities/timestamps and atomically replaces changed files with bounded Windows retries. Static validator generation retains only schema branches read by enum errors and property-key checks; unfamiliar generated accesses fail the build. The canonical schema, validation functions, owned-input reuse and complete error values remain unchanged. Service consumers share `server/project-format.mjs` rather than embedding duplicate validators.
+`scripts/build-format.mjs` generates schemas and both validators from canonical
+TypeScript before building the dependent service bundles. Static validation
+keeps the schema branches read by enum errors and property-key checks.
+Unrecognized generated accesses fail the build. The validators and Node ESM
+services use compact whitespace and retain function names and complete errors.
+Services share `server/project-format.mjs` for project data. Those that use
+polygon operations import the pinned Clipper implementation once per host
+process from `server/clipper-format.mjs`. The renderer and its workers bundle
+their own dependencies. Independent outputs build concurrently.
+`scripts/write-generated-file.mjs` compares complete bytes,
+preserves unchanged files and atomically replaces changed files with bounded
+Windows retries.
 
 DesktopWorkspace sends serialized recovery through the required desktop preload
 `writeWorkspaceRecovery` port. `electron/workspace-recovery.cjs` checks the trusted
@@ -945,17 +973,40 @@ alongside Home preparation, while bundled solver preparation runs in parallel.
 All stages must succeed before `next build`. `npm run package` runs
 `scripts/package-desktop.mjs` after `libraries:download`. It regenerates the
 brand icons, runs the production build, then `electron-builder`.
-electron-builder packages npm dependencies and matching optionalDependencies.
+For this build Next.js replaces `globalThis.OPENPE_DESKTOP_PACKAGE` with
+`true`, removing the browser project loader and native packs from the
+renderer. [Home thumbnails](EXAMPLES.md#thumbnail-and-project-data) remain
+available independently. A missing desktop bridge cannot open bundled data.
+The after-pack hook stages and verifies the reviewed native catalog under
+`examples-native/`. Packaging never copies the working tree recursively.
+
+The package includes runtime dependencies and matching optional dependencies.
+PDF.js retains its package entry, legacy reader and worker, fonts, character
+maps, colour profiles and WebAssembly. File filters omit the viewer, duplicate
+builds and selected source maps from PDF.js and QuickJS. The plugin worker
+loads only the [synchronous release build](LIBRARIES.md#licenses-and-replaceable-parser)
+of QuickJS.
 The command then runs
 `scripts/check-packaged-modules.mjs` with `ELECTRON_RUN_AS_NODE=1` from the app
 resources directory. The check resolves every bare import reachable from the
 packaged service, including `express`, `occt-import-js`, `pdfjs-dist`, and
 `@napi-rs/canvas`, and fails if a module resolves outside the archive.
+It also runs a local plugin in the packaged sandbox, exercises both KiCad
+catalogs, reads each [pinned STEP source](LIBRARIES.md#step-access-and-previews)
+and [display mesh](LIBRARIES.md#assembly-lifetime-and-caches), and checks
+the packed blocks, notices, dynamic PDF.js resources and
+the exact set and SHA-256 hashes of [bundled SPICE libraries](EXAMPLES.md#original-project-directories-and-portable-assets).
+For a separate local build, pass its output directory name, for example
+`node scripts/check-packaged-modules.mjs release-size-check`.
 
 The supported hosts and package paths are listed in [Packaging](DEVELOPMENT.md#packaging).
 The manual release workflow uses `scripts/release-artifacts.mjs` to check the
 runner and package versions. It hashes the expected installers in place and
 passes their exact paths plus `SHA256SUMS` to the artifact upload step.
+Windows ships a complete NSIS installer. The
+[desktop updater](#startup-and-plugin-lifecycle) verifies the entire release
+asset, so the build uses solid 7z compression and omits the unused
+differential block map.
 See [Release candidates](DEVELOPMENT.md#release-candidates) for review and publication.
 Icons derive from the Signal E master. The macOS packager seals the app using an
 ad hoc signature and `build/entitlements.mac.plist`, then checks the signature
@@ -1015,8 +1066,16 @@ The runner executes every selected file on each run.
 `node scripts/check-startup-ui.mjs --bundle-only` checks the split renderer
 without opening a browser. It sums minified esbuild output bytes for the
 startup imports and compares that set with the deferred editors or response
-formatter added, counting shared chunks once. It measures neither Next.js
-output nor elapsed desktop startup time.
+formatter added, counting shared chunks once. It checks that thumbnails and
+the browser project loader exclude full projects from their static imports.
+Each project has its own deferred payload. The reported byte counts cover
+the esbuild graph only. Measure Next.js output and desktop timing separately.
+
+`scripts/renderer-fixture-helpers.mjs` mounts one in-memory script with its
+generated styles for isolated Layout, datasheet and simulation UI checks.
+Worker URLs are disabled unless the fixture serves its own worker modules.
+Run the exported worker check after the production build to verify worker
+loading and results.
 
 `tests/gui-agent-parity.test.ts` compares native KiCad bytes and undo for GUI
 and Agent edits behind revision, Source and close gates. Host parity checks
@@ -1056,7 +1115,7 @@ include `tests/model-resource-capabilities.test.ts`,
 | --- | --- |
 | Architecture/Core/API | `npm run check:architecture`; Core, capabilities, lifecycle and Agent-capability tests |
 | Native Source/save/recovery | Native-save/materialization, workspace-state/storage/recovery-store/recovery-ipc/bridge/close tests; `check-native-source-ui.mjs` |
-| Home catalog, discovery and recovery | `tests/reference-home.test.ts`, `tests/power-examples.test.ts`, `tests/example-projects.test.ts`, `tests/prepared-examples.test.ts`, [fixture index](../tests/fixtures/README.md) |
+| Home catalog, discovery and recovery | `tests/reference-home.test.ts`, `tests/home-distribution.test.ts`, `tests/sexpr-lexer.test.ts`, `tests/power-examples.test.ts`, `tests/example-projects.test.ts`, `tests/prepared-examples.test.ts`, [fixture index](../tests/fixtures/README.md) |
 | Recent projects | `tests/recent-projects.test.ts`, `tests/desktop-recent.test.ts`, `check-recent-ui.mjs` |
 | Desktop update checks | `tests/desktop-update.test.ts`, `tests/desktop-update-install.test.ts`, `tests/desktop-update-macos.test.ts`, `tests/desktop-update-debian.test.ts`, `tests/desktop-update-relaunch.test.ts`, `tests/desktop-startup.test.ts`, `tests/desktop-identity.test.ts`, `tests/workspace-close.test.ts` |
 | Full editing workflows | `check-home-editing-ui.mjs`; `check-emc-editing-workflow-ui.mjs` |

@@ -6,7 +6,8 @@ import { createHash } from 'node:crypto';
 import { readFile, mkdir, mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
 import manifest from '../resources/example-catalog/manifest.json';
-import { importDocument, parseProject, projectNativeFiles, serializeProject } from '../lib/project';
+import { importDocument, projectFromNativeFiles, projectNativeFiles } from '../lib/project';
+import { readStandardExample } from './standard-examples.mjs';
 import { parseSExpr, child, children, quote, val, writeSExpr, type SExpr } from '../lib/sexpr';
 import { convertExamplePCB } from './example-pcb';
 import { prepareReferenceSimulation, referenceProfile } from './reference-simulation';
@@ -257,7 +258,14 @@ function preparePCB(source: string) {
   return { source: writeSExpr(['kicad_pcb', ...expanded]), filledPolygons };
 }
 
-const sources: Record<string, string> = {};
+// The standard .kicad_pro may carry additional KiCad board, sheet and library
+// settings. Keep its exact reviewed bytes across an explicit reconversion.
+const settings = new Map(
+  manifest.examples.map(({ id }) => {
+    const { entry, files } = readStandardExample(id);
+    return [id, files.find((file) => file.name === entry)!.bytes.toString('utf8')];
+  }),
+);
 const audits = [];
 const profiles = [];
 for (const entry of manifest.examples) {
@@ -265,7 +273,6 @@ for (const entry of manifest.examples) {
     if (hash(await readFile(source.path)) !== source.sha256)
       throw new Error(`Reference circuit source checksum mismatch: ${source.path}`);
   const project = importDocument(await readFile(entry.source.schematic.path, 'utf8'));
-  project.id = stable(`${entry.id}:project`);
   project.name = entry.title;
   project.schematic.title = entry.title;
   const { flagColumns, ...simulation } = prepareReferenceSimulation(
@@ -320,16 +327,17 @@ for (const entry of manifest.examples) {
   }
   arrangeExampleText(project.schematic, entry.id);
   routeReference(entry.file, project.schematic);
-  project.extensions['org.openpe.reference-example'] = {
-    id: entry.id,
-    source: entry.source,
-    topology: entry.topology,
-    package: entry.package,
-    changes: `Input schematic imported with embedded source symbols and explicit ${simulation.derivedModel ? 'OpenPE-derived adjustable' : 'TI'} model pin assignments. Terminal assemblies, virtual sources, power flags and output loads share a row spanning the lower circuit. All virtual output loads are ${project.schematic.parts.find((part) => part.ref === simulation.testbench.loads[0])!.value} ohms. Virtual components have no Footprint and use 2.54 mm source leads with load leads extended to matching rail-label and official triangular-GND levels; completed electrical values and series resistance are recorded in simulation provenance. Reference and Value instance text is arranged clear of symbols and wiring. Supply and return power flags and reviewed pin declarations support bounded ERC. Board-edge copper-zone boundaries are clipped to a ${referenceZoneInset} mm board inset; internal partitions, local zones, expert PCB placement and routed copper are retained. ${regeneratedCopper ? 'TPS61046 enabled copper zones are refilled by KiCad 10.0.1 with a 0.25 mm minimum clearance. Native island removal and saved contours are preserved.' : 'Native filled polygons are retained.'} Printing settings omitted.`,
-    simulation,
-  };
+  const changes = `Input schematic imported with embedded source symbols and explicit ${simulation.derivedModel ? 'OpenPE-derived adjustable' : 'TI'} model pin assignments. Terminal assemblies, virtual sources, power flags and output loads share a row spanning the lower circuit. All virtual output loads are ${project.schematic.parts.find((part) => part.ref === simulation.testbench.loads[0])!.value} ohms. Virtual components have no Footprint and use 2.54 mm source leads with load leads extended to matching rail-label and official triangular-GND levels; completed electrical values and series resistance are recorded in simulation provenance. Reference and Value instance text is arranged clear of symbols and wiring. Supply and return power flags and reviewed pin declarations support bounded ERC. Board-edge copper-zone boundaries are clipped to a ${referenceZoneInset} mm board inset; internal partitions, local zones, expert PCB placement and routed copper are retained. ${regeneratedCopper ? 'TPS61046 enabled copper zones are refilled by KiCad 10.0.1 with a 0.25 mm minimum clearance. Native island removal and saved contours are preserved.' : 'Native filled polygons are retained.'} Printing settings omitted.`;
   const preparedNativeProject = await prepareHomeExampleCustomFootprints(project, entry.id);
   const native = projectNativeFiles(preparedNativeProject, `${entry.file}.kicad_pro`);
+  const projectFile = native.files.find((file) => file.name === native.entry)!;
+  const retainedSettings = settings.get(entry.id)!;
+  assert.deepEqual(
+    JSON.parse(retainedSettings).text_variables,
+    JSON.parse(projectFile.source).text_variables,
+    entry.id + ' requires a separate review of its simulation model bindings.',
+  );
+  projectFile.source = retainedSettings;
   if (regeneratedCopper) {
     const board = native.files.find((file) => file.name === `${entry.file}.kicad_pcb`)!;
     const settings = native.files.find((file) => file.name === native.entry)!;
@@ -379,24 +387,18 @@ for (const entry of manifest.examples) {
       ]),
     },
   );
-  const reopened = parseProject(
-    serializeProject({ ...preparedNativeProject, nativeFiles: native }),
-  );
-  const canonical = serializeProject(reopened);
+  const reopened = projectFromNativeFiles(native);
   const erc = runSchematicERC(reopened.schematic);
   if (!erc.complete || erc.issues.length)
     throw new Error(
       `${entry.id}: ERC did not pass.\n${erc.issues.map((issue) => issue.message).join('\n')}`,
     );
   profiles.push(referenceProfile(reopened.schematic, entry.id, entry.title, entry.modelId));
-  sources[entry.id] = canonical;
-  await mkdir('tests/fixtures/reference', { recursive: true });
-  await writeFile(`tests/fixtures/reference/${entry.file}.json`, canonical);
   await writeHomeExampleNativeFiles(reopened, entry.id);
   audits.push({
     id: entry.id,
-    sha256: hash(canonical),
-    bytes: Buffer.byteLength(canonical),
+    changes,
+    simulation,
     schematic: {
       components: project.schematic.parts.length,
       wires: project.schematic.wires.length,
@@ -421,7 +423,6 @@ for (const entry of manifest.examples) {
     `${entry.title}: ${project.schematic.parts.length} symbols, ${project.pcb.footprints.length} footprints, ${project.pcb.tracks.length} tracks, ${zoneBoundaryAdjustments.changes.length} inset zone boundaries`,
   );
 }
-await writeFile('lib/reference-examples.json', JSON.stringify(sources, null, 2) + '\n');
 await writeFile('lib/reference-simulation.json', JSON.stringify({ profiles }, null, 2) + '\n');
 await writeFile(`${directory}/conversion-audit.json`, JSON.stringify(audits, null, 2) + '\n');
 await mkdir('public/licenses/reference', { recursive: true });

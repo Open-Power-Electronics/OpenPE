@@ -1,7 +1,7 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import { resolveExampleModelRelative } from '../lib/example-model-paths';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { bareAssemblyPackage, footprintModels, resolveFootprintModels } from '../lib/pcb-models';
 import { flipPCBFootprint } from '../lib/pcb-layout';
 import { parseProject, serializeProject } from '../lib/project';
@@ -36,8 +36,7 @@ function official(id: string) {
     (pad "2" thru_hole oval (at ${jst ? '2 0' : '0 2'}))
     (model "\${KICAD10_3DMODEL_DIR}/${library}.3dshapes/${name}.step"))`);
 }
-const project = () =>
-  parseProject(readFileSync('tests/fixtures/reference/lm2735-msop8-sepic.json', 'utf8'));
+const project = () => readExampleProject('reference-lm2735-msop8-sepic');
 
 test('reanchored JST and pin-header models align with their embedded pads without changing project data', () => {
   const p = project();
@@ -96,7 +95,7 @@ test('fallback refuses inconsistent pad positions, missing pins and mismatched d
 
 test('every curated example retains its original model placements through load and save', () => {
   for (const entry of manifest.examples) {
-    const p = parseProject(readFileSync(`tests/fixtures/reference/${entry.file}.json`, 'utf8'));
+    const p = readExampleProject(entry.id);
     const saved = parseProject(serializeProject(p));
     for (const f of p.pcb!.footprints) {
       assert.ok(f.models?.length, `${entry.id}: ${f.libraryId} retains model metadata.`);

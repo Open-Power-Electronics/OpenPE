@@ -5,8 +5,11 @@ import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 
 const { createPart, emptyCircuit } = await tsImport('../lib/circuit.ts', import.meta.url);
-const { parameterizedHomeProject } = await tsImport('../tests/fixtures/model-parameters.ts', import.meta.url);
-const { createHomeExample } = await tsImport('../lib/create-home-example.ts', import.meta.url);
+const { parameterizedHomeProject } = await tsImport(
+  '../tests/fixtures/model-parameters.ts',
+  import.meta.url,
+);
+import { createHomeExample } from './format-test-project.mjs';
 
 // Isolated renderer and real document owner: no Electron, service, provider or solver.
 const bundle = await build({

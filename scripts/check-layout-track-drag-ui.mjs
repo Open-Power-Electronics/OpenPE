@@ -6,10 +6,11 @@ import {
 } from './visualization-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
-import { build } from 'esbuild';
+import { buildRendererFixture } from './renderer-fixture-helpers.mjs';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
 import { tsImport } from 'tsx/esm/api';
+import { readExampleProject } from './format-test-project.mjs';
 
 const { emptyCircuit, createPart, uid } = await tsImport('../lib/circuit.ts', import.meta.url);
 const { createEmptyPCB } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
@@ -26,9 +27,8 @@ const { parseSExpr, children, child, val, num } = await tsImport(
 );
 
 // Isolated Layout renderer with real pointer events, no Electron, providers or user files.
-const bundle = await build({
-  stdin: {
-    contents: `import React,{useState,useRef} from 'react';import {createRoot} from 'react-dom/client';
+const mountFixture = await buildRendererFixture({
+  layoutEditor: `import React,{useState,useRef} from 'react';import {createRoot} from 'react-dom/client';
       import LayoutEditor from './components/LayoutEditor';
       function Test(){const [board,setBoard]=useState(window.fixture.board);const [history,setHistory]=useState([]);
         const [active,setActive]=useState(true);const context=useRef(null);
@@ -49,14 +49,6 @@ const bundle = await build({
           undoAction={<button aria-label="Undo" disabled={!history.length} onClick={()=>{const next=history.at(-1);window.lastBoard=next;setBoard(next);setHistory(history.slice(0,-1))}}>Undo</button>}
           annotations={[]} annotationSessionId="track-drag" onAnnotationsChange={()=>{}}/>}
       createRoot(document.getElementById('root')).render(<Test/>);`,
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  outdir: 'test-results/layout-track-drag-bundle',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
 });
 
 function fixture(kind = 'horizontal') {
@@ -297,11 +289,6 @@ function verify(before, after, schematic, ids) {
   }
 }
 
-const styles = await Promise.all(
-  ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'].map((file) =>
-    readFile(file, 'utf8'),
-  ),
-);
 await mkdir('test-results', { recursive: true });
 const browser = await chromium.launch({
   channel: process.platform === 'win32' ? 'msedge' : undefined,
@@ -329,13 +316,7 @@ async function run(name, input, check) {
       if (value.theme === 'dark') document.documentElement.style.setProperty('--canvas', '#18222d');
     }
   }, input);
-  for (const content of styles) await page.addStyleTag({ content });
-  await page.addStyleTag({ content: 'html,body,#root,.layout-editor{height:100%;margin:0}' });
-  for (const file of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
-    await page.addStyleTag({ content: file.text });
-  await page.addScriptTag({
-    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
-  });
+  await mountFixture(page);
   const canvas = page.getByTestId('layout-canvas');
   await canvas.waitFor();
   await canvas.focus();
@@ -805,8 +786,7 @@ try {
     );
   }
 
-  const boostSources = JSON.parse(await readFile('lib/reference-examples.json', 'utf8'));
-  const lm2596 = parseProject(boostSources['reference-lm2596-to220-5-buck']);
+  const lm2596 = readExampleProject('reference-lm2596-to220-5-buck');
   for (const gesture of ['D', 'pointer'])
     await run(
       `LM2596 VIN ${gesture} drag keeps one C1 lead and opens no floating settings`,
@@ -915,7 +895,7 @@ try {
       },
     );
 
-  const emc = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+  const emc = readExampleProject('emc-flyback-demo');
   const nativeDrag = JSON.parse(
     await readFile('tests/fixtures/emc-track-drag-kicad10.json', 'utf8'),
   );

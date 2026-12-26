@@ -5,7 +5,9 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { build } from 'esbuild';
+import { buildRendererFixture, fixtureResponse } from './renderer-fixture-helpers.mjs';
+import { serializeNativeProject } from '../server/project-format.mjs';
+import { exposeSavedExample } from './original-example-test-helpers.mjs';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
@@ -13,7 +15,8 @@ import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 import { prepareExampleFootprints } from '../server/example-footprints.mjs';
 import { prepareProjectModelFiles } from '../server/project-model-files.mjs';
 import { atomicWrite } from '../server/atomic-write.mjs';
-import { readNativeFiles } from './source-editor-test-helpers.mjs';
+import { readNativeFiles, showSchematic } from './source-editor-test-helpers.mjs';
+import { openDisplayDrawer, closeDisplayDrawer } from './visualization-test-helpers.mjs';
 
 // Actual current Home projects in DesktopWorkspace, Core and native Source.
 // The native picker only grants fresh test destinations. Save, pinned asset
@@ -36,7 +39,7 @@ const footprintManifest = JSON.parse(
   await readFile('resources/example-catalog/footprints/manifest.json', 'utf8'),
 );
 const footprintPackages = new Map(footprintManifest.footprints.map((entry) => [entry.id, entry]));
-const { parseProject, serializeProject } = await tsImport('../lib/project.ts', import.meta.url);
+const { parseProject } = await tsImport('../lib/project.ts', import.meta.url);
 const { defaultAgentPreferences, restoreWorkspace } = await tsImport(
   '../lib/workspace-state.ts',
   import.meta.url,
@@ -56,36 +59,7 @@ const { createNativeSave } = require('../electron/native-save.cjs');
 const { FileGrants } = require('../electron/file-grants.cjs');
 const { createProjectDirectoryReader } = require('../electron/project-directory.cjs');
 const { readNativeProject: readNativeProjectFile } = require('../electron/native-project.cjs');
-const sources = Object.fromEntries(
-  await Promise.all(
-    entries.map(async (entry) => [
-      entry.id,
-      serializeProject(
-        projectFromNativeFiles(
-          await readNativeProjectFile(path.resolve(homeExampleNativePath(entry.id))),
-        ),
-      ),
-    ]),
-  ),
-);
-const bundle = await build({
-  stdin: {
-    contents:
-      "import React from 'react';import{createRoot}from'react-dom/client';import Workspace from './components/DesktopWorkspace';createRoot(document.getElementById('root')).render(<Workspace/>);",
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  platform: 'browser',
-  outdir: 'test-results/home-editing/bundle',
-  define: { 'process.env.NODE_ENV': '"production"' },
-});
-const styles = await Promise.all(
-  ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'].map((file) =>
-    readFile(file, 'utf8'),
-  ),
-);
+const render = await buildRendererFixture({ production: true });
 await mkdir('test-results/home-editing', { recursive: true });
 const byName = (bundle) => ({
   ...bundle,
@@ -175,11 +149,6 @@ try {
       process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
   });
   for (const entry of entries) {
-    assert.equal(
-      typeof sources[entry.id],
-      'string',
-      `${entry.title}: the actual Home source exists.`,
-    );
     assert.match(entry.file, /^[a-z0-9-]+$/);
     const fileGrants = new FileGrants();
     const directoryReader = createProjectDirectoryReader(fileGrants);
@@ -188,6 +157,7 @@ try {
     // This fixed manifest path is a read-only source of pinned model bytes. It
     // is never granted as the renderer's destination or passed to the picker.
     const modelSource = path.resolve(homeExampleNativePath(entry.id));
+    const source = serializeNativeProject(await readNativeProjectFile(modelSource));
     let saves = 0;
     const nativeSave = createNativeSave({
       parseProject,
@@ -215,7 +185,7 @@ try {
       documents: [
         {
           id: documentId,
-          source: sources[entry.id],
+          source,
           sourceDraft: null,
           dirty: false,
           filename: entry.file + '.kicad_pro',
@@ -240,12 +210,7 @@ try {
       await page.exposeFunction('homeEditingFilePreview', (id, entryId) =>
         directoryReader.read(id, entryId),
       );
-      await page.exposeFunction('homeEditingAcceptOpen', () => fileGrants.create(nativeFile));
-      await page.exposeFunction('homeEditingOpen', async () => ({
-        source: serializeProject(projectFromNativeFiles(await readNativeProjectFile(nativeFile))),
-        name: path.basename(nativeFile),
-        native: true,
-      }));
+      await exposeSavedExample(page, fileGrants, nativeFile);
       await page.exposeFunction('homeEditingSave', async (options) => {
         const result = await nativeSave(options);
         saves++;
@@ -269,8 +234,11 @@ try {
           releaseFile: (id) => window.homeEditingReleaseFile(id),
           projectDirectory: (id) => window.homeEditingDirectory(id),
           projectFilePreview: ({ fileId, id }) => window.homeEditingFilePreview(fileId, id),
-          open: () => window.homeEditingOpen(),
-          acceptOpen: () => window.homeEditingAcceptOpen(),
+          open: () => window.reopenSavedExample(),
+          acceptOpen: (openId) => window.acceptSavedExample(openId),
+          listExamples: async () => ({ entries: [], warnings: [] }),
+          listRecent: async () => ({ initialized: true, entries: [], warnings: [] }),
+          onRecentChanged: () => () => {},
           save: async (options) => {
             const result = await window.homeEditingSave(options);
             window.homeEditingSaveCount++;
@@ -291,12 +259,8 @@ try {
             recovery = route.request().postDataJSON();
           return route.fulfill({ json: recovery });
         }
-        if (url.pathname === '/api/agent-settings')
-          return route.fulfill({ json: { followUpMode: 'queue' } });
-        if (url.pathname === '/api/appearance') return route.fulfill({ json: null });
-        if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
-        if (url.pathname === '/api/models')
-          return route.fulfill({ json: { models: [], defaultModel: '' } });
+        const response = fixtureResponse(url.pathname);
+        if (response !== undefined) return route.fulfill({ json: response });
         if (url.pathname === '/api/workbench-plugins')
           return route.fulfill({ json: bundledWorkbenchCatalog() });
         if (url.pathname === '/api/simulation/status')
@@ -319,12 +283,7 @@ try {
       });
       const mount = async () => {
         await page.goto('http://localhost');
-        for (const content of styles) await page.addStyleTag({ content });
-        for (const output of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
-          await page.addStyleTag({ content: output.text });
-        await page.addScriptTag({
-          content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
-        });
+        await render(page);
       };
       const button = (name) => page.getByRole('button', { name, exact: true });
       const schematic = page.getByTestId('schematic-canvas');
@@ -338,7 +297,7 @@ try {
         assert.equal(await page.evaluate(() => window.homeEditingDirtyWrites.at(-1)), false);
       };
       const editValue = async (reference, value) => {
-        await button('Schematic').click();
+        await showSchematic(page);
         await button('List').click();
         const panel = page.getByRole('dialog', { name: 'List', exact: true });
         await panel.getByRole('textbox', { name: 'Search parts', exact: true }).fill(reference);
@@ -409,16 +368,20 @@ try {
 
       await button('Layout').click();
       await layout.waitFor({ state: 'visible' });
-      const referenceLayer =
-        footprint.graphics.find((graphic) => graphic.text?.property === 'Reference')?.layer ??
-        (footprint.side === 'front' ? 'F.SilkS' : 'B.SilkS');
-      await layout
-        .locator(`[data-footprint-captions="${footprint.id}"]`)
-        .locator(`text[data-pcb-layer="${referenceLayer}"]`)
-        .getByText(part.ref, { exact: true })
-        .hover();
-      await layout.focus();
-      await page.keyboard.press('e');
+      // Captions have their own text inspector. Pick the pad without the
+      // coincident track endpoint, then follow its actual footprint owner.
+      const selection = await openDisplayDrawer(page, 'Selection');
+      await selection.getByRole('checkbox', { name: 'Tracks', exact: true }).uncheck();
+      await closeDisplayDrawer(page, 'Selection');
+      // F.Fab artwork can paint above the pad. Send a real board click at
+      // the pad's transformed origin and let Layout pick through those layers.
+      const pad = layout.locator(`[data-pad-id="${footprint.pads[0].id}"]`);
+      const center = await pad.evaluate((group) => {
+        const point = new DOMPoint().matrixTransform(group.getScreenCTM());
+        return { x: point.x, y: point.y };
+      });
+      await page.mouse.click(center.x, center.y);
+      await button('Footprint properties').click();
       const inspector = page.getByRole('complementary', { name: 'Layout properties', exact: true });
       await inspector.waitFor({ state: 'visible' });
       assert.equal(
@@ -428,7 +391,11 @@ try {
         part.ref,
       );
       const x = inspector.getByRole('spinbutton', { name: 'X (mm)', exact: true });
-      assert.equal(Number(await x.inputValue()), footprint.x);
+      // The two-decimal display must not round the original coordinate on blur.
+      assert.equal(await x.inputValue(), footprint.x.toFixed(2));
+      await x.focus();
+      await x.blur();
+      assert.equal(await button('Undo').isDisabled(), true);
       const targetX = Math.floor(footprint.x) + 2;
       await x.fill(String(targetX));
       await x.press('Enter');
@@ -448,7 +415,7 @@ try {
         original.files.filter((file) => !file.name.endsWith('.kicad_pcb')),
         'Footprint pose editing retains the exact schematic and project files.',
       );
-      await button('Schematic').click();
+      await showSchematic(page);
       await button('Undo').click();
       assert.equal(
         await button('Undo').isDisabled(),
@@ -465,7 +432,7 @@ try {
       await editValue(part.ref, nextValue);
       const saveNative = async (count) => {
         const beforeSave = await native();
-        await button('Schematic').click();
+        await showSchematic(page);
         await schematic.focus();
         await page.keyboard.press('ControlOrMeta+s');
         await page.waitForFunction((count) => window.homeEditingSaveCount === count, count);
@@ -481,7 +448,7 @@ try {
           nativeFile, undefined, fileGrants.locks(fileGrants.find(nativeFile)),
         );
         const expectedDisk = new Map(saved.files.map((file) => [file.name, file]));
-        for (const file of await preparedNativeAssets(parseProject(sources[entry.id]))) {
+        for (const file of await preparedNativeAssets(parseProject(source))) {
           if (expectedDisk.has(file.name)) assert.deepEqual(expectedDisk.get(file.name), file);
           else expectedDisk.set(file.name, file);
         }
@@ -510,10 +477,14 @@ try {
       let disk = await saveNative(1);
       if (entry.id === 'reference-lm2596-to220-5-buck') {
         for (const [index, included] of [false, true].entries()) {
-          await button('Schematic').click();
-          await page.getByTestId('schematic-canvas').locator('[data-selection-id="' + part.id + '"]').first().dblclick();
-          await page.getByRole('tab', { name: 'Setup', exact:true }).click();
-          const toggle = page.getByRole('checkbox', {name:'Assign tag #SPICE'});
+          await showSchematic(page);
+          await page
+            .getByTestId('schematic-canvas')
+            .locator('[data-selection-id="' + part.id + '"]')
+            .first()
+            .dblclick();
+          await page.getByRole('tab', { name: 'Setup', exact: true }).click();
+          const toggle = page.getByRole('checkbox', { name: 'Assign tag #SPICE' });
           await toggle.waitFor();
           assert.equal(await toggle.isChecked(), !included);
           await toggle.setChecked(included);
@@ -582,7 +553,7 @@ try {
   assert.equal(completed, 9);
   console.log(
     JSON.stringify({
-      workflow: 'Current Home Boost editing',
+      workflow: 'Home reference editing',
       projects: completed,
       ids: entries.map((entry) => entry.id),
       nativeSave: 'real writer',

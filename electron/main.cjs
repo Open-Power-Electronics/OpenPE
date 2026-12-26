@@ -44,6 +44,24 @@ const inTest = process.env.OPENPE_TEST === '1';
 // Set the application data root before Electron applies the product display name.
 app.setPath('userData', process.env.OPENPE_DATA_DIR || path.join(app.getPath('appData'), 'OpenPE'));
 app.setName('OpenPE');
+// An absent Chromium language pack can select another installed system
+// language. Resolve the first preference to a shipped resource before ready.
+function packagedLanguage(preference) {
+  try {
+    const locale = new Intl.Locale(preference.split(/[.@]/, 1)[0].replaceAll('_', '-'));
+    if (locale.language === 'zh') return locale.maximize().script === 'Hant' ? 'zh-TW' : 'zh-CN';
+    if (locale.language === 'en' && locale.region === 'GB') return 'en-GB';
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+  }
+  return 'en-US';
+}
+if (app.isPackaged) {
+  const requested = app.commandLine.getSwitchValue('lang');
+  const language = packagedLanguage(requested || app.getPreferredSystemLanguages()[0] || 'en-US');
+  if (requested) app.commandLine.removeSwitch('lang');
+  app.commandLine.appendSwitch('lang', language);
+}
 function desktopWindowChrome() {
   if (process.platform === 'win32' || process.platform === 'linux')
     return {
@@ -134,13 +152,7 @@ app.whenReady().then(async () => {
     { ProjectHistory },
     { ExampleProjects },
     { prepareExampleFootprints },
-    {
-      parseProject,
-      serializeNativeProject,
-      projectFilename,
-      projectFromNativeFiles,
-      projectNativeFiles,
-    },
+    { parseProject, serializeNativeProject, projectFromNativeFiles, projectNativeFiles },
     { createEnclosureStep },
     { exportProjectFile, projectExportFormats },
   ] = await serviceModules;
@@ -167,18 +179,12 @@ app.whenReady().then(async () => {
         file: path.join(examplesRoot, entry.directory, `${entry.file}.kicad_pro`),
       })),
   );
-  let examplePreparation;
-  // Example opens join one bounded preparation before granting a file.
-  // Home performs no example Git/model checks.
-  const prepareExamples = () =>
-    (examplePreparation ??= exampleProjects
-      .prepare()
-      .catch((error) => [`Could not prepare bundled examples. ${error.message}`]));
   service = await startServer({
     dataDir: app.getPath('userData'),
     staticDir: path.join(__dirname, '../out'),
     devOrigin: process.env.OPENPE_DEV_URL,
     libraryRoot: app.isPackaged ? path.join(process.resourcesPath, 'kicad', '10.0.0') : undefined,
+    packedLibraries: app.isPackaged,
     simulationRoot: app.isPackaged
       ? path.join(process.resourcesPath, 'ngspice', '47', 'Spice64')
       : undefined,
@@ -563,13 +569,15 @@ app.whenReady().then(async () => {
     return fileGrants.create();
   });
   workbenchIpc.handle('openpe:open-default-example', async (event, key) => {
-    trusted(event);
-    await prepareExamples();
-    trusted(event);
-    const opened = await exampleProjects.openDefault(key);
-    trusted(event);
+    const origin = rendererOrigin;
+    const checkOrigin = () => {
+      trusted(event);
+      if (origin !== rendererOrigin) throw new Error(openChangedMessage);
+    };
+    const opened = await exampleProjects.openDefault(key, { generation: origin, checkOrigin });
+    checkOrigin();
     await rememberRecent(fileGrants.location(opened.fileId));
-    trusted(event);
+    checkOrigin();
     return opened;
   });
   workbenchIpc.handle('openpe:list-examples', async (event) => {
@@ -671,7 +679,7 @@ app.whenReady().then(async () => {
     prepareModelSources: (project, bundle, file, sourceFile) =>
       prepareBoundTiModelFiles(project, bundle, file, sourceFile, app.getPath('userData')),
     prepareProjectFiles: async (project, file, sourceFile) => {
-      await prepareExampleFootprints(project, file);
+      await prepareExampleFootprints(project, file, app.isPackaged);
       await service.componentModels.prepare(project, file, sourceFile);
       await prepareProjectModelFiles(
         project,
@@ -740,6 +748,7 @@ app.whenReady().then(async () => {
     }
   });
   function revokeFiles() {
+    ++rendererOrigin;
     notifications.clear();
     pendingFile = null;
     fileGrants.clear();
@@ -751,7 +760,6 @@ app.whenReady().then(async () => {
     // Loading activity can belong to a subframe or same-document navigation.
     // Revoke grants only when the renderer document itself is being replaced.
     if (!details.isMainFrame || details.isSameDocument) return;
-    ++rendererOrigin;
     service.resetAgentSessions();
     if (rawMode) {
       service.setRawKiCadMode(false);

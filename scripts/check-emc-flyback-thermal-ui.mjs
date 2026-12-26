@@ -6,9 +6,11 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
+import { exampleWorkspaceSource } from './format-test-project.mjs';
 import { startServer } from '../server/index.mjs';
 import { createProjectThermalStore } from '../server/project-thermal-files.mjs';
 import { workspaceFilename } from '../server/workspace-storage.mjs';
+import { defaultAgentPreferences } from '../server/workspace-format.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 
 // Explicit offline integration check. First run simulation:check-emc-flyback.
@@ -44,7 +46,7 @@ const { validateAgentWorkspaceContext } = await tsImport(
   '../context/agent-workspace-context.ts',
   import.meta.url,
 );
-const source = await readFile('lib/emc-flyback-example.json', 'utf8');
+const source = exampleWorkspaceSource('emc-flyback-demo');
 const project = parseProject(source);
 assert.ok(project.pcb, 'EMC Flyback contains a PCB.');
 const electrical = JSON.parse(
@@ -95,10 +97,7 @@ await writeFile(
       },
     ],
     activeDocumentId: documentId,
-    provider: 'codex',
-    effort: 'low',
-    approvalMode: 'review',
-    models: {},
+    ...defaultAgentPreferences,
   }),
 );
 await writeFile(

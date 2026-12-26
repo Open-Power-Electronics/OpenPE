@@ -7,7 +7,7 @@ import {
   trackTouchesAnchor,
   type PCBDragAnchor as Anchor,
 } from './pcb-track-anchors';
-import { createPCBRouter } from './pcb-routing';
+import { createPCBRouteBudget, createPCBRouter } from './pcb-routing';
 import { preparePCBArtworkObstacles } from './pcb-routing-artwork';
 import type { PCBTrackDragPreview } from './pcb-track-drag';
 
@@ -101,12 +101,8 @@ export function createPCBTrackJointDrag(
       throw new Error(limitMessage);
     if (edited.some((track) => same(track.start, track.end)))
       throw new Error('A zero-length track cannot define a corner.');
-    let work = 0,
-      sites = 0;
-    const spend = (units = 1) => {
-      work += units;
-      if (work > 2_000_000) throw new Error(limitMessage);
-    };
+    let sites = 0;
+    const { spend, reset } = createPCBRouteBudget(limitMessage);
     const spendSite = () => {
       if (++sites > 512) throw new Error(limitMessage);
     };
@@ -197,7 +193,7 @@ export function createPCBTrackJointDrag(
             return failed('Track corner coordinates are outside the supported range.');
           const moved = round({ x: anchor.x + delta.x, y: anchor.y + delta.y });
           if (same(moved, anchor)) return { board, error: '', changedIds: [] };
-          work = 0;
+          reset();
           const retained = new Map<string, Track>(),
             added: Track[] = [],
             changed: Track[] = [];

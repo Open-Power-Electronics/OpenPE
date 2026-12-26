@@ -20,6 +20,7 @@ import {
 import { borrowPCBPadOutline } from './pcb-pad-contour';
 import {
   createDynamicPCBRouter,
+  createPCBRouteBudget,
   createPCBRouter,
   createPCBRouterSession,
   type RoutingOptions,
@@ -120,10 +121,7 @@ export function createPCBFootprintDrag(
       board.vias.length +
       board.footprints.reduce((count, footprint) => count + footprint.pads.length, 0);
     if (selection.length > 256 || objectCount > 15000) throw new Error(limitMessage);
-    let work = 0;
-    const spend = (units = 1) => {
-      if ((work += units) > 2_000_000) throw new Error(limitMessage);
-    };
+    const { spend, reset } = createPCBRouteBudget(limitMessage);
     const padOwners = new Map(
       selected.flatMap((footprint) => footprint.pads.map(({ id }) => [id, footprint] as const)),
     );
@@ -204,7 +202,7 @@ export function createPCBFootprintDrag(
       leadIds: leads.map(({ track }) => track.id),
       preview(delta, posture, turn = 0) {
         try {
-          work = 0;
+          reset();
           if (turn && (leads.length || selected.length !== 1))
             return failed('Placement turns require a single footprint without attached tracks.');
           const oriented = turn ? rotatePCBSelection(board, targets, turn) : board;

@@ -6,12 +6,11 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, copyFile, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { _electron as electron } from 'playwright';
+import { desktopTestPage, launchDesktopTest } from './electron-test-launch.mjs';
 import { tsImport } from 'tsx/esm/api';
 import { readNativeProject } from '../electron/native-project.cjs';
 import { assemblyDocument, assemblyModel, readAssemblyArchive } from '../server/project-format.mjs';
 import { readFreeCadDocument } from '../server/freecad-reader.mjs';
-import { waitForAsync } from './async-browser-test-helpers.mjs';
 import { fileMenuAction } from './file-menu-test-helpers.mjs';
 import { assertWindowsWriteBlocked } from './native-file-test-helpers.mjs';
 import { readSource, selectSourceFile } from './source-editor-test-helpers.mjs';
@@ -84,19 +83,11 @@ async function locked() {
 }
 let accepted;
 async function session(fresh) {
-  const instance = await electron.launch({
-    args: ['.'],
-    env: {
-      ...process.env,
-      OPENPE_TEST: '1',
-      OPENPE_DEV_URL: '',
-      OPENPE_DATA_DIR: path.join(folder, fresh ? 'fresh-profile' : 'profile'),
-    },
-  });
+  const instance = await launchDesktopTest(path.join(folder, fresh ? 'fresh-profile' : 'profile'));
   const errors = [];
   let page;
   try {
-    page = await instance.firstWindow();
+    page = await desktopTestPage(instance);
     if (external) await page.emulateMedia({ colorScheme: 'dark' });
     page.on('pageerror', (error) => errors.push(error.message));
     page.setDefaultTimeout(45000);
@@ -104,7 +95,6 @@ async function session(fresh) {
       ({ BrowserWindow, dialog }, file) => {
         const window = BrowserWindow.getAllWindows()[0];
         window.setSize(1420, 960);
-        window.show();
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
         dialog.showSaveDialog = async () => {
           throw new Error('Unexpected Save as');

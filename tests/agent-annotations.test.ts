@@ -1,3 +1,4 @@
+import { createHomeExample } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile } from 'node:fs/promises';
@@ -19,7 +20,6 @@ import { exampleProject } from '../lib/project-example';
 import { newModelCadObject, type ModelCAD } from '../lib/model-cad';
 import { ownProject } from '../lib/immutable-project';
 import { fieldId } from '../lib/schematic-edit';
-import { createReferenceExample } from '../lib/reference-examples';
 import { validateAgentFiles, type AgentFile } from '../lib/agent-files';
 import { validateAgentFiles as validateServiceFiles } from '../server/agent-file-format.mjs';
 import { chatRequestHistory, createSession, restoreSessions } from '../lib/chat-sessions';
@@ -334,7 +334,7 @@ test('bounded annotation snapshots survive session recovery and reject paths, UR
   for (const validate of [validateAnnotations, validateServiceAnnotations]) {
     assert.doesNotThrow(() => validate([annotation]));
     assert.throws(() => validate([invalidChunkLength]), /Unsupported annotation PNG data/);
-    const circuit = createReferenceExample('reference-lm2598-to220-7-buck').schematic;
+    const circuit = createHomeExample('reference-lm2598-to220-7-buck').schematic;
     const source = circuit.parts.find((part) => part.ref === 'V1')!;
     const captured = captureAnnotationSelection(circuit, [fieldId(source.id, 'Sim.Params')]);
     assert.doesNotThrow(() => validate([{ ...annotation, ...captured }]));

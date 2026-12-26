@@ -9,10 +9,9 @@ import {
   selectCanvasMode,
 } from './visualization-test-helpers.mjs';
 import assert from 'node:assert/strict';
-import { build } from 'esbuild';
+import { mountLayout } from './layout-workspace-test-helpers.mjs';
 import { chromium } from 'playwright';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { parseSExpr } from '../lib/sexpr.ts';
 import {
   fillSource,
   readSource,
@@ -21,10 +20,20 @@ import {
 } from './source-editor-test-helpers.mjs';
 import { tsImport } from 'tsx/esm/api';
 import { BoxGeometry } from 'three';
+const { parseSExpr } = await tsImport('../lib/sexpr.ts', import.meta.url);
 const { parseProject, serializeProject, projectFromNativeFiles, projectNativeFiles } =
   await tsImport('../lib/project.ts', import.meta.url);
 const { partFields } = await tsImport('../lib/library.ts', import.meta.url);
 const { footprintModels } = await tsImport('../lib/pcb-models.ts', import.meta.url);
+const { padPosition } = await tsImport('../lib/pcb-layout.ts', import.meta.url);
+
+// Source displays the native tree in filename order. Compare every file and
+// its exact bytes independently of the exporter's write order.
+function sourceProject(project) {
+  const native = projectNativeFiles(project, 'layout.kicad_pro');
+  native.files.sort((a, b) => a.name.localeCompare(b.name));
+  return projectFromNativeFiles(native);
+}
 
 // Isolated full workspace: no Electron, provider, solver or native file access.
 const fixture = parseProject(formatTestProjectSource());
@@ -83,148 +92,38 @@ const model = {
   ],
 };
 geometry.dispose();
-let state = {
-  version: 2,
-  documents: [
-    {
-      id: '00000000-0000-4000-8000-000000000001',
-      source,
-      sourceDraft: null,
-      dirty: false,
-      filename: 'layout.kicad_pro',
-      sessions: [{ id: 'layout-session', messages: [], draft: '' }],
-      activeSessionId: 'layout-session',
-    },
-    {
-      id: '00000000-0000-4000-8000-000000000002',
-      source: serializeProject(withoutPCB),
-      sourceDraft: null,
-      dirty: false,
-      filename: 'boardless.kicad_pro',
-      sessions: [{ id: 'boardless-session', messages: [], draft: '' }],
-      activeSessionId: 'boardless-session',
-    },
-  ],
-  activeDocumentId: '00000000-0000-4000-8000-000000000001',
-  provider: 'codex',
-  effort: 'low',
-  approvalMode: 'review',
-  models: {},
-};
-const bundle = await build({
-  stdin: {
-    contents:
-      "import React from 'react'; import {createRoot} from 'react-dom/client'; import Workspace from './components/DesktopWorkspace'; createRoot(document.getElementById('root')).render(<Workspace/>);",
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  plugins: [
-    {
-      name: 'isolated-home-data',
-      setup(plugin) {
-        // This workspace test does not exercise the generated Home catalog.
-        plugin.onResolve(
-          { filter: /(?:reference-examples\.json|pebench\/manifest\.json)$/ },
-          (args) => ({ path: args.path, namespace: 'home-fixture' }),
-        );
-        plugin.onLoad({ filter: /.*/, namespace: 'home-fixture' }, (args) => ({
-          contents: JSON.stringify(args.path.includes('manifest') ? { examples: [] } : {}),
-          loader: 'json',
-        }));
-      },
-    },
-  ],
-  write: false,
-  outdir: 'test-results/layout-ui-bundle',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
-});
 const browser = await chromium.launch({
   channel: process.platform === 'win32' ? 'msedge' : undefined,
   headless: true,
 });
 try {
   const page = await browser.newPage({ viewport: { width: 1460, height: 900 } });
-  page.setDefaultTimeout(12000);
-  const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  await page.exposeFunction('writeLayoutSave', (value) => {
-    saved = value;
-  });
-  await page.exposeFunction('writeLayoutImage', (value) => {
-    images.push(value);
-  });
-  await page.addInitScript(() => {
-    window.openpe = {
-      titleBarOverlay: false,
-      writeWorkspaceRecovery: async (content) => {
-        await fetch('http://localhost/api/state', {
-          method: content === null ? 'DELETE' : 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: content ?? undefined,
+  const { button, canvas, errors } = await mountLayout(page, {
+    source,
+    boardless: serializeProject(withoutPCB),
+    exportImage: (value) => images.push(value),
+    save: (value) => {
+      saved = value;
+    },
+    library: async (route, url) => {
+      if (url.pathname === '/api/library-model') {
+        modelRequests++;
+        return route.fulfill({ json: model });
+      }
+      if (url.pathname === '/api/libraries/footprints')
+        return route.fulfill({
+          json: url.searchParams.has('id')
+            ? {
+                ...footprintEntry,
+                footprint: footprintDetail(url.searchParams.get('id')),
+                pads: ['1', '2'],
+                models: footprintModels(footprintDetail(url.searchParams.get('id'))),
+              }
+            : { entries: [footprintEntry], libraries: ['Connector_PinHeader_2.54mm'], total: 1 },
         });
-      },
-      connection: async () => ({ base: 'http://localhost', token: 'test' }),
-      newFile: async () => crypto.randomUUID(),
-      releaseFile: async () => {},
-      setDirty: async () => {},
-      onCloseRequested: () => () => {},
-      save: async ({ source, name }) => {
-        await window.writeLayoutSave(source);
-        window.layoutSaveCount = (window.layoutSaveCount ?? 0) + 1;
-        return { name };
-      },
-      exportImage: async (image) => {
-        await window.writeLayoutImage(image);
-        return { name: 'layout.png' };
-      },
-      historyList: async () => ({ version: '', commits: [], more: false, needsSave: true }),
-    };
+      return route.fulfill({ status: 404 });
+    },
   });
-  await page.route('http://localhost/**', async (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname === '/api/state') {
-      if (route.request().method() === 'POST') state = route.request().postDataJSON();
-      return route.fulfill({ json: state });
-    }
-    if (url.pathname === '/api/agent-settings')
-      return route.fulfill({ json: { followUpMode: 'queue' } });
-    if (url.pathname === '/api/appearance') return route.fulfill({ json: null });
-    if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
-    if (url.pathname === '/api/models')
-      return route.fulfill({ json: { models: [], defaultModel: '' } });
-    if (url.pathname === '/api/library-model') {
-      modelRequests++;
-      return route.fulfill({ json: model });
-    }
-    if (url.pathname === '/api/libraries/footprints')
-      return route.fulfill({
-        json: url.searchParams.has('id')
-          ? {
-              ...footprintEntry,
-              footprint: footprintDetail(url.searchParams.get('id')),
-              pads: ['1', '2'],
-              models: footprintModels(footprintDetail(url.searchParams.get('id'))),
-            }
-          : { entries: [footprintEntry], libraries: ['Connector_PinHeader_2.54mm'], total: 1 },
-      });
-    if (/^\/(brand|agents|cursors)\/[\w.-]+\.(svg|png)$/.test(url.pathname))
-      return route.fulfill({
-        contentType: url.pathname.endsWith('.svg') ? 'image/svg+xml' : 'image/png',
-        body: await readFile('public' + url.pathname),
-      });
-    return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
-  });
-  await page.goto('http://localhost');
-  for (const path of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
-    await page.addStyleTag({ content: await readFile(path, 'utf8') });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
-  const button = (name) => page.getByRole('button', { name, exact: true });
-  await page.getByTestId('schematic-canvas').waitFor();
-  await button('Layout').click();
-  const canvas = page.getByTestId('layout-canvas');
-  await canvas.waitFor();
   const assertScale = async () => {
     const scale = await canvas.evaluate((el) => {
       const m = el.getScreenCTM();
@@ -234,6 +133,10 @@ try {
     return scale.x;
   };
   await runCanvasAction(page, 'Actual size (100%)');
+  await page.waitForFunction(() => {
+    const m = document.querySelector('[data-testid="layout-canvas"]')?.getScreenCTM();
+    return m && Math.abs(Math.hypot(m.a, m.b) - 96 / 25.4) < 1e-4;
+  });
   assert.ok(Math.abs((await assertScale()) - 96 / 25.4) < 1e-4);
   await page.setViewportSize({ width: 1280, height: 750 });
   await page.waitForTimeout(100);
@@ -287,12 +190,14 @@ try {
   await layerPanel.getByRole('checkbox', { name: 'B.SilkS', exact: true }).check();
   await toggleLayoutVisualization(page, 'Visible layers');
   await toggleLayoutVisualization(page, 'Selection');
-  await page.getByRole('checkbox', { name: 'Pads' }).check();
+  // The routed fixture has a track endpoint at the centre of this pad.
+  await page.getByRole('checkbox', { name: 'Tracks', exact: true }).uncheck();
+  assert.ok(await page.getByRole('checkbox', { name: 'Pads', exact: true }).isChecked());
   await toggleLayoutVisualization(page, 'Selection');
-  await canvas.locator('[data-pad-id]').first().click();
+  await canvas.locator(`[data-pad-id="${fixture.pcb.footprints[0].pads[0].id}"]`).click();
   assert.match(
     await page.getByRole('complementary', { name: 'Layout properties' }).innerText(),
-    /Pad number\s+1/,
+    /^Pad 1\s[\s\S]*Footprint\s+R1\s/,
   );
   await canvas.press('Delete');
   await canvas.press('r');
@@ -308,12 +213,18 @@ try {
   await canvas.press('Space');
   await runCanvasAction(page, 'Fit board to canvas');
   assert.equal(modelRequests, 0, 'Models remain deferred before opening 3D.');
-  await button('Assembly').click();
-  await page.waitForFunction(
-    () =>
-      document.querySelector('.pcb-model-canvas canvas')?.width > 0 &&
-      !document.querySelector('.pcb-model-preview [role="status"]'),
-  );
+  const boardCanvas = page.locator('.pcb-model-canvas canvas');
+  const openAssembly = async () => {
+    await button('Assembly').click();
+    // A retained canvas can have nonzero dimensions while hidden in Source.
+    await boardCanvas.waitFor({ state: 'visible' });
+    await page.waitForFunction(
+      () =>
+        document.querySelector('.pcb-model-canvas canvas')?.width > 0 &&
+        !document.querySelector('.pcb-model-preview [role="status"]'),
+    );
+  };
+  await openAssembly();
   assert.ok(modelRequests > 0);
   assert.equal(
     await readModelVisibility(page, 'Show silkscreen'),
@@ -340,7 +251,6 @@ try {
     'An idle 3D view does not continuously render.',
   );
   await selectModelView(page, 'Bottom view');
-  const boardCanvas = page.locator('.pcb-model-canvas canvas');
   const visibleSilk = await boardCanvas.screenshot();
   const visibleSilkRenderCount = await page
     .locator('.pcb-model-canvas')
@@ -354,12 +264,7 @@ try {
   const hiddenSilk = await boardCanvas.screenshot();
   assert.ok(!visibleSilk.equals(hiddenSilk), 'Default silkscreen changes actual board pixels.');
   await button('Source').click();
-  await button('Assembly').click();
-  await page.waitForFunction(
-    () =>
-      document.querySelector('.pcb-model-canvas canvas')?.width > 0 &&
-      !document.querySelector('.pcb-model-preview [role="status"]'),
-  );
+  await openAssembly();
   assert.equal(
     await readModelVisibility(page, 'Show silkscreen'),
     false,
@@ -391,7 +296,7 @@ try {
   original = await readNativeProject(page);
   assert.deepEqual(
     original,
-    projectFromNativeFiles(projectNativeFiles(fixture, 'layout.kicad_pro')),
+    sourceProject(fixture),
     'Independent 3D viewing preserves native project data.',
   );
   assert.equal(
@@ -421,8 +326,8 @@ try {
   );
   await button('Layout').click();
   const gridDensity = page.getByRole('combobox', { name: 'Grid density', exact: true });
-  const assertGridLabel = async (value) =>
-    assert.equal(await gridDensity.getAttribute('aria-description'), value);
+  const assertGridLabel = (value) =>
+    gridDensity.and(page.locator(`[aria-description="${value}"]`)).waitFor();
   const chooseGrid = async (value) => {
     await gridDensity.click();
     await page.getByRole('option', { name: value, exact: true }).click();
@@ -442,7 +347,7 @@ try {
   await page.getByRole('option', { name: '1 mm', exact: true }).click();
   assert.equal(await canvas.locator('pattern').getAttribute('width'), '1');
   await button('Schematic').click();
-  await assertGridLabel('2 mm');
+  await assertGridLabel('0.5 mm');
   await chooseGrid('5 mm');
   await button('Assembly').click();
   await page.locator('.pcb-model-canvas canvas').waitFor();
@@ -533,10 +438,7 @@ try {
     fixture.extensions,
     'Native save IPC retains private provenance.',
   );
-  assert.deepEqual(
-    projectFromNativeFiles(projectNativeFiles(parseProject(saved), 'layout.kicad_pro')),
-    moved,
-  );
+  assert.deepEqual(sourceProject(parseProject(saved)), moved);
   assert.equal(await page.locator('.project-navigation .dirty-dot').count(), 0);
   // Save materializes the validated native files. Use those written bytes as
   // the baseline for later view/annotation preservation checks.
@@ -548,8 +450,10 @@ try {
   const comment = page.getByRole('textbox', { name: 'Annotation comment' });
   await comment.fill('Review this footprint placement.');
   await button('Add').click();
-  assert.equal(await page.locator('.file-editor-surface:not([hidden]) .annotation-pin').count(), 1);
-  const layoutPin = page.locator('.file-editor-surface:not([hidden]) .annotation-pin').first();
+  const layoutPins = page.locator('.file-editor-surface:not([hidden]) .annotation-pin');
+  const layoutPin = layoutPins.first();
+  await layoutPin.waitFor();
+  assert.equal(await layoutPins.count(), 1);
   const pinBeforePan = await layoutPin.boundingBox();
   const cameraBox = await canvas.boundingBox();
   await page.mouse.move(cameraBox.x + cameraBox.width / 2, cameraBox.y + cameraBox.height / 2);
@@ -569,22 +473,30 @@ try {
     'Pan carries annotation pins with the exact vector camera.',
   );
   assert.ok(Math.abs(pinAfterPan.y - pinBeforePan.y - 10) < 1);
-  await runCanvasAction(page, 'Zoom in');
+  const beforeZoom = await assertScale();
+  await page.mouse.wheel(0, -120);
   await page.waitForFunction(
-    () => {
+    (before) => {
       const surface = document.querySelector('.file-editor-surface:not([hidden])');
       const drawing = surface?.querySelector('[data-testid="layout-canvas"]')?.getScreenCTM();
       const marks = surface?.querySelector('.annotation-marks')?.getScreenCTM();
       return (
         drawing &&
+        drawing.a > before &&
         marks &&
         ['a', 'b', 'c', 'd', 'e', 'f'].every((key) => Math.abs(drawing[key] - marks[key]) < 0.01)
       );
     },
-    undefined,
+    beforeZoom,
     { timeout: 15000 },
   );
-  await runCanvasAction(page, 'Zoom out');
+  await page.mouse.wheel(0, 120);
+  await page.waitForFunction(
+    (before) =>
+      Math.abs(document.querySelector('[data-testid="layout-canvas"]').getScreenCTM().a - before) <
+      0.001,
+    beforeZoom,
+  );
 
   await canvas.press('Delete');
   await canvas.press('r');
@@ -602,8 +514,10 @@ try {
     'Layout pins do not appear on the schematic.',
   );
   await button('Layout').click();
-  assert.equal(await page.locator('.file-editor-surface:not([hidden]) .annotation-pin').count(), 1);
-  await button('Draw rectangle').click();
+  await layoutPin.waitFor();
+  assert.equal(await layoutPins.count(), 1);
+  const annotationTools = page.getByRole('toolbar', { name: 'Annotation tools' });
+  await annotationTools.getByRole('button', { name: 'Draw rectangle' }).click();
   const region = await pad.boundingBox();
   await page.mouse.move(region.x - 18, region.y - 18);
   await page.mouse.down();
@@ -611,7 +525,7 @@ try {
   await page.mouse.up();
   await comment.fill('Review this board region.');
   await button('Add').click();
-  await button('Draw freehand').click();
+  await annotationTools.getByRole('button', { name: 'Draw freehand' }).click();
   const area = await canvas.boundingBox();
   await page.mouse.move(area.x + 70, area.y + 80);
   await page.mouse.down();
@@ -620,7 +534,8 @@ try {
   await page.mouse.up();
   await comment.fill('Keep this region clear.');
   await button('Add').click();
-  assert.equal(await page.locator('.file-editor-surface:not([hidden]) .annotation-pin').count(), 3);
+  await layoutPins.nth(2).waitFor();
+  assert.equal(await layoutPins.count(), 3);
   await mkdir('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/layout-annotations.png' });
   const crop = await page.locator('.annotation-attachments img').first().getAttribute('src');
@@ -643,11 +558,13 @@ try {
     const p = await point(x, y);
     await page.mouse.click(p.x, p.y);
   };
+  // Make room for a zone extending beyond the board before starting the tool.
+  await runCanvasAction(page, 'Zoom out');
+  await runCanvasAction(page, 'Zoom out');
+  await runCanvasAction(page, 'Zoom out');
   await button('Draw polygon').click();
-  // The zone intentionally extends beyond the original board; make it visible.
-  await runCanvasAction(page, 'Zoom out');
-  await runCanvasAction(page, 'Zoom out');
-  await runCanvasAction(page, 'Zoom out');
+  await page.getByRole('combobox', { name: 'Region net', exact: true }).click();
+  await page.getByRole('option', { name: 'GND', exact: true }).click();
   for (const [x, y] of [
     [2.54, 2.54],
     [17.78, 2.54],
@@ -658,8 +575,11 @@ try {
   await canvas.press('Enter');
   await canvas.locator('[data-copper-zone]').first().waitFor({ state: 'attached' });
   assert.equal(await canvas.locator('[data-copper-zone]').last().getAttribute('d'), '');
-  await page.getByRole('spinbutton', { name: 'Clearance (mm)', exact: true }).fill('0.5');
-  await page.getByRole('spinbutton', { name: 'Clearance (mm)', exact: true }).press('Enter');
+  const properties = page.getByRole('complementary', { name: 'Layout properties' });
+  await properties.getByRole('tab', { name: 'Fill', exact: true }).click();
+  const clearance = properties.getByRole('spinbutton', { name: 'Clearance (mm)', exact: true });
+  await clearance.fill('0.5');
+  await clearance.press('Enter');
   await button('Source').click();
   const poured = await readNativeProject(page);
   assert.equal(poured.pcb.zones.length, moved.pcb.zones.length + 1);
@@ -667,7 +587,10 @@ try {
   assert.equal(poured.pcb.zones.at(-1).filledPolygons, undefined);
   assert.deepEqual(poured.schematic, moved.schematic);
   await button('Layout').click();
-  await page.getByRole('button', { name: 'Fill zone', exact: true }).click();
+  await button('Fill zone').click();
+  const fillError = page.locator('.layout-error');
+  await button('Refill zone').or(fillError).first().waitFor();
+  assert.deepEqual(await fillError.allTextContents(), []);
   await button('Source').click();
   const filled = await readNativeProject(page);
   assert.ok(filled.pcb.zones.at(-1).filledPolygons.length);
@@ -683,8 +606,12 @@ try {
   );
   await button('Layout').click();
   await button('Route tracks').click();
+  const owner = moved.pcb.footprints[0];
+  const startPad = owner.pads.find((item) => item.netId === moved.pcb.nets[0].id);
+  const anchor = padPosition(owner, startPad);
+  await clickPoint(anchor.x, anchor.y);
   await clickPoint(15.24, 15.24);
-  await clickPoint(20.32, 17.78);
+  await clickPoint(15.24, 25.4);
   await clickPoint(22.86, 25.4);
   await canvas.press('Enter');
   await button('Source').click();
@@ -710,11 +637,14 @@ try {
   await button('Layout').click();
   await button('Redo').click();
   await button('Place through via').click();
+  await page.getByRole('combobox', { name: 'Via placement net', exact: true }).click();
+  await page.getByRole('option', { name: 'IN', exact: true }).click();
   await clickPoint(22.86, 25.4);
+  await canvas.press('Escape');
   await selectLayoutLayer(page, 'Edge.Cuts');
+  await runCanvasAction(page, 'Zoom out');
+  await runCanvasAction(page, 'Zoom out');
   await button('Draw rectangle').click();
-  await runCanvasAction(page, 'Zoom out');
-  await runCanvasAction(page, 'Zoom out');
   await clickPoint(10.16, 10.16);
   await clickPoint(45.72, 40.64);
   await button('Source').click();
@@ -726,16 +656,14 @@ try {
   await button('Layout').click();
   await canvas.press('Control+s');
   await page.waitForFunction(() => window.layoutSaveCount === 2);
-  assert.deepEqual(
-    projectFromNativeFiles(projectNativeFiles(parseProject(saved), 'layout.kicad_pro')),
-    drawn,
-  );
+  assert.deepEqual(sourceProject(parseProject(saved)), drawn);
   await button('Git').click();
-  const history = page.getByRole('region', { name: 'Git', exact: true });
-  await history.waitFor();
-  assert.equal(await button('Git').getAttribute('aria-pressed'), 'true');
-  assert.equal(await page.getByRole('dialog').count(), 0);
-  await button('Layout').click();
+  const history = page.getByRole('dialog', { name: 'Git', exact: true });
+  await history.getByRole('region', { name: 'Git', exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await history.waitFor({ state: 'hidden' });
+  assert.ok(await canvas.isVisible(), 'Closing Git returns to Layout.');
+  await canvas.press('Escape');
   await runCanvasAction(page, 'Fit board to canvas');
   await page.waitForFunction(
     () => document.querySelectorAll('.project-navigation .dirty-dot').length === 0,
@@ -755,8 +683,9 @@ try {
   );
   await page.mouse.move(100, 100);
   await page.screenshot({ path: 'test-results/layout-dark-compact.png' });
-  const tools = await page.locator('.layout-toolbar').boundingBox();
-  const lastAction = await button('Toggle right sidebar').boundingBox();
+  const tools = page.locator('.layout-toolbar');
+  const lastAction = await tools.locator('button:visible').last().boundingBox();
+  const toolbarBounds = await tools.boundingBox();
   const gridBounds = await gridDensity.boundingBox();
   const statusBounds = await page.locator('.layout-status').boundingBox();
   assert.ok(
@@ -764,9 +693,11 @@ try {
     'Grid density remains visible in compact windows.',
   );
   assert.ok(
-    lastAction.x + lastAction.width <= tools.x + tools.width + 1,
+    lastAction.x + lastAction.width <= toolbarBounds.x + toolbarBounds.width + 1,
     'All toolbar actions fit compact windows.',
   );
+  const sidebar = await button('Toggle right sidebar').boundingBox();
+  assert.ok(sidebar.x + sidebar.width <= 1000, 'The mode row fits compact windows.');
   await page.setViewportSize({ width: 1460, height: 900 });
   await page
     .locator('.project-navigation [data-project-id="00000000-0000-4000-8000-000000000002"]')
@@ -790,7 +721,10 @@ try {
   const placementDialog = page.getByRole('dialog', { name: 'Footprint placement', exact: true });
   await placementDialog.waitFor();
   const placementBounds = await placementDialog.boundingBox();
-  assert.ok(placementBounds.width <= 840);
+  const dialogWidth = await placementDialog.evaluate((el) =>
+    Number.parseFloat(getComputedStyle(el).getPropertyValue('--dialog-width')),
+  );
+  assert.equal(placementBounds.width, dialogWidth);
   assert.ok(Math.abs(placementBounds.x + placementBounds.width / 2 - 730) <= 1);
   assert.equal(await placementDialog.getAttribute('aria-modal'), 'true');
   assert.equal(await page.getByRole('complementary', { name: 'Placement settings' }).count(), 0);

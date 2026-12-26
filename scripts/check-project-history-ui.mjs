@@ -1,5 +1,5 @@
 import { formatTestProjectSource } from './format-test-project.mjs';
-import { build } from 'esbuild';
+import { buildRendererFixture, fixtureResponse } from './renderer-fixture-helpers.mjs';
 import { chromium } from 'playwright';
 import { mkdir, readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
@@ -71,19 +71,7 @@ let state = {
   approvalMode: 'review',
   models: { ...defaultAgentPreferences.models },
 };
-const bundle = await build({
-  stdin: {
-    contents:
-      "import React from 'react'; import {createRoot} from 'react-dom/client'; import Workspace from './components/DesktopWorkspace'; createRoot(document.getElementById('root')).render(<Workspace/>);",
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  outdir: 'test-results/project-history-ui-bundle',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
-});
+const mountFixture = await buildRendererFixture();
 const browser = await chromium.launch({
   channel:
     process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
@@ -181,12 +169,8 @@ try {
       if (route.request().method() === 'POST') state = route.request().postDataJSON();
       return route.fulfill({ json: state });
     }
-    if (url.pathname === '/api/agent-settings')
-      return route.fulfill({ json: { followUpMode: 'queue' } });
-    if (url.pathname === '/api/appearance') return route.fulfill({ json: null });
-    if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
-    if (url.pathname === '/api/models')
-      return route.fulfill({ json: { models: [], defaultModel: '' } });
+    const json = fixtureResponse(url.pathname);
+    if (json !== undefined) return route.fulfill({ json });
     if (/^\/(brand|agents)\/[\w.-]+\.(svg|png)$/.test(url.pathname))
       return route.fulfill({
         contentType: url.pathname.endsWith('.svg') ? 'image/svg+xml' : 'image/png',
@@ -195,9 +179,7 @@ try {
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
   await page.goto('http://localhost');
-  await page.addStyleTag({ content: await readFile('app/globals.css', 'utf8') });
-  await page.addStyleTag({ content: await readFile('app/workspace.css', 'utf8') });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await mountFixture(page);
   await page
     .getByTestId('schematic-canvas')
     .waitFor()
@@ -466,10 +448,10 @@ try {
   assert.equal(await history.isVisible(), false, 'Invalid Source blocks entering Git.');
   assert.equal(await readSource(page), '(kicad_sch (unfinished');
   assert.deepEqual(
-    await page.locator('.source-editor-actions button').evaluateAll((buttons) =>
-      buttons.map((button) => button.getAttribute('aria-label')),
-    ),
-    ['Copy', 'Apply'],
+    await page
+      .locator('.source-editor-actions button')
+      .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
+    ['Copy', 'Apply', 'Revert project to last save'],
   );
   await fileMenuAction(page, 'Discard changes');
   const discard = page.getByRole('dialog', { name: 'Discard Source changes?', exact: true });

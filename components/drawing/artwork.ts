@@ -17,10 +17,39 @@ const artworkLayers = new Set<BoardLayer>([
   'Edge.Cuts',
 ]);
 
+function strokeWidth(g: BoardLine) {
+  if (g.nativeNoStroke) return 0;
+  return g.layer === 'Edge.Cuts' ? Math.max(g.width, boardOutlineMinWidth) : g.width;
+}
+
+// KiCad rectangles list the horizontal neighbour first. A single distance
+// field avoids four separate edges and double-blending at their joins. Limit
+// the empty area covered by the quad when zooming inside a hollow frame.
+function boxCorner(g: BoardLine) {
+  if (g.kind !== 'polygon' || g.points?.length !== 2) return;
+  const [adjacent, opposite] = g.points;
+  if (
+    adjacent.x !== opposite.x ||
+    adjacent.y !== g.start.y ||
+    g.end.x !== g.start.x ||
+    g.end.y !== opposite.y ||
+    opposite.x === g.start.x ||
+    opposite.y === g.start.y
+  )
+    return;
+  if (!g.fill) {
+    const w = Math.abs(opposite.x - g.start.x);
+    const h = Math.abs(opposite.y - g.start.y);
+    const stroke = strokeWidth(g);
+    if (Math.min(w, h) > 16 * stroke || Math.max(w, h) > 64 * stroke) return;
+  }
+  return opposite;
+}
+
 export function acceleratedGraphic(g: BoardLine) {
-  if (!artworkLayers.has(g.layer) || g.polygonArcs || g.roundedRectRadius !== undefined)
-    return false;
+  if (!artworkLayers.has(g.layer) || g.polygonArcs) return false;
   if (g.stroke && g.stroke !== 'default' && g.stroke !== 'solid') return false;
+  if (g.roundedRectRadius !== undefined) return !!boxCorner(g);
   if (g.kind === 'arc' && !g.fill) {
     const arc = pcbArc(g);
     return !arc || drawingArcFits(arc.radius, g.width);
@@ -31,13 +60,26 @@ export function acceleratedGraphic(g: BoardLine) {
 type Graphic = { graphic: BoardLine; footprint?: Footprint };
 
 function paintGraphic(batch: DrawingBatch, { graphic: g, footprint }: Graphic, ink: Ink) {
-  const width = g.nativeNoStroke
-    ? 0
-    : g.layer === 'Edge.Cuts'
-      ? Math.max(g.width, boardOutlineMinWidth)
-      : g.width;
+  const width = strokeWidth(g);
   const project = (point: BoardLine['start']) =>
     footprint ? footprintPoint(footprint, point) : point;
+  const opposite = boxCorner(g);
+  if (opposite) {
+    // Solid boxes include the outer stroke. Hollow boxes use the physical
+    // centreline and let the shader offset both sides of the boundary.
+    const { x, y } = g.start;
+    const border = g.fill ? width : 0;
+    batch.box(
+      project({ x: (x + opposite.x) / 2, y: (y + opposite.y) / 2 }),
+      Math.abs(opposite.x - x) + border,
+      Math.abs(opposite.y - y) + border,
+      (g.roundedRectRadius ?? 0) + border / 2,
+      ink,
+      (-(footprint?.rotation ?? 0) * Math.PI) / 180,
+      g.fill ? 0 : width,
+    );
+    return;
+  }
   const start = project(g.start),
     end = project(g.end);
   if (g.kind === 'circle') {

@@ -1,7 +1,6 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { parseProject } from '../lib/project';
 import { modelCadFromProject, type ModelCadObject } from '../lib/model-cad';
 import { extrudeModelCadSketch } from '../lib/model-cad-sketch';
 import {
@@ -14,7 +13,7 @@ import {
   replaceSketch,
 } from '../components/model-cad-parameters';
 
-const sample = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
+const sample = readExampleProject('emc-flyback-demo');
 const bodies = modelCadFromProject(sample)!.objects;
 const pillar = bodies.find((o) => o.name === 'Cover 3 pillar')!;
 function extrusion(

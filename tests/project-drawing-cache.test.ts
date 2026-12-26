@@ -1,8 +1,8 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPart, emptyCircuit, uid } from '../lib/circuit';
 import { ownProject } from '../lib/immutable-project';
-import { createHomeExample } from '../lib/create-home-example';
 import { homeExampleCatalog } from '../lib/home-examples';
 import { moveExampleComponent } from './home-schematic-fixture';
 import { createProject, projectNativeFiles, serializeProject } from '../lib/project';
@@ -33,7 +33,7 @@ function fixture() {
 
 test('private drawing reuse equals public conversion for every Home project and changed poses', () => {
   for (const example of homeExampleCatalog) {
-    const project = ownProject(createHomeExample(example.id, (id) => id));
+    const project = ownProject(readExampleProject(example.id));
     assert.deepEqual(toProjectDocument(project, true), toProjectDocument(structuredClone(project)));
     const next = ownProject(moveExampleComponent(project), project);
     assert.deepEqual(
@@ -51,7 +51,7 @@ test('private drawing reuse equals public conversion for every Home project and 
 });
 
 test('footprint ownership follows a mutable sheet even when the board is retained', () => {
-  const project = ownProject(createHomeExample('reference-lm25017-wson8-flybuck', (id) => id));
+  const project = ownProject(readExampleProject('reference-lm25017-wson8-flybuck'));
   const parts = [...project.schematic.parts];
   const mixed = { ...project, schematic: { ...project.schematic, parts } };
   const initial = toProjectDocument(mixed, true);

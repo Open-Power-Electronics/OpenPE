@@ -2458,8 +2458,8 @@ asynchronous calls. `onRecentChanged(callback)` subscribes to the payload-free
 app-data `recent-projects.json` path: at most 32 unique absolute native entry
 paths, each at most 4,096 characters, and a 1 MiB read bound. Windows paths
 deduplicate case-insensitively. Accepted opens, selected examples and successful
-Save/Save as move their entry to the front; cancellation, rejected reads and
-example preparation never add entries. No grants or document content persist
+Save/Save as move their entry to the front. Cancellations, rejected reads and
+directory listings never add entries. No grants or document content persist
 in this index, and listing grants no file access. Writes are serialized and
 atomically replace the index; malformed/linked data is preserved with a
 retryable error. Index-write failures surface on listing without failing an
@@ -2489,7 +2489,7 @@ retain only their current thumbnail and refresh on Home/list activation; hidden
 or replaced card responses cannot publish. Missing/unsupported files show a
 per-card preview error without blocking other cards or opening actions.
 
-`openDefaultExample(key)` starts shared runtime preparation on its first request, including clean recovery, and rechecks the originating main frame before opening the selected example. Home does not request an example preflight.
+`openDefaultExample(key)` opens the [selected original](VERSION-HISTORY.md#per-project-opening-and-concurrency), including during clean recovery. The host checks the originating main frame before granting access, after native reads and history work, and before returning the result. Home performs no catalog preflight.
 
 Inputs never let a renderer choose an arbitrary filesystem path. Returned save paths are display results, not reusable permissions; project export returns only its filename and format. Grants live in Electron memory, remain out of documents/recovery and are revoked on main-document replacement. Save as protects other live project destinations. Native/project writes retain their existing validation, asset preparation and sibling-rollback requirements in [Format](FORMAT.md).
 
@@ -2498,7 +2498,7 @@ Inputs never let a renderer choose an arbitrary filesystem path. Returned save p
 `chooseSpiceModel` uses `openpe:choose-spice-model` through `plugins/spice-simulation/electron/spice-model-picker.cjs`. The host checks the main frame and live project grant before and after the picker and bounded file inspection, permits one picker at a time and rejects links, nonregular files, changed bytes and paths over 4,096 characters. The optional current-library path only sets the native dialog location: an absolute local library or a traversal-free project-relative library is accepted within the same 4,096-character and extension bounds. Relative hints require a saved project location; unsaved projects ignore them. No hint authorizes inspection, follows includes or grants file access; inspection outside the project directory requires an explicit native selection. No other renderer dialog options are accepted. The selected .lib/.mod/.cir/.sp/.spice file is at most 2 MiB; an ASCII declaration scanner permits opaque vendor 8-bit comment/body text, rejects binary controls and scans at most 256 unambiguous top-level declarations with up to 65 ports each and returns only device entries. Exact pinned TI and power library hashes select reviewed public names generated from the reference records and hardware profiles. Other files expose unreferenced declarations; subcircuit and primitive instance references hide helper dependencies, respecting local model/subcircuit scope and ignoring control blocks. A declaration cycle without an independent entry returns an empty model list. Unreferenced declarations in unreviewed files have no guaranteed physical classification. `SpiceModelDeclaration` is `{name:string, kind:"model"|"subcircuit", device?:string, pins:string[]}`; names/ports are bounded to 128 ASCII characters. Identical definitions deduplicate; conflicting same-name definitions are skipped with bounded issues, and a file with no unambiguous definitions fails. The host never follows includes, reads another file, returns model bodies, copies the file or executes its directives. The renderer applies validated declarations through ordinary Properties transactions with revision/Source/project/plugin guards. Model catalogs do not enter design/recovery/history; only the selected external binding and active source are retained. Runtime compilation and pinned hash checks remain independent.
 
 Accepting an open binds the [design files](FORMAT.md#native-access-and-writes)
-to the native grant. Previews and example preparation do not hold them.
+to the native grant. Previews and directory listings do not hold them.
 Only the host can use the retained file handles. A failed acquisition releases
 the new reservations. A successful Save as transfers ownership to the new
 destination. Release, main-frame replacement, renderer loss and window

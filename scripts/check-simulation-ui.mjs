@@ -1,7 +1,7 @@
 import { selectCanvasMode } from './visualization-test-helpers.mjs';
 import { runCanvasAction } from './canvas-context-menu-test-helpers.mjs';
 import { assertFooterActions } from './footer-test-helpers.mjs';
-import { build } from 'esbuild';
+import { buildRendererFixture, fixtureResponse } from './renderer-fixture-helpers.mjs';
 import { chromium } from 'playwright';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -10,6 +10,7 @@ import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 
 import { tsImport } from 'tsx/esm/api';
+import { readExampleProject } from './format-test-project.mjs';
 import { readSource, fillSource } from './source-editor-test-helpers.mjs';
 const { switchingStageFixture } = await tsImport(
   '../tests/fixtures/switching-stage.ts',
@@ -80,18 +81,7 @@ let state = {
   approvalMode: 'review',
   models: { ...defaultAgentPreferences.models },
 };
-const bundle = await build({
-  stdin: {
-    contents:
-      "import React from 'react'; import {createRoot} from 'react-dom/client'; import Workspace from './components/DesktopWorkspace'; createRoot(document.getElementById('root')).render(<Workspace/>);",
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  outdir: 'test-results/simulation-ui-bundle',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
+const mountFixture = await buildRendererFixture({
   plugins: [
     {
       name: 'observe-simulation-fixture-core',
@@ -181,12 +171,8 @@ async function checkSimulationUi() {
       if (route.request().method() === 'POST') state = route.request().postDataJSON();
       return route.fulfill({ json: state });
     }
-    if (url.pathname === '/api/agent-settings')
-      return route.fulfill({ json: { followUpMode: 'queue' } });
-    if (url.pathname === '/api/appearance') return route.fulfill({ json: null });
-    if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
-    if (url.pathname === '/api/models')
-      return route.fulfill({ json: { models: [], defaultModel: '' } });
+    const json = fixtureResponse(url.pathname);
+    if (json !== undefined) return route.fulfill({ json });
     if (url.pathname === '/api/power-simulation/status')
       return route.fulfill({ json: { available: true, version: 'fixture' } });
     if (url.pathname === '/api/power-simulation/result')
@@ -263,11 +249,7 @@ async function checkSimulationUi() {
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
   await page.goto('http://localhost');
-  await page.addStyleTag({ content: await readFile('app/globals.css', 'utf8') });
-  await page.addStyleTag({ content: await readFile('app/workspace.css', 'utf8') });
-  await page.addScriptTag({
-    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
-  });
+  await mountFixture(page);
   const canvas = page.getByTestId('schematic-canvas');
   await canvas.waitFor();
   const button = (name) => page.getByRole('button', { name, exact: true });
@@ -1255,7 +1237,7 @@ async function checkSimulationUi() {
   await button('Source').click();
   const schematicName = await selectSchematicSource();
   const buckNative = projectNativeFiles(
-    parseProject(await readFile('tests/fixtures/reference/lm2598-to220-7-buck.json', 'utf8')),
+    readExampleProject('reference-lm2598-to220-7-buck'),
     'buck.kicad_pro',
   );
   const buckSchematic = buckNative.files.find((file) => file.name === 'buck.kicad_sch');

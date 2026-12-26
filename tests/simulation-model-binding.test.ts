@@ -1,8 +1,8 @@
+import { createHomeExample } from '../scripts/read-example-project';
 import { sheetFor } from './power-fixture';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPart, emptyCircuit, type Part } from '../lib/circuit';
-import { createHomeExample } from '../lib/create-home-example';
 import { quote, type SExpr } from '../lib/sexpr';
 import { partFields } from '../lib/library';
 import {

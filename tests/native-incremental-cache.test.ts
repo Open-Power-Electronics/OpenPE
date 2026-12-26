@@ -1,7 +1,7 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ProjectCore } from '../core/project-core';
-import { createHomeExample } from '../lib/create-home-example';
 import { createPart, emptyCircuit, serializeCircuit, uid } from '../lib/circuit';
 import { ownProject } from '../lib/immutable-project';
 import { createProject, projectNativeFiles, serializeProject, type Project } from '../lib/project';
@@ -27,7 +27,7 @@ function schematicFixture() {
 }
 
 test('owned clean Source preparation preserves imported bytes, state, history and dirty baselines', () => {
-  const caller = createHomeExample('emc-flyback-demo', (id) => id);
+  const caller = readExampleProject('emc-flyback-demo');
   const source = serializeProject(caller);
   const native = projectNativeFiles(caller);
   const managed = projectNativeFiles(caller, 'project.kicad_pro');
@@ -91,12 +91,9 @@ test('changed and caller-frozen sheets cannot reuse local semantic acceptance', 
 });
 
 test('warm owned PCB native merges remain byte-identical through geometry, captions, nets, locks, backing metadata and destinations', () => {
-  const core = new ProjectCore(
-    createHomeExample('emc-flyback-demo', (id) => id),
-    {
-      nativeEntryName: 'project.kicad_pro',
-    },
-  );
+  const core = new ProjectCore(readExampleProject('emc-flyback-demo'), {
+    nativeEntryName: 'project.kicad_pro',
+  });
   const verify = (project: Project, destination?: string) => {
     const actual = projectNativeFiles(project, destination);
     const detached = structuredClone(project);
@@ -171,7 +168,7 @@ test('warm owned PCB native merges remain byte-identical through geometry, capti
 });
 
 test('ordered native merges retain metadata across mixed cached records and reordered footprint children', () => {
-  const caller = createHomeExample('emc-flyback-demo', (id) => id);
+  const caller = readExampleProject('emc-flyback-demo');
   const localZones: BoardZone[] = [0, 3].map((x) => ({
     id: uid(),
     netId: null,
@@ -296,12 +293,9 @@ for (const [id, file, childName] of [
     file +
       ' Source and a managed destination share PCB bytes but retain their own settings and schematic instances',
     () => {
-      const core = new ProjectCore(
-        createHomeExample(id, (id) => id),
-        {
-          nativeEntryName: 'project.kicad_pro',
-        },
-      );
+      const core = new ProjectCore(readExampleProject(id), {
+        nativeEntryName: 'project.kicad_pro',
+      });
       const board = core.getSnapshot().project!.pcb!;
       core.replaceBoard({
         ...board,
@@ -358,7 +352,7 @@ for (const [id, file, childName] of [
 }
 
 test('owned PCB record chunks match complete text parsing through copper, caption, model and ordering changes', () => {
-  let project = ownProject(createHomeExample('emc-flyback-demo', (id) => id));
+  let project = ownProject(readExampleProject('emc-flyback-demo'));
   const verify = () => {
     const board = project.pcb!;
     const source = serializePCB(board, project.schematic);
@@ -427,7 +421,7 @@ test('owned PCB record chunks match complete text parsing through copper, captio
 
 test('prepared Home PCB output has identical private tree and independent mutable text paths', () => {
   for (const { id } of homeExampleCatalog) {
-    const project = ownProject(createHomeExample(id, (id) => id));
+    const project = ownProject(readExampleProject(id));
     assert.ok(project.pcb);
     const source = serializePCB(project.pcb, project.schematic);
     assert.deepEqual(materializedPCBTree(project.pcb, project.schematic), parseSExpr(source));

@@ -1,10 +1,10 @@
 // Run from the repository root with node --import tsx. Does not write any example.
+import { referenceExamples } from '../lib/reference-catalog';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { projectFromNativeFiles } from '../lib/project';
 import { pcbPadGroups } from '../lib/pcb-connectivity';
 import { preparePCBTrackAnchors } from '../lib/pcb-track-anchors';
-import examples from '../lib/reference-examples.json';
 import { prepareCopperGraph } from '../plugins/layout-parasitics/domain/analysis';
 import { meshPeec } from '../plugins/layout-parasitics/domain/peec';
 import { extractLayoutParasiticsNetwork } from '../plugins/layout-parasitics/domain/network';
@@ -27,10 +27,7 @@ const refinement = new Map([
 const phases = process.argv.includes('--phase');
 const refine = phases || process.argv.includes('--refine');
 async function run() {
-  const keys = [
-    ...Object.keys(examples).map((key) => key.slice('reference-'.length)),
-    'emc-flyback',
-  ];
+  const keys = [...referenceExamples.map(({ file }) => file), 'emc-flyback'];
   for (const key of keys) {
     const subset = refine ? refinement.get(key) : undefined;
     if (refine && !subset) continue;

@@ -6,10 +6,10 @@ import { tsImport } from 'tsx/esm/api';
 import { openCanvasContextMenu } from './canvas-context-menu-test-helpers.mjs';
 import { setLayoutVisibility } from './visualization-test-helpers.mjs';
 
-const { createReferenceExample } = await tsImport('../lib/reference-examples.ts', import.meta.url);
+import { createHomeExample } from './format-test-project.mjs';
 const { projectFromNativeFiles } = await tsImport('../lib/project.ts', import.meta.url);
 const { runPCBDesignRules } = await tsImport('../lib/pcb-drc.ts', import.meta.url);
-const fixture = structuredClone(createReferenceExample('reference-tps61046-bga6-boost'));
+const fixture = createHomeExample('reference-tps61046-bga6-boost');
 const targetZoneId = fixture.pcb.zones[1].id;
 // Explicit inherited-clearance fixture; current Home defaults may already carry fills/rules.
 fixture.pcb.zones = fixture.pcb.zones.map(({ filledPolygons: _filled, ...zone }) => ({

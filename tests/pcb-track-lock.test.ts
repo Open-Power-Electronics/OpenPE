@@ -1,7 +1,7 @@
+import { createHomeExample } from '../scripts/read-example-project';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { exampleProject } from '../lib/project-example';
-import { createHomeExample } from '../lib/create-home-example';
 import { ProjectCore } from '../core/project-core';
 import {
   deletePCBSelection,

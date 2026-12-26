@@ -1,6 +1,6 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFile } from 'node:fs/promises';
 import { createEmptyPCB } from '../lib/pcb-layout';
 import { parseProject, projectFromNativeFiles, serializeProject } from '../lib/project';
 import { ProjectCore } from '../core/project-core';
@@ -200,8 +200,7 @@ test('zone resize scales its polygon and holes while preserving network, rules, 
   );
 });
 test('actual LM2596 outline resize refreshes native fills in one Core undo while retaining identities', async () => {
-  const sources = JSON.parse(await readFile('lib/reference-examples.json', 'utf8'));
-  const project = parseProject(sources['reference-lm2596-to220-5-buck']);
+  const project = readExampleProject('reference-lm2596-to220-5-buck');
   const core = new ProjectCore(project),
     board = core.getSnapshot().project!.pcb!;
   const initialNative = core.getNativeFiles();

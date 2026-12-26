@@ -1,3 +1,4 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
@@ -11,7 +12,6 @@ import {
   replacePCBGraphic,
 } from '../lib/pcb-layout';
 import { defaultPCBDisplay, pcbDisplayForLayer } from '../lib/pcb-display';
-import { parseProject } from '../lib/project';
 import { parseKiCadPCB } from '../lib/kicad-pcb';
 import { ProjectCore } from '../core/project-core';
 import {
@@ -924,7 +924,7 @@ test('overlapping silk, pads and tracks obey silk mode, coverage, visibility and
 });
 
 test('native EMC C5 silkscreen is selectable, movable and hideable independently through Core', async () => {
-  const project = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+  const project = readExampleProject('emc-flyback-demo');
   const source = await readFile('examples/emc-flyback/emc-flyback.kicad_pcb', 'utf8');
   const board = parseKiCadPCB(source, project.schematic, 'emc-flyback-demo').board;
   const target = { kind: 'graphic' as const, id: '7dedd6e0-f600-404c-a40c-2c8bcb42772c' };
@@ -999,7 +999,7 @@ test('native EMC C5 silkscreen is selectable, movable and hideable independently
 });
 
 test('the pinned EMC MECH1 fixture does not trap either track from the reported shared-corner case', async () => {
-  const project = parseProject(await readFile('lib/emc-flyback-example.json', 'utf8'));
+  const project = readExampleProject('emc-flyback-demo');
   const board = parseKiCadPCB(
       await readFile('tests/fixtures/emc-track-drag-kicad10-source.kicad_pcb', 'utf8'),
       project.schematic,

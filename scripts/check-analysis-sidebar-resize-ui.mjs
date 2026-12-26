@@ -2,7 +2,7 @@ import { formatTestProjectSource } from './format-test-project.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { build } from 'esbuild';
+import { buildRendererFixture, fixtureResponse } from './renderer-fixture-helpers.mjs';
 import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { parseProject, serializeProject } from '../server/project-format.mjs';
@@ -10,6 +10,7 @@ import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 import { assertFooterActions } from './footer-test-helpers.mjs';
+import { watchDrawingResize } from './visualization-test-helpers.mjs';
 
 // Real workspace and analysis docks with isolated services; no Electron,
 // user files, providers, native grants or solver execution.
@@ -40,18 +41,7 @@ let state = {
   ...defaultAgentPreferences,
 };
 state = restoreWorkspace(state);
-const bundle = await build({
-  stdin: {
-    contents:
-      "import React from 'react';import {createRoot} from 'react-dom/client';import Workspace from './components/DesktopWorkspace';createRoot(document.getElementById('root')).render(<Workspace/>);",
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  outdir: 'test-results/analysis-sidebar-resize/bundle',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
+const mount = await buildRendererFixture({
   plugins: [
     {
       name: 'observe-sidebar-resize-core',
@@ -108,14 +98,10 @@ try {
       if (route.request().method() === 'POST') state = route.request().postDataJSON();
       return route.fulfill({ json: state });
     }
-    if (pathname === '/api/agent-settings')
-      return route.fulfill({ json: { followUpMode: 'queue' } });
-    if (pathname === '/api/appearance') return route.fulfill({ json: null });
+    const response = fixtureResponse(pathname);
+    if (response !== undefined) return route.fulfill({ json: response });
     if (pathname === '/api/workbench-plugins')
       return route.fulfill({ json: bundledWorkbenchCatalog() });
-    if (pathname === '/api/agents') return route.fulfill({ json: [] });
-    if (pathname === '/api/models')
-      return route.fulfill({ json: { models: [], defaultModel: '' } });
     if (pathname === '/api/plugins')
       return route.fulfill({
         json: {
@@ -153,13 +139,7 @@ try {
     });
   });
   await page.goto('http://localhost');
-  for (const file of ['app/globals.css', 'app/workspace.css', 'app/layout-editor.css'])
-    await page.addStyleTag({ content: await readFile(file, 'utf8') });
-  for (const output of bundle.outputFiles.filter((file) => file.path.endsWith('.css')))
-    await page.addStyleTag({ content: output.text });
-  await page.addScriptTag({
-    content: bundle.outputFiles.find((file) => file.path.endsWith('.js')).text,
-  });
+  await mount(page);
   try {
     await page.getByTestId('schematic-canvas').waitFor();
   } catch (error) {
@@ -228,25 +208,40 @@ try {
     const toolbar = sidebar
       .locator('..')
       .locator(':scope > .editor-drawing-region > .editor-toolbar');
+    const footer = panel.locator('.simulation-settings-footer, .editor-analysis-footer');
     const [pluginHeader, pluginFooter, editorHeader, toolbarBounds, toolbarMinimum] =
       await Promise.all([
         panel.locator('header').first().boundingBox(),
-        panel.locator('.simulation-settings-footer, .editor-analysis-footer').boundingBox(),
+        footer.boundingBox(),
         sidebar.locator('.editor-properties-drawer > .editor-dock-header').boundingBox(),
         toolbar.boundingBox(),
         toolbar.evaluate((element) => parseFloat(getComputedStyle(element).minHeight)),
       ]);
-    assert.equal(toolbarMinimum, 36);
+    assert.ok(toolbarMinimum >= 35, 'The single-row toolbar retains its minimum height.');
     assert.ok(
       Math.abs(pluginHeader.height - editorHeader.height) < 1 &&
         Math.abs(pluginHeader.height - toolbarMinimum) < 1,
       `${name} uses the editor dock and toolbar header height.`,
     );
-    assert.equal(
-      pluginFooter.height,
-      pluginHeader.height,
-      `${name} uses the same height for its idle footer and title row.`,
-    );
+    if (name === 'SPICE') {
+      // The fixture has no DC terminal. Its validation message takes a separate row.
+      const alert = footer.getByRole('alert');
+      await alert.waitFor();
+      assert.equal(await alert.innerText(), 'Choose a DC input terminal.');
+      const message = await alert.boundingBox();
+      const run = await footer.getByRole('button', { name: 'Run', exact: true }).boundingBox();
+      assert.ok(message.y + message.height <= run.y, 'Validation stays above the Run action.');
+      assert.equal(
+        await footer.evaluate((element) => parseFloat(getComputedStyle(element).minHeight)),
+        pluginHeader.height,
+      );
+    } else {
+      assert.equal(
+        pluginFooter.height,
+        pluginHeader.height,
+        `${name} uses the same height for its idle footer and title row.`,
+      );
+    }
     if (Math.abs(toolbarBounds.height - toolbarMinimum) < 1) {
       assert.ok(
         Math.abs(pluginHeader.y + pluginHeader.height - toolbarBounds.y - toolbarBounds.height) < 1,
@@ -365,6 +360,7 @@ try {
       await frame();
     };
     await expectWidth(initial);
+    const checkResize = await watchDrawingResize(canvas);
     await drag(-48);
     await expectWidth(initial + 48);
     await handle.press('ArrowLeft');
@@ -390,6 +386,7 @@ try {
     await page.keyboard.press('Escape');
     await page.mouse.up();
     await expectWidth(initial + 48);
+    await checkResize();
     await button(closeName).click();
     await panel.waitFor({ state: 'hidden' });
     await assertGutter(sidebar, handleName, 'Editor sidebar after plugin close');

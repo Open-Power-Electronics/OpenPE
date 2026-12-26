@@ -1,24 +1,21 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import manifest from '../resources/example-catalog/manifest.json';
-import { parseProject, exportKiCad } from '../lib/project';
+import { exportKiCad } from '../lib/project';
+import { partFootprint } from '../lib/library';
 import { parseSExpr, child, children, val, writeSExpr, type SExpr } from '../lib/sexpr';
 import { resolvePCBGraphic, serializePCB } from '../lib/pcb';
 import { flipPCBFootprint, movePCBSelection, rotatePCBSelection } from '../lib/pcb-layout';
 import { pcbGraphicPath, pcbPadPath } from '../lib/pcb-geometry';
 import { convertExamplePCB } from '../scripts/example-pcb';
 
-const load = (index = 0) =>
-  parseProject(
-    readFileSync(`tests/fixtures/reference/${manifest.examples[index].file}.json`, 'utf8'),
-  );
+const load = (index = 0) => readExampleProject(manifest.examples[index].id);
 for (const entry of manifest.examples) {
   test(`${entry.id}: native pads and copper retain source geometry and nets`, () => {
     const original = parseSExpr(readFileSync(entry.source.pcb.path, 'utf8'));
-    const project = parseProject(
-      readFileSync(`tests/fixtures/reference/${entry.file}.json`, 'utf8'),
-    );
+    const project = readExampleProject(entry.id);
     const exported = parseSExpr(exportKiCad(project, 'pcb'));
     const records = (root: SExpr, kind: string, keys: string[]) =>
       children(root, kind).map((n) => Object.fromEntries(keys.map((key) => [key, child(n, key)])));
@@ -78,7 +75,7 @@ for (const entry of manifest.examples) {
         'Every selected source package is linked to a schematic component.',
       );
       const part = project.schematic.parts.find((p) => p.id === footprint.symbolId)!;
-      assert.equal(part.fields?.Footprint, footprint.libraryId);
+      assert.equal(partFootprint(part), footprint.libraryId);
     }
   });
 }

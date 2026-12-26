@@ -52,13 +52,36 @@ See [Datasheets](DATASHEETS.md) for the reviewed controller records and optional
 local PDFs. [EMC Flyback](EMC-FLYBACK.md) owns that example's native conversion,
 testbench and enclosure verification.
 
-Bundled Home cards parse just the matching native root schematic from the
-lazy-loaded catalog snapshots. Each active card prepares its read-only
-thumbnail in idle time and retains it while mounted. Folding a section or
-leaving Home cancels pending card work. Only opening creates an editable
-copy and validates the complete project, including the PCB and Assembly.
+### Thumbnail and project data
 
-For Local projects cards the host resolves the listed ID when the card
+The reviewed [native files](../examples/) are the sole design input for all
+sixteen projects. [File pins](../resources/example-catalog/native-files.json)
+list the native and supporting files separately. Format generation and
+`npm run check:architecture` verify every entry before writing Home data.
+A changed, missing or linked file fails the build. Unlisted files, including
+personal projects in the same root, are never build inputs. Only the library
+credit file `KICAD-LIBRARIES.txt` admits both LF and CRLF.
+
+`scripts/build-home-previews.mjs` generates two ignored outputs. It verifies
+the length, checksum and SHA-256 digest of cached gzip streams before reuse.
+Unchanged files keep their timestamps.
+
+- `lib/home-preview-sheets.json` contains only drawing elements and text.
+  The generator draws each root sheet with the same component as Recent.
+  Reuse requires matching hashes for the root, drawing code and dependencies,
+  plus the reviewed `thumbnailSha256`. A miss redraws the affected card.
+  Active cards load after first paint in idle time, with local symbol IDs
+  and current theme colours. Leaving Home or folding cancels pending updates.
+- `lib/home-project-data/` maps catalog IDs to literal browser imports.
+  Opening a project loads one pack of original file bytes, relative names,
+  lengths, entry point and conversion provenance. A change to native bytes
+  invalidates that project's pack. The browser bounds the expanded size,
+  verifies its digest and decodes UTF-8 and FreeCAD archives.
+  It assigns fresh linked identifiers and uses the native project reader
+  to build an editable copy. No parsed project is stored in either output.
+
+Desktop opens the [original files](#original-project-directories-and-portable-assets).
+For Local projects the host resolves the listed ID when the card
 becomes visible and reads the native root sheet for the thumbnail.
 
 ## Reference circuit conversion
@@ -66,8 +89,21 @@ becomes visible and reads the native root sheet for the thumbnail.
 The [reference manifest](../resources/example-catalog/manifest.json) pins the
 nine curated projects' source identities and SHA-256 hashes. The original
 `input.kicad_sch` and `expert.kicad_pcb` files live under
-`resources/example-catalog/sources/<stem>/`. Private regression snapshots live
-in `tests/fixtures/reference/*.json`.
+`resources/example-catalog/sources/<stem>/`. The converter retains each
+reviewed `.kicad_pro` including the LM2596 board, sheet and library settings.
+The [conversion audit](../resources/example-catalog/conversion-audit.json)
+and [EMC record](../resources/example-catalog/emc-flyback-provenance.json)
+carry provenance that cannot be reconstructed from the native files.
+Model bindings, tags and Assembly objects come from the files themselves.
+
+Tests read the native projects directly. The independent
+[baseline](../tests/fixtures/home-baseline.json) checks file counts, names,
+contents, model paths and provenance. FreeCAD contents use the validated
+`Document.xml` for this comparison. The file pins also check the entire
+archive. XML netlist digests for all sixteen projects and SPICE deck and
+default-setting digests for the fifteen benches come from the earlier
+packaged compilers. No generator updates the baseline. The fidelity suite
+also compares against pinned upstream geometry.
 
 The reference projects ship their curated controller definitions in a local
 `Reference` symbol library matching the embedded definitions. Conversion uses
@@ -87,8 +123,8 @@ reference boards retain their exact source filled polygons. TPS61046's three
 enabled zones use KiCad 10.0.1 during example generation with a 0.25 mm minimum
 clearance. Generation transfers the native fill records by zone UUID and keeps
 source pads, tracks, vias, nets, placement and the inset boundaries. KiCad removes
-the disconnected VIN copper. The native board and regression snapshot retain the
-same fills. KiCad writes no fill record for the empty VIN zone. OpenPE reports
+the disconnected VIN copper. The native board retains the resulting fills.
+KiCad writes no fill record for the empty VIN zone. OpenPE reports
 that zone as missing saved copper and Layout Thermal requires a completed fill
 before Run.
 
@@ -102,7 +138,7 @@ refill by zone UUID, layer, contour coordinates and island flags.
 `tests/reference-drc.test.ts` checks the saved copper with the zone clearance
 source enabled. The adapter omits
 printing settings and ancillary records such as sheet names, source paths, tags
-and pin descriptions from private generated snapshots; the pinned originals retain them.
+and pin descriptions from converted boards. The pinned originals retain them.
 Package model references remain structured footprint data. Unsupported
 electrical/geometry features fail conversion. The runtime native adapter validates a bounded PCB subset. Refill and check zones in KiCad before manufacturing.
 
@@ -147,21 +183,23 @@ in Assembly. Their covers are clear and unprinted. DC Electronic
 Load retains its [panel labels](LAYOUT.md#panel-labels). The converters use
 `scripts/example-native-files.ts` for native publication.
 
-Discovery ignores Finder metadata named exactly `.DS_Store`. Packaging maps
-this root to `examples-native/`. The ten explicitly
-listed SPICE libraries comprise five EMC Flyback libraries and one library
-for each other featured project.
-Their matching schematics, PCB, rules, libraries and supporting files retain
-their actual filenames. Source displays that same directory, including empty
-folders, editable ordinary text and existing PDFs. Packaging excludes private
-files, generated solver results, vendor PDFs, TI libraries, FreeCAD `.FCBak`
-backups, KiCad autosaves, `.kicad_prl` settings and temporary
-[KiCad lock markers](FORMAT.md#editing-in-one-application-at-a-time).
+Discovery ignores Finder metadata named exactly `.DS_Store`.
+`scripts/pack-examples.mjs` stages reviewed bytes under `examples-native/`.
+It preserves filenames, guides, licenses and ten project-local SPICE
+libraries. It generates only the referenced portable STEP sidecars from
+verified assets in the package directory. The complete sorted list of
+relative names and SHA-256 hashes must match each project's reviewed
+installation digest. No filesystem glob selects files for shipping.
+
+Source shows the actual project directory, including empty folders,
+editable ordinary text and existing PDFs. Personal files, solver results,
+vendor PDFs, TI libraries, backups, user settings and
+[KiCad lock markers](FORMAT.md#editing-in-one-application-at-a-time) stay local.
 
 Opening and clean recovery read current disk bytes. Save writes to that
 destination and Save as creates a separate personal project. The [opening
-contract](VERSION-HISTORY.md#opening-barrier-and-concurrency) owns the
-preparation barrier and private Git behavior.
+contract](VERSION-HISTORY.md#per-project-opening-and-concurrency) covers
+on-demand validation, concurrency and private Git history.
 
 The nine controller references show simulation sources and loads beside their
 connectors. The six featured projects group those components in a dashed
@@ -193,17 +231,20 @@ owns pinned package/STEP delivery.
 
 ## Regeneration and resource preparation
 
-Run commands from the repository root. Regenerate design files offline from the
-checked-in pinned originals and footprint assets:
+Regular builds verify all designs and leave project directories untouched.
+The following maintainer commands intentionally rewrite standard projects.
+Run them only in a clean checkout after preparing the pinned assets.
 
 ```sh
 npm run examples
 npm run simulation:build-power
 ```
 
-This regenerates all sixteen native projects, the private regression
-snapshots, browser data, `lib/reference-simulation.json`, conversion audits,
-notices, power profiles and service formats. Set `KICAD_CLI` to KiCad 10.0.1 for the refills, upgrades and checks. Use KiCad 10 and
+This rebuilds the native projects, `lib/reference-simulation.json`, conversion
+audits, notices, power profiles and service formats. Review intentional changes
+against their upstream inputs before updating affected file pins, installation
+digests and independent test expectations. Builds never approve new hashes.
+Set `KICAD_CLI` to KiCad 10.0.1 for the refills, upgrades and checks. Use
 `npm run examples:emc-flyback` to regenerate only EMC Flyback. The independent
 `npm run examples:pfc-boost-stm32` conversion uses the prepared KiCad 10
 symbol and footprint libraries for native parity checks.
@@ -211,8 +252,8 @@ symbol and footprint libraries for native parity checks.
 other five projects with `npm run examples:power`. Change the generator or
 source definitions to change the output.
 
-Prepare solver resources and original simulation sidecars separately; these
-commands may download pinned resources:
+Prepare solver resources and original simulation sidecars separately.
+These commands may download pinned resources.
 
 ```sh
 npm run simulation:prepare
@@ -267,11 +308,11 @@ reads those original files without generating, downloading or copying Home
 content. Missing or corrupt required assets need preparation or installation
 repair. Packaging follows the resource rules in
 [Original project directories and portable assets](#original-project-directories-and-portable-assets).
-Private destination-bound Git history is initialized on example opening.
 
-Model preparation also updates canonical model references. Vendor model bytes
-stay outside Git. Use `npm run simulation:download-examples` to prepare the Home sidecars for
-the complete sweep.
+Model preparation verifies the native bindings against the compiled deck.
+Development and `npm run examples:prepare` prepare missing portable sidecars
+in the checkout. Use `npm run simulation:download-examples` for just the
+reference simulation sidecars. Keep downloaded vendor models out of Git.
 
 ## Catalog parts and project guides
 

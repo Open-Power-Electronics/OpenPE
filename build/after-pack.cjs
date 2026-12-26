@@ -1,9 +1,16 @@
 const { chmod, lstat, readdir } = require('node:fs/promises');
 const path = require('node:path');
 
+module.exports = async function afterPack(context) {
+  const { packExamples } = await import('../scripts/pack-examples.mjs');
+  const files = await packExamples(context.packager.getResourcesDir(context.appOutDir));
+  console.log(`Verified ${files} installed native example and support files.`);
+  await setPackagePermissions(context);
+};
+
 // Debian/AppImage resources are owned by root after installation or mounting.
 // A checkout's restrictive umask must not make the installed app unreadable.
-module.exports = async function afterPack({ electronPlatformName, appOutDir }) {
+async function setPackagePermissions({ electronPlatformName, appOutDir }) {
   if (electronPlatformName !== 'linux') return;
   // Targets create .desktop files after this hook; they must also be readable
   // when installed as root, independently of the invoking shell's umask.
@@ -21,4 +28,6 @@ module.exports = async function afterPack({ electronPlatformName, appOutDir }) {
     }
   };
   await visit(appOutDir);
-};
+}
+
+module.exports.setPackagePermissions = setPackagePermissions;

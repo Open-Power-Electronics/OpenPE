@@ -1,7 +1,6 @@
+import { readExampleProject } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { parseProject } from '../lib/project';
 import { Vector3 } from 'three';
 import { modelCadSketchFrame } from '../components/model-cad-sketch-scene';
 import {
@@ -49,7 +48,7 @@ import {
   profileGuides,
 } from '../components/model-cad-machining-sketch';
 
-const project = parseProject(readFileSync('lib/emc-flyback-example.json', 'utf8'));
+const project = readExampleProject('emc-flyback-demo');
 const objects = modelCadFromProject(project)!.objects;
 const channel = modelCadMachining(objects.find((o) => o.name === 'Aluminium U-channel')!)!;
 const cover = modelCadMachining(objects.find((o) => o.name === 'Transparent cover')!)!;

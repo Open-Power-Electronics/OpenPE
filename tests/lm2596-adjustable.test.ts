@@ -1,3 +1,4 @@
+import { createHomeExample } from '../scripts/read-example-project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -8,7 +9,6 @@ import {
   adaptLm2596Adjustable,
 } from '../plugins/spice-simulation/host/spice-lm2596-adj.mjs';
 import { adaptSpiceModels } from '../plugins/spice-simulation/host/spice-model-adapters.mjs';
-import { createReferenceExample } from '../lib/reference-examples';
 import {
   buildSpiceDeck,
   defaultTransient,
@@ -30,7 +30,7 @@ async function original(context: { skip(message: string): void }) {
     return undefined;
   }
 }
-const example = () => createReferenceExample('reference-lm2596-to220-5-buck');
+const example = () => createHomeExample('reference-lm2596-to220-5-buck');
 
 test('ADJ model changes only the named controller feedback path and preserves original notice/helper bytes', async (context) => {
   const bytes = await original(context);

@@ -1,5 +1,6 @@
 import { formatTestProjectSource } from './format-test-project.mjs';
-import { build } from 'esbuild';
+import { buildRendererFixture, fixtureResponse } from './renderer-fixture-helpers.mjs';
+import { bundledWorkbenchCatalog } from '../server/workbench-plugins.mjs';
 import { chromium } from 'playwright';
 import { mkdir, readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
@@ -213,19 +214,7 @@ async function checkEditMenu(page) {
 // Isolated renderer: native save/export boundaries are mocked; no Electron or file writes.
 await mkdir('test-results', { recursive: true });
 const source = formatTestProjectSource();
-const bundle = await build({
-  stdin: {
-    contents:
-      "import React from 'react'; import {createRoot} from 'react-dom/client'; import Workspace from './components/DesktopWorkspace'; createRoot(document.getElementById('root')).render(<Workspace/>);",
-    resolveDir: process.cwd(),
-    loader: 'tsx',
-  },
-  bundle: true,
-  write: false,
-  outdir: 'test-results/file-menu-ui-bundle',
-  platform: 'browser',
-  define: { 'process.env.NODE_ENV': '"development"' },
-});
+const mount = await buildRendererFixture();
 const browser = await chromium.launch({
   channel:
     process.env.OPENPE_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
@@ -300,12 +289,10 @@ try {
             models: { codex: '', claude: '', deepseek: '', pi: '' },
           },
         });
-      if (url.pathname === '/api/agent-settings')
-        return route.fulfill({ json: { followUpMode: 'queue' } });
-      if (url.pathname === '/api/appearance') return route.fulfill({ json: null });
-      if (url.pathname === '/api/agents') return route.fulfill({ json: [] });
-      if (url.pathname === '/api/models')
-        return route.fulfill({ json: { models: [], defaultModel: '' } });
+      const response = fixtureResponse(url.pathname);
+      if (response !== undefined) return route.fulfill({ json: response });
+      if (url.pathname === '/api/workbench-plugins')
+        return route.fulfill({ json: bundledWorkbenchCatalog() });
       if (/^\/(brand|agents|cursors)\/[\w.-]+\.(svg|png)$/.test(url.pathname))
         return route.fulfill({
           contentType: url.pathname.endsWith('.svg') ? 'image/svg+xml' : 'image/png',
@@ -314,9 +301,7 @@ try {
       return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
     });
     await page.goto('http://localhost');
-    for (const path of ['app/globals.css', 'app/workspace.css'])
-      await page.addStyleTag({ content: await readFile(path, 'utf8') });
-    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    await mount(page);
     await page
       .getByTestId('schematic-canvas')
       .waitFor({ timeout: 30000 })

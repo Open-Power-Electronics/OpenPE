@@ -1,6 +1,14 @@
 import { Earcut } from 'three/src/extras/Earcut.js';
 import type { Point } from '@/lib/circuit';
-import { instanceFloats, type DrawingData, type Ink, type Palette } from './geometry';
+import {
+  instanceFloats,
+  zoneDashLength,
+  zoneDashPeriod,
+  zoneOutlineWidth,
+  type DrawingData,
+  type Ink,
+  type Palette,
+} from './geometry';
 import {
   labelEm,
   labelHalfHeight,
@@ -18,6 +26,7 @@ const empty = new Float32Array(0);
 export class DrawingBatch {
   private values = empty;
   private length = 0;
+  private outlineBudget = 65_536;
   private origin?: Point;
   private dots?: DrawingData['grid'];
   private lettering: {
@@ -158,17 +167,16 @@ export class DrawingBatch {
     );
   }
 
-  segment(a: Point, b: Point, width: number, ink: Ink, cap: 'round' | 'square' | 'butt' = 'round') {
+  segment(a: Point, b: Point, width: number, ink: Ink, cap: 'round' | 'square' = 'round') {
     if (width <= 0) return;
     const dx = b.x - a.x,
       dy = b.y - a.y;
     const length = Math.hypot(dx, dy);
-    if (!length && cap === 'butt') return;
     const origin = (this.origin ??= { x: a.x, y: a.y });
     this.add(
       a.x - origin.x + dx / 2,
       a.y - origin.y + dy / 2,
-      (length + (cap === 'butt' ? 0 : width)) / 2,
+      (length + width) / 2,
       width / 2,
       length ? dx / length : 1,
       length ? dy / length : 0,
@@ -178,13 +186,57 @@ export class DrawingBatch {
     );
   }
 
-  path(
-    points: readonly Point[],
-    width: number,
-    ink: Ink,
-    dash?: readonly number[],
-    cap: 'round' | 'butt' = 'round',
-  ) {
+  /** One local strip per straight zone edge. Carry phase around corners in
+   * double precision and break long strips only in a gap, keeping the shader's
+   * float32 distances below 256 dash periods. Each SVG subpath starts at zero. */
+  zoneOutline(points: readonly Point[], ink: Ink, closed = false) {
+    if (points.length < 2) return;
+    const gap = zoneDashPeriod - zoneDashLength;
+    let phase = 0;
+    const end = closed ? points.length : points.length - 1;
+    for (let i = 0; i < end; i++) {
+      const a = points[i],
+        b = points[(i + 1) % points.length];
+      const dx = b.x - a.x,
+        dy = b.y - a.y;
+      const length = Math.hypot(dx, dy);
+      this.outlineBudget -= 1 + Math.ceil(length / zoneDashPeriod);
+      if (!(this.outlineBudget >= 0)) throw new RangeError('Excessive outline dashes.');
+      if (!length) continue;
+
+      // Remove unpainted ends. An edge entirely inside a gap emits nothing.
+      let start = phase < zoneDashLength ? 0 : zoneDashPeriod - phase;
+      let first = start ? 0 : phase;
+      phase = (phase + length) % zoneDashPeriod;
+      if (phase < 1e-10 || zoneDashPeriod - phase < 1e-10) phase = 0;
+      const stop = length - (phase ? Math.max(0, phase - zoneDashLength) : gap);
+      if (stop - start <= 1e-10) continue;
+      const origin = (this.origin ??= { x: a.x, y: a.y });
+      const ux = dx / length,
+        uy = dy / length;
+      while (stop - start > 1e-10) {
+        const next = start + 256 * zoneDashPeriod - first;
+        const span = Math.min(stop, next - gap) - start;
+        const middle = start + span / 2;
+        const dashed = first + span > zoneDashLength + 1e-10;
+        this.add(
+          a.x - origin.x + ux * middle,
+          a.y - origin.y + uy * middle,
+          span / 2,
+          zoneOutlineWidth / 2,
+          ux,
+          uy,
+          dashed ? first : 0,
+          dashed ? -5 : 0,
+          ink,
+        );
+        start = next;
+        first = 0;
+      }
+    }
+  }
+
+  path(points: readonly Point[], width: number, ink: Ink, dash?: readonly number[]) {
     if (!(width > 0)) return;
     let index = 0;
     let remaining = dash?.[0] ?? 0;
@@ -192,7 +244,7 @@ export class DrawingBatch {
       const a = points[i - 1],
         b = points[i];
       if (!dash?.length) {
-        this.segment(a, b, width, ink, cap);
+        this.segment(a, b, width, ink);
         continue;
       }
       const dx = b.x - a.x,
@@ -203,7 +255,7 @@ export class DrawingBatch {
         if (!(remaining > 0)) throw new RangeError('Invalid drawing dash.');
         const part = Math.min(remaining, length - offset);
         if (!(offset + part > offset)) throw new RangeError('Unresolvable drawing dash.');
-        if (!(index % 2)) this.segment(at(offset), at(offset + part), width, ink, cap);
+        if (!(index % 2)) this.segment(at(offset), at(offset + part), width, ink);
         offset += part;
         remaining -= part;
         if (remaining <= 1e-10) remaining = dash[(index = (index + 1) % dash.length)];
@@ -297,6 +349,7 @@ export class DrawingBatch {
     // still use the union of all their packed primitives.
     const count = instances.length / instanceFloats;
     const regions = !labels && count > 1 && count <= 512 ? new Float64Array(count * 4) : undefined;
+    let verticesPerInstance: 3 | 4 = 3;
     // Measure the packed float32 primitives consumed by both shaders, including
     // square caps, rotations, outline thickness and the round ends of arcs.
     for (let i = 0; i < instances.length; i += instanceFloats) {
@@ -316,19 +369,21 @@ export class DrawingBatch {
         maxX = Math.max(x, a, c);
         maxY = Math.max(y, b, d);
       } else {
+        verticesPerInstance = 4;
         const halfWidth = instances[i + 6];
+        const expansion = Math.max(0, stroke);
         const rx =
           stroke === -4
             ? Math.abs(a) * halfWidth + Math.abs(b) * labelHalfHeight
             : stroke === -3
               ? a + b
-              : Math.abs(c) * a + Math.abs(d) * b + stroke;
+              : Math.abs(c) * a + Math.abs(d) * b + expansion;
         const ry =
           stroke === -4
             ? Math.abs(b) * halfWidth + Math.abs(a) * labelHalfHeight
             : stroke === -3
               ? a + b
-              : Math.abs(d) * a + Math.abs(c) * b + stroke;
+              : Math.abs(d) * a + Math.abs(c) * b + expansion;
         minX = x - rx;
         minY = y - ry;
         maxX = x + rx;
@@ -351,7 +406,16 @@ export class DrawingBatch {
         ? undefined
         : { x: origin.x + left, y: origin.y + top, width: right - left, height: bottom - top };
     if (bounds && regions) bounds.regions = regions;
-    return { instances, origin, grid: this.dots, bounds, labels, labelBands, labelBounds };
+    return {
+      instances,
+      verticesPerInstance,
+      origin,
+      grid: this.dots,
+      bounds,
+      labels,
+      labelBands,
+      labelBounds,
+    };
   }
 }
 

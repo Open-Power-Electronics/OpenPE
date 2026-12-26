@@ -1,14 +1,26 @@
-import { createReferenceExample, referenceExamples } from '../lib/reference-examples';
+import {
+  readExampleFiles,
+  readExampleProject,
+  createHomeExample,
+} from '../scripts/read-example-project';
+import { referenceExamples } from '../lib/reference-catalog';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import baseline from './fixtures/home-baseline.json';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import SchematicThumbnail from '../components/SchematicThumbnail';
-import { createHomeExample, previewHomeExample } from '../lib/create-home-example';
+import { openBrowserExample } from '../lib/browser-home-example';
+import { previewHomeExample } from '../components/HomeThumbnail';
 import { homeExampleCatalog, homeExamples, homeReferences } from '../lib/home-examples';
 import { validExampleKey } from '../lib/workspace-example';
 import { parseProject, serializeProject } from '../lib/project';
+import { exportSchematicNetlist } from '../lib/schematic-netlist-export';
+import { buildSpiceDeck, defaultTransient } from '../plugins/spice-simulation/domain/spice';
+import { circuitFor } from './power-fixture';
 import {
+  projectFromNativeExample,
   projectComponentTags,
   projectSchematicPages,
   projectSchematicSymbols,
@@ -132,22 +144,80 @@ test('Home features six power designs and retains the load with nine controller 
   }
 });
 
-test('bundled Home thumbnails match the full projects with the same native drawing IDs', () => {
-  const thumbnail = (circuit: ReturnType<typeof previewHomeExample>) =>
-    renderToStaticMarkup(createElement(SchematicThumbnail, { circuit }));
-  assert.throws(() => previewHomeExample('unknown'), /Unknown example/);
-  for (const { id } of homeExampleCatalog) {
-    const preview = previewHomeExample(id);
-    const project = createHomeExample(id, (nativeId) => nativeId);
-    assert.ok(Object.isFrozen(preview.parts));
-    assert.equal(thumbnail(preview), thumbnail(project.schematic), id);
+test('Home thumbnails and deferred browser copies match the original projects with the same native drawing IDs', async () => {
+  await assert.rejects(previewHomeExample('unknown'), /Unknown example/);
+  await assert.rejects(previewHomeExample('__proto__'), /Unknown example/);
+  await assert.rejects(openBrowserExample('__proto__'), /Unknown example/);
+  await assert.rejects(openBrowserExample('../emc-flyback-demo'), /Unknown example/);
+  const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+  assert.deepEqual(
+    Object.keys(baseline),
+    homeExampleCatalog.map(({ id }) => id),
+  );
+  for (const { id, bench } of homeExampleCatalog) {
+    const preview = await previewHomeExample(id);
+    const project = readExampleProject(id);
+    assert.equal(
+      renderToStaticMarkup(preview),
+      renderToStaticMarkup(createElement(SchematicThumbnail, { circuit: project.schematic })),
+      id,
+    );
+    const copy = await openBrowserExample(id, (nativeId) => nativeId);
+    assert.equal(serializeProject(copy), serializeProject(project), id);
+    // Independent migration baseline. FreeCAD content is the validated XML
+    // document. The build separately pins the complete binary archive.
+    const files = copy.nativeFiles!.files.map(({ name, source }) => [name, hash(source)]).sort();
+    const metadata = { ...copy.extensions };
+    delete metadata['org.openpe.model-cad'];
+    const circuit = circuitFor(copy);
+    const settings = bench ? defaultTransient(circuit) : undefined;
+    assert.deepEqual(
+      {
+        files: files.length,
+        contents: hash(JSON.stringify(files)),
+        models: (copy.simulationModels ?? []).map(({ file }) => file),
+        ...(Object.keys(metadata).length ? { provenance: hash(JSON.stringify(metadata)) } : {}),
+        netlist: hash(exportSchematicNetlist(copy)),
+        ...(settings
+          ? {
+              spice: hash(buildSpiceDeck(circuit, settings).netlist),
+              settings: hash(JSON.stringify(settings)),
+            }
+          : {}),
+      },
+      baseline[id as keyof typeof baseline],
+      id,
+    );
   }
+});
+
+test('example provenance is detached, bounded and cannot replace native model bindings', () => {
+  const files = readExampleFiles('reference-lm2596-to220-5-buck');
+  const key = 'org.openpe.reference-example';
+  const notes = { id: 'checked' };
+  const project = projectFromNativeExample(files, { [key]: notes });
+  notes.id = 'later';
+  assert.deepEqual(project.extensions[key], { id: 'checked' });
+  assert.deepEqual(
+    project.simulationModels?.map((model) => model.file),
+    ['models/LM2596-5.lib'],
+  );
+  for (const invalid of [
+    { 'org.openpe.model-cad': {} },
+    { simulationModels: [] },
+    { [key]: null },
+    { [key]: notes, 'org.openpe.emc-flyback-example': notes },
+  ])
+    assert.throws(() => projectFromNativeExample(files, invalid), /example provenance/);
+  const cycle: Record<string, unknown> = {};
+  cycle.self = cycle;
+  assert.throws(() => projectFromNativeExample(files, { [key]: cycle }), /Invalid OpenPE project/);
 });
 
 test('removed catalog identities fail recovery without detaching or rewriting the project', () => {
   const removedId = 'reference-removed-template';
   const key = `example:${removedId}`;
-  const project = createReferenceExample(referenceExamples[0].id);
+  const project = createHomeExample(referenceExamples[0].id);
   project.extensions['org.openpe.reference-example'] = { id: removedId };
   const source = serializeProject(project);
   assert.equal(validExampleKey(key), false);
@@ -195,7 +265,7 @@ test('removed catalog identities fail recovery without detaching or rewriting th
 
 test('Reference recovery keeps complete boards and pending source with explicit current identity', () => {
   const entry = referenceExamples[0];
-  const project = createReferenceExample(entry.id);
+  const project = createHomeExample(entry.id);
   const session = createSession('Keep this project conversation');
   const doc = {
     id: crypto.randomUUID(),

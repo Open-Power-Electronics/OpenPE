@@ -18,7 +18,7 @@ import {
   trackTouchesAnchor,
   type PCBDragAnchor as Anchor,
 } from './pcb-track-anchors';
-import { createPCBRouter } from './pcb-routing';
+import { createPCBRouteBudget, createPCBRouter } from './pcb-routing';
 import { preparePCBArtworkObstacles } from './pcb-routing-artwork';
 import { createPCBTrackShove } from './pcb-track-shove';
 import { createPCBTrackChainDrag } from './pcb-track-chain-drag';
@@ -338,11 +338,7 @@ export function createPCBTrackDrag(
       throw new Error(limitMessage);
     if (selected.some((track) => track.start.x === track.end.x && track.start.y === track.end.y))
       throw new Error('A zero-length track cannot define a drag direction.');
-    let work = 0;
-    const spend = (units = 1) => {
-      work += units;
-      if (work > 2_000_000) throw new Error(limitMessage);
-    };
+    const { spend, reset } = createPCBRouteBudget(limitMessage);
     // Only the selected tracks' nets/layers can supply attached terminals.
     // Filter before constructing pad/via polygons on the common single-net
     // gesture; foreign geometry remains in every collision router below.
@@ -601,7 +597,7 @@ export function createPCBTrackDrag(
           }
           movement = round(movement);
           if (!movement.x && !movement.y) return { board, error: '', changedIds: [] };
-          work = 0;
+          reset();
           const replacements = new Map<string, Track[]>(),
             spines = new Map<string, Track>(),
             rerouted = new Set<string>(),

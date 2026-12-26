@@ -1,5 +1,4 @@
-import { _electron as electron } from 'playwright';
-import { electronTestLaunch } from './electron-test-launch.mjs';
+import { desktopTestPage, launchDesktopTest } from './electron-test-launch.mjs';
 import { readNativeProject } from './source-editor-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -9,18 +8,9 @@ const { partFields } = await tsImport('../lib/library.ts', import.meta.url);
 // Explicit opt-in desktop coverage. Never run as part of npm test.
 const profile = path.resolve('test-results', `libraries-${Date.now()}`);
 await mkdir(profile, { recursive: true });
-const app = await electron.launch({
-  ...electronTestLaunch(),
-  env: { ...process.env, OPENPE_TEST: '1', OPENPE_DATA_DIR: profile, OPENPE_DEV_URL: '' },
-});
+const app = await launchDesktopTest(profile);
 try {
-  const page = await app.firstWindow();
-  if (process.platform === 'linux')
-    await app.evaluate(({ BrowserWindow }) => {
-      const window = BrowserWindow.getAllWindows()[0];
-      window.show();
-      window.focus();
-    });
+  const page = await desktopTestPage(app);
   page.setDefaultTimeout(30_000);
   await page.getByRole('button', { name: 'New project', exact: true }).first().click();
   await page.getByRole('button', { name: 'Add component', exact: true }).click();

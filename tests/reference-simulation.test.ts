@@ -1,9 +1,10 @@
+import { readExampleProject, createHomeExample } from '../scripts/read-example-project';
+import { referenceExamples } from '../lib/reference-catalog';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createReferenceExample, referenceExamples } from '../lib/reference-examples';
+import { connectorRowSeparator } from './home-schematic-fixture';
 import { parseProject, serializeProject, importDocument, exportKiCad } from '../lib/project';
 import { readFileSync } from 'node:fs';
-import manifest from '../resources/example-catalog/manifest.json';
 import { symbolRole } from '../lib/symbol-role';
 import {
   buildSpiceDeck,
@@ -19,31 +20,9 @@ import lock from '../resources/reference-models-lock.json';
 import { lm2596AdjustableDerivedModel, lm2596SourceModel } from '../lib/reference-models';
 import type { ProjectDocument } from '../lib/project-document';
 
-function connectorRowSeparator(circuit: Circuit) {
-  const connectors = circuit.parts.filter(
-    (part) => /^J\d+$/.test(part.ref) && /^Connector(?:_|:)/.test(part.libId),
-  );
-  const connectorIds = new Set(connectors.map((part) => part.id));
-  const rowBottom = Math.max(
-    ...connectors.flatMap((part) =>
-      pinPositions(part, circuit.libraries[part.libId]).map((pin) => pin.y),
-    ),
-  );
-  const circuitTop = Math.min(
-    ...circuit.parts
-      .filter((part) => !connectorIds.has(part.id) && !part.libId.startsWith('power:'))
-      .flatMap((part) => [
-        part.y,
-        ...pinPositions(part, circuit.libraries[part.libId]).map((pin) => pin.y),
-      ]),
-  );
-  assert.ok(circuitTop > rowBottom, 'The connector row is separate from the physical circuit.');
-  return (rowBottom + circuitTop) / 2;
-}
-
 for (const entry of referenceExamples)
   test(`${entry.id}: visible source/load, identified model and service-identical deck`, () => {
-    const project = parseProject(serializeProject(createReferenceExample(entry.id)));
+    const project = parseProject(serializeProject(createHomeExample(entry.id)));
     const before = serializeProject(project),
       d = project.schematic;
     const source = d.parts.find((p) => p.ref === 'V1')!,
@@ -69,8 +48,7 @@ for (const entry of referenceExamples)
       assert.equal(load.value, entry.id.includes('tps61046') ? '1000' : '100');
       assert.equal(spiceNets(d).node(load, '2'), '0');
     }
-    const upstream = manifest.examples.find((e) => e.id === entry.id)!;
-    const original = importDocument(readFileSync(upstream.source.schematic.path, 'utf8')).schematic;
+    const original = importDocument(readFileSync(entry.source.schematic.path, 'utf8')).schematic;
     const rowSeparator = connectorRowSeparator(original);
     for (const part of original.parts.filter((part) => part.y > rowSeparator)) {
       const retained = d.parts.find(
@@ -127,9 +105,8 @@ for (const entry of referenceExamples)
 
 for (const entry of referenceExamples)
   test(`${entry.id}: testbench rails and triangular grounds share aligned native wire endpoints`, () => {
-    const project = createReferenceExample(entry.id, (identifier) => identifier);
-    const upstream = manifest.examples.find((item) => item.id === entry.id)!;
-    const original = importDocument(readFileSync(upstream.source.schematic.path, 'utf8')).schematic;
+    const project = readExampleProject(entry.id);
+    const original = importDocument(readFileSync(entry.source.schematic.path, 'utf8')).schematic;
     const originalLabels = new Set(original.labels.map((label) => label.id));
     const originalWires = new Set(original.wires.map((wire) => wire.id));
     const originalParts = new Set(original.parts.map((part) => part.id));
@@ -291,7 +268,7 @@ for (const entry of referenceExamples)
   });
 
 test('library placements, reference edits and load Value changes use current design content', () => {
-  const d = createReferenceExample(referenceExamples[0].id).schematic;
+  const d = createHomeExample(referenceExamples[0].id).schematic;
   const r = createPart(d, 'R', 0, 0);
   r.ref = 'R99';
   r.value = '42';
@@ -311,12 +288,12 @@ test('library placements, reference edits and load Value changes use current des
 });
 
 test('LM2596 mapping follows vendor terminal order VIN/FB/OUT/GND/ONOFF', () => {
-  const d = createReferenceExample('reference-lm2596-to220-5-buck').schematic;
+  const d = createHomeExample('reference-lm2596-to220-5-buck').schematic;
   assert.equal(partFields(d.parts.find((p) => p.ref === 'U1')!)['Sim.Pins'], '1=1 4=2 2=3 3=4 5=5');
 });
 
 test('LM2598 maps the official adjustable model and retains an editable soft-start initial voltage', () => {
-  const d = createReferenceExample('reference-lm2598-to220-7-buck').schematic;
+  const d = createHomeExample('reference-lm2598-to220-7-buck').schematic;
   const controller = d.parts.find((part) => part.ref === 'U1')!;
   assert.equal(partFields(controller)['Sim.Pins'], '2=1 6=2 1=3 4=4 5=5 7=6 3=7');
   assert.equal(partFields(controller)['Sim.Name'], 'LM2598_ADJ_TRANS');
@@ -336,7 +313,7 @@ test('LM2598 maps the official adjustable model and retains an editable soft-sta
 });
 
 test('official model input, initial condition and transient bounds reject unsafe numeric settings', () => {
-  const d = createReferenceExample('reference-lm2596-to220-5-buck').schematic;
+  const d = createHomeExample('reference-lm2596-to220-5-buck').schematic;
   const config = defaultTransient(d);
   assert.throws(() => buildSpiceDeck(d, { ...config, stop: 0 }), /Duration/);
   assert.throws(() => buildSpiceDeck(d, { ...config, step: 0 }), /time step/);
@@ -351,7 +328,7 @@ test('official model input, initial condition and transient bounds reject unsafe
 });
 
 test('coupled-inductor Value, coupling and reference edits compile from current library-linked parts', () => {
-  const d = createReferenceExample('reference-lm25017-wson8-flybuck').schematic;
+  const d = createHomeExample('reference-lm25017-wson8-flybuck').schematic;
   const coil = d.parts.find((p) => p.ref === 'L1')!;
   coil.ref = 'L42';
   coil.value = '200uH';
@@ -367,7 +344,7 @@ test('coupled-inductor Value, coupling and reference edits compile from current 
 });
 
 test('canonical component simulation edits reach renderer and service decks with numeric limits intact', () => {
-  const project = createReferenceExample('reference-lm2596-to220-5-buck');
+  const project = createHomeExample('reference-lm2596-to220-5-buck');
   const document: ProjectDocument = JSON.parse(serializeProject(project));
   const capacitor = document.schematic.components!.find((part) => part.reference === 'C1')!;
   assert.equal(capacitor.fields?.['OpenPE.SeriesResistance'], undefined);
@@ -393,7 +370,7 @@ test('canonical component simulation edits reach renderer and service decks with
   assert.throws(compile, /40 V limit/);
 
   const magnetic: ProjectDocument = JSON.parse(
-    serializeProject(createReferenceExample('reference-lm25017-wson8-flybuck')),
+    serializeProject(createHomeExample('reference-lm25017-wson8-flybuck')),
   );
   const coil = magnetic.schematic.components!.find((part) => part.reference === 'L1')!;
   assert.equal(coil.fields?.['OpenPE.Coupling'], undefined);

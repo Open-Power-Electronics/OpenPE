@@ -1,3 +1,4 @@
+import { createHomeExample } from '../scripts/read-example-project';
 import { parameterizedHomeProject } from './fixtures/model-parameters';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +10,6 @@ import {
   type FieldRow,
 } from '../lib/part-properties';
 import { exportKiCad, importDocument, parseProject, serializeProject } from '../lib/project';
-import { createHomeExample } from '../lib/create-home-example';
 import { buildSpiceDeck, defaultTransient } from '../plugins/spice-simulation/domain/spice';
 
 test('source controls edit DC literals, bound DC values and pulse parameters without changing model mappings', () => {

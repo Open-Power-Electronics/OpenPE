@@ -2,11 +2,11 @@ import { runCanvasAction, openCanvasContextMenu } from './canvas-context-menu-te
 import {
   parseProject,
   projectSchematicSymbols,
-  serializeProject,
+  serializeNativeProject,
   schematicDocumentItems,
 } from '../server/project-format.mjs';
 import { fileMenuAction } from './file-menu-test-helpers.mjs';
-import { openHomeExample } from './home-example-test-helpers.mjs';
+import { openExampleLayout, openHomeExample } from './home-example-test-helpers.mjs';
 import { nativeFileState } from './native-file-test-helpers.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 import { tsImport } from 'tsx/esm/api';
@@ -15,16 +15,15 @@ const { switchingStageSource } = await tsImport(
   import.meta.url,
 );
 import {
-  readNativeProject,
+  readNativeFiles,
   fillNativeProject,
   projectHistory,
+  showSchematic,
 } from './source-editor-test-helpers.mjs';
 import { openSchematicPanel } from './schematic-visualization-test-helpers.mjs';
 import { closeDisplayDrawer } from './visualization-test-helpers.mjs';
 import { checkInspectorResize, checkFieldProperties } from './schematic-panel-test-helpers.mjs';
-import { watchCanvasResizeFrames } from './check-canvas-resize.mjs';
-import { _electron as electron } from 'playwright';
-import { electronTestLaunch } from './electron-test-launch.mjs';
+import { desktopTestPage, launchDesktopTest } from './electron-test-launch.mjs';
 import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -57,13 +56,27 @@ const profile = path.join(root, 'test-results', `profile-${Date.now()}-${process
 const nativeFixtures = `${profile}-native-fixtures`;
 // Assertions use the internal model adapter only after reading every native file
 // through Source's public file list and Copy action. Source itself stays native.
-const readSnapshotFromNative = async (page) => serializeProject(await readNativeProject(page));
+const readSnapshotFromNative = async (page) => serializeNativeProject(await readNativeFiles(page));
+async function schematicSnapshot(page) {
+  await page.getByRole('button', { name: 'Source', exact: true }).click();
+  const source = await readSnapshotFromNative(page);
+  await showSchematic(page);
+  return source;
+}
 const fillSnapshotAsNative = async (page, source) => fillNativeProject(page, parseProject(source));
-async function chooseSelect(page, trigger, value) {
+async function openSelect(page, trigger) {
   await trigger.scrollIntoViewIfNeeded();
   await trigger.focus();
-  await settleNativeLayout(page);
+  // Select dismisses on scroll or resize. Let the events caused by focusing
+  // the field in a compact dialog finish before sending the opening key.
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
   await trigger.press('ArrowDown');
+  await page.getByRole('listbox').waitFor();
+}
+async function chooseSelect(page, trigger, value) {
+  await openSelect(page, trigger);
   const target = page.getByRole('option', { name: value, exact: true });
   const index = Number((await target.getAttribute('id')).split('-').at(-1));
   assert.ok(Number.isInteger(index) && index >= 0);
@@ -90,27 +103,13 @@ async function chooseModel(page, label, trigger = agentSettings(page)) {
     await inlineChoice.click();
   }
 }
-async function settleNativeLayout(page) {
-  if (process.platform === 'linux')
-    await page.evaluate(
-      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-    );
-}
 await mkdir('test-results', { recursive: true });
 await Promise.all(
   ['rejected', 'imported', 'rectifier', 'saved', 'closing'].map((name) =>
     mkdir(path.join(nativeFixtures, name), { recursive: true }),
   ),
 );
-const application = await electron.launch({
-  ...electronTestLaunch(),
-  env: {
-    ...process.env,
-    OPENPE_TEST: '1',
-    OPENPE_DATA_DIR: profile,
-    OPENPE_DEV_URL: '',
-  },
-});
+const application = await launchDesktopTest(profile);
 // Native capture supports a hidden packaged window without waiting on Chromium's
 // screenshot animation-frame barrier after modal focus changes.
 async function capture(file) {
@@ -202,12 +201,7 @@ async function checkHome(page) {
         })
       ).json();
     });
-  const source = async () => {
-    await page.getByRole('button', { name: 'Source', exact: true }).click();
-    const text = await readSnapshotFromNative(page);
-    await page.getByRole('button', { name: 'Schematic', exact: true }).click();
-    return text;
-  };
+  const source = () => schematicSnapshot(page);
   await home.waitFor();
   assert.equal(await canvas.count(), 0);
   // Idle Home must not fabricate an active document or write a recovery file.
@@ -303,7 +297,7 @@ async function checkHome(page) {
   await page.getByRole('button', { name: firstExampleButton, exact: true }).click();
   await canvas.waitFor();
   assert.equal(
-    await page.locator('.file-tab .dirty-dot').count(),
+    await page.locator(projectDirtyDot).count(),
     0,
     'Opening an example is not an edit.',
   );
@@ -363,7 +357,7 @@ async function checkHome(page) {
   await page.getByRole('button', { name: firstExampleButton, exact: true }).click();
   await canvas.waitFor();
   const firstExample = await source();
-  assert.notEqual(firstExample, importedSource, 'An example creates its own UUIDs.');
+  assert.notEqual(firstExample, importedSource, 'The original example is a separate document.');
   // Save as prompts for a separate destination, never overwriting an imported file.
   await application.evaluate(({ dialog }) => {
     globalThis.__homeSaveDialogCalls = 0;
@@ -383,16 +377,25 @@ async function checkHome(page) {
     await page.getByRole('button', { name: 'Home', exact: true }).click();
     await openHomeExample(page, title);
     await canvas.waitFor();
-    const first = JSON.parse(await source());
-    assert.equal(first.nativeFiles.entry, `${file}.kicad_pro`);
+    const first = await source();
+    const viewed = parseProject(first);
+    assert.equal(viewed.nativeFiles.entry, `${file}.kicad_pro`);
     await runCanvasAction(page, 'Fit to canvas');
     await page.waitForFunction(() => {
       const canvas = document.querySelector('[data-testid="schematic-canvas"]');
       if (!canvas) return false;
       const bounds = canvas.getBoundingClientRect();
-      return [...canvas.querySelectorAll('text')].every((text) => {
-        const box = text.getBoundingClientRect();
+      // Fit measures parent lettering and sheet frames. A cropped thumbnail
+      // can contain SVG definitions with no screen position of their own.
+      const items = canvas.querySelectorAll(
+        'text:not([data-schematic-sheet-preview] *), [data-schematic-sheet-preview]',
+      );
+      if (!items.length) return false;
+      return [...items].every((item) => {
+        const box = item.getBoundingClientRect();
         return (
+          box.width > 0 &&
+          box.height > 0 &&
           box.left >= bounds.left &&
           box.right <= bounds.right &&
           box.top >= bounds.top &&
@@ -400,31 +403,21 @@ async function checkHome(page) {
         );
       });
     });
-    const viewed = parseProject(JSON.stringify(first));
     assert.ok(viewed.pcb.footprints.length > 0);
     assert.ok(viewed.pcb.tracks.length > 0);
     assert.ok(
       projectSchematicSymbols(viewed).parts.length > 0,
       `${id} retains its native components.`,
     );
-    await page.getByRole('button', { name: 'Layout', exact: true }).click();
-    await page.getByTestId('layout-canvas').waitFor();
-    assert.deepEqual(
-      JSON.parse(await source()),
-      first,
-      'Layout viewing preserves the complete example.',
-    );
+    await openExampleLayout(page, viewed.pcb);
+    assert.ok((await source()) === first, 'Layout viewing preserves the complete example.');
     const before = await application.evaluate(() => globalThis.__homeSaveDialogCalls);
     await fileMenuAction(page, 'Save as');
     assert.equal(await application.evaluate(() => globalThis.__homeSaveDialogCalls), before + 1);
     await page.getByRole('button', { name: 'Home', exact: true }).click();
     await openHomeExample(page, title);
     await canvas.waitFor();
-    assert.deepEqual(
-      JSON.parse(await source()),
-      first,
-      'Reopening retains project and PCB identities.',
-    );
+    assert.ok((await source()) === first, 'Reopening retains project and PCB identities.');
     assert.deepEqual(await checkImported(), importedState);
     await closeCurrentProject(page);
     console.log(
@@ -448,7 +441,18 @@ async function checkHome(page) {
   await page.getByRole('button', { name: 'Open project', exact: true }).click();
   await canvas.waitFor();
   {
-    const first = JSON.parse(await source());
+    // A standalone schematic resolves its assigned packages asynchronously.
+    // Compare the complete baseline before and after the pointer actions.
+    await page.getByRole('button', { name: 'Source', exact: true }).click();
+    await page
+      .getByRole('navigation', { name: 'Project files', exact: true })
+      .getByRole('button', { name: 'rectifier.kicad_pcb', exact: true })
+      .waitFor();
+    const first = JSON.parse(await readSnapshotFromNative(page));
+    await showSchematic(page);
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    assert.equal(await undo.isEnabled(), false);
+    assert.equal(await page.locator(projectDirtyDot).count(), 0);
     await runCanvasAction(page, 'Fit to canvas');
     const clickBody = async (ref, modifiers = false) => {
       const p = first.schematic.components.find((p) => p.reference === ref);
@@ -478,8 +482,10 @@ async function checkHome(page) {
     assert.deepEqual(
       JSON.parse(await source()),
       first,
-      'Body selection changes neither project data nor history.',
+      'Body selection preserves the complete native project.',
     );
+    assert.equal(await undo.isEnabled(), false);
+    assert.equal(await page.locator(projectDirtyDot).count(), 0);
   }
   await closeCurrentProject(page);
   console.log(
@@ -584,7 +590,6 @@ async function checkAppearance(page) {
       getComputedStyle(document.body).fontSize === '17px',
   );
   assert.equal(await page.locator('body').evaluate((el) => getComputedStyle(el).fontSize), '17px');
-  await page.setViewportSize({ width: 1100, height: 740 });
   assert.ok(
     await dialog.evaluate((el) => {
       const footer = el.querySelector('.dialog-footer').getBoundingClientRect();
@@ -592,12 +597,7 @@ async function checkAppearance(page) {
     }),
   );
   const fontMenu = dialog.getByRole('combobox', { name: 'Interface font', exact: true });
-  await fontMenu.scrollIntoViewIfNeeded();
-  // Native Linux resize/scroll events can arrive after viewport emulation
-  // resolves. Let layout settle before opening a menu that closes on either.
-  await settleNativeLayout(page);
-  await fontMenu.press('ArrowDown');
-  await page.getByRole('listbox').waitFor();
+  await openSelect(page, fontMenu);
   await page.keyboard.press('Escape');
   assert.equal(await dialog.isVisible(), true, 'Menu Escape keeps Settings open.');
   await waitForAsync(page, async () => {
@@ -900,11 +900,10 @@ async function checkComposerLayout(page) {
     const menu = await agentSettingsDialog(page).boundingBox();
     const trigger = await picker.boundingBox();
     assert.ok(menu.y >= 0 && menu.x >= 0 && menu.x + menu.width <= size.width);
-    assert.ok(
-      menu.y + menu.height <= trigger.y,
-      'The bottom composer menu opens above its trigger.',
-    );
-    assert.ok(trigger.y - menu.y - menu.height <= 8, 'The menu stays anchored to the trigger.');
+    // ModelSelect positions with integral offsetHeight. The painted box
+    // includes fractional line heights at different interface text sizes.
+    const gap = trigger.y - menu.y - menu.height;
+    assert.ok(Math.abs(gap - 8) < 1, `Expected an 8 px gap above the trigger, got ${gap} px.`);
     await page.keyboard.press('Escape');
     assert.equal(await picker.evaluate((el) => el === document.activeElement), true);
     await page
@@ -919,9 +918,7 @@ async function checkComposerLayout(page) {
     );
     await page.getByLabel('Message your agent', { exact: true }).fill('');
     await page.locator('.chat-header').click({ position: { x: 1, y: 1 } });
-    await capture(
-      `test-results/composer-${size.width}-${size.font.split(' ')[0].toLowerCase()}.png`,
-    );
+    await capture(`test-results/composer-${size.width}-${size.font}.png`);
   }
   await textSize(15);
   await page.getByLabel('Message your agent', { exact: true }).fill('');
@@ -1030,13 +1027,20 @@ async function checkDialogs(page) {
   await search.fill('no matching symbol');
   await search.press('Enter');
   await page.getByText('No matching symbols.', { exact: true }).waitFor();
-  await page.keyboard.press('Shift+Tab');
-  assert.equal(
-    await page
-      .getByRole('button', { name: 'Close dialog', exact: true })
-      .evaluate((el) => el === document.activeElement),
-    true,
-  );
+  const category = dialog.getByRole('combobox', { name: 'Category level 1', exact: true });
+  const library = dialog.getByRole('combobox', { name: 'Library source', exact: true });
+  const close = dialog.getByRole('button', { name: 'Close dialog', exact: true });
+  const tabTo = async (keys, target) => {
+    await page.keyboard.press(keys);
+    assert.ok(
+      await target.evaluate((el) => el === document.activeElement),
+      `${keys} should focus ${target}.`,
+    );
+  };
+  // KiCad has no subcategories. Tab skips that disabled control in both directions.
+  await tabTo('Shift+Tab', category);
+  await tabTo('Shift+Tab', library);
+  await tabTo('Shift+Tab', close);
   // Native modal inertness must block focus on the background trigger.
   await page
     .locator('.workspace:not([hidden]) button[aria-label="Add component"]')
@@ -1046,7 +1050,9 @@ async function checkDialogs(page) {
     true,
     'The modal keeps focus when a background control attempts to take it.',
   );
-  await page.keyboard.press('Tab');
+  await tabTo('Tab', library);
+  await tabTo('Tab', category);
+  await tabTo('Tab', search);
   await search.fill('');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await capture('test-results/dialog-components.png');
@@ -1138,7 +1144,7 @@ async function checkSchematicPanels(page) {
   const button = (name) => page.getByRole('button', { name, exact: true });
   await button('Source').click();
   const original = await readSnapshotFromNative(page);
-  await button('Schematic').click();
+  await showSchematic(page);
   await openSchematicPanel(page, 'List');
   const list = page.getByRole('dialog', { name: 'List', exact: true });
   assert.equal(
@@ -1200,7 +1206,7 @@ async function checkSchematicPanels(page) {
     original,
     'Opening panels, locating parts and cancelling properties preserve the project.',
   );
-  await button('Schematic').click();
+  await showSchematic(page);
 }
 async function checkSimulationProperties(page) {
   const button = (name) => page.getByRole('button', { name, exact: true });
@@ -1208,7 +1214,7 @@ async function checkSimulationProperties(page) {
   const original = await readSnapshotFromNative(page);
   const part = JSON.parse(original).schematic.components.find((p) => p.reference === 'C1');
   assert.ok(part, 'The switching-stage fixture includes capacitor C1.');
-  await button('Schematic').click();
+  await showSchematic(page);
   await openSchematicPanel(page, 'List');
   await button('Edit ' + part.reference).click();
   const properties = page.getByRole('complementary', { name: 'Object properties', exact: true });
@@ -1229,7 +1235,7 @@ async function checkSimulationProperties(page) {
     changed.schematic.components.find((p) => p.id === part.id).simulation.initialVoltage,
     '1.2',
   );
-  await button('Schematic').click();
+  await showSchematic(page);
   await button('Undo').click();
   await button('Source').click();
   assert.equal(
@@ -1237,7 +1243,7 @@ async function checkSimulationProperties(page) {
     original,
     'The SPICE parameter is one undoable edit and tab switches add no history.',
   );
-  await button('Schematic').click();
+  await showSchematic(page);
 }
 async function checkPartsListEditing(page) {
   const button = (name) => page.getByRole('button', { name, exact: true });
@@ -1252,7 +1258,7 @@ async function checkPartsListEditing(page) {
   );
   const editedRef = part.reference.replace(/\d+$/, '') + '901';
   const footprint = 'TestLibrary:' + 'LongFootprintName'.repeat(12);
-  await button('Schematic').click();
+  await showSchematic(page);
   if (another) {
     await openSchematicPanel(page, 'List');
     await button('Locate ' + another.reference).click();
@@ -1344,7 +1350,7 @@ async function checkPartsListEditing(page) {
     );
   assert.deepEqual(changed.pcb, project.pcb);
   assert.deepEqual(changed.extensions, project.extensions);
-  await button('Schematic').click();
+  await showSchematic(page);
   for (let i = 0; i < 3; i++) await button('Undo').click();
   await button('Source').click();
   assert.equal(
@@ -1352,7 +1358,7 @@ async function checkPartsListEditing(page) {
     before,
     'Each committed property edit is independently undoable.',
   );
-  await button('Schematic').click();
+  await showSchematic(page);
   const layers = await openSchematicPanel(page, 'Visualization');
   await layers.getByRole('checkbox', { name: 'References', exact: true }).uncheck();
   await closeDisplayDrawer(page, 'Visualization');
@@ -1372,14 +1378,14 @@ async function checkSchematicLayers(page) {
   const button = (name) => page.getByRole('button', { name, exact: true });
   await button('Source').click();
   const original = await readSnapshotFromNative(page);
-  await button('Schematic').click();
+  await showSchematic(page);
   const ref = page.getByTestId('annotation-ref-C1');
   const value = page.getByTestId('annotation-value-C1');
   assert.notEqual(
     await ref.evaluate((el) => getComputedStyle(el).fill),
     await value.evaluate((el) => getComputedStyle(el).fill),
   );
-  const dirty = await page.locator('.file-tab .dirty-dot').count();
+  const dirty = await page.locator(projectDirtyDot).count();
   const layers = await openSchematicPanel(page, 'Visualization');
   for (const name of ['References', 'Values'])
     await layers.getByRole('checkbox', { name, exact: true }).uncheck();
@@ -1387,10 +1393,10 @@ async function checkSchematicLayers(page) {
   assert.equal(await ref.count(), 0);
   assert.equal(await value.isVisible(), false);
   assert.equal(await page.getByTestId('part-C1').count(), 1);
-  assert.equal(await page.locator('.file-tab .dirty-dot').count(), dirty);
+  assert.equal(await page.locator(projectDirtyDot).count(), dirty);
   await button('Source').click();
   assert.equal(await readSnapshotFromNative(page), original);
-  await button('Schematic').click();
+  await showSchematic(page);
   await openSchematicPanel(page, 'Visualization');
   for (const name of ['References', 'Values'])
     await layers.getByRole('checkbox', { name, exact: true }).check();
@@ -1413,17 +1419,12 @@ async function checkSchematicLayers(page) {
     original,
     'Cancelled field drag and view toggles preserve project data.',
   );
-  await button('Schematic').click();
+  await showSchematic(page);
 }
 
 async function checkAnnotationSelection(page) {
   const button = (name) => page.getByRole('button', { name, exact: true });
-  const source = async () => {
-    await button('Source').click();
-    const text = await readSnapshotFromNative(page);
-    await button('Schematic').click();
-    return text;
-  };
+  const source = () => schematicSnapshot(page);
   const before = await source();
   await page.getByTestId('annotation-ref-C1').click();
   assert.equal(await page.getByLabel('Reference text', { exact: true }).inputValue(), 'C1');
@@ -1498,12 +1499,7 @@ async function checkAnnotationSelection(page) {
 async function checkSelectionEdits(page) {
   const canvas = page.getByTestId('schematic-canvas');
   const button = (name) => page.getByRole('button', { name, exact: true });
-  const source = async () => {
-    await button('Source').click();
-    const value = await readSnapshotFromNative(page);
-    await button('Schematic').click();
-    return value;
-  };
+  const source = () => schematicSnapshot(page);
   const before = await source(),
     original = JSON.parse(before);
   await canvas.focus();
@@ -1660,12 +1656,7 @@ async function checkCanvasNavigation(page) {
     fittedGeometry = { before, after: await textGeometry() };
     return view();
   };
-  const source = async () => {
-    await page.getByRole('button', { name: 'Source', exact: true }).click();
-    const text = await readSnapshotFromNative(page);
-    await page.getByRole('button', { name: 'Schematic', exact: true }).click();
-    return text;
-  };
+  const source = () => schematicSnapshot(page);
   const original = await source();
   await page.getByTestId('part-C2').click();
   assert.equal(await page.getByLabel('Component reference', { exact: true }).inputValue(), 'C2');
@@ -1803,17 +1794,7 @@ async function checkCanvasNavigation(page) {
   console.log('PASS: gesture cancellation and unchanged KiCad document / undo history.');
 }
 try {
-  const page = await application.firstWindow();
-  if (process.platform === 'linux')
-    await application.evaluate(({ BrowserWindow }) => {
-      const window = BrowserWindow.getAllWindows()[0];
-      window.show();
-      window.focus();
-    });
-  else
-    await application.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0].showInactive(),
-    );
+  const page = await desktopTestPage(application);
   console.log(`Desktop section: ${section}; isolated profile: ${profile}`);
   page.setDefaultTimeout(30_000);
   const errors = [];
@@ -1928,7 +1909,7 @@ try {
       const menu = (label) => caption.getByRole('combobox', { name: label, exact: true });
       await page.getByRole('button', { name: 'Source', exact: true }).click();
       const beforeNavigation = await readSnapshotFromNative(page);
-      await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+      await showSchematic(page);
       await menu('View').click();
       await page.getByRole('option', { name: 'Home', exact: true }).click();
       await page.getByRole('region', { name: 'Welcome to OpenPE', exact: true }).waitFor();
@@ -1980,7 +1961,7 @@ try {
         beforeNavigation,
         'Caption navigation and sidebar toggling preserve the project.',
       );
-      await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+      await showSchematic(page);
       assert.equal(
         await caption
           .locator('.caption-drag-space')
@@ -2012,7 +1993,7 @@ try {
     assert.ok(!(await readSnapshotFromNative(page)).includes('220uF'));
     await projectHistory(page, 'Redo');
     assert.ok((await readSnapshotFromNative(page)).includes('220uF'));
-    await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+    await showSchematic(page);
     await page.getByRole('button', { name: 'Add component', exact: true }).click();
     await page.getByLabel('Search components', { exact: true }).fill('Device:R');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
@@ -2067,8 +2048,9 @@ try {
       45,
     );
     // Restore the part into view with three undoable edits, then test rejected drafts.
-    for (let i = 0; i < 3; i++) await projectHistory(page, 'Undo');
-    await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+    await showSchematic(page);
+    for (let i = 0; i < 3; i++)
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await page.getByTestId('part-R2').click();
     assert.equal(await xPosition.inputValue(), originalX);
     assert.equal(await yPosition.inputValue(), originalY);
@@ -2123,7 +2105,7 @@ try {
       .evaluate((button) => button.closest('[data-project-id]').dataset.projectId);
     await page.getByRole('button', { name: 'Source', exact: true }).click();
     const savedNative = await readSnapshotFromNative(page);
-    await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+    await showSchematic(page);
     await application.evaluate(({ dialog }, file) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
     }, destination);
@@ -2142,7 +2124,7 @@ try {
       savedNative,
       'Opening a live destination selects its existing project without changing native content.',
     );
-    await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+    await showSchematic(page);
     await page.getByRole('button', { name: 'Home', exact: true }).click();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('dialog').waitFor();
@@ -2250,7 +2232,7 @@ try {
     assert.ok((await readSnapshotFromNative(page)).includes('330uF'));
     await projectHistory(page, 'Undo');
     assert.ok(!(await readSnapshotFromNative(page)).includes('330uF'));
-    await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+    await showSchematic(page);
     await chooseEffort(page, 'High');
     await page.getByLabel('Message your agent', { exact: true }).fill('Cancel a partial proposal');
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
@@ -2282,46 +2264,39 @@ try {
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
     await push({ type: 'text-delta', delta: 'Preserved partial' });
     await finishStream();
-    await page
-      .getByText('Connection closed before the response completed. Partial text was kept.', {
-        exact: true,
-      })
-      .waitFor();
-    assert.ok(
-      (await page.locator('.message.assistant').last().innerText()).includes('Preserved partial'),
-    );
-    const persistenceDeadline = Date.now() + 10000;
-    for (;;) {
-      const persisted = await page.evaluate(async () => {
+    const interrupted = page.locator('.message.assistant').last();
+    const diagnostic = 'Connection closed before the response completed. Partial text was kept.';
+    const status = interrupted.getByRole('status').filter({ hasText: diagnostic });
+    await status.waitFor();
+    assert.equal(await status.innerText(), diagnostic);
+    assert.ok((await interrupted.innerText()).includes('Preserved partial'));
+    const savedChat = await waitForAsync(
+      page,
+      async (diagnostic) => {
         const c = await window.openpe.connection();
-        return (
+        const persisted = await (
           await fetch(c.base + '/api/state', {
             headers: { 'X-OpenPE-Token': c.token },
             cache: 'no-store',
           })
         ).json();
-      });
-      const persistedDocument = persisted?.documents?.find(
-        (item) => item.id === persisted.activeDocumentId,
-      );
-      if (
-        persistedDocument?.sessions
-          ?.find((session) => session.id === persistedDocument.activeSessionId)
-          ?.messages.at(-1)
-          ?.errorText?.includes('Connection closed')
-      ) {
-        assert.equal(persisted.effort, 'high');
-        const responses = persistedDocument.sessions
-          .find((session) => session.id === persistedDocument.activeSessionId)
-          .messages.filter((message) => message.role === 'assistant');
-        assert.equal(responses.length, 3);
-        assert.ok(responses.every((message) => Number.isFinite(message.timings?.clientTotalMs)));
-        assert.equal(responses[0].timings.firstTextMs, 650, 'Diagnostic timings remain stored.');
-        break;
-      }
-      assert.ok(Date.now() < persistenceDeadline, 'Completed response timings are persisted.');
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+        const doc = persisted?.documents?.find((item) => item.id === persisted.activeDocumentId);
+        const session = doc?.sessions.find((item) => item.id === doc.activeSessionId);
+        if (session?.messages.at(-1)?.errorText !== diagnostic) return false;
+        return {
+          effort: persisted.effort,
+          responses: session.messages.filter((message) => message.role === 'assistant'),
+        };
+      },
+      diagnostic,
+      { timeout: 10000 },
+    );
+    assert.equal(savedChat.effort, 'high');
+    const { responses } = savedChat;
+    assert.equal(responses.length, 3);
+    assert.equal(responses[2].text, 'Preserved partial');
+    assert.ok(responses.every((message) => Number.isFinite(message.timings?.clientTotalMs)));
+    assert.equal(responses[0].timings.firstTextMs, 650, 'Diagnostic timings remain stored.');
     const savedTimingLabels = await page.locator('.message-timing').allTextContents();
     await page.reload();
     assert.ok(
@@ -2336,15 +2311,11 @@ try {
     await capture('test-results/desktop-compact.png');
     await page.getByRole('button', { name: 'Source', exact: true }).click();
     const beforeConversation = await readSnapshotFromNative(page);
-    await page
-      .locator('.project-navigation > span')
-      .first()
-      .locator('.project-folder > button')
-      .click({ button: 'right' });
+    await page.locator(activeProjectButton).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'New session', exact: true }).click();
     assert.equal(await page.locator('.chat-panel:not([hidden]) .message').count(), 0);
     assert.equal(await readSnapshotFromNative(page), beforeConversation);
-    await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+    await showSchematic(page);
     await closeCurrentProject(page);
     await page.getByRole('button', { name: 'New project', exact: true }).click();
     await page.getByTestId('part-C2').waitFor({ state: 'detached' });

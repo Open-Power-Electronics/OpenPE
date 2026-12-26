@@ -1,3 +1,4 @@
+import { readExampleFiles } from '../scripts/read-example-project';
 import powerModels from '../resources/power-models-lock.json';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,7 +28,6 @@ import { padPosition } from '../lib/pcb-layout';
 import { placementFootprintReference } from '../lib/placement-rule-targets';
 import { pcbPinKey, schematicPCBPhysicalNets } from '../lib/pcb-sync';
 import { child, children, parseSExpr, val } from '../lib/sexpr';
-import power from '../lib/power-examples.json';
 import { manifests, readPinned } from '../scripts/power-example-models';
 import assets from '../resources/example-catalog/power-assets.json';
 
@@ -360,7 +360,7 @@ for (const [id, { counts, pages, nets, gaps }] of Object.entries(expected)) {
     async () => {
       const bundle = await native(id);
       const published = snapshot(bundle);
-      const bundled = power[id as keyof typeof power] as KiCadProjectFiles;
+      const bundled = readExampleFiles(id);
       const immutable = powerModels.projects[id as keyof typeof powerModels.projects];
       // The browser template carries the model identity. Only the original
       // can contain the separate immutable library, checked by its hash.
