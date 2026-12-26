@@ -1041,6 +1041,9 @@ The command then runs
 resources directory. The check resolves every bare import reachable from the
 packaged service, including `express`, `occt-import-js`, `pdfjs-dist`, and
 `@napi-rs/canvas`, and fails if a module resolves outside the archive.
+For CommonJS `main` entries such as `cfb`'s `./cfb`, the checker uses Node
+resolution and requires both the declared and resolved paths to stay inside
+the dependency's directory. Export and executable paths remain exact.
 It also runs a local plugin in the packaged sandbox, exercises both KiCad
 catalogs, reads each [pinned STEP source](LIBRARIES.md#step-access-and-previews)
 and [display mesh](LIBRARIES.md#assembly-lifetime-and-caches), and checks

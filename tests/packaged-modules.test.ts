@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -7,9 +8,22 @@ import {
   collectRuntimeSpecifiers,
   optionalDependencyApplies,
   packagedHost,
+  packagedMain,
 } from '../scripts/check-packaged-modules.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+
+test('packaged CommonJS main resolves the Altium reader inside its own package', () => {
+  const require = createRequire(import.meta.url);
+  const file = require.resolve('cfb/package.json');
+  const directory = path.dirname(file);
+  const manifest = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(path.join(directory, packagedMain(directory, manifest)), require.resolve('cfb'));
+  assert.throws(() => packagedMain(directory, { ...manifest, main: './missing' }), {
+    code: 'MODULE_NOT_FOUND',
+  });
+  assert.throws(() => packagedMain(directory, { ...manifest, main: '../cfb-other' }), /escapes/);
+});
 
 test('packaged module hosts are explicit for macOS arm64, Windows x64 and Linux x64', () => {
   assert.equal(
