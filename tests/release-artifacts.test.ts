@@ -13,6 +13,22 @@ const targets = [
   ['linux-x64', 'linux-x64', [`OpenPE-${version}.AppImage`, `openpe_${version}_amd64.deb`]],
 ] as const;
 
+test('the shared build rejects a wrong release version before selecting a platform', () => {
+  const check = (expected: string) =>
+    execFileSync(
+      process.execPath,
+      [path.resolve('scripts/release-artifacts.mjs'), '--check-version'],
+      {
+        env: { ...process.env, EXPECTED_VERSION: expected, ARTIFACT_PLATFORM: '' },
+        windowsHide: true,
+        encoding: 'utf8',
+        stdio: 'pipe',
+      },
+    );
+  assert.ok(check(version).includes(version));
+  assert.throws(() => check('0.0.0'), /package\.json/);
+});
+
 test('release builds require the requested version and the matching runner', () => {
   for (const [platform, host, names] of targets) {
     assert.deepEqual(releaseInstallers(version, platform, host), names);

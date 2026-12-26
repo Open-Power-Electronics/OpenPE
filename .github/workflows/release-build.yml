@@ -1,6 +1,12 @@
 name: Release build (no publication)
 
 on:
+  # Manual CI uses the same pinned Debian environment without packaging.
+  workflow_call:
+    inputs:
+      linux_tests_only:
+        required: true
+        type: boolean
   workflow_dispatch:
     inputs:
       expected_version:
@@ -13,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-build-${{ github.ref }}
+  group: ${{ inputs.linux_tests_only && 'linux-tests' || 'release-build' }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -27,6 +33,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+      - name: Validate the requested version before starting platform builds
+        if: ${{ !inputs.linux_tests_only }}
+        env:
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+        run: node scripts/release-artifacts.mjs --check-version
       - run: cargo test --locked --offline --manifest-path rust/pcb-geometry/Cargo.toml
       - run: npm run build:geometry
       - uses: actions/upload-artifact@v7
@@ -40,6 +51,7 @@ jobs:
 
   native:
     needs: geometry
+    if: ${{ !inputs.linux_tests_only }}
     name: Build ${{ matrix.platform }}
     strategy:
       fail-fast: false
@@ -140,21 +152,16 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: node scripts/release-artifacts.mjs --check
+        if: ${{ !inputs.linux_tests_only }}
       - uses: actions/download-artifact@v7
         with:
           name: pcb-geometry
-      - run: npm ci
-      - name: Reproduce the locked Linux solver archives
-        # The builder requires GCC/GFortran 14.2.0, glibc 2.41 and CMake 4.4.5.
-        # A file/archive hash mismatch fails the job; release builds never repin.
-        run: npm run solvers:build-linux
-      - run: npm run ci:prepare
-      - run: npm run ci:checks
-      - run: npm test
-        env:
-          NODE_COMPILE_CACHE: ${{ runner.temp }}/openpe-test-compile
+      - name: Reproduce the locked Linux solver archives and run full checks
+        run: npm run ci -- native-release
       - run: npm run package
+        if: ${{ !inputs.linux_tests_only }}
       - name: Verify the Debian update helper is packaged as a root-owned executable
+        if: ${{ !inputs.linux_tests_only }}
         run: |
           dpkg-deb --fsys-tarfile "release/openpe_${EXPECTED_VERSION}_amd64.deb" |
             tar --list --verbose --numeric-owner --file=- ./opt/OpenPE/resources/desktop-update-debian.sh |
@@ -162,9 +169,11 @@ jobs:
       - name: Verify solver pins are unchanged
         run: git -c safe.directory="$PWD" diff --exit-code HEAD -- resources/ngspice-lock.json resources/thermal-lock.json
       - name: Verify installers and record SHA-256 checksums
+        if: ${{ !inputs.linux_tests_only }}
         id: installers
         run: node scripts/release-artifacts.mjs --checksums
       - uses: actions/upload-artifact@v7
+        if: ${{ !inputs.linux_tests_only }}
         with:
           name: OpenPE-${{ inputs.expected_version }}-linux-x64
           path: ${{ steps.installers.outputs.files }}
@@ -174,6 +183,7 @@ jobs:
 
   verify:
     name: Verify the four uploaded installers
+    if: ${{ !inputs.linux_tests_only }}
     needs: [native, linux]
     runs-on: ubuntu-24.04
     steps:

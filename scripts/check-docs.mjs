@@ -167,8 +167,8 @@ export async function checkDocumentation(root, files) {
   return { documents: files.length, links, issues };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const result = await checkDocumentation(fileURLToPath(new URL('..', import.meta.url)));
+export async function reportDocumentation(root) {
+  const result = await checkDocumentation(root);
   for (const issue of result.issues) console.error(`${issue.file}:${issue.line}: ${issue.message}`);
   if (result.issues.length) process.exitCode = 1;
   else
@@ -176,3 +176,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       `Documentation passed (${result.documents} documents, ${result.links} local links).`,
     );
 }
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+  await reportDocumentation(fileURLToPath(new URL('..', import.meta.url)));

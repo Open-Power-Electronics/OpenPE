@@ -4,13 +4,31 @@ import test from 'node:test';
 import { checkToolchain, ciPlan } from '../scripts/ci.mjs';
 import { prepareCI } from '../scripts/prepare-ci.mjs';
 
-test('local CI combines both push jobs with one clean install', () => {
+test('local full CI combines the manual checks with one clean install', () => {
   const checks = ciPlan('checks');
-  const tests = ciPlan('test');
+  const tests = ciPlan('test', undefined, 'win32');
   assert.deepEqual(checks, ['install', 'checks']);
   assert.deepEqual(tests, ['install', 'rust', 'prepare', 'test']);
-  assert.deepEqual(ciPlan('all'), [...checks, ...tests.slice(1)]);
-  assert.deepEqual(ciPlan('native-release'), ['install', 'prepare', 'checks', 'test']);
+  assert.deepEqual(ciPlan('test', '1/2', 'darwin'), tests);
+  assert.deepEqual(ciPlan('test', '2/2'), ['install', 'test']);
+  assert.throws(() => ciPlan('test', '3/3'));
+  assert.throws(() => ciPlan('native-release', '1/2'));
+  assert.deepEqual(ciPlan('full', undefined, 'win32'), [...checks, ...tests.slice(1)]);
+  assert.deepEqual(ciPlan('full', undefined, 'linux'), [
+    ...checks,
+    'rust',
+    'linux-solvers',
+    'prepare',
+    'test',
+  ]);
+  const release = ['prepare', 'checks', 'test'];
+  for (const host of ['win32', 'darwin'] as const)
+    assert.deepEqual(ciPlan('native-release', undefined, host), ['install', ...release]);
+  assert.deepEqual(ciPlan('native-release', undefined, 'linux'), [
+    'install',
+    'linux-solvers',
+    ...release,
+  ]);
   assert.throws(() => ciPlan('unknown'), /npm run ci/);
 });
 
@@ -49,6 +67,61 @@ test('CI overlaps independent resources and waits for libraries and Gmsh before 
   await finish('pulsim:prepare');
   await run;
   assert.equal(started.length, 5);
+});
+
+test('affected suites prepare just their resources, including model-only and combined runs', async () => {
+  async function prepared(...resources: string[]) {
+    const calls: string[][] = [];
+    await prepareCI(
+      'win32',
+      async (...args) => {
+        calls.push(args);
+      },
+      new Set(resources),
+    );
+    return calls;
+  }
+  assert.deepEqual(await prepared(), []);
+  assert.deepEqual(await prepared('models'), [['simulation:download-examples']]);
+  assert.deepEqual(await prepared('libraries'), [['libraries:download']]);
+  assert.deepEqual(await prepared('libraries', 'models'), [
+    ['libraries:download'],
+    ['simulation:download-examples'],
+  ]);
+  assert.deepEqual(await prepared('examples', 'models'), [
+    ['thermal:prepare'],
+    ['examples:prepare'],
+  ]);
+  const calls: string[][] = [];
+  await prepareCI(
+    'linux',
+    async (...args) => {
+      calls.push(args);
+    },
+    new Set(['libraries', 'examples']),
+  );
+  assert.deepEqual(calls, [
+    ['libraries:download'],
+    ['thermal:prepare', '--', '--archive', 'release/solvers/thermal-1-linux-x64-3.tar.gz'],
+    ['examples:prepare'],
+  ]);
+});
+
+test('a failed prerequisite blocks the affected tests and waits for concurrent work', async () => {
+  const finished: string[] = [];
+  await assert.rejects(
+    prepareCI(
+      'win32',
+      async (name) => {
+        if (name === 'thermal:prepare') throw new Error('missing thermal archive');
+        await new Promise((resolve) => setImmediate(resolve));
+        finished.push(name);
+      },
+      new Set(['examples', 'libraries']),
+    ),
+    /missing thermal archive/,
+  );
+  assert.deepEqual(finished, ['libraries:download']);
 });
 
 test('Linux release preparation uses both local archives and never repins', async () => {

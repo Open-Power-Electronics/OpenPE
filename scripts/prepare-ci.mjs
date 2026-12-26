@@ -32,21 +32,32 @@ async function together(...tasks) {
 
 /** @param {string} platform
  * @param {(name: string, ...args: string[]) => Promise<unknown>} [execute]
+ * @param {Set<string>} [resources] Prerequisites of affected suites. Omit for a full run.
  */
-export async function prepareCI(platform, execute = run) {
+export async function prepareCI(platform, execute = run, resources) {
+  const full = resources === undefined;
   const archive = (name) =>
     platform === 'linux' ? ['--', '--archive', `release/solvers/${name}-linux-x64-3.tar.gz`] : [];
   // These two solvers share source archives. Home also needs the bundled Gmsh.
   async function solvers() {
-    await execute('simulation:prepare', ...archive('ngspice-47'));
+    if (full) await execute('simulation:prepare', ...archive('ngspice-47'));
     await execute('thermal:prepare', ...archive('thermal-1'));
   }
   async function examples() {
-    await together(execute('libraries:download'), solvers());
-    await execute('examples:prepare');
+    const tasks = [];
+    if (full || resources.has('libraries')) tasks.push(execute('libraries:download'));
+    if (full || resources.has('examples')) {
+      await together(...tasks, solvers());
+      // This also generates the format modules and installs the reference models.
+      await execute('examples:prepare');
+    } else {
+      if (resources.has('models')) tasks.push(execute('simulation:download-examples'));
+      await together(...tasks);
+    }
   }
   // Pulsim has its own build tree and writes only its own runtime and sources.
-  await together(execute('pulsim:prepare'), examples());
+  if (full) await together(execute('pulsim:prepare'), examples());
+  else await examples();
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
