@@ -6,20 +6,19 @@ import styles from './HomeUpdateNotice.module.css';
 
 const highlightsByVersion: Readonly<Record<string, readonly { title: string; detail: string }[]>> =
   {
-    '0.3.0': [
+    '0.3.1': [
       {
-        title: 'Assembly and FreeCAD',
+        title: 'Altium Designer import',
         detail:
-          'Save solids in a companion .FCStd file. Close the project before switching editors.',
+          'Import supported sheets and boards into a new KiCad project. The originals stay intact.',
       },
       {
-        title: 'Tags and nets',
-        detail:
-          'Follow a tagged connection from the schematic to PCB traces, vias and copper pours.',
+        title: 'Project conversations',
+        detail: 'Hover over a folder to see its conversations. Pin the ones you use most.',
       },
       {
-        title: 'Agent setup',
-        detail: 'Choose a local CLI in Settings → Agents or use automatic detection.',
+        title: 'Assembly',
+        detail: 'Repeated parts can share a verified STEP model and keep their own placement.',
       },
     ],
   };
