@@ -20,6 +20,8 @@ jobs:
     runs-on: ${{ github.event_name == 'workflow_dispatch' && 'ubuntu-24.04' || 'windows-2022' }}
     # A shared dependency change can affect every suite on this host.
     timeout-minutes: 90
+    env:
+      OPENPE_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -31,12 +33,46 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: npm
+          # Fast jobs restore the exact install or run npm ci. Avoid fetching
+          # npm's download cache as well on a warm run.
+          package-manager-cache: false
+          cache: ${{ github.event_name == 'workflow_dispatch' && 'npm' || '' }}
+      - name: Identify reusable inputs
+        if: github.event_name != 'workflow_dispatch'
+        id: keys
+        run: node scripts/ci.mjs cache-keys
+      - name: Restore locked dependencies
+        if: steps.keys.outputs.dependencies
+        id: dependencies
+        uses: actions/cache/restore@v6
+        with:
+          path: .openpe/ci-dependencies.bin
+          key: ${{ steps.keys.outputs.dependencies }}
+      - name: Restore TypeScript build information
+        if: steps.keys.outputs.types
+        id: types
+        uses: actions/cache/restore@v6
+        with:
+          path: tsconfig.tsbuildinfo
+          key: ${{ steps.keys.outputs.types }}-${{ github.sha }}
+          restore-keys: ${{ steps.keys.outputs.types }}-
       - name: Run fast checks and affected tests
         if: github.event_name != 'workflow_dispatch'
-        env:
-          OPENPE_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: npm run ci
+      # Only a successful main run publishes caches. Never share them with
+      # manual or release builds, which install and check from scratch.
+      - name: Save locked dependencies
+        if: github.event_name == 'push' && steps.keys.outputs.dependencies && steps.dependencies.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .openpe/ci-dependencies.bin
+          key: ${{ steps.keys.outputs.dependencies }}
+      - name: Save TypeScript build information
+        if: github.event_name == 'push' && steps.keys.outputs.types && steps.types.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: tsconfig.tsbuildinfo
+          key: ${{ steps.types.outputs.cache-primary-key }}
       - name: Check documentation, architecture and types
         if: github.event_name == 'workflow_dispatch'
         run: npm run ci -- checks

@@ -6,7 +6,7 @@ import { posix as path } from 'node:path';
 const docs =
   /^(?:docs\/(?:releases\/)?[^/]+\.md|(?:AGENTS|CONTRIBUTING|DESIGN|README(?:\.zh-CN)?)\.md)$/;
 const globalInput =
-  /^(?:package(?:-lock)?\.json|tsconfig\.json|next\.config\.mjs|\.nvmrc|\.gitattributes)$/;
+  /^(?:package(?:-lock)?\.json|tsconfig\.json|next\.config\.mjs|\.nvmrc|\.npmrc|\.gitattributes)$/;
 const rustInput = /^(?:rust\/|rust-toolchain\.toml$|scripts\/build-pcb-geometry\.mjs$)/;
 const wasmTests = ['pcb-geometry-kernel', 'pcb-geometry-service', 'sexpr-wasm', 'desktop-startup'];
 const formatInput =
@@ -87,7 +87,10 @@ export const resourceTests = new Map([
 // generated workers or workflow commands.
 const related = [
   [rustInput, wasmTests],
-  [/^\.github\/workflows\/ci\.yml$/, ['ci-impact', 'ci-preparation', 'test-runner']],
+  [
+    /^\.github\/workflows\/ci\.yml$/,
+    ['ci-impact', 'ci-dependencies', 'ci-preparation', 'test-runner'],
+  ],
   [
     /^\.github\/workflows\/release-build\.yml$/,
     ['ci-preparation', 'release-artifacts', 'solver-release'],
@@ -194,11 +197,15 @@ async function testDependents(root, tests) {
   return consumers;
 }
 
+export function needsFormat(files) {
+  return files === null || files.some((file) => globalInput.test(file) || formatInput.test(file));
+}
+
 export async function affectedTests(root, tests, files) {
   if (!tests.length) throw new Error('No test files found in tests/*.test.ts.');
   const sharedInput = files === null ? 'no base' : files.find((file) => globalInput.test(file));
   const rust = files === null || files.some((file) => rustInput.test(file));
-  const format = Boolean(sharedInput) || files.some((file) => formatInput.test(file));
+  const format = needsFormat(files);
   const causes = new Map();
   if (sharedInput) {
     for (const file of tests) causes.set(file, sharedInput);

@@ -1178,6 +1178,24 @@ files never determine membership. An empty selection runs no Node tests.
 Computed reads and generated artifacts can escape static analysis.
 Add explicit rules for such inputs and verify coverage with a full run.
 
+For automatic code checks, [dependency reuse](../scripts/ci-dependencies.mjs)
+is scoped to Windows, architecture, Node.js, npm, the installer script and
+the exact package manifest and lockfile. A project `.npmrc` disables reuse.
+The installer checks the compressed bytes and relative paths before writing
+to an empty directory. It compares a digest of every directory, filename,
+length and file body for restored and existing trees. Only successful
+`main` runs publish GitHub caches. Documentation-only runs bypass them.
+Manual and release jobs keep their own clean installs.
+
+Planning overlaps documentation, Next.js route type generation and independent
+Home preparation. Format and resource writers finish before the compiler
+and architecture checks start. The TypeScript cache also depends on the
+Next.js and TypeScript configuration. Each code check runs the full project
+through `tsc --noEmit`, which checks changed sources and their dependents.
+Ordinary tests may overlap it after architecture and host checks pass.
+Serial tests and suites requiring prepared resources, Rust or WebAssembly
+wait for the compiler. Every started task settles before the driver exits.
+
 For [manual CI](DEVELOPMENT.md#full-checks), `--test-shard=2/2` takes
 self-contained test families and isolated tests. `--test-shard=1/2`
 takes all remaining files including every suite requiring prepared resources.
