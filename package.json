@@ -19,6 +19,7 @@
     "start": "electron .",
     "check:architecture": "node scripts/build-home-previews.mjs && node scripts/check-architecture.mjs",
     "check:docs": "node scripts/check-docs.mjs",
+    "ci:prepare": "node scripts/prepare-ci.mjs",
     "pretypecheck": "npm run check:architecture",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs",

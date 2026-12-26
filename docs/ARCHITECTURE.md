@@ -1117,6 +1117,12 @@ group fails the run. Only complete successful runs update
 `.openpe/test-timings-v1.json`, which schedules slower files first on later runs.
 The runner executes every selected file on each run.
 
+The search test samples elapsed time and main-thread CPU time every 5 ms
+and once more at completion. It allows one gap of 100 to under 150 ms only
+when the main thread used less than 100 ms of CPU during that gap. A second
+gap of 100 ms or more fails the test. The 5.5 s search deadline, timeout
+notice, cancellation within 1 s and worker shutdown checks remain independent.
+
 `npm test -- --test-concurrency=2` lowers the full suite's memory pressure.
 
 `node scripts/check-startup-ui.mjs --bundle-only` checks the split renderer
