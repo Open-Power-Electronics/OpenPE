@@ -1,115 +1,25 @@
-import test, { after, type TestContext } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import {
+  folderQuery,
+  found,
+  home,
+  queryFolder,
+  type Search,
+  workspace,
+} from './fixtures/project-folder';
 import { createDocumentTexts, extractDocument } from '../server/document-text.mjs';
 import { paragraph, pdfDocument, wordDocument, workbook } from './fixtures/office-files';
 
-const { folderQuery, queryFolder } = createRequire(import.meta.url)(
-  '../electron/project-folder.cjs',
-);
 const windows = process.platform === 'win32';
 /** Closed files and folders stay open to root, which runs these tests in some containers. */
 const asRoot = process.getuid?.() === 0;
 /** In a shell script, Git answers that it ignores nothing. */
 const reads = "printf '\\0\\0\\0any\\0'; exit 1";
 const mac = process.platform === 'darwin';
-// Git reads the ignore file of whoever runs these tests from here.
-const home = mkdtempSync(path.join(tmpdir(), 'openpe-folder-home-'));
-after(() => rmSync(home, { recursive: true, force: true }));
-Object.assign(process.env, {
-  HOME: home,
-  USERPROFILE: home,
-  XDG_CONFIG_HOME: path.join(home, '.config'),
-});
-type Match = {
-  name: string;
-  line?: number;
-  page?: number;
-  sheet?: string;
-  row?: number;
-  text?: string;
-};
-type Search = { matches: Match[]; complete: boolean; notes: string[] };
-type Options = {
-  signal?: AbortSignal;
-  git?: string;
-  milliseconds?: number;
-  documents?: unknown;
-};
-
-/** Files are written below a root that holds the project folder and its surroundings. */
-async function workspace(t: TestContext) {
-  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'openpe-folder-queries-')));
-  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
-  const at = (name: string) => path.join(root, ...name.split('/'));
-  const write = (files: Record<string, string | Buffer>) => {
-    for (const [name, content] of Object.entries(files)) {
-      mkdirSync(path.dirname(at(name)), { recursive: true });
-      writeFileSync(at(name), content);
-    }
-  };
-  const git = (name: string, ...args: string[]) =>
-    execFileSync('git', args, {
-      cwd: at(name),
-      env: {
-        ...process.env,
-        GIT_CONFIG_NOSYSTEM: '1',
-        GIT_CONFIG_GLOBAL: windows ? 'NUL' : '/dev/null',
-      },
-    });
-  const ask = (folder: string, input: object, options: Options = {}) =>
-    queryFolder(folderQuery(input), at(folder), {
-      signal: new AbortController().signal,
-      hooksPath: at('no-hooks'),
-      ...options,
-    });
-  const query = (input: object, options?: Options) => ask('docs', input, options);
-  /** What stays private in a board folder, by name, with the reason. */
-  const board = async (folder: string, names: string[], options: Options = {}) => {
-    const input = { kind: 'board', names };
-    const signal = new AbortController().signal;
-    const answer = await queryFolder(input, at(folder), {
-      signal,
-      hooksPath: at('no-hooks'),
-      ...options,
-    });
-    return Object.fromEntries(answer.withheld) as Record<string, string>;
-  };
-  const search = (text: string, extra: object = {}, options?: Options): Promise<Search> =>
-    query({ kind: 'search', query: text, ...extra }, options);
-  /** No query gives anything away, not even that a name exists. */
-  async function stayPrivate(
-    folder: string,
-    name: string,
-    withheld: string,
-    message: RegExp,
-    options?: Options,
-  ) {
-    for (const input of [
-      { kind: 'search', query: 'probe' },
-      { kind: 'search', query: name, by: 'name' },
-      { kind: 'read', name },
-      { kind: 'read', name: 'absent.md' },
-      { kind: 'list' },
-    ])
-      await assert.rejects(ask(folder, input, options), { withheld, message });
-  }
-  return { root, at, write, git, ask, query, search, board, stayPrivate };
-}
-const found = ({ matches }: Search) => matches.map(({ name }) => name);
 const names = ({ entries }: { entries: { name: string }[] }) => entries.map(({ name }) => name);
 
 test('hidden, key, model, log and KiCad files stay out of every query', async (t) => {
@@ -842,52 +752,4 @@ test('no answer or error names a path on this computer', { skip: windows }, asyn
   } finally {
     execFileSync('chmod', ['755', at('docs/locked')]);
   }
-});
-
-test('searching 50,000 files leaves the main process free and stops when asked', async (t) => {
-  const { at, query } = await workspace(t);
-  const text = 'Layout notes for the converter.\n'.repeat(30);
-  for (let group = 0; group < 250; group++) {
-    const directory = at(`docs/part-${group % 10}/group-${group}`);
-    mkdirSync(directory, { recursive: true });
-    for (let i = 0; i < 200; i++) writeFileSync(path.join(directory, `note-${i}.md`), text);
-  }
-  writeFileSync(at('docs/part-9/group-249/last.md'), 'Keep the probe area free.\n');
-  const observe = async (action: () => Promise<any>) => {
-    let last = performance.now();
-    let longest = 0;
-    const timer = setInterval(() => {
-      longest = Math.max(longest, performance.now() - last);
-      last = performance.now();
-    }, 5);
-    const started = last;
-    const result = await action();
-    clearInterval(timer);
-    return { result, longest, elapsed: performance.now() - started };
-  };
-  const searching = await observe(() => query({ kind: 'search', query: 'probe area' }));
-  t.diagnostic(
-    `${Math.round(searching.elapsed)} ms, longest pause ${searching.longest.toFixed(1)}`,
-  );
-  assert.ok(searching.elapsed < 5500);
-  assert.ok(searching.longest < 100, `The main process paused for ${searching.longest} ms.`);
-  // A slow computer may run out of time, and then has to say so.
-  if (searching.result.complete)
-    assert.deepEqual(found(searching.result), ['part-9/group-249/last.md']);
-  else assert.match(searching.result.notes.join(), /Stopped after 5 seconds/);
-  const control = new AbortController();
-  const cancelling = await observe(() => {
-    setTimeout(() => control.abort(new Error('cancelled')), 100);
-    return query({ kind: 'search', query: 'absent' }, { signal: control.signal }).catch(
-      (error: Error) => error.message,
-    );
-  });
-  t.diagnostic(`cancelled after ${Math.round(cancelling.elapsed)} ms`);
-  assert.equal(cancelling.result, 'cancelled');
-  assert.ok(cancelling.elapsed < 1000);
-  const settled = performance.now() + 2000;
-  const workers = () => process.getActiveResourcesInfo().filter((name) => /Worker/.test(name));
-  while (workers().length && performance.now() < settled)
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.deepEqual(workers(), [], 'The search itself ended too.');
 });

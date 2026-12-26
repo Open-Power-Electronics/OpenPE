@@ -10,6 +10,7 @@ import { chromium } from 'playwright';
 import { tsImport } from 'tsx/esm/api';
 import { projectNativeFiles } from '../server/project-format.mjs';
 import { bundleWorkspace, launchDesktop } from './controlled-desktop-test-helpers.mjs';
+import { assertWindowsWriteBlocked } from './native-file-test-helpers.mjs';
 
 const { createBlankProject } = await tsImport('../lib/create-blank-project.ts', import.meta.url);
 const { withNativeProjectName } = await tsImport('../lib/kicad-project.ts', import.meta.url);
@@ -48,6 +49,8 @@ async function design(folder, name, title = name) {
 const nameOnDisk = async (file) =>
   JSON.parse(await readFile(file, 'utf8')).text_variables.OPENPE_PROJECT_NAME;
 
+let activeDesktop;
+
 /** One profile with its own designs, launched as often as the scenario needs. */
 async function scenario(name) {
   const root = path.join(directory, name);
@@ -78,6 +81,7 @@ async function scenario(name) {
         installation,
         ...options,
       });
+      activeDesktop = desktop;
       return desktop;
     },
     button: (label) => desktop.page.getByRole('button', { name: label, exact: true }),
@@ -696,12 +700,14 @@ async function changedElsewhere() {
   await app.page.getByText('The filter suits this ripple.').waitFor();
   assert.deepEqual(await notices(), []);
   const replaced = await current('Supply B');
-  assert.deepEqual(filesIn(replaced), await filesOnDisk(folder, replaced));
+  // Windows may deny independent reads while the project is open.
+  await assertWindowsWriteBlocked(supply);
   assert.equal(replaced.dirty, false);
   assert.deepEqual(await held('Supply B'), before, 'after the files changed');
   await app.page.screenshot({ path: path.join(shots, 'changed-files.png') });
   await app.close();
   await app.closed();
+  assert.deepEqual(filesIn(replaced), await filesOnDisk(folder, replaced));
   await app.openRecent(supply);
   await app.shown('Supply B');
   assert.deepEqual(await held('Supply B'), before, 'after closing the changed project');
@@ -711,9 +717,11 @@ async function changedElsewhere() {
   await app.rename('Supply C');
   await project('Supply C').click({ button: 'right' });
   await app.page.getByRole('menuitem', { name: 'Save', exact: true }).click();
-  await until(async () => (await nameOnDisk(supply)) === 'Supply C', 'Save in place');
+  await current('Supply C', (item) => !item.dirty);
+  await assertWindowsWriteBlocked(supply);
   assert.deepEqual(app.desktop.dialogs.saves, []);
   await app.finished();
+  assert.equal(await nameOnDisk(supply), 'Supply C', 'Save in place');
 
   // Unsaved edits stay open and say so. Recent opens the files on disk beside them.
   await app.launch();
@@ -1409,6 +1417,8 @@ try {
   for (const name of selected.length ? selected : Object.keys(scenarios)) await scenarios[name]();
   console.log('PASS: conversations stay with their project.');
 } finally {
+  // Release native handles even if an assertion fails before finished().
+  if (activeDesktop && !activeDesktop.closed) await activeDesktop.exit();
   await browser.close();
   await rm(directory, { recursive: true, force: true });
 }
