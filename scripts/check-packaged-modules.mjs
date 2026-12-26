@@ -163,6 +163,18 @@ function contained(file, directory) {
   );
 }
 
+// CommonJS main can omit its extension. Resolve the declared path inside the
+// package, without falling back to an ancestor's copy of the dependency.
+export function packagedMain(directory, manifest) {
+  const entry = path.resolve(directory, manifest.main);
+  if (!contained(entry, directory))
+    throw new Error(`${manifest.name} entry escapes the package: ${manifest.main}`);
+  const resolved = createRequire(path.join(directory, 'package.json')).resolve(entry);
+  if (!contained(resolved, directory))
+    throw new Error(`${manifest.name} entry escapes the package: ${resolved}`);
+  return path.relative(directory, resolved);
+}
+
 function classify(specifier) {
   if (specifier === 'electron') return 'host';
   if (specifier.startsWith('node:') || isBuiltin(specifier)) return 'builtin';
@@ -489,7 +501,8 @@ async function checkPackagedModules({ resources, host }) {
     }
     if (manifest.exports && typeof manifest.exports === 'object') return null;
     if (manifest.main === false) return null;
-    if (typeof manifest.main === 'string' && manifest.main) return manifest.main;
+    if (typeof manifest.main === 'string' && manifest.main)
+      return packagedMain(directory, manifest);
     return existsSync(path.join(directory, 'index.js')) ? 'index.js' : null;
   };
   const findPackagedPackage = (name, fromFile) => {
