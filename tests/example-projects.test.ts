@@ -3,6 +3,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   mkdtemp,
+  realpath,
   readdir,
   readFile,
   writeFile,
@@ -144,7 +145,8 @@ test('discovery rejects linked roots, ignores linked projects and does not turn 
   await assert.rejects(examples.openDefault(`example:local-${'0'.repeat(64)}`), /unavailable/);
 });
 async function fixture(t: TestContext, count = 1) {
-  const temporary = await mkdtemp(path.join(tmpdir(), 'openpe-original-examples-'));
+  // Match the canonical paths used by example grants even when macOS aliases /var.
+  const temporary = await mkdtemp(path.join(await realpath(tmpdir()), 'openpe-original-examples-'));
   const grants = new FileGrants();
   t.after(async () => {
     grants.clear();
