@@ -168,7 +168,7 @@ The [Release build workflow](../.github/workflows/release-build.yml) runs
 manually with read-only repository access. It builds candidates for review.
 Tagging and publication are separate maintainer actions.
 
-1. Review the [release notes](releases/v0.3.0.md), the Home update highlights
+1. Review the [release notes](releases/v0.3.1.md), the Home update highlights
    and the version in `package.json`, `package-lock.json` and the workflow
    default. Use the numeric version without the leading `v` for `expected_version`.
 2. Select **Actions → Release build (no publication) → Run workflow** on the
