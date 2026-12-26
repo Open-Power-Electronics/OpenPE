@@ -16,6 +16,7 @@ import {
 import { projectFromNativeFiles } from '../server/project-format.mjs';
 import { waitForAsync } from './async-browser-test-helpers.mjs';
 import { observeWorkspaceRecovery } from './workspace-recovery-test-helpers.mjs';
+import { sch, pcb } from '../tests/fixtures/altium.mjs';
 
 const dir = path.resolve('test-results', 'project-' + Date.now());
 await mkdir(dir, { recursive: true });
@@ -441,6 +442,54 @@ try {
   await page.reload();
   await page.getByRole('region', { name: 'Welcome to OpenPE', exact: true }).waitFor();
   assert.equal(await page.locator('.project-navigation .project-folder > button').count(), 0);
+  // Use the real opening channel, conversion worker, grant, Source and Save.
+  // Only the native choices are supplied by the test.
+  const adDir = path.join(dir, 'ad-input');
+  const importedDir = path.join(dir, 'Supply-OpenPE');
+  await mkdir(adDir);
+  const sheet = path.join(adDir, 'Supply.SchDoc');
+  const board = path.join(adDir, 'Supply.PcbDoc');
+  await writeFile(sheet, sch);
+  await writeFile(board, pcb);
+  await application.evaluate(
+    ({ dialog }, { sheet, board, dir }) => {
+      dialog.showOpenDialog = async (_window, options) => ({
+        canceled: false,
+        filePaths: options.properties.includes('openDirectory') ? [dir] : [sheet, board],
+      });
+      dialog.showMessageBox = async (_window, options) => {
+        if (
+          options.title !== 'Import Altium Designer' ||
+          !options.detail.includes('1 of 1 footprints')
+        )
+          throw new Error('Missing Altium conversion review.');
+        return { response: 0 };
+      };
+    },
+    { sheet, board, dir },
+  );
+  await fileMenuAction(page, 'Import Altium Designer…');
+  await page.getByTestId('part-R1').waitFor();
+  await button('Source').click();
+  const importedNames = names.map((name) => name.replace('combined', 'Supply'));
+  const texts = await readSourceTexts(page, importedNames);
+  const imported = nativeProject(texts, importedNames[0]);
+  assert.equal(imported.pcb.footprints[0].symbolId, imported.schematic.parts[0].id);
+  await selectFile(importedNames[0]);
+  const settings = JSON.parse(texts[importedNames[0]]);
+  settings.text_variables = { NOTE: 'Saved from Source' };
+  await fillSource(page, JSON.stringify(settings, null, 2));
+  await fileMenuAction(page, 'Save');
+  await savedProject();
+  await fileMenuAction(page, 'Close project');
+  await page.getByRole('region', { name: 'Welcome to OpenPE', exact: true }).waitFor();
+  const disk = await diskFiles(importedDir, 'Supply');
+  assert.equal(JSON.parse(disk[importedNames[0]]).text_variables.NOTE, 'Saved from Source');
+  assert.equal(nativeProject(disk, importedNames[0]).pcb.tracks.length, 1);
+  assert.equal(await readFile(sheet, 'utf8'), sch);
+  assert.equal(await readFile(board, 'utf8'), pcb);
+  assert.equal(await readFile(path.join(importedDir, 'Altium', 'Supply.SchDoc'), 'utf8'), sch);
+  console.log('PASS: Altium imports into an editable native KiCad copy and preserves the inputs.');
   assert.deepEqual(errors, []);
   console.log(
     'PASS: native KiCad file-set save/recovery, multi-file Source validation and undo, invalid drafts, cancelled/manufacturing exports, destination retention and save/discard/cancel close review.',

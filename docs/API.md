@@ -2362,7 +2362,7 @@ The host frames the original text with filenames and byte lengths. The mode admi
 | `notifyAgentTurn(id, state)` | Chat session ID and `completed`, `failed`, `question`, `review` or `completed-review` | `void`. Electron looks up the current title and selects the fixed body. |
 | `onAgentNotification(callback)` | Callback receiving a session ID | Unsubscribe function for `openpe:agent-notification` clicks. |
 | `writeWorkspaceRecovery(content)`           | Serialized `WorkspaceState` v2 string, or `null` to clear                                | `void` after validated, queued atomic recovery persistence.                                                                                                                                                                                                                                     |
-| `open(onProgress?)`                         | Optional project opening progress callback                                               | Native file picker; `{source,name,native:true,openId,projectKey,savedDigest}`, an already-open `{fileId}`, or cancellation `null`.                                                                                                                                                              |
+| `open(onProgress?, format?)`                         | Optional progress callback and literal `altium` import filter                              | Native file picker; `{source,name,native:true,openId,projectKey,savedDigest}`, an already-open `{fileId}`, or cancellation `null`.                                                                                                                                                                                     |
 | `acceptOpen(openId)`                        | The numeric request ID returned by `open()` or `openRecent()`                            | Creates an opaque grant only for the matching verified pending open; stale or missing request IDs fail; returns `fileId:string`.                                                                                                                                                                |
 | `newFile()`                                 | None                                                                                     | `fileId:string` for a new project without a native destination.                                                                                                                                                                                                                                 |
 | `recoverFile(projectKey, digest, unsaved)`  | Project identity and `savedDigest` from recovery, and whether it has unsaved edits       | `{fileId,warning?}` for the recovered project, or `{fileId,source,filename,projectKey,savedDigest}` when changed files on disk replace one without unsaved edits.                                                                                                                               |
@@ -2466,8 +2466,14 @@ is available to Home after a packaged update relaunch.
 
 `setRawKiCadMode(value: boolean)` invokes `openpe:set-raw-kicad-mode` for the trusted main frame. `chooseRawKiCadFiles()` invokes `openpe:choose-raw-kicad-files` while the mode is active and returns `{ id, names }` or `null`. A caller cannot supply paths or file contents. [Raw KiCad transport](#raw-kicad-transport) owns selection and turn limits.
 
-`open()` invokes `openpe:open` with no arguments. Its native picker accepts one
-KiCad project or PCB file through the [native reader](FORMAT.md). A standalone
+`open()` invokes `openpe:open` with no arguments. Its picker accepts one
+KiCad project or PCB file through the [native reader](FORMAT.md), or supported
+Altium inputs. **File → Import Altium Designer…** sends the literal `altium`
+after the optional progress request ID to restrict the picker to Altium inputs.
+Other selector values fail. For
+[Altium input](FORMAT.md#altium-designer-import), the same call handles the
+conversion review and directory picker. Cancellation returns `null`. Only the
+converted native copy can become a pending open or recent project. A standalone
 PCB receives a live source grant and chooses its project destination on first
 Save.
 

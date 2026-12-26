@@ -11,6 +11,8 @@ Desktop **Open project** accepts a `.kicad_pro` or `.kicad_pcb` file. The host
 resolves a matching project when present and loads its bounded schematic, PCB and
 supporting native file set automatically. A PCB without a matching project opens
 without a save destination. Its first Save asks for a `.kicad_pro` destination.
+Desktop [Altium import](#altium-designer-import) creates a separate KiCad 10
+project. KiCad remains the only native electrical design format.
 
 PCB admission accepts the stable KiCad 10 board stamp (`20260206`) or another
 date stamp with unambiguous KiCad 10 release metadata from `pcbnew`. Both paths
@@ -115,6 +117,59 @@ Component simulation data retains optional `initialVoltage` and `initialCurrent`
 Model selection retains optional canonical `simulation.modelSource` (`basic` or `external`) as native `OpenPE.ModelSource`, independently of the saved external Sim.Library/Sim.Name/Sim.Pins. An absent override follows the current native library binding. Selecting an intrinsic model preserves external settings, and undo/save/recovery retain both. An explicit passive choice uses canonical `simulation.passiveModel` (R, C or L) and native `OpenPE.PassiveModel`. It preserves physical pins, Value, stored simulation fields and the participation flag. Clearing an unassigned two-pin connector removes the explicit passive selection. Declaration catalogs and model bodies are not native fields.
 
 Voltage-source and EMC IPULSE current-source waveform selection stores optional canonical simulation.sourceType (DC, PULSE or SIN) as native OpenPE.SourceType. It applies to the active intrinsic source independently of inactive external Device/Type/Pins and uses the existing Sim.Params/Value storage; native symbol IDs, geometry and connectivity stay unchanged.
+
+## Altium Designer import
+
+On desktop, use **File → Import Altium Designer…** or **Open project** to select a `.PrjPcb`, individual `.SchDoc` or `.PcbDoc` files,
+or a selection of sheets and one board. A project reads only contained design
+documents listed under `[DocumentN]`. Choose the files directly for designs
+with external references or several boards. The importer accepts up to 31
+sheets and one board, 64 MB each and 96 MB combined, with a 2 MB project descriptor.
+The native validation and size limits still apply.
+
+Review the counts and warnings, choose **Choose folder…**, then select the parent
+directory. **Import here** creates `<name>-OpenPE` and opens a native project.
+Repeated imports append a number. Save edits the copy. Importing a revised AD
+design creates another independent project with no merge or write-back.
+
+The local worker reads supported [Altium binary records](https://dev-docs.kicad.org/en/import-formats/altium/)
+and pipe-delimited ASCII. It converts placed symbols, pins, wires, junctions,
+labels, board contours, footprints, pads, tracks, vias and copper regions.
+Multiple flat sheets share a generated parent. Power ports and sheet ports become
+global labels. Footprints match symbols by reference. Hierarchical sheet blocks,
+buses and ambiguous duplicate references reject import. Check port positions,
+temporary references, field text, pin types and connectivity against the original.
+
+Each import includes a local `Altium/` folder containing the selected design
+files and project descriptor, plus `import-report.json`. The report records
+source sizes and hashes, native count checks, rule fields applied, original
+rule and class records, layer order, plane boundary strokes, No ERC decisions
+and unresolved model names. Keep this folder with the original import. It is
+outside the editable native bundle, so Save as does not duplicate the archive.
+
+- Active, all-check No ERC markers on isolated pins become no-connects.
+  Other active directives are annotated for review. No global ERC check is disabled.
+- Copper layers use physical stack order. Supported manual mask and paste
+  apertures and drill offsets follow the pad. Mechanical cutouts stay on the
+  corresponding user layer as outlines. Board cutouts use Edge.Cuts.
+- Solid regions and cached polygon contours retain their vertices and hole
+  paths. The worker requests a native fill only for assigned zones without
+  contours, then reads the result back. Review generated copper, especially
+  negative planes, against the source. An unsuccessful fill leaves a warning
+  and the original boundary. Solid copper imported as a zone can change on refill.
+- The converter maps applicable board minima, placement gap, default net-class
+  dimensions, mask margins and plane or polygon thermal settings. The mapping
+  list is per field. Rules with no native equivalent stay in the report.
+  Review unmapped fields, local overrides and defaults before using the copy.
+- Embedded STEP packages use hash-named files under `models/`. Matching
+  bodies share exact bytes and have individual poses. Simple prismatic AD
+  bodies use generated STEP solids. External model paths grant no access.
+  The worker accepts up to 32 MiB per STEP file and 256 MiB of expanded
+  model data per import. Check orientation and model fit in Assembly.
+- Non-uniform binary pad stacks, unsupported pad shapes and slots at angles
+  other than multiples of 90° reject import. Some graphics, 3D bodies, simulation assets
+  and rule expressions cannot be represented exactly. Compare connectivity,
+  run ERC and DRC, and review the report before manufacturing.
 
 ## Document ownership
 

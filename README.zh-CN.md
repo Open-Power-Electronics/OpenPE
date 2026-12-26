@@ -92,6 +92,7 @@ OpenPE 自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 Ant
 ## 功能
 
 - **KiCad 10 原生文件。** 在 Source 中编辑 `.kicad_pro`、`.kicad_sch` 和 `.kicad_pcb`。保存时保留配套资源，未修改的文件逐字节保持原样。
+- **[导入 Altium Designer](docs/FORMAT.md#altium-designer-import)。** 在桌面端点 **File → Import Altium Designer…** 或 **Open project**，选择 `.PrjPcb`、`.SchDoc` 或 `.PcbDoc`，也可以多选原理图和一块 PCB。选择保存位置后，OpenPE 会新建可编辑的 KiCad 工程。
 - **本地检查和制造文件。** 无需安装 KiCad，即可运行只读的 [ERC、DRC 和装配规则检查（ARC）](docs/DESIGN-RULES.md)，并[导出 Gerber X2、Excellon 和板框 DXF](docs/FORMAT.md#manufacturing-export)。
 - **层级原理图。** 复用子图时，各实例有独立位号。可按路径或层级树切换图页，用 ERC 检查引脚与端口是否匹配，并将封装和网络同步到 Layout。[层级支持范围](docs/FORMAT.md#schematic-hierarchy)
 - **绘制元器件。** 在 Draw component 中，用 Symbol 绘制符号、Footprint 绘制焊盘和封装图形、Model 创建 STEP 模型。Model 与 Assembly 共用[草图、拉伸、切削和边角处理工具](docs/LAYOUT.md#model-cad)。

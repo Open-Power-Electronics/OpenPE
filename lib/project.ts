@@ -58,6 +58,8 @@ import { ungroupProjectSchematic } from './project-objects';
 export { schematicDocumentItems, projectDocumentFootprints } from './project-objects';
 export { projectFootprintSource, projectPackageModelPaths } from './library-project-assets';
 export { footprintModels } from './pcb-models';
+export { copperFillContour, fillCopperZones } from './pcb-polygons';
+export { onWire } from './wiring';
 export { freeCadModel } from './freecad-model';
 export { assemblyFeatures } from './freecad-features';
 export {

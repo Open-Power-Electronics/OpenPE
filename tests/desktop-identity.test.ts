@@ -194,7 +194,15 @@ test('desktop preload forwards every operation to a registered main channel and 
   assert.deepEqual(activations, [['session']]);
   assert.equal(events.listenerCount('openpe:agent-notification'), 0);
   const openChannel = 'openpe:open-progress';
-  const open = bridge.open as (callback: (...args: unknown[]) => void) => Promise<unknown>;
+  const open = bridge.open as (
+    callback: (...args: unknown[]) => void,
+    filter?: string,
+  ) => Promise<unknown>;
+  assert.throws(() => open(() => {}, 'unsupported'), /Invalid import format/);
+  await open(() => {}, 'altium');
+  assert.equal(calls.at(-1)!.channel, 'openpe:open');
+  assert.equal(calls.at(-1)!.args[1], 'altium');
+  assert.equal(events.listenerCount(openChannel), 0);
   const firstOpenProgress: unknown[][] = [];
   const secondOpenProgress: unknown[][] = [];
   const firstOpen = open((...args) => firstOpenProgress.push(args));

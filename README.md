@@ -90,6 +90,7 @@ Editing and [supported simulations](docs/README.md#coverage-and-limits) work wit
 ## Features
 
 - **Native KiCad 10 files.** Edit `.kicad_pro`, `.kicad_sch` and `.kicad_pcb` in Source. Save keeps supporting assets and preserves unchanged files byte for byte.
+- **[Altium Designer import](docs/FORMAT.md#altium-designer-import).** In desktop **File → Import Altium Designer…** or **Open project**, choose a `.PrjPcb`, a `.SchDoc` or a `.PcbDoc`. You can also select sheets and one board together. Choose a parent folder for the editable KiCad copy in a new directory.
 - **Local checks and fabrication files.** Run read-only [ERC, DRC and Assembly Rule Check (ARC)](docs/DESIGN-RULES.md) and [export Gerber X2, Excellon and board-outline DXF](docs/FORMAT.md#manufacturing-export) without installing KiCad.
 - **Hierarchical schematics.** Reuse child sheets with distinct references per instance. Navigate by path or tree, check pin and port mismatches with ERC, and sync footprints and nets to Layout. [Hierarchy limits](docs/FORMAT.md#schematic-hierarchy)
 - **Draw component.** Use Symbol for schematic symbols, Footprint for pads and artwork, and Model for STEP geometry. Model and Assembly share [sketch, extrusion, cut and edge tools](docs/LAYOUT.md#model-cad).
