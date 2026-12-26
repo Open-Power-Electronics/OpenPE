@@ -73,7 +73,14 @@ class ProjectConversations {
       const info = await fs.lstat(file).catch(allowMissing);
       if (info) files.push({ file, info });
     }
-    return files.sort((a, b) => a.info.mtimeMs - b.info.mtimeMs);
+    // Older stores can have ties. Read the original before additional copies,
+    // and never let directory enumeration decide which session becomes active.
+    return files.sort(
+      (a, b) =>
+        a.info.mtimeMs - b.info.mtimeMs ||
+        a.file.length - b.file.length ||
+        (a.file < b.file ? -1 : a.file > b.file ? 1 : 0),
+    );
   }
 
   async read({ file, info }) {
@@ -123,7 +130,15 @@ class ProjectConversations {
           // This project never had what is stored there. Both are read when it opens next.
           if (!held.includes(target) && (await fs.lstat(target).catch(allowMissing)))
             target = path.join(this.directory, `${id}.${randomUUID()}.json`);
-          await this.atomicWrite(target, content, () => this.check());
+          // Include the previous target on rewrites. The queue serializes this
+          // comparison and publication even when NTFS returns the same time.
+          const latest = (await this.files(id)).filter(({ info }) => info.isFile()).at(-1);
+          await this.atomicWrite(
+            target,
+            content,
+            () => this.check(),
+            latest ? { afterMtimeMs: latest.info.mtimeMs } : undefined,
+          );
           this.holders.set(target, holder);
           // Recovery drops the project next. Its conversations must be on disk by then.
           const handle = await fs.open(target, 'r+');

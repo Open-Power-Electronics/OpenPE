@@ -148,6 +148,47 @@ test('CLI runs TypeScript files in isolated processes, follows timing order and 
   );
 });
 
+test('serial tests finish alone before parallel work and both phases count towards success', async (t) => {
+  const serial = `
+    import test from 'node:test';
+    import { appendFileSync, unlinkSync, writeFileSync } from 'node:fs';
+    test('alone', () => {
+      writeFileSync('busy', 'yes', {flag:'wx'});
+      process.once('exit', () => {
+        unlinkSync('busy');
+        appendFileSync('done', 'x');
+      });
+    });
+  `;
+  const root = await fixture(t, {
+    'tests/a.test.ts': `
+      import test from 'node:test';
+      import assert from 'node:assert/strict';
+      import { existsSync, readFileSync } from 'node:fs';
+      test('regular', () => {
+        assert.equal(existsSync('busy'), false);
+        assert.equal(readFileSync('done', 'utf8'), 'xx');
+      });
+    `,
+    'tests/b.serial.test.ts': serial,
+    'tests/c.serial.test.ts': serial,
+  });
+  const result = await execute(root, ['--test-concurrency=3']);
+  assert.equal(result.code, 0, result.stdout + result.stderr);
+  const cache = await readFile(path.join(root, timingFile), 'utf8');
+  assert.equal(Object.keys(JSON.parse(cache).durations).length, 3);
+  await writeFile(path.join(root, 'done'), '');
+  await writeFile(
+    path.join(root, 'tests/c.serial.test.ts'),
+    serial + "test('fails', () => {throw new Error('SERIAL_FAILURE')});",
+  );
+  const failed = await execute(root);
+  assert.equal(failed.code, 1);
+  assert.match(failed.stdout + failed.stderr, /SERIAL_FAILURE/);
+  assert.match(failed.stdout, /regular/);
+  assert.equal(await readFile(path.join(root, timingFile), 'utf8'), cache);
+});
+
 test('filtered and failed runs preserve the successful full-run timing cache and execute changed files', async (t) => {
   const originalCache = JSON.stringify({ version: 1, durations: { 'tests/a.test.ts': 999 } });
   const root = await fixture(t, {

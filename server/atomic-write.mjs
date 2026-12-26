@@ -52,6 +52,9 @@ export async function atomicWrite(file, content, check = async () => {}, options
   } else if (Object.hasOwn(options, 'publish')) {
     if (Object.keys(options).length !== 1 || typeof options.publish !== 'function')
       throw new Error('Atomic publication requires a single host callback.');
+  } else if (Object.hasOwn(options, 'afterMtimeMs')) {
+    if (Object.keys(options).length !== 1 || !Number.isFinite(options.afterMtimeMs))
+      throw new Error('Ordered writes require a finite modification time.');
   } else if (Object.keys(options).length) {
     throw new Error('atomicWrite options are not supported.');
   }
@@ -88,9 +91,20 @@ export async function atomicWrite(file, content, check = async () => {}, options
   try {
     try {
       await handle.writeFile(content, 'utf8');
+      if (Object.hasOwn(options, 'afterMtimeMs')) {
+        // Leave a millisecond of margin for fractional timestamp conversion.
+        const next = new Date(Math.max(Date.now(), Math.floor(options.afterMtimeMs) + 2));
+        await handle.utimes(new Date(), next);
+      }
     } finally {
       await handle.close();
     }
+    // Verify the closed file before replacing the previous copy.
+    if (
+      Object.hasOwn(options, 'afterMtimeMs') &&
+      !((await lstat(temp)).mtimeMs > options.afterMtimeMs)
+    )
+      throw new Error('The filesystem could not preserve write order.');
     await check();
     if (contained) {
       await recheckParent(file, options);

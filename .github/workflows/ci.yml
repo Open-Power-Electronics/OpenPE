@@ -30,8 +30,17 @@ jobs:
       - run: npm run typecheck
 
   test:
-    name: Tests on macOS arm64
-    runs-on: macos-26
+    name: Tests on ${{ matrix.host }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - host: macOS arm64
+            runner: macos-26
+          - host: Windows x64
+            runner: windows-2022
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
     env:
       RUSTUP_TOOLCHAIN: '1.92.0'
     steps:
@@ -42,6 +51,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - uses: ./.github/actions/windows-test-host
+        if: runner.os == 'Windows'
       - run: npm ci
       - run: rustup toolchain install 1.92.0 --profile minimal --target wasm32-unknown-unknown
       - run: cargo test --locked --offline --manifest-path rust/pcb-geometry/Cargo.toml

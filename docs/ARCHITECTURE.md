@@ -1110,7 +1110,10 @@ ignored `next-env.d.ts`.
 [AGENTS](../AGENTS.md#verification-and-delivery) defines checks and authorization by change tier and host. [Development](DEVELOPMENT.md#checks-and-generation) lists the common commands.
 
 `scripts/test.mjs` runs every `tests/*.test.ts` file in Node's process-isolated
-runner with bounded concurrency. Complete successful runs update
+runner. Selected `*.serial.test.ts` files run one at a time before any other test
+files start, so the 50,000-file search measures responsiveness without competing
+test processes. Remaining files run with bounded concurrency. A failure in either
+group fails the run. Only complete successful runs update
 `.openpe/test-timings-v1.json`, which schedules slower files first on later runs.
 The runner executes every selected file on each run.
 
@@ -1157,7 +1160,7 @@ include `tests/model-resource-capabilities.test.ts`,
 | Native continuation after steering and full history replay | `tests/chat-sessions.test.ts`, `tests/agent-native-continuation.test.ts`, `tests/agent-follow-ups.test.ts`, `check-agent-steer-continuation-ui.mjs` |
 | Conversation list, pinned column and project switches | `tests/agent-follow-ups.test.ts`, `scripts/check-agent-conversation-list-ui.mjs` (mocked browser), `check-project-session-menu-ui.mjs`, `check-workspace-divider-ui.mjs` |
 | Design references and conversation commands | `tests/agent-references.test.ts`, `scripts/check-agent-references-ui.mjs` (mocked browser) |
-| Project folder access, document text, composer row and files read by turn | `tests/project-folder.test.ts`, `tests/project-folder-queries.test.ts`, `tests/project-folder-agent.test.ts`, `tests/document-text.test.ts`, `check-agent-project-folder-ui.mjs` |
+| Project folder access, document text, composer row and files read by turn | `tests/project-folder.test.ts`, `tests/project-folder-queries.test.ts`, `tests/project-folder-search.serial.test.ts`, `tests/project-folder-agent.test.ts`, `tests/document-text.test.ts`, `check-agent-project-folder-ui.mjs` |
 | Opening a file listed under an answer: lines, rows and pages, Back, Source drafts, changed or refused files | `tests/project-folder.test.ts`, `tests/project-folder-queries.test.ts`, `check-agent-open-source-ui.mjs` |
 | Component drawing | `tests/component-drawing-parity.test.ts`, `tests/component-drawing-geometry.test.ts`, `tests/symbol-drawing.test.ts`, `tests/footprint-drawing.test.ts`, `check-component-drawing-ui.mjs` |
 | Component STEP | `tests/component-cad.test.ts`, `tests/component-step-scene.test.ts`, `check-component-drawing-ui.mjs --model-cad`, `tests/model-resource-capabilities.test.ts`, `tests/component-model-service.test.ts`, opt-in `tests/model-cad-kernel-native.test.ts` |

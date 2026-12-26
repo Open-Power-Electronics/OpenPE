@@ -173,29 +173,44 @@ export async function runTests(
   try {
     output.write(`Running ${plan.files.length} test files with concurrency ${plan.concurrency}.\n`);
     const durations = {};
-    let success = false;
-    const tests = run({
-      cwd: root,
-      files: plan.files.map((file) => path.join(root, file)),
-      concurrency: plan.concurrency,
-      isolation: 'process',
-      execArgv: ['--import', 'tsx'],
-      testNamePatterns: plan.testNamePatterns.length ? plan.testNamePatterns : undefined,
-      testSkipPatterns: plan.testSkipPatterns.length ? plan.testSkipPatterns : undefined,
-      only: plan.only,
-      signal,
-      setup(stream) {
-        stream.on('test:summary', (summary) => {
-          if (summary.file) {
-            const file = path.relative(root, summary.file).replaceAll('\\', '/');
-            if (summary.success && plan.files.includes(file)) durations[file] = summary.duration_ms;
-          } else success = summary.success;
-        });
-      },
-    });
-    const reporter = tests.compose(spec);
-    reporter.pipe(output, { end: false });
-    await finished(reporter);
+    // Keep timing-sensitive tests away from other test processes, even on a
+    // full run or when a selector matches both groups.
+    const serial = plan.files.filter((file) => file.endsWith('.serial.test.ts'));
+    const parallel = plan.files.filter((file) => !file.endsWith('.serial.test.ts'));
+    let success = true;
+    for (const { files, concurrency } of [
+      { files: serial, concurrency: 1 },
+      { files: parallel, concurrency: plan.concurrency },
+    ]) {
+      if (!files.length) continue;
+      if (signal?.aborted) return 1;
+      if (files === serial) output.write('Running separately: ' + files.join(', ') + '\n');
+      let passed = false;
+      const tests = run({
+        cwd: root,
+        files: files.map((file) => path.join(root, file)),
+        concurrency,
+        isolation: 'process',
+        execArgv: ['--import', 'tsx'],
+        testNamePatterns: plan.testNamePatterns.length ? plan.testNamePatterns : undefined,
+        testSkipPatterns: plan.testSkipPatterns.length ? plan.testSkipPatterns : undefined,
+        only: plan.only,
+        signal,
+        setup(stream) {
+          stream.on('test:summary', (summary) => {
+            if (summary.file) {
+              const file = path.relative(root, summary.file).replaceAll('\\', '/');
+              if (summary.success && plan.files.includes(file))
+                durations[file] = summary.duration_ms;
+            } else passed = summary.success;
+          });
+        },
+      });
+      const reporter = tests.compose(spec);
+      reporter.pipe(output, { end: false });
+      await finished(reporter);
+      if (!passed) success = false;
+    }
     if (!success || signal?.aborted) return 1;
     if (plan.full && Object.keys(durations).length === plan.files.length)
       await saveTimings(root, durations, signal);

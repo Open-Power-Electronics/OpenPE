@@ -99,6 +99,11 @@ Prepare missing CAD/thermal resources with `npm run thermal:prepare`, ngspice wi
 
 ## Checks and generation
 
+Pull requests and pushes to `main` run the full Node test suite and Rust geometry
+tests on macOS arm64 and Windows Server 2022 x64. Both jobs report independently.
+The Windows job uses the same [NTFS and project lock checks](../.github/actions/windows-test-host/action.yml)
+as release builds. Documentation and type checks run on Ubuntu.
+
 | Command                    | Purpose                                                           |
 | -------------------------- | ----------------------------------------------------------------- |
 | `npm run check:docs`       | Check names, links, npm commands and inline test and script paths  |

@@ -9,6 +9,7 @@ import {
   readdir,
   rename,
   rm,
+  stat,
   symlink,
   utimes,
   writeFile,
@@ -19,7 +20,12 @@ import { atomicWrite } from '../server/atomic-write.mjs';
 import * as projectFormat from '../server/project-format.mjs';
 import { createBlankProject } from '../lib/create-blank-project';
 import { projectNativeFiles, serializeProject } from '../lib/project';
-import { createSession, type ChatSession, type SessionState } from '../lib/chat-sessions';
+import {
+  createSession,
+  joinConversations,
+  type ChatSession,
+  type SessionState,
+} from '../lib/chat-sessions';
 import { encodeKeptConversations } from '../lib/workspace-state';
 import { annotationFixture } from './fixtures/annotation';
 
@@ -519,6 +525,69 @@ test('a recovered project reads its folder again and still asks where to save', 
   await plain('unreadable Recent');
 });
 
+test('conversation writes survive a clock rollback, repeated saves and restart in close order', async (t) => {
+  const directory = await temporary(t);
+  const store = new ProjectConversations(directory, atomicWrite);
+  const original = conversations('first');
+  const second = conversations('second');
+  const third = conversations('third');
+  const latest = conversations('first, edited');
+  await store.keep(a, 'one', encode(original));
+  const future = new Date(Date.now() + 60_000);
+  const base = path.join(store.directory, nameOf(a));
+  await utimes(base, future, future);
+  await Promise.all([
+    store.keep(a, 'two', encode(second)),
+    store.keep(a, 'three', encode(third)),
+    store.keep(a, 'one', encode(latest)),
+  ]);
+  const times = await Promise.all(
+    (await storedNames(store)).map(
+      async (name) => (await stat(path.join(store.directory, name))).mtimeMs,
+    ),
+  );
+  assert.equal(new Set(times).size, 3);
+  assert.ok(Math.min(...times) > future.getTime());
+  const restarted = new ProjectConversations(directory, atomicWrite);
+  const result = await restarted.open(a, 'reopened');
+  assert.deepEqual(result, { conversations: [second, third, latest] });
+  assert.equal(
+    joinConversations(undefined, result.conversations, new Set())?.activeSessionId,
+    latest.activeSessionId,
+  );
+});
+
+test('equal conversation times always put the original before deterministically ordered copies', async (t) => {
+  const directory = await temporary(t);
+  const store = new ProjectConversations(directory, atomicWrite);
+  await mkdir(store.directory);
+  const states = [conversations('original'), conversations('copy a'), conversations('copy b')];
+  const names = [
+    nameOf(a),
+    ...['a', 'b'].map((c) => nameOf(a).replace('.json', `.${c.repeat(36)}.json`)),
+  ];
+  const tied = new Date('2026-01-01T00:00:00Z');
+  for (const index of [2, 1, 0]) {
+    const file = path.join(store.directory, names[index]);
+    await writeFile(file, encode(states[index]));
+    await utimes(file, tied, tied);
+  }
+  assert.deepEqual(await store.open(a, 'reopened'), { conversations: states });
+});
+
+test('an unrepresentable conversation timestamp fails before replacing the previous file', async (t) => {
+  const directory = await temporary(t);
+  const file = path.join(directory, nameOf(a));
+  await writeFile(file, 'original');
+  await assert.rejects(
+    atomicWrite(file, 'invalid', undefined, { afterMtimeMs: NaN }),
+    /finite modification time/,
+  );
+  await assert.rejects(atomicWrite(file, 'new', undefined, { afterMtimeMs: 8.64e15 }));
+  assert.equal(await readFile(file, 'utf8'), 'original');
+  assert.deepEqual(await readdir(directory), [nameOf(a)]);
+});
+
 test('two open copies of a project keep apart and both come back', async (t) => {
   const { directory, dataDir, grants, call } = await host(t);
   const file = path.join(directory, 'supply.kicad_pro');
@@ -542,10 +611,7 @@ test('two open copies of a project keep apart and both come back', async (t) => 
     grants.release(first);
     if (second === recovered)
       assert.deepEqual(await open(recovered), { conversations: [] }, 'They wait for the project.');
-    const saved = await names();
-    assert.equal(saved.length, 1);
-    // The store reads oldest first. Two rapid writes can share an NTFS timestamp.
-    await utimes(path.join(folder, saved[0]), new Date(), new Date(Date.now() - 60000));
+    assert.equal((await names()).length, 1);
     await call('keep-conversations', a, second, encode(secondState));
     await call('settle-conversations', []);
     grants.release(second);

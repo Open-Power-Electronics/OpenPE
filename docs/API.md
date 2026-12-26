@@ -2634,6 +2634,14 @@ reaches the disk before the call returns. A file that cannot be read, or that be
 a project saved over by this one, is never replaced. New content then uses a second file
 for the same identity, and the next opening reads both.
 
+Stored sets for one identity open in increasing modification time order. Before
+replacement, the host verifies that the closed temporary file is newer than every
+regular copy for that identity, including the previous target. This preserves close
+order across restarts even if the clock stalls or moves backwards. If the filesystem
+cannot represent that order, the write fails before publication. For existing ties
+the original filename sorts first, then the suffixed names in lexical order. The
+exact order of previously tied writes cannot be recovered.
+
 `openConversations` reports unreadable files in `warning`. It omits a file whose content
 another open project already has. Recovery is newer than a stored set that shares a
 conversation with it. [Storage](ARCHITECTURE.md#storage-and-build-boundaries) defines the
