@@ -76,15 +76,13 @@ jobs:
         with:
           name: pcb-geometry
       - run: npm ci
-      - run: npm run libraries:download
-      - run: npm run simulation:prepare
-      - run: npm run thermal:prepare
-      - run: npm run pulsim:prepare
-      - run: npm run examples:prepare
+      - run: npm run ci:prepare
       - run: npm run check:docs
       - run: npx next typegen
       - run: npm run typecheck
-      - run: npm test
+      - run: npm test -- --test-concurrency=3
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/openpe-test-compile
       - name: Package the native installer
         run: |
           if [[ "$RUNNER_OS" == macOS ]]; then
@@ -162,15 +160,13 @@ jobs:
         # The builder requires GCC/GFortran 14.2.0, glibc 2.41 and CMake 4.4.5.
         # A file/archive hash mismatch fails the job; release builds never repin.
         run: npm run solvers:build-linux
-      - run: npm run libraries:download
-      - run: npm run simulation:prepare -- --archive release/solvers/ngspice-47-linux-x64-3.tar.gz
-      - run: npm run thermal:prepare -- --archive release/solvers/thermal-1-linux-x64-3.tar.gz
-      - run: npm run pulsim:prepare
-      - run: npm run examples:prepare
+      - run: npm run ci:prepare
       - run: npm run check:docs
       - run: npx next typegen
       - run: npm run typecheck
       - run: npm test
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/openpe-test-compile
       - run: npm run package
       - name: Verify the Debian update helper is packaged as a root-owned executable
         run: |

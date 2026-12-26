@@ -56,9 +56,7 @@ jobs:
       - run: npm ci
       - run: rustup toolchain install 1.92.0 --profile minimal --target wasm32-unknown-unknown
       - run: cargo test --locked --offline --manifest-path rust/pcb-geometry/Cargo.toml
-      - run: npm run libraries:download
-      - run: npm run simulation:prepare
-      - run: npm run thermal:prepare
-      - run: npm run pulsim:prepare
-      - run: npm run examples:prepare
-      - run: npm test
+      - run: npm run ci:prepare
+      - run: npm test -- --test-concurrency=3
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/openpe-test-compile

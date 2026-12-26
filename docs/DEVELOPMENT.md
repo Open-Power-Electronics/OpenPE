@@ -104,6 +104,17 @@ tests on macOS arm64 and Windows Server 2022 x64. Both jobs report independently
 The Windows job uses the same [NTFS and project lock checks](../.github/actions/windows-test-host/action.yml)
 as release builds. Documentation and type checks run on Ubuntu.
 
+CI and release jobs run `npm run ci:prepare` after installing dependencies. Pulsim
+compilation and library preparation can overlap with ngspice and thermal setup.
+The latter two run in order because they share source archives. Home preparation
+waits for the libraries and both solvers. All tasks must succeed before testing.
+On Linux this command requires the two local archives from `npm run solvers:build-linux`.
+
+The Windows and macOS jobs run up to three test files concurrently after the
+[isolated checks](ARCHITECTURE.md#verification). The Node compile cache is limited
+to the test step in each runner's temporary directory. No test results or compiled
+code are restored from other runs.
+
 | Command                    | Purpose                                                           |
 | -------------------------- | ----------------------------------------------------------------- |
 | `npm run check:docs`       | Check names, links, npm commands and inline test and script paths  |

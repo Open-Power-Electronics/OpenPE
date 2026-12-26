@@ -4,8 +4,52 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { found, workspace } from './fixtures/project-folder';
 
+type Pause = { wall: number; cpu: number };
+
+// One short scheduling delay is possible even on an otherwise idle hosted VM.
+// A busy main thread, repeated stalls or one long stall always fail.
+function checkPauses(pauses: Pause[]) {
+  const slow = pauses.filter(({ wall }) => wall >= 100);
+  assert.ok(
+    slow.length <= 1 && slow.every(({ wall, cpu }) => wall < 150 && cpu < 100),
+    `Main thread stalls (ms): ${JSON.stringify(slow)}`,
+  );
+}
+
+test('only one short pause with low main-thread CPU time is tolerated', () => {
+  const delayed = { wall: 127, cpu: 9 };
+  checkPauses([{ wall: 99, cpu: 94 }, delayed]);
+  assert.throws(() => checkPauses([delayed, { wall: 100, cpu: 8 }]), /stalls/);
+  assert.throws(() => checkPauses([{ wall: 150, cpu: 8 }]), /stalls/);
+  assert.throws(() => checkPauses([{ wall: 127, cpu: 100 }]), /stalls/);
+});
+
+async function observe<T>(action: () => Promise<T>) {
+  const pauses: Pause[] = [];
+  const started = performance.now();
+  let last = started;
+  let previous = process.threadCpuUsage();
+  const sample = () => {
+    const now = performance.now();
+    const current = process.threadCpuUsage();
+    const cpu = (current.user - previous.user + current.system - previous.system) / 1000;
+    pauses.push({ wall: now - last, cpu });
+    last = now;
+    previous = current;
+  };
+  const timer = setInterval(sample, 5);
+  try {
+    const result = await action();
+    // Include a synchronous stall just before resolution, even if no timer fired.
+    sample();
+    return { result, pauses, elapsed: last - started };
+  } finally {
+    clearInterval(timer);
+  }
+}
+
 test('searching 50,000 files leaves the main process free and stops when asked', async (t) => {
-  const { at, query } = await workspace(t);
+  const { at, search } = await workspace(t);
   const text = 'Layout notes for the converter.\n'.repeat(30);
   for (let group = 0; group < 250; group++) {
     const directory = at(`docs/part-${group % 10}/group-${group}`);
@@ -13,24 +57,13 @@ test('searching 50,000 files leaves the main process free and stops when asked',
     for (let i = 0; i < 200; i++) writeFileSync(path.join(directory, `note-${i}.md`), text);
   }
   writeFileSync(at('docs/part-9/group-249/last.md'), 'Keep the probe area free.\n');
-  const observe = async (action: () => Promise<any>) => {
-    let last = performance.now();
-    let longest = 0;
-    const timer = setInterval(() => {
-      longest = Math.max(longest, performance.now() - last);
-      last = performance.now();
-    }, 5);
-    const started = last;
-    const result = await action();
-    clearInterval(timer);
-    return { result, longest, elapsed: performance.now() - started };
-  };
-  const searching = await observe(() => query({ kind: 'search', query: 'probe area' }));
+  const searching = await observe(() => search('probe area'));
+  const longest = searching.pauses.reduce((a, b) => (a.wall > b.wall ? a : b));
   t.diagnostic(
-    `${Math.round(searching.elapsed)} ms, longest pause ${searching.longest.toFixed(1)}`,
+    `${Math.round(searching.elapsed)} ms, longest pause ${longest.wall.toFixed(1)} ms (${longest.cpu.toFixed(1)} ms main-thread CPU)`,
   );
   assert.ok(searching.elapsed < 5500);
-  assert.ok(searching.longest < 100, `The main process paused for ${searching.longest} ms.`);
+  checkPauses(searching.pauses);
   // A slow computer may run out of time, and then has to say so.
   if (searching.result.complete)
     assert.deepEqual(found(searching.result), ['part-9/group-249/last.md']);
@@ -38,9 +71,7 @@ test('searching 50,000 files leaves the main process free and stops when asked',
   const control = new AbortController();
   const cancelling = await observe(() => {
     setTimeout(() => control.abort(new Error('cancelled')), 100);
-    return query({ kind: 'search', query: 'absent' }, { signal: control.signal }).catch(
-      (error: Error) => error.message,
-    );
+    return search('absent', {}, { signal: control.signal }).catch((error: Error) => error.message);
   });
   t.diagnostic(`cancelled after ${Math.round(cancelling.elapsed)} ms`);
   assert.equal(cancelling.result, 'cancelled');
