@@ -178,6 +178,44 @@ test('native project files select JSON, KiCad S-expression or plain text without
   assert.equal(getIndentation(state, state.doc.line(4).from), 0);
 });
 
+test('Source folding stops at the current syntax tree and discovers a later closing bracket', () => {
+  const doc =
+    '(kicad_pcb\n  (group (test) "(str)"\n    (xy 1 2)\n  )\n' + '  (xy 1 2)\n'.repeat(800) + ')';
+  let state = EditorState.create({
+    doc,
+    extensions: sourceExtensions(undefined, 'test.kicad_pcb'),
+  });
+  assert.ok(ensureSyntaxTree(state, 80, 1000));
+  state = state.update({}).state;
+  const parsed = syntaxTree(state).length;
+  assert.ok(parsed < doc.length);
+  // Measure actual CodeMirror text traversal independently of machine speed.
+  const iterRange = state.doc.iterRange.bind(state.doc);
+  let scanned = 0;
+  state.doc.iterRange = (from, to) => {
+    const iterator = iterRange(from, to);
+    const next = iterator.next.bind(iterator);
+    iterator.next = (skip) => {
+      const part = next(skip);
+      scanned += part.value.length;
+      return part;
+    };
+    return iterator;
+  };
+  assert.equal(foldable(state, 0, state.doc.line(1).to), null);
+  // The iterator can fetch one more line to discover that it reached the limit.
+  assert.ok(scanned <= state.doc.lineAt(parsed).to + 1, 'Fold query scanned the unparsed tail.');
+  const group = state.doc.line(2);
+  assert.deepEqual(foldable(state, group.from, group.to), {
+    from: doc.indexOf('(group') + 1,
+    to: state.doc.line(4).to - 1,
+  });
+  assert.ok(ensureSyntaxTree(state, doc.length, 1000));
+  state = state.update({}).state;
+  assert.deepEqual(foldable(state, 0, state.doc.line(1).to), { from: 1, to: doc.length - 1 });
+  assert.equal(state.doc.toString(), doc);
+});
+
 test('OpenSCAD sources receive semantic highlighting, bracket structure and statement indentation', () => {
   assert.equal(sourceLanguageForFile('emc-flyback.scad'), 'scad');
   assert.equal(sourceLanguageForFile('cad/Enclosure.SCAD'), 'scad');
@@ -211,7 +249,9 @@ test('OpenSCAD sources receive semantic highlighting, bracket structure and stat
     (from, to, className) => spans.push({ from, text: text.slice(from, to), className }),
   );
   const classOf = (token: string) => {
-    const classes = new Set(spans.filter((span) => span.text === token).map((span) => span.className));
+    const classes = new Set(
+      spans.filter((span) => span.text === token).map((span) => span.className),
+    );
     assert.equal(classes.size, 1, `${token} has exactly one highlight class.`);
     return [...classes][0];
   };

@@ -217,6 +217,7 @@ try {
     assert.equal(await page.getByRole(role, { name, exact: true }).count(), 0);
   const filters = page.getByRole('group', { name: 'Selection', exact: true });
   await openDisplayDrawer(page, 'Selection');
+  assert.equal(await filters.getByRole('checkbox').count(), 10);
   for (const name of [
     'Footprints',
     'Text',
@@ -226,7 +227,6 @@ try {
     'Graphics',
     'Zones',
     'Rule areas',
-    'Dimensions',
   ]) {
     const filter = filters.getByRole('checkbox', { name, exact: true });
     assert.equal(await filter.isVisible(), true);

@@ -1659,13 +1659,13 @@ function decodeSavedCopper(contours: SavedContours): Polygon[] {
 }
 
 function readSavedCopper(
-  board: PCB,
+  zones: readonly BoardZone[],
   decode: (contours: SavedContours) => Polygon[],
   netId?: string,
 ): Map<string, Polygon[]> {
   const result = new Map<string, Polygon[]>();
   let vertices = 0;
-  for (const z of worldZones(board)) {
+  for (const z of zones) {
     const contours = z.filledPolygons;
     if (
       (netId !== undefined && z.netId !== netId) ||
@@ -1686,7 +1686,12 @@ function readSavedCopper(
 /** Read saved contours, including KiCad's zero-width bridges around holes.
  * Public geometry remains independently mutable. */
 export function filledCopperPolygons(board: PCB, netId?: string): Map<string, Polygon[]> {
-  return readSavedCopper(board, decodeSavedCopper, netId);
+  return filledZonePolygons(worldZones(board), netId);
+}
+
+/** An isolated display job can receive just the zones in board coordinates. */
+export function filledZonePolygons(zones: readonly BoardZone[], netId?: string) {
+  return readSavedCopper(zones, decodeSavedCopper, netId);
 }
 
 const ownedSavedCopper = new WeakMap<SavedContours, Polygon[]>();
@@ -1705,7 +1710,7 @@ export function borrowFilledCopperPolygons(board: PCB, netId?: string): Map<stri
     pending.set(contours, polygons);
     return polygons;
   };
-  const result = readSavedCopper(board, decode, netId);
+  const result = readSavedCopper(worldZones(board), decode, netId);
   for (const [contours, polygons] of pending) ownedSavedCopper.set(contours, polygons);
   return result;
 }

@@ -78,7 +78,8 @@ Unchanged files keep their timestamps.
   invalidates that project's pack. The browser bounds the expanded size,
   verifies its digest and decodes UTF-8 and FreeCAD archives.
   It assigns fresh linked identifiers and uses the native project reader
-  to build an editable copy. No parsed project is stored in either output.
+  to build an editable copy. The first editor mount reuses the validated
+  private native files and their parse. No parsed project is stored in either output.
 
 Desktop opens the [original files](#original-project-directories-and-portable-assets).
 For Local projects the host resolves the listed ID when the card

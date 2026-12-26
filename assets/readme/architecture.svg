@@ -2,8 +2,8 @@
   <title id="title">OpenPE architecture</title>
   <desc id="description">Context Management passes selected GUI context to the Agent. The Agent and GUI share a Uniform API for Core and Plugins.</desc>
   <style>
-    text { font: 600 26px "Segoe UI", "Helvetica Neue", Arial, sans-serif; text-anchor: middle; fill: #25372e }
-    .detail { font-size: 21px; font-weight: 400; fill: #41554a }
+    text { font: 600 28px "Segoe UI", "Helvetica Neue", Arial, sans-serif; text-anchor: middle; fill: #25372e }
+    .detail { font-weight: 400; fill: #41554a }
     .paper { fill: #fcfdfb }
     .grid { fill: none; stroke: #e8eee8 }
     .panel { fill: #f0f3f1; stroke: #adc1b4 }

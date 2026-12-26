@@ -22,7 +22,7 @@ import {
 import { createPortal } from 'react-dom';
 import { ProjectCore } from '@/core/project-core';
 import { scheduleSchematicMotion } from './schematicMotion';
-import { prepareBoardSource, prepareSettledPosition } from './projectPreparation';
+import { prepareBoardSource, prepareSettledPosition, scheduleProjectSteps } from './projectPreparation';
 import { isCommandModifier } from '@/lib/command-modifier';
 import PanelFindController, { type PanelFindHandle } from './PanelFindController';
 import {
@@ -127,6 +127,7 @@ import { projectExportFormats, type ProjectExportFormat } from '@/lib/export-for
 import {
   getProjectPadPlacementRules,
   newSubsheetIdentity,
+  prepareCleanBoardSource,
   projectComponentRuleDocument,
   projectComponentTags,
   projectPCBDesignRules,
@@ -149,7 +150,7 @@ import WorkspaceLoading, { type LoadingStatus } from './WorkspaceLoading';
 import { useProjectOpening, type ProjectOpening } from './useProjectOpening';
 import LoadingSignal from './LoadingSignal';
 import {
-  importDocument,
+  importDocumentForAdmission,
   parseProject,
   serializeProject,
   projectNativeFiles,
@@ -615,7 +616,7 @@ export default function Workbench({
     const next = new ProjectCore(
       initialState
         ? (getInitialProject?.(documentId, initialState.source) ??
-            importDocument(initialState.source))
+            importDocumentForAdmission(initialState.source))
         : null,
       {
         draft: initialState?.sourceDraft,
@@ -631,7 +632,7 @@ export default function Workbench({
       },
     );
     if (initialState?.saveBaseline !== undefined)
-      next.recordSaveBaseline(importDocument(initialState.saveBaseline));
+      next.recordSaveBaseline(importDocumentForAdmission(initialState.saveBaseline));
     else if (initialState && !initiallyDirty) next.recordSaveBaseline();
     return next;
   });
@@ -959,7 +960,27 @@ export default function Workbench({
   const browserAssembly = useRef<BrowserAssembly | null>(initialBrowserAssembly ?? null);
   const confirmBusyRef = useRef(false);
   const [view, setView] = useState<EditorView>(sourceDraft !== null ? 'source' : 'canvas');
-  const [editorLoading, setEditorLoading] = useState<LoadingStatus | null>(null);
+  const [editorLoading, setEditorLoading] = useState<(LoadingStatus & { target: EditorView }) | null>(null);
+  const preparingLayout = (editorLoading?.target ?? view) === 'layout';
+  useEffect(() => {
+    if (
+      !active ||
+      screen !== 'workspace' ||
+      !preparingLayout ||
+      !project?.pcb ||
+      sourcePending ||
+      coreSnapshot.editingBlocked ||
+      typeof window.requestIdleCallback !== 'function'
+    )
+      return;
+    // Overlap native preparation with the saved-copper worker. Keep the
+    // same job through the transition from loading to the mounted editor.
+    const steps = prepareCleanBoardSource(project);
+    return scheduleProjectSteps(
+      () => steps.next().done === true,
+      () => steps.return(undefined),
+    ).cancel;
+  }, [active, screen, preparingLayout, project, sourcePending, coreSnapshot.editingBlocked]);
   const canShowParasitics =
     active &&
     screen === 'workspace' &&
@@ -2366,6 +2387,7 @@ export default function Workbench({
       if (control) {
         editorPreparation.current = control;
         setEditorLoading({
+          target: next,
           label:
             next !== 'source' && sourcePending
               ? `Validating Source edits before opening ${editorViewLabels[next]}`
@@ -2961,7 +2983,7 @@ export default function Workbench({
             detail: recentName ?? projectDisplayName(result.name),
           });
           await opening.ready();
-          const loaded = importDocument(result.source);
+          const loaded = importDocumentForAdmission(result.source);
           report({
             label: 'Opening project',
             detail: projectDisplayName(result.name, loaded),

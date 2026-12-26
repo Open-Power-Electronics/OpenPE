@@ -26,6 +26,7 @@ import {
   projectSchematicSymbols,
 } from '../lib/kicad-project';
 import { children, val } from '../lib/sexpr';
+import { isOwnedProject, isOwnedProjectNode } from '../lib/immutable-project';
 import { createSession } from '../lib/chat-sessions';
 import { defaultAgentPreferences, restoreWorkspace } from '../lib/workspace-state';
 import { restoreWorkspace as restoreServiceWorkspace } from '../server/workspace-format.mjs';
@@ -163,6 +164,8 @@ test('Home thumbnails and deferred browser copies match the original projects wi
       id,
     );
     const copy = await openBrowserExample(id, (nativeId) => nativeId);
+    assert.ok(isOwnedProject(copy) && isOwnedProjectNode(copy.nativeFiles!), id);
+    assert.equal(isOwnedProject(project), false, id);
     assert.equal(serializeProject(copy), serializeProject(project), id);
     // Independent migration baseline. FreeCAD content is the validated XML
     // document. The build separately pins the complete binary archive.

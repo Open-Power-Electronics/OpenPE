@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { ProjectCore } from '../core/project-core';
 import { createPart, emptyCircuit, serializeCircuit, uid } from '../lib/circuit';
 import { ownProject } from '../lib/immutable-project';
+import { prepareCleanBoardSource } from '../lib/kicad-project';
 import { createProject, projectNativeFiles, serializeProject, type Project } from '../lib/project';
 import { child, children, parseSExpr, quote, val, writeSExpr } from '../lib/sexpr';
 import { materializedPCBTree, serializePCB, type BoardZone } from '../lib/pcb';
@@ -34,6 +35,10 @@ test('owned clean Source preparation preserves imported bytes, state, history an
   const callerBefore = JSON.stringify(caller);
   const core = new ProjectCore(caller, { nativeEntryName: 'project.kicad_pro' });
   const snapshot = core.getSnapshot();
+  const pending = prepareCleanBoardSource(snapshot.project!);
+  assert.equal(pending.next().done, false);
+  pending.return(undefined);
+  assert.deepEqual([...prepareCleanBoardSource(caller)], [], 'Caller-owned inputs stay detached.');
   assert.equal(snapshot.source, source);
   assert.equal(snapshot.revision, 0);
   assert.equal(snapshot.undoDepth, 0);
@@ -50,6 +55,14 @@ test('owned clean Source preparation preserves imported bytes, state, history an
   assert.equal(serializeProject(snapshot.project!), source);
   assert.equal(core.getSnapshot(), snapshot, 'Pure preparation never publishes a revision.');
   assert.equal(JSON.stringify(caller), callerBefore);
+  const board = snapshot.project!.pcb!;
+  const footprints = board.footprints.slice();
+  footprints[0] = { ...footprints[0], x: footprints[0].x + 1.27 };
+  core.replaceBoard({ ...board, footprints });
+  assert.deepEqual(core.getNativeFiles(), projectNativeFiles(structuredClone(core.getSnapshot().project!), 'project.kicad_pro'));
+  core.undo();
+  assert.equal(core.getSnapshot().source, source);
+  assert.deepEqual(core.getNativeFiles(), managed);
 });
 
 test('owned schematic validation rechecks its complete UUID ledger against every new project', () => {
@@ -94,6 +107,10 @@ test('warm owned PCB native merges remain byte-identical through geometry, capti
   const core = new ProjectCore(readExampleProject('emc-flyback-demo'), {
     nativeEntryName: 'project.kicad_pro',
   });
+  const initial = core.getSnapshot();
+  assert.ok([...prepareCleanBoardSource(initial.project!)].length > 0);
+  assert.deepEqual([...prepareCleanBoardSource(initial.project!)], []);
+  assert.equal(core.getSnapshot(), initial);
   const verify = (project: Project, destination?: string) => {
     const actual = projectNativeFiles(project, destination);
     const detached = structuredClone(project);

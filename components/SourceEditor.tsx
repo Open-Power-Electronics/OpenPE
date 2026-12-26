@@ -307,6 +307,7 @@ function SourceEditor({
 }) {
   const fileName = activeFile ?? files?.[0]?.name ?? '';
   const selectedFile = files?.find((file) => file.name === fileName);
+  const isObservation = selectedFile?.observation;
   const readOnly = !!selectedFile?.readOnly;
   const fileLabel = fileName;
   const pdf = selectedFile?.pdf;
@@ -438,7 +439,7 @@ function SourceEditor({
     <section
       className="source-editor"
       aria-label="Project source"
-      data-agent-private={selectedFile?.readOnly || selectedFile?.observation || undefined}
+      data-agent-private={readOnly || isObservation || undefined}
     >
       <header className="source-editor-toolbar">
         <span className="source-editor-title" aria-description={fileLabel || 'Project files'}>
@@ -461,12 +462,13 @@ function SourceEditor({
           </button>
           <button
             type="button"
-            className="source-write-action"
+            className={isObservation ? 'source-write-action' : 'source-write-action tool-button'}
             aria-label={applyLabel}
+            title={isObservation ? undefined : applyLabel}
             aria-description={
               readOnly
                 ? 'Read-only file'
-                : selectedFile?.observation
+                : isObservation
                   ? 'Save changes to this file'
                   : 'Validate and apply all pending native file edits'
             }
@@ -478,12 +480,14 @@ function SourceEditor({
               if (!editor.current?.compositionStarted) onApply();
             }}
           >
-            {selectedFile?.observation ? (
-              <Save size={16} aria-hidden="true" />
+            {isObservation ? (
+              <>
+                <Save size={16} aria-hidden="true" />
+                {applyLabel}
+              </>
             ) : (
-              <Check size={16} aria-hidden="true" />
+              <Check size={17} aria-hidden="true" />
             )}
-            {applyLabel}
           </button>
           {trailingAction}
         </div>

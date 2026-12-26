@@ -13,6 +13,7 @@ import {
   polygonPath,
 } from '../lib/pcb-polygons.ts';
 import { applyPCBFillContours } from '../lib/pcb-fill-preparation.ts';
+import { packDisplayBoard } from '../components/pcbDisplayInput.ts';
 import { analyzePCBConnectivity } from '../lib/pcb-connectivity.ts';
 import { checkPCBGeometry } from '../lib/pcb-rule-check.ts';
 import { defaultPCBDesignRules } from '../lib/design-rule-checks.ts';
@@ -93,7 +94,13 @@ async function request(name, ...messages) {
         reject(new Error(name + ' exited before replying (' + code + ').')),
       );
     });
-    for (const message of messages) worker.postMessage(message);
+    for (const input of messages) {
+      if (name === 'OpenPE saved copper display') {
+        const { message, transfer } = packDisplayBoard(input);
+        worker.postMessage(message, transfer);
+        assert.ok(transfer.length && transfer.every((buffer) => buffer.detached));
+      } else worker.postMessage(input);
+    }
     const { message: result, calls } = await response;
     assert.equal(result.error, undefined);
     if (messages[0] === geometry) {
@@ -186,9 +193,16 @@ function checkDisplay(display, pcb) {
     ),
   );
 }
-const initial = await request('OpenPE saved copper display', { board: basis });
+const initial = await request('OpenPE saved copper display', basis);
 assert.equal(initial.boardId, basis.id);
 checkDisplay(initial.result, basis);
+const noAirwires = structuredClone(basis);
+noAirwires.tracks[0].netId = '';
+assert.ok('zones' in packDisplayBoard(noAirwires).message);
+const zonesOnly = await request('OpenPE saved copper display', noAirwires);
+assert.equal(zonesOnly.result.connectivity, undefined);
+assert.deepEqual(zonesOnly.result.copper, initial.result.copper);
+assert.deepEqual(zonesOnly.result.triangles, initial.result.triangles);
 
 const independent = {
   region: [{ outer: corners, holes: [] }],

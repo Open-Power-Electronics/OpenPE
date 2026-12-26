@@ -2,7 +2,7 @@ import type { PCB } from '../lib/pcb';
 import { isOwnedPCB } from '../lib/immutable-project';
 import type { PCBFillSolver, PCBFillContours } from '../lib/pcb-fill-preparation';
 import type { PCBRuleChecker } from '../lib/pcb-rule-check';
-import { displayPositions, type DisplayInput } from './pcbDisplayInput';
+import { displayPositions, packDisplayBoard, type DisplayInput } from './pcbDisplayInput';
 import { awaitPCBGeometry, configurePCBGeometry } from './pcbGeometryRuntime';
 import {
   type CalculatedDisplay,
@@ -26,7 +26,12 @@ async function calculate<T>(start: () => Worker, input: { board: PCB }, signal: 
   }
 }
 
-function exchange<T>(worker: Worker, input: DisplayInput, signal: AbortSignal): Promise<T> {
+function exchange<T>(
+  worker: Worker,
+  input: DisplayInput | { board: PCB },
+  signal: AbortSignal,
+  transfer: ArrayBuffer[] = [],
+): Promise<T> {
   const boardId = 'board' in input ? input.board.id : input.boardId;
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
@@ -55,7 +60,7 @@ function exchange<T>(worker: Worker, input: DisplayInput, signal: AbortSignal): 
       fail(event.message);
     };
     try {
-      worker.postMessage(input);
+      worker.postMessage(input, transfer);
     } catch (error) {
       close();
       reject(error);
@@ -82,15 +87,23 @@ export function createPCBDisplaySession(
     channel?.worker.terminate();
   }
 
-  async function prepare(channel: Channel, board: PCB, input: DisplayInput, signal: AbortSignal) {
+  async function prepare(
+    channel: Channel,
+    board: PCB,
+    input: DisplayInput,
+    signal: AbortSignal,
+    transfer?: ArrayBuffer[],
+  ) {
     channel.busy = true;
     try {
       const result = await exchange<CalculatedDisplay>(
         channel.worker,
         input,
         AbortSignal.any([signal, channel.stop.signal]),
+        transfer,
       );
       if (current === channel && !signal.aborted) prepareCalculatedDisplay(board, result);
+      if (current === channel && 'zones' in input) dispose();
     } catch {
       // A stale or failed reply must never be associated with a later request.
       if (current === channel) dispose();
@@ -104,12 +117,11 @@ export function createPCBDisplaySession(
       dispose();
       signal.throwIfAborted();
       if (typeof Worker !== 'function' || !import.meta.url || !isOwnedPCB(board)) return;
-      const filled = (zone: PCB['zones'][number]) => Boolean(zone.filledPolygons?.length);
-      if (!board.zones.some(filled) && !board.footprints.some((fp) => fp.zones?.some(filled)))
-        return;
       try {
+        const request = packDisplayBoard(board);
+        if (!request) return;
         current = { worker: start(), basis: board, stop: new AbortController(), busy: false };
-        await prepare(current, board, { board }, signal);
+        await prepare(current, board, request.message, signal, request.transfer);
       } catch {
         // Worker startup failure leaves the ordinary local analysis available.
       }

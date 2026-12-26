@@ -172,7 +172,7 @@ explicitly. Layout and export use the accepted native arcs and saved contours.
 | `examples/` | Six power examples and ten reference circuits                   | [Examples](EXAMPLES.md), [Format](FORMAT.md)          |
 | `resources/`                      | Shared catalog, pinned sources/assets and host resources                  | [Examples](EXAMPLES.md), [Libraries](LIBRARIES.md)    |
 | `tests/`, `scripts/`              | Regressions, generators and opt-in integrations                           | [Engineering](../AGENTS.md#verification-and-delivery) |
-| `rust/pcb-geometry/` | Import-free WebAssembly for KiCad tokenization and PCB geometry | [Format](FORMAT.md), [Layout](LAYOUT.md#examples-and-verification) |
+| `rust/pcb-geometry/` | Import-free WebAssembly for KiCad syntax and PCB geometry | [Format](FORMAT.md), [Layout](LAYOUT.md#examples-and-verification) |
 | `assets/`, `docs/`, root Markdown | Architecture source, subsystem/design/setup contracts                     | This map                                              |
 | `references/`                     | Research snapshots; never imported runtime styling                        | [Reference boundaries](../references/README.md)       |
 
@@ -192,16 +192,23 @@ cloning. Each realm owns separate, bounded scratch buffers and at most one
 prepared [routing outline](LAYOUT.md#bounded-walk-around-routing). The kernel
 uses numeric geometry buffers and bounded UTF-16 windows for KiCad
 S-expressions. It has no access to grants, I/O, project objects or undo.
-During startup, after initialization failure and in hosts without the
-compiler worker, TypeScript supplies both paths. Calculation and parsing
-errors still reject the affected input.
+Until the renderer installs the module, TypeScript supplies both paths.
+In Electron, `server/sexpr-format.mjs` shares a parser across the main
+process services. The first eligible read loads the bundled module from
+`out/` in a package or `public/` during development. A parse error rejects
+the input without a retry through another parser.
 
-`lib/sexpr-lexer.ts` copies up to 32,768 code units at a time for sources
-from 4,096 through 20,000,000 code units. Smaller inputs use the TypeScript
-tokenizer. Rust clears each input window and returns parentheses and offsets
-into the original string. `lib/sexpr.ts` owns the shared grammar, node and
-depth limits, string validation and immutable tree construction. Native
-bytes, file admission and semantic checks stay with the [native reader](FORMAT.md).
+`lib/sexpr-wasm.ts` copies at most 32,768 UTF-16 code units per window for
+sources from 4,096 through 20,000,000 units. The Rust parser checks nesting,
+node counts, quotes, escapes and the single root across windows. It clears
+each input window and returns atom ranges and list boundaries. Complete
+lists carry their lengths. Common two-coordinate `xy`, `size`, `start`, `end`
+and `at` records carry both original numeric spans in one event. The caller
+materializes lists and owns immutable identities. For small inputs and realms
+without a module, `lib/sexpr.ts` scans one atom at a time with the same
+grammar. Long quoted values require no regex backtracking or separate token
+array. Native bytes, units, file admission and semantic checks stay with the
+[native reader](FORMAT.md).
 
 - Electron starts the service and owns native dialogs, resource roots and live opaque project grants. It establishes application data under `OpenPE`, or the explicit `OPENPE_DATA_DIR` override, before applying the native OpenPE name. Former-brand directories and contracts have no migration or fallback.
 - The renderer is static-exported in packaged builds, or uses the local Next.js dev server. It imports no Node APIs; Electron keeps context isolation/sandboxing. Layout calculates gesture copper paths in a renderer Worker using pure shared fill geometry; this worker has no host, native file or document authority.
@@ -546,9 +553,20 @@ capability data or native files. See
 [Layout](LAYOUT.md#saved-zone-fills) for geometry limits and preserved rules.
 
 On first explicit Layout entry with saved fills and no pending Source, Workbench
-loads the editor and starts `components/pcbDisplay.worker.ts` together. The
-Worker reads the accepted board to prepare connectivity, display polygons and
-triangles. These read-only results survive a suspended mount under the exact
+loads the editor and starts `components/pcbDisplay.worker.ts` together.
+It skips the Worker when board zones alone exceed the 60,000-vertex display
+analysis limit and the board cannot support airwire preview. Layout still
+draws the saved native paths and reports connectivity limitations.
+With unavailable airwires and no footprint zones it sends only board zones
+to a single-use Worker. Only a full board can become a reusable basis for
+later footprint placement.
+Each saved set of board or footprint contours crosses the boundary in a fresh
+transferable Float64 buffer. The shared fill codec records each ring's vertex
+count (negative for an island) followed by local x,y pairs. Missing and empty
+fills stay distinct. The Worker owns the decoded point lists and counts them
+against the aggregate vertex limit and, for full boards, the board node limit.
+It prepares connectivity, display polygons and triangles from the accepted
+board. These read-only results survive a suspended mount under the exact
 immutable board key. The first drawing upload consumes the transferred buffers.
 Each editor can retain up to 8 MiB and 256 recent zone meshes for Undo. Their
 keys reference neither the board nor the original polygons. A masked or changed
@@ -630,8 +648,8 @@ triangulator through `drawing/copper.ts`. Workbench can retain a prepared
 display without importing the tessellator or GPU pipeline at startup.
 
 `components/drawing/` is a browser-only GUI adapter for the main Schematic
-and PCB Layout canvases. Each active surface requests one WebGPU device and
-pipeline. Missing adapters, initialization failures and GPU errors leave SVG
+and PCB Layout canvases. Each active surface requests one WebGPU device with
+three pipelines sharing a shader module. Missing adapters, initialization failures and GPU errors leave SVG
 visible. On device loss the controller restores SVG and tries one fresh
 device. Deactivation releases targets, buffers and the device. Reactivation
 starts a new session. Pending initialization cannot publish to a retired
@@ -641,6 +659,12 @@ Geometry uses millimetres relative to a local origin. Each WebGPU instance
 draws a triangle strip. Triangle-only batches submit three vertices per
 instance. Other batches submit four, repeating the third vertex of any
 triangle to preserve paint order without adding a visible face.
+The general buffer holds 12 floats per instance. A single-color triangle
+batch retains seven floats per triangle for the three coordinates and mask
+slot, plus one four-float color uniform. Recoloring the full batch leaves
+its vertices in place. A plain fill interpolates no attributes. A track
+preview switches to the masked shader on the same buffer, carrying local
+coordinates and the mask slot. Mixed colors use the general pipeline.
 The [Layout zoom pass](LAYOUT.md#layout-tools-and-navigation) also uses
 strips for dashed zone outlines, with coverage computed in the fragment shader.
 Each frame submits all changed layers together.
@@ -698,10 +722,13 @@ thirds of the requested density after the maximum reprojection. This
 excludes the grid and passes with labels. Rebasing restores the exact
 density and tight crop even when the last transient camera matches the
 committed pose.
-An unlabelled pass of 2 to 512 primitives also keeps individual bounds
-measured from the packed vertices, up to 16 KiB per pass. It can skip an
-empty view inside the overall bounds, for example when all board edges
-are outside the camera margin. The same two-pixel sampling fringe applies.
+An unlabelled pass of 2 to 512 primitives keeps individual bounds measured
+from the packed vertices, up to 16 KiB per pass. Larger passes group at
+least 32 consecutive primitives per box, up to 192 boxes (6 KiB). They
+submit at most four ordered ranges per layer. Original offsets and mask
+slots survive clipping. The test includes the pan margin, two pixels of
+sampling fringe and a float32 rounding allowance. A range intersecting
+the view stays intact, even when only one primitive could be visible.
 A pass outside the camera margin retains its instance buffer and skips drawing. The
 grid covers the whole frame. A pass exceeding one million instances or failing tessellation
 keeps its SVG paint. The display grid uses the same spacing rules as export.
@@ -959,6 +986,8 @@ TypeScript before building the dependent service bundles. Static validation
 keeps the schema branches read by enum errors and property-key checks.
 Unrecognized generated accesses fail the build. The validators and Node ESM
 services use compact whitespace and retain function names and complete errors.
+The validator generator shares the construction of complete Ajv errors and
+shortens generated local names. Each failure still gets fresh parameters.
 Services share `server/project-format.mjs` for project data. Those that use
 polygon operations import the pinned Clipper implementation once per host
 process from `server/clipper-format.mjs`. The renderer and its workers bundle
@@ -1029,11 +1058,21 @@ renderer. [Home thumbnails](EXAMPLES.md#thumbnail-and-project-data) remain
 available independently. A missing desktop bridge cannot open bundled data.
 The after-pack hook stages and verifies the reviewed native catalog under
 `examples-native/`. Packaging never copies the working tree recursively.
+`scripts/pack-solver-sources.mjs` selects the thermal runtime and build
+materials by host lock, verifies the original solver source hashes and
+streams the gzip archives through Zstandard. For gzip inputs of 8 MiB or
+larger, long-distance matching uses a 64 MiB window, rising to 128 MiB
+from 32 MiB of input. The ignored cache key includes the upstream hash,
+codec version, level and window profile. Even a cache hit must match
+every byte of the original TAR after decompression at the destination.
+See [solver sources](DEVELOPMENT.md#installed-solver-sources) for extraction.
 
 The package includes runtime dependencies and matching optional dependencies.
 PDF.js retains its package entry, legacy reader and worker, fonts, character
 maps, colour profiles and WebAssembly. File filters omit the viewer, duplicate
-builds and selected source maps from PDF.js and QuickJS. The plugin worker
+builds and selected source maps from PDF.js and QuickJS. The CFB reader
+uses the Node entry point. Its duplicate browser builds, Flow copy and
+development files stay out of the archive. The plugin worker
 loads only the [synchronous release build](LIBRARIES.md#licenses-and-replaceable-parser)
 of QuickJS.
 The command then runs
@@ -1044,7 +1083,8 @@ packaged service, including `express`, `occt-import-js`, `pdfjs-dist`, and
 For CommonJS `main` entries such as `cfb`'s `./cfb`, the checker uses Node
 resolution and requires both the declared and resolved paths to stay inside
 the dependency's directory. Export and executable paths remain exact.
-It also runs a local plugin in the packaged sandbox, exercises both KiCad
+It also parses the native EMC schematic and board through the packaged host
+and its bundled Rust module, runs a local plugin in the packaged sandbox, exercises both KiCad
 catalogs, reads each [pinned STEP source](LIBRARIES.md#step-access-and-previews)
 and [display mesh](LIBRARIES.md#assembly-lifetime-and-caches), and checks
 the packed blocks, notices, dynamic PDF.js resources and
@@ -1068,7 +1108,7 @@ and the packaged solver hashes. Linux desktop metadata matches
 and sets directories and executables to 0755, other files to 0644. Umask 022
 keeps later `.desktop` entries readable after root-owned installation.
 
-Shared `extraResources` are native examples with their notices and portable assets, the project group, the
+Shared `extraResources` include the
 [desktop KiCad library subset](LIBRARIES.md#resources-and-preparation),
 `resources/thermal/1`, the [Pulsim](DEVELOPMENT.md#pulsim-build) notice, Eigen source and the
 ngspice manifest and source notice. Each target adds only its own Pulsim
@@ -1181,7 +1221,7 @@ include `tests/model-resource-capabilities.test.ts`,
 | --- | --- |
 | Architecture/Core/API | `npm run check:architecture`; Core, capabilities, lifecycle and Agent-capability tests |
 | Native Source/save/recovery | Native-save/materialization, workspace-state/storage/recovery-store/recovery-ipc/bridge/close tests; `check-native-source-ui.mjs` |
-| Home catalog, discovery and recovery | `tests/reference-home.test.ts`, `tests/home-distribution.test.ts`, `tests/sexpr-lexer.test.ts`, `tests/power-examples.test.ts`, `tests/example-projects.test.ts`, `tests/prepared-examples.test.ts`, [fixture index](../tests/fixtures/README.md) |
+| Home catalog, discovery and recovery | `tests/reference-home.test.ts`, `tests/home-distribution.test.ts`, `tests/sexpr-wasm.test.ts`, `tests/power-examples.test.ts`, `tests/example-projects.test.ts`, `tests/prepared-examples.test.ts`, [fixture index](../tests/fixtures/README.md) |
 | Recent projects | `tests/recent-projects.test.ts`, `tests/desktop-recent.test.ts`, `check-recent-ui.mjs` |
 | Desktop update checks | `tests/desktop-update.test.ts`, `tests/desktop-update-install.test.ts`, `tests/desktop-update-macos.test.ts`, `tests/desktop-update-debian.test.ts`, `tests/desktop-update-relaunch.test.ts`, `tests/desktop-startup.test.ts`, `tests/desktop-identity.test.ts`, `tests/workspace-close.test.ts` |
 | Full editing workflows | `check-home-editing-ui.mjs`; `check-emc-editing-workflow-ui.mjs` |

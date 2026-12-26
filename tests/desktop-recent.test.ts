@@ -8,6 +8,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import * as projectFormat from '../server/project-format.mjs';
+import * as parser from '../server/sexpr-format.mjs';
 import { atomicWrite } from '../server/atomic-write.mjs';
 import { createBlankProject } from '../lib/create-blank-project';
 import { projectNativeFiles } from '../lib/project';
@@ -79,6 +80,7 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
       Menu: { setApplicationMenu() {} },
     },
     'node:path': path,
+    'node:fs': { readFileSync },
     'node:fs/promises': {},
     '../resources/example-catalog/home-manifest.json': {
       ...homeManifest,
@@ -119,6 +121,7 @@ test('desktop Recent uses accepted native files, reactivates grants and rejects 
       },
     },
     '../server/project-format.mjs': projectFormat,
+    '../server/sexpr-format.mjs': parser,
     '../server/example-models.mjs': { createSimulationModelStore() {} },
     '../server/project-history.mjs': { ProjectHistory: class {} },
     '../server/example-projects.mjs': { ExampleProjects },

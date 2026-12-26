@@ -42,6 +42,8 @@ function desktopStartup({
   const opened: unknown[] = [];
   const modelPreparations: unknown[][] = [];
   const exampleRoots: string[] = [];
+  const parserReads: string[] = [];
+  let loadParser: (() => WebAssembly.Module) | undefined;
   const saveRoots: string[] = [];
   const recent: string[] = [];
   const changed: string[] = [];
@@ -134,6 +136,11 @@ function desktopStartup({
     },
     '../server/example-footprints.mjs': { prepareExampleFootprints: async () => {} },
     '../server/project-format.mjs': {},
+    '../server/sexpr-format.mjs': {
+      deferSExprParser(read: () => WebAssembly.Module) {
+        loadParser = read;
+      },
+    },
     '../server/enclosure-step.mjs': {},
     '../server/manufacturing-format.mjs': {},
   };
@@ -185,6 +192,12 @@ function desktopStartup({
     },
     'node:path': path,
     'node:fs/promises': {},
+    'node:fs': {
+      readFileSync(file: string) {
+        parserReads.push(file);
+        return readFileSync(path.resolve('public/pcb-geometry.wasm'));
+      },
+    },
     '../resources/example-catalog/home-manifest.json': homeManifest,
     './file-grants.cjs': {
       FileGrants: class {
@@ -285,6 +298,10 @@ function desktopStartup({
     lifecycle,
     quitAttempts,
     exampleRoots,
+    parserReads,
+    get loadParser() {
+      return loadParser;
+    },
     saveRoots,
     recent,
     changed,
@@ -309,6 +326,20 @@ function desktopStartup({
     },
   };
 }
+
+test('Home defers KiCad parser reads and the host selects only its own module', async () => {
+  for (const packaged of [true, false]) {
+    const startup = desktopStartup({ packaged, env: { OPENPE_TEST: '1' } });
+    await startup.bootstrap;
+    assert.deepEqual(startup.parserReads, []);
+    assert.ok(startup.loadParser);
+    const module = startup.loadParser();
+    assert.deepEqual(startup.parserReads, [
+      path.resolve(packaged ? 'out' : 'public', 'pcb-geometry.wasm'),
+    ]);
+    assert.equal(typeof new WebAssembly.Instance(module).exports.sexpr_parse, 'function');
+  }
+});
 
 test('packaged Chromium chooses only shipped languages before opening a window', async () => {
   for (const [preferred, requested, expected] of [

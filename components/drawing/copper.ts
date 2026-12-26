@@ -1,6 +1,11 @@
-import type { PCB } from '@/lib/pcb';
+import type { BoardZone, PCB } from '@/lib/pcb';
 import { analyzePCBConnectivity } from '@/lib/pcb-connectivity';
-import { borrowFilledCopperPolygons, worldZones, type Polygon } from '@/lib/pcb-polygons';
+import {
+  borrowFilledCopperPolygons,
+  filledZonePolygons,
+  worldZones,
+  type Polygon,
+} from '@/lib/pcb-polygons';
 import {
   copperGeometryKey,
   exceedsCopperDisplayLimit,
@@ -10,16 +15,18 @@ import { triangulateDrawing } from './batch';
 
 /** Initial display reads the accepted board. A fill transaction computes
  * the same derivatives after solving. Neither calculation edits the input. */
-export function calculateDisplay(board: PCB): CalculatedDisplay {
+export function calculateDisplay(input: PCB | BoardZone[]): CalculatedDisplay {
   const display: CalculatedDisplay = {};
   try {
-    display.connectivity = analyzePCBConnectivity(board);
+    if (!Array.isArray(input)) display.connectivity = analyzePCBConnectivity(input);
   } catch {
     // Let the view report or retry the exact calculation.
   }
   try {
-    if (!exceedsCopperDisplayLimit(worldZones(board))) {
-      display.copper = borrowFilledCopperPolygons(board);
+    if (!exceedsCopperDisplayLimit(Array.isArray(input) ? input : worldZones(input))) {
+      display.copper = Array.isArray(input)
+        ? filledZonePolygons(input)
+        : borrowFilledCopperPolygons(input);
       display.triangles = new Map(
         [...display.copper].map(([id, polygons]) => [
           id,

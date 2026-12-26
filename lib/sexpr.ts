@@ -1,5 +1,5 @@
 import { isOwnedProjectNode, recordOwnedProjectNode } from './immutable-project-ownership.mjs';
-import { nativeTokens } from './sexpr-lexer';
+import { parseNativeSExpr, syntaxErrors } from './sexpr-wasm';
 import { MAX_NATIVE_PCB_BYTES, MAX_PROJECT_BYTES, MAX_PROJECT_NODES } from './project-size-limits';
 
 export type SExpr = (string | SExpr)[];
@@ -10,7 +10,7 @@ export function copySExpr(node: SExpr): SExpr {
   return copyList(node, 0);
 }
 function copyList(node: SExpr, depth: number): SExpr {
-  if (depth > maxDepth || !Array.isArray(node)) throw new Error('Invalid S-expression structure.');
+  if (depth > maxDepth || !Array.isArray(node)) throw new Error(syntaxErrors.structure);
   const result: SExpr = new Array(node.length);
   for (let i = 0; i < node.length; i++) {
     const item = node[i];
@@ -28,7 +28,7 @@ export function decodeKiCadString(value: string): string {
       ? value.replace(/\\[\s\S]|\t/g, (token) => (token === '\t' ? '\\t' : token))
       : value,
   );
-  if (typeof decoded !== 'string') throw new Error('Invalid string.');
+  if (typeof decoded !== 'string') throw new Error(syntaxErrors.string);
   return decoded;
 }
 const atom = (v: string | SExpr | undefined): string =>
@@ -72,10 +72,22 @@ export function parseOwnedSExpr(
   if (typeof source !== 'string') throw new Error('Expected primitive S-expression text.');
   return parseSExprValue(source, maxLength, true, maxNodes);
 }
-function scriptTokens(source: string) {
-  const tokens = source.match(/"(?:\\.|[^"\\])*"|[()]|[^\s()]+/g) || [];
-  let index = 0;
-  return () => tokens[index++];
+function sealList(list: SExpr) {
+  Object.freeze(list);
+  recordOwnedProjectNode(list);
+}
+
+const leftParen = 40;
+const rightParen = 41;
+const doubleQuote = 34;
+const backslash = 92;
+
+function separator(code: number): boolean {
+  return (
+    code === 32 ||
+    (code >= 9 && code <= 13) ||
+    (code >= 0xa0 && /\s/.test(String.fromCharCode(code)))
+  );
 }
 
 function parseSExprValue(
@@ -90,21 +102,46 @@ function parseSExprValue(
         ? 'Native PCB files over 20 MB are not supported.'
         : 'Files over 8 MB are not supported in this preview.',
     );
-  const next = nativeTokens(source) ?? scriptTokens(source);
+  const parsed = parseNativeSExpr(source, maxNodes, owned ? sealList : undefined);
+  if (parsed) return parsed;
+  // Read only the next atom. Repeated regex alternatives can exhaust the
+  // engine's stack on a single quoted value within the native PCB limit.
+  let cursor = 0;
+  function next(): string | undefined {
+    let pos = cursor;
+    while (pos < source.length && separator(source.charCodeAt(pos))) pos++;
+    if (pos >= source.length) return;
+    const start = pos;
+    const first = source.charCodeAt(pos++);
+    if (first === doubleQuote) {
+      // Check escapes in read() after charging this atom to the node budget.
+      while (pos < source.length) {
+        const code = source.charCodeAt(pos++);
+        if (code === doubleQuote) break;
+        if (code === backslash) pos++;
+      }
+    } else if (first !== leftParen && first !== rightParen) {
+      while (pos < source.length) {
+        const code = source.charCodeAt(pos);
+        if (code === leftParen || code === rightParen || separator(code)) break;
+        pos++;
+      }
+    }
+    cursor = pos;
+    return source.slice(start, pos);
+  }
   let nodes = 0;
   const bounded = (depth: number) => {
     if ((owned && depth > 80) || (maxNodes !== undefined && ++nodes > maxNodes))
-      throw new Error(
-        'Invalid OpenPE project: document nesting or object count exceeds the supported limit.',
-      );
+      throw new Error(syntaxErrors.limit);
   };
   function read(depth: number, opening: string | undefined): SExpr {
     bounded(depth);
-    if (depth > maxDepth || opening !== '(') throw new Error('Invalid S-expression structure.');
+    if (depth > maxDepth || opening !== '(') throw new Error(syntaxErrors.structure);
     const list: SExpr = [];
     for (;;) {
       const t = next();
-      if (t === undefined) throw new Error('Unbalanced schematic parentheses.');
+      if (t === undefined) throw new Error(syntaxErrors.unbalanced);
       if (t === ')') break;
       if (t === '(') list.push(read(depth + 1, t));
       else {
@@ -113,48 +150,59 @@ function parseSExprValue(
           try {
             decodeKiCadString(t);
           } catch {
-            throw new Error('Invalid string.');
+            throw new Error(syntaxErrors.string);
           }
         }
         list.push(t);
       }
     }
-    if (owned) {
-      Object.freeze(list);
-      recordOwnedProjectNode(list);
-    }
+    if (owned) sealList(list);
     return list;
   }
   const root = read(0, next());
-  if (next() !== undefined) throw new Error('Unexpected trailing file content.');
+  if (next() !== undefined) throw new Error(syntaxErrors.trailing);
   return root;
 }
-const ownedSExprText = new WeakMap<SExpr, Map<number, string>>();
+
+type Rendered = { depth: number; source: string; payload?: string };
+const ownedText = new WeakMap<SExpr, Rendered[]>();
+
+// Stop caching at the first owned record in each branch. The enclosing
+// string already contains the output of its nested lists.
+function rendered(node: SExpr, depth: number): Rendered {
+  const variants = ownedText.get(node);
+  const cached = variants?.find((item) => item.depth === depth);
+  if (cached) return cached;
+  const entry = { depth, source: formatSExpr(node, depth, false) };
+  if (variants) {
+    if (variants.length === 3) variants.shift();
+    variants.push(entry);
+  } else ownedText.set(node, [entry]);
+  return entry;
+}
+
 export function writeSExpr(n: SExpr, depth = 0): string {
+  return formatSExpr(n, depth, true);
+}
+
+function formatSExpr(n: SExpr, depth: number, reusable: boolean): string {
   // Filled contours can contain hundreds of thousands of these leaves.
   // Keep the original atoms, including any native precision and spelling.
   if (n.length === 3 && n[0] === 'xy' && typeof n[1] === 'string' && typeof n[2] === 'string')
     return `(xy ${n[1]} ${n[2]})`;
-  const owned = isOwnedProjectNode(n);
-  const cached = owned ? ownedSExprText.get(n)?.get(depth) : undefined;
-  if (cached !== undefined) return cached;
-  if (!n.some(Array.isArray)) return `(${n.join(' ')})`;
+  if (reusable && isOwnedProjectNode(n)) return rendered(n, depth).source;
   let s = '(';
-  const prefix = '\n' + '  '.repeat(depth + 1);
-  n.forEach((v, i) => {
-    s += Array.isArray(v) ? prefix + writeSExpr(v, depth + 1) : `${i ? ' ' : ''}${v}`;
-  });
-  const source = s + ')';
-  if (owned) {
-    const variants = ownedSExprText.get(n) ?? new Map<number, string>();
-    variants.set(depth, source);
-    while (variants.size > 3) variants.delete(variants.keys().next().value!);
-    ownedSExprText.set(n, variants);
+  let prefix = '';
+  for (let i = 0; i < n.length; i++) {
+    const v = n[i];
+    if (Array.isArray(v)) {
+      prefix ||= '\n' + '  '.repeat(depth + 1);
+      s += prefix + formatSExpr(v, depth + 1, reusable);
+    } else s += i ? ' ' + v : v;
   }
-  return source;
+  return s + ')';
 }
 
-const ownedSExprJsonPayload = new WeakMap<SExpr, Map<number, string>>();
 const jsonTextPayload = (source: string) => JSON.stringify(source).slice(1, -1);
 
 /** Private native assembly can encode the same merged syntax without scanning
@@ -162,14 +210,8 @@ const jsonTextPayload = (source: string) => JSON.stringify(source).slice(1, -1);
  * JSON string concatenation cannot split a Unicode surrogate pair. */
 export function writeSExprJsonPayload(node: SExpr, depth = 0): string {
   if (isOwnedProjectNode(node)) {
-    const cached = ownedSExprJsonPayload.get(node)?.get(depth);
-    if (cached !== undefined) return cached;
-    const payload = jsonTextPayload(writeSExpr(node, depth));
-    const variants = ownedSExprJsonPayload.get(node) ?? new Map<number, string>();
-    variants.set(depth, payload);
-    while (variants.size > 3) variants.delete(variants.keys().next().value!);
-    ownedSExprJsonPayload.set(node, variants);
-    return payload;
+    const entry = rendered(node, depth);
+    return (entry.payload ??= jsonTextPayload(entry.source));
   }
   if (!node.some(Array.isArray)) return jsonTextPayload(writeSExpr(node, depth));
   let payload = '(';

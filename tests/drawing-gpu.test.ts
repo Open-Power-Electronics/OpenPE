@@ -73,7 +73,7 @@ const rect = (x: number, y: number, w: number, h: number) => [
   { x, y: y + h },
 ];
 
-test('the two pipelines share a finite, origin-relative instance layout and camera block', () => {
+test('drawing geometry shares a finite, origin-relative instance layout and camera block', () => {
   const start = { x: 1e6, y: -1e6 };
   const end = { x: start.x + 0.001, y: start.y };
   const { instances, origin } = draw((batch) => {
@@ -1095,6 +1095,7 @@ function withGlobals(t: TestContext, globals: Record<string, unknown>) {
 
 test('drawing targets grow within device limits, size each strip and rebind the shared atlas', async (t) => {
   const vertices: number[] = [];
+  let uploaded: Float32Array | undefined;
   const draws: number[][] = [];
   const textures: number[][] = [];
   const bound: number[][] = [];
@@ -1102,21 +1103,26 @@ test('drawing targets grow within device limits, size each strip and rebind the 
   const device = {
     limits: { maxTextureDimension2D: 4096, maxBufferSize: 65536 },
     createShaderModule() {},
-    createRenderPipelineAsync({ primitive }: GPURenderPipelineDescriptor) {
+    createRenderPipelineAsync({ primitive, vertex }: GPURenderPipelineDescriptor) {
       assert.equal(primitive?.topology, 'triangle-strip');
-      return { getBindGroupLayout() {} };
+      return { getBindGroupLayout() {}, entry: vertex.entryPoint };
     },
     createSampler() {},
     createTexture({ size }: { size: number[] }) {
       textures.push(size);
       return { createView: () => size };
     },
-    createBindGroup: ({ entries }: GPUBindGroupDescriptor) => [...entries][1].resource,
+    createBindGroup: ({ entries }: GPUBindGroupDescriptor) => [...entries][1]?.resource ?? [],
     createBuffer({ size, usage }: GPUBufferDescriptor) {
       if (usage & GPUBufferUsage.VERTEX) vertices.push(size);
-      return { size, destroy() {} };
+      return { size, usage, destroy() {} };
     },
-    queue: { writeTexture() {}, writeBuffer() {} },
+    queue: {
+      writeTexture() {},
+      writeBuffer(buffer: GPUBuffer, _offset: number, data: Float32Array) {
+        if (buffer.usage & GPUBufferUsage.VERTEX) uploaded = data;
+      },
+    },
     addEventListener() {},
     destroy() {},
     lost: lost.promise,
@@ -1148,6 +1154,7 @@ test('drawing targets grow within device limits, size each strip and rebind the 
   assert.equal(vertices.at(-1), device.limits.maxBufferSize);
   assert.throws(() => target.upload(data(1366)), /buffer limit/);
   const pass = {
+    setPipeline() {},
     setBindGroup: (_index: number, view: number[]) => bound.push(view),
     setVertexBuffer() {},
     draw: (vertices: number, count: number) => draws.push([vertices, count]),
@@ -1170,13 +1177,76 @@ test('drawing targets grow within device limits, size each strip and rebind the 
   overlay.layer(new Float32Array(8), 3)(pass);
   const full = [atlasWidth, atlasHeight];
   assert.deepEqual(textures, [[1, 1], full]);
-  assert.deepEqual(bound, [[1, 1], full, full, full]);
+  assert.deepEqual(bound, [[1, 1], full, [], full]);
   assert.deepEqual(draws, [
     [4, 1365],
     [4, 1365],
     [3, 2],
     [4, 3],
   ]);
+  // Two separated visible ranges, including the last partial group. Keep
+  // their original firstInstance offsets even with a large local origin.
+  const grouped = draw((batch) => {
+    for (let i = 0; i < 1365; i++)
+      batch.disk({ x: 1e6 + (i < 128 || i >= 1303 ? 0 : 500), y: -1e6 }, 1, ink);
+  });
+  assert.ok(grouped.bounds?.regions && grouped.bounds.regions.length <= 192 * 4);
+  target.upload(grouped);
+  const ranges: number[][] = [];
+  const clipped: GPURenderPassEncoder = {
+    ...pass,
+    draw(vertices, count = 1, first = 0, index = 0) {
+      ranges.push([vertices, count, first, index]);
+    },
+  };
+  const pan = (offset: number, count = 1365) => {
+    const view = { x: 1e6 + offset, y: -1e6 - 5, width: 10, height: 10 };
+    target.layer(drawingCamera(view, grouped.origin, 100, 100, 100), count)(clipped);
+    return ranges.splice(0);
+  };
+  const group = grouped.bounds.regionSize!;
+  const tail = Math.floor(1303 / group) * group;
+  assert.deepEqual(pan(-5), [
+    [4, 128, 0, 0],
+    [4, 1365 - tail, 0, tail],
+  ]);
+  assert.deepEqual(pan(1.05, 7), [[4, 7, 0, 0]]);
+  // The group straddling both clusters is conservatively retained.
+  assert.deepEqual(pan(240), [[4, group, 0, tail]]);
+  assert.deepEqual(pan(240, tail), []);
+  assert.deepEqual(pan(495), [[4, tail + group - 128, 0, 128]]);
+  const fill = backend.target(canvas);
+  const packet = (color: Ink, second = color) =>
+    draw((batch) => {
+      for (let i = 0; i < 50; i++) batch.triangles(triangles, i ? color : second, i + 1);
+    });
+  const original = packet(ink);
+  assert.ok(fill.upload(original));
+  assert.equal(vertices.at(-1), 100 * 28);
+  assert.deepEqual(
+    uploaded,
+    original.instances.filter((_, i) => i % instanceFloats < 7),
+  );
+  const retained = uploaded;
+  const shaders: string[] = [];
+  const previewPass = {
+    ...pass,
+    setPipeline: ({ entry }: { entry: string }) => shaders.push(entry),
+  } as unknown as GPURenderPassEncoder;
+  for (const mask of [undefined, new Float32Array([1, 0, 0, 0]), undefined])
+    fill.layer(new Float32Array(8), 100, mask)(previewPass);
+  assert.deepEqual(shaders, ['solidVertex', 'maskedVertex', 'solidVertex']);
+  assert.equal(uploaded, retained);
+  const red: Ink = [1, 0, 0, 0.5];
+  assert.ok(fill.upload(packet(red)), 'A color-only change must repaint.');
+  assert.equal(uploaded, retained, 'Uniform color changes must reuse the vertex buffer.');
+  assert.ok(!fill.upload(packet(red)));
+  const mixed = packet(red, ink);
+  assert.ok(fill.upload(mixed));
+  assert.deepEqual(uploaded, mixed.instances);
+  assert.ok(fill.upload(original));
+  assert.equal(uploaded?.byteLength, 100 * 28);
+  fill.dispose();
   lost.resolve();
   await lost.promise;
   assert.deepEqual(failures, [true]);

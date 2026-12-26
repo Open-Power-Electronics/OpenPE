@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -13,6 +13,8 @@ const ref = 'refs/heads/main';
 const objectId = /^[0-9a-f]{40}$/;
 const maxSource = MAX_NATIVE_PCB_SNAPSHOT_BYTES;
 const snapshotFile = 'project.openpe.json';
+const authorName = 'OpenPE';
+const authorEmail = 'local@openpe.invalid';
 
 // Only the exact native snapshot validated for this open may skip the second
 // parse. Caller-provided history and Git reads still go through canonical().
@@ -45,6 +47,7 @@ export class ProjectHistory {
     for (const child of this.children) child.kill();
   }
 
+  /** @param {string | string[]} [input] Pass large blobs separately from Git framing. */
   async run(repo, args, input = '', limit = 1_000_000, allowed = [0]) {
     if (this.closed) throw new Error('Version history is shutting down.');
     // Ignore inherited repository, config, credential and identity overrides.
@@ -56,10 +59,10 @@ export class ProjectHistory {
       GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
       GIT_TERMINAL_PROMPT: '0',
       GIT_NO_REPLACE_OBJECTS: '1',
-      GIT_AUTHOR_NAME: 'OpenPE',
-      GIT_AUTHOR_EMAIL: 'local@openpe.invalid',
-      GIT_COMMITTER_NAME: 'OpenPE',
-      GIT_COMMITTER_EMAIL: 'local@openpe.invalid',
+      GIT_AUTHOR_NAME: authorName,
+      GIT_AUTHOR_EMAIL: authorEmail,
+      GIT_COMMITTER_NAME: authorName,
+      GIT_COMMITTER_EMAIL: authorEmail,
     });
     return new Promise((resolve, reject) => {
       const child = spawn(
@@ -117,7 +120,10 @@ export class ProjectHistory {
           );
         else resolve({ text: Buffer.concat(out).toString('utf8'), code });
       });
-      child.stdin.end(input);
+      if (Array.isArray(input)) {
+        for (const chunk of input) child.stdin.write(chunk);
+        child.stdin.end();
+      } else child.stdin.end(input);
     });
   }
 
@@ -179,6 +185,33 @@ export class ProjectHistory {
     );
     const tree = await this.run(repo, ['mktree'], snapshotTreeEntry(blob) + '\n');
     return this.checkId(tree.text.trim());
+  }
+
+  // Write the three seed objects in one Git process. Reset the unique
+  // in-memory branch before the pack is closed, leaving publication solely
+  // to update-ref with its expected old ID. Only the length-delimited blob
+  // comes from the example. No project text is a fast-import command.
+  async #writeExampleSeed(repo, content) {
+    const staging = 'refs/openpe/' + randomUUID();
+    const identity = `${authorName} <${authorEmail}> ${Math.floor(Date.now() / 1000)} +0000`;
+    const header =
+      `commit ${staging}\nmark :1\ncommitter ${identity}\ndata 5\ninit\n\n` +
+      `M 100644 inline ${snapshotFile}\ndata ${Buffer.byteLength(content)}\n`;
+    const result = await this.run(
+      repo,
+      [
+        '-c',
+        'fastimport.unpackLimit=1',
+        '-c',
+        'pack.compression=1',
+        'fast-import',
+        '--quiet',
+        '--done',
+      ],
+      [header, content, `\n\nget-mark :1\nreset ${staging}\n\ndone\n`],
+      4000,
+    );
+    return this.checkId(result.text.trim());
   }
 
   checkId(id) {
@@ -309,8 +342,8 @@ export class ProjectHistory {
             !objectId.test(id) ||
             type !== 'commit' ||
             previous !== '' ||
-            author !== 'OpenPE' ||
-            email !== '<local@openpe.invalid>' ||
+            author !== authorName ||
+            email !== `<${authorEmail}>` ||
             subject !== 'init'
           )
             return;
@@ -323,8 +356,7 @@ export class ProjectHistory {
           if (tree === snapshotTreeEntry(blob)) return;
         }
       }
-      const tree = await this.writeSnapshotTree(repo, content);
-      const id = this.checkId((await this.run(repo, ['commit-tree', tree], 'init\n')).text.trim());
+      const id = await this.#writeExampleSeed(repo, content);
       await this.run(repo, ['update-ref', ref, id, parent ?? '0'.repeat(40)]);
       if (parent) {
         // Prune the superseded automatic seed.

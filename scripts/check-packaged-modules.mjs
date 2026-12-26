@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { catalogSteps } from './pack-libraries.mjs';
 import { checkInstalledExamples } from './pack-examples.mjs';
+import { checkInstalledSolvers } from './pack-solver-sources.mjs';
 import { stepPreviewLock, stepPreviewLockFile } from '../server/step-previews.mjs';
 import { emcFlybackModelLock, powerModelLock } from '../server/example-models-lock.mjs';
 import {
@@ -165,11 +166,15 @@ function contained(file, directory) {
 
 // CommonJS main can omit its extension. Resolve the declared path inside the
 // package, without falling back to an ancestor's copy of the dependency.
-export function packagedMain(directory, manifest) {
+export function packagedMain(
+  directory,
+  manifest,
+  resolve = (file, specifier) => createRequire(file).resolve(specifier),
+) {
   const entry = path.resolve(directory, manifest.main);
   if (!contained(entry, directory))
     throw new Error(`${manifest.name} entry escapes the package: ${manifest.main}`);
-  const resolved = createRequire(path.join(directory, 'package.json')).resolve(entry);
+  const resolved = resolve(path.join(directory, 'package.json'), entry);
   if (!contained(resolved, directory))
     throw new Error(`${manifest.name} entry escapes the package: ${resolved}`);
   return path.relative(directory, resolved);
@@ -339,6 +344,35 @@ async function checkPackagedSandbox(asarPath) {
   }
 }
 
+async function checkPackagedParser(asarPath, resources) {
+  const kernel = readFileSync(path.join(asarPath, 'out/pcb-geometry.wasm'));
+  if (!kernel.equals(readFileSync(path.join(root, 'public/pcb-geometry.wasm'))))
+    throw new Error('Missing or changed KiCad parser in packaged WebAssembly.');
+  const service = (name) => import(pathToFileURL(path.join(asarPath, 'server', name)).href);
+  const { deferSExprParser } = await service('sexpr-format.mjs');
+  const { projectFromNativeFiles } = await service('project-format.mjs');
+  let loads = 0;
+  deferSExprParser(() => {
+    loads++;
+    return new WebAssembly.Module(kernel);
+  });
+  const files = ['emc-flyback.kicad_sch', 'emc-flyback.kicad_pcb'].map((name) => ({
+    name,
+    source: readFileSync(path.join(resources, 'examples-native', 'emc-flyback', name), 'utf8'),
+  }));
+  const project = projectFromNativeFiles({ entry: files[0].name, files });
+  if (
+    loads !== 1 ||
+    !project.schematic.parts.length ||
+    !project.pcb?.footprints.length ||
+    files.some(({ source }, i) => project.nativeFiles?.files[i]?.source !== source)
+  )
+    throw new Error(
+      'The packaged service did not parse the native example with the shared kernel.',
+    );
+  console.log('Verified the packaged KiCad parser on the native EMC schematic and board.');
+}
+
 async function checkPackagedModules({ resources, host }) {
   const asarPath = path.join(resources, 'app.asar');
   const unpackedPath = `${asarPath}.unpacked`;
@@ -353,6 +387,7 @@ async function checkPackagedModules({ resources, host }) {
     throw new Error('Packaged Pulsim lock or notices changed.');
   checkPackagedExamples(path.join(resources, 'examples-native'));
   checkInstalledExamples(path.join(resources, 'examples-native'));
+  await checkInstalledSolvers(resources);
   if (process.platform !== 'darwin') {
     const locales = readdirSync(path.join(resources, '..', 'locales'))
       .filter((name) => name.endsWith('.pak'))
@@ -502,7 +537,7 @@ async function checkPackagedModules({ resources, host }) {
     if (manifest.exports && typeof manifest.exports === 'object') return null;
     if (manifest.main === false) return null;
     if (typeof manifest.main === 'string' && manifest.main)
-      return packagedMain(directory, manifest);
+      return packagedMain(directory, manifest, resolveInside);
     return existsSync(path.join(directory, 'index.js')) ? 'index.js' : null;
   };
   const findPackagedPackage = (name, fromFile) => {
@@ -615,6 +650,7 @@ async function checkPackagedModules({ resources, host }) {
   requireFrom(serverEntry)(host.canvas);
   const before = new Set(Object.keys(requireFrom(serverEntry).cache));
   for (const file of importFiles) await import(pathToFileURL(file).href);
+  await checkPackagedParser(asarPath, resources);
   await checkPackagedLibraries(resources, asarPath);
   await checkPackagedSandbox(asarPath);
   for (const file of Object.keys(requireFrom(serverEntry).cache)) {

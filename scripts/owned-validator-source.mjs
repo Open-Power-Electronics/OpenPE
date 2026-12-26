@@ -110,6 +110,7 @@ export function ownedValidatorSource(source) {
   if (parsed.parseDiagnostics.length)
     throw new Error('Generated schema validator has syntax errors.');
   const edits = schemaEdits(parsed);
+  const fields = ['instancePath', 'schemaPath', 'keyword', 'params', 'message'];
   let validators = 0;
   for (const node of parsed.statements) {
     if (!ts.isFunctionDeclaration(node) || !/^validate\d+$/.test(node.name?.text ?? '')) continue;
@@ -129,6 +130,25 @@ export function ownedValidatorSource(source) {
         throw new Error(`Context-sensitive generated validation requires review: ${name}.`);
       if (ts.isThis(child))
         throw new Error(`Context-sensitive generated validation requires review: ${name}.`);
+      // Share the repeated keys of complete Ajv errors. Keep every expression
+      // in its original scope and order, including per-failure params objects.
+      if (
+        ts.isObjectLiteralExpression(child) &&
+        child.properties.length === fields.length &&
+        child.properties.every(
+          (field, i) =>
+            ts.isPropertyAssignment(field) &&
+            ts.isIdentifier(field.name) &&
+            field.name.text === fields[i],
+        )
+      ) {
+        const args = child.properties.map((field) => field.initializer.getText(parsed));
+        edits.push({
+          start: child.getStart(parsed),
+          end: child.getEnd(),
+          text: `__openpeIssue(${args.join(',')})`,
+        });
+      }
       if (
         ts.isReturnStatement(child) &&
         child.expression &&
@@ -160,6 +180,7 @@ export function ownedValidatorSource(source) {
   if (!validators) throw new Error('No generated schema validators were found.');
   const output = [
     'import {wasValidatedOwned as __openpeWasValidatedOwned,rememberValidatedOwned as __openpeRememberValidatedOwned} from "./immutable-project-ownership.mjs";\n',
+    `function __openpeIssue(${fields}){return {${fields}}}\n`,
   ];
   let offset = 0;
   for (const { start, end, text } of edits.sort((a, b) => a.start - b.start)) {

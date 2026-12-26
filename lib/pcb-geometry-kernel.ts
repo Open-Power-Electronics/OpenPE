@@ -3,13 +3,14 @@ import { segmentDistance } from './pcb-collision';
 import { MAX_SAVED_PCB_FILL_VERTICES } from './project-size-limits';
 import type { CopperLayer, PCB } from './pcb';
 import { pcbCopperLayers } from './pcb-layer-stack';
-import { installSExprLexer, type SExprLexer } from './sexpr-lexer';
+import { installSExprParser } from './sexpr-wasm';
 import type { Polygon } from './pcb-polygons';
 import type { PCBTrackAnchor } from './pcb-track-anchors';
 
 type Track = PCB['tracks'][number];
 type Anchor = Pick<PCBTrackAnchor, 'layers' | 'polygon'>;
-type Kernel = SExprLexer & {
+type Kernel = WebAssembly.Exports & {
+  memory: WebAssembly.Memory;
   reserve(words: number): number;
   output(): number;
   coordinates(): number;
@@ -83,9 +84,6 @@ function createPCBGeometry(module: WebAssembly.Module) {
         'filter_copper',
         'sweep_crossings',
         'join_contour',
-        'sexpr_input',
-        'sexpr_scan',
-        'sexpr_output',
       ] as const
     ).every((key) => typeof wasm[key] === 'function')
   )
@@ -264,7 +262,7 @@ function createPCBGeometry(module: WebAssembly.Module) {
     }
     return true;
   }
-  installSExprLexer(wasm);
+  installSExprParser(wasm);
   return { leads, outline, filter, contour, crossings, segmentDistance: wasm.segment_distance };
 }
 

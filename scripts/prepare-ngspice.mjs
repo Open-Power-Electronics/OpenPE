@@ -138,24 +138,27 @@ if (!verify) {
     platformId === 'win32-x64'
       ? 'OpenPE bundles the unmodified official Windows x64 ngspice 47 console, code models and dependencies.\n' +
         'ngspice licensing and authors: Spice64/docs/COPYING and AUTHORS; combined dependency notices: About OpenPE > Third-party licenses > ngspice.\n' +
-        'Complete corresponding source archives: resources/third-party-source/ngspice-47.tar.gz, libsndfile-1.2.2.tar.gz and libsamplerate-0.2.2.tar.gz. Follow their included build instructions; upstream Windows dependency configuration is documented in ngspice README.wavsim.\n' +
+        'Complete corresponding source archives in resources/third-party-source include ngspice-47.tar.zst, libsndfile-1.2.2.tar.zst and libsamplerate-0.2.2.tar.zst. Follow their included build instructions. Upstream Windows dependency configuration is documented in ngspice README.wavsim.\n' +
         'The solver and DLLs are replaceable under resources/ngspice/47/Spice64. Reverse engineering for debugging modifications to LGPL libraries is permitted. OpenPE never discovers a system solver or accepts renderer-supplied executables.\n'
       : platformId === 'linux-x64'
         ? 'OpenPE bundles ngspice 47 for glibc Linux x64.\n' +
           'Maintainer build: npm run solvers:build-linux, using GCC 14.2.0, glibc 2.41 and CMake 4.4.5.\n' +
           'The build enables XSPICE, OSDI, OpenMP, CIDER, KLU, libsndfile 1.2.2 and libsamplerate 0.2.2 without X11 or readline.\n' +
           'The Linux code-model patch resolves spinit paths from the executable directory. Bundled ELF libraries use relative $ORIGIN runpaths; glibc remains a system dependency.\n' +
-          'Corresponding ngspice, libsndfile, libsamplerate and Debian GCC source archives and patches are shipped in third-party-source. Licenses and authors are in Spice64/docs.\n' +
+          'Corresponding ngspice, libsndfile and libsamplerate source archives are in third-party-source. Shared Debian GCC sources and patches are in thermal/1/sources. Licenses and authors are in Spice64/docs.\n' +
           'Libraries remain replaceable; reverse engineering to debug LGPL modifications is permitted. Runtime never searches for system solvers or accepts executable/environment overrides.\n'
         : 'OpenPE stages the ngspice 47 darwin-arm64 console from the pinned GitHub release archive.\n' +
           'npm run simulation:prepare downloads that archive, checks its SHA-256 and size, then checks every file hash. --archive installs the same pinned archive from a local file and does not download it. It does not compile.\n' +
           'Maintainers rebuild the archive with npm run solvers:build-macos. scripts/build-ngspice-macos.sh requires Apple clang 17.0.0, macOS SDK 26.2, deployment target 26.0 and the pinned ngspice 47, libsndfile 1.2.2, libsamplerate 0.2.2 and LLVM OpenMP 14.0.6 sources. That command is not part of ordinary setup.\n' +
           'The console matches the Windows feature set recorded from ngspice 47 visualc/config.h and vngspice.vcxproj: XSPICE code models, OSDI, OpenMP, CIDER, KLU, libsndfile and libsamplerate, without X11, readline or the separate fftw archive.\n' +
           'Code-model paths use the same Windows spinit (visualc/spinit_all). A pinned source patch resolves those paths from the executable directory because the process working directory is the job directory.\n' +
-          'ngspice licensing and authors: Spice64/docs/COPYING and AUTHORS. Corresponding sources: resources/third-party-source/ngspice-47.tar.gz, libsndfile-1.2.2.tar.gz and libsamplerate-0.2.2.tar.gz. The OpenMP 14.0.6 source pin is in scripts/build-ngspice-macos.sh.\n' +
+          'ngspice licensing and authors are in Spice64/docs/COPYING and AUTHORS. Corresponding sources in resources/third-party-source include ngspice-47.tar.zst, libsndfile-1.2.2.tar.zst and libsamplerate-0.2.2.tar.zst. The OpenMP 14.0.6 source pin is in scripts/build-ngspice-macos.sh.\n' +
           'The solver and libraries are replaceable under resources/ngspice/47/Spice64. OpenPE never discovers a system solver or accepts renderer-supplied executables.\n';
   await writeGeneratedFile(path.join(root, 'manifest.json'), JSON.stringify(lock, null, 2) + '\n');
-  await writeGeneratedFile(path.join(root, 'SOURCE-NOTICE.txt'), notice);
+  await writeGeneratedFile(
+    path.join(root, 'SOURCE-NOTICE.txt'),
+    notice + 'Use a Zstandard-capable archive tool for .tar.zst files. See resources/solver-sources.json for upstream, TAR and installed archive hashes.\n',
+  );
 }
 const executable = path.join(root, platform.executable);
 {

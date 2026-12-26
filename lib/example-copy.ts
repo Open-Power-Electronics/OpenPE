@@ -28,6 +28,7 @@ export function copyNativeExample(
   native: KiCadProjectFiles,
   mapIdentifier: (sourceId: string) => string = uid,
   provenance: Record<string, unknown> = {},
+  mode: 'editable' | 'admission' = 'editable',
 ) {
   const identifiers = new Map<string, string>();
   const collect = (id: string) => {
@@ -55,5 +56,6 @@ export function copyNativeExample(
       })),
     },
     provenance,
+    mode,
   );
 }

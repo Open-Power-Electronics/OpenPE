@@ -1,5 +1,5 @@
 import { ownProject } from './immutable-project';
-import { serializeProject, type Project } from './project';
+import { importDocumentForAdmission, serializeProject, type Project } from './project';
 
 type Admission = Readonly<{ source: string; project: Project }>;
 
@@ -17,6 +17,14 @@ export function createProjectAdmissions() {
       // Core initializer to that validated snapshot, including all native files.
       pending.set(id, Object.freeze({ source, project }));
       return source;
+    },
+    restore(id: string, source: string): Project {
+      // Bind the exact recovered text, which can differ from Core's canonical
+      // serialization. Never rewrite a saved baseline or pending Source draft.
+      const project = ownProject(importDocumentForAdmission(source));
+      serializeProject(project);
+      pending.set(id, Object.freeze({ source, project }));
+      return project;
     },
     get(id: string, source: string): Project | undefined {
       const entry = pending.get(id);

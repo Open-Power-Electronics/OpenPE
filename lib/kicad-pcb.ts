@@ -13,7 +13,7 @@ import {
   type PCBPlacementArea,
   type PCBZoneOverrides,
 } from './pcb-zone-settings';
-import { parseOwnedSExpr, parseSExpr, child, children, val, quote, type SExpr } from './sexpr';
+import { parseSExpr, child, children, val, quote, type SExpr } from './sexpr';
 import { KICAD_PCB_VERSION } from './kicad-version';
 import { MAX_NATIVE_PCB_BYTES, MAX_NATIVE_PCB_NODES } from './project-size-limits';
 import { isPCBCopperStack, pcbBoardLayers } from './pcb-layer-stack';
@@ -68,17 +68,18 @@ const fail = (message: string): never => {
   throw new Error(`KiCad PCB: ${message}`);
 };
 function allow(node: SExpr, names: string[], context: string) {
-  for (const n of node.filter(Array.isArray))
-    if (!names.includes(String(n[0]))) fail(`${context} contains unsupported ${n[0]}.`);
+  for (const n of node)
+    if (Array.isArray(n) && !names.includes(String(n[0])))
+      fail(`${context} contains unsupported ${n[0]}.`);
 }
 function number(n: SExpr | undefined, index = 1, fallback?: number): number {
-  if (!n || !val(n, index)) {
+  const text = val(n, index);
+  if (!text) {
     if (fallback !== undefined) return fallback;
     return fail('Missing numeric field.');
   }
-  const v = Number(val(n, index));
-  if (!Number.isFinite(v) || Math.abs(v) > 100000)
-    fail(`Invalid precision or number ${val(n, index)}.`);
+  const v = Number(text);
+  if (!Number.isFinite(v) || Math.abs(v) > 100000) fail(`Invalid precision or number ${text}.`);
   return v;
 }
 const footprintZoneOverrideNames = pcbFootprintZoneOverrideFields.map(([native]) => native);
@@ -101,8 +102,16 @@ function readZoneOverrides(node: SExpr, footprint = false): PCBZoneOverrides {
   return overrides;
 }
 const point = (n: SExpr | undefined): Point => ({ x: number(n), y: number(n, 2) });
-const points = (n: SExpr | undefined): Point[] =>
-  n ? children(n, 'xy').map(point) : fail('Missing polygon points.');
+function points(n: SExpr | undefined, transform?: (p: Point) => Point): Point[] {
+  if (!n) return fail('Missing polygon points.');
+  const result: Point[] = [];
+  for (const vertex of n) {
+    if (!Array.isArray(vertex) || vertex[0] !== 'xy') continue;
+    const p = point(vertex);
+    result.push(transform ? transform(p) : p);
+  }
+  return result;
+}
 function nativeLocked(n: SExpr): boolean {
   const flags = children(n, 'locked');
   if (
@@ -406,9 +415,8 @@ export function parseKiCadPCB(
   return parseKiCadPCBTree(parseNativePCBSource(source), schematic, stableIdSeed, referenceMapping);
 }
 
-export function parseNativePCBSource(source: string, owned = false): SExpr {
-  const parse = owned ? parseOwnedSExpr : parseSExpr;
-  return parse(source, MAX_NATIVE_PCB_BYTES, MAX_NATIVE_PCB_NODES);
+export function parseNativePCBSource(source: string): SExpr {
+  return parseSExpr(source, MAX_NATIVE_PCB_BYTES, MAX_NATIVE_PCB_NODES);
 }
 
 /** Project a parsed board without changing its native records. */
@@ -1056,7 +1064,7 @@ function parseKiCadPCBTree(
       const pts = child(p, 'pts');
       if (pts) allow(pts, ['xy'], 'filled polygon points');
       return {
-        points: points(pts).map((p) => local(p)),
+        points: points(pts, local),
         ...(island && val(island) !== 'no' ? { island: true as const } : {}),
       };
     });

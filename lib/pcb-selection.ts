@@ -52,7 +52,6 @@ function visibleViaRadius(via: PCB['vias'][number], layers: readonly BoardLayer[
 export type PCBSelectionFilters = Record<PCBSelection['kind'], boolean> & {
   pad?: boolean;
   text?: boolean;
-  dimension?: boolean;
   ruleArea?: boolean;
   locked?: boolean;
   /** Reserved display category without independently selectable objects. */
@@ -69,7 +68,6 @@ export function defaultPCBSelectionFilters(): Required<PCBSelectionFilters> {
     zone: true,
     pad: true,
     text: true,
-    dimension: true,
     ruleArea: true,
     locked: false,
     other: false,
@@ -80,7 +78,6 @@ export function defaultPCBSelectionFilters(): Required<PCBSelectionFilters> {
 export function pcbGraphicSelectionEligible(graphic: BoardLine, filters: PCBSelectionFilters) {
   if (graphic.locked && filters.locked === false) return false;
   if (graphic.kind === 'text') return filters.text ?? filters.graphic;
-  if (graphic.kind === 'dimension') return filters.dimension ?? filters.graphic;
   return filters.graphic;
 }
 

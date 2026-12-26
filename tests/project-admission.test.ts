@@ -2,8 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProjectAdmissions } from '../lib/project-admission';
 import { createPart, emptyCircuit } from '../lib/circuit';
-import { createProject, serializeProject } from '../lib/project';
-import { isOwnedProject } from '../lib/immutable-project';
+import {
+  createProject,
+  importDocument,
+  importDocumentForAdmission,
+  projectNativeFiles,
+  serializeProject,
+} from '../lib/project';
+import { isOwnedProject, isOwnedProjectNode } from '../lib/immutable-project';
+import { readExampleFiles } from '../scripts/read-example-project';
+import { serializeNativeProject } from '../lib/kicad-project';
 import { ProjectCore } from '../core/project-core';
 
 function fixture() {
@@ -48,6 +56,55 @@ test('admission rejects malformed frozen data without replacing accepted entries
   invalid.schematic.parts[0].x = NaN;
   assert.throws(() => admissions.stage('other', invalid), /finite/i);
   assert.equal(admissions.size, 1);
+});
+
+test('snapshot admission binds the privately owned parse, preserves bytes and still validates native content', () => {
+  const source = serializeNativeProject(readExampleFiles('emc-flyback-demo'));
+  const project = importDocumentForAdmission(source);
+  const editable = importDocument(source);
+  assert.deepEqual(project, editable);
+  assert.ok(isOwnedProject(project));
+  assert.ok(!isOwnedProject(editable));
+  const admissions = createProjectAdmissions();
+  assert.equal(admissions.stage('opened', project), source);
+  assert.equal(admissions.get('opened', source), project);
+  const board = project.pcb!;
+  for (const item of [board, board.footprints[0], board.zones, project.nativeFiles!.files[0]]) {
+    assert.ok(Object.isFrozen(item));
+    assert.ok(isOwnedProjectNode(item));
+  }
+  const files = projectNativeFiles(project);
+  editable.nativeFiles!.files[0].source += '\n';
+  editable.pcb!.footprints[0].x += 2;
+  assert.deepEqual(projectNativeFiles(project), files);
+  const invalid = JSON.parse(source);
+  invalid.nativeFiles.files.find((file: { name: string }) =>
+    file.name.endsWith('.kicad_pcb'),
+  ).source += ')';
+  for (const read of [importDocument, importDocumentForAdmission]) {
+    assert.throws(() => read(JSON.stringify(invalid)), /trailing file content/i);
+    assert.throws(() => read(source.replace('{', '{"__proto__":{},')), /reserved key/);
+  }
+  assert.equal(admissions.get('opened', source), project);
+});
+
+test('recovery retains an exact one-project handoff without normalizing drafts or accepting failed reads', () => {
+  const admissions = createProjectAdmissions();
+  const canonical = serializeProject(fixture());
+  const source = '\n' + canonical;
+  const recovered = admissions.restore('restored', source);
+  assert.ok(isOwnedProject(recovered));
+  assert.equal(admissions.get('restored', source), recovered);
+  assert.equal(admissions.get('other', source), undefined);
+  assert.equal(admissions.get('restored', canonical), undefined);
+  assert.throws(() => admissions.restore('restored', '{'));
+  assert.equal(admissions.get('restored', source), recovered);
+  const core = new ProjectCore(recovered, { draft: 'unchanged invalid draft' });
+  assert.equal(core.getSnapshot().project, recovered);
+  assert.equal(core.getSnapshot().source, canonical);
+  assert.equal(core.getSnapshot().sourceDraft, 'unchanged invalid draft');
+  admissions.release('restored');
+  assert.equal(admissions.size, 0);
 });
 
 test('close and recovery cleanup removes only unretained project handoffs', () => {

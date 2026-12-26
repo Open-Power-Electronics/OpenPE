@@ -278,14 +278,15 @@ const scadLanguage = StreamLanguage.define<ScadState>({
 
 const bracketFolding = foldService.of((state, lineStart, lineEnd) => {
   const tree = syntaxTree(state);
-  for (let pos = lineStart; pos < lineEnd; pos++) {
-    if (
-      !/[([{]/.test(state.doc.sliceString(pos, pos + 1)) ||
-      !tree.resolveInner(pos, 1).name.startsWith('parenthesis')
-    )
-      continue;
+  // Only a parsed token of the same type can close a fold. A viewport
+  // parse can cover just a few lines of a multi-megabyte board.
+  if (lineEnd + 1 >= tree.length) return null;
+  const line = state.doc.sliceString(lineStart, lineEnd);
+  for (const opening of line.matchAll(/[([{]/g)) {
+    const pos = lineStart + opening.index;
+    if (!tree.resolveInner(pos, 1).name.startsWith('parenthesis')) continue;
     const match = matchBrackets(state, pos, 1, {
-      maxScanDistance: state.doc.length,
+      maxScanDistance: tree.length - pos - 1,
     });
     if (match?.matched && match.end && match.end.from > lineEnd)
       return { from: pos + 1, to: match.end.from };

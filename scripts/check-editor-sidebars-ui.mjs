@@ -1379,7 +1379,6 @@ try {
     'Graphics',
     'Zones',
     'Rule areas',
-    'Dimensions',
   ];
   assert.deepEqual(
     await filters

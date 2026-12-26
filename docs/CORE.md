@@ -28,6 +28,15 @@ no ownership. New preparation results are detached and validated before
 publication. Canvas previews can submit complete private schematic/PCB candidates
 through this same owner. Undo/redo reuse accepted snapshots and canonical Source.
 
+For workspace admission, `importDocumentForAdmission` can freeze the freshly
+reconstructed JSON model while checking its bounds. It accepts only text.
+The original snapshot schema, canonical size, complete editor and native file
+checks still run. The temporary handoff binds an owned project to its
+workspace ID and exact input string. Recovery stages the accepted source
+after reacquiring its location or detaching it. The title and first Core
+mount share that result until registration. Drafts and baselines remain
+separate. Ordinary imports return independently editable data.
+
 Caches are private derivations, never alternate document stores:
 
 - Reuse canonical fingerprints, parsed/materialized trees, native chunks, pin transforms and validated file packets only for exact owned immutable inputs and their current context.

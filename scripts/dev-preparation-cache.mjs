@@ -79,6 +79,7 @@ const defaultOutputs = [
     'library',
     'pcb-layout',
     'reference-model',
+    'sexpr',
     'simulation-model',
   ].map((name) => `server/${name}-format.mjs`),
   ...['datasheet', 'project', 'manufacturing', 'model-cad', 'workspace'].flatMap((name) => [

@@ -7,18 +7,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Open-Power-Electronics/OpenPE/actions/workflows/ci.yml"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/actions/workflow/status/Open-Power-Electronics/OpenPE/ci.yml?branch=main&amp;style=flat-square&amp;label=CI&amp;labelColor=30363d">
-    <img src="https://img.shields.io/github/actions/workflow/status/Open-Power-Electronics/OpenPE/ci.yml?branch=main&amp;style=flat-square&amp;label=CI" alt="CI status">
-  </picture></a>
-  <a href="https://github.com/Open-Power-Electronics/OpenPE/releases"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?include_prereleases&amp;style=flat-square&amp;label=release&amp;labelColor=30363d">
-    <img src="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?include_prereleases&amp;style=flat-square&amp;label=release" alt="Latest release">
-  </picture></a>
-  <a href="LICENSE"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square&amp;labelColor=30363d">
-    <img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="Apache-2.0 license">
-  </picture></a>
+  <a href="https://github.com/Open-Power-Electronics/OpenPE/actions/workflows/ci.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/actions/workflow/status/Open-Power-Electronics/OpenPE/ci.yml?branch=main&amp;style=flat-square&amp;label=CI&amp;labelColor=30363d"><img src="https://img.shields.io/github/actions/workflow/status/Open-Power-Electronics/OpenPE/ci.yml?branch=main&amp;style=flat-square&amp;label=CI" alt="CI status"></picture></a>
+  <a href="https://github.com/Open-Power-Electronics/OpenPE/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?include_prereleases&amp;style=flat-square&amp;label=release&amp;labelColor=30363d"><img src="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?include_prereleases&amp;style=flat-square&amp;label=release" alt="Latest release"></picture></a>
+  <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square&amp;labelColor=30363d"><img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="Apache-2.0 license"></picture></a>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20arm64%20%7C%20Linux%20x64-465363?style=flat-square&amp;labelColor=30363d">
     <img src="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20arm64%20%7C%20Linux%20x64-lightgrey?style=flat-square" alt="Windows x64, macOS arm64 and Linux x64 installers">
@@ -105,7 +96,7 @@ Editing and [supported simulations](docs/README.md#coverage-and-limits) work wit
 The GUI and Agent share a [uniform API](docs/API.md). Core validates manual and approved Agent edits and records them in one undo history. [Architecture details](docs/ARCHITECTURE.md#architecture-layers)
 
 <p align="center">
-  <img src="assets/readme/architecture.svg" width="680" alt="The GUI supplies context to the Agent. Both access Core and Plugins through the Uniform API.">
+  <img src="assets/readme/architecture.svg" width="600" alt="The GUI supplies context to the Agent. Both access Core and Plugins through the Uniform API.">
 </p>
 
 ## Built-in plugins
@@ -127,7 +118,7 @@ Local JavaScript plugins declare inputs and can request project read access. See
 
 Download OpenPE for Windows x64, macOS arm64 or Linux x64 from [GitHub Releases](https://github.com/Open-Power-Electronics/OpenPE/releases). See the [installation guide](docs/DEVELOPMENT.md#install-the-app) for requirements and first launch.
 
-OpenPE includes [offline KiCad libraries](docs/LIBRARIES.md#resources-and-preparation) and a Rust/WebAssembly module for KiCad tokenization, PCB contacts, routing clearance and copper fills. Schematic and Layout use [WebGPU](docs/ARCHITECTURE.md#shared-2d-drawing) or SVG. Assembly and STEP previews require WebGPU.
+OpenPE includes [offline KiCad libraries](docs/LIBRARIES.md#resources-and-preparation). Its Rust/WebAssembly module parses the nested structure of larger KiCad schematics and PCB files. It also checks PCB contacts and routing clearances and computes copper fill contours. Schematic and Layout use [WebGPU](docs/ARCHITECTURE.md#shared-2d-drawing) or SVG. Assembly and STEP previews require WebGPU.
 
 ### Run from source
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, readFile, writeFile, rm, unlink } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -50,14 +50,19 @@ test('unchanged example seeds verify in two Git processes while preserving priva
   );
   await assert.rejects(history.ensureExampleInitial(id, source), /validated native/);
   assert.deepEqual(await readdir(dir), []);
-  await history.ensureExampleInitial(id, snapshot);
-  const initial = (await history.list(id)).commits[0].id;
   const commands: string[][] = [];
   const run = history.run.bind(history);
   history.run = async (...args: Parameters<typeof run>) => {
     commands.push(args[1]);
     return run(...args);
   };
+  await history.ensureExampleInitial(id, snapshot);
+  assert.deepEqual(
+    commands.map((args) => (args.includes('fast-import') ? 'fast-import' : args[0])),
+    ['init', 'fast-import', 'update-ref'],
+  );
+  const initial = (await history.list(id)).commits[0].id;
+  commands.length = 0;
   await history.ensureExampleInitial(id, snapshot);
   assert.deepEqual(
     commands.map((command) => command[0]),
@@ -71,13 +76,20 @@ test('unchanged example seeds verify in two Git processes while preserving priva
   assert.equal(path.dirname(repo), path.join(dir, 'project-history-v1'));
   const tree = (await run(repo, ['rev-parse', `${initial}^{tree}`])).text.trim();
   assert.match(tree, /^[0-9a-f]{40}$/);
-  const treeFile = path.join(repo, 'objects', tree.slice(0, 2), tree.slice(2));
-  const storedTree = await readFile(treeFile);
-  await unlink(treeFile);
+  // Point a genuine seed at a missing tree, regardless of Git's loose/packed storage.
+  const commit = (await run(repo, ['cat-file', 'commit', initial])).text;
+  const broken = (
+    await run(
+      repo,
+      ['hash-object', '-t', 'commit', '-w', '--stdin'],
+      commit.replace(tree, '1'.repeat(40)),
+    )
+  ).text.trim();
+  await run(repo, ['update-ref', 'refs/heads/main', broken, initial]);
   try {
     await assert.rejects(history.ensureExampleInitial(id, snapshot), /Git failed/);
   } finally {
-    await writeFile(treeFile, storedTree, { flag: 'wx' });
+    await run(repo, ['update-ref', 'refs/heads/main', initial, broken]);
   }
 
   project.schematic.parts[0].value = '4.7k';
@@ -98,6 +110,66 @@ test('unchanged example seeds verify in two Git processes while preserving priva
     (await history.list(id)).commits.map((entry: { message: string }) => entry.message),
     ['Personal version', 'init'],
   );
+});
+
+test('a truncated seed import publishes nothing and a retry can initialize history', async (t) => {
+  const { dir, id, grants, history } = await setup();
+  grants.markLocalExample(id);
+  t.after(async () => {
+    history.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const snapshot = prepareExampleSnapshot(projectNativeFiles(exampleProject()));
+  const run = history.run.bind(history);
+  history.run = async (...args: Parameters<typeof run>) => {
+    const [repo, command, input] = args;
+    if (command.includes('fast-import')) {
+      assert.ok(Array.isArray(input));
+      return run(repo, command, input.slice(0, 2).join(''));
+    }
+    return run(...args);
+  };
+  await assert.rejects(history.ensureExampleInitial(id, snapshot), /Git failed/);
+  const repo = await history.withProject(id, async (directory: string) => directory);
+  assert.equal((await run(repo, ['for-each-ref'])).text, '');
+  history.run = run;
+  await history.ensureExampleInitial(id, snapshot);
+  const { commits } = await history.list(id);
+  assert.equal(commits.length, 1);
+  assert.equal(await history.read(id, commits[0].id), snapshot.source);
+});
+
+test('a concurrent personal ref wins before seed publication and the import leaves no branch', async (t) => {
+  const { dir, id, grants, history } = await setup();
+  grants.markLocalExample(id);
+  t.after(async () => {
+    history.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const project = exampleProject();
+  project.schematic.parts[0].value = 'Ω 中文 🛠';
+  const snapshot = prepareExampleSnapshot(projectNativeFiles(project));
+  const run = history.run.bind(history);
+  const ref = 'refs/heads/main';
+  let personal = '';
+  history.run = async (...args: Parameters<typeof run>) => {
+    const [repo, command] = args;
+    if (command[0] === 'update-ref') {
+      assert.equal((await run(repo, ['for-each-ref'])).text, '');
+      const seed = command[2];
+      assert.equal(
+        (await run(repo, ['cat-file', 'blob', seed + ':project.openpe.json'])).text,
+        snapshot.source,
+      );
+      personal = (await run(repo, ['commit-tree', seed + '^{tree}'], 'Personal\n')).text.trim();
+      await run(repo, ['update-ref', ref, personal, '0'.repeat(40)]);
+    }
+    return run(...args);
+  };
+  await assert.rejects(history.ensureExampleInitial(id, snapshot), /Git failed/);
+  assert.match(personal, /^[0-9a-f]{40}$/);
+  await history.ensureExampleInitial(id, snapshot);
+  assert.equal((await history.list(id)).commits[0].id, personal);
 });
 
 test('example opening preserves a sole version with a retired automatic subject', async (t) => {

@@ -31,7 +31,7 @@ import RawKiCadChat from './RawKiCadChat';
 import { loadAgentModelCatalog, resetAgentModelCatalogs } from './ModelSelect';
 import { api, writeWorkspaceRecovery } from '@/lib/bridge';
 import { notificationProjectId } from '@/lib/agent-notifications';
-import { importDocument, projectFilename, type Project } from '@/lib/project';
+import { importDocumentForAdmission, projectFilename, type Project } from '@/lib/project';
 import { createProjectAdmissions } from '@/lib/project-admission';
 import {
   createSession,
@@ -517,7 +517,7 @@ export default function DesktopWorkspace() {
             const title = key
               ? homeExampleCatalog.find((entry) => `example:${entry.id}` === key)?.title ??
                 projectDisplayName(state.filename)
-              : projectDisplayName(state.filename, importDocument(state.source));
+              : projectDisplayName(state.filename);
             opening.set(index, {
               label: key ? `Reopening project ${position}` : `Restoring saved project ${position}`,
               detail: title,
@@ -576,11 +576,12 @@ export default function DesktopWorkspace() {
                 openSessionIds(current, pending),
               ),
             };
+            const project = initialProjects.restore(recoveredState.id, recoveredState.source);
             const item: OpenDocument = {
               state: recoveredState,
               initiallyDirty: recoveredState.dirty,
               fileId,
-              title: local ? projectDisplayName(local.filename, importDocument(local.source)) : title,
+              title: projectDisplayName(recoveredState.filename, project),
               unsaved,
               notice: joinNotices(
                 warning ??
@@ -651,7 +652,7 @@ export default function DesktopWorkspace() {
       }
     });
     return () => controller.abort();
-  }, [updateDocuments]);
+  }, [initialProjects, updateDocuments]);
   useEffect(() => {
     if (!loaded || !ready.current || !documents.length || closing.current || quit.current || rawMode) return;
     setDraftStatus('Saving draft');
@@ -782,7 +783,7 @@ export default function DesktopWorkspace() {
           if (!canAdmit()) return;
           opening.report({ label: 'Validating project' });
           await opening.ready();
-          project = importDocument(local.source);
+          project = importDocumentForAdmission(local.source);
         } else {
           if (typeof input === 'function') {
             await opening.ready();

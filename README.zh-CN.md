@@ -7,18 +7,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Open-Power-Electronics/OpenPE/actions/workflows/ci.yml"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/actions/workflow/status/Open-Power-Electronics/OpenPE/ci.yml?branch=main&amp;style=flat-square&amp;label=CI&amp;labelColor=30363d">
-    <img src="https://img.shields.io/github/actions/workflow/status/Open-Power-Electronics/OpenPE/ci.yml?branch=main&amp;style=flat-square&amp;label=CI" alt="CI status">
-  </picture></a>
-  <a href="https://github.com/Open-Power-Electronics/OpenPE/releases"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?include_prereleases&amp;style=flat-square&amp;label=release&amp;labelColor=30363d">
-    <img src="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?include_prereleases&amp;style=flat-square&amp;label=release" alt="Latest release">
-  </picture></a>
-  <a href="LICENSE"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square&amp;labelColor=30363d">
-    <img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="Apache-2.0 license">
-  </picture></a>
+  <a href="https://github.com/Open-Power-Electronics/OpenPE/actions/workflows/ci.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/actions/workflow/status/Open-Power-Electronics/OpenPE/ci.yml?branch=main&amp;style=flat-square&amp;label=CI&amp;labelColor=30363d"><img src="https://img.shields.io/github/actions/workflow/status/Open-Power-Electronics/OpenPE/ci.yml?branch=main&amp;style=flat-square&amp;label=CI" alt="CI status"></picture></a>
+  <a href="https://github.com/Open-Power-Electronics/OpenPE/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?include_prereleases&amp;style=flat-square&amp;label=release&amp;labelColor=30363d"><img src="https://img.shields.io/github/v/release/Open-Power-Electronics/OpenPE?include_prereleases&amp;style=flat-square&amp;label=release" alt="Latest release"></picture></a>
+  <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square&amp;labelColor=30363d"><img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="Apache-2.0 license"></picture></a>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20arm64%20%7C%20Linux%20x64-465363?style=flat-square&amp;labelColor=30363d">
     <img src="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20arm64%20%7C%20Linux%20x64-lightgrey?style=flat-square" alt="Windows x64、macOS arm64 和 Linux x64 安装包">
@@ -107,7 +98,7 @@ OpenPE 自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 Ant
 图形界面和 Agent 共用[统一 API](docs/API.md)。Core 校验手动修改和已批准的 Agent 提案，将两者计入同一份撤销历史。[查看详细架构](docs/ARCHITECTURE.md#architecture-layers)
 
 <p align="center">
-  <img src="assets/readme/architecture.svg" width="680" alt="图形界面通过上下文管理模块向 Agent 提供信息。两者通过统一 API 调用工程核心和插件。">
+  <img src="assets/readme/architecture.svg" width="600" alt="图形界面通过上下文管理模块向 Agent 提供信息。两者通过统一 API 调用工程核心和插件。">
 </p>
 
 ## 内置插件
@@ -129,7 +120,7 @@ OpenPE 自动检测本机的 Codex、Claude Code、DeepSeek Harness、Pi 和 Ant
 
 从 [GitHub Releases](https://github.com/Open-Power-Electronics/OpenPE/releases) 下载 Windows x64、macOS arm64 或 Linux x64 安装包。系统要求和首次启动步骤见[安装指南](docs/DEVELOPMENT.md#install-the-app)。
 
-OpenPE 自带[离线 KiCad 元件库](docs/LIBRARIES.md#resources-and-preparation)和 Rust/WebAssembly 模块，用于 KiCad 文件分词、PCB 接触检查、布线间距检查和铺铜计算。原理图和 PCB 布局支持 [WebGPU](docs/ARCHITECTURE.md#shared-2d-drawing) 和 SVG。整板装配和 STEP 预览需要 WebGPU。
+OpenPE 自带[离线 KiCad 元件库](docs/LIBRARIES.md#resources-and-preparation)。内置的 Rust/WebAssembly 模块解析较大的 KiCad 原理图和 PCB 文件的嵌套结构，也负责检查 PCB 电气接触和布线间距、计算铺铜轮廓。原理图和 PCB 布局支持 [WebGPU](docs/ARCHITECTURE.md#shared-2d-drawing) 或 SVG。整板装配和 STEP 预览需要 WebGPU。
 
 ### 从源码运行
 

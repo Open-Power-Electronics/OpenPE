@@ -91,13 +91,13 @@ const fixture = (): PCB => ({
 const ids = (selection: PCBSelection[]) => selection.map((item) => item.id);
 const allIds = ['locked', 'unlocked', 'text', 'dimension', 'graphic', 'copper', 'rule-area'];
 
-test('independent filter categories agree across complete windows, point geometry and DOM candidates', () => {
+test('Graphics includes dimensions and all filters agree across windows, points and DOM candidates', () => {
   const board = fixture(),
     before = structuredClone(board),
     layers = defaultPCBDisplay();
   const cases = [
     ['text', 'text', { kind: 'graphic', id: 'text' }, { x: 2, y: 2 }],
-    ['dimension', 'dimension', { kind: 'graphic', id: 'dimension' }, { x: 12, y: 2 }],
+    ['graphic', 'dimension', { kind: 'graphic', id: 'dimension' }, { x: 12, y: 2 }],
     ['graphic', 'graphic', { kind: 'graphic', id: 'graphic' }, { x: 24, y: 2 }],
     ['zone', 'copper', { kind: 'zone', id: 'copper' }, { x: 40, y: 4 }],
     ['ruleArea', 'rule-area', { kind: 'zone', id: 'rule-area' }, { x: 55, y: 4 }],
@@ -122,7 +122,9 @@ test('independent filter categories agree across complete windows, point geometr
     assert.equal(pcbSelectionEligible(board, selection, disabled), false);
     assert.deepEqual(
       ids(selectPCBRectangle(board, layers, disabled, { x: -5, y: -5 }, { x: 80, y: 20 })),
-      allIds.filter((candidate) => candidate !== id),
+      allIds.filter((candidate) =>
+        key === 'graphic' ? candidate !== 'graphic' && candidate !== 'dimension' : candidate !== id,
+      ),
     );
     assert.deepEqual(ids(selectPCBPoint(board, layers, enabled, at, 0.01)), [id]);
     assert.deepEqual(ids(selectPCBPoint(board, layers, disabled, at, 0.01)), []);
