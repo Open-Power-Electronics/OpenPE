@@ -80,6 +80,39 @@ test('ordinary tests wait for architecture and the Windows host while TypeScript
   assert.equal(calls.length, 4);
 });
 
+test('Windows resource writers inherit the verified test host and never start if it fails', async () => {
+  const impact = { resources: new Set(['models']), run: [{ file: 'tests/model.test.ts' }] };
+  const calls: string[] = [];
+  const host = Promise.withResolvers<void>();
+  const pending = runFastChecks(
+    impact,
+    async (name: string) => {
+      calls.push(name);
+      if (name === 'host') await host.promise;
+    },
+    'win32',
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, ['host']);
+  host.resolve();
+  await pending;
+  assert.deepEqual(calls, ['host', 'resources', 'types', 'architecture', 'selected']);
+
+  calls.length = 0;
+  await assert.rejects(
+    runFastChecks(
+      impact,
+      async (name: string) => {
+        calls.push(name);
+        if (name === 'host') throw new Error('invalid temp directory');
+      },
+      'win32',
+    ),
+    /invalid temp directory/,
+  );
+  assert.deepEqual(calls, ['host']);
+});
+
 test('fast CI finishes typing before serial, resource or Rust tests and never runs an empty selection', async () => {
   const suite = [{ file: 'tests/pcb.test.ts' }];
   const plain = { resources: new Set<string>(), run: suite };

@@ -87,6 +87,8 @@ export const resourceTests = new Map([
 // generated workers or workflow commands.
 const related = [
   [rustInput, wasmTests],
+  // Exercise native resource preparation on a clean runner when its scheduling changes.
+  [/^scripts\/(?:ci|prepare-ci)\.mjs$/, ['prepared-examples']],
   [
     /^\.github\/workflows\/ci\.yml$/,
     ['ci-impact', 'ci-dependencies', 'ci-preparation', 'test-runner'],

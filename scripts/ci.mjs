@@ -172,6 +172,9 @@ export async function prepareFastChecks(files, run) {
 export async function runFastChecks(impact, run, platform = process.platform) {
   const steps = quickSteps(impact, platform);
   const checks = steps.indexOf('checks');
+  // Resource writers also create native files under TEMP. Set it before spawning them.
+  const checkHost = platform === 'win32' && impact.run.length > 0;
+  if (checkHost && impact.resources.size) await run('host');
   for (const step of steps.slice(0, checks)) await run(step);
   const remaining = steps.slice(checks + 1);
   const overlap =
@@ -180,7 +183,7 @@ export async function runFastChecks(impact, run, platform = process.platform) {
     !impact.run.some(({ file }) => file.endsWith('.serial.test.ts'));
   async function verify() {
     const tasks = [run('architecture')];
-    if (impact.run.length && platform === 'win32') tasks.push(run('host'));
+    if (checkHost && !impact.resources.size) tasks.push(run('host'));
     await together(...tasks);
     if (overlap) await run('selected');
   }

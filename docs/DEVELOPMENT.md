@@ -182,8 +182,10 @@ runs and releases. Use the [pinned build tools](#maintainer-solver-builds).
 
 Node tests use three concurrent files after any [isolated checks](ARCHITECTURE.md#verification).
 Only the test step sets `NODE_COMPILE_CACHE` to `.openpe/ci-compile`.
-On Windows, CI verifies native project write protection in a canonical NTFS
-temporary directory. Compare skips as well as failures. Windows sessions
+On Windows, CI selects a canonical NTFS temporary directory and verifies
+native project write protection before starting resource preparation or tests.
+This keeps generated CAD files under the same verified temporary root.
+Compare skips as well as failures. Windows sessions
 without permission to create file symlinks skip the file-link cases in the
 development cache and SPICE model picker tests. Verify those cases in the
 hosted Windows full run.
